@@ -27,6 +27,7 @@ from hmz.coganchor.agents import (
     driver,
 )
 from hmz.sdk import Hmz
+from tests.support import daemons
 from tests.support.doubles_agents import MCP, Standins, kinds, standins
 
 if TYPE_CHECKING:
@@ -138,6 +139,7 @@ for line in sys.stdin:
 @pytest.fixture
 def acp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
     held = standins(tmp_path, monkeypatch)
+    monkeypatch.setenv("PATH", daemons.path(held.bin, "/usr/bin", "/bin"))
     held.install("my-agent", MCP + ACP)
     backends.remember("my-agent", ["my-agent", "--acp"])
     return held

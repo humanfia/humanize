@@ -86,6 +86,7 @@ async def _done(pilot: Pilot[None]) -> None:
     await until(pilot, lambda: len(app.screen_stack) == 1, "the log screen")
 
 
+@pytest.mark.usefixtures("bubblewrap")
 async def test_new_asks_the_scope_nous_and_permission_and_the_first_line_makes_it(
     workspace: Path,
 ) -> None:
@@ -122,6 +123,7 @@ async def test_new_asks_the_scope_nous_and_permission_and_the_first_line_makes_i
     assert heard(workspace) == ["hello there", "go on"]
 
 
+@pytest.mark.usefixtures("bubblewrap")
 async def test_every_line_said_to_her_is_drawn_before_what_she_answers_it(
     workspace: Path,
 ) -> None:
@@ -162,6 +164,7 @@ async def test_every_line_said_to_her_is_drawn_before_what_she_answers_it(
         assert drawn.index(f"{_YOURS} go on") < drawn.index("heard go on")
 
 
+@pytest.mark.usefixtures("bubblewrap")
 async def test_the_scope_defaults_to_the_epic_last_on_the_host_and_takes_the_daemon(
     workspace: Path,
 ) -> None:
@@ -203,6 +206,7 @@ async def test_the_scope_defaults_to_the_epic_last_on_the_host_and_takes_the_dae
     }
 
 
+@pytest.mark.usefixtures("bubblewrap")
 async def test_her_tools_are_shown_and_btw_and_stop_are_hers(workspace: Path) -> None:
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
@@ -223,6 +227,7 @@ async def test_her_tools_are_shown_and_btw_and_stop_are_hers(workspace: Path) ->
         await until(pilot, lambda: "Ai-chan#1" not in screen(app), "her to be left")
 
 
+@pytest.mark.usefixtures("bubblewrap")
 async def test_a_conversation_is_carried_on_from_the_list_and_forgotten_there(
     workspace: Path,
 ) -> None:
@@ -271,6 +276,7 @@ async def _names(pilot: Pilot[None], nous: str) -> None:
     await pilot.pause()
 
 
+@pytest.mark.usefixtures("bubblewrap")
 async def test_the_next_form_opens_on_the_nous_the_last_conversation_was_made_with(
     workspace: Path,
 ) -> None:

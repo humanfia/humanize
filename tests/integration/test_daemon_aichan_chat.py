@@ -10,14 +10,12 @@ from __future__ import annotations
 
 import json
 import socket
-import sys
 import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
 import yaml
 
-from hmz.coganchor.fence import BWRAP, able
 from hmz.sdk._internal import where
 from hmz.sdk._internal.places import config, data
 from hmz.sdk._internal.rpc import PROTOCOL, Peer
@@ -33,18 +31,11 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.timeout(180)]
 
 
-def _fenced() -> bool:
-    """Whether her confinement can be held here: a bubblewrap that starts."""
-    try:
-        return sys.platform == "linux" and able(BWRAP)[0]
-    except OSError:
-        return False
-
-
 @pytest.fixture
-def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    if not _fenced():
-        pytest.skip("Ai-chan is held by bubblewrap alone, and there is none here")
+def project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bubblewrap: None
+) -> Iterator[Path]:
+    del bubblewrap
     at = install(tmp_path, monkeypatch)
     # Her harness runs under bubblewrap alone, which the settings choose.
     config().mkdir(parents=True, exist_ok=True)

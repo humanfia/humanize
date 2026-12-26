@@ -225,11 +225,14 @@ def test_an_epics_trace_is_kept_in_it_or_only_handed_over(
 def test_a_chat_an_earlier_hmz_kept_as_an_epic_is_read_back_in_as_a_chat(
     project: Path, client: Peer, tmp_path: Path
 ) -> None:
-    from hmz.sdk import Hmz
-
     # As another machine's earlier hmz carried one away: an epic, of kind `chat`.
     old = old_chat(project, "old words")
-    archive, _ = Hmz(project).epics.bundled(old.name, output=tmp_path)
+    (old / "manifest.json").write_text(
+        json.dumps({"workspace": {"at": str(project), "head": ""}})
+    )
+    archive = tmp_path / f"{old.name}.hmzepic"
+    with tarfile.open(archive, "w:gz") as bundle:
+        bundle.add(old, old.name)
     shutil.rmtree(old)
 
     imported = client.call(

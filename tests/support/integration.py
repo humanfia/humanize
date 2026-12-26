@@ -79,6 +79,24 @@ def place_loops(at: Path) -> None:
 
 
 @pytest.fixture
+def bubblewrap() -> None:
+    """Skips a test of Ai-chan where there is no bubblewrap that starts: nothing else holds her.
+
+    Where `HMZ_BUBBLEWRAP_REQUIRED` is set, as CI sets it, the test fails instead.
+    """
+    from hmz.coganchor.fence import BWRAP, able
+
+    held = False
+    with contextlib.suppress(OSError):
+        held = sys.platform == "linux" and able(BWRAP).fs
+    if not held:
+        unable = (
+            pytest.fail if os.environ.get("HMZ_BUBBLEWRAP_REQUIRED") else pytest.skip
+        )
+        unable("Ai-chan is held by bubblewrap alone, and there is none here")
+
+
+@pytest.fixture
 def loops(_humanize_home: None) -> None:
     """Puts the stand-in loops where the flows installed out of `official` are kept."""
     place_loops(official())

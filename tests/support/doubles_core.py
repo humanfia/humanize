@@ -202,7 +202,7 @@ for line in sys.stdin:
     with (own / "heard.log").open("a") as log:
         log.write(json.dumps({"session": session, "model": model, "said": text}) + "\n")
     out({"type": "system", "subtype": "init", "served_by_anthropic": True, "apiKeySource": "none",
-         "session_id": session, "model": model})
+         "session_id": session, "model": model, "slash_commands": ["compact"]})
     asked_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
     with transcript.open("a") as kept:
         kept.write(json.dumps({"type": "user", "sessionId": session, "cwd": os.getcwd(),

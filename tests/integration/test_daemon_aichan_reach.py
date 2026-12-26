@@ -61,6 +61,7 @@ def _workspaces(peer: Peer) -> dict[str, int]:
     return {one["path"]: one["epics"] for one in listed}
 
 
+@pytest.mark.usefixtures("bubblewrap")
 def test_a_workspace_scoped_ai_chan_is_held_to_her_reach(
     workspace: tuple[Path, Path], tmp_path: Path
 ) -> None:

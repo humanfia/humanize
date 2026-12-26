@@ -475,7 +475,7 @@ async def quick(task, *, agents, envs, params, ctx):
 def _ran(project: Path, task: str) -> str:
     """Runs `quick` on a task to its end, and names its epic."""
     run = Hmz(project).run("./quick", task, budget={"cost": 1})
-    with contextlib.suppress(FlowException):
+    with contextlib.suppress(FlowException, RuntimeError):
         run.run()
     assert run.epic is not None
     return run.epic

@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import tomlkit
 
-from hmz.sdk import Hmz
 from hmz.sdk._internal import where
 from hmz.sdk._internal.model import Refused
 from hmz.sdk._internal.model.epics import Drove
@@ -49,6 +48,7 @@ from tests.support.records import (
     every,
     going,
     pushed_as,
+    read,
     under,
 )
 from tests.support.records import chats as written_chats
@@ -251,10 +251,9 @@ def test_a_chat_is_said_to_set_and_folds_away_to_be_carried_on_by_its_name(
 
     commands = link.chat_commands()
     entries = commands["entries"]
-    assert [(one["sigil"], one["name"], one["source"]) for one in entries[:2]] == [
-        ("/", "compact", "native"),
-        ("!", "", "native"),
-    ]
+    named = [(one["sigil"], one["name"], one["source"]) for one in entries]
+    assert named[0] == ("/", "compact", "native")
+    assert ("!", "", "native") in named
     assert {"clear", "resume", "prefer"} <= {
         one["name"] for one in entries if one["source"] == "hmz"
     }
@@ -613,9 +612,10 @@ def test_a_turn_is_stopped_and_the_chat_stays_to_take_the_next_message(
         # It takes another message, in the conversation it was having.
         link.chat_say("and after?")
         assert until(_asked(heard, "did: and after?"))
-        ran = Hmz(project).epics.read(name)
+        (kept,) = written_chats()
+        ran = read(kept)
         assert ran is not None
-        assert (ran.how, ran.ended) == ("", "")
+        assert (kept.name, ran.how, ran.ended) == (name, "", "")
         assert user.call("hosts.status", host, timeout=30)["state"] == "running"
     finally:
         link.close()

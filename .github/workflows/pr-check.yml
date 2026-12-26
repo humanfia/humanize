@@ -188,6 +188,7 @@ jobs:
               - packages/hmz-web/src/hmz/web/static/presets.js
               - protocol/daemon/openrpc.json
               - tests/integration/*_tui*.py
+              - tests/support/doubles_agents.py
               - tests/support/doubles_ssh.py
               - tests/support/doubles_tui.py
               - tests/support/held.py

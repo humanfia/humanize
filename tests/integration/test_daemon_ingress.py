@@ -160,11 +160,12 @@ def _gone(client: socket.socket) -> bool:
 
 def test_a_client_not_admitted_in_time_is_closed() -> None:
     """REQ-DAEMON-023: one that names no device is waited for a while, and no longer."""
-    ours = dialed()
-    began = time.monotonic()
-    assert not _closed(ours, _ADMITTED_WITHIN / 2)
-    assert _closed(ours, _ADMITTED_WITHIN)
-    assert time.monotonic() - began >= _ADMITTED_WITHIN - 2
+    with Client.local():
+        ours = dialed()
+        began = time.monotonic()
+        assert not _closed(ours, _ADMITTED_WITHIN / 2)
+        assert _closed(ours, _ADMITTED_WITHIN)
+        assert time.monotonic() - began >= _ADMITTED_WITHIN - 2
 
 
 def test_no_more_clients_await_admission_at_once_than_the_daemon_takes() -> None:
