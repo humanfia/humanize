@@ -306,11 +306,7 @@ def stopped(on: Side) -> None:
     ends(on, "epic.stop")
 
 
-@case(
-    drives=True,
-    due="what the worker says of a call ended for it, told as printed",
-    unrecorded=CHANCE,
-)
+@case(drives=True, unrecorded=CHANCE)
 def forced(on: Side) -> None:
     ends(on, "epic.force")
 
@@ -320,7 +316,13 @@ def cli_killed(on: Side) -> None:
     lost(on, AGENT, "waits", cli)
 
 
-@case(drives=True)
+# In Python the driver is the daemon itself, and it is the CLI that is killed.
+APART = {
+    r"/told/0/records": "REQ-HRNDRV-027: lost, and the next says anew what it cannot hold"
+}
+
+
+@case(drives=True, differs=APART)
 def driver_killed(on: Side) -> None:
     lost(on, AGENT, "waits", driver)
 
@@ -335,6 +337,6 @@ def unforked_cli_killed(on: Side) -> None:
     lost(on, MCODE_AGENT, "waits", cli)
 
 
-@case(drives=True)
+@case(drives=True, differs=APART)
 def unforked_driver_killed(on: Side) -> None:
     lost(on, MCODE_AGENT, "waits", driver)
