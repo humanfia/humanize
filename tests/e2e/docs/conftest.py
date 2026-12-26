@@ -227,7 +227,16 @@ def pytested(world: World, *argv: str) -> str:
     Whether they pass is for the scene to read out of it.
     """
     return subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *argv],
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "--color=no",
+            "-p",
+            "no:cacheprovider",
+            *argv,
+        ],
         cwd=world.workspace,
         # Wide enough that its summary is not cut short.
         env={**os.environ, "COLUMNS": "140"},

@@ -29,6 +29,8 @@ def _own(world: World, test: str) -> None:
                 for one in (f"{flow}/__init__.py", f"{flow}/hmz.toml")
             },
             test: printed(_PAGE, f"# {test}"),
+            # Has the project's own tests find `shop` under the bare `pytest` the flow runs.
+            "conftest.py": "",
         },
     )
 

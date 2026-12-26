@@ -196,7 +196,7 @@ def test_a_machine_without_bash_is_refused_for_the_mixin(
     tools.mkdir()
     for system in ("/bin", "/usr/bin"):
         for one in Path(system).iterdir():
-            if one.name != "bash" and not (tools / one.name).exists():
+            if one.name != "bash" and not (tools / one.name).is_symlink():
                 (tools / one.name).symlink_to(one)
     kept = [
         one
