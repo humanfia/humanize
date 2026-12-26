@@ -43,11 +43,11 @@ With no snapshots, the section says `No snapshots yet.`; if a rewind is refused,
 1. Type `/env` and press <kbd>enter</kbd> on an environment, or type `/env workspace` to open the `workspace` role's environment directly.
 2. Press <kbd>shift+tab</kbd> until the top line ends in `snapshots` (<kbd>tab</kbd> cycles the other way through the Shell page, which hands the terminal to a shell).
 3. Select a snapshot and press <kbd>enter</kbd>.
-4. In the `Rewind workspace to refs/hmz/snapshots/round-1?` prompt, choose `Rewind`, or choose `Cancel` to keep everything as it is.
+4. The page asks `Rewind this environment to refs/hmz/snapshots/round-1?` and says that every change made since is lost. Choose `Rewind`, or choose `Cancel` to keep everything as it is.
 
 ![The Snapshots page of an environment in the terminal interface: three snapshots listed, the first selected](/shots/user-snapshots-terminal.svg)
 
-The page closes and the transcript prints `rewound workspace to refs/hmz/snapshots/round-1`; press <kbd>esc</kbd> to get back to it. If there are no snapshots, the page shows `no snapshots yet`; a refused rewind prints its reason under the list. An environment without git has no Snapshots page.
+The page closes and the transcript prints `Rewound the environment to refs/hmz/snapshots/round-1.`; press <kbd>esc</kbd> to get back to it. If there are no snapshots, the page shows `No snapshots yet.`; a refused rewind prints its reason under the list. An environment without git has no Snapshots page.
 
 ![Rewinding in the terminal: a snapshot is chosen, a box asks first, and the transcript says the environment was rewound](/shots/user-snapshots-terminal-rewind.svg)
 
