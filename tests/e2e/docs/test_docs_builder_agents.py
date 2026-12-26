@@ -27,16 +27,10 @@ _TASK = "Add a discount code to checkout"
 
 #: The flow as the page prints it.
 _CAREFUL = '''
-from typing import NotRequired
-
 from hmz.flows import (
     Agent,
     AgentCollection,
-    EnvCollection,
-    FlowContext,
-    FlowParams,
     GoalCommandAgentMixin,
-    LocalEnv,
     Permission,
     flow,
 )
@@ -48,21 +42,15 @@ class Coder(Agent, GoalCommandAgentMixin):
 
 class Agents(AgentCollection):
     coder: Coder
-    reviewer: NotRequired[Agent]
+    reviewer: Agent | None = None
 
 
-class Envs(EnvCollection):
-    workspace: LocalEnv
-
-
-@flow(agents=Agents, envs=Envs, params=FlowParams)
-async def careful(
-    task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
-) -> str:
+@flow
+async def careful(task: str, agents: Agents) -> str:
     """A coder pursues the task; a reviewer, if given, reads the change."""
-    coder = agents["coder"]
+    coder = agents.coder
     said = await coder.run(f"/goal {task}", session=await coder.spawn())
-    reviewer = agents.get("reviewer")
+    reviewer = agents.reviewer
     if reviewer is None:
         return said
     reader = reviewer.derive(permission=Permission(preset="read-only"))

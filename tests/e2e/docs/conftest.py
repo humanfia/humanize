@@ -1,10 +1,10 @@
 """The world the docs' pictures are taken in: a made-up person, machine and project.
 
-Never in CI, and no real agent runs here: like `e2e/web`, every agent is a stand-in
-and nothing is fetched. Run a file by naming it: `uv run pytest
-e2e/docs/test_docs_<page>.py`. `shots.py` beside this says how a picture is taken
--- every one twice, light and dark, from the one run of a scene -- and this says what there is
-to take one of.
+Never in CI, and no real agent runs here: like `tests/e2e/web`, every agent is a stand-in
+and nothing is fetched. Run a file by naming it:
+`uv run pytest tests/e2e/docs/test_docs_<page>.py`. `shots.py` beside this says how a
+picture is taken -- every one twice, light and dark, from the one run of a scene -- and this
+says what there is to take one of.
 
 A scene asks for `world`, and has:
 
@@ -13,7 +13,8 @@ A scene asks for `world`, and has:
   own directories where a person's are (`~/.config/hmz`, `~/.local/share/hmz`,
   `~/.local/state/hmz`, `~/.cache/hmz`), all under a temporary directory with no
   name of this machine's in it;
-- this machine's daemon, held in the test's process (the `daemon` fixture);
+- this machine's daemon, a process of its own that is spoken to over its socket (the
+  `daemon` fixture; `--daemon` chooses which);
 - a stand-in `claude` as the only coding agent, serving `claude-haiku-4-5` and
   `claude-opus-4-1`, which answers what `World.says` scripts for it;
 - the stand-in loops installed as flows (`goal`, `ralph_loop`, `rlar`, `stateful_ralph`,
@@ -90,6 +91,7 @@ __all__ = [
     "PROJECT",
     "USER",
     "World",
+    "finds_flows",
     "flow_files",
     "manifest",
     "official",
@@ -188,6 +190,12 @@ def write_flow(at: Path, source: str, **said: Any) -> None:
     at.mkdir(parents=True, exist_ok=True)
     (at / "__init__.py").write_text(source)
     (at / "hmz.toml").write_text(manifest(at.name, source, **said))
+
+
+def finds_flows(world: World) -> None:
+    """Has pytest import the project's flows by name, as the pages that test one say to."""
+    with (world.workspace / "pyproject.toml").open("a") as project:
+        project.write('\n[tool.pytest.ini_options]\npythonpath = [".hmz/flows"]\n')
 
 
 #: What the machine is said to have: its CPUs, and its memory in bytes.
@@ -432,13 +440,16 @@ class _Stage:
 
 
 @pytest.fixture
-def _stage(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Stage]:
+def _stage(_temporary: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[_Stage]:
     """A home, a project and a `bin/` under a temporary directory with no name of ours in it.
 
     Not pytest's `tmp_path`, which is named after whoever runs the suite: a path a picture
-    shows is `/private/tmp/hmz-<random>/alex/shop`, or `~/shop`.
+    shows is `/private/tmp/hmz-<random>/alex/shop`, or `~/shop`. Off a Mac, where the scenes are
+    checked and no picture is kept (`HMZ_SHOTS_TO`), it is among the session's directories,
+    which a fence can be put round.
     """
-    base = Path(tempfile.mkdtemp(prefix="hmz-", dir="/private/tmp"))
+    kept = Path("/private/tmp") if sys.platform == "darwin" else _temporary
+    base = Path(tempfile.mkdtemp(prefix="hmz-", dir=kept))
     stage = _Stage(base, base / USER, base / USER / PROJECT, base / "bin")
     for one in (stage.workspace, stage.bin, base / "site"):
         one.mkdir(parents=True)
@@ -568,8 +579,9 @@ def official(
 
 
 @pytest.fixture(autouse=True, scope="session")
-def _studio() -> Iterator[None]:
-    """Shuts the pictures' own browser after the last scene."""
+def _studio(_suite_places: None) -> Iterator[None]:
+    """Keeps the pictures' own browser open from the first scene to the last."""
+    shots.opens()
     yield
     shots.shut()
 

@@ -28,37 +28,20 @@ _TASK = "Add a discount code to checkout"
 
 #: The flow as the page prints it.
 _TIDY = '''
-from hmz.flows import (
-    Agent,
-    AgentCollection,
-    EnvCollection,
-    FlowContext,
-    FlowParams,
-    LocalEnv,
-    flow,
-)
+from hmz.flows import Agent, FlowContext, FlowParams, LocalEnv, flow
 
 AGAIN = "Read your change again. Fix anything wrong or missing."
-
-
-class Agents(AgentCollection):
-    coder: Agent
-
-
-class Envs(EnvCollection):
-    workspace: LocalEnv
 
 
 class Params(FlowParams):
     rounds: int = 1
 
 
-@flow(agents=Agents, envs=Envs, params=Params)
+@flow
 async def tidy(
-    task: str, *, agents: Agents, envs: Envs, params: Params, ctx: FlowContext
+    task: str, coder: Agent, workspace: LocalEnv, params: Params, ctx: FlowContext
 ) -> str:
     """Do the task, then read it over and fix it."""
-    coder = agents["coder"]
     session = await coder.spawn()
     said = await coder.run(task, session=session)
     for _ in range(params.rounds):
@@ -66,17 +49,14 @@ async def tidy(
     return said
 
 
-@flow(agents=Agents, envs=Envs, params=FlowParams, name="once")
-async def tidy_once(
-    task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
-) -> str:
+@flow(name="once")
+async def tidy_once(task: str, coder: Agent) -> str:
     """Do the task in one turn."""
-    coder = agents["coder"]
     return await coder.run(task, session=await coder.spawn())
 '''
 
 #: The same flow without a positional task parameter.
-_WRONG = _TIDY.replace("task: str, *,", "*,", 1)
+_WRONG = _TIDY.replace("task: str, ", "", 1)
 
 #: What the agent says when told the task, and when told to read it again.
 _SAYS = {

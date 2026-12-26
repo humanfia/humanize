@@ -110,6 +110,10 @@ A picture that does not draw as its screenshot fails saying which file it is and
 differ, and neither of its two files is written. Set `HMZ_SHOTS_KEEP` to a directory to
 have both kept there, and look at them.
 
+The pictures the docs show are made on a Mac, in its fonts. To check that the scenes still run,
+there or on Linux, set `HMZ_SHOTS_TO` to a directory to have every picture written there and
+those of the docs left alone.
+
 Names and sizes
 ===============
 
@@ -209,8 +213,12 @@ __all__ = [
     "web",
 ]
 
-#: Where the pictures are written: what the docs serve as `/shots/<name>.svg`.
-SHOTS = Path(__file__).resolve().parents[3] / "docs" / "public" / "shots"
+#: Where the pictures are written: what the docs serve as `/shots/<name>.svg`, or the directory
+#: `HMZ_SHOTS_TO` names.
+SHOTS = Path(
+    os.environ.get("HMZ_SHOTS_TO")
+    or Path(__file__).resolve().parents[3] / "docs" / "public" / "shots"
+)
 
 #: The two sides every picture is written on: light (False), then dark (True). The light one
 #: is `<name>.svg` and the dark one `<name>.dark.svg`, which the docs show by their theme.
@@ -782,6 +790,16 @@ def _document(
 # --------------------------------------------------------------------------------------
 
 
+#: Has a page place its letters as print does, to a fraction of a pixel. A Mac always does; on
+#: Linux Chromium puts them on whole ones on a screen, and what is printed is not what is shown.
+_PRECISE = """() => {
+  if (window.__hmzPrecise) return;
+  window.__hmzPrecise = new CSSStyleSheet();
+  window.__hmzPrecise.replaceSync("* { text-rendering: geometricPrecision !important }");
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, window.__hmzPrecise];
+}"""
+
+
 def _take(
     page: Page,
     defs: Mapping[bool, _Defs],
@@ -827,6 +845,10 @@ def _take(
     assert size is not None, "the page has no window"
     whole = _Box(0, 0, size["width"], size["height"])
     at = at or whole
+    if sys.platform != "darwin":
+        for frame in page.frames:
+            with contextlib.suppress(Exception):
+                frame.evaluate(_PRECISE)
     page.evaluate(_SETTLED)
     was = _dark(page)
     # As the scene left it first: nothing is turned for that one.
@@ -1286,6 +1308,15 @@ class _Studio:
 
 
 _studio = _Studio()
+
+
+def opens() -> None:
+    """Opens the pictures' own browser: once, before the first scene of a session.
+
+    Not in a scene: what is left running in a test's own runtime directory is ended with that
+    test (`tests.support.daemons`), and this is for every scene.
+    """
+    _studio.does(lambda _: None)
 
 
 def shut() -> None:

@@ -52,7 +52,7 @@ from hmz.flows import (
 class Coder(Agent):
     """Changes the project, but not what is vendored in it."""
 
-    _permission = Permission(
+    permission = Permission(
         preset="workspace-write",
         network=False,
         granular=(read_only("./vendor"), deny("~/.ssh")),
@@ -62,8 +62,8 @@ class Coder(Agent):
 class Reviewer(Agent):
     """Reads the change by the house style and changes nothing."""
 
-    _permission = Permission(preset="read-only")
-    _skills = ("house-style",)
+    permission = Permission(preset="read-only")
+    skills = ("house-style",)
 
 
 class Agents(AgentCollection):

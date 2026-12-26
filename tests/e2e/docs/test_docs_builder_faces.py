@@ -3,8 +3,8 @@
 The flow is the page's own, `gate`, written into the project word for word as the page has
 it, beside its face `review.html`: an agent does the task, and the person reviews the change
 file by file in the face. It is shown in the app, switched to the plain form and back, given
-a face that never listens, asked in the terminal, and run under test with a scripted person.
-Run it by naming it: `uv run pytest e2e/docs/test_docs_builder_faces.py`.
+a face that never listens, and asked in the terminal. Run it by naming it:
+`uv run pytest e2e/docs/test_docs_builder_faces.py`.
 """
 
 from __future__ import annotations
@@ -155,33 +155,6 @@ _FACE = r"""<!doctype html>
 _DEAF = """<!doctype html>
 <meta charset="utf-8" />
 <p>Review</p>
-"""
-
-#: The test, as the page prints it.
-_TEST = """import asyncio
-
-from hmz.flows import Face
-from hmz.sdk import fakes
-
-
-def test_asked_in_the_face_and_sent_back_once() -> None:
-    you = fakes.FakeOutworlder(
-        reply=[
-            {"verdict": "request changes", "notes": "add a test"},
-            {"verdict": "approve"},
-        ]
-    )
-    coder = fakes.FakeAgentDriver(reply=["done", "added a test"])
-    result = asyncio.run(
-        fakes.run_fake(
-            "@local/gate", "add a discount code", agents={"coder": coder}, outworlder=you
-        )
-    )
-    assert result == "approved"
-    assert coder.prompts == ["add a discount code", "add a test"]
-    face = Face.file("../.hmz/flows/gate/review.html")
-    assert [ask.face for ask in you.asks] == [face.hash, face.hash]
-    assert you.asks[0].context[0]["kind"] == "diff"
 """
 
 _CHECKOUT = '''"""Paying for a cart."""
@@ -341,9 +314,3 @@ async def test_the_terminal_asks_the_form(world: World) -> None:
         await shows(pilot, "Ship this change?", "The custom view is in the web page")
         await _settled(pilot, 1.0)
         shots.tui(app, f"{_PAGE}-terminal")
-
-
-def test_the_flow_is_tested_with_a_scripted_person(world: World) -> None:
-    _own(world)
-    (world.workspace / "tests" / "test_gate.py").write_text(_TEST)
-    shots.cli(["pytest", "-q", "tests/test_gate.py"], f"{_PAGE}-test", columns=72)

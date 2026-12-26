@@ -80,9 +80,10 @@ uv run playwright install chromium
 uv run pytest tests/e2e/docs/test_docs_<page>.py
 ```
 
-The scenes stage their world under `/private/tmp` and draw in a Mac's fonts, so they run on a
-Mac. Commit the generated light and dark SVGs under `docs/public/shots/` with the scenes that
-made them.
+The pictures are drawn in a Mac's fonts, so take those to commit on a Mac, and commit the
+generated light and dark SVGs under `docs/public/shots/` with the scenes that made them. The
+scenes run on Linux too, which checks that they still agree with the product: give them
+another directory to write to, as `HMZ_SHOTS_TO=<directory>`, and commit none of those.
 
 Name a picture `<page>-<what>`, lower case with dashes, such as `chat-new`. A still is held to
 200 kB and a reel to 500 kB, the most the commit hook lets a file be, each of its two files by

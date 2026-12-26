@@ -48,11 +48,11 @@ class Agents(AgentCollection):
 class Box(Env, ShellEnvMixin, CPUEnvMixin, MemoryEnvMixin, GPUEnvMixin, ImageEnvMixin):
     """Where the training runs."""
 
-    _cpu_count = 4
-    _memory = 8 << 30  # bytes: 8 GiB
-    _gpu_count = 1
-    _gpu_memory = 24 << 30  # bytes per GPU
-    _image = "pytorch/pytorch:latest"
+    cpu_count = 4
+    memory = 8 << 30  # bytes: 8 GiB
+    gpu_count = 1
+    gpu_memory = 24 << 30  # bytes per GPU
+    image = "pytorch/pytorch:latest"
 
 
 class Envs(EnvCollection):

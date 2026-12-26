@@ -67,7 +67,7 @@ class Verdict(pydantic.BaseModel):
 class Reviewer(Agent):
     """Reads the work and changes nothing."""
 
-    _permission = Permission("read-only")
+    permission = Permission("read-only")
 
 
 class Agents(AgentCollection):
