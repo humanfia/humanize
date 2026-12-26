@@ -13,7 +13,7 @@ use super::admission::{Admission, Grounds, conflict};
 use crate::seam::Failure;
 use crate::seam::flow::Engine;
 use crate::seam::money::Usage;
-use crate::seam::run::{Derived, EpicSpec, HeldEnv, LiveCall, Outcome, Outworlder, Running, Told};
+use crate::seam::run::{EpicSpec, HeldEnv, LiveCall, Outcome, Outworlder, Running, Told};
 
 /// Makes the epics of one process.
 pub struct Epics {
@@ -92,9 +92,6 @@ impl Running for Admitted {
     }
     fn envs(&self) -> Vec<HeldEnv> {
         self.running.envs()
-    }
-    fn derived(&self, held: &HeldEnv) -> Derived {
-        self.running.derived(held)
     }
     fn calls(&self) -> Vec<LiveCall> {
         self.running.calls()

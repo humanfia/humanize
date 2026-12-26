@@ -378,20 +378,14 @@ impl Running for Flowing {
                 id,
                 role: one.role.clone(),
                 driver: one.place.driver.clone(),
+                derived: Derived {
+                    chain: one.chain.clone(),
+                    parent: one.parent.clone(),
+                    declared: (*one.declared).clone(),
+                },
             }
         });
         all.collect()
-    }
-
-    fn derived(&self, held: &HeldEnv) -> Derived {
-        let all = lock(&self.epic.held);
-        let mut all = all.iter();
-        let one = all.find(|one| Arc::ptr_eq(&one.place.driver, &held.driver));
-        one.map_or_else(Derived::default, |one| Derived {
-            chain: one.chain.clone(),
-            parent: one.parent.clone(),
-            declared: (*one.declared).clone(),
-        })
     }
 
     fn calls(&self) -> Vec<LiveCall> {
