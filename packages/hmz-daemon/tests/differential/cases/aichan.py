@@ -70,9 +70,9 @@ def scripted(on: Side) -> None:
 def settled(on: Side) -> None:
     """Has what both hosts do for this harness, each its own way, read the same.
 
-    Python has it in a process of its own: it keeps its sessions where that says, and calls her
-    tools itself, so that it is told of one that fails without what kind of failure that is. One
-    that asks for them over their server, as every other does, is told it by either.
+    Python has it in a process of its own: it calls her tools itself, so that it is told of one
+    that fails without what kind of failure that is. One that asks for them over their server, as
+    every other does, is told it by either.
     """
     for one in on.kept:
         told = one.get("told", {})
@@ -84,23 +84,6 @@ def settled(on: Side) -> None:
                 told["text"] = f"failed: {_failure(why)}"
             case ("said", _, said) if said.startswith("{"):
                 told["text"] = {"said": json.loads(said)}
-    if on.side == "rust":
-        return
-    own = str(on.home / ".scripted")
-    kept: dict[str, Path] = {}
-    for record in (on.data / "hmz/chats").glob("*/*/chat.jsonl"):
-        text = record.read_text()
-        for line in map(json.loads, text.splitlines()):
-            if line["event"] == "opened" and line["where"] == own:
-                kept[line["agent"]] = record.parent / "sessions/scripted"
-        record.write_text(text.replace(json.dumps(own), '"sessions/scripted"'))
-    for one in on.kept:
-        told = one.get("told", {})
-        if told.get("kept") == own:
-            told["kept"] = str(kept[told["agent"]])
-        elif isinstance(told.get("text"), str) and own in told["text"]:
-            # Why the one conversation of the case could not be carried on.
-            told["text"] = told["text"].replace(own, str(next(iter(kept.values()))))
 
 
 def _failure(why: str) -> str:

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic.errors import PydanticInvalidForJsonSchema
 from pydantic.json_schema import GenerateJsonSchema
 
-from .capabilities import names_of
+from .capabilities import machine_mixins_of, names_of
 from .saying import permission_said
 
 if TYPE_CHECKING:
@@ -95,7 +95,9 @@ def _env(role: EnvRole) -> dict[str, Any]:
         "name": role.name,
         "required": role.required,
         "local": asked.local,
-        "capabilities": names_of(asked.capabilities),
+        "capabilities": names_of(
+            asked.capabilities | machine_mixins_of(asked.declared)
+        ),
     }
     if asked.driver is not None:
         said["driver"] = str(asked.driver)

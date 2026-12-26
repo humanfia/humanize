@@ -80,10 +80,11 @@ async fn supervises(controller: &Arc<dyn Controller>) -> Result<bool, Failure> {
     Ok(turn.running.wait().await == Status::Exited(0))
 }
 
-/// Whether a CLI that ran where a record says so (`ran_at`) keeps its conversations with those of
-/// its run: by being told to, by having the paths of its home answered, which a machine that
-/// `supervises` does, or linked, or by having what it logs on another machine copied.
-fn is_kept(profile: &Profile, ran: &str, supervises: bool) -> bool {
+/// Whether a CLI that ran where a record says so (`ran_at`), for work here or `is_away`, keeps its
+/// conversations with those of its run: by being told to, by having the paths of its home
+/// answered, which a machine that `supervises` does, or linked, or by having what it logs on
+/// another machine copied.
+fn is_kept(profile: &Profile, (is_away, ran): (bool, &str), supervises: bool) -> bool {
     let sessions = profile.sessions.as_deref().unwrap_or_default();
     // One whose process is here, whether its work is or not.
     let is_here = matches!(ran, "" | "local");
@@ -92,6 +93,8 @@ fn is_kept(profile: &Profile, ran: &str, supervises: bool) -> bool {
     }
     profile.told == Some(true)
         || match ran {
+            // Where it runs is not known yet: it has nothing written down anywhere else.
+            "" if is_away => true,
             "" => supervises || is_linked(profile, sessions),
             "local" => true,
             _ => !profile.logs.is_empty(),
@@ -135,8 +138,14 @@ impl Harnesses {
     }
 
     /// Has [`Self::homes`] know of this machine what it goes by for a CLI that runs so.
-    pub(super) async fn looks(&self, profile: &Profile, sessions: &Path, ran: &str) {
-        let is_told = [true, false].map(|able| is_kept(profile, ran, able));
+    pub(super) async fn looks(
+        &self,
+        profile: &Profile,
+        sessions: &Path,
+        (placement, ran): (&Placement, &str),
+    ) {
+        let at = (placement.anchor.is_some(), ran);
+        let is_told = [true, false].map(|able| is_kept(profile, at, able));
         if is_told[0] != is_told[1] && self.keeps(sessions) {
             self.supervising.asks().await;
         }
@@ -154,7 +163,8 @@ impl Harnesses {
         // A harness somebody added is the protocol's, which says nothing of where it keeps any.
         let profile = profile.filter(|_| plan.command.is_none())?;
         let is_able = self.supervising.is_able();
-        if is_kept(profile, ran, is_able) && self.keeps(sessions) {
+        let at = (placement.anchor.is_some(), ran);
+        if is_kept(profile, at, is_able) && self.keeps(sessions) {
             return None;
         }
         Some(own(plan, profile, placement))
@@ -180,32 +190,37 @@ mod tests {
             serde_json::from_value::<Profile>(said).unwrap()
         };
         let logs = json!(["sessions/*.jsonl"]);
-        // Here, for work here, on a machine that supervises and on one that does not; here, for
-        // work elsewhere; and on the machine of its work.
+        // Here, for work here, on a machine that supervises and on one that does not; for work
+        // elsewhere, where it is not known yet where it runs, here, and on the machine of its work.
         for (more, kept) in [
-            (json!({}), [false; 4]),
-            (json!({"logs": logs}), [false, false, false, true]),
+            (json!({}), [false; 5]),
+            (json!({"logs": logs}), [false, false, false, false, true]),
             (
                 json!({"sessions": ["sessions"]}),
-                [true, false, true, false],
+                [true, false, true, true, false],
             ),
             (
                 json!({"sessions": ["sessions"], "logs": logs}),
-                [true, false, true, true],
+                [true, false, true, true, true],
             ),
-            (json!({"sessions": ["sessions"], "told": true}), [true; 4]),
+            (json!({"sessions": ["sessions"], "told": true}), [true; 5]),
             (
                 json!({"sessions": ["sessions"], "lodges": "skills"}),
-                [true, true, true, false],
+                [true, true, true, true, false],
             ),
             (
                 json!({"sessions": ["own/sessions"], "lodges": "skills"}),
-                [true, false, true, false],
+                [true, false, true, true, false],
             ),
         ] {
             let profile = of(more.clone());
-            let ran = [("", true), ("", false), ("local", false), ("env", false)];
-            let found = ran.map(|(ran, able)| is_kept(&profile, ran, able));
+            let found = [
+                is_kept(&profile, (false, ""), true),
+                is_kept(&profile, (false, ""), false),
+                is_kept(&profile, (true, ""), false),
+                is_kept(&profile, (true, "local"), false),
+                is_kept(&profile, (true, "env"), false),
+            ];
             assert_eq!(found, kept, "{more}");
         }
     }

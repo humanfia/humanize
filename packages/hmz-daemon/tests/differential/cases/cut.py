@@ -19,20 +19,26 @@ if TYPE_CHECKING:
 
     from sides import Session, Side
 
-#: What the module of the flows does first: it goes no further while it is held, whoever loads it.
+#: What the module of the flows does first: it goes no further while it is held, whoever loads it,
+#: or while its host is held, where that is who does.
 HOLDS = """
+import os
 import time
 from pathlib import Path
 
 _at = Path(__file__).parent.parent
-while (_at / "held").exists():
+_host = (_at / "host").read_text() if (_at / "host").exists() else ""
+_by = ["any"]
+if _host in (str(os.getpid()), str(os.getppid())):
+    _by.append("host")
+while any((_at / f"held-{one}").exists() for one in _by):
     (_at / "asked").touch()
     time.sleep(0.02)
 """
 
 
-def ready(on: Side, held: bool) -> tuple[Session, str, dict[str, Any]]:
-    """A client attached, and what a start is given, whose flow is `held` as it is first loaded."""
+def ready(on: Side, held: str) -> tuple[Session, str, dict[str, Any]]:
+    """A client attached, and what a start is given, whose flow is held as `held` loads it."""
     on.program("claude", standin())
     flow = flows(on)
     (on.project / "works/__init__.py").write_text(HOLDS + WORKS)
@@ -42,7 +48,7 @@ def ready(on: Side, held: bool) -> tuple[Session, str, dict[str, Any]]:
         str(quietly(on, client, "hosts.list")["held"][0]["pid"])
     )
     if held:
-        (on.project / "held").touch()
+        (on.project / f"held-{held}").touch()
     given = {
         "flow": flow, "task": "hi", "agents": {"worker": AGENT}, "budget": {"cost": 5},
         "params": {"how": "returns" if held else "waits"},
@@ -50,7 +56,7 @@ def ready(on: Side, held: bool) -> tuple[Session, str, dict[str, Any]]:
     return client, sub, given
 
 
-def cut(on: Side, held: bool, cuts: Callable[[Side, Session], Session]) -> None:
+def cut(on: Side, held: str, cuts: Callable[[Side, Session], Session]) -> None:
     """Has a start held, cuts it short, and tells what became of it and of the one after it."""
     client, sub, given = ready(on, held)
     asked = {"sub": sub, "idem": "once", **given}
@@ -59,7 +65,7 @@ def cut(on: Side, held: bool, cuts: Callable[[Side, Session], Session]) -> None:
     until(at.exists, "nothing was held")
     time.sleep(1)
     other = cuts(on, client)
-    (on.project / "held").unlink(missing_ok=True)
+    (on.project / f"held-{held}").unlink(missing_ok=True)
     where = str(on.project)
 
     def rows() -> list[dict[str, Any]]:
@@ -103,7 +109,7 @@ def daemon(on: Side, client: Session) -> Session:
 
 def host(on: Side, client: Session) -> Session:
     os.kill(int((on.project / "host").read_text()), signal.SIGKILL)
-    (on.project / "held").unlink(missing_ok=True)
+    (on.project / "held-any").unlink(missing_ok=True)
     said = client.hears()
     while said is not None and said.get("id") != "x":
         said = client.hears()
@@ -120,13 +126,14 @@ def leaves(on: Side, client: Session) -> Session:
 
 
 @case(drives=True)
-def daemon_as_its_flow_is_asked(on: Side) -> None:
-    cut(on, True, daemon)
+def daemon_as_the_host_asks_its_flow(on: Side) -> None:
+    # Held before, the daemon of Python has asked its host for nothing yet.
+    cut(on, "host", daemon)
 
 
 @case(drives=True)
 def daemon_as_it_goes(on: Side) -> None:
-    cut(on, False, daemon)
+    cut(on, "", daemon)
 
 
 @case(
@@ -139,7 +146,7 @@ def daemon_as_it_goes(on: Side) -> None:
     },
 )
 def host_as_its_flow_is_asked(on: Side) -> None:
-    cut(on, True, host)
+    cut(on, "any", host)
 
 
 @case(
@@ -152,9 +159,9 @@ def host_as_its_flow_is_asked(on: Side) -> None:
     },
 )
 def client_as_its_flow_is_asked(on: Side) -> None:
-    cut(on, True, leaves)
+    cut(on, "any", leaves)
 
 
 @case(drives=True)
 def client_as_it_goes(on: Side) -> None:
-    cut(on, False, leaves)
+    cut(on, "", leaves)

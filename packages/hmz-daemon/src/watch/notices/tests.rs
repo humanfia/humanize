@@ -208,6 +208,129 @@ fn a_turn_taken_between_two_looks_is_told_by_what_it_spent() {
     assert!(watched.looks(&next).is_empty());
 }
 
+/// REQ-DAEMON-039: a look may find a turn done and nothing waiting yet, as the chat is about to
+/// ask for its next line, or has been given an empty one and is closing.
+#[test]
+fn req_daemon_039_a_turn_done_is_told_though_a_look_found_nothing_waiting() {
+    let named = json!({"flow": "", "epic": "", "chat": "c1"});
+    let ended = json!({"ended": with(over("stopped", 5_000.0, ""), named)});
+    for (first, later) in [("PT1S", "PT2S"), ("PT2S", "PT2S")] {
+        let going = with(chat("running", None), spent(3, first));
+        let between = with(chat("done", None), spent(7, later));
+        for after in [
+            with(chat("done", Some("q2")), spent(7, later)),
+            with(chat("done", None), ended.clone()),
+        ] {
+            let watched = Watched::at(&going);
+            for _ in 0..2 {
+                assert!(watched.looks(&between).is_empty());
+            }
+            assert_eq!(watched.kinds(&after), ["done"]);
+            assert!(watched.looks(&after).is_empty());
+        }
+    }
+}
+
+/// REQ-DAEMON-039: a turn that a chat took and ended with since it was last looked at is told by
+/// what it spent.
+#[test]
+fn req_daemon_039_a_turn_a_chat_ends_with_between_two_looks_is_told() {
+    let named = json!({"flow": "", "epic": "", "chat": "c1"});
+    let ended = json!({"ended": with(over("stopped", 5_000.0, ""), named)});
+    let ended = with(chat("done", None), ended);
+    let listening = with(chat("done", Some("q1")), spent(3, "PT1S"));
+    for (came_to, kinds) in [
+        (spent(3, "PT1S")["usage"].clone(), &[][..]),
+        (spent(7, "PT2S")["usage"].clone(), &["done"]),
+        // A runner of an earlier release does not say.
+        (Value::Null, &[]),
+    ] {
+        let watched = Watched::at(&listening);
+        let ended = with(ended.clone(), json!({"spent": came_to}));
+        assert_eq!(watched.kinds(&ended), kinds, "{came_to}");
+        // Nor is what was over when the daemon came any news.
+        assert!(Watched::at(&ended).looks(&ended).is_empty());
+    }
+}
+
+/// What a chat does next.
+#[derive(Debug, Clone, Copy)]
+enum Does {
+    Turn,
+    Command,
+}
+
+/// How a chat stands from one moment to the next, each with how many turns it has ended and
+/// whether that is to be told by then: as it waits for its next line, and once it has ended.
+fn moments(carried: bool, does: &[Does]) -> Vec<(Value, usize, bool)> {
+    let host = json!({"pid": 1, "started": "1970-01-01T00:16:41Z", "run": 1});
+    let (mut turns, mut questions, mut said) = (0_usize, 0, Vec::new());
+    let mut stands = |turn: &str, listens: bool, turns: usize, spends: usize| {
+        questions += usize::from(listens);
+        let question = format!("q{questions}");
+        let status = chat(turn, listens.then_some(question.as_str()));
+        let usage = spent(spends as u64, &format!("PT{turns}S"));
+        said.push((with(with(status, usage), host.clone()), turns, listens));
+    };
+    let first = (!carried).then_some(&Does::Turn);
+    if carried {
+        stands("done", false, 0, 0);
+        stands("done", true, 0, 0);
+    }
+    for one in first.into_iter().chain(does) {
+        // The line is taken, and nothing has come of it.
+        if turns > 0 || carried {
+            stands("done", false, turns, turns * 7);
+        }
+        if matches!(one, Does::Turn) {
+            stands("running", false, turns, turns * 7);
+            stands("running", false, turns, turns * 7 + 3);
+            turns += 1;
+            stands("done", false, turns, turns * 7);
+        }
+        stands("done", true, turns, turns * 7);
+    }
+    stands("done", false, turns, turns * 7);
+    let (mut last, ..) = said.last().unwrap().clone();
+    let named = json!({"flow": "", "epic": "", "chat": "c1"});
+    last["spent"] = last["usage"].take();
+    last["ended"] = with(over("stopped", 5_000.0, ""), named);
+    last["ended"]["run"] = json!(1);
+    said.push((last, turns, true));
+    said
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(400))]
+
+    /// REQ-DAEMON-039: whichever moments of a chat are looked at, a look that finds it waiting or
+    /// ended tells that a turn is done where one has ended since the last that did, and once; and
+    /// no other tells of anything.
+    #[test]
+    fn req_daemon_039_every_turn_of_a_chat_is_told_whenever_it_is_looked_at(
+        carried in any::<bool>(),
+        does in prop::collection::vec(prop_oneof![Just(Does::Turn), Just(Does::Command)], 0..5),
+        looked in prop::collection::vec(0_usize..3, 40),
+    ) {
+        let watched = Watched::at(&json!({"attached": 0}));
+        let mut told = 0;
+        let moments = moments(carried, &does);
+        let last = moments.len() - 1;
+        for (at, (status, turns, tells)) in moments.iter().enumerate() {
+            // Each moment is passed over, or looked at once or twice.
+            for _ in 0..looked[at].max(usize::from(at == last)) {
+                let due = *tells && *turns > told;
+                let kinds = watched.kinds(status);
+                prop_assert_eq!(kinds, vec!["done"; usize::from(due)], "{} {}", at, status);
+                if due {
+                    told = *turns;
+                }
+            }
+        }
+        prop_assert_eq!(told, moments[last].1);
+    }
+}
+
 #[test]
 fn a_chat_another_host_carries_on_is_no_news_until_it_takes_a_turn() {
     let host = |pid: u64, question: &str, spent: Value| {

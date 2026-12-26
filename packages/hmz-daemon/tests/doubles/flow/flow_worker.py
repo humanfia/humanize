@@ -88,6 +88,8 @@ def main() -> None:
         """Does the task of a `flow.run`, and gives what it is answered with, if it is yet."""
         spec = json.loads((HERE / "spec.json").read_text())
         given = {name: run[name] for name in ("agents", "envs", "pools", "default_env")}
+        # Where the flow is put, where that was said, is where its own roles are.
+        given |= {name: run[name] for name in ("flow_env",) if name in run}
         call = asks(
             "call.begin",
             {

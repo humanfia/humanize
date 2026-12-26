@@ -7,10 +7,12 @@ names. Covers REQ-CLI-010, REQ-DAEMON-013 and REQ-FLOW-009.
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
 
+from hmz.sdk.client import Client
 from tests.support.doubles_core import hmz_run, write_flow
 
 #: Every epic here is held by a daemon of the test's own.
@@ -22,8 +24,8 @@ import json
 import pathlib
 
 from hmz.flows import (
-    AgentCollection, Env, EnvCollection, FlowParams, GPUEnvMixin, LocalEnv, ShellEnvMixin,
-    current_env, flow,
+    AgentCollection, Env, EnvCollection, FlowParams, GPUEnvMixin, ImageEnvMixin, LocalEnv,
+    ShellEnvMixin, current_env, flow,
 )
 
 
@@ -72,7 +74,36 @@ class Asks(EnvCollection):
 @flow
 async def big(task, *, agents: AgentCollection, envs: Asks, params: Params, ctx):
     pathlib.Path(params.out).write_text("ran")
+
+
+class Boxed(Env, ShellEnvMixin, ImageEnvMixin): ...
+
+
+class BoxedHere(LocalEnv, ShellEnvMixin, ImageEnvMixin): ...
+
+
+class Boxes(EnvCollection):
+    box: Boxed
+
+
+class BoxesHere(EnvCollection):
+    box: BoxedHere
+
+
+@flow
+async def boxed(task, *, agents: AgentCollection, envs: Boxes, params: Params, ctx):
+    pathlib.Path(params.out).write_text(await pwd(envs["box"]))
+
+
+@flow
+async def boxed_here(
+    task, *, agents: AgentCollection, envs: BoxesHere, params: Params, ctx
+):
+    pathlib.Path(params.out).write_text(await pwd(envs["box"]))
 """
+
+#: The daemon tests' own env driver, whose machines are directories of this one.
+DOUBLE = Path(__file__).parents[2] / "packages/hmz-daemon/tests/doubles/env"
 
 
 @pytest.fixture
@@ -134,6 +165,48 @@ def test_req_daemon_013_a_local_env_role_is_held_to_what_it_declares(
     assert went.returncode != 0
     assert "'repo' needs 64 GPUs" in went.stderr
     assert not out.exists()
+
+
+@pytest.fixture
+def drivers(tmp_path: Path) -> None:
+    """Two env drivers, of which `cpus` lists what it serves of a machine, not `silent`."""
+    said = (DOUBLE / "hmz.toml").read_text()
+    all_of_it = 'env-mixins = ["cpu", "memory", "gpu", "image"]'
+    assert all_of_it in said
+    for name, serves in (("cpus", 'env-mixins = ["cpu"]'), ("silent", "")):
+        at = tmp_path / "drivers" / name
+        shutil.copytree(DOUBLE, at, ignore=shutil.ignore_patterns("__pycache__"))
+        manifest = said.replace(all_of_it, serves).replace('"double"', f'"{name}"')
+        (at / "hmz.toml").write_text(manifest)
+        with Client.local() as hmz:
+            hmz.envdrivers.install(str(at))
+
+
+@pytest.mark.usefixtures("drivers")
+@pytest.mark.parametrize(
+    ("entry", "given"),
+    [
+        ("boxed", ("-e", "box=")),
+        ("boxed_here", ("-e", "box=")),
+        ("boxed_here", ("--flow-env", "")),
+    ],
+)
+def test_req_daemon_011_a_role_goes_nowhere_that_says_it_lacks_a_mixin_of_it(
+    tmp_path: Path, named: str, there: Path, entry: str, given: tuple[str, str]
+) -> None:
+    """What a flow of Python declares of a machine is told, and held to what a driver lists."""
+    out = tmp_path / "out.json"
+    line = ("-f", f"{named}:{entry}", "-p", f"out={out},budget.duration=60")
+    option, role = given
+    went = hmz_run(*line, option, f"{role}cpus{there}", "go")
+    assert went.returncode != 0
+    says = "'box' needs ImageEnvMixin, which a cpus environment does not support"
+    assert says in went.stderr
+    assert not out.exists()
+    # One that does not say what it serves is not known to lack it.
+    went = hmz_run(*line, option, f"{role}silent{there}", "go")
+    assert went.returncode == 0, went.stderr
+    assert out.read_text() == str(there)
 
 
 def test_req_cli_010_a_local_env_role_is_given_once(

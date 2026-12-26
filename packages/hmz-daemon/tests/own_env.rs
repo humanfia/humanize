@@ -28,8 +28,9 @@ fn role(name: &str, local: bool, more: &Value) -> Value {
 impl Home {
     fn new() -> Self {
         let env = IsolatedEnv::new();
-        // Two whose machines are directories here, one of which serves nothing of a machine.
-        for id in ["double", "bare"] {
+        // Three whose machines are directories here: one that serves all there is of a machine, one
+        // that says it serves none of it, and one that does not say.
+        for id in ["double", "bare", "silent"] {
             let to = env.data.join("hmz/envdrivers").join(id);
             std::fs::create_dir_all(&to).unwrap();
             for one in std::fs::read_dir(double("env")).unwrap().flatten() {
@@ -37,12 +38,14 @@ impl Home {
                     std::fs::copy(one.path(), to.join(one.file_name())).unwrap();
                 }
             }
-            if id == "bare" {
+            if id != "double" {
                 let manifest = std::fs::read_to_string(to.join("hmz.toml")).unwrap();
-                let manifest = manifest.replace("id = \"double\"", "id = \"bare\"");
-                let serves = manifest
-                    .lines()
-                    .filter(|one| !one.starts_with("env-mixins"));
+                let manifest = manifest.replace("id = \"double\"", &format!("id = \"{id}\""));
+                let serves = manifest.lines().filter_map(|one| {
+                    let of_it = one.starts_with("env-mixins");
+                    let none = (id == "bare").then_some("env-mixins = []");
+                    if of_it { none } else { Some(one) }
+                });
                 let manifest = serves.collect::<Vec<_>>().join("\n");
                 std::fs::write(to.join("hmz.toml"), manifest).unwrap();
             }
@@ -289,12 +292,75 @@ fn req_daemon_013_a_machine_given_serves_every_machine_mixin_of_its_role() {
     home.says("flow_env", &itself);
     home.refuses(start, &["flow_env", "ImageEnvMixin", "bare"]);
     home.says("flow_env", &Value::Null);
-    for local in [true, false] {
+    // One whose package does not say is not known to lack any.
+    for (driver, local) in [
+        ("double", true),
+        ("double", false),
+        ("silent", true),
+        ("silent", false),
+    ] {
         let roles = [role("repo", local, &json!({"capabilities": OF_A_MACHINE}))];
-        let start = home.flow(&roles, &json!({"envs": {"repo": format!("double{at}")}}));
+        let start = home.flow(&roles, &json!({"envs": {"repo": format!("{driver}{at}")}}));
+        let (ended, placed) = home.ends(start);
+        assert_eq!(ended["how"], "done", "{driver}: {ended}");
+        assert_eq!(works(&placed, "repo"), Path::new(&at));
+    }
+    leaves(&home.env, &mut home.client);
+}
+
+/// REQ-DAEMON-011, REQ-FLOW-009: a `LocalEnv` role nobody gives an environment works where the
+/// flow does, and so holds that to what it declares; one that is given its own does not.
+#[test]
+fn req_daemon_011_where_a_flow_is_put_serves_the_roles_left_to_it() {
+    let mut home = Home::new();
+    let at = home.directory("there").display().to_string();
+    let wants = json!({"capabilities": ["ImageEnvMixin"]});
+    let roles = [role("repo", true, &json!({})), role("docs", true, &wants)];
+    let bare = format!("bare{at}");
+    let start = home.flow(&roles, &json!({"flow_env": bare}));
+    home.refuses(start, &["'docs'", "ImageEnvMixin", "bare"]);
+    for given in [
+        json!({"flow_env": bare, "envs": {"docs": format!("double{at}")}}),
+        json!({"flow_env": format!("silent{at}")}),
+        json!({"flow_env": format!("double{at}")}),
+    ] {
+        let start = home.flow(&roles, &given);
+        let (ended, placed) = home.ends(start);
+        assert_eq!(ended["how"], "done", "{given}: {ended}");
+        assert_eq!(works(&placed, "docs"), Path::new(&at));
+    }
+    leaves(&home.env, &mut home.client);
+}
+
+/// REQ-DAEMON-011: nor does the flow itself fall back to where a role left to it cannot be, or go
+/// there where it is opted in: it is on this machine then.
+#[test]
+fn req_daemon_011_a_flow_is_moved_nowhere_a_role_left_to_it_cannot_be() {
+    let mut home = Home::new();
+    let at = home.directory("there").display().to_string();
+    let settings = home.env.config.join("hmz/settings.toml");
+    let kept = std::fs::read_to_string(&settings).unwrap();
+    let saved = format!(
+        "{kept}\n[runtimes.double.a]\nworkdir = \"{at}\"\ndoes = \"refuse\"\nkind = \"ResourceUnmet\"\n\
+         why = \"none is left\"\nfallback = [\"bare:b\"]\n\
+         [runtimes.bare.b]\nworkdir = \"{at}\"\nauto = true\n"
+    );
+    std::fs::write(settings, saved).unwrap();
+    let own = home.env.workspace.canonicalize().unwrap();
+    let there = PathBuf::from(&at);
+    for (declares, how, chosen) in [
+        (json!({}), "done", &there),
+        (json!({"capabilities": ["ImageEnvMixin"]}), "refused", &own),
+    ] {
+        let roles = [role("docs", true, &declares)];
+        let start = home.flow(&roles, &json!({"flow_env": "double@a"}));
+        let (ended, _) = home.ends(start);
+        assert_eq!(ended["how"], how, "{ended}");
+        let start = home.flow(&roles, &json!({}));
+        home.says("flow_env", &role("flow_env", true, &json!({})));
         let (ended, placed) = home.ends(start);
         assert_eq!(ended["how"], "done", "{ended}");
-        assert_eq!(works(&placed, "repo"), Path::new(&at));
+        assert_eq!(&itself(&placed), chosen, "{placed}");
     }
     leaves(&home.env, &mut home.client);
 }

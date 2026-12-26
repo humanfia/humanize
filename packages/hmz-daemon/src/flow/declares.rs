@@ -99,10 +99,10 @@ impl Declaring {
         Ok(((spec, params), ready))
     }
 
-    /// Asks questions of a worker started for them, one after another until one is refused. It is
-    /// told to stop once it answered, is out of time, is not waited for any more, or the workers
-    /// of this process are over. One that `stays`, in the workspace, is answered too where it
-    /// refused nothing, and what it printed by then is there however it answered.
+    /// Asks questions of a worker started for them in the workspace, one after another until one is
+    /// refused. It is told to stop once it answered, is out of time, is not waited for any more, or
+    /// the workers of this process are over. One that `stays` is answered too where it refused
+    /// nothing, and what it printed by then is there however it answered.
     async fn asks(
         &self,
         flow: &Found,
@@ -113,7 +113,8 @@ impl Declaring {
         let installed = Installed::new(places, self.flows.clone(), self.workspace.clone());
         let (flow, workers) = (flow.clone(), self.workers.clone());
         let (mut tells, told) = oneshot::channel();
-        let workspace = stays.is_some().then(|| self.workspace.clone());
+        // Whatever is asked, for a check to find what a start does.
+        let workspace = Some(self.workspace.clone()).filter(|at| at.is_dir());
         let asking = async move {
             let talk = Talk::new();
             let places = installed.places.clone();

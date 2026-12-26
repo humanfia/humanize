@@ -17998,24 +17998,29 @@
     "data/hmz/secrets.json": "written",
     "run/hmz/daemon.json": "gone",
     "run/hmz/daemon.sock": "gone",
-    "run/hmz/hosts/<hex 15>.json": "gone",
-    "run/hmz/hosts/<hex 16>.json": "gone",
-    "run/hmz/hosts/<hex 17>.json": "gone",
-    "run/hmz/hosts/<hex 18>.json": "gone",
-    "run/hmz/hosts/<hex 19>.json": "gone",
-    "run/hmz/hosts/<hex 20>.json": "gone",
-    "run/hmz/hosts/<hex 21>.json": "gone",
-    "run/hmz/hosts/<hex 22>.json": "gone",
-    "run/hmz/hosts/<hex 23>.json": "gone",
-    "run/hmz/hosts/<hex 24>.json": "gone",
+    "run/hmz/hosts/00.json": "gone",
+    "run/hmz/hosts/01.json": "gone",
+    "run/hmz/hosts/02.json": "gone",
+    "run/hmz/hosts/03.json": "gone",
+    "run/hmz/hosts/04.json": "gone",
+    "run/hmz/hosts/05.json": "gone",
+    "run/hmz/hosts/06.json": "gone",
+    "run/hmz/hosts/07.json": "gone",
+    "run/hmz/hosts/08.json": "gone",
+    "run/hmz/hosts/09.json": "gone",
     "run/hmz/name": "new, -rw-------"
    }
   },
   {
    "case": "not as it was of the indexes of clones",
    "found": {
-    "data/hmz/flowverses/more/clones/<hex 25>/.git/index": "written",
-    "data/hmz/flowverses/theirs/clones/<hex 26>/.git/index": "written"
+    "data/hmz/flowverses/more/clones/<hex 15>/.git/index": "written",
+    "data/hmz/flowverses/theirs/clones/<hex 16>/.git/index": "written",
+    "project/.git/index": "as it was",
+    "run/hmz/backup/own/.git/index": "as it was",
+    "run/hmz/pinned/<hex 17>/<hex 18>/.git/index": "as it was",
+    "srv/more/.git/index": "as it was",
+    "srv/theirs/.git/index": "as it was"
    }
   }
  ],
@@ -18024,10 +18029,10 @@
    "mode": "0o644",
    "text": "# What I set, by hand mostly.\nenable_sentry = false     # not from here\nprices = \"<root>/srv/prices.json\"\nreleases = false\nscan_harnesses = false\nlanguage = \"en\"\nname = \"somebody\"\nof_a_later_day = \"keep me\"   # no hmz knows this one\ndetails = false\nspelling = 2\nai_chan = \"claude/claude-haiku-4-5\"\nevery_epic = true\n\n[chat]\ntitles = false\n\n[clis]\nmine = [\"mine\", \"--acp\"]     # one of my own\n\n[nous.smart]   # tried in turn\ntries = 2\npolicy = \"exponential-jitter\"\ntimeout = 0.0\ngraph = [\"claude/claude-haiku-4-5\", \"codex/gpt-5\"]\n\n[nous.\"codex/gpt-5\"]\ntries = 1\npolicy = \"exponential-jitter\"\ntimeout = 0.0\nthen = \"claude/claude-haiku-4-5\"\n\n\n[nous.cheaper]\ntries = 1\npolicy = \"exponential-jitter\"\ntimeout = 0.0\ngraph = \"claude/claude-haiku-4-5\"\n\n[nous.new]\ntries = 1\npolicy = \"exponential-jitter\"\ntimeout = 0.0\ngraph = \"claude@new/claude-haiku-4-5\"\n[backup]\ndefaults = [\"own\"]\n[[backup.targets]]\nname = \"own\"\nurl = \"file://<root>/srv/own.git\"   # on this machine\npolicies = [\"end\"]\n\n[tui]\ntheme = \"nord\"\nof_nobody = 1\nappearance = \"light\"\n\n[somebody.elses]  # a whole table no hmz knows\nlist = [1, 2.5, \"three\", { a = true }]\n\n[notifications]\nsystem = true\n\n[notifications.kinds]\ndone = false\nfailed = true\nstopped = true\nasked = false\nlistening = true\n\n[workspaces.\"<root>/project\"]\nflow = \"@local/works:carries\"\n\n[workspaces.\"<root>/project\".chat]\nagent = \"claude@new/claude-haiku-4-5:auto\"\n\n[workspaces.\"<root>/project\".flows.\"@local/works:carries\".agents]\nworker = \"claude/claude-haiku-4-5:auto\"\n\n[workspaces.\"<root>/project\".flows.\"@local/works:carries\".budget]\ngraceful = true\nduration = \"PT1M\"\n[workspaces.\"<root>/two\"]\n[machines.ssh.gpu]\nhost = \"gpu.example\"\nfallback = []\n\n[machines.ssh.new]\nhost = \"n.example\"\nfallback = []\n\n[machines.skybox.sky]\nendpoint = \"<root>/srv/platform\"\napi_key = \"key-of-nobody\"\nfallback = []\n"
   },
-  "data/hmz/flowverses/more/clones/<hex 25>/.git/index": {
+  "data/hmz/flowverses/more/clones/<hex 15>/.git/index": {
    "bytes": 489
   },
-  "data/hmz/flowverses/theirs/clones/<hex 26>/.git/index": {
+  "data/hmz/flowverses/theirs/clones/<hex 16>/.git/index": {
    "bytes": 579
   },
   "data/hmz/providers/claude/new/provider.json": {

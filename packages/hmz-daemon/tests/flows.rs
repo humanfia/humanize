@@ -1140,7 +1140,8 @@ fn spec() -> FlowSpec {
         ],
         "envs": [
             env("home", json!({"local": true})),
-            env("gpu", json!({"capabilities": ["GPUEnvMixin", "CPUEnvMixin"], "driver": "ssh",
+            env("gpu", json!({"capabilities": ["ShellEnvMixin", "GPUEnvMixin", "GitEnvMixin",
+                "CPUEnvMixin"], "driver": "ssh",
                 "amounts": {"gpu_count": 2, "gpu_memory": 8, "cpu_count": 4, "memory": 16}, "image": "x"})),
         ],
         "pools": [{"name": "many", "required": false, "env": env("many", json!({})),
@@ -1306,12 +1307,13 @@ async fn a_flow_is_answered_as_it_declares_itself() {
     };
     assert_eq!(
         said["envs"],
+        // What a role asks of its machine is in its amounts, and not among what it may do there.
         json!([
             env("home", json!({"auto": true})),
             env(
                 "gpu",
                 json!({"cpu": 4, "memory": 16, "gpu": 2, "gpu_memory": 8, "image": "x",
-                "driver": "ssh", "capabilities": ["CPUEnvMixin", "GPUEnvMixin"]})
+                "driver": "ssh", "capabilities": ["GitEnvMixin", "ShellEnvMixin"]})
             ),
             env(
                 "many",

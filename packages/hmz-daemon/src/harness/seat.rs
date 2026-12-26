@@ -468,7 +468,9 @@ impl Seat {
         if let Some(info) = who.harnesses.known(&self.plan.plugin) {
             // Before its driver says where the conversation is written down.
             let ran = ran_at(&placement, None);
-            let looks = who.harnesses.looks(&info.profile, talk.sessions(), &ran);
+            let looks = who
+                .harnesses
+                .looks(&info.profile, talk.sessions(), (&placement, &ran));
             looks.await;
         }
         let mut from = self.goes_on(&driving, leaves)?;

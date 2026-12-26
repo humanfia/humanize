@@ -66,7 +66,8 @@ def between(tmp_path: Path) -> Iterator[tuple[Between, str]]:
 
 def _holds(made: Between, watch: Watch) -> None:
     """Every connection off the client's machine is hmz-connector's, and there was one."""
-    assert set(watch.held.values()) == {"hmz-connector"}
+    programs = {one.program for one in watch.held.values()}
+    assert programs == {"hmz-connector"}, f"these lead off it:\n{watch.told()}"
     asked = [one for one in made.second.reached() if not near(one[2])]
     assert not asked, "a client's own sockets were told to reach these"
 
@@ -76,7 +77,7 @@ def test_a_command_leaves_a_p2p_route_to_the_connector(
 ) -> None:
     """REQ-CLI-013."""
     made, workspace = between
-    with Watch(made.second) as watch:
+    with Watch(made.second, made.asked) as watch:
         said = made.second.hmz("workspace", "list", "-t", "far", "--json")
     assert workspace in said
     _holds(made, watch)
@@ -92,7 +93,7 @@ from hmz.sdk.client import Client
 with Client.named("far") as client:
     print(client.call("workspaces.list"))
 """
-    with Watch(made.second) as watch:
+    with Watch(made.second, made.asked) as watch:
         said = made.second.runs(sys.executable, "-c", program)
     assert workspace in said
     _holds(made, watch)
@@ -116,7 +117,7 @@ def test_the_terminal_interface_leaves_a_p2p_route_to_the_connector(
             while os.read(here, 65536):
                 pass
 
-    with Watch(made.second) as watch:
+    with Watch(made.second, made.asked) as watch:
         line = [sys.executable, "-m", "hmz", "tui", "-t", "far", "-w", workspace]
         made.draws(made.second, there, *line)
         os.close(there)
@@ -150,7 +151,7 @@ with browser.session("/dial?route=p2p", secret) as session:
         _, found, rest = said.partition("hmz web: ")
         return rest.split()[0] if found and "\n" in rest else None
 
-    with Watch(made.second) as watch:
+    with Watch(made.second, made.asked) as watch:
         served = [sys.executable, "-m", "hmz", "web", "--no-open", "--port", "0"]
         made.runs(made.second, *served)
         at = until(address, "the address it is served at")

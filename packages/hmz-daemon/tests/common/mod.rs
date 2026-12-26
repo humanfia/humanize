@@ -205,6 +205,15 @@ impl Drop for IsolatedEnv {
                 ends_recorded(pid as i32, recorded);
             }
         }
+        // So do the anchors, which stay ten minutes for whoever may ask for them next.
+        for name in ["coganchor.sock", "cog.sock"] {
+            let there = listener(&self.runtime.join("hmz").join(name));
+            // One this process serves in the place of an anchor is no anchor.
+            if let Some(pid) = there.filter(|pid| *pid != std::process::id()) {
+                let pid = nix::unistd::Pid::from_raw(pid as i32);
+                let _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL);
+            }
+        }
     }
 }
 

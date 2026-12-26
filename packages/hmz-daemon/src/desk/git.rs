@@ -10,6 +10,7 @@ use super::{
     Answered, CLOSED, Desk, Env, PATIENCE, SNIFFED, encoded, flag, int, members, no, path,
 };
 use crate::seam::Failure;
+use crate::seam::env::Ran;
 use crate::session::lock;
 
 /// How large a side of a diff may be, in bytes, before it is said to be binary and not sent.
@@ -43,30 +44,21 @@ g commit -q \"$@\" && g rev-parse HEAD";
 
 /// Changed, new and deleted alike.
 pub(super) const STAGE: &str = "g add -A -- \"$@\"";
-/// Back as `HEAD` has them, or before the first commit out of the index.
-pub(super) const UNSTAGE: &str = "if g rev-parse -q --verify HEAD >/dev/null; then
-  g restore --staged -- \"$@\"
-else
-  g rm --cached -r -q --ignore-unmatch -- \"$@\"
-fi";
+pub(super) const UNSTAGE: &str = include_str!("unstage.sh");
 pub(super) const DISCARD: &str = include_str!("discard.sh");
+/// How a script ends that did some of what was asked, and says why not the rest.
+const IN_PART: i32 = 7;
 
 impl Env {
     /// Runs one script in the repository at `top`, and answers what it printed; or what git said
     /// where it would not.
     async fn gits(&self, top: &str, script: &str, args: &[&str]) -> Result<String, Failure> {
+        printed(self.git(top, script, args).await?)
+    }
+
+    async fn git(&self, top: &str, script: &str, args: &[&str]) -> Result<Ran, Failure> {
         let args: Vec<&str> = [top].into_iter().chain(args.iter().copied()).collect();
-        let ran = self.runs(&format!("{GIT}{script}"), &args).await?;
-        if ran.status == 0 {
-            return Ok(ran.stdout);
-        }
-        let said = [ran.stderr.trim(), ran.stdout.trim()];
-        let said = said.into_iter().find(|one| !one.is_empty());
-        let said = said.map_or(format!("git exited {}", ran.status), str::to_owned);
-        Err(Failure::new(
-            "GitError",
-            said.chars().take(SAID).collect::<String>(),
-        ))
+        self.runs(&format!("{GIT}{script}"), &args).await
     }
 
     /// The root of its repository. One in no repository has no git, as one without git has none.
@@ -94,6 +86,20 @@ impl Env {
         }
         Err(self.lacks("git"))
     }
+}
+
+/// What a script printed, or what git said where it would not.
+fn printed(ran: Ran) -> Result<String, Failure> {
+    if ran.status == 0 {
+        return Ok(ran.stdout);
+    }
+    let said = [ran.stderr.trim(), ran.stdout.trim()];
+    let said = said.into_iter().find(|one| !one.is_empty());
+    let said = said.map_or(format!("git exited {}", ran.status), str::to_owned);
+    Err(Failure::new(
+        "GitError",
+        said.chars().take(SAID).collect::<String>(),
+    ))
 }
 
 /// The paths said, of which there is one at least.
@@ -166,10 +172,15 @@ impl Desk {
         let env = self.env(said)?;
         let top = env.top().await?;
         let paths = paths(said)?;
-        env.gits(&top, script, &paths).await?;
-        let one = (paths.len() == 1).then(|| paths[0]);
-        self.used(&env, by, what, one);
-        Ok(Map::new())
+        let ran = {
+            let _turn = env.changing.lock().await;
+            env.git(&top, script, &paths).await?
+        };
+        if ran.status == 0 || ran.status == IN_PART {
+            let one = (paths.len() == 1).then(|| paths[0]);
+            self.used(&env, by, what, one);
+        }
+        printed(ran).map(|_| Map::new())
     }
 
     /// Commits what is staged, or amends `HEAD` with it.
@@ -186,7 +197,10 @@ impl Desk {
         }
         let args = ["--amend", "-m", message];
         let args = &args[usize::from(!flag(said, "amend"))..];
-        let printed = env.gits(&top, COMMIT, args).await?;
+        let printed = {
+            let _turn = env.committing.lock().await;
+            env.gits(&top, COMMIT, args).await?
+        };
         let head = printed.trim().lines().last().unwrap_or("");
         self.used(&env, by, "committed", None);
         Ok(members(json!({ "head": head })))
