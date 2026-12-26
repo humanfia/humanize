@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use hmz_daemon::host::{Host, answered};
 use hmz_daemon::places::Places;
 use hmz_daemon::seam::Failure;
-use hmz_daemon::seam::agent::{AgentSession, Answer, Opened, Said, TurnRequest};
+use hmz_daemon::seam::agent::{AgentDriver, AgentSession, Answer, Opened, Said, TurnRequest};
 use hmz_daemon::seam::env::{EnvDriver, Placement};
 use hmz_daemon::seam::money::{Usage, UsageSink};
 use hmz_daemon::seam::run::{
@@ -184,6 +184,12 @@ impl AgentSession for Idle {
     }
     fn runs_at(&self) -> (String, String) {
         Default::default()
+    }
+    fn forks(&self) -> bool {
+        false
+    }
+    fn copies(&self, _: &str) -> Arc<dyn AgentDriver> {
+        unreachable!("nothing is asked beside it")
     }
     fn interrupt(&self) {}
     async fn close(&self) {}
