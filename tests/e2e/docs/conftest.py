@@ -43,6 +43,7 @@ import contextlib
 import dataclasses
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -90,9 +91,12 @@ __all__ = [
     "PROJECT",
     "USER",
     "World",
+    "finds_flows",
     "flow_files",
     "manifest",
     "official",
+    "printed",
+    "pytested",
     "write_flow",
 ]
 
@@ -193,6 +197,63 @@ def write_flow(at: Path, source: str, **said: Any) -> None:
 #: What the machine is said to have: its CPUs, and its memory in bytes.
 _CPUS = 8
 _MEMORY = 16 * 1024**3
+
+#: The docs' pages, which a scene may read what it runs from.
+_PAGES = Path(__file__).resolve().parents[3] / "docs"
+
+
+def printed(page: str, name: str) -> str:
+    """The code a page of the docs prints under a name: a file's, or its own first words.
+
+    Args:
+      page: The page, as `tutorials/review-loop`.
+      name: What its block is labelled, as a path in `[...]`, or what its first line says.
+    """
+    blocks = re.findall(
+        r"^```\w+(?: \[([^]\n]+)\])?\n(.*?)^```$",
+        (_PAGES / f"{page}.md").read_text(),
+        re.MULTILINE | re.DOTALL,
+    )
+    found = [
+        said
+        for label, said in blocks
+        if name == label or name in said.partition("\n")[0]
+    ]
+    assert len(found) == 1, f"{page} prints {len(found)} blocks under {name!r}"
+    return found[0]
+
+
+def pytested(world: World, *argv: str) -> str:
+    """What pytest says of tests in the project, run there as the page says to.
+
+    Whether they pass is for the scene to read out of it.
+    """
+    return subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "--color=no",
+            "-p",
+            "no:cacheprovider",
+            *argv,
+        ],
+        cwd=world.workspace,
+        # Wide enough that its summary is not cut short.
+        env={**os.environ, "COLUMNS": "140"},
+        capture_output=True,
+        text=True,
+        timeout=240,
+        check=False,
+    ).stdout
+
+
+def finds_flows(world: World) -> None:
+    """Has pytest import the project's flows by name, as the pages that test one say to."""
+    with (world.workspace / "pyproject.toml").open("a") as project:
+        project.write('\n[tool.pytest.ini_options]\npythonpath = [".hmz/flows"]\n')
+
 
 #: What the stand-in agent answers where nothing is scripted for what it was told.
 _DONE = "Done."
