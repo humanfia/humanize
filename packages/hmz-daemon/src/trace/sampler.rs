@@ -28,9 +28,11 @@ const ENDING: Duration = Duration::from_secs(2);
 /// The processes a run's programs are started from.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Roots {
-    /// Humanize's own: a runner, and the drivers it started. What they start is the run's, and
-    /// they are not.
+    /// The runner. What it starts is the run's, and it is not.
     pub ours: Vec<i32>,
+    /// The flow's worker and the drivers, which it started: Humanize's own as well. Where a
+    /// package starts one through another program that waits for it, this names that program.
+    pub started: Vec<i32>,
     /// The turns something else holds for the run, themselves the run's.
     pub turns: Vec<i32>,
 }
@@ -89,14 +91,48 @@ fn key(of: &Running) -> Key {
     (of.pid, of.started)
 }
 
+/// The processes there were at one look, by what started them.
+struct Listed {
+    roots: Roots,
+    turns: Vec<Running>,
+    children: HashMap<i32, Vec<Running>>,
+}
+
+impl Listed {
+    /// Takes what these roots started, with the turns among them, but for Humanize's own and
+    /// what is to be passed over, each with all it started.
+    fn under(&mut self, roots: &[i32], passed: &HashSet<Key>) -> Vec<Running> {
+        let mut waiting: Vec<Running> = Vec::new();
+        for root in roots {
+            waiting.extend(self.turns.iter().filter(|one| one.pid == *root));
+            waiting.extend(self.children.remove(root).into_iter().flatten());
+        }
+        let (mut held, mut met) = (Vec::new(), HashSet::new());
+        while let Some(one) = waiting.pop() {
+            let own = [&self.roots.ours, &self.roots.started];
+            if own.iter().any(|own| own.contains(&one.pid)) || passed.contains(&key(&one)) {
+                continue;
+            }
+            waiting.extend(self.children.remove(&one.pid).into_iter().flatten());
+            if met.insert(one.pid) {
+                held.push(one);
+            }
+        }
+        held
+    }
+}
+
 struct Looking<T> {
     at: PathBuf,
     table: T,
     /// In the order they were first seen, with whether each has been written down as gone.
     seen: Vec<(Key, Program, bool)>,
     known: HashMap<Key, usize>,
-    /// What was under the roots before the run.
+    /// What was under the runner before the run: neither it nor what it starts is the run's.
     before: HashSet<Key>,
+    /// What was under a worker or a driver before the run, and may be the worker or the driver:
+    /// not the run's, though what it starts is.
+    parts: HashSet<Key>,
 }
 
 impl<T: Table> Looking<T> {
@@ -107,41 +143,54 @@ impl<T: Table> Looking<T> {
             seen: Vec::new(),
             known: HashMap::new(),
             before: HashSet::new(),
+            parts: HashSet::new(),
         }
     }
 
     fn passes_over(&mut self, roots: &dyn Fn() -> Roots) {
-        let held = self.under(roots);
-        self.before.extend(held.iter().map(key));
+        let mut listed = self.listed(roots);
+        let Roots {
+            ours,
+            started,
+            turns,
+        } = listed.roots.clone();
+        let none = HashSet::new();
+        self.before
+            .extend(listed.under(&[ours, turns].concat(), &none).iter().map(key));
+        self.parts
+            .extend(listed.under(&started, &none).iter().map(key));
     }
 
-    /// Every program under the roots, but what was there before the run and all it started since.
-    fn under(&mut self, roots: &dyn Fn() -> Roots) -> Vec<Running> {
-        let mut children: HashMap<i32, Vec<Running>> = HashMap::new();
-        let mut waiting = Vec::new();
+    fn listed(&mut self, roots: &dyn Fn() -> Roots) -> Listed {
         let (before, running) = (roots(), self.table.running());
         let mut roots = roots();
         roots.ours.extend(before.ours);
+        roots.started.extend(before.started);
         roots.turns.extend(before.turns);
+        let mut listed = Listed {
+            roots,
+            turns: Vec::new(),
+            children: HashMap::new(),
+        };
         for one in running {
-            if roots.turns.contains(&one.pid) {
-                waiting.push(one);
+            if listed.roots.turns.contains(&one.pid) {
+                listed.turns.push(one);
             }
-            children.entry(one.ppid).or_default().push(one);
+            listed.children.entry(one.ppid).or_default().push(one);
         }
-        let started = roots.ours.iter().filter_map(|one| children.remove(one));
-        waiting.extend(started.flatten());
-        let mut held = Vec::new();
-        let mut met = HashSet::new();
-        while let Some(one) = waiting.pop() {
-            if roots.ours.contains(&one.pid) || self.before.contains(&key(&one)) {
-                continue;
-            }
-            waiting.extend(children.remove(&one.pid).into_iter().flatten());
-            if met.insert(one.pid) {
-                held.push(one);
-            }
-        }
+        listed
+    }
+
+    /// Every program of the run: those under the roots, but for what was there before it.
+    fn under(&mut self, roots: &dyn Fn() -> Roots) -> Vec<Running> {
+        let mut listed = self.listed(roots);
+        let Roots {
+            ours,
+            started,
+            turns,
+        } = listed.roots.clone();
+        let mut held = listed.under(&[ours, started, turns].concat(), &self.before);
+        held.retain(|one| !self.parts.contains(&key(one)));
         held.sort_by_key(|one| (one.started, one.pid));
         held
     }
@@ -155,6 +204,10 @@ impl<T: Table> Looking<T> {
             };
             running.insert(key(&one));
             let known = self.known.get(&key(&one)).copied();
+            // One that ended before it was ever looked at: nothing says any more what it was.
+            if known.is_none() && about.ended {
+                continue;
+            }
             let was = known.map_or(&[][..], |at| &self.seen[at].1.threads);
             let threads = about.threads.iter().map(|(tid, cpu)| {
                 let tid = i64::from(*tid);
@@ -264,6 +317,7 @@ mod tests {
             argv,
             began: started as f64,
             threads: vec![(pid, 0.5)],
+            ended: line.is_empty(),
         };
         (Running { pid, ppid, started }, about)
     }
@@ -271,7 +325,7 @@ mod tests {
     fn ours(pids: &[i32]) -> Roots {
         Roots {
             ours: pids.to_vec(),
-            turns: Vec::new(),
+            ..Roots::default()
         }
     }
 
@@ -291,7 +345,8 @@ mod tests {
             process(12, 10, 4, "earlier"),
         ];
         let roots = Roots {
-            ours: vec![10, 11],
+            ours: vec![10],
+            started: vec![11],
             turns: vec![40],
         };
         let roots = || roots.clone();
@@ -310,6 +365,51 @@ mod tests {
         ]);
         look.look(&roots, 10.0);
         assert_eq!(names(&look), ["claude", "make", "turn", "again", "grep"]);
+    }
+
+    /// A package may start its driver through a program that waits for it: what the driver
+    /// starts is the run's all the same, and neither of the two is.
+    #[test]
+    fn a_driver_behind_a_program_of_its_own_is_not_the_runs_and_what_it_starts_is() {
+        let epic = tempfile::tempdir().unwrap();
+        let mut look = Looking::new(&epic.path().join(PROFILE), Written::default());
+        look.table.0 = vec![
+            process(10, 1, 2, "runner"),
+            process(11, 10, 3, "uv run driver.py"),
+            process(12, 11, 4, "python driver.py"),
+            process(13, 10, 4, "earlier"),
+        ];
+        let roots = || Roots {
+            ours: vec![10],
+            started: vec![11],
+            turns: Vec::new(),
+        };
+        look.passes_over(&roots);
+        look.table.0.extend([
+            process(20, 12, 6, "claude"),
+            process(21, 20, 7, "make"),
+            process(22, 13, 7, "not-ours"),
+        ]);
+        look.look(&roots, 8.0);
+        assert_eq!(names(&look), ["claude", "make"]);
+    }
+
+    /// What ended before it was first looked at has no line to be told by: it is not written.
+    #[test]
+    fn one_first_seen_after_it_ended_is_no_program() {
+        let epic = tempfile::tempdir().unwrap();
+        let mut look = Looking::new(&epic.path().join(PROFILE), Written::default());
+        let roots = || ours(&[1]);
+        look.table.0 = vec![process(5, 1, 100, ""), process(6, 5, 101, "cc")];
+        // One that runs may have no line of its own.
+        let mut bare = process(7, 1, 102, "");
+        bare.1.ended = false;
+        look.table.0.push(bare);
+        look.look(&roots, 103.0);
+        look.look(&roots, 104.0);
+        look.ends();
+        let seen: Vec<_> = look.seen.iter().map(|one| one.1.pid).collect();
+        assert_eq!(seen, [6, 7]);
     }
 
     /// One of ours that started after the roots were first asked for, or was waited for before

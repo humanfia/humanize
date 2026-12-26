@@ -1,6 +1,7 @@
 //! `flowverses.*`: where flows are fetched and installed from.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
@@ -24,6 +25,21 @@ methods! {
     "flowverses.remove" => remove,
     "flowverses.install" => install,
     "flowverses.uninstall" => uninstall,
+}
+
+/// Fetches every flowverse as the daemon starts, once and in the background, telling nobody.
+pub fn begins(app: &Arc<DaemonApp>) {
+    let catalog = Catalog::new(&app.places, None);
+    let going = app.part::<Going>();
+    tokio::spawn(async move {
+        // What it was making is taken away before a daemon that stops is gone.
+        let _held = going.hold();
+        let fetches = move || {
+            catalog.fetch_every();
+            Ok(())
+        };
+        let _ = offloaded(&going.stopping(), fetches).await;
+    });
 }
 
 /// What there is for the workspace a call names, or for this machine alone where it names none.
