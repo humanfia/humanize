@@ -36,6 +36,8 @@ pub struct Bench {
     pub asked: Mutex<Vec<Check>>,
     /// Whether what is kept of the price list cannot be read.
     pub unpriced: std::sync::atomic::AtomicBool,
+    /// Whether it cannot be once it was asked to be brought up to date.
+    pub spoils: std::sync::atomic::AtomicBool,
     /// Whether the price list is never brought up to date.
     pub slow: std::sync::atomic::AtomicBool,
     /// Whether bringing the price list up to date panics.
@@ -150,6 +152,9 @@ impl Listings for Bench {
     }
     fn refresh(&self) {
         self.fetched[1].fetch_add(1, Ordering::Relaxed);
+        if self.spoils.load(Ordering::Relaxed) {
+            self.unpriced.store(true, Ordering::Relaxed);
+        }
     }
     async fn ready(&self) {
         self.fetched[0].fetch_add(1, Ordering::Relaxed);
