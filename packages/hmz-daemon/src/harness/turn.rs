@@ -125,6 +125,24 @@ impl Flight {
         lock(&self.attempts).insert(turn_id.to_owned());
     }
 
+    /// Notes that one begins from nothing, which nothing was tried in.
+    pub fn restarts(&self, conversation: &Seat) {
+        lock(&self.tried).retain(|one| !std::ptr::eq(&raw const **one, conversation));
+    }
+
+    /// Takes an attempt back that its driver sent nobody, as there was no conversation to send it
+    /// in.
+    pub fn takes_back(&self, turn_id: &str) {
+        let is_first = {
+            let mut attempts = lock(&self.attempts);
+            attempts.remove(turn_id);
+            attempts.is_empty()
+        };
+        if is_first {
+            lock(&self.state).given = false;
+        }
+    }
+
     /// What it fails with where its conversation is lost: whether any attempt of it was asked for
     /// before, and what the last failed with.
     pub fn loses(&self, mut why: Failure, went: Option<Failure>) -> Failure {

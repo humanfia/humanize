@@ -7,8 +7,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use hmz_wire::Fault;
 use hmz_wire::harness::{
-    self, Charge, ErrorKind, Event, GivenSkill, HarnessAt, Holder, HolderKind, HookInvokeParams,
-    Kept, Nothing, SessionCloseParams, SessionMoveParams, SessionMoveResult, SessionOpenParams,
+    self, Charge, ErrorKind, Event, GivenSkill, HarnessAt, HarnessRan, HookInvokeParams, Kept,
+    Nothing, SessionCloseParams, SessionMoveParams, SessionMoveResult, SessionOpenParams,
     SessionRecordParams, ToolInvokeParams, ToolInvokeResult, TurnResult, TurnStartParams, Verdict,
     method,
 };
@@ -69,6 +69,10 @@ impl From {
 pub(super) struct Live {
     pub id: String,
     pub driving: Using,
+    /// Whether it carries a conversation on, and whether that is its own, gone on with in its
+    /// place: such a one can be forked and moved before it has taken a turn.
+    carries: bool,
+    regains: bool,
 }
 
 impl Live {
@@ -139,6 +143,19 @@ fn refuses(why: &Failure) -> bool {
     kinds.iter().any(|one| one.as_str() == why.kind)
 }
 
+/// What a turn its driver sent nobody failed with, where that is for the conversation its session
+/// goes on with: the driver says that there is none.
+fn lost(mut why: Failure) -> Failure {
+    let said = why.fields.shift_remove("lost");
+    if said == Some(Value::Bool(true)) && why.kind == ErrorKind::SessionError.as_str() {
+        why.lost = Some(Box::new(Lost {
+            why: why.message.clone(),
+            ..Lost::default()
+        }));
+    }
+    why
+}
+
 fn closed() -> Failure {
     session_error("the session is closed")
 }
@@ -163,9 +180,9 @@ fn by_role(talk: &Talk, mut why: Failure) -> Failure {
 
 /// Where a session's harness runs, as its record says it, where its work or its harness is on
 /// another machine: `env` on the machine of its work, `local` here, or the machine it was put on,
-/// `<driver>[@<provider>]`. "" where neither is, and where only its driver knows which of the two
-/// it took: it says nothing of that but by what holds the session.
-pub(super) fn ran_at(work: &harness::Placement, holder: Option<&Holder>) -> String {
+/// `<driver>[@<provider>]`. Which of the first two, where that was left to its driver, is what that
+/// `said`. "" where neither is, and until it is known.
+pub(super) fn ran_at(work: &harness::Placement, said: Option<HarnessRan>) -> String {
     let is_away = |at: &harness::Placement| at.anchor.is_some();
     let of = |at: &harness::Placement| {
         let anchor = at.anchor.as_ref().map(|one| one.target.clone());
@@ -177,7 +194,7 @@ pub(super) fn ran_at(work: &harness::Placement, holder: Option<&Holder>) -> Stri
     };
     let asked = work.harness.as_ref();
     let asked = asked.filter(|one| one.kind == HarnessAt::Env);
-    let said = match asked.map(|one| one.on.as_deref()) {
+    let ran = match asked.map(|one| one.on.as_deref()) {
         Some(Some(on)) if is_away(on) && !is_same(on) => {
             return match &*on.provider {
                 "" => on.driver.clone(),
@@ -187,11 +204,9 @@ pub(super) fn ran_at(work: &harness::Placement, holder: Option<&Holder>) -> Stri
         _ if !is_away(work) => "",
         Some(Some(on)) if !is_away(on) => "local",
         Some(_) => "env",
-        // Its commands alone are fenced there: the harness is here.
-        None if holder.is_some_and(|one| one.kind == HolderKind::Supervised) => "local",
-        None => "",
+        None => said.map_or("", HarnessRan::as_str),
     };
-    said.to_owned()
+    ran.to_owned()
 }
 
 impl Seat {
@@ -299,7 +314,8 @@ impl Seat {
                     let of = lock(&of.state);
                     (of.live.clone(), of.named)
                 };
-                let live = live.filter(|one| named && one.driving.is(driving));
+                let has_had = |one: &Live| named || one.regains;
+                let live = live.filter(|one| has_had(one) && one.driving.is(driving));
                 if let Some(live) = live {
                     return Ok(GoesOn {
                         fork_of: Some(live.id),
@@ -341,20 +357,30 @@ impl Seat {
             return Ok(live);
         }
         self.leaves().await;
+        self.regains().await?;
         let talk = self.talk()?;
-        let opened = self.begins(&talk, talk.placement(), None).await;
+        let opened = self.begins(&talk, talk.placement()).await;
         let lost = opened.as_ref().err().and_then(|why| why.lost.as_ref());
         let Some(lost) = lost.filter(|_| !std::ptr::eq(self, &*talk.current())) else {
             return opened;
         };
         // The talk goes on in the conversation of another route, and is not lost with this one,
         // which begins from nothing as at a route it never was at.
-        let (harness, why) = (&self.plan.harness, &lost.why);
+        self.restarts(&talk, &lost.why).await;
+        self.begins(&talk, talk.placement()).await
+    }
+
+    /// Has it go on from nothing where its conversation is lost, and says so.
+    pub async fn restarts(&self, talk: &Talk, why: &str) {
+        let harness = &self.plan.harness;
         talk.narrates(format!(
             "what was said to {harness} before could not be carried on ({why}); beginning anew there"
         ));
+        self.close().await;
         self.forgets();
-        self.begins(&talk, talk.placement(), None).await
+        if let Some(flight) = talk.flight() {
+            flight.restarts(self);
+        }
     }
 
     /// Waits for the end of the process it was had in, or the one it is a fork of, where that is
@@ -373,45 +399,34 @@ impl Seat {
         }
     }
 
-    /// Has no process have the conversation it is a fork of open, where that was regained and has
-    /// had no turn since: its session cannot be forked before, and only what none has is copied.
-    async fn frees(&self) -> Result<(), Failure> {
-        let of = match &lock(&self.state).from {
-            From::Fork(of, _) => of.clone(),
-            _ => return Ok(()),
+    /// Has the session of the conversation it is a fork of go on with that, where the process it was
+    /// had in is gone: the driver cuts the fork from it, wherever the harness of the two runs.
+    async fn regains(&self) -> Result<(), Failure> {
+        let of = match &lock(&self.state) {
+            state if state.ident.is_some() => return Ok(()),
+            state => match &state.from {
+                From::Fork(of, _) => of.clone(),
+                _ => return Ok(()),
+            },
         };
-        let regained = {
-            let of = lock(&of.state);
-            of.live.is_some() && !of.named && of.ident.is_some()
-        };
-        if regained && self.ident().is_none() {
-            let Some(talk) = of.talk.upgrade() else {
-                return Ok(());
-            };
-            let Ok(_turning) = talk.turning.try_lock() else {
-                return Err(session_error(UNNAMED));
-            };
-            of.close().await;
+        let is_open = of.talk.upgrade().is_some_and(|one| !one.is_closed());
+        if !is_open || of.live().is_some() || of.ident().is_none() || self.is_outrun() {
+            return Ok(());
         }
-        Ok(())
+        // One of these may be a fork itself.
+        Box::pin(of.opens()).await.map(drop)
     }
 
-    /// Opens a session for it to go on in: from what is said, or what it goes on from.
-    async fn begins(
-        &self,
-        talk: &Talk,
-        placement: Placement,
-        from: Option<GoesOn>,
-    ) -> Result<Live, Failure> {
+    /// Opens a session for it to go on in, from what it goes on from.
+    async fn begins(&self, talk: &Talk, placement: Placement) -> Result<Live, Failure> {
         if talk.is_closed() {
             return Err(closed());
         }
         let placement = placement.wire;
         self.held(talk, &placement)?;
         let who = &talk.who;
-        self.frees().await?;
         let driving = who.harnesses.driving(&self.plan.plugin).await?;
-        let from = from.map_or_else(|| self.goes_on(&driving), Ok)?;
+        let from = self.goes_on(&driving)?;
         let opening = &talk.opening;
         let (model, effort) = self.runs_at();
         let (tools, clis) = tools::offers(&opening.tools);
@@ -444,6 +459,8 @@ impl Seat {
         let live = Live {
             id,
             driving: driving.clone(),
+            carries: asked.carry_on.is_some(),
+            regains: asked.regain.is_some(),
         };
         {
             let mut state = lock(&self.state);
@@ -537,6 +554,7 @@ impl Seat {
             }
         };
         flight.runs(None);
+        let answered = answered.map_err(|why| if live.carries { lost(why) } else { why });
         match &answered {
             Ok(landed) => {
                 let mut state = lock(&self.state);
@@ -544,6 +562,10 @@ impl Seat {
                 state.effort.clone_from(&landed.effort);
                 state.named = true;
                 state.landed = true;
+            }
+            Err(why) if why.lost.is_some() => {
+                lock(&self.state).sent -= 1;
+                flight.takes_back(turn_id);
             }
             Err(why) if why.kind == ErrorKind::HarnessDropped.as_str() && driving.is_closed() => {
                 talk.meter.unknown(turn_id);
@@ -556,17 +578,9 @@ impl Seat {
     /// Has it work somewhere else from its next turn on, and says whether it was renamed for it.
     pub async fn moves(&self, placement: &Placement) -> Result<bool, Failure> {
         self.held(&*self.talk()?, &placement.wire)?;
-        let had = {
-            let state = lock(&self.state);
-            let live = state.live.as_ref();
-            let turned = state.named && live.is_some_and(|one| !one.driving.is_closed());
-            state.ident.clone().filter(|_| !turned)
-        };
-        if let Some(had) = had {
-            self.copies(had, placement).await?;
-            return Ok(true);
-        }
-        let live = self.opens().await?;
+        // Refused, it stays where it is, lost there or not.
+        let live = self.opens().await;
+        let live = live.map_err(|why| Failure { lost: None, ..why })?;
         let asked = SessionMoveParams {
             session_id: live.id,
             placement: self.placed(placement.wire.clone()),
@@ -584,28 +598,6 @@ impl Seat {
             state.holder = None;
         }
         Ok(moved.renamed)
-    }
-
-    /// Has a conversation whose process is lost go on somewhere else, in a copy: its session, gone
-    /// on with in its place, has had no turn that could be moved. Refused, it stays where it is.
-    async fn copies(&self, had: String, placement: &Placement) -> Result<(), Failure> {
-        let _opening = self.opening.lock().await;
-        self.leaves().await;
-        self.close().await;
-        let talk = self.talk()?;
-        let kept = self.kept(talk.sessions(), had.clone());
-        let from = GoesOn {
-            carry_on: Some(kept.clone()),
-            ..GoesOn::default()
-        };
-        let opened = self.begins(&talk, placement.clone(), Some(from)).await;
-        opened.map_err(|why| Failure { lost: None, ..why })?;
-        let mut state = lock(&self.state);
-        // Its driver may have named the copy already.
-        if state.ident.take_if(|one| *one == had).is_some() {
-            (state.from, state.parent, state.holder) = (From::Kept(kept), had, None);
-        }
-        Ok(())
     }
 
     /// Has it go on from nothing, as a conversation that never was.
@@ -650,7 +642,7 @@ impl Route for Seat {
             backend: self.plan.harness.clone(),
             provider: self.plan.provider.clone(),
             holder: record.holder.as_ref().map(|one| json!(one)),
-            harness: ran_at(&talk.opening.placement.wire, record.holder.as_ref()),
+            harness: ran_at(&talk.placement().wire, record.harness),
             ident: record.conversation,
             ..SessionLine::default()
         };

@@ -188,7 +188,12 @@ impl Talk {
                 }
                 return Err(why);
             }
-            if why.lost.is_some() {
+            if let Some(gone) = &why.lost {
+                if !Arc::ptr_eq(&at.seat, &self.current()) {
+                    at.seat.restarts(self, &gone.why).await;
+                    step = Step::Take(route);
+                    continue;
+                }
                 if last.is_none() {
                     return Err(flight.loses(why, None));
                 }
