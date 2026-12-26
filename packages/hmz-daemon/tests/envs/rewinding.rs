@@ -22,6 +22,7 @@ use crate::controller::{Double, Over};
 use crate::home::{Home, soon};
 
 mod spared;
+mod told;
 
 /// A repository, and the home of the environments opened in it.
 struct Tree {
