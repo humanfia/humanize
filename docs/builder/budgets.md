@@ -235,39 +235,38 @@ On a machine with [strict cost caps](../user/budgets.md#strict), a finite `cost`
 
 ## Test budgets
 
-Set `cost` and `output_tokens` on `FakeAgentDriver` to control what a scripted agent spends per turn. Pass `budget=` to `run_fake` to set the epic's budget; without it, the budget is unlimited.
+Run the flow under a budget it is sure to spend. `run.run()` raises the exception of the limit that ended the epic.
 
 ```python
 # tests/test_capped.py
 import pytest
 
-from hmz.flows import Budget, OutputTokensExceeded
-from hmz.sdk import fakes
+from hmz.flows import DurationExceeded
+from hmz.sdk import Hmz
+
+CODER = {"coder": "claude/claude-haiku-4-5"}
 
 
-async def test_it_stops_before_the_tokens_run_out() -> None:
-    coder = fakes.FakeAgentDriver(output_tokens=400)
+def test_it_stops_before_the_tokens_run_out() -> None:
+    run = Hmz().run("@local/capped", "add a coupon", agents=CODER, budget={"output_tokens": 400})
 
-    said = await fakes.run_fake(
-        "@local/capped", "add a coupon", agents={"coder": coder}, budget=Budget(output_tokens=1000)
+    # Under 500 tokens are left from the start, so no turn is taken.
+    assert run.run() == "0 turns cut off, 0 output tokens written"
+
+
+def test_a_spent_epic_budget_ends_the_flow() -> None:
+    run = Hmz().run(
+        "@local/capped",
+        "add a coupon",
+        agents=CODER,
+        budget={"duration": 1, "graceful": False},
     )
 
-    assert said == "0 turns cut off, 800 output tokens written"
-
-
-async def test_a_spent_epic_budget_ends_the_flow() -> None:
-    coder = fakes.FakeAgentDriver(output_tokens=1200)
-
-    with pytest.raises(OutputTokensExceeded):
-        await fakes.run_fake(
-            "@local/capped",
-            "add a coupon",
-            agents={"coder": coder},
-            budget=Budget(output_tokens=1000, graceful=False),
-        )
+    with pytest.raises(DurationExceeded):
+        run.run()
 ```
 
-See [Test a flow](testing.md).
+The first test takes no turn. The second starts a real agent, and cuts it off after a second. See [Test a flow](testing.md).
 
 ## Good to know
 
