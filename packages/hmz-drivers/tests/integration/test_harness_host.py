@@ -121,7 +121,7 @@ def test_a_turn_says_what_the_agent_says_and_answers(owner: Owner, work: Path) -
         ["childs-end", "looker found"],
         ["end", " done \n"],
     )
-    assert landed == {"text": "done", "model": "counted-one", "effort": "low"}
+    assert landed == {"text": " done \n", "model": "counted-one", "effort": "low"}
     assert owner.events("s1-t1") == [
         ("text", "on it"),
         ("reasoning", "hmm"),
