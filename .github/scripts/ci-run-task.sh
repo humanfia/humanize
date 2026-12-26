@@ -292,6 +292,8 @@ task_topic() {
   fi
   export PYTEST_XDIST_AUTO_NUM_WORKERS
   PYTEST_XDIST_AUTO_NUM_WORKERS="$(pytest_workers)"
+  # Ai-chan is held by bubblewrap alone, which the job installs: her tests fail without it.
+  [[ "$(uname -s)" != Linux ]] || export HMZ_BUBBLEWRAP_REQUIRED=1
   uv run --frozen --all-extras pytest tests/integration/test_"$suite"_*.py \
     --durations=25 --timeout-method=thread -o faulthandler_timeout=240
 }
