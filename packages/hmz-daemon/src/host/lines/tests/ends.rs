@@ -91,8 +91,8 @@ async fn a_word_put_as_its_turn_ends_is_ahead_in_whichever_turn_is_next() {
         };
         let (words, ()) = tokio::join!(run.begins(&next), lands);
         assert_eq!(words, ["one"], "{other} {to:?}");
-        run.says(&next, "ends", "").await;
-        assert_eq!(run.begins(&seat).await, ["two"], "{other} {to:?}");
+        settles().await;
+        assert_eq!(landing(&next).0, "two", "{other} {to:?}");
     }
 }
 
@@ -120,7 +120,7 @@ async fn a_word_put_as_its_turn_ends_is_ahead_in_a_turn_going_meanwhile() {
 }
 
 /// REQ-DAEMON-030: a write that does not return holds nothing back for ever, and a line given
-/// back later still is ahead of what is left.
+/// back later still is put into the next turn of its agent.
 #[tokio::test(start_paused = true)]
 async fn a_write_that_does_not_return_holds_later_lines_back_a_while() {
     let held = Held::new(Flows::default());
@@ -136,10 +136,40 @@ async fn a_write_that_does_not_return_holds_later_lines_back_a_while() {
     assert_eq!(run.begins(&next).await, ["two"]);
     assert_eq!(ended.elapsed().as_secs(), 5);
     let again = Instant::now();
-    assert_eq!(run.begins(&seat).await, ["three"]);
+    assert_eq!(run.begins(&seat).await, ["four"]);
     assert!(again.elapsed() < Duration::from_secs(1));
-    assert_eq!(texts(&alice.last("waiting")["queued"]), ["four"]);
+    assert_eq!(landing(&next).0, "three");
     landing(&seat).1.send(Err(unsent())).unwrap();
     settles().await;
     assert_eq!(landing(&seat).0, "one");
+}
+
+/// REQ-DAEMON-030: a line that comes back and is still being written as another turn ends holds
+/// later ones back as long again.
+#[tokio::test(start_paused = true)]
+async fn a_word_put_into_a_second_turn_holds_later_lines_back_anew() {
+    let held = Held::new(Flows::default());
+    let alice = held.client("alice");
+    let run = held.started(&alice).await;
+    let (seat, other) = (run.opens("A").await, run.opens("B").await);
+    let next = run.opens("C").await;
+    run.begins(&seat).await;
+    run.begins(&other).await;
+    said(&alice, "one", "").await;
+    said(&alice, "two", "").await;
+    run.says(&seat, "ends", "").await;
+    landing(&seat).1.send(Err(unsent())).unwrap();
+    settles().await;
+    tokio::time::sleep(Duration::from_millis(4500)).await;
+    run.says(&other, "ends", "").await;
+    let ended = Instant::now();
+    let lands = async {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let (word, lands) = landing(&other);
+        assert_eq!(word, "one");
+        lands.send(Err(unsent())).unwrap();
+    };
+    let (words, ()) = tokio::join!(run.begins(&next), lands);
+    assert_eq!(words, ["one"]);
+    assert_eq!(ended.elapsed().as_secs(), 2);
 }

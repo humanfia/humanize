@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
+use tokio::time::Instant;
 
 use super::runs::Run;
 use super::{By, Done, Host, No, State, members};
@@ -57,9 +58,9 @@ pub(super) struct Given {
     landing: bool,
     /// Whether the turn it was put into has ended.
     ended: bool,
-    /// Whether that was while it was being written, and lately: it may be given back yet, and
-    /// what it would be ahead of waits.
-    holds: bool,
+    /// Until when it holds back what it would be ahead of were it given back, where the turn
+    /// ended while it was being written. A write may never return.
+    holds: Option<Instant>,
 }
 
 /// How a word put into a turn went.
@@ -135,7 +136,9 @@ impl State {
     /// Whether one of `could`, still being written into a turn that has ended, would be ahead of
     /// the line that is next, or of there being none.
     pub fn is_held_back(&self, next: Option<&Line>, could: impl Fn(&Line) -> bool) -> bool {
-        let mut held = self.given.iter().filter(|one| one.holds);
+        let now = Instant::now();
+        let holds = |one: &&Given| one.holds.is_some_and(|until| now < until);
+        let mut held = self.given.iter().filter(holds);
         held.any(|one| could(&one.line) && next.is_none_or(|next| !next.is_before(&one.line)))
     }
 
@@ -169,7 +172,7 @@ impl State {
             key,
             landing: true,
             ended: false,
-            holds: false,
+            holds: None,
         });
         self.snap_waiting();
         Some((id, session))
@@ -252,15 +255,16 @@ impl State {
     }
 
     /// Says what a conversation was holding when its turn ended. A word still being written into
-    /// it is settled as its write returns, and these are answered: [`Host::lets_go`] of them.
-    pub fn unholds(&mut self, run: u64, agent: &str, key: &str) -> Vec<String> {
-        let mut holding = Vec::new();
+    /// it is settled as its write returns, and until when it holds others back is answered, for
+    /// [`Host::lets_go`].
+    pub fn unholds(&mut self, run: u64, agent: &str, key: &str) -> Option<Instant> {
+        let until = Instant::now() + LANDING;
+        let mut holding = None;
         for one in &mut self.given {
             if one.agent == agent && one.key == key && !one.ended {
-                (one.ended, one.holds) = (true, one.landing);
-                if one.holds {
-                    holding.push(one.line.id.clone());
-                }
+                one.ended = true;
+                one.holds = one.landing.then_some(until);
+                holding = holding.or(one.holds);
             }
         }
         self.unheld(run, agent, |one| one.ended && !one.landing);
@@ -416,21 +420,13 @@ impl Host {
         }
     }
 
-    /// Has these, still being written as their turn ended, hold nothing back once it is too
-    /// long: a write may never return.
-    pub(super) fn lets_go(self: &Arc<Self>, holding: Vec<String>) {
-        if holding.is_empty() {
-            return;
-        }
+    /// Has what was held back until then looked at again.
+    pub(super) fn lets_go(self: &Arc<Self>, until: Instant) {
         let host = self.clone();
         tokio::spawn(async move {
-            tokio::time::sleep(LANDING).await;
+            tokio::time::sleep_until(until).await;
             {
                 let mut state = lock(&host.state);
-                let given = state.given.iter_mut();
-                for one in given.filter(|one| holding.contains(&one.line.id)) {
-                    one.holds = false;
-                }
                 state.listened();
                 state.wakes();
             }

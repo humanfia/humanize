@@ -514,7 +514,7 @@ impl Watch for Telling {
             "money": said.money, "at": wall(), "mono": mono(),
         });
         state.records("event", said_so);
-        let mut holding = Vec::new();
+        let mut holding = None;
         let handing = match said.kind.as_str() {
             "begins" => {
                 state.snap_sessions(Some(self.run));
@@ -531,7 +531,9 @@ impl Watch for Telling {
             _ => false,
         };
         drop(state);
-        self.host.lets_go(holding);
+        if let Some(until) = holding {
+            self.host.lets_go(until);
+        }
         if handing {
             self.host.hands_over();
         }
