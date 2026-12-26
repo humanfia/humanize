@@ -16,7 +16,7 @@ use walkdir::WalkDir;
 use super::digest::blake2b;
 use super::names::plain;
 use super::placing::{Holding, Turn, keeps_private, put, unmoved};
-use super::program::{run, told};
+use super::program::{run, told, wanted};
 use super::source::{host_of, protects_skills, unprotected};
 use crate::epic::whole;
 use crate::lifecycle::apart;
@@ -287,7 +287,6 @@ const TAKEN: &str = "reset: moving to FETCH_HEAD";
 /// but for what its repository ignores or a reset that was cut short, and at the commit it was last
 /// taken to, by whatever way it came back there.
 pub fn is_untouched(clone: &Path) -> bool {
-    let said = ["status", "--porcelain", "--untracked-files=all"];
     // Not with what gpg says of each, which the user's settings may ask for.
     let log = ["log", "--walk-reflogs", "--no-show-signature"];
     let log = [&log[..], &["--format=%H %gs"]].concat();
@@ -302,7 +301,7 @@ pub fn is_untouched(clone: &Path) -> bool {
     };
     is_clone(clone)
         && git(&at(clone, &log)).is_ok_and(stands_so)
-        && (git(&at(clone, &said)).is_ok_and(|said| said.trim().is_empty()) || is_cut_short(clone))
+        && (is_clean(clone) || is_cut_short(clone))
 }
 
 /// Whether taking a clone to what was fetched was cut short, and nobody wrote into it since: git
@@ -431,15 +430,37 @@ pub fn refresh(clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> 
     refreshed(By::User, clone, url, to)
 }
 
-/// As [`refresh`], where nobody asked for it: a file that somebody has there is not written over.
+/// Why a clone is not taken on where nobody asked for it: something may have been added, changed or
+/// committed there.
+pub const EDITED: &str = "somebody may have been at work in it";
+
+/// As [`refresh`], where nobody asked for it: nothing that somebody has there is written over, nor
+/// what they write or commit while it is fetched. Where git cannot tell, somebody has.
 pub fn refresh_unasked(clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> {
+    let stays = |is_so: bool| match is_so {
+        true => Ok(()),
+        // What git was not let say, as nobody wants it any more, is no edit.
+        false => wanted().and(Err(EDITED.to_owned())),
+    };
+    stays(is_untouched(clone))?;
     unlocks(clone, OVER);
     finishes(clone)?;
+    let stands = standing(clone);
+    // Where it stands may be what somebody committed since that was asked.
+    stays(is_untouched(clone))?;
     fetches(By::User, clone, url, to)?;
-    if let Some(one) = in_the_way(clone)? {
+    let in_the_way = in_the_way(clone);
+    stays(is_clean(clone) && !stands.is_empty() && standing(clone) == stands)?;
+    if let Some(one) = in_the_way? {
         return Err(format!("{IN_THE_WAY}{}", clone.join(one).display()));
     }
     takes(By::User, clone)
+}
+
+/// Whether nothing in a clone is other than what is committed there, or added to it.
+fn is_clean(clone: &Path) -> bool {
+    let said = ["status", "--porcelain", "--untracked-files=all"];
+    git(&at(clone, &said)).is_ok_and(|said| said.trim().is_empty())
 }
 
 /// How it is said that somebody's own file is where one that was fetched goes.
@@ -1045,6 +1066,37 @@ pub mod tests {
         (theirs, to)
     }
 
+    /// What there is of programs that name a directory; and where each of them is, and this one,
+    /// where the system has what says so.
+    fn at_work_on(root: &Path) -> String {
+        let says = |program: &str, words: &[&str]| {
+            let ran = Command::new(program).args(words).output();
+            ran.map_or_else(
+                |why| format!("{program}: {why}"),
+                |ran| String::from_utf8_lossy(&[ran.stdout, ran.stderr].concat()).into_owned(),
+            )
+        };
+        let name = root.file_name().unwrap().to_str().unwrap();
+        let all = says("ps", &["-axo", "pid=,ppid=,stat=,command="]);
+        let mut said: Vec<String> = all
+            .lines()
+            .filter(|one| one.contains(name))
+            .map(Into::into)
+            .collect();
+        if cfg!(target_os = "macos") {
+            let this = std::process::id().to_string();
+            let pids = said.iter().filter_map(|one| one.split_whitespace().next());
+            let pids: Vec<String> = pids.map(Into::into).chain([this]).collect();
+            for pid in pids {
+                said.push(says(
+                    "/usr/bin/sample",
+                    &[&pid, "1", "-file", "/dev/stdout"],
+                ));
+            }
+        }
+        said.join("\n")
+    }
+
     /// `effects.yaml`, `signal://SIGTERM`: a git given up amid a fetch is told to end first, and
     /// takes its locks with it, so that the next one goes on.
     #[test]
@@ -1052,21 +1104,27 @@ pub mod tests {
         let root = tempfile::tempdir().unwrap();
         let (theirs, to) = of_skills(root.path());
         // More than a pipe holds, of which nothing can be packed.
-        let much: String = (0..240_000_u32)
+        let much: String = (0..60_000_u32)
             .map(|one| blake2b(&one.to_le_bytes(), 8))
             .collect();
         theirs.write("much", &much);
         let commit = theirs.commit();
-        // What git asks says the beginning, and then nothing more: a part of that is as little as
-        // git writes at once, of which there are some twenty before anything is locked.
-        let slow = root.path().join("slow");
-        let says =
-            "#!/bin/sh\ngit-upload-pack \"$@\" | { dd bs=4096 count=200 2>/dev/null; sleep 60; }\n";
-        fs::write(&slow, says).unwrap();
-        let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
-        fs::set_permissions(&slow, runs).unwrap();
+        // What is asked says the beginning of what it packs, and then nothing more.
+        let script = |name: &str, does: &str| {
+            let at = root.path().join(name);
+            fs::write(&at, format!("#!/bin/sh\n{does}\n")).unwrap();
+            let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+            fs::set_permissions(&at, runs).unwrap();
+            at.to_str().unwrap().to_owned()
+        };
+        let packs = script("packs", "\"$@\" | { head -c 80000; sleep 60; }");
+        let why = root.path().join("why");
+        let said = format!("exec 2>'{}'; echo asked >&2", why.display());
+        let asks =
+            format!("{said}; exec git -c uploadpack.packObjectsHook='{packs}' upload-pack \"$@\"",);
+        let slow = script("slow", &asks);
         let mine = Repository(to.clone());
-        mine.git(&["config", "remote.origin.uploadpack", slow.to_str().unwrap()]);
+        mine.git(&["config", "remote.origin.uploadpack", &slow]);
         let call = tokio_util::sync::CancellationToken::new();
         let (url, at, given_up) = (theirs.url(), to.clone(), call.clone());
         let fetches = std::thread::spawn(move || during(given_up, || skills(&url, &at)));
@@ -1074,7 +1132,13 @@ pub mod tests {
         let until = std::time::Instant::now() + Duration::from_secs(30);
         while !locked.exists() {
             assert!(!fetches.is_finished(), "{:?}", fetches.join());
-            assert!(std::time::Instant::now() < until, "nothing is locked");
+            let is_late = std::time::Instant::now() >= until;
+            assert!(
+                !is_late,
+                "nothing is locked: {:?}\n{}",
+                fs::read_to_string(&why),
+                at_work_on(root.path())
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
         call.cancel();

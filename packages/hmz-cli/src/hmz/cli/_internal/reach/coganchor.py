@@ -7,7 +7,8 @@ never run. In order:
 2. The build the `hmz-coganchor` wheel carries for this machine, under ``bin/<os>-<arch>/``.
 3. This checkout's Cargo ``target/{release,debug}/coganchor`` when running from source.
 
-One on ``PATH`` is none of these: nothing runs it.
+One on ``PATH`` is none of these. The daemon alone looks there, after these and after what is
+beside its own program: it reaches other machines with it, and no fence of this machine does.
 """
 
 from __future__ import annotations
@@ -15,9 +16,10 @@ from __future__ import annotations
 import importlib.util
 import os
 import platform
+import shutil
 from pathlib import Path
 
-__all__ = ["found"]
+__all__ = ["found", "of_the_daemon"]
 
 #: The setting naming a built `coganchor`, and the program's own name.
 _NAME = "coganchor"
@@ -37,7 +39,8 @@ def found() -> Path | None:
 
     if said := settings.text(_NAME):
         path = Path(os.path.expanduser(said))  # noqa: PTH111 -- a `~` of nobody stays as it is
-        if path.is_file():
+        # Not `Path.is_file`, which raises on Python 3.13 where nobody may look.
+        if os.path.isfile(path):  # noqa: PTH113
             return path
     if (path := _packaged()) is not None:
         return path
@@ -46,6 +49,12 @@ def found() -> Path | None:
             if (path := target / profile / _NAME).is_file():
                 return path
     return None
+
+
+def of_the_daemon() -> Path | None:
+    """The `coganchor` on ``PATH``, which the daemon runs where :func:`found` finds none."""
+    on_path = shutil.which(_NAME)
+    return Path(on_path) if on_path is not None else None
 
 
 def _packaged() -> Path | None:

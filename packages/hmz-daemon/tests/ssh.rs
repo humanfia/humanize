@@ -93,6 +93,13 @@ impl Lab {
         }
     }
 
+    /// The login shell of whoever runs this: a Mac's own would have the system's `ssh` before the
+    /// one here.
+    fn shell(&self) -> String {
+        let does = "[ \"$1\" = -ilc ] && exec /bin/sh -c \"$2\"\nexec /bin/sh \"$@\"";
+        self.home.script("shell", does).display().to_string()
+    }
+
     /// What everything started here is told of where it is.
     fn variables(&self) -> [(&str, String); 7] {
         let own = self.home.dir("own");
@@ -100,7 +107,7 @@ impl Lab {
             ("PATH", format!("{}:/usr/bin:/bin", self.bin.display())),
             ("HMZ_PYTHON", self.python.display().to_string()),
             ("PYTHONDONTWRITEBYTECODE", "1".to_owned()),
-            ("SHELL", "/bin/sh".to_owned()),
+            ("SHELL", self.shell()),
             ("TMPDIR", own.clone()),
             ("XDG_RUNTIME_DIR", own.clone()),
             ("HOME", own),

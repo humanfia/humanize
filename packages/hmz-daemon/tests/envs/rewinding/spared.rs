@@ -1,0 +1,545 @@
+//! What git tells nothing of, or was told to tell nothing of, is recorded, spared or refused as all
+//! else is, and never lost without a word.
+
+use std::os::unix::net::UnixListener;
+
+use super::*;
+
+impl Tree {
+    async fn snapshots(&self) -> Result<String, String> {
+        let env = self.home.envs.local(&self.at).await.unwrap();
+        let said = env.snapshot(Some("kept")).await;
+        env.close().await;
+        said.map_err(|why| why.to_string())
+    }
+
+    fn status(&self) -> String {
+        self.git(&["status", "--porcelain"])
+    }
+
+    fn is_there(&self, name: &str) -> bool {
+        fs::symlink_metadata(self.at.join(name)).is_ok()
+    }
+
+    /// Whether git says that nothing is under way.
+    fn is_idle(&self) -> bool {
+        let said = self.git(&["-c", "advice.statusHints=false", "status"]);
+        !["in progress", "currently", "merging", "unmerged"]
+            .iter()
+            .any(|one| said.contains(one))
+    }
+}
+
+/// Whichever way the repository has git treat its submodules.
+#[tokio::test]
+async fn req_daemon_034_a_submodule_is_left_where_git_goes_into_them() {
+    let tree = Tree::new();
+    let from = tree.at.with_file_name("from");
+    fs::create_dir(&from).unwrap();
+    asks(&from, &["init", "-q", "-b", "main"]);
+    puts(&from, "in", "one\n");
+    asks(&from, &["add", "-A"]);
+    asks(&from, &["commit", "-qm", "one"]);
+    let adds = ["-c", "protocol.file.allow=always", "submodule", "--quiet"];
+    tree.git(&[&adds[..], &["add", from.to_str().unwrap(), "lib"]].concat());
+    tree.puts("a", "one\n");
+    tree.commits();
+    tree.git(&["config", "submodule.recurse", "true"]);
+    let lib = tree.at.join("lib");
+    asks(&lib, &["commit", "-qm", "two", "--allow-empty"]);
+    let head = asks(&lib, &["rev-parse", "HEAD"]);
+    tree.puts("lib/in", "mine\n");
+    tree.puts("a", "two\n");
+
+    tree.rewinds("", "HEAD", false).await.unwrap();
+
+    assert_eq!(tree.reads("a").as_deref(), Some("one\n"));
+    assert_eq!(tree.reads("lib/in").as_deref(), Some("mine\n"));
+    assert_eq!(asks(&lib, &["rev-parse", "HEAD"]), head);
+}
+
+/// What is there outside of a sparse checkout is in its snapshot, and there again after a rewind.
+#[tokio::test]
+async fn req_daemon_034_what_is_outside_a_sparse_checkout_is_kept_and_put_back() {
+    for way in [
+        &["--cone", "in"][..],
+        &["--cone", "--sparse-index", "in"],
+        &["--no-cone", "/in/", "/top"],
+    ] {
+        let tree = Tree::new();
+        for name in ["in/a", "out/a", "out/b", "out/deep/c", "top"] {
+            tree.puts(name, "one\n");
+        }
+        tree.commits();
+        tree.git(&[&["sparse-checkout", "set"], way].concat());
+        assert!(!tree.is_there("out"));
+        for name in ["in/a", "out/a", "out/new"] {
+            tree.puts(name, "two\n");
+        }
+        let before = tree.status();
+        let kept = tree.snapshots().await.unwrap();
+        assert_eq!(tree.status(), before);
+        for (name, said) in [
+            ("in/a", "two\n"),
+            ("out/a", "two\n"),
+            ("out/new", "two\n"),
+            ("out/b", "one\n"),
+            ("out/deep/c", "one\n"),
+        ] {
+            let held = tree.has(&kept, Path::new(name));
+            assert_eq!(held.as_deref(), Some(said.as_bytes()), "{name}, {way:?}");
+        }
+
+        tree.puts("out/a", "three\n");
+        fs::remove_file(tree.at.join("out/new")).unwrap();
+        tree.puts("out/later", "three\n");
+        tree.rewinds("", &kept, false).await.unwrap();
+        for name in ["in/a", "out/a", "out/new"] {
+            assert_eq!(
+                tree.reads(name).as_deref(),
+                Some("two\n"),
+                "{name}, {way:?}"
+            );
+        }
+        for name in ["out/b", "out/deep", "out/later"] {
+            assert!(!tree.is_there(name), "{name}, {way:?}");
+        }
+        assert_eq!(tree.status(), before, "{way:?}");
+
+        tree.rewinds("", "HEAD", false).await.unwrap();
+        assert_eq!(tree.reads("in/a").as_deref(), Some("one\n"));
+        assert_ne!(tree.reads("out/a").as_deref(), Some("two\n"));
+        assert!(!tree.is_there("out/new") && !tree.is_there("out/deep"));
+        assert_eq!(tree.status(), "", "{way:?}");
+    }
+}
+
+/// An edit to a file git was told not to look at is in a snapshot, and put back from it. Where the
+/// commit is none, that edit is nowhere else, and is left alone.
+#[tokio::test]
+async fn req_daemon_034_an_edit_git_does_not_look_at_is_not_lost() {
+    for mark in ["--assume-unchanged", "--skip-worktree"] {
+        let tree = Tree::new();
+        for said in ["one\n", "two\n"] {
+            for name in ["a", "b", "same", "gone"] {
+                tree.puts(name, said);
+            }
+            tree.commits();
+        }
+        tree.puts("new", "two\n");
+        tree.commits();
+        tree.git(&["update-index", mark, "a", "same", "gone", "new"]);
+        fs::remove_file(tree.at.join("gone")).unwrap();
+        for name in ["a", "b", "new"] {
+            tree.puts(name, "mine\n");
+        }
+        let marks = tree.git(&["ls-files", "-v"]);
+        let kept = tree.snapshots().await.unwrap();
+        for name in ["a", "b", "new"] {
+            let held = tree.has(&kept, Path::new(name));
+            assert_eq!(held.as_deref(), Some(&b"mine\n"[..]), "{name}, {mark}");
+        }
+        assert_eq!(tree.git(&["ls-files", "-v"]), marks);
+
+        for name in ["a", "b", "new"] {
+            tree.puts(name, "later\n");
+        }
+        tree.rewinds("", &kept, false).await.unwrap();
+        for name in ["a", "b", "new"] {
+            assert_eq!(
+                tree.reads(name).as_deref(),
+                Some("mine\n"),
+                "{name}, {mark}"
+            );
+        }
+        assert_eq!(tree.git(&["ls-files", "-v"]), marks);
+
+        let to = tree.git(&["rev-parse", "HEAD~2"]);
+        for _ in 0..2 {
+            tree.rewinds("", to.trim(), false).await.unwrap();
+            for (name, said) in [("a", "mine\n"), ("b", "one\n"), ("same", "one\n")] {
+                assert_eq!(tree.reads(name).as_deref(), Some(said), "{name}, {mark}");
+            }
+            assert_eq!(tree.git(&["rev-parse", "HEAD"]), to);
+        }
+    }
+    // The only file there is.
+    let tree = Tree::new();
+    tree.puts("a", "one\n");
+    tree.commits();
+    tree.git(&["update-index", "--skip-worktree", "a"]);
+    tree.puts("a", "mine\n");
+    let kept = tree.snapshots().await.unwrap();
+    assert_eq!(tree.git(&["show", &format!("{kept}:a")]), "mine\n");
+}
+
+/// A merge, and a cherry-pick or a revert of one commit or more, is over after a rewind, wherever the
+/// repository keeps its refs; and what git took aside for it is in the stash.
+#[tokio::test]
+async fn req_daemon_034_nothing_is_under_way_after_a_rewind() {
+    for refs in ["files", "reftable"] {
+        for does in [
+            &["merge", "--autostash", "other"][..],
+            &["cherry-pick", "other~2", "other~1", "other"],
+            &["cherry-pick", "other"],
+            &["revert", "--no-edit", "HEAD~2", "HEAD~1"],
+            &["revert", "--no-edit", "HEAD~1"],
+        ] {
+            let home = Home::new("");
+            let at = home.work();
+            let mut inits = Command::new("git");
+            inits
+                .args(["init", "-q", "-b", "main"])
+                .env("GIT_DEFAULT_REF_FORMAT", refs);
+            assert!(inits.arg(&at).status().unwrap().success());
+            let tree = Tree { home, at };
+            if refs == "reftable" && !tree.is_there(".git/reftable") {
+                eprintln!("this git keeps refs in files alone");
+                return;
+            }
+            tree.puts("a", "one\n");
+            tree.puts("b", "one\n");
+            tree.commits();
+            tree.git(&["branch", "other"]);
+            for name in ["main", "other"] {
+                tree.git(&["switch", "-q", name]);
+                for n in 0..3 {
+                    tree.puts("a", &format!("{name} {n}\n"));
+                    tree.commits();
+                }
+            }
+            tree.git(&["switch", "-q", "main"]);
+            if does[0] == "merge" {
+                tree.puts("b", "mine\n");
+            }
+            let mut git = Command::new("git");
+            git.args(["-c", "user.name=a", "-c", "user.email=a@b"]);
+            assert!(
+                !git.args(does)
+                    .current_dir(&tree.at)
+                    .output()
+                    .unwrap()
+                    .status
+                    .success()
+            );
+            assert!(!tree.is_idle());
+
+            tree.rewinds("", "HEAD", false).await.unwrap();
+            assert!(tree.is_idle(), "{does:?}, {refs}");
+            assert_eq!(tree.status(), "");
+            let stashed = tree.git(&["stash", "list"]).lines().count();
+            assert_eq!(stashed, usize::from(does[0] == "merge"), "{does:?}, {refs}");
+            if stashed == 1 {
+                assert_eq!(tree.git(&["show", "stash@{0}:b"]), "mine\n");
+            }
+            // Nothing of it comes back with what is done next.
+            tree.puts("a", "next\n");
+            tree.commits();
+            assert_eq!(tree.reads("b").as_deref(), Some("one\n"));
+            let mut git = Command::new("git");
+            git.args(["-c", "user.name=a", "-c", "user.email=a@b"]);
+            let said = git.args(["cherry-pick", "other~1", "other"]);
+            let said = said.current_dir(&tree.at).output().unwrap().stderr;
+            let said = String::from_utf8(said).unwrap();
+            assert!(!said.contains("already in progress"), "{said}");
+        }
+    }
+}
+
+/// An ignored file is spared where the directory it is in had files of git's and is a repository of
+/// its own now. Such a one that is untracked goes with all it has.
+#[tokio::test]
+async fn req_daemon_034_what_is_ignored_in_a_directory_made_a_repository_is_left() {
+    for to in ["HEAD", "HEAD~1"] {
+        let tree = Tree::new();
+        tree.puts("a", "one\n");
+        tree.puts(".gitignore", "*.log\n");
+        tree.commits();
+        tree.puts("lib/old", "one\n");
+        tree.puts("lib/my.log", "one\n");
+        tree.git(&["add", "-f", "lib/my.log"]);
+        tree.git(&["rm", "-q", "--cached", "lib/my.log"]);
+        tree.commits();
+        fs::remove_file(tree.at.join("lib/old")).unwrap();
+        for name in ["lib/my.log", "lib/new", "loose/my.log", "far/loose/my.log"] {
+            tree.puts(name, "mine\n");
+        }
+        for name in ["lib", "loose", "far/loose"] {
+            asks(&tree.at.join(name), &["init", "-q"]);
+        }
+        tree.rewinds("", to, false).await.unwrap();
+        assert_eq!(tree.reads("lib/my.log").as_deref(), Some("mine\n"));
+        let old = if to == "HEAD" { Some("one\n") } else { None };
+        assert_eq!(tree.reads("lib/old").as_deref(), old);
+        for name in ["lib/new", "loose", "far"] {
+            assert!(!tree.is_there(name), "{name}, {to}");
+        }
+    }
+}
+
+/// So it is where the rewind was killed and is asked for again, whether or not the rules went with
+/// the first; and what the first wrote there goes.
+#[tokio::test]
+async fn req_daemon_034_a_directory_made_a_repository_is_told_apart_after_a_killed_rewind() {
+    for has_rules in [false, true] {
+        let afar = Afar::new().await;
+        let tree = &afar.tree;
+        tree.puts("a", "one\n");
+        if has_rules {
+            tree.puts(".gitignore", "*.log\n");
+            tree.puts("lib/z.log", "one\n");
+            tree.git(&["add", "-f", "lib/z.log"]);
+        }
+        tree.commits();
+        if has_rules {
+            tree.git(&["rm", "-q", "lib/z.log"]);
+        }
+        tree.puts(".gitignore", "*.log\n");
+        tree.puts("a", "two\n");
+        tree.puts("lib/old", "one\n");
+        tree.commits();
+        fs::remove_file(tree.at.join("lib/old")).unwrap();
+        tree.puts("lib/my.log", "mine\n");
+        asks(&tree.at.join("lib"), &["init", "-q"]);
+        let to = tree.git(&["rev-parse", "HEAD~1"]);
+
+        is_killed_at(&afar, "clean", None);
+        afar.env.rewind(to.trim(), false).await.unwrap_err();
+        afar.mends();
+        assert_eq!(tree.is_there("lib/z.log"), has_rules);
+        assert_eq!(tree.is_there(".gitignore"), has_rules);
+        let to = if has_rules { "HEAD" } else { to.trim() };
+        afar.env.rewind(to, false).await.unwrap();
+        assert_eq!(tree.reads("lib/my.log").as_deref(), Some("mine\n"));
+        assert!(!tree.is_there("lib/z.log"));
+        assert_eq!(tree.is_there("lib/old"), has_rules);
+        assert!(tree.is_tidy());
+        afar.env.close().await;
+    }
+}
+
+/// Git tells of no socket and no pipe, and is asked after each in a directory that goes.
+#[tokio::test]
+async fn req_daemon_034_an_ignored_socket_or_pipe_is_left() {
+    let afar = Afar::new().await;
+    let tree = &afar.tree;
+    tree.puts("a", "one\n");
+    tree.commits();
+    tree.puts(".gitignore", "*.sock\npipes/*\n");
+    tree.puts("told/f", "two\n");
+    tree.commits();
+    let ignored = [
+        "run/a.sock",
+        "run/deep/b.sock",
+        "told/c.sock",
+        "s p\n\"\u{e9}\"/[d]*.sock",
+        "-dash/e.sock",
+        "pipes/f",
+    ];
+    let makes = |name: &str| {
+        let at = tree.at.join(name);
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        if name.contains("sock") {
+            // Beside it first: the name of a socket is short.
+            let near = tree.at.with_file_name("s");
+            UnixListener::bind(&near).unwrap();
+            fs::rename(near, at).unwrap();
+        } else {
+            nix::unistd::mkfifo(&at, nix::sys::stat::Mode::S_IRWXU).unwrap();
+        }
+    };
+    for name in ignored.iter().chain(&["other/sock", "loose/my.sock"]) {
+        makes(name);
+    }
+    tree.puts("run/notes", "mine\n");
+    asks(&tree.at.join("loose"), &["init", "-q"]);
+    let to = tree.git(&["rev-parse", "HEAD~1"]);
+
+    // Cut short once the rules are gone too.
+    is_killed_at(&afar, "clean", None);
+    afar.env.rewind(to.trim(), false).await.unwrap_err();
+    afar.mends();
+    assert!(!tree.is_there(".gitignore") && tree.is_there("run/notes"));
+    afar.env.rewind(to.trim(), false).await.unwrap();
+
+    for name in ignored {
+        assert!(tree.is_there(name), "{name}");
+    }
+    for name in ["run/notes", "told/f", "other", "loose"] {
+        assert!(!tree.is_there(name), "{name}");
+    }
+    afar.env.close().await;
+}
+
+/// An index takes no file by some names. An ignored one is spared by them all the same, or nothing
+/// is done at all.
+#[tokio::test]
+async fn req_daemon_034_an_ignored_file_git_has_no_name_for_is_not_lost() {
+    for name in [
+        "git~1", ".git ", ".git.", ".git\\x", ".git::x", ".GIT", ".Git",
+    ] {
+        let tree = Tree::new();
+        tree.puts("a", "one\n");
+        tree.commits();
+        tree.puts(".gitignore", "/n/*\n");
+        for one in [&format!("n/{name}"), "n/plain", "a"] {
+            tree.puts(one, "mine\n");
+        }
+        let said = tree.rewinds("", "HEAD", false).await;
+        let is_gits = name.eq_ignore_ascii_case(".git");
+        // On a disk that folds case it is `.git` itself, which git leaves alone wherever it is.
+        let is_same = is_gits && tree.is_there("n/.git");
+        let is_refused = is_gits && !is_same;
+        assert_eq!(said.is_err(), is_refused, "{name}: {said:?}");
+        if let Err(why) = said {
+            assert!(why.contains(&format!("n/{name}")), "{why}");
+        }
+        for one in [&format!("n/{name}"), "n/plain"] {
+            assert_eq!(tree.reads(one).as_deref(), Some("mine\n"), "{one}");
+        }
+        let a = if is_refused { "mine\n" } else { "one\n" };
+        assert_eq!(tree.reads("a").as_deref(), Some(a), "{name}");
+        assert!(tree.is_tidy());
+        if is_same {
+            continue;
+        }
+
+        // One that is not ignored is in a snapshot, or there is none.
+        if is_refused {
+            fs::remove_file(tree.at.join(".gitignore")).unwrap();
+        }
+        let one = format!("n/{name}");
+        tree.puts(&one, "mine\n");
+        match tree.snapshots().await {
+            Ok(kept) => assert_eq!(tree.git(&["show", &format!("{kept}:{one}")]), "mine\n"),
+            Err(why) => assert!(why.contains(name), "{why}"),
+        }
+    }
+}
+
+/// A directory that may not be written, as of a module cache, goes as any other does, and one that
+/// stays is as it was.
+#[tokio::test]
+async fn a_directory_that_is_read_only_goes() {
+    let tree = Tree::new();
+    tree.puts("a", "one\n");
+    tree.commits();
+    tree.puts("a", "two\n");
+    tree.puts(".gitignore", "*.env\n");
+    tree.commits();
+    for name in ["mod/m/f", "mod/m/deep/f", "ro/f", "ro/my.env"] {
+        tree.puts(name, "mine\n");
+    }
+    let modes = |mode| {
+        for name in ["mod/m/deep", "mod/m", "ro"] {
+            let _ = fs::set_permissions(tree.at.join(name), fs::Permissions::from_mode(mode));
+        }
+    };
+    modes(0o555);
+    let to = tree.git(&["rev-parse", "HEAD~1"]);
+    let said = tree.rewinds("", to.trim(), false).await;
+    let mode = fs::metadata(tree.at.join("ro"))
+        .unwrap()
+        .permissions()
+        .mode();
+    modes(0o755);
+    said.unwrap();
+    assert_eq!(mode & 0o777, 0o555);
+    assert!(!tree.is_there("mod") && !tree.is_there("ro/f"));
+    assert_eq!(tree.reads("ro/my.env").as_deref(), Some("mine\n"));
+    assert_eq!(tree.reads("a").as_deref(), Some("one\n"));
+    assert_eq!(tree.git(&["rev-parse", "HEAD"]), to);
+}
+
+/// And so it is where the rewind that was to give it back its mode was killed. One that cannot have
+/// it back holds up no rewind.
+#[tokio::test]
+async fn a_directory_that_stays_is_read_only_again_after_a_killed_rewind() {
+    if nix::unistd::geteuid().is_root() {
+        eprintln!("root may write where nobody may");
+        return;
+    }
+    for fails in [false, true] {
+        let afar = Afar::new().await;
+        let tree = &afar.tree;
+        tree.puts("a", "one\n");
+        tree.puts(".gitignore", "*.env\n");
+        tree.commits();
+        for name in ["ro/f", "ro/my.env"] {
+            tree.puts(name, "mine\n");
+        }
+        let ro = tree.at.join("ro");
+        let modes = |mode| fs::set_permissions(&ro, fs::Permissions::from_mode(mode)).unwrap();
+        modes(0o555);
+        afar.has("chmod", "'$0' \"$@\"; case $1 in u+w) kill -KILL 0 ;; esac");
+        let said = afar.env.rewind("HEAD", false).await;
+        afar.mends();
+        if fails {
+            afar.has("chmod", "case $1 in u-w) exit 1 ;; esac; exec '$0' \"$@\"");
+        }
+        let again = afar.env.rewind("HEAD", false).await;
+        let mode = fs::metadata(&ro).unwrap().permissions().mode();
+        modes(0o755);
+        said.unwrap_err();
+        again.unwrap();
+        assert_eq!(mode & 0o777, if fails { 0o755 } else { 0o555 });
+        assert!(!tree.is_there("ro/f") && tree.is_tidy());
+        assert!(!tree.is_there(".git/index.lock"));
+        assert_eq!(tree.reads("ro/my.env").as_deref(), Some("mine\n"));
+        afar.env.close().await;
+    }
+}
+
+/// One this user cannot empty, or cannot look into, has nothing be done at all.
+#[tokio::test]
+async fn req_daemon_034_a_directory_that_cannot_go_is_refused_before_anything_is_done() {
+    if nix::unistd::geteuid().is_root() {
+        eprintln!("root may do anything");
+        return;
+    }
+    for (mode, whose) in [(0o000, None), (0o555, Some("echo 4242"))] {
+        let afar = Afar::new().await;
+        let tree = &afar.tree;
+        tree.puts("a", "one\n");
+        tree.commits();
+        tree.puts("a", "mine\n");
+        tree.puts("other/deep/f", "mine\n");
+        let deep = tree.at.join("other/deep");
+        fs::set_permissions(&deep, fs::Permissions::from_mode(mode)).unwrap();
+        if let Some(whose) = whose {
+            afar.has("id", whose);
+        }
+        let said = afar.env.rewind("HEAD", false).await;
+        fs::set_permissions(&deep, fs::Permissions::from_mode(0o755)).unwrap();
+        let why = said.unwrap_err().to_string();
+        assert!(why.contains("other/deep"), "{why}");
+        for name in ["a", "other/deep/f"] {
+            assert_eq!(tree.reads(name).as_deref(), Some("mine\n"), "{name}");
+        }
+        assert!(tree.is_tidy());
+        afar.env.close().await;
+    }
+}
+
+/// Beside one whose name is the same but for the newline that ends it.
+#[tokio::test]
+async fn a_worktree_whose_name_ends_in_a_newline_is_the_one_meant() {
+    let tree = Tree::new();
+    tree.puts("a", "one\n");
+    tree.commits();
+    let mut name = tree.at.clone().into_os_string();
+    name.push("\n");
+    let at = PathBuf::from(name);
+    asks(&tree.at, &["clone", "-q", ".", at.to_str().unwrap()]);
+    tree.puts("a", "mine\n");
+    puts(&at, "a", "two\n");
+
+    let env = tree.home.envs.local(&at).await.unwrap();
+    let kept = env.snapshot(Some("kept")).await.unwrap();
+    assert_eq!(asks(&at, &["show", &format!("{kept}:a")]), b"two\n");
+    puts(&at, "a", "three\n");
+    env.rewind(&kept, false).await.unwrap();
+    env.close().await;
+    assert_eq!(fs::read_to_string(at.join("a")).unwrap(), "two\n");
+    assert_eq!(tree.reads("a").as_deref(), Some("mine\n"));
+}

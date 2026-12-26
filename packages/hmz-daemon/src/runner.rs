@@ -123,7 +123,7 @@ pub async fn holds(workspace: &Path, slot: &str, ready: impl FnOnce()) -> anyhow
     let _interrupts = signal(SignalKind::interrupt())?;
     let mut terminated = signal(SignalKind::terminate())?;
 
-    let places = Places::resolve();
+    let places = Places::resolve()?;
     let named = workspace.to_string_lossy().into_owned();
     let record = places.host_record(&named, slot);
     places.ensure_dirs()?;
