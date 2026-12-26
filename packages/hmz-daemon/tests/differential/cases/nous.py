@@ -66,7 +66,7 @@ def kept(on: Side) -> None:
     client.call("nous.list")
 
 
-@case(drives=True, due=HOST)
+@case(drives=True)
 def refused(on: Side) -> None:
     on.settings(HAND)
     client = on.start()
