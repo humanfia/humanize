@@ -104,8 +104,8 @@ async fn req_daemon_043_an_agent_runs_as_a_saved_account() {
     assert_eq!(refused.unwrap().message, why);
 }
 
-/// A driver is asked what it is in the process that takes its turns, and one no turn at the nous
-/// comes to is not started.
+/// A driver is asked what it is in the process that takes its turns, and not before a turn is taken
+/// there or everywhere one may be is asked for. One no turn at the nous comes to is not started.
 #[tokio::test]
 async fn an_agent_starts_one_process_of_each_driver_it_needs() {
     let bench = written(BOTH);
@@ -113,10 +113,12 @@ async fn an_agent_starts_one_process_of_each_driver_it_needs() {
     let session = bench.session().await;
     assert_eq!(bench.turn(&session, "echo a").await, text("a"));
     assert_eq!(bench.asked("double", "driver.hello").len(), 1);
+    let both = bench.agent("both").await;
     for id in ["other", "third"] {
         assert!(!bench.package(id).join("heard.jsonl").exists(), "{id}");
     }
-    bench.agent("both").await;
+    let plain = walk::plainly(bench.opening().permission);
+    assert_eq!(both.check(&plain).await.unwrap().len(), 2);
     assert_eq!(bench.asked("double", "driver.hello").len(), 1);
     assert_eq!(bench.asked("other", "driver.hello").len(), 1);
     assert!(!bench.package("third").join("heard.jsonl").exists());

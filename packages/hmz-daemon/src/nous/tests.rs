@@ -44,6 +44,8 @@ fn draws(seed: u64) -> impl Fn() -> f64 + Send + Sync {
 struct Harnesses {
     known: Arc<Known>,
     profiles: Profiles,
+    /// The same drivers, none of which can be asked anything.
+    accounts: Arc<Accounts>,
 }
 
 static HARNESSES: LazyLock<Harnesses> = LazyLock::new(|| {
@@ -77,6 +79,7 @@ static HARNESSES: LazyLock<Harnesses> = LazyLock::new(|| {
     Harnesses {
         known: Arc::new(Known::read(&places)),
         profiles,
+        accounts: Arc::new(Accounts::over(places)),
     }
 });
 
@@ -235,12 +238,10 @@ fn what_was_written_may_name_one_that_is_away() {
 
 fn reading(row: &Value, clock: &Arc<FakeClock>) -> Reading {
     let harnesses = &*HARNESSES;
-    // No driver is there to be asked: what each says is given with every question.
-    let nowhere = Places::under(std::path::Path::new("/nonexistent"));
     Reading {
         book: Arc::new(Book::read(&json!({"nous": row["rows"]}), &harnesses.known)),
         known: harnesses.known.clone(),
-        accounts: Arc::new(Accounts::over(nowhere)),
+        accounts: harnesses.accounts.clone(),
         means: Means {
             seen: Arc::default(),
             clock: clock.clone(),

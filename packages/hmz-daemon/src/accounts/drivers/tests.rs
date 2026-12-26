@@ -45,7 +45,7 @@ async fn a_driver_that_takes_its_time_is_waited_for() {
     let known = Known::read(&places);
     let slow = known.iter().next().unwrap();
     // Where the clock is once whoever asks has been told.
-    let is_told = async |by: Duration| {
+    let is_told = async |drivers: &Drivers, by: Duration| {
         let told = drivers.told(&known);
         let moves = async {
             until(|| asked() > 0).await;
@@ -55,7 +55,7 @@ async fn a_driver_that_takes_its_time_is_waited_for() {
         told.into_iter().next().unwrap()
     };
     let minutes = |some| Duration::from_mins(some);
-    let one = is_told(minutes(1)).await;
+    let one = is_told(&drivers, minutes(1)).await;
     assert!(one.pending && one.info.is_none());
     let (why, ()) = tokio::join!(drivers.info(slow), async {
         tokio::task::yield_now().await;
@@ -71,7 +71,7 @@ async fn a_driver_that_takes_its_time_is_waited_for() {
     std::fs::remove_file(at.join("heard.jsonl")).unwrap();
     holds();
     let drivers = Drivers::over(places.clone(), clock.clone());
-    assert!(is_told(minutes(1)).await.pending);
+    assert!(is_told(&drivers, minutes(1)).await.pending);
     clock.passes(minutes(14));
     let one = drivers.told(&known).await.remove(0);
     assert!(!one.pending && one.info.is_none());

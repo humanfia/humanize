@@ -182,7 +182,8 @@ async fn a_reading_asks_only_the_drivers_it_needs() {
 /// and may be come to; one whose driver cannot be used is nowhere to go.
 #[tokio::test]
 async fn req_daemon_041_a_driver_that_is_getting_ready_is_not_one_that_is_not_there() {
-    let settings = "[nous.v]\ngraph = [\"one/m\", \"three/k\", \"two/n:high\"]\n";
+    let settings = "[nous.v]\ngraph = [\"one/m\", \"three/k\", \"two/n:high\"]\n\
+                    [nous.w]\ngraph = [\"three/k\", \"two/n:high\"]\n";
     let clock = FakeClock::new(false);
     let home = Home::told_by(settings, clock.clone());
     let at = |of: &str| home.root.path().join("data/hmz/harnessdrivers").join(of);
@@ -190,20 +191,22 @@ async fn req_daemon_041_a_driver_that_is_getting_ready_is_not_one_that_is_not_th
     std::fs::write(at("three").join("info.json"), "{}").unwrap();
     let reading = home.reads();
     assert_eq!(reach::Nous::entry(&reading, "v").unwrap().nous, "one/m");
+    let gone_to = async |root: &str| {
+        let routes = reach::Nous::routes(&reading, root).await.unwrap();
+        let routes = routes.into_iter().map(|one| (one.route.nous, one.pending));
+        routes.collect::<Vec<_>>()
+    };
+    let ready = ("two/n:high".to_owned(), false);
+    assert_eq!(gone_to("w").await, std::slice::from_ref(&ready));
+    // What those two said is kept, so that only the first is waited for.
     let moves = async {
         while !home.was_asked("one") {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         clock.passes(Duration::from_mins(1));
     };
-    let (routes, ()) = tokio::join!(reach::Nous::routes(&reading, "v"), moves);
-    let routes = routes.unwrap().into_iter();
-    let routes: Vec<_> = routes.map(|one| (one.route.nous, one.pending)).collect();
-    let found = [("one/m", true), ("two/n:high", false)];
-    assert_eq!(
-        routes,
-        found.map(|(name, pending)| (name.to_owned(), pending))
-    );
+    let (found, ()) = tokio::join!(gone_to("v"), moves);
+    assert_eq!(found, [("one/m".to_owned(), true), ready]);
 }
 
 /// What a turn is run as, by any name of its harness.
