@@ -162,17 +162,6 @@ impl Hosted {
         )
     }
 
-    /// Tells the host of a start that is still checked here, for it to check meanwhile. Dropped, it
-    /// lets go of what it started for that.
-    pub async fn readies(&self, client: &str, said: &Map<String, Value>) {
-        if !self.older {
-            // One that knows no such call checks it as it starts.
-            let _ = self
-                .call("ready", json!({"client": client, "said": said}))
-                .await;
-        }
-    }
-
     /// Asks the chat held there what `chat.*` asks.
     pub async fn chat(&self, said: Value) -> Result<Value, RpcError> {
         if said["do"] == "start" {

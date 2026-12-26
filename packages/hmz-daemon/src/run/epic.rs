@@ -12,7 +12,6 @@ use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 
 use super::admission::{Admission, Grounds, conflict};
-use super::readied::Readied;
 use crate::seam::Failure;
 use crate::seam::flow::Engine;
 use crate::seam::money::Usage;
@@ -22,19 +21,9 @@ use crate::seam::run::{EpicSpec, HeldEnv, LiveCall, Outcome, Outworlder, Running
 pub struct Epics {
     pub grounds: Grounds,
     pub engine: Arc<dyn Engine>,
-    /// The one its host was told may start, which it then does at once.
-    pub readied: Readied,
 }
 
 impl Epics {
-    /// Admits an epic that may start next, for as long as this is waited for and it did not:
-    /// nothing of it runs, and nobody is told what is wrong with it but whoever starts it.
-    pub async fn readies(&self, spec: EpicSpec) {
-        let said = spec.said.clone();
-        let admits = Admission::starting(self.grounds.clone(), &spec.workspace, spec.said);
-        self.readied.keeps(said, admits).await;
-    }
-
     /// Loads the flow of an epic, checks all it is given and admits it: nothing of it has run,
     /// and nothing is written down.
     pub async fn epic(
@@ -59,10 +48,8 @@ impl Epics {
         if attempt.is_empty() {
             attempt = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 16]>());
         }
-        let admission = match self.readied.takes(&spec.said).await {
-            Some(admission) => admission?,
-            None => Admission::starting(self.grounds.clone(), &spec.workspace, spec.said).await?,
-        };
+        let admission =
+            Admission::starting(self.grounds.clone(), &spec.workspace, spec.said).await?;
         admission.admit().await?;
         let launch = admission.launch(&task, &attempt, spec.ai);
         let about = launch.admitted.about.clone();
