@@ -32,7 +32,7 @@ impl Home {
             let program = "harness_driver.py";
             std::fs::copy(double.join(program), at.join(program)).unwrap();
             let manifest = format!(
-                "format = \"1\"\ntype = \"harness-driver\"\nid = \"{name}\"\n[exec]\n\
+                "format = \"1\"\ntype = \"harness-driver\"\nid = \"{name}\"\nname = \"{name}\"\n[exec]\n\
                  command = [\"python3\", \"{program}\"]\n[driver]\naliases = [\"{alias}\"]\n"
             );
             std::fs::write(at.join("hmz.toml"), manifest).unwrap();

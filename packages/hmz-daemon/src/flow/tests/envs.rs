@@ -322,8 +322,10 @@ async fn a_pool_brings_environments_up_within_its_caps() {
 async fn a_role_nobody_gave_anything_has_the_first_that_will_do() {
     let role = env("one", &[], json!({"amounts": {"cpu_count": 4}}));
     let mut bench = Bench::new(json!({"envs": [role]}));
-    let why = bench.runs(|_: Wire| async move { Ok(json!({"value": null})) });
-    assert_eq!(why.await.unwrap_err().kind, "ResourceUnmet");
+    // It never comes to a worker.
+    let running = bench.loads().await.unwrap();
+    let why = running.run(bench.told.clone()).await.unwrap_err();
+    assert_eq!(why.kind, "ResourceUnmet");
     bench.launch.admitted.others = vec![("one".to_owned(), vec!["small".into(), "big".into()])];
     let envs = bench.envs.clone();
     lock(&envs.sized).insert(

@@ -532,7 +532,7 @@ fn manifests_are_held_to_their_schemas() {
         (
             "f",
             format!("{base}{exec}setup = []\n"),
-            "exec.setup: Input should be a list of words".into(),
+            "exec.setup: Tuple should have at least 1 item after validation, not 0".into(),
         ),
         (
             "g",
@@ -1369,7 +1369,7 @@ fn works(at: &Path, spec: &Value) {
     let text = "format = \"1\"\ntype = \"flow\"\nid = \"worked\"\nname = \"worked\"\n\
                 description = \"works by itself\"\n\
                 [exec]\ncommand = [\"python3\", \"flow_worker.py\"]\n\
-                [entries.main]\nfunction = \"main\"\n";
+                [entries.main]\nfunction = \"worked:main\"\n";
     writes(&at.join("hmz.toml"), text);
     let worker = double("flow").join("flow_worker.py");
     fs::copy(worker, at.join("flow_worker.py")).unwrap();

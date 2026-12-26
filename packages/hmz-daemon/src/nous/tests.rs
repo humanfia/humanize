@@ -53,7 +53,7 @@ static HARNESSES: LazyLock<Harnesses> = LazyLock::new(|| {
         let at = places.data.join("harnessdrivers").join(name);
         std::fs::create_dir_all(&at).unwrap();
         let manifest = format!(
-            "format = \"1\"\ntype = \"harness-driver\"\nid = \"{name}\"\n[exec]\n\
+            "format = \"1\"\ntype = \"harness-driver\"\nid = \"{name}\"\nname = \"{name}\"\n[exec]\n\
              command = [\"true\"]\n[driver]\norder = {order}\naliases = {}\n",
             said["aliases"]
         );
