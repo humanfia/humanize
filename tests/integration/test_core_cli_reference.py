@@ -7,10 +7,13 @@ a command added or changed without the page is a page that says something untrue
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+import pytest
 
 from hmz import cli
 from hmz.cli import tree
@@ -19,8 +22,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from types import ModuleType
 
-    import pytest
-
     from hmz.cli.tree import Command
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -28,10 +29,26 @@ ROOT = Path(__file__).resolve().parents[2]
 #: What a text shows as code: a fenced block, or what stands in backticks.
 _CODE = re.compile(r"^ *```.*?^ *```$|`[^`\n]+`", re.MULTILINE | re.DOTALL)
 
-#: `hmz` as it is typed there, and the words after it that may name a command.
+#: A fenced block, whose `#` is no heading.
+_FENCED = re.compile(r"^ *```.*?^ *```$", re.MULTILINE | re.DOTALL)
+
+#: `hmz` as it is typed there, the words after it that may name a command, and what follows
+#: them up to where a shell ends the command.
 _TYPED = re.compile(
-    r"(?:^|[`|(] ?|\$ |&& |; )hmz((?: [a-z][a-z._-]*)+)(?![\w:/@=.])", re.MULTILINE
+    r"(?:^ *|[`|(] ?|\$ |&& |; )(?:uv run )?hmz((?: [a-z][a-z._-]*)+)(?![\w:/@=.])"
+    r"([^\n`|;&]*)",
+    re.MULTILINE,
 )
+
+#: What a line quotes, which is a task or a text and no option.
+_SAID = re.compile(r"""\"[^"]*"|'[^']*'""")
+
+#: The commands that read their own line and take one of these first.
+_OWN = {
+    "connector": {"list", "p2p", "stdio", "tcp"},
+    "ctl": {"run", "runners", "status", "stop"},
+    "service": {"install", "status", "uninstall"},
+}
 
 #: What a page says of an earlier release, by that release's own names, and what it quotes of
 #: the messages of `hmz` that are no command.
@@ -118,15 +135,19 @@ def test_a_stale_page_is_said_and_left_alone_under_check(
 
 
 def _unknown(said: str) -> Iterator[str]:
-    """Every command a text names as typed that there is none of."""
+    """Every command a text names as typed that there is none of, and every option."""
     there = cli.summaries()
     declared = tree.commands()
-    for typed in _TYPED.findall("\n".join(_CODE.findall(said))):
+    code = "\n".join(_CODE.findall(said)).replace("\\\n", " ")
+    for typed, after in _TYPED.findall(code):
         name, *rest = typed.split()
         if name in _QUOTED:
             continue
         if name not in there:
             yield f"hmz {name}"
+            continue
+        if rest and name in _OWN and rest[0] not in _OWN[name]:
+            yield f"hmz {name} {rest[0]}"
             continue
         path, here = [name], declared.get(name)
         # `run` takes a flow's line as well, whose task may be any word.
@@ -137,6 +158,56 @@ def _unknown(said: str) -> Iterator[str]:
                 break
             path.append(rest[0])
             here = under[rest.pop(0)]
+        else:
+            if here is None or here.commands or here.passes is not None:
+                continue
+            taken = {flag for arg in tree.taken(here) for flag in arg.flags}
+            # What stands behind a `--` is another program's.
+            own = _SAID.sub("", after).split(" -- ")[0]
+            for option in re.findall(r"(?<!\S)--[a-z][a-z-]*", own):
+                if option not in taken | {"--help"}:
+                    yield f"hmz {' '.join(path)} {option}"
+
+
+@pytest.mark.parametrize(
+    ("said", "gone"),
+    [
+        ("```sh\nhmz host stop -w x\n```", ["hmz host"]),
+        ("```sh\n  hmz host stop\n```", ["hmz host"]),
+        ("1. Then:\n\n   ```sh\n   hmz run bogus\n   ```", ["hmz run bogus"]),
+        ("```sh\nuv run hmz epic list\n```", ["hmz epic"]),
+        ("`hmz ctl bogus`", ["hmz ctl bogus"]),
+        ("`hmz service bogus --now`", ["hmz service bogus"]),
+        ("`hmz connector udp`", ["hmz connector udp"]),
+        ("`hmz run quit --bogus`", ["hmz run quit --bogus"]),
+        ("```sh\nhmz run start x \\\n  --bogus\n```", ["hmz run start --bogus"]),
+        (
+            "`hmz ctl runners --json`, `hmz run quit --slot s`, `hmz run stop --help`",
+            [],
+        ),
+        ("```sh\nhmz chat say c 'what is --bogus' | less --raw\n```", []),
+        ("`hmz env exec ENV -- git log --oneline`", []),
+        ("An indented hmz host is prose.\n\n  hmz host as well.", []),
+    ],
+)
+def test_a_command_that_is_not_there_is_seen_however_it_is_typed(
+    said: str, gone: list[str]
+) -> None:
+    assert list(_unknown(said)) == gone
+
+
+@pytest.mark.parametrize("name", sorted(_OWN))
+def test_what_a_command_that_reads_its_own_line_takes_is_what_its_help_says(
+    name: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with contextlib.suppress(SystemExit):
+        cli.main([name, "--help"])
+
+    said = capsys.readouterr().out
+    assert (
+        set(re.findall(r"^ {2,4}([a-z][a-z0-9]*) {2,}", said, re.MULTILINE))
+        == (_OWN[name])
+    )
 
 
 def test_no_help_of_a_command_names_one_that_is_not_there() -> None:
@@ -185,3 +256,14 @@ def test_no_page_names_a_command_that_is_not_there() -> None:
             named[at] = gone
 
     assert named == {}
+
+
+def test_every_heading_of_the_reference_is_linked_to_by_a_name_of_its_own() -> None:
+    """Of two with one name, a link leads to the first, whichever it means."""
+    page = (ROOT / "docs" / "reference" / "cli.md").read_text(encoding="utf-8")
+    prose = _FENCED.sub("", page)
+    named = re.findall(r"^## (?:.*\{#([\w-]+)\}|(.+))$", prose, re.MULTILINE)
+    names = [given or said.lower().replace(" ", "-") for given, said in named]
+
+    assert sorted(names) == sorted(set(names))
+    assert {"hmz-run", "hmz-run-flow"} <= {*names}

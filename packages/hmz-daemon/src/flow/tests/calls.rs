@@ -6,7 +6,7 @@ use std::time::Duration;
 use hmz_wire::harness::Preset;
 use serde_json::{Value, json};
 
-use super::bench::{Bench, Wire, agent, env, spec};
+use super::bench::{Bench, Wire, agent, env, runs_out, spec, waited};
 use crate::seam::fake::{FakeAgent, Takes};
 use crate::seam::money::{Budget, Limit};
 use crate::seam::record::Ending;
@@ -324,6 +324,7 @@ async fn the_end_of_a_call_waits_for_what_it_made_thirty_seconds_at_most() {
         tokio::pin!(ends);
         let early = tokio::time::timeout(Duration::from_millis(100), &mut ends);
         assert!(early.await.is_err(), "it waits for what is let go of");
+        waited(&clock, 30).await;
         clock.passes(Duration::from_secs(29));
         let early = tokio::time::timeout(Duration::from_millis(100), &mut ends);
         assert!(early.await.is_err(), "for thirty seconds");
@@ -333,7 +334,7 @@ async fn the_end_of_a_call_waits_for_what_it_made_thirty_seconds_at_most() {
         // Given up, it is answered, and what it lets go of goes all the same.
         let end = json!({"call": top["call"], "ok": true});
         let (ended, ()) = tokio::join!(wire.calls("ends", "call.end", end), async {
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            waited(&clock, 30).await;
             wire.cancels("ends").await;
         });
         assert_eq!(ended.unwrap_err().kind(), "Cancelled");
@@ -373,8 +374,7 @@ async fn a_deadline_passed_is_told_once_to_the_call_it_is_of() {
             .await?;
         assert_eq!(status["budget"]["duration"], 60.0);
         assert_eq!(status["budget"]["graceful"]["duration"], false);
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        clock.passes(Duration::from_secs(61));
+        runs_out(&clock, 60).await;
         let said = wire.takes("call.expire").await;
         assert_eq!(said["call"], sub["call"]);
         assert_eq!(
@@ -422,7 +422,7 @@ async fn a_graceful_deadline_waits_for_the_turn_under_way() {
             while agents.asked().is_empty() {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
-            clock.passes(Duration::from_secs(61));
+            runs_out(&clock, 60).await;
             tokio::time::sleep(Duration::from_millis(100)).await;
             assert!(wire.taken("call.expire").is_empty());
             let word = json!({

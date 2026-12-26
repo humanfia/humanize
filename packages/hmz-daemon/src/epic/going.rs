@@ -16,8 +16,7 @@ use serde_json::{Map, Value, json};
 use super::files::{Locked, appended, locked, same};
 use super::lineage::first;
 use super::listing::every_record;
-use super::reading::{Event, is, recorded};
-use super::replay::framed;
+use super::reading::{Event, is, record};
 use super::{HELD, HOST_LOG, event, journal};
 use crate::places::Places;
 
@@ -82,12 +81,11 @@ fn began_with(at: &Path, held: &File) -> io::Result<bool> {
 /// Whether a run goes that no lock can say of: as its record says, or not known. One imported
 /// from elsewhere is stopped here, where no lock of it was ever held.
 fn unheld(at: &Path, unlocked: bool) -> Liveness {
-    let data = match std::fs::read(journal(at)) {
-        Ok(data) => data,
+    let events = match record(&journal(at)) {
+        Ok(read) => read.events,
         Err(why) if why.kind() == ErrorKind::NotFound => return Liveness::Stopped,
         Err(_) => return Liveness::Unknown,
     };
-    let (events, _) = framed(&data);
     let last = events.iter().rposition(|one| is(one, "reopened"));
     let mut since = events[last.map_or(0, |at| at + 1)..].iter();
     if since.any(|one| is(one, "ended") || unlocked && is(one, "imported")) {
@@ -180,11 +178,11 @@ fn ends_own(at: &Path, how: &str, pid: u32, workspace: &str) -> io::Result<bool>
 /// Whether a process opened a record last, in a workspace, and wrote no end of it. One that is
 /// broken says of nobody that it did; one that cannot be read may.
 fn left_by(at: &Path, pid: u32, workspace: &str) -> io::Result<bool> {
-    let data = match std::fs::read(journal(at)) {
+    let read = match record(&journal(at)) {
         Err(why) if why.kind() == ErrorKind::NotFound => return Ok(false),
-        data => data.map_err(|why| named(&journal(at), &why))?,
+        read => read.map_err(|why| named(&journal(at), &why))?,
     };
-    let events = recorded(&data).unwrap_or_default();
+    let events = read.whole().unwrap_or_default().events;
     let last = events.iter().rposition(|one| is(one, "reopened"));
     let opening = &events[last.unwrap_or(0)..];
     let said = |one: &Event, name: &str, value: Value| one.get(name) == Some(&value);

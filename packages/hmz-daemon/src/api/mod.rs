@@ -47,7 +47,7 @@ mod notices;
 mod nous;
 mod paths;
 mod runners;
-mod runs;
+pub(crate) mod runs;
 mod runs_trace;
 mod runtimes;
 mod secrets;

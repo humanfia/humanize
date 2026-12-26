@@ -1,7 +1,7 @@
 //! One conversation at one route, in whichever process of its harness driver serves it now.
 
 use std::path::Path;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -124,12 +124,24 @@ struct Opens(Option<Live>);
 
 impl Drop for Opens {
     fn drop(&mut self) {
-        if let Some(live) = self.0.take() {
-            // With the runtime gone, so is the driver.
-            if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-                runtime.spawn(async move { live.closes().await });
-            }
-        }
+        lets_go(self.0.take());
+    }
+}
+
+/// Closes a session nobody is left to close.
+fn lets_go(live: Option<Live>) {
+    // With the runtime gone, so is the driver.
+    if let (Some(live), Ok(runtime)) = (live, tokio::runtime::Handle::try_current()) {
+        runtime.spawn(async move { live.closes().await });
+    }
+}
+
+/// One dropped while its session is open was closed by nobody: whoever asked for it may be gone
+/// before it was given to them.
+impl Drop for Seat {
+    fn drop(&mut self) {
+        let state = self.state.get_mut();
+        lets_go(state.unwrap_or_else(PoisonError::into_inner).live.take());
     }
 }
 

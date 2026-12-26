@@ -24,9 +24,16 @@ from hmz.drivers._internal.peer import Cancelled
 from hmz.flows.wire import METHOD_NOT_FOUND, Fault, Shapes, named
 
 from . import params
-from .faults import conflict, raised, session_error, unknown, unsupported
+from .faults import (
+    conflict,
+    raised,
+    session_error,
+    unknown,
+    unrecoverable,
+    unsupported,
+)
 from .listing import Listing
-from .served import Served
+from .served import Served, Unprepared
 from .waiting import Turnstile, waited
 
 if TYPE_CHECKING:
@@ -203,7 +210,10 @@ class Harness:
     def _prepares(self, call: Call) -> None:
         def does(asked: params.Nothing) -> dict[str, Any]:
             del asked
-            self._served.prepares(call.cancelled)
+            try:
+                self._served.prepares(call.cancelled)
+            except Unprepared as why:
+                raise unrecoverable(str(why)) from why
             return {}
 
         self._runs(call, params.Nothing, does)

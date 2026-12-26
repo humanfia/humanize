@@ -375,6 +375,7 @@ impl Hosts {
         if !locks(&held.0, libc::LOCK_EX)? {
             return Ok(false);
         }
+        self.unsockets(record);
         if !record.exists() {
             return Ok(true);
         }
@@ -589,7 +590,7 @@ async fn kills_left(pid: i32) {
 }
 
 /// Whether a process of a number runs. One that ended and that nobody has reaped does not.
-fn exists(pid: i32) -> bool {
+pub fn exists(pid: i32) -> bool {
     // SAFETY: a plain system call that sends nothing.
     let there = unsafe { libc::kill(pid, 0) } == 0
         || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);

@@ -9,8 +9,7 @@ use serde_json::Value;
 
 use super::files::strerror;
 use super::json::{kind, short, text};
-use super::reading::{Event, events, here, is};
-use super::replay::framed;
+use super::reading::{Event, here, is, record as recorded};
 use super::{CHATTED, JOURNAL, LOCAL, MANIFEST, RESUME, SESSIONS, journal, name_of};
 
 /// One session a run opened, in the record of the flow it was opened in.
@@ -122,15 +121,15 @@ pub fn sessions(at: &Path) -> (Vec<Kept>, String) {
     let mut named: Vec<(String, String)> = Vec::new();
     let mut imported = is_file(&at.join(MANIFEST));
     for record in &found {
-        let data = match std::fs::read(at.join(record)) {
-            Ok(data) => data,
+        let read = match recorded(&at.join(record)) {
+            Ok(read) => read,
             Err(why) => {
                 why_not.push(format!("{record} cannot be read ({})", strerror(&why)));
                 continue;
             }
         };
-        let (events, whole) = framed(&data);
-        if !whole {
+        let events = read.events;
+        if !read.lined.whole {
             why_not.push(format!("{record} cannot be read whole"));
         }
         if !events.first().is_some_and(|one| is(one, "began")) {
@@ -323,7 +322,11 @@ pub fn tree(at: &Path) -> Vec<Called> {
         return Vec::new();
     }
     let files: Vec<PathBuf> = records(at).into_iter().filter(|one| *one != root).collect();
-    branches(&files, &events(&root), &mut Vec::new())
+    branches(&files, &told(&root), &mut Vec::new())
+}
+
+fn told(record: &Path) -> Vec<Event> {
+    recorded(record).map_or_else(|_| Vec::new(), |read| read.events)
 }
 
 fn branches(files: &[PathBuf], said: &[Event], walked: &mut Vec<String>) -> Vec<Called> {
@@ -333,7 +336,7 @@ fn branches(files: &[PathBuf], said: &[Event], walked: &mut Vec<String>) -> Vec<
         let Some(file) = files.iter().find(of) else {
             continue;
         };
-        let said = events(file);
+        let said = told(file);
         // Read once: a record somebody wrote into a ring does not go round it.
         if !walked.contains(&one.record) {
             walked.push(one.record.clone());

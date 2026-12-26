@@ -34,6 +34,18 @@ while test ! -e gone; do test -d "$PWD" || exit 9; sleep 0.02; done
 exit "$(cat gone)"
 "#;
 
+/// Waits until somebody waits on a clock for just so long.
+pub async fn waited(clock: &FakeClock, seconds: u64) {
+    let lasting = Duration::from_secs(seconds);
+    until("the clock is waited on", || clock.is_waited(lasting)).await;
+}
+
+/// Has a wait of just so long on a clock run out, once somebody waits it.
+pub async fn runs_out(clock: &FakeClock, seconds: u64) {
+    waited(clock, seconds).await;
+    clock.passes(Duration::from_secs(seconds + 1));
+}
+
 pub struct Bench {
     pub home: TempDir,
     pub clock: Arc<FakeClock>,
@@ -265,8 +277,12 @@ impl Bench {
     /// Waits until somebody waits on the clock for just so long, which a clock moved on before
     /// that would leave waiting.
     pub async fn is_waited(&self, seconds: u64) {
-        let lasting = Duration::from_secs(seconds);
-        until("the clock is waited on", || self.clock.is_waited(lasting)).await;
+        waited(&self.clock, seconds).await;
+    }
+
+    /// Has a wait of just so long run out, once somebody waits it.
+    pub async fn runs_out(&self, seconds: u64) {
+        runs_out(&self.clock, seconds).await;
     }
 
     /// Has the clock move on by a while.

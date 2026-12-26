@@ -451,6 +451,14 @@ async fn a_status_says_how_far_a_branch_is_from_its_upstream() {
         (&said["upstream"], &said["ahead"], &said["behind"]),
         (&json!("origin/main"), &json!(2), &json!(3))
     );
+    // Of no branch, there is none to be ahead of.
+    git(&ours, &["checkout", "-q", "--detach"]);
+    let said = client.asks("env.git.status", json!({})).await;
+    assert_eq!(
+        (&said["branch"], &said["upstream"]),
+        (&Value::Null, &Value::Null)
+    );
+    assert_eq!(said["head"], git(&ours, &["rev-parse", "HEAD"]).trim());
 }
 
 /// Asks for a rewind of the first environment, beside whom the daemon says to work elsewhere.
@@ -495,7 +503,19 @@ async fn req_daemon_034_a_working_tree_is_one_place() {
     put(&work, ".gitignore", "ignored\n");
     git(&work, &["add", "-A"]);
     git(&work, &["commit", "-qm", "first"]);
-    let trees = ["../beside", ".hmz/own", "ignored/tree", "nested"];
+    let trees = [
+        "../beside",
+        ".hmz/own",
+        "ignored/tree",
+        "nested",
+        "sub/.hmz/own",
+        "nested/.hmz/own",
+        "other/.hmz/own",
+        "nested/ignored/tree",
+        "nested/deep/ignored",
+        "ignored/tree/own",
+        "sub/.hmz/own/ignored",
+    ];
     for (n, at) in trees.iter().enumerate() {
         git(
             &work,
@@ -514,8 +534,17 @@ async fn req_daemon_034_a_working_tree_is_one_place() {
         ("work/gone", true),
         // Cleaning takes away a repository nothing has it leave be.
         ("work/nested", true),
+        ("work/nested/.hmz/own", true),
+        // Nor does what is ignored in it save it.
+        ("work/nested/ignored/tree", true),
+        ("work/nested/deep/ignored", true),
+        // Nor is the `.hmz/` of a directory that is not the workspace's left be.
+        ("work/other/.hmz/own", true),
         ("work/.hmz/own/sub", false),
+        ("work/sub/.hmz/own", false),
         ("work/ignored/tree", false),
+        ("work/ignored/tree/own", false),
+        ("work/sub/.hmz/own/ignored", false),
         ("beside", false),
         ("beside/sub", false),
         ("", false),
@@ -616,4 +645,34 @@ async fn req_daemon_034_a_turn_begins_once_a_rewind_given_up_is_dead() {
     let (rewound, ()) = tokio::join!(rewound, begins);
     let why = "repo: the environment did not answer in time";
     assert_eq!(rewound, Err(why.to_owned()));
+}
+
+/// REQ-DAEMON-034: it is waited for as well where its environment was let go of meanwhile.
+#[tokio::test(start_paused = true)]
+async fn req_daemon_034_a_turn_begins_once_a_rewind_let_go_of_is_dead() {
+    let root = tempfile::tempdir().unwrap();
+    let (doing, client) = going(Machine::at(root.path())).await;
+    let session = doing.opens("builder", &Machine::at(root.path()));
+    let machine = doing.machine(0);
+    let waits: Arc<(Notify, Notify)> = Arc::default();
+    *machine.rewinds.lock().unwrap() = Some(waits.clone());
+    let answered = std::cell::Cell::new(false);
+    let rewound = async {
+        let said = rewinds(&client, json!([])).await;
+        answered.set(true);
+        said
+    };
+    let begins = async {
+        waits.0.notified().await;
+        doing.drops(0);
+        let mut begins = std::pin::pin!(doing.may_begin(&session));
+        let early = tokio::time::timeout(Duration::from_secs(10), &mut begins).await;
+        assert!(early.is_err(), "it began as the rewind wrote still");
+        assert!(*machine.dies.borrow(), "it was not given up");
+        assert!(!answered.get(), "it was answered as the rewind wrote still");
+        machine.dies.send_replace(false);
+        begins.await;
+    };
+    let (rewound, ()) = tokio::join!(rewound, begins);
+    assert_eq!(rewound, Err("That environment has closed.".to_owned()));
 }

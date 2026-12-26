@@ -153,6 +153,64 @@ fn req_daemon_032_a_turn_is_stopped_while_another_conversation_is_opened() {
     assert_eq!(home.prompts(), ["leave", "echo three"]);
 }
 
+/// REQ-DAEMON-032: a turn that failed is over only once that is said, however long its harness
+/// takes to list its commands after it: whoever waits for the turn leaves as it is over.
+#[test]
+fn req_daemon_032_a_turn_that_fails_is_over_once_that_is_said() {
+    let fails = "fails HarnessUnrecoverable no tests here";
+    let done = |one: &Value| one["type"] == "run" && one["turn"] == "done";
+    for first in [true, false] {
+        let home = Home::new();
+        let mut chat = Chat::start(&home, if first { fails } else { "echo one" });
+        if !first {
+            chat.between();
+            chat.say(fails);
+        }
+        eventually("the turn begun", || {
+            home.prompts().iter().any(|one| one == fails).then_some(())
+        });
+        home.told("mute");
+        chat.until("the turn under way", |one| one["turn"] == "running");
+        chat.seen.clear();
+        chat.say("go");
+        let why = chat.until("why it failed", |one| {
+            one["type"] == "ended" || one["kind"] == "failed"
+        });
+        assert!(why.to_string().contains("no tests here"), "{why}");
+        assert!(!chat.seen.iter().any(done), "{:?}", chat.seen);
+    }
+}
+
+/// REQ-DAEMON-032: a turn taken again, in a new conversation in place of one that cannot be
+/// carried on, is under way while that one is being opened.
+#[test]
+fn req_daemon_032_a_turn_taken_again_is_under_way_meanwhile() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let line = "fails SessionError It is gone.";
+    let mut again = Chat::resume(&home, &chat, line);
+    eventually("the turn begun", || {
+        home.prompts().iter().any(|one| one == line).then_some(())
+    });
+    let slow = home.told("slow");
+    let opens = || {
+        let heard = home.heard().into_iter();
+        heard.filter(|one| one["method"] == "session.open").count()
+    };
+    let had = opens();
+    again.say("go");
+    eventually("another opened", || (opens() > had).then_some(()));
+    let status = again.calls("hosts.status", json!({}));
+    assert_eq!(status["result"]["turn"], json!("running"), "{status}");
+    std::fs::remove_file(slow).unwrap();
+    eventually("the turn taken again", || {
+        let taken = home.prompts().into_iter().filter(|one| one == line);
+        (taken.count() == 2).then_some(())
+    });
+    again.say("go");
+    assert!(again.between().ends_with("could not be taken: It is gone."));
+}
+
 /// REQ-DAEMON-032: one stopped once that conversation is open, and lists its commands yet, leaves
 /// none open that nobody goes on in.
 #[test]
@@ -239,12 +297,12 @@ fn req_daemon_032_a_command_is_run_though_the_conversation_is_lost() {
 fn req_daemon_032_a_message_said_again_takes_no_other_with_it() {
     let home = Home::new();
     home.told("sole");
+    // What is said while the first is answered would be a word of that turn otherwise.
+    home.told("deaf");
     let busy = home.told("busy");
     let mut chat = Chat::start(&home, "leave");
-    let deaf = busy.with_file_name("pid");
-    eventually("the turn that takes no word", || {
-        deaf.exists().then_some(())
-    });
+    let pid = busy.with_file_name("pid");
+    eventually("the turn that takes no word", || pid.exists().then_some(()));
     chat.say("echo first");
     chat.say("echo second");
     // Nothing is taken from the lines until its commands are asked after, which is not before the
@@ -482,14 +540,11 @@ fn req_daemon_016_an_answer_waits_on_no_list_of_commands() {
     chat.between();
     let mute = home.told("mute");
     chat.say("echo two");
-    chat.hears("ends");
-    let why = "no turn is open, so there is nothing to stop";
-    eventually("the turn over", || {
-        let stopped = home.client().call("chat.stop", chat.slot());
-        let over = stopped["error"]["message"] == why;
-        over.then_some(())
-    });
     assert_eq!(chat.between(), "two");
+    // A turn still open would be stopped by this.
+    let stopped = home.client().call("chat.stop", chat.slot());
+    let why = "no turn is open, so there is nothing to stop";
+    assert_eq!(stopped["error"]["message"], why, "{stopped}");
     assert!(mute.exists());
     // Those it had stand.
     let listed = chat.calls("chat.commands", json!({}));
@@ -1712,6 +1767,40 @@ fn req_daemon_034_an_epic_is_working_where_a_chat_rewinds() {
     assert_eq!(said["result"], json!({}), "{said}");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "was");
     assert_eq!(chat.answered("echo two"), "two");
+}
+
+/// REQ-DAEMON-034: from a workspace below the top of its repository, what is ignored now is left
+/// though it was not then, a worktree an agent works in too, and so is the workspace's `.hmz/`.
+#[test]
+fn req_daemon_034_a_chat_rewinds_nothing_ignored_nor_its_flows() {
+    let home = Home::new();
+    let file = committed(&home);
+    let work = file.with_file_name("");
+    std::fs::write(work.join(".gitignore"), "tree/\n.env\n").unwrap();
+    git(&work, &["worktree", "add", "-q", "-b", "within", "tree"]);
+    let held = [".env", "tree/new", "sub/.env", "sub/.hmz/flows/mine/f"];
+    for name in held {
+        let at = work.join(name);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, "mine").unwrap();
+    }
+    std::fs::write(work.join("sub/new"), "new").unwrap();
+    let mut working = Chat::with(
+        &home,
+        json!({"agent": "talker/m:high", "task": "echo one",
+            "env": format!("local{}", work.join("tree").display())}),
+    );
+    working.between();
+    working.say("wait");
+    working.hears("text");
+    let env = format!("local{}", work.join("sub").display());
+    let (_chat, said) = rewinds(&home, json!({ "env": env }));
+    assert_eq!(said["result"], json!({}), "{said}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "was");
+    for name in held {
+        assert_eq!(std::fs::read_to_string(work.join(name)).unwrap(), "mine");
+    }
+    assert!(!work.join("sub/new").exists() && !work.join(".gitignore").exists());
 }
 
 /// REQ-DAEMON-034: a chat works in the worktree it was moved to, and no more in the one it left.

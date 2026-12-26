@@ -9,6 +9,7 @@ What its prompts say beside what the double's do:
 - `told <name>` answers a variable of its environment.
 - `leave` takes no word, is answered once there is no file `~/.talker/busy`, and then its process
   ends, whose pid is in `~/.talker/pid`.
+- `fails <kind> <why>` waits to be told a word, and fails.
 - `lost <why>` fails as a conversation that cannot go on, where it is the first turn of one carried
   on.
 - `title ...` or a prompt for a title is answered with a title, or with what a file
@@ -26,9 +27,12 @@ program is `talker`, or whose package is, where there is one `~/.talker/packaged
 `~/.talker/missing` has something it needs be missing. While there is one `~/.talker/plain` it lists
 neither `/model` nor `/effort`, and while there is one `~/.talker/unread` it cannot say what
 sessions it had. While there is one `~/.talker/down` every turn fails before its conversation is
-named.
+named, and while there is one `~/.talker/deaf` no turn that begins takes a word.
 
 A copy of it under another id keeps its home and what it is told by that id.
+
+While there is one `~/.talker/stale` a conversation carried on takes no first turn. What
+`~/.talker/named` says is a skill of its own as well.
 """
 
 import json
@@ -67,9 +71,12 @@ def natives() -> dict[str, Any]:
     def entry(sigil: str, name: str, how: str) -> dict[str, str]:
         return {"sigil": sigil, "name": name, "about": f"It is to {how}.", "how": how}
 
+    named = HOME / "named"
+    both = [entry("$", named.read_text(), "pass")] if named.exists() else []
     sets = [] if (HOME / "plain").exists() else ["model", "effort"]
     return {
         "commands": [
+            *both,
             entry("/", "echo", "pass"),
             *(entry("/", name, "call") for name in sets),
             entry("/", "login", "refuse"),
@@ -220,6 +227,8 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
 
 
 def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> object:
+    if session["turns"] == 1 and session["said"] and (HOME / "stale").exists():
+        raise base.RefusedError("SessionError", "It is stale.")
     if session["agent"]["model"] == "gone":
         raise base.RefusedError("ModelUnavailable", "It was retired.")
     does, _, rest = prompt.partition(" ")
@@ -230,8 +239,9 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
             raise base.RefusedError("HarnessRefused", "It keeps its model.")
         if rest == "slow":
             base.turned(*whose, "wait", base.going[whose])
-        session["agent"][does[1:]] = rest
-        return f"now {rest}"
+        if rest:
+            session["agent"][does[1:]] = rest
+        return f"now {session['agent'][does[1:]]}"
     if does == "recall":
         return "\n".join(session["said"])
     if does == "leave":
@@ -241,6 +251,10 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
         waits("busy")
         threading.Timer(0.2, os._exit, (3,)).start()
         return "gone"
+    if does == "fails":
+        base.turned(*whose, "wait", base.going[whose])
+        kind, _, why = rest.partition(" ")
+        raise base.RefusedError(kind, why)
     if does == "where":
         return session["placement"]["workdir"]
     if does == "told":
@@ -266,6 +280,8 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
 def start(number: object, params: dict[str, Any]) -> dict[str, Any]:
     session = base.sessions[params["session_id"]]
     whose = (params["session_id"], params["turn_id"])
+    if (HOME / "deaf").exists():
+        base.deaf.add(whose)
     try:
         if session["carries"] and (HOME / "missing").exists():
             why = "nothing of it is kept"

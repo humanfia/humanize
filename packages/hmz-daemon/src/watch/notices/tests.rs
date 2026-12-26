@@ -347,6 +347,46 @@ fn what_a_host_left_running_came_to_meanwhile_is_told() {
     assert_eq!(Watched::new().kinds(&old(asks(BEGAN + 0.5))), ["asked"]);
 }
 
+/// REQ-DAEMON-039: how a host stood is held for as long as it runs, its link down or not, and no
+/// longer: a daemon that runs for months sees a host for every chat.
+#[test]
+fn a_host_that_has_gone_is_forgotten_and_one_that_dials_again_is_no_news() {
+    let mut ended = std::process::Command::new("true").spawn().unwrap();
+    ended.wait().unwrap();
+    let host = |pid: u32| {
+        let open = stands(json!([asked("q1", "ask")]), over("done", 5_000.0, ""));
+        with(
+            open,
+            json!({"pid": pid, "started": "1970-01-01T00:16:43Z", "calls": ["much"]}),
+        )
+    };
+    let watched = Watched::at(&idle());
+    let stood = || {
+        let state = lock(&watched.notices.state);
+        let stood = state.stood.as_ref().unwrap();
+        let mut stood: Vec<_> = stood
+            .iter()
+            .map(|one| (one.0.1.clone(), one.1.clone()))
+            .collect();
+        stood.sort_by(|one, other| one.0.cmp(&other.0));
+        stood
+    };
+    let up = host(std::process::id());
+    assert_eq!(watched.at_slot("chat:up", &up).len(), 2);
+    for k in 0..50 {
+        let slot = format!("chat:{k}");
+        assert_eq!(watched.at_slot(&slot, &host(ended.id())).len(), 2);
+    }
+    assert!(watched.notices.look(vec![]).is_empty());
+    let kept = stood();
+    assert_eq!(
+        kept.iter().map(|one| &one.0).collect::<Vec<_>>(),
+        ["chat:up"]
+    );
+    assert_eq!(kept[0].1.get("calls"), None);
+    assert!(watched.at_slot("chat:up", &up).is_empty());
+}
+
 #[test]
 fn a_host_that_went_is_looked_at_before_the_one_in_its_place() {
     let key = || ("/w".to_owned(), String::new());

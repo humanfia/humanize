@@ -253,6 +253,25 @@ def _supervises() -> bool:
     return sys.platform == "linux" and _asked_apart(redirect.supervises)
 
 
+def forgets_a_no() -> None:
+    """Has this process ask anew whether it can supervise, where it was last told that it cannot.
+
+    A yes is kept for good, and is as good for the next test. A no is kept for a minute, or for
+    good where there is no `coganchor`: that is what the test found that stood in for one, or for
+    whatever starts it.
+    """
+    if redirect := sys.modules.get("hmz.coganchor.providers.redirect"):
+        said = vars(redirect)["_SUPERVISES"]
+        said[:] = [one for one in said if one[0]]
+
+
+@pytest.fixture(autouse=True)
+def _each_test_asks_whether_it_can_supervise() -> Iterator[None]:
+    """Leaves no test the no of the one before: it would skip, or hold its agents otherwise."""
+    yield
+    forgets_a_no()
+
+
 @pytest.fixture
 def supervised(_machine_temp: None) -> None:
     """Skips a test this machine cannot supervise a turn for."""

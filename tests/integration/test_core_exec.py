@@ -319,6 +319,32 @@ async def stopped(task, *, agents, envs, params, ctx):
     await asyncio.gather(waited("drafted", 0), waited("reviewed", 5))
 """
 
+#: `hmz run`, terminated as it does what the line says of starting its epic: `_attaches` to a
+#: host, or asks it to `start`, which is held until what the signal asked for has been said.
+STOPS_EARLY = """
+import signal
+import sys
+import time
+
+from hmz.cli import main
+from hmz.sdk import running
+from hmz.sdk.families.epics import Frontend
+
+name = sys.argv.pop(1)
+of = running.Run if name == "_attaches" else Frontend
+does = getattr(of, name)
+
+
+def stopped(self, *args, **kwargs):
+    signal.raise_signal(signal.SIGTERM)
+    time.sleep(1)
+    return does(self, *args, **kwargs)
+
+
+setattr(of, name, stopped)
+sys.exit(main(sys.argv[1:]))
+"""
+
 #: What each call of :data:`STOPPED` is named.
 CALLS = ("drafted", "reviewed", "watched")
 
@@ -568,6 +594,25 @@ def test_a_run_stopped_mid_call_journals_all_its_flow_did_on_the_way_out(
     epics = Hmz(project).epics
     (epic,) = epics.all()
     assert epics.state(epic) == dict.fromkeys(CALLS, "stopped")
+
+
+@pytest.mark.parametrize("does", ["_attaches", "start"])
+def test_a_run_stopped_as_it_starts_its_epic_ends(project: Path, does: str) -> None:
+    write_flow(project / ".hmz" / "flows", "stopping", STOPPED)
+    line = ("run", "-f", "@local/stopping:stopped", "-p", "budget.cost=1", "work")
+    ran = subprocess.run(
+        [sys.executable, "-c", STOPS_EARLY, does, *line],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+    assert ran.returncode == 128 + signal.SIGTERM, ran.stderr
+    assert "Traceback" not in ran.stderr
+    epics = Hmz(project).epics
+    left = [epics.read(epic) for epic in epics.all()]
+    assert [one and (one.how, one.error) for one in left] in ([], [("stopped", "")])
 
 
 @pytest.mark.parametrize(

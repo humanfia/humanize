@@ -1,20 +1,21 @@
 //! Archives fetched over HTTPS, through no proxy, and whole or not at all.
 
 use std::error::Error;
-use std::fs;
+use std::ffi::CStr;
 use std::path::Path;
 use std::time::Duration;
+use std::{fs, io};
 
 use reqwest::redirect::Policy;
 use reqwest::{Client, Url};
 use tokio::io::AsyncWriteExt;
 use tokio::runtime::Handle;
 
-use super::manifest::reason;
 use super::names::plain;
-use super::placing::{Holding, Turn};
+use super::placing::{Holding, Turn, unmoved};
 use super::program::{GIVEN_UP, cancelled};
 use super::source::name_of;
+use crate::epic::{strerror, whole};
 
 /// How long a server is given to say anything more.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -36,22 +37,39 @@ fn fetched(url: &str, to: &Path, scheme: &'static str, most: u64) -> Result<(), 
     let _turn = Turn::at(to)?;
     let holding = Holding::beside(to, PATIENCE * 10)?;
     let made = holding.0.join(name_of(to));
-    let failed = |why: String| format!("{shown} could not be downloaded: {why}");
     let cancelled = cancelled();
     let more = Handle::current().block_on(async {
         tokio::select! {
             more = taken(url, &made, scheme, most) => more,
-            () = cancelled.cancelled() => Err(GIVEN_UP.to_owned()),
+            () = cancelled.cancelled() => Err(Fault::Ours(GIVEN_UP.to_owned())),
         }
     });
-    if more.map_err(failed)? {
-        return Err(format!("{shown} is larger than {} MiB", most >> 20));
+    match more {
+        Ok(false) => {}
+        Ok(true) => return Err(format!("{shown} is larger than {} MiB", most >> 20)),
+        Err(Fault::Theirs(why)) => {
+            return Err(format!("{shown} could not be downloaded: {why}"));
+        }
+        Err(Fault::Ours(why)) => return Err(why),
     }
-    fs::rename(&made, to).map_err(|why| failed(reason(&why)))
+    fs::rename(&made, to).map_err(|why| unmoved(&why, &made, to))
+}
+
+/// Why nothing was downloaded: for what a server or the way to it does, or for what this machine
+/// does.
+enum Fault {
+    Theirs(String),
+    Ours(String),
+}
+
+impl From<io::Error> for Fault {
+    fn from(why: io::Error) -> Self {
+        Self::Ours(unnamed(&why))
+    }
 }
 
 /// Writes what a URL answers to a file. Whether there was more of it than there may be.
-async fn taken(url: &str, to: &Path, scheme: &'static str, most: u64) -> Result<bool, String> {
+async fn taken(url: &str, to: &Path, scheme: &'static str, most: u64) -> Result<bool, Fault> {
     let followed = Policy::custom(move |asked| {
         if asked.url().scheme() != scheme {
             let to = plain(asked.url().as_str());
@@ -66,36 +84,74 @@ async fn taken(url: &str, to: &Path, scheme: &'static str, most: u64) -> Result<
         .read_timeout(PATIENCE)
         .user_agent("hmz")
         .build()
-        .map_err(|why| said(&why))?;
-    let url = Url::parse(url).map_err(|why| why.to_string())?;
-    let mut got = client.get(url).send().await.map_err(|why| said(&why))?;
+        .map_err(|why| Fault::Theirs(said(&why)))?;
+    let url = Url::parse(url).map_err(|why| Fault::Theirs(why.to_string()))?;
+    let got = client.get(url).send().await;
+    let mut got = got.map_err(|why| Fault::Theirs(format!("<urlopen error {}>", said(&why))))?;
     let status = got.status();
     if !status.is_success() {
         let why = status.canonical_reason().unwrap_or("");
-        return Err(format!("HTTP Error {}: {why}", status.as_u16()));
+        let why = format!("HTTP Error {}: {why}", status.as_u16());
+        return Err(Fault::Theirs(why));
     }
-    let mut into = tokio::fs::File::create(to)
-        .await
-        .map_err(|why| reason(&why))?;
+    let into = tokio::fs::File::create(to).await;
+    let mut into = into.map_err(|why| Fault::Ours(whole(&why, to)))?;
     let mut total = 0;
-    while let Some(chunk) = got.chunk().await.map_err(|why| said(&why))? {
+    while let Some(chunk) = got.chunk().await.map_err(|why| Fault::Theirs(said(&why)))? {
         total += chunk.len() as u64;
         if total > most {
             return Ok(true);
         }
-        into.write_all(&chunk).await.map_err(|why| reason(&why))?;
+        into.write_all(&chunk).await?;
     }
-    into.flush().await.map_err(|why| reason(&why))?;
+    into.flush().await?;
     Ok(false)
+}
+
+/// What the system says of a call that failed, of no file, with its number.
+fn unnamed(why: &io::Error) -> String {
+    if let Some(number) = why.raw_os_error() {
+        return format!("[Errno {number}] {}", strerror(why));
+    }
+    let said = why.to_string();
+    // Of a host that is not found, whose errors have numbers of their own.
+    let sought = said.strip_prefix("failed to lookup address information: ");
+    let number = sought.and_then(|sought| {
+        let all = [
+            libc::EAI_NONAME,
+            libc::EAI_AGAIN,
+            libc::EAI_FAIL,
+            libc::EAI_NODATA,
+        ];
+        all.into_iter().find(|number| {
+            // SAFETY: a text of the C library's own, that ends in a NUL and is never freed.
+            let named = unsafe { CStr::from_ptr(libc::gai_strerror(*number)) };
+            named.to_bytes() == sought.as_bytes()
+        })
+    });
+    match (number, sought) {
+        (Some(number), Some(sought)) => format!("[Errno {number}] {sought}"),
+        _ => said,
+    }
 }
 
 /// The cause at the bottom of an error, which is the one that says anything.
 fn said(why: &reqwest::Error) -> String {
+    if why.is_timeout() {
+        return match why.is_connect() {
+            true => "timed out",
+            false => "The read operation timed out",
+        }
+        .to_owned();
+    }
     let mut why: &dyn Error = why;
     while let Some(under) = why.source() {
         why = under;
     }
-    plain(&why.to_string())
+    match why.downcast_ref::<io::Error>() {
+        Some(why) => unnamed(why),
+        None => plain(&why.to_string()),
+    }
 }
 
 #[cfg(test)]
@@ -168,20 +224,32 @@ mod tests {
     #[tokio::test]
     async fn one_path_is_downloaded_to_by_one_at_a_time() {
         use std::sync::Arc;
-        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::time::{Duration, Instant};
         let server = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", server.local_addr().unwrap());
         let (going, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
         let (counts, highest) = (going, most.clone());
+        // Whether one is answered only once there is another.
+        let together = Arc::new(AtomicBool::new(false));
+        let joins = together.clone();
         std::thread::spawn(move || {
             for asked in server.incoming() {
                 let (counts, highest) = (counts.clone(), highest.clone());
+                let joins = joins.clone();
                 std::thread::spawn(move || {
                     let mut asked = asked.unwrap();
                     let _ = asked.read(&mut [0; 4096]);
                     let now = counts.fetch_add(1, Ordering::SeqCst) + 1;
                     highest.fetch_max(now, Ordering::SeqCst);
-                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    std::thread::sleep(Duration::from_millis(200));
+                    let until = Instant::now() + Duration::from_secs(20);
+                    while joins.load(Ordering::SeqCst)
+                        && highest.load(Ordering::SeqCst) < 2
+                        && Instant::now() < until
+                    {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
                     counts.fetch_sub(1, Ordering::SeqCst);
                     let _ = asked.write_all(&answer("200 OK", "", b"held"));
                 });
@@ -192,9 +260,21 @@ mod tests {
         let (one, other) = tokio::join!(to("x.zip"), to("x.zip"));
         one.and(other).unwrap();
         assert_eq!(most.load(Ordering::SeqCst), 1);
+        together.store(true, Ordering::SeqCst);
         let (one, other) = tokio::join!(to("a.zip"), to("b.zip"));
         one.and(other).unwrap();
         assert_eq!(most.load(Ordering::SeqCst), 2);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_host_that_is_not_found_is_said_by_its_number() {
+        let why = "failed to lookup address information: Name or service not known";
+        let said = "[Errno -2] Name or service not known";
+        assert_eq!(unnamed(&io::Error::other(why)), said);
+        assert_eq!(unnamed(&io::Error::other("else")), "else");
+        let full = io::Error::from_raw_os_error(libc::ENOSPC);
+        assert_eq!(unnamed(&full), "[Errno 28] No space left on device");
     }
 
     #[test]

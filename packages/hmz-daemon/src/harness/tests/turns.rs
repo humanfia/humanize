@@ -667,19 +667,20 @@ async fn req_hrndrv_019_a_native_line_changes_what_runs() {
     assert_eq!(session.natives().await[0].name, "echo");
 }
 
-/// An answer to a schema is the value it says, and otherwise its words.
+/// openrpc.json, `agent.run`: a turn answers the agent's last message, a schema asked for or not,
+/// and it is the flow that reads a value out of it.
 #[tokio::test]
-async fn an_answer_to_a_schema_is_a_value() {
+async fn an_answer_to_a_schema_is_what_the_agent_said() {
     let bench = Bench::new();
     let session = bench.session().await;
     let asked = |prompt: &str| TurnRequest {
         output_schema: Some(json!({"type": "object"})),
         ..asks(prompt)
     };
-    let answer = session.turn(asked("echo {\"a\": 1}"), bench.spent.clone());
-    assert_eq!(answer.await, Ok(Answer::Value(json!({"a": 1}))));
-    let answer = session.turn(asked("echo not so"), bench.spent.clone());
-    assert_eq!(answer.await, text("not so"));
+    for said in ["{\"a\": 1, \"b\":123456789012345678901234567890}", "not so"] {
+        let answer = session.turn(asked(&format!("echo {said}")), bench.spent.clone());
+        assert_eq!(answer.await, text(said));
+    }
     let told = &bench.asked("double", "turn.start")[0]["output_schema"];
     assert_eq!(*told, json!({"type": "object"}));
 }

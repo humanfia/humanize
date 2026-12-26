@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,7 +16,7 @@ use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
 
-use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
+use common::{DaemonGuard, IsolatedEnv, RpcClient, double, flows};
 
 const DIED: &str = "the runner running this died\n";
 
@@ -56,12 +57,27 @@ impl Home {
         }
     }
 
-    /// The pids of the runners there are records of.
+    /// The pids of the runners there are records of. One put under another name meanwhile may be
+    /// found under neither, so they are looked for until twice the same are there.
     fn recorded(&self) -> Vec<i64> {
-        let hosts = std::fs::read_dir(self.places().machine.join("hosts"));
-        let records = hosts.into_iter().flatten().flatten().map(|one| one.path());
-        let records = records.filter(|one| one.extension().is_some_and(|kind| kind == "json"));
-        let said = records.filter_map(|one| std::fs::read(one).ok());
+        let at = self.places().machine.join("hosts");
+        let looks = || {
+            let hosts = std::fs::read_dir(&at);
+            let records = hosts.into_iter().flatten().flatten().map(|one| one.path());
+            let records = records.filter(|one| one.extension().is_some_and(|kind| kind == "json"));
+            records.collect::<BTreeSet<_>>()
+        };
+        let mut records = looks();
+        let said: Vec<_> = loop {
+            let said = records.iter().filter_map(|one| std::fs::read(one).ok());
+            let said = said.collect();
+            let again = looks();
+            if again == records {
+                break said;
+            }
+            records = again;
+        };
+        let said = said.into_iter();
         let said = said.filter_map(|one| serde_json::from_slice::<Value>(&one).ok());
         said.filter_map(|one| one["pid"].as_i64()).collect()
     }
@@ -341,4 +357,91 @@ fn req_daemon_026_the_next_daemon_settles_what_this_one_could_not() {
         assert_eq!(log, DIED);
         home.daemon.take();
     }
+}
+
+/// The sockets that flow workers call back on, by name.
+fn sockets(home: &Home) -> Vec<String> {
+    let all = std::fs::read_dir(home.places().machine).unwrap().flatten();
+    let names = all.map(|one| one.file_name().into_string().unwrap());
+    let mut names: Vec<_> = names
+        .filter(|one| one.starts_with("flow-") && one.ends_with(".sock"))
+        .collect();
+    names.sort();
+    names
+}
+
+/// A runner of a slot with an epic going, and the one socket that came with it.
+fn flowing(home: &Home, slot: &str) -> (i64, String) {
+    let before = sockets(home);
+    let mut client = home.client();
+    let pid = client.does("hosts.open", home.at(slot))["pid"].as_i64();
+    let sub = client.does("epic.attach", home.at(slot))["sub"].clone();
+    let _ = std::fs::remove_file(home.env.workspace.join("tasked/waiting"));
+    client.does("epic.start", flows::tasked(&home.env, &sub, "wait"));
+    flows::waits(&home.env);
+    let mut came = Vec::new();
+    // That of whoever was asked what the flow declares goes by itself.
+    waits("one socket", || {
+        came = sockets(home);
+        came.retain(|one| !before.contains(one));
+        came.len() == 1
+    });
+    (pid.unwrap(), came.remove(0))
+}
+
+/// REQ-DAEMON-026: the socket of a flow goes with a runner killed over it, and no other file of
+/// its directory does: not the socket of a runner that goes on, nor one nobody is known to have
+/// made, nor what is no socket though it has a name like the killed runner's.
+#[test]
+fn req_daemon_026_a_killed_runner_leaves_no_socket() {
+    let home = Home::new();
+    let machine = home.places().machine;
+    let (dies, its) = flowing(&home, "");
+    let (goes, others) = flowing(&home, "exec:0a");
+    // As the runner's own but for its last digits, which it did not take.
+    let own = its.strip_suffix(".sock").unwrap();
+    let like = |last: &str| format!("{}{last}.sock", &own[..own.len() - last.len()]);
+    let [file, link, dir] = ["f0", "f1", "f2"].map(like);
+    let nobodys = "flow-0123456789ab.sock".to_owned();
+    std::fs::write(machine.join(&file), "").unwrap();
+    std::os::unix::fs::symlink(machine.join(&nobodys), machine.join(&link)).unwrap();
+    std::fs::create_dir(machine.join(&dir)).unwrap();
+    drop(std::os::unix::net::UnixListener::bind(machine.join(&nobodys)).unwrap());
+
+    kills(dies);
+    waits("its record's removal", || home.recorded() == [goes]);
+    let mut left = vec![others, file, link, dir, nobodys];
+    left.sort();
+    assert_eq!(sockets(&home), left);
+}
+
+/// REQ-DAEMON-026: the next daemon takes away the socket of a runner killed while none ran, and
+/// that of a daemon killed as it asked what a flow declares.
+#[test]
+fn req_daemon_026_the_next_daemon_takes_away_the_sockets_left() {
+    let mut home = Home::new();
+    let (dies, its) = flowing(&home, "");
+    let (goes, others) = flowing(&home, "exec:0a");
+    std::fs::write(home.env.workspace.join("tasked/hangs"), "").unwrap();
+    let workers = || std::fs::read_to_string(home.env.workspace.join("tasked/workers")).unwrap();
+    let before = workers();
+    let asked = json!({"workspace": home.workspace(), "flow": "./tasked"});
+    let asked = json!({"jsonrpc": "2.0", "id": 9, "method": "flows.check", "params": asked});
+    let mut asks = home.client();
+    asks.send_raw(&asked.to_string());
+    waits("the daemon's own", || workers().len() > before.len());
+    let hangs = workers().lines().last().unwrap().parse().unwrap();
+    assert_eq!(sockets(&home).len(), 3);
+    home.daemon.as_mut().unwrap().kill();
+    // Nothing else ends what a killed daemon had started.
+    let _ = nix::sys::signal::kill(Pid::from_raw(hangs), Signal::SIGKILL);
+    home.daemon.take();
+    kills(dies);
+    let pid = Pid::from_raw(dies as i32);
+    waits("its end", || nix::sys::signal::kill(pid, None).is_err());
+    assert!(sockets(&home).contains(&its));
+
+    home.daemon = Some(home.env.spawn_foreground());
+    waits("its settling", || home.recorded() == [goes]);
+    waits("the sockets' going", || sockets(&home) == [others.clone()]);
 }
