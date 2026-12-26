@@ -173,6 +173,9 @@ fn a_daemon_starting_tells_only_of_what_is_new() {
 
     home.restart();
     let mut client = home.client();
+    let sub = client.does("notices.subscribe", json!({"after": 0}));
+    quiet(&mut client);
+    assert_eq!(client.does("notices.list", json!({}))["notices"], json!([]));
     // When it was asked is between a runner and its daemon alone.
     let stands = client.does("hosts.status", chat.clone());
     let of = |one: &Value| one.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
@@ -180,9 +183,6 @@ fn a_daemon_starting_tells_only_of_what_is_new() {
         of(&stands["pending"][0]),
         ["question", "role", "text", "mode"]
     );
-    let sub = client.does("notices.subscribe", json!({"after": 0}));
-    quiet(&mut client);
-    assert_eq!(client.does("notices.list", json!({}))["notices"], json!([]));
     say(&mut client, &chat, "blue");
     let done = notice(&mut client, &sub["sub"]);
     assert_eq!(done["kind"], "done");

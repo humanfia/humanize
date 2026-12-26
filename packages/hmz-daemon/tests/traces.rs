@@ -47,7 +47,7 @@ fn log(home: &Path, ident: &str, parent: Option<&str>, actions: Vec<Value>) {
 /// A `dateparser` that keeps what it is asked, and reads three wordings.
 const DATEPARSER: &str = r#"
 import datetime, json, pathlib, sys
-SAID = {"1 janvier 2026": 0, "Jan 1 2026 00:00:25 UTC": 25, "an hour ago": 9e8}
+SAID = {"1 janvier 2026": 0, "Jan 1 2026 00:00:50 UTC": 50, "an hour ago": 9e8}
 def parse(text, settings=None):
     heard = {"text": text, "settings": settings, "argv": sys.argv}
     with pathlib.Path(__file__).with_name("heard.jsonl").open("a") as to:
@@ -257,7 +257,7 @@ fn a_time_is_read_in_any_wording() {
         sessions(&trace).len()
     };
     assert_eq!(traced("1 janvier 2026"), 2);
-    assert_eq!(traced("Jan 1 2026 00:00:25 UTC"), 1);
+    assert_eq!(traced("Jan 1 2026 00:00:50 UTC"), 1);
     let odd = "'); raise SystemExit(3) #\n\"\u{e9}";
     let said = client.call("runs.traced", json!({"name": EPIC, "end": odd}));
     assert_eq!(said["error"]["code"], 400, "{said}");
@@ -273,7 +273,7 @@ fn a_time_is_read_in_any_wording() {
         .map(|one| serde_json::from_str(one).unwrap())
         .collect();
     let texts: Vec<&Value> = heard.iter().map(|one| &one["text"]).collect();
-    assert_eq!(texts, ["1 janvier 2026", "Jan 1 2026 00:00:25 UTC", odd]);
+    assert_eq!(texts, ["1 janvier 2026", "Jan 1 2026 00:00:50 UTC", odd]);
     for one in heard {
         assert_eq!(one["settings"], json!({"RETURN_AS_TIMEZONE_AWARE": true}));
         assert_eq!(one["argv"], json!(["-c"]));
