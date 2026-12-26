@@ -318,7 +318,9 @@ def cli_killed(on: Side) -> None:
 
 # In Python the driver is the daemon itself, and it is the CLI that is killed.
 APART = {
-    r"/told/0/records": "REQ-HRNDRV-027: lost, and the next says anew what it cannot hold"
+    r"/told/0/records(/\d+/text)?": (
+        "REQ-HRNDRV-027: lost, and the next says anew what it cannot hold"
+    )
 }
 
 
