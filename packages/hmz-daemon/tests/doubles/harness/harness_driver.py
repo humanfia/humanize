@@ -13,6 +13,7 @@
   - `charge`, what the attempt has spent in all: `{model: kinds}` or the members of a charge;
   - `late`, the same of the attempt before this one, wherever it was taken in this process;
   - `hook`, a moment put to the owner, or `tool`, a call of a tool: what it answers is said as text;
+  - `after`, a moment put to the owner once the turn is over;
   - `wait`, for a word put into the turn, which it `took`, or `deaf`, for as long but taking none;
   - `fail`, a kind, with its `why` and the `data` it is said with;
   - `die`; and `answer`, with `cut`, `model` and `effort`.
@@ -24,6 +25,7 @@ file.
 """
 
 import base64
+import contextlib
 import hashlib
 import itertools
 import json
@@ -31,6 +33,7 @@ import os
 import queue
 import sys
 import threading
+import time
 import tomllib
 from pathlib import Path
 
@@ -122,6 +125,14 @@ def starts(message: dict) -> bool:
     return message.get("method") == "turn.start"
 
 
+def later(session_id: str, turn_id: str, moment: dict) -> None:
+    """Puts a moment to the owner once a turn is over, whatever it answers."""
+    while (session_id, turn_id) in going:
+        time.sleep(0.001)
+    with contextlib.suppress(RefusedError):
+        ask("hook.invoke", session_id=session_id, turn_id=turn_id, moment=moment)
+
+
 def does(session_id: str, turn_id: str, script: str, words: queue.Queue) -> dict:
     """Takes a turn step by step, and answers how it landed."""
     session = sessions[session_id]
@@ -148,6 +159,9 @@ def does(session_id: str, turn_id: str, script: str, words: queue.Queue) -> dict
             case {"hook": moment}:
                 verdict = ask("hook.invoke", **whose, moment=moment)
                 says("text", json.dumps(verdict, sort_keys=True))
+            case {"after": moment}:
+                given = (session_id, turn_id, moment)
+                threading.Thread(target=later, args=given, daemon=True).start()
             case {"tool": call}:
                 answer = ask("tool.invoke", **whose, call=call)
                 says("text", json.dumps(answer, sort_keys=True))

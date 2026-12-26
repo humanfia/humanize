@@ -73,18 +73,16 @@ fn as_said<T: serde::de::DeserializeOwned>(one: &impl serde::Serialize) -> Resul
     said.map_err(|why| Failure::new(ErrorKind::InternalError.as_str(), why.to_string()))
 }
 
-/// Puts a moment of a harness to the hook hung there, `cut` where its turn is being cut off.
-/// What the hook failed with is the turn's, which it stops.
+/// Puts a moment of a harness to the hook hung there. A tool its hook does not refuse is refused
+/// all the same where its turn has been `cut` off by then. What the hook failed with is the turn's,
+/// which it stops.
 pub async fn answers(
     hooks: &HookTable,
     capabilities: &BTreeSet<String>,
     session: Arc<dyn AgentSession>,
     asked: &harness::Moment,
-    cut: bool,
+    cut: &(dyn Fn() -> bool + Send + Sync),
 ) -> Result<harness::Verdict, Failure> {
-    if cut {
-        return Ok(unchanged(asked, Some(CUT)));
-    }
     let moment: Moment = as_said(asked)?;
     let kind = moment.hook();
     let hook = hooks.get(kind).filter(|_| serves(capabilities, kind));
@@ -95,6 +93,13 @@ pub async fn answers(
     if verdict.hook() != kind {
         let why = format!("A hook answered {verdict:?} to a moment of another kind.");
         return Err(Failure::new(ErrorKind::InternalError.as_str(), why));
+    }
+    let lets = matches!(
+        verdict,
+        Verdict::PreToolUse { block: false, .. } | Verdict::PermissionRequest { allow: true, .. }
+    );
+    if lets && cut() {
+        return Ok(unchanged(asked, Some(CUT)));
     }
     if let Verdict::PreToolUse {
         block: true,

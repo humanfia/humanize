@@ -88,3 +88,89 @@ async fn req_daemon_044_a_turn_out_of_money_takes_no_word() {
     gate.opens();
     assert_eq!(why(taken.await.unwrap()).0, "CostExceeded");
 }
+
+/// REQ-HRNDRV-016: a moment that comes while its turn is being cut off is put to the hook hung on
+/// it all the same, and a tool no hook refused by then is refused for that.
+#[tokio::test]
+async fn req_hrndrv_016_a_turn_being_cut_off_still_has_its_hooks() {
+    let bench = Bench::new();
+    let had = r#"["subagent-stop-hook", "steering"]"#;
+    bench.serving("sends", had);
+    let gate = bench.holds(HookKind::PreToolUse, |moment| {
+        let Moment::PreToolUse { tool, .. } = moment else {
+            panic!("{moment:?}")
+        };
+        Ok(Verdict::PreToolUse {
+            block: tool == "rm",
+            reason: "never that".into(),
+        })
+    });
+    let noticed = bench.hangs(HookKind::Notification, |_| Ok(Verdict::Notification {}));
+    let stopped = bench.hangs(HookKind::SubagentStop, |_| {
+        Ok(Verdict::SubagentStop {
+            block: true,
+            reason: "look again".into(),
+        })
+    });
+    let agent = bench.agent("sends/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    let after = json!([
+        {"hook": {"hook": "pre_tool_use", "tool": "rm", "input": {}}},
+        {"hook": {"hook": "permission_request", "tool": "sh", "input": {}}},
+        {"hook": {"hook": "notification", "message": "still here"}},
+        {"hook": {"hook": "subagent_stop", "subagent": "a-1", "said": "done"}},
+    ]);
+    let taken = bench.takes(&session, asks(&held(after)), "text").await;
+    gate.asked_of(1).await;
+    session.interrupt();
+    gate.opens();
+    gate.asked_of(2).await;
+    gate.opens();
+    assert_eq!(why(taken.await.unwrap()).1, "the turn was interrupted");
+
+    let said = bench.said("text");
+    let said: Vec<serde_json::Value> = said[1..]
+        .iter()
+        .map(|one| serde_json::from_str(one).unwrap())
+        .collect();
+    let refused = |why: &str| json!({"hook": "pre_tool_use", "block": true, "reason": why});
+    let verdicts = [
+        refused("the turn was cut off"),
+        refused("never that"),
+        json!({"hook": "permission_request", "allow": true, "reason": ""}),
+        json!({"hook": "notification"}),
+        json!({"hook": "subagent_stop", "block": true, "reason": "look again"}),
+    ];
+    assert_eq!(said, verdicts);
+    assert_eq!(lock(&noticed.asked).len(), 1);
+    assert_eq!(lock(&stopped.asked).len(), 1);
+}
+
+/// REQ-HRNDRV-016: a moment that comes once its turn is over has its hook too, whose failure is no
+/// other turn's.
+#[tokio::test]
+async fn req_hrndrv_016_a_moment_after_its_turn_is_answered() {
+    let bench = Bench::new();
+    let tool = bench.hangs(HookKind::PreToolUse, lets);
+    let session = bench.session().await;
+    let after = |moment| does(json!([{"say": "over"}, {"after": moment}]));
+    let sh = json!({"hook": "pre_tool_use", "tool": "sh", "input": {}});
+    assert_eq!(bench.turn(&session, &after(sh)).await, text("over"));
+    tool.asked_of(1).await;
+    let answered = bench.verdict("double", "pre_tool_use").await;
+    assert_eq!(answered["result"]["block"], false);
+
+    let gate = bench.holds(HookKind::Notification, |_| {
+        Err(Failure::new("ValueError", "it broke"))
+    });
+    let note = json!({"hook": "notification", "message": "a subagent stopped"});
+    assert_eq!(bench.turn(&session, &after(note)).await, text("over"));
+    gate.asked_of(1).await;
+    let waits = does(json!([{"say": "next"}, {"wait": 1}]));
+    let taken = bench.takes(&session, asks(&waits), "text").await;
+    gate.opens();
+    let answered = bench.verdict("double", "it broke").await;
+    assert_eq!(answered["error"]["data"]["kind"], "InternalError");
+    session.steer("on", true).await.unwrap();
+    assert_eq!(taken.await.unwrap(), text("next"));
+}

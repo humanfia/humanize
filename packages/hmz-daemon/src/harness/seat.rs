@@ -234,6 +234,7 @@ impl Seat {
             ..asked
         };
         talk.meter.opens(turn_id);
+        flight.attempts(turn_id);
         let driving = &live.driving;
         let mut asked = driving.ask(method::TURN_START, &asked).await?;
         flight.runs(Some(Running {
@@ -380,14 +381,15 @@ impl Route for Seat {
 
     async fn hook(&self, asked: HookInvokeParams) -> Result<Verdict, Fault> {
         let talk = self.talk().map_err(|why| hooks::fault(&why))?;
-        let flight = talk.flight();
-        let cut = flight.as_ref().is_none_or(|one| one.is_cut());
+        // One that comes after its turn is of no turn: nothing it answers stops the next.
+        let flight = talk.flight().filter(|one| one.attempted(&asked.turn_id));
+        let cut = || talk.is_closed() || flight.as_ref().is_some_and(|one| one.is_cut());
         let hung = &talk.opening.hooks;
         let able = self.plan.capabilities();
-        let answered = hooks::answers(hung, &able, talk.clone(), &asked.moment, cut).await;
+        let answered = hooks::answers(hung, &able, talk.clone(), &asked.moment, &cut).await;
         answered.map_err(|why| {
             let fault = hooks::fault(&why);
-            if let Some(flight) = flight {
+            if let Some(flight) = &flight {
                 flight.fails(why);
             }
             fault

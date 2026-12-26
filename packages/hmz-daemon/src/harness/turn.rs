@@ -55,6 +55,8 @@ pub(super) struct Flight {
     gone: CancellationToken,
     /// The conversations it was tried in.
     tried: Mutex<HashSet<String>>,
+    /// The ids of its attempts.
+    attempts: Mutex<HashSet<String>>,
 }
 
 impl Flight {
@@ -106,6 +108,16 @@ impl Flight {
     /// Whether a conversation was tried in this turn before; it has been from now on.
     pub fn tries(&self, conversation: &str) -> bool {
         !lock(&self.tried).insert(conversation.to_owned())
+    }
+
+    /// Notes an attempt of it, before it is asked for.
+    pub fn attempts(&self, turn_id: &str) {
+        lock(&self.attempts).insert(turn_id.to_owned());
+    }
+
+    /// Whether an attempt is one of it.
+    pub fn attempted(&self, turn_id: &str) -> bool {
+        lock(&self.attempts).contains(turn_id)
     }
 
     /// Cuts the round going off for a limit reached.
