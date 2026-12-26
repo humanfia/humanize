@@ -9,9 +9,7 @@ The daemon is one background process per machine and user. It holds every epic a
 
 ![Humanize Desktop, hmz web, hmz, hmz run, hmz chat and a Python program all reach one daemon, which keeps one host process per workspace, chat or command-line run](/diagrams/user-daemon-1.svg)
 
-Every interface connects to that one daemon. The daemon starts a host process for each workspace, chat, and epic started by `hmz run`. A host runs each flow and each driver in a process of its own, so that one that crashes ends neither the host nor the daemon. If the daemon exits or restarts, its hosts normally keep running. Hosts and interfaces reconnect to the next daemon.
-
-**The Linux login service is an exception.** When its daemon exits, systemd also stops the hosts the service started. Let their runs finish before you stop or restart the service.
+Every interface connects to that one daemon. The daemon starts a host process for each workspace, chat, and epic started by `hmz run`. A host runs each flow and each driver in a process of its own, so that one that crashes ends neither the host nor the daemon. If the daemon exits or restarts, its hosts keep running. Hosts and interfaces reconnect to the next daemon.
 
 ## When it starts and stops
 
@@ -91,7 +89,9 @@ hmz service install
 
 Run `hmz service install` to write and start a user service. The service runs `hmz serve` at login and restarts it if it exits. Use this on a machine that other machines need to reach before anyone opens Humanize on it. Check its state with `hmz service status`.
 
-On Linux, wait for runs to finish before restarting or uninstalling the service. Both actions stop its hosts. On macOS, the hosts run in separate process groups and reconnect when launchd restarts the daemon.
+Hosts, and their runs, go on when the service restarts or you uninstall it, and the next daemon takes them over.
+
+**A Linux service installed by 0.5.0-beta.1 or earlier stops its hosts when it stops.** Let their runs finish, then uninstall and install it again with this release.
 
 ```sh
 hmz service uninstall
@@ -118,11 +118,11 @@ Every host and agent inherits the daemon's environment. A daemon started on dema
 
 The daemon keeps the caller's `HUMANIZE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, and `XDG_RUNTIME_DIR`. Variables the caller left unset stay unset. If the runtime directory is unusable, the daemon and its children use the caller's effective temporary directory as `TMPDIR` so they can find the same socket.
 
-For an installed service, the caller is the shell where you ran `hmz service install`. Install from the environment your clients use. To refresh the recorded locations or upgrade an older service definition, first let any runs finish on Linux. Then uninstall and install the service again from that environment.
+For an installed service, the caller is the shell where you ran `hmz service install`. Install from the environment your clients use. To refresh what it recorded, uninstall and install the service again from that environment.
 
 Because the login service has no terminal, the daemon reads the environment of your login shell to find coding agent CLIs on your `PATH`. A csh or tcsh login reads its rc file and `.login` with `prompt` set, so interactive profile sections run. Sh-family shells export their environment directly, including exported Bash functions. If the shell fails or does not answer within 5 seconds, the daemon reports the failure on standard error and keeps its own environment. Either way, it appends missing directories to `PATH` in this order: `~/.local/bin`, `$UV_TOOL_BIN_DIR`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, and `/bin`.
 
-If you use the Linux login service, let runs finish before restarting the daemon because systemd stops its hosts. After changing your shell profile, restart the daemon so new hosts see the update. Hosts that stay running keep their original environment. An installed service restarts the daemon automatically after `kill <pid>`. Find the `pid` in `daemon.json`, listed below.
+After changing your shell profile, restart the daemon so new hosts see the update. Hosts that stay running keep their original environment. An installed service restarts the daemon automatically after `kill <pid>`. Find the `pid` in `daemon.json`, listed below.
 
 ## Find its files and log
 
@@ -157,8 +157,8 @@ Epics running on this machine keep hmz <old> until they end; the daemon (pid <pi
 Until it restarts, the old daemon can still start new epics on its existing hosts. Only the new daemon checks each host's release before giving it new work.
 
 - An on-demand daemon steps aside once no interface is connected and it holds no Ai-chan conversation.
-- If you use the Linux login service, let runs finish before restarting the daemon because systemd stops the hosts the service started.
-- If you run `hmz serve` in a terminal or use the macOS login service, restart the daemon to switch versions. Its hosts keep running.
+- If you run `hmz serve` in a terminal or use the login service, restart the daemon to switch versions. Its hosts keep running.
+- If 0.5.0-beta.1 or earlier installed your Linux login service, let runs finish first, then [install it again](#run-it-at-login): the older service stops its hosts.
 
 If the new `hmz` reaches a 0.4.0 daemon, the daemon refuses the newer protocol (error 426). `hmz tui` exits with status 1 and prints this message. Commands declared to exit with status 3 when the daemon cannot be reached, such as `hmz workspace list`, exit with status 3 and print it prefixed with their name; others exit with status 1.
 
@@ -166,7 +166,7 @@ If the new `hmz` reaches a 0.4.0 daemon, the daemon refuses the newer protocol (
 hmz: the runs on this machine are held by an older Humanize (pid <pid>); stop it with that version
 ```
 
-**For the Linux login service, wait for runs to finish first.** On the daemon's machine, stop the 0.4.0 daemon with `kill <pid>`. The login service starts it again automatically. If you ran it in a terminal yourself, start it again with `hmz serve`. An on-demand daemon starts again with the next command that needs one.
+**For a Linux login service that 0.4.0 installed, wait for runs to finish first.** On the daemon's machine, stop the 0.4.0 daemon with `kill <pid>`. The login service starts it again automatically. If you ran it in a terminal yourself, start it again with `hmz serve`. An on-demand daemon starts again with the next command that needs one.
 
 The new daemon picks up any hosts still running from the earlier release. You can attach to their epics and chats. Further chat turns and side questions about sessions they hold still run on the earlier release. Even when an older host is idle, the new daemon won't start another epic or chat on it. It also refuses side questions that need a new agent on that host.
 

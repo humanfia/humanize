@@ -233,36 +233,56 @@ def test_the_daemon_installed_with_hmz_runs_drivers_on_the_python_hmz_runs_on(
     assert ran.stdout == (named or str(python))
 
 
-def test_the_login_service_keeps_trying_where_the_daemon_cannot_start(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
-) -> None:
-    """hmz-service(1): it runs `hmz serve`, which ends each time its daemon does.
-
-    systemd gives up on a unit that ends five times in ten seconds.
-    """
+@pytest.fixture
+def unit(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Any:
+    """What `hmz service install` writes for systemd, as its lines: `(name, value)`."""
     from hmz.cli import service
     from hmz.cli._internal import where
     from hmz.cli._internal.reach import daemon as daemon_bin
 
-    unit = tmp_path / "hmz-daemon.service"
+    at = tmp_path / "hmz-daemon.service"
     program = tmp_path / "hmz"
     program.write_text("#!/bin/sh\n")
     program.chmod(0o755)
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(sys, "argv", [str(program)])
     monkeypatch.setattr(where, "configured", lambda: tmp_path)
-    monkeypatch.setattr(where, "unit_path", mock.Mock(return_value=unit))
+    monkeypatch.setattr(where, "unit_path", mock.Mock(return_value=at))
     monkeypatch.setattr(daemon_bin, "found", lambda: program)
     done = subprocess.CompletedProcess[str]([], 0, "", "")
     monkeypatch.setattr(service.subprocess, "run", mock.Mock(return_value=done))
 
-    assert main(["service", "install"]) == 0
+    def installed() -> list[tuple[str, str]]:
+        assert main(["service", "install"]) == 0
+        return [
+            (name, value)
+            for line in at.read_text().splitlines()
+            for name, sep, value in [line.partition("=")]
+            if sep
+        ]
 
-    said = dict(
-        line.split("=", 1) for line in unit.read_text().splitlines() if "=" in line
-    )
+    return installed
+
+
+def test_the_login_service_keeps_trying_where_the_daemon_cannot_start(
+    unit: Any,
+) -> None:
+    """hmz-service(1): it runs `hmz serve`, which ends each time its daemon does.
+
+    systemd gives up on a unit that ends five times in ten seconds.
+    """
+    said = dict(unit())
     assert said["Restart"] == "always"
     assert int(said["RestartSec"]) * 5 > 10
+
+
+def test_the_login_service_leaves_the_runners_where_the_daemon_ends(unit: Any) -> None:
+    """hmz-ctl(1), REQ-DAEMON-025: runners go on through a restart of the controller.
+
+    `hmz serve` ends with the daemon it started, and systemd then ends all that is left of the
+    unit, runners too, unless the unit says to end that one process alone.
+    """
+    assert dict(unit())["KillMode"] == "process"
 
 
 def _serve_beside(

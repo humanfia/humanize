@@ -69,7 +69,11 @@ def _plist(hmz: Path, locations: dict[str, str | None]) -> bytes:
 
 
 def _unit(hmz: Path, locations: dict[str, str | None]) -> bytes:
-    """The systemd user unit running `hmz serve`."""
+    """The systemd user unit running `hmz serve`.
+
+    Only that process is systemd's to end: it ends the connectors and the daemon it started, and
+    the runners go on for the next daemon.
+    """
 
     def word(value: str) -> str:
         return json.dumps(value.replace("%", "%%"), ensure_ascii=False)
@@ -93,6 +97,7 @@ Description=hmz service
 ExecStart={start}
 Restart=always
 RestartSec=5
+KillMode=process
 
 [Install]
 WantedBy=default.target
