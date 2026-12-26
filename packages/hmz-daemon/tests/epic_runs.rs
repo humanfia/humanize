@@ -434,12 +434,38 @@ fn req_daemon_014_a_runner_that_closes_leaves_no_worker_that_hangs() {
     goes_after(runner, worker);
 }
 
+/// The file a hanging driver is noted in by its line, `<parent> <driver> <what it started>`: all of
+/// them end with the test, the daemon's own too, which a daemon that is killed cannot end.
+struct Hanging(PathBuf);
+
+impl Hanging {
+    fn started(&self, is_of: impl Fn(i32) -> bool) -> Vec<i32> {
+        let all = std::fs::read_to_string(&self.0).unwrap_or_default();
+        let all = all.lines().map(|one| {
+            let pids = one.split(' ').map(|one| one.parse().unwrap());
+            pids.collect::<Vec<i32>>()
+        });
+        let all = all.filter(|one| is_of(one[0]));
+        all.flat_map(|one| one[1..].to_vec()).collect()
+    }
+}
+
+impl Drop for Hanging {
+    fn drop(&mut self) {
+        for one in self.started(|_| true) {
+            // SAFETY: it is what this test had started.
+            unsafe { libc::kill(one, libc::SIGKILL) };
+        }
+    }
+}
+
 /// REQ-DAEMON-026: a runner that goes leaves no harness driver, nor what that started in its
 /// process group, though both the worker of a flow that is being loaded and the driver of an epic
 /// before it hang: each is given its time beside the other.
 #[test]
 fn req_daemon_026_a_runner_that_closes_leaves_no_driver_that_hangs() {
     let env = IsolatedEnv::new();
+    let hanging = Hanging(env.data.join("hmz/harnessdrivers/double/pids"));
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
@@ -449,8 +475,8 @@ fn req_daemon_026_a_runner_that_closes_leaves_no_driver_that_hangs() {
     let sub = client.does("epic.attach", at.clone())["sub"].clone();
     let start = tasked(&env, &sub, "return");
     let hangs = "    import subprocess\n    started = subprocess.Popen(['sleep', '600'])\n    \
-                 Path(__file__).with_name('pids').write_text(\
-                 f'{os.getpid()} {started.pid}')\n";
+                 with Path(__file__).with_name('pids').open('a') as pids:\n        \
+                 pids.write(f'{os.getppid()} {os.getpid()} {started.pid}\\n')\n";
     patches(
         &env,
         "    with Path(__file__).with_name(\"heard.jsonl\")",
@@ -461,10 +487,8 @@ fn req_daemon_026_a_runner_that_closes_leaves_no_driver_that_hangs() {
     patches(&env, ending, "    time.sleep(600)\n");
     client.does("epic.start", start);
     hears(&mut client, "ended");
-    let pids = env.data.join("hmz/harnessdrivers/double/pids");
-    let pids = std::fs::read_to_string(pids).unwrap();
-    let pids: Vec<i32> = pids.split(' ').map(|one| one.parse().unwrap()).collect();
-    assert!(pids.iter().all(|one| is_there(*one)));
+    let pids = hanging.started(|parent| parent == runner);
+    assert!(!pids.is_empty() && pids.iter().all(|one| is_there(*one)));
 
     std::fs::remove_dir_all(env.workspace.join("tasked")).unwrap();
     let flow = fetched(&env, "hangs");
@@ -482,10 +506,6 @@ fn req_daemon_026_a_runner_that_closes_leaves_no_driver_that_hangs() {
         std::thread::sleep(Duration::from_millis(20));
     }
     let left: Vec<i32> = pids.into_iter().filter(|one| is_there(*one)).collect();
-    for one in &left {
-        // SAFETY: it is what this test had started.
-        unsafe { libc::kill(*one, libc::SIGKILL) };
-    }
     assert!(left.is_empty(), "left behind: {left:?}");
 }
 
