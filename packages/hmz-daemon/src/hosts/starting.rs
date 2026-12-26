@@ -148,13 +148,15 @@ pub fn running(record: &Path) -> bool {
 /// Takes the lock of a runner's record for as long as the file is held, or None where another
 /// runner holds it. One only being looked at, for a moment, is tried for again.
 pub fn holding(record: &Path) -> std::io::Result<Option<File>> {
+    let at = beside(record);
     let held = OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
         .mode(0o600)
-        .open(beside(record))?;
+        .open(&at)
+        .map_err(|why| std::io::Error::new(why.kind(), epic::whole(&why, &at)))?;
     let until = Instant::now() + Duration::from_millis(500);
     loop {
         if locks(&held, libc::LOCK_EX)? {
@@ -302,7 +304,7 @@ impl Hosts {
             "listening" => Ok(true),
             said if said.contains(" is held by pid ") => Ok(false),
             "" => bail!("it ended before it came up; daemon.log says why"),
-            said => bail!("{said}"),
+            said => bail!("the runner could not start: {said}"),
         }
     }
 

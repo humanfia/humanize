@@ -123,8 +123,7 @@ where
         failed("cannot hold what is to be set: TOML has no way to say it".to_owned())
     })?;
     let mode = fs::metadata(path).map_or(0o600, |one| one.permissions().mode() & 0o7777);
-    atomic_write(path, text.as_bytes(), mode)
-        .map_err(|why| failed(format!("cannot be written: {why:#}")))?;
+    atomic_write(path, text.as_bytes(), mode).map_err(|why| RpcError::internal(why.to_string()))?;
     for one in done {
         logs(format_args!("{one} in {}", path.display()));
     }

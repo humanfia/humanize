@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Map, Value, json};
 
-use super::files::{Locked, appended, guard, hold, hold_from_readers, strerror, synced};
+use super::files::{Locked, appended, guard, hold, hold_from_readers, strerror, synced, unwritten};
 use super::lineage::{ACCOUNTING, SPENT_BEFORE_ACCOUNTED};
 use super::reading::SPELLING;
 use super::replay::HEADER;
@@ -178,7 +178,8 @@ impl Record for Writing {
     }
 }
 
-fn unmade(why: &io::Error) -> Failure {
+fn unmade(why: &io::Error, at: &Path) -> Failure {
+    let why = unwritten(why, at);
     Failure::new("InternalError", format!("The record cannot be made: {why}"))
 }
 
@@ -264,7 +265,7 @@ impl Making {
         match (made, from) {
             (Ok(made), _) => Ok(Arc::new(made)),
             (Err(Unmade::Refused(why)), _) => Err(why.into()),
-            (Err(Unmade::Failed(why)), None) => Err(unmade(&why)),
+            (Err(Unmade::Failed(why)), None) => Err(unmade(&why, &kept)),
             (Err(Unmade::Failed(why)), Some(from)) => {
                 let why = format!(
                     "{} cannot be resumed: the epic going on from it could not be made ({})",
@@ -448,7 +449,7 @@ impl Records for Making {
         let kept = under(&self.0.chats_dir(), Path::new(&here));
         match self.made(&kept, CHATTED, here, began, None) {
             Ok(made) => Ok(Arc::new(made)),
-            Err(Unmade::Failed(why)) => Err(unmade(&why)),
+            Err(Unmade::Failed(why)) => Err(unmade(&why, &kept)),
             Err(Unmade::Refused(why)) => Err(why.into()),
         }
     }
@@ -469,8 +470,9 @@ impl Records for Making {
         let mut said = Map::new();
         said.insert("task".into(), json!(task));
         said.insert("pid".into(), json!(std::process::id()));
-        let goes = appended(&chat.join(CHATTED), &event("reopened", said), true, false);
-        goes.map_err(|why| unmade(&why))?;
+        let at = chat.join(CHATTED);
+        let goes = appended(&at, &event("reopened", said), true, false);
+        goes.map_err(|why| unmade(&why, &at))?;
         Ok(Arc::new(Writing {
             own: Arc::new(Written {
                 at: chat.to_owned(),

@@ -12,7 +12,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
+use hmz_wire::pyjson::quoted;
 use sha2::{Digest, Sha256};
+
+use crate::epic;
 
 pub use reaching::{Reached, reached};
 
@@ -314,7 +317,7 @@ pub fn make_private_dir(at: &Path) -> Result<()> {
         .and_then(|()| fs::DirBuilder::new().mode(0o700).create(at));
     match made {
         Err(why) if why.kind() == ErrorKind::AlreadyExists && at.is_dir() => Ok(()),
-        made => made.with_context(|| format!("create dir {}", at.display())),
+        made => made.map_err(|why| failed(&why, epic::whole(&why, at))),
     }
 }
 
@@ -324,12 +327,13 @@ pub fn atomic_write(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| anyhow::anyhow!("path has no parent: {}", path.display()))?;
-    fs::create_dir_all(parent)?;
+    fs::create_dir_all(parent).map_err(|why| failed(&why, epic::whole(&why, parent)))?;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
     let beside = parent.join(format!(".{name}.{}.hmz-tmp", uuid::Uuid::new_v4().simple()));
     let written = write_beside(&beside, bytes, mode).and_then(|()| {
+        let to = quoted(&path.to_string_lossy());
         fs::rename(&beside, path)
-            .with_context(|| format!("rename {} -> {}", beside.display(), path.display()))
+            .map_err(|why| failed(&why, format!("{} -> {to}", epic::whole(&why, &beside))))
     });
     if written.is_err() {
         let _ = fs::remove_file(&beside);
@@ -342,10 +346,17 @@ fn write_beside(at: &Path, bytes: &[u8], mode: u32) -> Result<()> {
     let opens = opens.write(true).create_new(true).mode(0o600);
     let mut file = opens
         .open(at)
-        .with_context(|| format!("create temp {}", at.display()))?;
-    file.set_permissions(fs::Permissions::from_mode(mode))?;
-    file.write_all(bytes)?;
-    Ok(file.sync_all()?)
+        .map_err(|why| failed(&why, epic::whole(&why, at)))?;
+    let written = file
+        .set_permissions(fs::Permissions::from_mode(mode))
+        .and_then(|()| file.write_all(bytes))
+        .and_then(|()| file.sync_all());
+    written.map_err(|why| failed(&why, epic::numbered(&why)))
+}
+
+/// An error that says what is said of it, and is of the same kind.
+fn failed(why: &std::io::Error, said: String) -> anyhow::Error {
+    std::io::Error::new(why.kind(), said).into()
 }
 
 /// Exclusive advisory `flock(2)` guard.
@@ -639,6 +650,27 @@ mod tests {
             assert!(names.iter().all(|one| one == kept.trim()), "{names:?}");
             assert_eq!(fs::read_dir(&at).unwrap().count(), 1);
         }
+    }
+
+    /// What is refused names what was being written, or moved into place, and leaves nothing.
+    #[test]
+    fn what_cannot_be_written_whole_says_why_and_leaves_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let (shut, taken) = (root.path().join("shut"), root.path().join("taken"));
+        fs::create_dir(&shut).unwrap();
+        fs::create_dir_all(taken.join("within")).unwrap();
+        fs::set_permissions(&shut, fs::Permissions::from_mode(0o500)).unwrap();
+        let begins = |at: &Path| format!("'{}/.", at.display());
+        let denied = atomic_write(&shut.join("one"), b"one", 0o600).unwrap_err();
+        let denied = denied.to_string();
+        let said = format!("[Errno 13] Permission denied: {}one.", begins(&shut));
+        assert!(denied.starts_with(&said), "{denied}");
+        let taken = atomic_write(&taken, b"one", 0o600).unwrap_err().to_string();
+        let said = format!("[Errno 21] Is a directory: {}taken.", begins(root.path()));
+        assert!(taken.starts_with(&said), "{taken}");
+        assert!(taken.ends_with("/taken'"), "{taken}");
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(&shut).unwrap().count(), 0);
     }
 
     #[test]

@@ -11,6 +11,7 @@ use hmz_wire::flow::{
 };
 use serde_json::{Map, json};
 
+use super::artifacts::Artifact;
 use super::epic::Epic;
 use super::failing::failure;
 use super::scan;
@@ -222,15 +223,16 @@ impl Epic {
         };
         let me = self.own();
         away(move || {
+            let records = |one: &Artifact| {
+                let mut line = Map::new();
+                line.insert("name".to_owned(), json!(one.name));
+                line.insert("size".to_owned(), json!(one.size));
+                line.insert("digest".to_owned(), json!(one.digest));
+                record.write("artifact", line)
+            };
             let mut artifacts = lock(&me.artifacts);
-            let kept = artifacts.keeps(run.path(), &said.name, &data);
-            let kept = kept.map_err(|why| lost(&canonical, why))?;
-            let mut line = Map::new();
-            line.insert("name".to_owned(), json!(kept.name));
-            line.insert("size".to_owned(), json!(kept.size));
-            line.insert("digest".to_owned(), json!(kept.digest));
-            let wrote = record.write("artifact", line);
-            wrote.map_err(|why| lost(&canonical, why))
+            let kept = artifacts.keeps(run.path(), &said.name, &data, records);
+            kept.map_err(|why| lost(&canonical, why))
         })
         .await?
     }
