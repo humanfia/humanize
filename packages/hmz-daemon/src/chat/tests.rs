@@ -47,7 +47,7 @@ impl Home {
     fn new(agent: &Arc<FakeAgent>, settings: &str) -> Self {
         let root = tempfile::tempdir().unwrap();
         let places = Places::under(root.path());
-        places.ensure_dirs().unwrap();
+        std::fs::create_dir_all(&places.config).unwrap();
         std::fs::write(places.settings_toml(), settings).unwrap();
         let double = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/doubles/talker/hmz.toml");
         let at = places.harnessdrivers_dir().join("talker");
