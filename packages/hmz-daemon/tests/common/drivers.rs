@@ -32,7 +32,7 @@ impl Driver {
         let source = double("told").join("harness_driver.py");
         std::fs::copy(source, at.join("harness_driver.py")).unwrap();
         let manifest = format!(
-            "format = \"1\"\ntype = \"harness-driver\"\nid = \"{id}\"\n\n[exec]\n\
+            "format = \"1\"\ntype = \"harness-driver\"\nid = \"{id}\"\nname = \"{id}\"\n\n[exec]\n\
              command = [\"python3\", \"harness_driver.py\"]\n\n[driver]\norder = {order}\n\
              aliases = {aliases:?}\n"
         );

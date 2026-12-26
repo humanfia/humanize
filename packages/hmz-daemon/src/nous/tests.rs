@@ -52,10 +52,13 @@ static HARNESSES: LazyLock<Harnesses> = LazyLock::new(|| {
     for (order, (name, said)) in TABLE["profiles"].as_object().unwrap().iter().enumerate() {
         let at = places.data.join("harnessdrivers").join(name);
         std::fs::create_dir_all(&at).unwrap();
+        // A manifest gives the names beside the id.
+        let mut others = said["aliases"].as_array().unwrap().clone();
+        others.retain(|alias| alias != name.as_str());
         let manifest = format!(
-            "format = \"1\"\ntype = \"harness-driver\"\nid = \"{name}\"\n[exec]\n\
+            "format = \"1\"\ntype = \"harness-driver\"\nid = \"{name}\"\nname = \"{name}\"\n[exec]\n\
              command = [\"true\"]\n[driver]\norder = {order}\naliases = {}\n",
-            said["aliases"]
+            json!(others)
         );
         std::fs::write(at.join("hmz.toml"), manifest).unwrap();
         let info: DriverInfo = serde_json::from_value(json!({
