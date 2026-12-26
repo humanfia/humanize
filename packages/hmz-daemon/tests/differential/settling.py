@@ -6,13 +6,17 @@ to be. Nothing is dropped: a number that is a time stays a number of its type.
 
 from __future__ import annotations
 
+import functools
 import re
 import socket
+import subprocess
 from typing import TYPE_CHECKING, Any
 
 from sides import ORACLE, PYTHON, REPO
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sides import Side
 
 #: Members whose number is a time, a size of this machine, or the number of a process.
@@ -50,6 +54,18 @@ _LOOPLESS = re.compile(
 )
 
 
+@functools.cache
+def _version(python: Path) -> str:
+    """The version of an interpreter, as it says it itself."""
+    said = "import platform; print(platform.python_version())"
+    if not python.exists():
+        return ""
+    ran = subprocess.run(
+        [python, "-I", "-c", said], capture_output=True, text=True, check=True
+    )
+    return ran.stdout.strip()
+
+
 class _Settles:
     def __init__(
         self,
@@ -72,6 +88,9 @@ class _Settles:
                 (str(beside / one), "<python>") for one in ("python3", "python")
             ]
             self._own.append((str(oracle), "<daemon>"))
+        # Which version that is: another on each machine.
+        runs_on = PYTHON if on.side == "rust" else ORACLE / ".venv/bin/python"
+        self._version = _version(runs_on)
         self._own.append((str(REPO), "<repo>"))
         self._own.sort(key=lambda one: -len(one[0]))
         self._named = [
@@ -89,6 +108,10 @@ class _Settles:
     def text(self, said: str) -> str:
         for own, called in self._own:
             said = said.replace(own, called)
+        if self._version:
+            said = re.sub(
+                rf"(?<![\w.]){re.escape(self._version)}(?![\w.])", "<version>", said
+            )
         said = _LOOPLESS.sub("", _FRAMES.sub(_framed, said))
         for kind, name in self._named:
             if name in said:

@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use crate::machine::Machine;
 use crate::running::going;
-use crate::{b64, bytes, git, put, repository};
+use crate::{TOOLS, b64, bare, bytes, git, hostile, put, repository};
 
 #[tokio::test]
 async fn a_repository_is_read_and_changed() {
@@ -267,6 +267,53 @@ async fn a_repository_with_no_commit_and_a_directory_in_none_are_read() {
         .await;
     let said = client.asks("env.git.status", json!({})).await;
     assert_eq!(said["files"][0]["state"], "untracked");
+}
+
+/// Looking at a repository starts no program its settings name, whoever wrote them: they may be an
+/// agent's, and who looks is not. A clean filter is the one that status does start, since what
+/// large file storage keeps would else be said to be changed.
+#[tokio::test]
+async fn looking_at_a_repository_runs_nothing_of_it() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    repository(&work);
+    put(&work, "a", "a needle\n");
+    put(&work, "b", "one\n");
+    put(&work, ".gitattributes", "* diff=x\n");
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-qm", "some"]);
+    let mark = hostile(&work, root.path());
+    put(&work, "a", "another needle\n");
+    git(&work, &["-c", "core.fsmonitor=false", "add", "a"]);
+    put(&work, "b", "two\n");
+    let ran = || std::fs::read_to_string(&mark).unwrap_or_default();
+    std::fs::remove_file(&mark).ok();
+    for machine in [
+        Machine::at(&work),
+        bare(&work, &root.path().join("tools"), TOOLS),
+    ] {
+        let (_doing, client) = going(machine).await;
+        let said = client.asks("env.git.status", json!({})).await;
+        assert_eq!(said["files"].as_array().unwrap().len(), 2, "{said}");
+        assert_eq!(ran(), "", "status");
+        for staged in [false, true] {
+            let said = json!({"path": if staged { "a" } else { "b" }, "staged": staged});
+            let said = client.asks("env.git.diff", said).await;
+            assert_ne!(said["old"], said["new"]);
+            assert_eq!(ran(), "", "diff, staged {staged}");
+        }
+        let said = client.asks("env.git.log", json!({})).await;
+        assert_eq!(said["commits"][0]["subject"], "signed", "{said}");
+        assert_eq!(ran(), "", "log");
+        client.asks("env.find", json!({})).await;
+        assert_eq!(ran(), "", "find");
+        for glob in ["", "a"] {
+            let said = json!({"query": "needle", "glob": glob});
+            client.asks("env.search", said).await;
+            assert_eq!(ran(), "", "search in {glob:?}");
+        }
+    }
 }
 
 /// REQ-DAEMON-034: nothing is rewound under an agent whose turn is open there.

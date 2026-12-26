@@ -11,7 +11,6 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
-from pathlib import Path
 from typing import cast
 
 from hmz.cli._internal.reach import connector as connector_bin
@@ -29,6 +28,13 @@ _BACKOFF_MAX = 60.0
 #: How long another controller is looked for where the one started here ended without ever being
 #: this machine's: whoever came first holds the machine before it says so.
 _GRACE = 5.0
+
+#: How often another's controller is asked whether it listens still. One ended by force and
+#: reaped by nobody keeps its pid and its record. One that stops leaves its record there too,
+#: for up to five seconds after it listens no more, so that it has to refuse twice in a row.
+#: Rarer than the two seconds after its last client that a controller goes in, for which this
+#: counts as one.
+_LOOKS = 5.0
 
 #: Runs the program after it as one that is told to end where the process named first, which
 #: started it, is no longer there: `PR_SET_PDEATHSIG`, kept across the exec, but for a program
@@ -93,30 +99,16 @@ def _configured_listeners() -> list[str]:
         return []
 
 
-def since(pid: int) -> str | None:
-    """When a process started, as the system counts it, or None where it has ended.
-
-    One that nobody has reaped has ended too, and one that was given the number of another
-    started at another time. Only Linux says so of itself; anywhere else it is empty.
-    """
-    try:
-        said = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return None if Path("/proc/self/stat").exists() else ""
-    # The name before these is in brackets, and may have anything in it.
-    state, *more = said.rpartition(")")[2].split()
-    return None if state in "ZX" else more[18]
-
-
 def recorded() -> tuple[int, str] | None:
-    """The controller written down as this machine's, where it runs: its pid, and since when."""
+    """The controller written down as this machine's: its pid, and when it started.
+
+    One given the pid of another before it started at another time.
+    """
     from hmz.cli._internal import where
 
-    pid = where.held(where.at()).get("pid")
-    if not isinstance(pid, int):
-        return None
-    began = since(pid)
-    return None if began is None else (pid, began)
+    said = where.held(where.at())
+    pid = said.get("pid")
+    return (pid, str(said.get("started", ""))) if isinstance(pid, int) else None
 
 
 def _controller() -> tuple[int, str] | None:
@@ -131,6 +123,19 @@ def _controller() -> tuple[int, str] | None:
     except OSError:
         return None
     return found
+
+
+def _refuses() -> bool:
+    """Whether nothing listens as this machine's controller, rather than being slow to."""
+    from hmz.cli._internal import where
+
+    try:
+        where.connects(where.at(), 1.0).close()
+    except (ConnectionRefusedError, FileNotFoundError):
+        return True
+    except OSError:
+        pass
+    return False
 
 
 def _connects(argv: list[str], env: dict[str, str]) -> subprocess.Popen[bytes]:
@@ -274,6 +279,7 @@ def serve(argv: list[str]) -> int:
                 cmd.append(spec.removeprefix("tcp://"))
             children.append(_Child(name=f"connector-{kind}", argv=cmd))
 
+    looks, refused = 0.0, False
     stopping = False
 
     def _stop(_signum: int, _frame: object) -> None:
@@ -295,7 +301,13 @@ def serve(argv: list[str]) -> int:
     try:
         while not stopping:
             now = time.monotonic()
-            if watched is not None and recorded() != watched:
+            ended = watched is not None and recorded() != watched
+            if watched is not None and not ended and now >= looks:
+                before, refused = refused, _refuses()
+                ended = before and refused
+                looks = now + _LOOKS
+            if watched is not None and ended:
+                refused = False
                 if not args.quiet:
                     print(
                         f"hmz serve: the controller (pid {watched[0]}) ended; starting one",
