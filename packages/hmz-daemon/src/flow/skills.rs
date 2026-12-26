@@ -13,6 +13,7 @@ use tokio::process::Command;
 
 use super::failing::failure;
 use crate::catalog::git as repositories;
+use crate::catalog::source::protects_skills;
 use crate::seam::Failure;
 use crate::seam::agent::Skill;
 
@@ -173,6 +174,7 @@ fn cached(url: &str) -> String {
 /// Clones a repository, or brings its clone up to date: one that cannot be reached is worked by
 /// as it is here.
 async fn fetched(url: &str, cache: &Path) -> Result<PathBuf, String> {
+    protects_skills(url)?;
     let at = cache.join(cached(url));
     let shown = at.to_string_lossy().into_owned();
     if at.join(".git").exists() {
@@ -395,6 +397,32 @@ mod tests {
             "{lost}"
         );
         assert!(brings(vec!["none".into()]).await.is_err());
+    }
+
+    /// REQ-DAEMON-047 (A flow installed before with such a skill, A skill of a repository on this
+    /// machine): what installing brought is there whatever its scheme, and a path is a repository.
+    #[tokio::test]
+    async fn req_daemon_047_what_is_held_is_not_fetched_and_a_path_is() {
+        let home = tempfile::tempdir().unwrap();
+        let [flow, theirs, cache] = ["flow", "theirs", "cache"].map(|name| home.path().join(name));
+        holds(&flow, &["one"]);
+        let url = "http://example.com/skills#one";
+        let packed = json!({"skills": {url: ["one"]}});
+        std::fs::write(flow.join(INSTALLED), packed.to_string()).unwrap();
+        let of = async |said: &str| brought("@theirs/top", &flow, &role(&[said]), &cache).await;
+        let found = of(url).await.unwrap();
+        assert_eq!(names(&found, url), ["one"]);
+        assert!(found[url][0].at.starts_with(&flow) && !cache.exists());
+        let why = of("http://example.com/skills#two").await.unwrap_err();
+        assert!(why.message.contains(": http is refused"), "{why}");
+        assert!(!cache.exists());
+
+        holds(&theirs, &["two"]);
+        does(&theirs, &["init", "-q"]);
+        does(&theirs, &["add", "."]);
+        does(&theirs, &["commit", "-qm", "skills"]);
+        let path = format!("{}#two", theirs.display());
+        assert_eq!(names(&of(&path).await.unwrap(), &path), ["two"]);
     }
 
     #[test]

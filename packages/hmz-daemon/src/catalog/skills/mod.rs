@@ -12,7 +12,7 @@ use super::Catalog;
 use super::git;
 use super::installing::recorded;
 use super::placing::{Links, copied};
-use super::source::{is_within, name_of};
+use super::source::{is_within, name_of, protects_skills};
 use super::verses::directories;
 
 use crate::lifecycle::logs;
@@ -136,6 +136,7 @@ impl Catalog {
 
     /// The clone of a repository of skills.
     fn repository(&self, url: &str) -> Result<PathBuf, String> {
+        protects_skills(url)?;
         let at = self.places.machine.join(SKILLS).join(kept_as(url));
         let _turn = super::placing::Turn::at(&at)?;
         git::skills(url, &at)?;

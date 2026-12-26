@@ -586,3 +586,45 @@ fn req_daemon_053_a_private_skill_on_github_is_fetched_by_its_token() {
         }
     }
 }
+
+/// REQ-DAEMON-047 (A skill over plain http): a flow that names a skill by a scheme nothing protects
+/// is neither installed nor started, and no git is started for it.
+#[test]
+fn req_daemon_047_a_skill_over_a_connection_nothing_protects_is_refused() {
+    let mut home = Home::new();
+    home.listens();
+    let host = TcpListener::bind("127.0.0.1:0").unwrap();
+    host.set_nonblocking(true).unwrap();
+    let at = host.local_addr().unwrap();
+    let (_daemon, mut client) = home.starts();
+    let mark = home.at("mark");
+    let all = [
+        (format!("http://me:key@{at}/skills#one"), "http"),
+        (format!("HTTP://{at}/skills"), "http"),
+        (format!("git://{at}/skills#one"), "git"),
+        (format!("ftp://{at}/skills#one"), "ftp"),
+        (format!("git+https://{at}/skills#one"), "git+https"),
+        (format!("https::http://{at}/skills#one"), "https::"),
+        (format!("ext::touch {}#one", mark.display()), "ext::"),
+    ];
+    for (number, (url, scheme)) in all.into_iter().enumerate() {
+        let skills = [url];
+        let refused =
+            format!("{scheme} is refused, as nothing protects it on the way: https, ssh or file");
+        let said = home.installs(&mut client, &format!("x{number}"), &skills);
+        assert_eq!(said["error"]["code"], 400, "{said}");
+        let why = said["error"]["message"].as_str().unwrap();
+        assert!(why.contains(&refused) && !why.contains("me:key"), "{why}");
+        let ended = home.runs(&mut client, &skills);
+        // What the double of a flow does not repeat is why; `flow::skills` holds that.
+        assert_eq!(ended["how"], "failed", "{ended}");
+        assert!(!ended.to_string().contains("me:key"), "{ended}");
+        for one in home.told() {
+            let is_fetching = ["clone", "fetch"].map(|ask| one.asked.contains(ask));
+            assert_eq!(is_fetching, [false; 2], "git {}", one.asked);
+        }
+    }
+    let nobody = host.accept().unwrap_err().kind();
+    assert_eq!(nobody, std::io::ErrorKind::WouldBlock);
+    assert!(!mark.exists());
+}
