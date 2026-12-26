@@ -349,7 +349,7 @@ mod tests {
             "/a/b",
             "~/x",
             ".",
-            "git+https://e.org/x",
+            "git+https://example.com/x",
             "@local/x:key",
             "~",
         ] {

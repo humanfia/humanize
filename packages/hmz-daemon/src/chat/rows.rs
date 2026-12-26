@@ -152,7 +152,8 @@ mod tests {
 
     #[test]
     fn a_row_is_what_the_record_and_the_host_holding_it_say() {
-        let places = Places::under(Path::new("/nowhere"));
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
         let lines = |more: &str| {
             let began = json!({
                 "event": "began", "at": "1", "task": "x".repeat(300), "workspace": "/no/w",

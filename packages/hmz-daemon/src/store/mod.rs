@@ -3,7 +3,7 @@
 pub mod artifacts;
 pub mod backups;
 pub mod bundle;
-mod document;
+pub mod document;
 pub mod files;
 pub mod machines;
 pub mod migration;

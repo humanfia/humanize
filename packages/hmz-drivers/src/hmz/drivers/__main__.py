@@ -9,11 +9,12 @@ conversation holds the descriptors of its own.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import sys
 import tomllib
-from typing import IO, TYPE_CHECKING, Any, Protocol
+from typing import IO, TYPE_CHECKING, Any, Protocol, cast
 
 from hmz.flows.wire import (
     INTERNAL,
@@ -27,6 +28,8 @@ from ._internal.hello import Hello
 from ._internal.peer import Peer
 
 if TYPE_CHECKING:
+    import io
+
     from ._internal.peer import Call
 
 __all__ = ["main"]
@@ -109,6 +112,8 @@ def _pipes() -> tuple[IO[bytes], IO[bytes]]:
     os.close(nothing)
     sys.stdout.flush()
     os.dup2(2, 1)
+    # Into a log somebody may read while this runs, and nothing flushes it at the end.
+    cast("io.TextIOWrapper", sys.stdout).reconfigure(line_buffering=True)
     return os.fdopen(reads, "rb", buffering=1 << 16), os.fdopen(writes, "wb")
 
 
@@ -130,5 +135,7 @@ if __name__ == "__main__":
     # Whatever a driver left running on a thread is not waited for.
     status = main()
     logging.shutdown()
-    sys.stderr.flush()
+    # Which nobody may read any more, where whoever started this is gone.
+    with contextlib.suppress(OSError):
+        sys.stderr.flush()
     os._exit(status)

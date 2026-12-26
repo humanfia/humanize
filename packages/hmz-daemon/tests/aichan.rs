@@ -431,13 +431,13 @@ fn req_daemon_001_her_program_calls_the_daemon_over_her_link() {
     let mut one = made(&home, json!({}));
     let mut runs = |words: &str| one.chat.answered(&format!("tool hmz-ai {words}"));
     let said = runs("hmz-call --method workspaces.list");
-    assert!(said.starts_with("0 {\"here\": null, "), "{said}");
+    assert!(said.starts_with("0 {\"here\": \"\", "), "{said}");
     let said = runs("hmz-methods --prefix chat.r");
     assert!(said.contains("\"method\": \"chat.rename\""), "{said}");
     let said = runs("overview");
     assert!(said.contains("\"running\": {\"running\": []"), "{said}");
     let said = runs(r#"settings-set --values '{"details": true}'"#);
-    let why = "1 hmz-ai: Refused: Ai-chan is read-only, and settings.set changes things.\n";
+    let why = "1 hmz-ai: Refused: Ai-chan is read-only, and settings.set changes things.";
     assert_eq!(said, why);
     assert!(runs("start").starts_with("2 usage: hmz-ai start"));
 
@@ -455,7 +455,7 @@ fn req_daemon_001_her_program_calls_the_daemon_over_her_link() {
     });
     again.between();
     let said = again.answered("tool hmz-ai hmz-call --method workspaces.list");
-    assert!(said.starts_with("0 {\"here\": null, "), "{said}");
+    assert!(said.starts_with("0 {\"here\": \"\", "), "{said}");
 }
 
 /// REQ-DAEMON-032: her conversation is spoken to as a chat is, but keeps what it was made with.

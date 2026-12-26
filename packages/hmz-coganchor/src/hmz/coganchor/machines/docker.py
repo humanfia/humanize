@@ -39,6 +39,7 @@ from hmz.coganchor import AnchorConfig
 from hmz.coganchor.places import ISOLATED, MANAGED, REMOTE
 from hmz.coganchor.transport import Endpoint, Target, idling
 
+from . import asking
 from .base import MachineBase, MachineConfig
 
 if TYPE_CHECKING:
@@ -231,7 +232,7 @@ def allocations(
     where = Endpoint.parse(endpoint)
     wanted = [f"label={_LABEL}"]
     wanted += [f"label={key}={value}" for key, value in (labels or {}).items()]
-    listed = _asked(
+    listed = asking.run(
         where.docker(
             "ps",
             "--quiet",
@@ -245,7 +246,7 @@ def allocations(
     held = listed.stdout.split()
     if not held:
         return []
-    inspected = _asked(where.docker("inspect", *held), seconds)
+    inspected = asking.run(where.docker("inspect", *held), seconds)
     # A container that went between the two questions is one docker names as missing while
     # still answering for the rest; anything else it says it could not do is a daemon that
     # was not asked, which is not the same as one with nothing on it.
@@ -281,7 +282,7 @@ def info(endpoint: str = "local", seconds: float | None = None) -> dict[str, Any
         in time, or it said it could not answer -- in its own words.
     """
     where = Endpoint.parse(endpoint)
-    said = _asked(where.docker("info", "--format", "{{json .}}"), seconds)
+    said = asking.run(where.docker("info", "--format", "{{json .}}"), seconds)
     told: object = None
     with contextlib.suppress(ValueError):
         told = json.loads(said.stdout) if said.stdout.strip() else None
@@ -354,6 +355,7 @@ def gpus_usable(
     *,
     seconds: float | None = None,
     fresh: bool = False,
+    labels: Mapping[str, str] | None = None,
 ) -> tuple[tuple[str, str], ...] | None:
     """The GPUs of a daemon's host that answer, asked of containers given them.
 
@@ -377,6 +379,8 @@ def gpus_usable(
       seconds: How long each container may take, or None for as long as it does.
       fresh: Whether to ask even where an answer is kept -- as somebody checking a daemon
         does, who may have just seen to the GPU it said had failed.
+      labels: Labels the containers carry besides whose they are, by which one left by a
+        process that died is found.
 
     Returns:
       Each GPU that answers, as `(name, uuid)` -- `name` the CDI name it is handed out by, or
@@ -387,6 +391,7 @@ def gpus_usable(
 
     Raises:
       ValueError: If the endpoint cannot be read.
+      GivenUpError: If whoever asked gave it up. The containers are taken down.
     """
     from concurrent.futures import ThreadPoolExecutor
 
@@ -398,7 +403,9 @@ def gpus_usable(
     if kept is not None and now - kept[0] < USABLE_FOR:
         return kept[1]
     answered: tuple[tuple[str, str], ...] | None
+    marks = labels or {}
     if listed:
+        giving_up = asking.giving_up()
 
         def one_of(name: str) -> tuple[tuple[str, str], ...] | None:
             # And no GPU of the runtime's own: a daemon whose default runtime is NVIDIA's
@@ -409,7 +416,8 @@ def gpus_usable(
                 "--env",
                 "NVIDIA_VISIBLE_DEVICES=void",
             ]
-            said = _gpus_in(where, image, given, seconds)
+            with asking.until(giving_up):  # Which is not of this thread yet.
+                said = _gpus_in(where, image, given, seconds, marks)
             # One GPU, or none: anything else is not an answer about the one it was given.
             return said if said is None or len(said) <= 1 else None
 
@@ -423,7 +431,7 @@ def gpus_usable(
             )
         )
     else:
-        answered = _gpus_in(where, image, ["--gpus", "all"], seconds)
+        answered = _gpus_in(where, image, ["--gpus", "all"], seconds, marks)
     # Only an answer is kept: no answer -- an image still being pulled, a daemon slow to
     # start one -- is asked again by the next container that wants a GPU.
     if answered is not None:
@@ -432,13 +440,20 @@ def gpus_usable(
 
 
 def _gpus_in(
-    where: Endpoint, image: str, given: Sequence[str], seconds: float | None
+    where: Endpoint,
+    image: str,
+    given: Sequence[str],
+    seconds: float | None,
+    labels: Mapping[str, str],
 ) -> tuple[tuple[str, str], ...] | None:
     """What `nvidia-smi` says of the GPUs a container is given, as `(index, uuid)`.
 
     None where it said nothing to read, or did not answer in time -- when its container,
     which may be stuck on a GPU that has stopped answering, is taken down rather than left
     holding it.
+
+    Raises:
+      GivenUpError: If it was given up, its container taken down likewise.
     """
     import secrets
 
@@ -448,8 +463,11 @@ def _gpus_in(
         "--rm",
         "--name",
         name,
-        "--label",
-        f"{_LABEL}={os.getuid()}",
+        *(
+            word
+            for key, value in {**labels, _LABEL: str(os.getuid())}.items()
+            for word in ("--label", f"{key}={value}")
+        ),
         "--network",
         "none",
         *given,
@@ -457,11 +475,13 @@ def _gpus_in(
         image,
         *_QUERIED,
     )
+    removing = where.docker("rm", "--force", name)
     try:
-        said = _asked(argv, seconds)
+        said = asking.run(argv, seconds, undoing=removing)
+    except asking.GivenUpError:
+        raise
     except OSError:
-        with contextlib.suppress(OSError):
-            _asked(where.docker("rm", "--force", name), _REMOVING)
+        asking.removed(removing, _REMOVING)
         return None
     return _answered(said.returncode, said.stdout + said.stderr)
 
@@ -551,6 +571,8 @@ class Docker(MachineBase):
         self._endpoint = Endpoint.parse(config.endpoint)
         self._mirror: tempfile.TemporaryDirectory[str] | None = None
         self._told: dict[str, Any] | None = None
+        #: The container `stop` could not remove, until it can.
+        self._left = ""
 
     def start(self) -> AnchorConfig:
         """Starts the container and asks it what it is holding.
@@ -662,23 +684,28 @@ class Docker(MachineBase):
             raise
         return anchor
 
-    def stop(self) -> None:
+    def stop(self) -> str | None:
         """Removes the container and the mirror, leaving the workspace as the turns left it.
 
-        A container its daemon does not take down within a minute is left: it still carries
-        the labels it was started with, which is what whoever sweeps up after a flow that was
-        killed goes by.
+        Returns:
+          None, or why the container may still be up: its daemon did not take it down within
+          a minute, or would not. It still carries the labels it was started with, which is
+          what whoever sweeps up after a flow that was killed goes by.
         """
         if self._mirror is None:
-            return
-        try:
-            made = Path(self._made()).read_text().strip()
-        except OSError:
-            made = ""  # docker never got as far as making one
-        if made:
-            with contextlib.suppress(OSError):
-                _asked(self._endpoint.docker("rm", "--force", made), _ASKING)
+            return None
+        made = self._left
+        with contextlib.suppress(OSError):  # docker never got as far as making one
+            made = made or Path(self._made()).read_text().strip()
         self._mirror.cleanup()
+        if not made:
+            return None
+        # Kept before it is asked: nothing else holds its id once the mirror is gone.
+        self._left = made
+        why = asking.removed(self._endpoint.docker("rm", "--force", made), _ASKING)
+        if why is None:
+            self._left = ""
+        return why
 
     def _made(self) -> str:
         """Where docker says which container it made, beside the mirror it is named for."""
@@ -785,11 +812,12 @@ class Docker(MachineBase):
         Raises:
           TimeoutError: If it did not answer within :data:`_ASKING`: a daemon that is not
             answering is not one that would not say, and is asked again next time.
+          GivenUpError: If it was given up before it answered.
         """
         if self._told is None:
             try:
                 self._told = info(str(self._endpoint), _ASKING)
-            except TimeoutError:
+            except (TimeoutError, asking.GivenUpError):
                 raise
             except OSError:
                 self._told = {}
@@ -843,8 +871,9 @@ def whose(
     import secrets
 
     name = f"{_LABEL}-whose-{secrets.token_hex(4)}"
+    removing = endpoint.docker("rm", "--force", name)
     try:
-        asked = _asked(
+        asked = asking.run(
             endpoint.docker(
                 "run",
                 "--rm",
@@ -864,10 +893,10 @@ def whose(
                 workspace,
             ),
             _MAKING,
+            undoing=removing,
         )
     except TimeoutError:
-        with contextlib.suppress(OSError):
-            _asked(endpoint.docker("rm", "--force", name), _REMOVING)
+        asking.removed(removing, _REMOVING)
         raise
     # The last line, since an image's entrypoint may have said something first.
     owner = _OWNED.search(asked.stdout)

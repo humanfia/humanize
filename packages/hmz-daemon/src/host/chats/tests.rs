@@ -1,10 +1,12 @@
 use std::path::Path;
 
 use async_trait::async_trait;
+use hmz_wire::env::Owner;
 use tokio::time::Instant;
 
 use super::*;
 use crate::chat::Chat;
+use crate::envs::Environments;
 use crate::host::FOLD;
 use crate::places::Places;
 use crate::seam::Failure;
@@ -46,9 +48,14 @@ async fn a_chat_nobody_looks_at_folds_away_after_a_minute() {
     std::fs::create_dir_all(&at).unwrap();
     std::fs::copy(double, at.join("hmz.toml")).unwrap();
     let agent = FakeAgent::new("Otter", []);
+    let owner = Owner {
+        pid: 1,
+        started: "0".to_owned(),
+        run: None,
+    };
     let parts = Parts {
         agents: Arc::new(FakeAgents(agent.clone())),
-        envs: Arc::new(crate::envs::LocalEnvs),
+        envs: Arc::new(Environments::new(places.clone(), owner, None)),
         records: Arc::new(FakeRecords {
             under: root.path().join("chats"),
             ..FakeRecords::default()

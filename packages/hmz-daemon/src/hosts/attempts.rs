@@ -40,7 +40,7 @@ pub fn checked(
     let Some(other) = found.get(1).map(|one| one.as_str()) else {
         return Ok(());
     };
-    let own = daemon().map_err(|why| RpcError::new(503, why.to_string()))?;
+    let own = daemon().map_err(|why| RpcError::internal(format!("{why:#}")))?;
     if other == own {
         return Ok(());
     }

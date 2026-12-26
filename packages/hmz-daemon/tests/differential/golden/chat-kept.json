@@ -44,7 +44,7 @@
       "agent": "claude/claude-haiku-4-5:auto",
       "archived": false,
       "asking": [],
-      "began": "<time 1>",
+      "began": "<time>",
       "env": "local<root>/project",
       "folderless": false,
       "id": "<stamp 1>",
@@ -54,7 +54,7 @@
       "spent": null,
       "state": "resting",
       "title": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
-      "updated": "<time 2>",
+      "updated": "<time>",
       "workdir": "<root>/project",
       "workspace": "<root>/project"
      },
@@ -62,7 +62,7 @@
       "agent": "claude/claude-haiku-4-5:auto",
       "archived": false,
       "asking": [],
-      "began": "<time 1>",
+      "began": "<time>",
       "env": "local<root>/project",
       "folderless": false,
       "id": "<stamp 2>",
@@ -79,7 +79,7 @@
       },
       "state": "resting",
       "title": "",
-      "updated": "<time 2>",
+      "updated": "<time>",
       "workdir": "<root>/project",
       "workspace": "<root>/project"
      },
@@ -87,7 +87,7 @@
       "agent": "claude/claude-haiku-4-5:auto",
       "archived": false,
       "asking": [],
-      "began": "<time 1>",
+      "began": "<time>",
       "env": "local<root>/project",
       "folderless": false,
       "id": "<stamp 3>",
@@ -97,7 +97,7 @@
       "spent": null,
       "state": "resting",
       "title": "Fix the build,",
-      "updated": "<time 2>",
+      "updated": "<time>",
       "workdir": "<root>/project",
       "workspace": "<root>/project"
      }
@@ -117,7 +117,7 @@
       "agent": "claude/claude-haiku-4-5:auto",
       "archived": false,
       "asking": [],
-      "began": "<time 1>",
+      "began": "<time>",
       "env": "local<root>/project",
       "folderless": false,
       "id": "<stamp 1>",
@@ -127,7 +127,7 @@
       "spent": null,
       "state": "resting",
       "title": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
-      "updated": "<time 2>",
+      "updated": "<time>",
       "workdir": "<root>/project",
       "workspace": "<root>/project"
      },
@@ -135,7 +135,7 @@
       "agent": "claude/claude-haiku-4-5:auto",
       "archived": false,
       "asking": [],
-      "began": "<time 1>",
+      "began": "<time>",
       "env": "local<root>/project",
       "folderless": false,
       "id": "<stamp 2>",
@@ -152,7 +152,7 @@
       },
       "state": "resting",
       "title": "",
-      "updated": "<time 2>",
+      "updated": "<time>",
       "workdir": "<root>/project",
       "workspace": "<root>/project"
      },
@@ -160,7 +160,7 @@
       "agent": "claude/claude-haiku-4-5:auto",
       "archived": false,
       "asking": [],
-      "began": "<time 1>",
+      "began": "<time>",
       "env": "local<root>/project",
       "folderless": false,
       "id": "<stamp 3>",
@@ -170,7 +170,7 @@
       "spent": null,
       "state": "resting",
       "title": "Fix the build,",
-      "updated": "<time 2>",
+      "updated": "<time>",
       "workdir": "<root>/project",
       "workspace": "<root>/project"
      }
@@ -194,7 +194,7 @@
       "agent": "claude/claude-haiku-4-5:auto",
       "archived": false,
       "asking": [],
-      "began": "<time 1>",
+      "began": "<time>",
       "env": "local<root>/project",
       "folderless": false,
       "id": "<stamp 3>",
@@ -204,7 +204,7 @@
       "spent": null,
       "state": "resting",
       "title": "Fix the build,",
-      "updated": "<time 2>",
+      "updated": "<time>",
       "workdir": "<root>/project",
       "workspace": "<root>/project"
      }
@@ -228,7 +228,7 @@
       "agent": "claude/claude-haiku-4-5:auto",
       "archived": false,
       "asking": [],
-      "began": "<time 1>",
+      "began": "<time>",
       "env": "local<root>/project",
       "folderless": false,
       "id": "<stamp 2>",
@@ -245,7 +245,7 @@
       },
       "state": "resting",
       "title": "",
-      "updated": "<time 2>",
+      "updated": "<time>",
       "workdir": "<root>/project",
       "workspace": "<root>/project"
      }
@@ -292,7 +292,7 @@
     "at": "<root>/data/hmz/chats/<root>-project/<stamp 2>",
     "backed": {},
     "backup": [],
-    "began": "<time 1>",
+    "began": "<time>",
     "earlier": 0,
     "env": "local<root>/project",
     "folderless": false,
@@ -314,7 +314,7 @@
     "state": "resting",
     "task": "",
     "title": "",
-    "updated": "<time 2>",
+    "updated": "<time>",
     "workdir": "<root>/project",
     "workspace": "<root>/project"
    },
@@ -330,7 +330,7 @@
     "agent": "claude/claude-haiku-4-5:auto",
     "archived": false,
     "asking": [],
-    "began": "<time 1>",
+    "began": "<time>",
     "env": "local<root>/project",
     "folderless": false,
     "id": "<stamp 3>",
@@ -340,7 +340,7 @@
     "spent": null,
     "state": "resting",
     "title": "The build",
-    "updated": "<time 3>",
+    "updated": "<time>",
     "workdir": "<root>/project",
     "workspace": "<root>/project"
    },
@@ -368,7 +368,7 @@
     "agent": "claude/claude-haiku-4-5:auto",
     "archived": false,
     "asking": [],
-    "began": "<time 1>",
+    "began": "<time>",
     "env": "local<root>/project",
     "folderless": false,
     "id": "<stamp 3>",
@@ -378,7 +378,7 @@
     "spent": null,
     "state": "resting",
     "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-    "updated": "<time 4>",
+    "updated": "<time>",
     "workdir": "<root>/project",
     "workspace": "<root>/project"
    },
@@ -393,7 +393,7 @@
     "agent": "claude/claude-haiku-4-5:auto",
     "archived": true,
     "asking": [],
-    "began": "<time 1>",
+    "began": "<time>",
     "env": "local<root>/project",
     "folderless": false,
     "id": "<stamp 3>",
@@ -403,7 +403,7 @@
     "spent": null,
     "state": "resting",
     "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-    "updated": "<time 5>",
+    "updated": "<time>",
     "workdir": "<root>/project",
     "workspace": "<root>/project"
    },
@@ -418,7 +418,7 @@
     "agent": "claude/claude-haiku-4-5:auto",
     "archived": true,
     "asking": [],
-    "began": "<time 1>",
+    "began": "<time>",
     "env": "local<root>/project",
     "folderless": false,
     "id": "<stamp 3>",
@@ -428,7 +428,7 @@
     "spent": null,
     "state": "resting",
     "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-    "updated": "<time 5>",
+    "updated": "<time>",
     "workdir": "<root>/project",
     "workspace": "<root>/project"
    },
@@ -446,7 +446,7 @@
       "agent": "claude/claude-haiku-4-5:auto",
       "archived": true,
       "asking": [],
-      "began": "<time 1>",
+      "began": "<time>",
       "env": "local<root>/project",
       "folderless": false,
       "id": "<stamp 3>",
@@ -456,7 +456,7 @@
       "spent": null,
       "state": "resting",
       "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-      "updated": "<time 5>",
+      "updated": "<time>",
       "workdir": "<root>/project",
       "workspace": "<root>/project"
      }
@@ -478,7 +478,7 @@
       "agent": "claude/claude-haiku-4-5:auto",
       "archived": false,
       "asking": [],
-      "began": "<time 1>",
+      "began": "<time>",
       "env": "local<root>/project",
       "folderless": false,
       "id": "<stamp 1>",
@@ -488,7 +488,7 @@
       "spent": null,
       "state": "resting",
       "title": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
-      "updated": "<time 2>",
+      "updated": "<time>",
       "workdir": "<root>/project",
       "workspace": "<root>/project"
      },
@@ -496,7 +496,7 @@
       "agent": "claude/claude-haiku-4-5:auto",
       "archived": false,
       "asking": [],
-      "began": "<time 1>",
+      "began": "<time>",
       "env": "local<root>/project",
       "folderless": false,
       "id": "<stamp 2>",
@@ -513,7 +513,7 @@
       },
       "state": "resting",
       "title": "",
-      "updated": "<time 2>",
+      "updated": "<time>",
       "workdir": "<root>/project",
       "workspace": "<root>/project"
      }
@@ -533,7 +533,7 @@
     "agent": "claude/claude-haiku-4-5:auto",
     "archived": false,
     "asking": [],
-    "began": "<time 1>",
+    "began": "<time>",
     "env": "local<root>/project",
     "folderless": false,
     "id": "<stamp 3>",
@@ -543,7 +543,7 @@
     "spent": null,
     "state": "resting",
     "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-    "updated": "<time 6>",
+    "updated": "<time>",
     "workdir": "<root>/project",
     "workspace": "<root>/project"
    },
@@ -559,7 +559,7 @@
     "agent": "claude/claude-opus-4-5:high",
     "archived": false,
     "asking": [],
-    "began": "<time 1>",
+    "began": "<time>",
     "env": "local<root>/project",
     "folderless": false,
     "id": "<stamp 3>",
@@ -569,7 +569,7 @@
     "spent": null,
     "state": "resting",
     "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-    "updated": "<time 7>",
+    "updated": "<time>",
     "workdir": "<root>/project",
     "workspace": "<root>/project"
    },
@@ -629,7 +629,7 @@
       "agent": "claude/claude-haiku-4-5:auto",
       "archived": false,
       "asking": [],
-      "began": "<time 1>",
+      "began": "<time>",
       "env": "local<root>/project",
       "folderless": false,
       "id": "<stamp 2>",
@@ -646,7 +646,7 @@
       },
       "state": "resting",
       "title": "",
-      "updated": "<time 2>",
+      "updated": "<time>",
       "workdir": "<root>/project",
       "workspace": "<root>/project"
      },
@@ -654,7 +654,7 @@
       "agent": "claude/claude-opus-4-5:high",
       "archived": false,
       "asking": [],
-      "began": "<time 1>",
+      "began": "<time>",
       "env": "local<root>/project",
       "folderless": false,
       "id": "<stamp 3>",
@@ -664,7 +664,7 @@
       "spent": null,
       "state": "resting",
       "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-      "updated": "<time 7>",
+      "updated": "<time>",
       "workdir": "<root>/project",
       "workspace": "<root>/project"
      }
@@ -683,11 +683,11 @@
   },
   "data/hmz/chats/<root>-project/<stamp 2>/chat.jsonl": {
    "mode": "0o664",
-   "text": "{\"event\": \"began\", \"at\": \"<time 1>\", \"task\": \"\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter\"}]}\n{\"event\": \"set\", \"permission\": \"read-only\", \"at\": \"<time 8>\"}\n{\"event\": \"usage\", \"cost\": 1.25, \"output_tokens\": 1234567, \"seconds\": <float>, \"at\": \"<time 8>\"}\n{\"event\": \"ended\", \"at\": \"<time 2>\", \"how\": \"stopped\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter\"}]}\n{\"event\": \"set\", \"permission\": \"read-only\", \"at\": \"<time>\"}\n{\"event\": \"usage\", \"cost\": 1.25, \"output_tokens\": 1234567, \"seconds\": <float>, \"at\": \"<time>\"}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
   },
   "data/hmz/chats/<root>-project/<stamp 3>/chat.jsonl": {
    "mode": "0o664",
-   "text": "{\"event\": \"began\", \"at\": \"<time 1>\", \"task\": \"Fix the build,\\nplease\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter\"}]}\n{\"event\": \"ended\", \"at\": \"<time 2>\", \"how\": \"stopped\"}\n{\"event\": \"set\", \"at\": \"<time 3>\", \"title\": \"The build\"}\n{\"event\": \"set\", \"at\": \"<time 4>\", \"title\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}\n{\"event\": \"set\", \"at\": \"<time 5>\", \"archived\": true}\n{\"event\": \"set\", \"at\": \"<time 6>\", \"archived\": false}\n{\"event\": \"set\", \"at\": \"<time 7>\", \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-opus-4-5\", \"effort\": \"high\", \"provider\": \"\", \"name\": \"Otter\"}]}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"Fix the build,\\nplease\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter\"}]}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n{\"event\": \"set\", \"at\": \"<time>\", \"title\": \"The build\"}\n{\"event\": \"set\", \"at\": \"<time>\", \"title\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}\n{\"event\": \"set\", \"at\": \"<time>\", \"archived\": true}\n{\"event\": \"set\", \"at\": \"<time>\", \"archived\": false}\n{\"event\": \"set\", \"at\": \"<time>\", \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-opus-4-5\", \"effort\": \"high\", \"provider\": \"\", \"name\": \"Otter\"}]}\n"
   }
  },
  "told": []

@@ -4,6 +4,9 @@
 mod chatting;
 mod common;
 
+use std::path::Path;
+use std::process::Command;
+
 use serde_json::{Value, json};
 
 use chatting::{Chat, Home, eventually, refused};
@@ -621,16 +624,21 @@ fn req_daemon_016_what_a_command_printed_is_carried_into_the_next_turn() {
     let mut chat = Chat::start(&home, "!pwd");
     chat.between();
     let shell = chat.seen.iter().find(|one| one["type"] == "shell");
-    assert_eq!(shell.unwrap()["command"], json!("pwd"));
+    let shell = shell.unwrap();
+    assert_eq!(shell["command"], json!("pwd"));
+    assert_eq!(shell["status"], json!(0), "{shell}");
     assert!(home.prompts().is_empty());
     assert_eq!(chat.answered("/echo first"), "/echo first");
     chat.answered("echo second");
     chat.answered("echo third");
     let prompts = home.prompts();
     assert_eq!(prompts[0], "/echo first");
-    let ran = "<bash-input>pwd</bash-input>\n<bash-stdout>";
-    assert!(prompts[1].starts_with(ran), "{}", prompts[1]);
-    assert!(prompts[1].ends_with("</bash-stderr>\necho second"));
+    let ran = format!(
+        "<bash-input>pwd</bash-input>\n<bash-stdout>{}</bash-stdout><bash-stderr></bash-stderr>\n\
+         echo second",
+        home.workspace()
+    );
+    assert_eq!(prompts[1], ran);
     assert_eq!(prompts[2..], ["echo third"]);
 }
 
@@ -750,4 +758,74 @@ fn req_daemon_001_a_session_of_the_harness_is_made_a_chat() {
     // Of a chat now, and no longer the harness's own.
     let listed = home.client().does("chat.harness.list", workspace);
     assert_eq!(listed["total"], json!(0), "{listed}");
+}
+
+/// Git in one directory, by nobody's settings.
+fn git(at: &Path, said: &[&str]) -> String {
+    let mut git = Command::new("git");
+    git.args(["-c", "user.name=Ada", "-c", "user.email=a@example.com"]);
+    git.args(["-c", "commit.gpgsign=false"]);
+    git.env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1");
+    let ran = git.args(said).current_dir(at).output().unwrap();
+    assert!(ran.status.success(), "{said:?}: {ran:?}");
+    String::from_utf8(ran.stdout).unwrap().trim_end().to_owned()
+}
+
+/// REQ-DAEMON-001: a chat started in a worktree works in one of its own, goes on there once it is
+/// carried on, and leaves it where it is once it is deleted.
+#[test]
+fn req_daemon_001_a_chat_in_a_worktree_works_there_and_returns_there() {
+    let home = Home::new();
+    let project = home.env.workspace.clone();
+    git(&project, &["init", "-q", "-b", "main"]);
+    std::fs::write(project.join("kept"), "kept\n").unwrap();
+    git(&project, &["add", "-A"]);
+    git(&project, &["commit", "-q", "-m", "one"]);
+
+    let given = json!({"agent": "talker/m", "task": "where", "worktree": true});
+    let mut chat = Chat::with(&home, given);
+    let worktree = chat.between();
+    let row = home.get(&chat.chat);
+    assert_eq!(row["workdir"], json!(worktree));
+    assert_eq!(row["workspace"], json!(home.workspace()));
+    assert_ne!(worktree, home.workspace());
+    let at = Path::new(&worktree);
+    assert!(at.join("kept").is_file());
+    let head = |at: &Path| git(at, &["rev-parse", "HEAD"]);
+    assert_eq!(head(at), head(&project));
+    assert_eq!(git(at, &["rev-parse", "--abbrev-ref", "HEAD"]), "HEAD");
+    chat.ends();
+    home.stands(&chat.chat, "resting");
+
+    let mut again = Chat::resume(&home, &chat.chat, "where");
+    assert_eq!(again.between(), worktree);
+    again.ends();
+    home.stands(&chat.chat, "resting");
+    let record = home.record(&chat.chat);
+    let gone = home
+        .client()
+        .does("chat.delete", json!({"chat": chat.chat}));
+    assert_eq!(gone, json!({}));
+    assert!(!record.exists());
+    let listed = git(&project, &["worktree", "list", "--porcelain"]);
+    assert_eq!(listed.matches("worktree ").count(), 2, "{listed}");
+    assert!(at.join("kept").is_file());
+}
+
+/// REQ-DAEMON-001: a worktree of what is no repository is refused, with nothing begun.
+#[test]
+fn req_daemon_001_a_worktree_of_no_repository_is_refused() {
+    let home = Home::new();
+    let given = json!({
+        "workspace": home.workspace(), "agent": "talker/m", "task": "echo", "worktree": true,
+    });
+    let (code, why) = refused(&home.client().call("chat.start", given));
+    assert_eq!(code, 400);
+    assert!(why.contains("git"), "{why}");
+    assert_eq!(
+        home.client().does("chat.list", json!({}))["total"],
+        json!(0)
+    );
+    assert!(home.prompts().is_empty());
 }
