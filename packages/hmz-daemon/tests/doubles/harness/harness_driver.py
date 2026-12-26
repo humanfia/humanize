@@ -38,6 +38,7 @@ Its efforts are those a file `efforts.json` beside this one lists, or four of it
 reports the kinds of token `counts.json` lists, or those it says nothing of.
 
 An agent at the model `refused` cannot be configured, and one at the effort `odd` neither. One at
+the model `absent` can be, but its CLI is not installed, as opening a session finds. One at
 the model `unfenced` can be, but not held to its permission as a session is opened, nor any where a
 session is moved to a directory `unfenced`.
 
@@ -343,6 +344,9 @@ def opened(params: dict) -> None:
     checked(agent)
     if agent["model"] == "unfenced":
         raise unfenced(agent)
+    if agent["model"] == "absent":
+        why = f"{agent['harness']} is not installed here"
+        raise RefusedError("HarnessNotInstalled", why)
     of, carried = params.get("fork_of"), params.get("carry_on")
     named = {"turns": 0}
     if params.get("regain"):

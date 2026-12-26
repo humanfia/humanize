@@ -67,9 +67,11 @@ pub(super) async fn admits(
     driving.call(method::AGENT_CHECK, &asked).await
 }
 
-/// Whether a route takes no turn for what it was refused with: one whose driver fails at it does.
+/// Whether a route takes no turn for what it was refused with: one whose driver fails at it does,
+/// and one whose harness is not there fails as missing, which its nous may say what to do about.
 pub(super) fn bars(why: &Failure) -> bool {
-    why.fields.get("fault").is_none() && why.kind != ErrorKind::HarnessDropped.as_str()
+    let fails = [ErrorKind::HarnessDropped, ErrorKind::HarnessNotInstalled];
+    why.fields.get("fault").is_none() && !fails.iter().any(|one| one.as_str() == why.kind)
 }
 
 /// What is asked of a route where only the agent's own configuration is in doubt.

@@ -256,6 +256,37 @@ async fn req_daemon_043_a_route_that_cannot_take_the_turn_is_passed_over() {
     assert!(bench.prompts("plain").is_empty() && bench.prompts("other").is_empty());
 }
 
+/// REQ-DAEMON-043: a route whose harness is not installed is one the turn fails at, said as it goes
+/// on from it, and the last failure where it goes on nowhere.
+#[tokio::test]
+async fn req_daemon_043_a_harness_not_installed_fails_the_turn_there() {
+    let steps = [take(HERE), take("other/absent:high"), take("other/n:low")];
+    for steps in [&steps[..], &steps[..2]] {
+        let book = book(&[(HERE, steps)]);
+        let told = book.told.clone();
+        let bench = Bench::new().walked(book);
+        bench.installs("other", |said| said);
+        let session = bench.session().await;
+        let script = json!({"double": [failing("refused")], "other": [{"say": "there"}]});
+        let landed = bench.turn(&session, &does(script)).await;
+        let moves = bench.said("notice");
+        assert!(
+            moves[0].ends_with("; carrying on as other/absent:high"),
+            "{moves:?}"
+        );
+        if steps.len() == 3 {
+            assert_eq!(landed, text("there"));
+            let onward = "other is not installed here; carrying on as other/n:low";
+            assert_eq!(moves[1], onward);
+        } else {
+            let failed = landed.unwrap_err();
+            assert_eq!(failed.kind, "HarnessNotInstalled");
+            assert_eq!(failed.message, "other is not installed here");
+        }
+        assert_eq!(lock(&told)[2], ("missing".to_owned(), false));
+    }
+}
+
 /// A nous that comes to no agent at all fails as a harness that is missing.
 #[tokio::test]
 async fn a_nous_of_no_agent_here_says_so() {
