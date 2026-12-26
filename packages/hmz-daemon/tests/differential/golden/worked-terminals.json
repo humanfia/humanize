@@ -71,13 +71,13 @@
       "kind": "dir",
       "mtime": "<float>",
       "name": ".git",
-      "size": 215
+      "size": "int"
      },
      {
       "kind": "dir",
       "mtime": "<float>",
       "name": "sub",
-      "size": 6
+      "size": "int"
      },
      {
       "kind": "file",
