@@ -51,7 +51,7 @@ use time::macros::format_description;
 use crate::session::lock;
 
 pub use copying::{adopted, forked, logs, opened, reached};
-pub use files::{appended, creates, numbered, strerror, synced, unwritten, whole};
+pub use files::{appended, creates, makes, numbered, strerror, synced, unwritten, whole};
 pub use going::{Alone, Liveness, Unsettled, alone, going, liveness, note, settled, settles};
 pub use json::{DEEPEST, loads, text, why_not};
 pub use lineage::{ACCOUNTING, certified, first, line, outlay, predecessor};

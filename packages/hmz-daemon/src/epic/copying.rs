@@ -20,7 +20,7 @@ use nix::sys::stat::{Mode, fstatat};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use super::files::{synced, whole};
+use super::files::{makes, synced, whole};
 use super::reading::{
     Agent, Event, Kept, events, historical, is, read_chat_some, record as recorded, where_kept,
 };
@@ -120,7 +120,7 @@ pub fn adopted(
     let kept = format!("{SESSIONS}/{backend}");
     let failed = |why: String| format!("{session} cannot be continued: {why}");
     let brings = || {
-        std::fs::create_dir_all(&at).map_err(|why| whole(&why, &at))?;
+        makes(&at, 0o777).map_err(|why| why.to_string())?;
         for (under, source) in files {
             brought(source, &at.join(&kept), Path::new(under))
                 .map_err(|why| whole(&why, source))?;
