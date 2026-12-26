@@ -17,6 +17,7 @@ mod spec;
 mod tests;
 mod trouble;
 mod words;
+mod work;
 
 use std::path::Path;
 use std::sync::Arc;

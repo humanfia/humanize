@@ -1,7 +1,7 @@
 //! A working directory on a machine: the environment itself, the same whichever machine it is on.
 
 use std::collections::BTreeSet;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -10,8 +10,9 @@ use jiff::tz::TimeZone;
 use serde_json::json;
 
 use super::holds::{self, Claim};
-use super::machine::{self, Commands, Machine, Run, script, text};
+use super::machine::{self, Machine, Running, script, text};
 use super::trouble::{error, kind, leads_out, unavailable};
+use super::work::{Work, Works};
 use super::{names, paths, scripts, words};
 use crate::seam::Failure;
 use crate::seam::env::{Command, Entry, EntryKind, EnvDriver, Hardware, Placement, Pty, Ran};
@@ -51,10 +52,10 @@ pub struct Env {
     /// Whether the workspace is this environment's own, whatever its path says.
     own: bool,
     root: bool,
-    running: Commands,
+    /// The commands and the terminals of this one alone.
+    works: Arc<Works>,
     /// Whether the workdir was there when it was last looked for.
     seen: Mutex<Option<bool>>,
-    me: Weak<Self>,
 }
 
 impl Env {
@@ -69,15 +70,14 @@ impl Env {
         root: bool,
         seen: Option<bool>,
     ) -> Arc<Self> {
-        Arc::new_cyclic(|me| Self {
+        Arc::new(Self {
             machine,
             own: workspace.is_none(),
             workspace: workspace.unwrap_or_else(|| workdir.clone()),
             workdir,
             root,
-            running: Commands::default(),
+            works: Arc::default(),
             seen: Mutex::new(seen),
-            me: me.clone(),
         })
     }
 
@@ -86,11 +86,11 @@ impl Env {
     }
 
     /// The machine, while it may still be asked for something.
-    fn open(&self) -> Result<&dyn Machine, Failure> {
+    fn open(&self) -> Result<&Arc<dyn Machine>, Failure> {
         if self.machine.shared().is_closed() {
             return Err(self.closed());
         }
-        Ok(&*self.machine)
+        Ok(&self.machine)
     }
 
     fn closed(&self) -> Failure {
@@ -120,7 +120,7 @@ impl Env {
     }
 
     /// A path as it was given, on the machine: relative to the workdir, absolute, or `~/...`.
-    async fn at(&self, machine: &dyn Machine, path: &str) -> Result<String, Failure> {
+    async fn at(&self, machine: &Arc<dyn Machine>, path: &str) -> Result<String, Failure> {
         whole(path)?;
         let path = if paths::is_whole(path) {
             paths::pure(path)
@@ -134,7 +134,7 @@ impl Env {
     /// absolute or `~/...`, which is the flow's own choice.
     async fn beneath(
         &self,
-        machine: &dyn Machine,
+        machine: &Arc<dyn Machine>,
         path: &str,
         doing: &str,
     ) -> Result<(String, Option<String>), Failure> {
@@ -152,43 +152,15 @@ impl Env {
         Ok((landing, Some(workspace)))
     }
 
-    /// Waits for a command, killed for its limit.
-    async fn waited(
-        &self,
-        run: &mut Run<'_>,
-        shown: &str,
-        limit: Option<Duration>,
-    ) -> Result<Arc<machine::Ended>, Failure> {
-        let held = run.held.clone();
-        let said = match limit {
-            None => Some(run.finished().await),
-            Some(limit) => tokio::time::timeout(limit, run.finished()).await.ok(),
-        };
-        let Some(said) = said else {
-            held.running.kill().await;
-            let seconds = words::general(limit.unwrap_or_default().as_secs_f64());
-            let why = format!(
-                "{} ran past its timeout of {seconds}s in {}, and was killed",
-                words::shown(shown.to_owned()),
-                self.workdir
-            );
-            // Killed, its wait ends at once: with what it wrote, where it was seen to end.
-            let wrote = run.finished().await.unwrap_or_default();
-            return Err(Failure::new(kind::TIMEOUT, why)
-                .with("stdout", json!(text(&wrote.out)))
-                .with("stderr", json!(text(&wrote.err))));
-        };
-        if held.is_closing() {
-            return Err(machine::killed(shown));
-        }
-        said
-    }
-
     /// Runs one of the scripts over the worktree the workdir is in, for what it printed.
     async fn git(&self, git: &str, given: &str, doing: &str) -> Result<String, Failure> {
-        let machine = self.open()?;
+        let machine = self.open()?.clone();
         let cwd = machine.absolute(&self.workdir).await?;
-        let (status, out, err) = machine::runs(machine, &script(git, &[given]), &cwd).await?;
+        let argv = script(git, &[given]);
+        let begun = machine.shared().begins(None);
+        let ran =
+            begun.does(|work| async move { machine::runs(&*machine, &work, &argv, &cwd).await });
+        let (status, out, err) = ran.await?;
         if status != 0 {
             let said = words::said(status, &out, &err);
             let why = format!("could not {doing} {}: {said}", self.workdir);
@@ -196,6 +168,32 @@ impl Env {
         }
         Ok(out)
     }
+}
+
+/// Waits for a command, killed for its limit, for how it ended and what it wrote.
+async fn waited(
+    work: &Work,
+    running: &dyn Running,
+    shown: &str,
+    workdir: &str,
+    limit: Option<Duration>,
+) -> Result<Arc<machine::Ended>, Failure> {
+    let ending = work.waits(running, shown);
+    let Some(limit) = limit else {
+        return ending.await;
+    };
+    if let Ok(said) = tokio::time::timeout(limit, ending).await {
+        return said;
+    }
+    running.kill().await;
+    let seconds = words::general(limit.as_secs_f64());
+    let shown = words::shown(shown.to_owned());
+    let why = format!("{shown} ran past its timeout of {seconds}s in {workdir}, and was killed");
+    // Killed, its wait ends at once: with what it wrote, where it was seen to end.
+    let wrote = running.finished().await.unwrap_or_default();
+    Err(Failure::new(kind::TIMEOUT, why)
+        .with("stdout", json!(text(&wrote.out)))
+        .with("stderr", json!(text(&wrote.err))))
 }
 
 /// Refuses a path no system takes.
@@ -230,12 +228,12 @@ fn scratch(why: Failure, doing: &str) -> Failure {
     Failure::new(kind::SCRATCH, format!("could not {doing}: {why}"))
 }
 
-/// The hold of a copy being made, let go of where it does not come to be.
-struct Making<'a>(Option<&'a holds::Key>);
+/// The hold of a copy being made, let go of where it does not come to be, or nobody takes it.
+struct Making(Option<holds::Key>);
 
-impl Drop for Making<'_> {
+impl Drop for Making {
     fn drop(&mut self) {
-        if let Some(key) = self.0 {
+        if let Some(key) = &self.0 {
             holds::drops(key);
         }
     }
@@ -299,15 +297,16 @@ impl EnvDriver for Env {
             return Err(Failure::new(kind::VALUE, why));
         }
         sound(&argv, env)?;
-        let machine = self.open()?;
+        let machine = self.open()?.clone();
         let cwd = machine.absolute(&self.workdir).await?;
-        let running = machine.start(&argv, &cwd, env).await;
-        let running = running.map_err(|why| self.unseen(why))?;
-        let shared = machine.shared();
-        let mut run = shared.runs(Some(&self.running), running).await;
+        let (env, workdir) = (env.to_vec(), self.workdir.clone());
         let limit = limit.filter(|one| !one.is_zero());
-        let said = self.waited(&mut run, &shown, limit).await;
-        let said = said.map_err(|why| self.unseen(why))?;
+        let begun = machine.shared().begins(Some(&self.works));
+        let ran = begun.does(|work| async move {
+            let running = machine::starts(&*machine, &work, &argv, &cwd, &env, &shown).await?;
+            waited(&work, &*running, &shown, &workdir, limit).await
+        });
+        let said = ran.await.map_err(|why| self.unseen(why))?;
         *lock(&self.seen) = Some(true);
         Ok(Ran {
             status: said.status,
@@ -382,7 +381,9 @@ impl EnvDriver for Env {
             return Err(error(why));
         }
         machine.stat(&target).await?;
-        machine.remove(&target).await
+        let (machine, begun) = (machine.clone(), machine.shared().begins(None));
+        let done = begun.does(|work| async move { machine.remove(&work, &target).await });
+        done.await
     }
 
     async fn pty(
@@ -401,26 +402,28 @@ impl EnvDriver for Env {
             return Err(Failure::new(kind::VALUE, why));
         }
         sound(&argv, &[])?;
-        let machine = self.open()?;
+        let machine = self.open()?.clone();
         let cwd = machine.absolute(&self.workdir).await?;
-        let opened = machine.pty(&argv, &cwd, cols, rows).await;
-        let (opened, running) = opened.map_err(|why| self.unseen(why))?;
-        // Killed with this environment and with its machine until it ends, whoever waits on it.
-        let (shared, me) = (machine.shared().clone(), self.me.clone());
-        let (ready, registered) = tokio::sync::oneshot::channel();
+        // Killed with this environment and with its machine until it ends, and where whoever opens
+        // it is gone before it is theirs.
+        let begun = machine.shared().begins(Some(&self.works));
+        let given_up = begun.given_up();
+        let (ready, opened) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
-            let Some(own) = me.upgrade() else {
-                return running.kill().await;
+            let (opened, running) = match machine.pty(&argv, &cwd, cols, rows).await {
+                Ok(opened) => opened,
+                Err(why) => return drop(ready.send(Err(why))),
             };
-            let mut run = shared.runs(Some(&own.running), running).await;
-            if ready.send(run.held.is_closing()).is_err() {
-                return run.held.running.kill().await;
+            if begun.work().is_called_off() {
+                running.kill().await;
+                return drop(ready);
             }
-            let _ = run.finished().await;
+            let _ = ready.send(Ok(opened));
+            begun.work().ends(&*running).await;
         });
-        if registered.await.unwrap_or(true) {
-            return Err(self.closed());
-        }
+        let opened = opened.await.unwrap_or_else(|_| Err(self.closed()));
+        let opened = opened.map_err(|why| self.unseen(why))?;
+        given_up.disarm();
         Ok(opened)
     }
 
@@ -451,18 +454,22 @@ impl EnvDriver for Env {
             let why = format!("{} is not a ref to check out", words::repr(named));
             return Err(Failure::new(kind::WORKTREE, why));
         }
-        let machine = self.open()?;
+        let machine = self.open()?.clone();
         let source = machine.absolute(&self.workdir).await?;
         let target = match dir {
             None => names::worktree_dir(&machine.state().await?, &source, git_ref),
-            Some(dir) => paths::normal(&self.at(machine, dir).await?),
+            Some(dir) => paths::normal(&self.at(&machine, dir).await?),
         };
-        machine::adds_worktree(machine, &source, &target, git_ref).await?;
+        let (at, git_ref) = (target.clone(), git_ref.map(str::to_owned));
+        let added = machine.shared().begins(None).does(|work| async move {
+            machine::adds_worktree(&*machine, &work, &source, &at, git_ref.as_deref()).await
+        });
+        added.await?;
         Ok(self.derived(target, None))
     }
 
     async fn temp_clone(&self, id: &str, holder: &str) -> Result<Arc<dyn EnvDriver>, Failure> {
-        let machine = self.open()?;
+        let machine = self.open()?.clone();
         let source = machine.absolute(&self.workdir).await?;
         let target = names::clone_dir(&machine.state().await?, &source, id);
         if paths::is_under(&target, &source) {
@@ -475,61 +482,82 @@ impl EnvDriver for Env {
         // Asked first so that another holder is refused at once, rather than after the copy
         // being made for the first one.
         holds::held(&key, holder)?;
-        let _turn = holds::turn(&key).await;
+        let turn = holds::turn(&key).await;
         self.open()?;
         if holds::held(&key, holder)? {
             return Ok(self.derived(target, None));
         }
-        let claim = machine.claim(&target).await?;
-        holds::takes(&key, holder, machine.shared(), claim);
-        let mut making = Making(Some(&key));
-        machine::copies(machine, &source, &target).await?;
+        let (at, holder) = (target.clone(), holder.to_owned());
+        let made = machine.shared().begins(None).does(|work| async move {
+            let turn = turn;
+            let claim = machine.claim(&at).await?;
+            holds::takes(&key, &holder, machine.shared(), claim);
+            let making = Making(Some(key));
+            machine::copies(&*machine, &work, &source, &at).await?;
+            // In the order they are let go of, where nobody is there to take them.
+            Ok((making, turn))
+        });
+        let (mut making, _turn) = made.await?;
         making.0 = None;
         Ok(self.derived(target, None))
     }
 
     async fn destroy_temp_clone(&self, id: &str) -> Result<(), Failure> {
-        let machine = self.open()?;
+        let machine = self.open()?.clone();
         let source = machine.absolute(&self.workdir).await?;
         let target = names::clone_dir(&machine.state().await?, &source, id);
         let key = (machine.identity(), target.clone());
-        let _turn = holds::turn(&key).await;
+        let turn = holds::turn(&key).await;
         self.open()?;
-        let claim: Option<Claim> = match holds::drops(&key) {
-            Some(claim) => claim,
-            None if !machine.is_dir(&target).await? => return Ok(()),
-            None => match machine.claim(&target).await {
-                Ok(claim) => claim,
-                // Another process's, and so not this run's to remove.
-                Err(why) if why.kind == kind::BUSY => return Ok(()),
-                Err(why) => return Err(why),
-            },
-        };
-        machine.remove(&target).await?;
-        if let Some(claim) = claim {
-            claim.forgets();
-        }
-        Ok(())
+        let done = machine.shared().begins(None).does(|work| async move {
+            let _turn = turn;
+            let claim: Option<Claim> = match holds::drops(&key) {
+                Some(claim) => claim,
+                None if !machine.is_dir(&target).await? => return Ok(()),
+                None => match machine.claim(&target).await {
+                    Ok(claim) => claim,
+                    // Another process's, and so not this run's to remove.
+                    Err(why) if why.kind == kind::BUSY => return Ok(()),
+                    Err(why) => return Err(why),
+                },
+            };
+            machine.remove(&work, &target).await?;
+            if let Some(claim) = claim {
+                claim.forgets();
+            }
+            Ok(())
+        });
+        done.await
     }
 
     async fn scratch(&self, id: &str) -> Result<Arc<dyn EnvDriver>, Failure> {
-        let machine = self.open()?;
+        let machine = self.open()?.clone();
         let source = machine.absolute(&self.workdir).await?;
         let target = names::scratch_dir(&machine.state().await?, &source, id);
-        let _turn = holds::turn(&(machine.identity(), target.clone())).await;
+        let turn = holds::turn(&(machine.identity(), target.clone())).await;
         self.open()?;
-        let made = machine.mkdir(&target, None).await;
+        let at = target.clone();
+        let made = machine.shared().begins(None).does(|_| async move {
+            let _turn = turn;
+            machine.mkdir(&at, None).await
+        });
+        let made = made.await;
         made.map_err(|why| scratch(why, &format!("make {target}")))?;
         Ok(self.derived(target, None))
     }
 
     async fn destroy_scratch(&self, id: &str) -> Result<(), Failure> {
-        let machine = self.open()?;
+        let machine = self.open()?.clone();
         let source = machine.absolute(&self.workdir).await?;
         let target = names::scratch_dir(&machine.state().await?, &source, id);
-        let _turn = holds::turn(&(machine.identity(), target.clone())).await;
+        let turn = holds::turn(&(machine.identity(), target.clone())).await;
         self.open()?;
-        let done = machine.remove(&target).await;
+        let at = target.clone();
+        let done = machine.shared().begins(None).does(|work| async move {
+            let _turn = turn;
+            machine.remove(&work, &at).await
+        });
+        let done = done.await;
         done.map_err(|why| scratch(why, &format!("remove {target}")))
     }
 
@@ -571,12 +599,12 @@ impl EnvDriver for Env {
     /// nobody else takes a copy half made.
     async fn close(&self) {
         if !self.root {
-            self.running.close().await;
+            self.works.close().await;
             return self.released().await;
         }
         let shared = self.machine.shared();
         shared.closes();
-        shared.running.close().await;
+        shared.works.close().await;
         holds::drops_all(shared);
         self.machine.close().await;
     }

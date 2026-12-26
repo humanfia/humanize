@@ -134,7 +134,8 @@ impl Home {
     }
 
     pub async fn refuses(&self, spec: &str) -> Failure {
-        self.envs.open(spec).await.err().expect("it is refused")
+        let opened = soon(self.envs.open(spec)).await;
+        opened.err().expect("it is refused")
     }
 }
 
@@ -146,11 +147,16 @@ pub fn need(role: &str) -> Need {
     }
 }
 
-/// Waits for a process to be gone, but for whoever is to reap it.
+/// Whether a process is gone now, but for whoever is to reap it.
+pub fn is_gone(pid: i32) -> bool {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
+    stat.map_or(true, |one| one.contains(") Z "))
+}
+
+/// Waits for a process to be gone.
 pub async fn ends(pid: i32) {
     for _ in 0..500 {
-        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
-        if stat.map_or(true, |one| one.contains(") Z ")) {
+        if is_gone(pid) {
             return;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -168,4 +174,24 @@ pub async fn says(pty: &Arc<dyn Pty>, what: &str) -> String {
         said.push_str(&String::from_utf8_lossy(&read));
     }
     said
+}
+
+/// What something comes to, which it does within seconds or not at all.
+pub async fn soon<T>(does: impl Future<Output = T>) -> T {
+    let done = tokio::time::timeout(Duration::from_secs(10), does).await;
+    done.expect("it is over within seconds")
+}
+
+/// Asks for something, and is gone as a process it started has said its pid; answers that.
+pub async fn gives_up<T>(
+    asked: impl Future<Output = T>,
+    started: impl Future<Output = i32>,
+) -> i32 {
+    soon(async {
+        tokio::select! {
+            _ = asked => panic!("it was over before it was given up"),
+            pid = started => pid,
+        }
+    })
+    .await
 }

@@ -21,6 +21,7 @@ use super::holds::Claim;
 use super::machine::{Env, Machine, Running, Shared, Terminal, removes};
 use super::making::Making;
 use super::trouble::{Trouble, kind, unavailable};
+use super::work::Work;
 use super::{driver, paths};
 use crate::seam::Failure;
 use crate::seam::env::{Entry, EntryKind, Hardware, Placement};
@@ -545,12 +546,14 @@ impl Machine for Far {
     }
 
     /// The anchors of the workspaces in it are let go of first.
-    async fn remove(&self, path: &str) -> Result<(), Failure> {
+    async fn remove(&self, work: &Work, path: &str) -> Result<(), Failure> {
         self.let_go_of(path).await;
         match self.stat(path).await {
             Err(why) if why.kind == kind::NOT_FOUND => return Ok(()),
             Err(why) => return Err(why),
-            Ok(there) if there.kind == EntryKind::Dir => return removes(self, path).await,
+            Ok(there) if there.kind == EntryKind::Dir => {
+                return removes(self, work, path).await;
+            }
             Ok(_) => {}
         }
         let (anchor, _) = self.0.connected().await?;

@@ -11,6 +11,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use base64::Engine;
@@ -33,11 +34,17 @@ pub struct Double {
     sessions: Mutex<Vec<Arc<Session>>>,
     /// The PATH of every command, where it is not this process's.
     pub path: Mutex<Option<String>>,
+    /// The state directory of every user there, where it is not this process's.
+    pub state: Mutex<Option<PathBuf>>,
     /// Whether the target is a Mac, whose `/tmp` is a link to the `/private/tmp` that an anchor
     /// takes for `/tmp`.
     pub is_mac: AtomicBool,
     /// Why no anchor is opened any more, where one is not.
     pub refuses: Mutex<Option<Failure>>,
+    /// How long a command goes on before what started it is told so.
+    pub starts_late: Mutex<Duration>,
+    /// How long a signal takes to get there.
+    pub signals_late: Mutex<Duration>,
 }
 
 /// What a controller answers a call with, where the road to the target is gone.
@@ -298,6 +305,9 @@ impl Session {
         if let Some(path) = &*self.double.path.lock().unwrap() {
             command.env("PATH", path);
         }
+        if let Some(state) = &*self.double.state.lock().unwrap() {
+            command.env("XDG_STATE_HOME", state);
+        }
         let is_tty = params["tty"] == true;
         let mut tty = None;
         let mut screen = None;
@@ -385,6 +395,8 @@ impl Session {
                 }
             }
             "exec.signal" => {
+                let late = *self.double.signals_late.lock().unwrap();
+                tokio::time::sleep(late).await;
                 let sig = params["sig"].as_i64().unwrap() as i32;
                 // SAFETY: it is a system call, of a group started here and not yet reaped.
                 unsafe { libc::killpg(running.pid, sig) };
@@ -440,7 +452,12 @@ impl ControllerSession for Speaks {
                 self.0.exports.lock().unwrap().remove(anchor);
                 Ok(json!({}))
             }
-            "exec.start" => self.0.clone().starts(&params),
+            "exec.start" => {
+                let started = self.0.clone().starts(&params);
+                let late = *self.0.double.starts_late.lock().unwrap();
+                tokio::time::sleep(late).await;
+                started
+            }
             method if method.starts_with("exec.") => self.0.execs(method, &params).await,
             method => self.0.files(method, &params),
         }

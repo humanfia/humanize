@@ -17,6 +17,7 @@ use super::holds::Claim;
 use super::machine::{Env, Machine, Running, Shared, Terminal};
 use super::making::Making;
 use super::trouble::error;
+use super::work::Work;
 use super::{driver, names, paths};
 use crate::seam::Failure;
 use crate::seam::env::{Entry, Hardware, Placement};
@@ -428,8 +429,8 @@ impl Machine for Brought {
         self.on().await?.claim(path).await
     }
 
-    async fn remove(&self, path: &str) -> Result<(), Failure> {
-        self.on().await?.remove(path).await
+    async fn remove(&self, work: &Work, path: &str) -> Result<(), Failure> {
+        self.on().await?.remove(work, path).await
     }
 
     async fn let_go_of(&self, under: &str) {

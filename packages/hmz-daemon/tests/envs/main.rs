@@ -8,5 +8,6 @@ mod common;
 mod bringing;
 mod controller;
 mod far;
+mod given_up;
 mod home;
 mod local;

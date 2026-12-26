@@ -1,18 +1,18 @@
 //! What an environment does its work on: one machine, and one connection to it, shared by the
 //! environment opened there and every one derived from it.
 
-use std::collections::{BTreeSet, HashMap};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 
 use super::holds::{Claim, Key};
 use super::trouble::{error, kind};
+use super::work::{Begun, Work, Works};
 use super::{scripts, words};
 use crate::seam::Failure;
 use crate::seam::env::{Entry, Hardware, Placement, Pty};
-use crate::session::lock;
 
 /// Variables laid over a machine's own: a value, or None to unset one.
 pub type Env = [(String, Option<String>)];
@@ -37,55 +37,10 @@ pub trait Running: Send + Sync {
     async fn kill(&self);
 }
 
-/// A command an environment runs, and whether the environment was closed under it.
-pub struct Held {
-    pub running: Arc<dyn Running>,
-    closing: AtomicBool,
-}
-
-impl Held {
-    pub fn is_closing(&self) -> bool {
-        self.closing.load(Ordering::SeqCst)
-    }
-
-    pub async fn closes(&self) {
-        self.closing.store(true, Ordering::SeqCst);
-        self.running.kill().await;
-    }
-}
-
-/// Commands running, which whoever ends them all finds here.
-#[derive(Default)]
-pub struct Commands(Mutex<HashMap<u64, Arc<Held>>>);
-
-impl Commands {
-    pub fn insert(&self, held: &Arc<Held>) -> u64 {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        lock(&self.0).insert(id, held.clone());
-        id
-    }
-
-    pub fn remove(&self, id: u64) {
-        lock(&self.0).remove(&id);
-    }
-
-    pub async fn close(&self) {
-        let held: Vec<Arc<Held>> = lock(&self.0).values().cloned().collect();
-        for one in &held {
-            one.closing.store(true, Ordering::SeqCst);
-            one.running.kills();
-        }
-        for one in held {
-            one.running.kill().await;
-        }
-    }
-}
-
 /// What every environment on a machine shares of it.
 #[derive(Default)]
 pub struct Shared {
-    pub running: Commands,
+    pub works: Arc<Works>,
     /// The temporary copies held through it.
     pub holding: Mutex<BTreeSet<Key>>,
     closed: AtomicBool,
@@ -101,53 +56,14 @@ impl Shared {
         self.closed.store(true, Ordering::SeqCst);
     }
 
-    /// Registers a command, killed where the machine was closed as it was being started: closing
-    /// kills what it finds running, and this was not among it.
-    pub async fn runs<'a>(
-        &'a self,
-        also: Option<&'a Commands>,
-        running: Arc<dyn Running>,
-    ) -> Run<'a> {
-        let held = Arc::new(Held {
-            running,
-            closing: AtomicBool::new(false),
-        });
-        let within = [Some(&self.running), also].into_iter().flatten();
-        let run = Run {
-            ids: within.map(|one| (one, one.insert(&held))).collect(),
-            held,
-            over: false,
-        };
+    /// Begins something done here, called off at once where the machine was closed: closing calls
+    /// off what it finds begun, and this may not have been among it.
+    pub fn begins(&self, also: Option<&Arc<Works>>) -> Begun {
+        let begun = Works::begins([Some(&self.works), also].into_iter().flatten());
         if self.is_closed() {
-            run.held.closes().await;
+            begun.closes();
         }
-        run
-    }
-}
-
-/// A command being waited on, killed where whoever waits is gone before it is over.
-pub struct Run<'a> {
-    pub held: Arc<Held>,
-    ids: Vec<(&'a Commands, u64)>,
-    over: bool,
-}
-
-impl Run<'_> {
-    pub async fn finished(&mut self) -> Result<Arc<Ended>, Failure> {
-        let said = self.held.running.finished().await;
-        self.over = true;
-        said
-    }
-}
-
-impl Drop for Run<'_> {
-    fn drop(&mut self) {
-        for (commands, id) in &self.ids {
-            commands.remove(*id);
-        }
-        if !self.over {
-            self.held.running.kills();
-        }
+        begun
     }
 }
 
@@ -208,27 +124,41 @@ pub trait Machine: Send + Sync {
     ) -> Result<Terminal, Failure>;
     /// Holds a temporary copy against other processes there, or None where it cannot.
     async fn claim(&self, path: &str) -> Result<Option<Claim>, Failure>;
-    /// Removes a tree; one that is not there is removed already.
-    async fn remove(&self, path: &str) -> Result<(), Failure>;
+    /// Removes a tree; one that is not there is removed already. What it takes a command to do is
+    /// killed with the work it is a part of.
+    async fn remove(&self, work: &Work, path: &str) -> Result<(), Failure>;
     /// Lets go of what is held open for the workspaces in a directory.
     async fn let_go_of(&self, under: &str);
     /// Lets go of the connection. Again, it does nothing.
     async fn close(&self);
 }
 
-/// Runs a program to its end, killed where the caller goes or the machine is closed.
+/// Runs a program to its end, for its status and what it wrote.
 pub async fn runs(
     machine: &dyn Machine,
+    work: &Work,
     argv: &[String],
     cwd: &str,
 ) -> Result<(i32, String, String), Failure> {
-    let running = machine.start(argv, cwd, &[]).await?;
-    let mut run = machine.shared().runs(None, running).await;
-    let said = run.finished().await?;
-    if run.held.is_closing() {
-        return Err(killed(&words::joined(argv)));
-    }
+    let shown = words::joined(argv);
+    let running = starts(machine, work, argv, cwd, &[], &shown).await?;
+    let said = work.waits(&*running, &shown).await?;
     Ok((said.status, text(&said.out), text(&said.err)))
+}
+
+/// Starts a program, unless the work it is a part of was called off.
+pub async fn starts(
+    machine: &dyn Machine,
+    work: &Work,
+    argv: &[String],
+    cwd: &str,
+    env: &Env,
+    shown: &str,
+) -> Result<Arc<dyn Running>, Failure> {
+    if work.is_called_off() {
+        return Err(killed(shown));
+    }
+    machine.start(argv, cwd, env).await
 }
 
 pub fn killed(command: &str) -> Failure {
@@ -248,8 +178,8 @@ pub fn script(script: &str, given: &[&str]) -> Vec<String> {
 }
 
 /// Removes a tree with a script, as is done on any machine but this one.
-pub async fn removes(machine: &dyn Machine, path: &str) -> Result<(), Failure> {
-    let (status, _, err) = runs(machine, &script(scripts::REMOVE, &[path]), "/").await?;
+pub async fn removes(machine: &dyn Machine, work: &Work, path: &str) -> Result<(), Failure> {
+    let (status, _, err) = runs(machine, work, &script(scripts::REMOVE, &[path]), "/").await?;
     if status != 0 {
         let why = said(status, &err);
         return Err(error(format!("could not remove {path}: {why}")));
@@ -258,9 +188,14 @@ pub async fn removes(machine: &dyn Machine, path: &str) -> Result<(), Failure> {
 }
 
 /// Copies a tree to where it is not, or finds the copy already made there.
-pub async fn copies(machine: &dyn Machine, source: &str, target: &str) -> Result<(), Failure> {
+pub async fn copies(
+    machine: &dyn Machine,
+    work: &Work,
+    source: &str,
+    target: &str,
+) -> Result<(), Failure> {
     let argv = script(scripts::CLONE, &[source, target]);
-    let (status, _, err) = runs(machine, &argv, "/").await?;
+    let (status, _, err) = runs(machine, work, &argv, "/").await?;
     if status != 0 {
         let why = said(status, &err);
         return Err(error(format!("could not copy {source} to {target}: {why}")));
@@ -278,6 +213,7 @@ fn said(status: i32, err: &str) -> String {
 /// Adds a worktree of the repository a directory is in, detached.
 pub async fn adds_worktree(
     machine: &dyn Machine,
+    work: &Work,
     source: &str,
     target: &str,
     git_ref: Option<&str>,
@@ -302,7 +238,7 @@ pub async fn adds_worktree(
     let argv = argv.into_iter().chain(git_ref).map(str::to_owned);
     let argv: Vec<String> = argv.collect();
     let failed = |why: String| Failure::new(kind::WORKTREE, why);
-    match runs(machine, &argv, "/").await {
+    match runs(machine, work, &argv, "/").await {
         Ok((0, ..)) => Ok(()),
         Ok((status, out, err)) => {
             let why = words::said(status, &out, &err);
