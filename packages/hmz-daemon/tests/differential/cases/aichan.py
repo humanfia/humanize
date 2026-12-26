@@ -93,6 +93,9 @@ def settled(on: Side) -> None:
         told = one.get("told", {})
         if told.get("kept") == own:
             told["kept"] = str(kept[told["agent"]])
+        elif isinstance(told.get("text"), str) and own in told["text"]:
+            # Why the one conversation of the case could not be carried on.
+            told["text"] = told["text"].replace(own, str(next(iter(kept.values()))))
 
 
 def _failure(why: str) -> str:
@@ -158,15 +161,27 @@ def reached(on: Side, preset: str, **scope: Any) -> None:
     settled(on)
 
 
+def stands(client: Session, **at: str) -> str:
+    """Attaches to a chat until it waits, and what it has and has spent is told: its `sub`."""
+    sub = client.call("epic.attach", **at)["sub"]
+    seen = set()
+
+    def all_told(one: dict[str, Any]) -> bool:
+        if listens(one) or one.get("envs") or one.get("usage"):
+            seen.add(one["type"])
+        return seen >= {"asked", "envs", "usage"}
+
+    client.until(all_told, sub)
+    return sub
+
+
 def follows(on: Side, client: Session, slot: str, workspace: Path) -> None:
     """Attaches to the chat she started until it waits, its agent given a name of its own.
 
     It is drawn by chance from a few dozen, and may be hers.
     """
     told = len(on.kept)
-    client.call("epic.attach", workspace=str(workspace), slot=slot)
-    client.until(listens)
-    sub = on.kept[-1]["sub"]
+    sub = stands(client, workspace=str(workspace), slot=slot)
     client.call("hosts.stop", workspace=str(workspace), slot=slot)
     client.until(lambda one: one["type"] == "gone")
     name = next(
@@ -273,8 +288,7 @@ def attached(on: Side) -> None:
     waits(on, folded)
     client.call("aichan.rename", id=made["id"], title=" Of\ta \n name ")
     client.call("aichan.list")
-    client.call("epic.attach", **at)
-    client.until(listens)
+    stands(client, **at)
     client.call("chat.say", **at, text="recall")
     client.until(listens)
     remembered(on, client, at)
