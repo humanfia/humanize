@@ -103,6 +103,8 @@ class Turn:
         if self._sent and not self._over.is_set():
             # Its CLI may go on spending, which nothing counts once the turn lets go of it.
             channel.unknown()
+        elif self._sent and self._cancelled:
+            channel.settled()
         said = channel.ends()
         failed = self._failed
         if self._cancelled:

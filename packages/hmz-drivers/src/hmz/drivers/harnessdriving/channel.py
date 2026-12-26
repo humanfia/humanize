@@ -142,6 +142,14 @@ class Channel:
         with self._billing:
             self._spends(Counting.UNKNOWN)
 
+    def settled(self) -> None:
+        """Says what the turn comes to where it was not said yet, were it nothing.
+
+        A turn given up that nothing is said of is one its CLI was never sent.
+        """
+        with self._billing:
+            self._spends(Counting.EXACT)
+
     def _spends(self, counting: Counting) -> None:
         """Tells the owner what the turn comes to, where that has changed."""
         self._counting = min(self._counting, counting)
