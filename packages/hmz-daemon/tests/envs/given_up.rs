@@ -376,7 +376,7 @@ async fn a_command_given_up_is_dead_before_anything_else_is_done() {
                     .exec(Command::Script(":".into()), None, &[])
                     .await
                     .map(drop),
-                "rewind" => env.rewind("HEAD").await,
+                "rewind" => env.rewind("HEAD", true).await,
                 "write" => env.write("other", b"held").await,
                 "read" => env.read("file").await.map(drop),
                 "remove" => env.remove("file").await,

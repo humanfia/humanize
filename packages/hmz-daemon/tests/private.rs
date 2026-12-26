@@ -5,7 +5,8 @@ mod common;
 
 use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use common::drivers::{Driver, daemon, settings};
@@ -104,6 +105,110 @@ fn settings_of_an_earlier_release_beside_the_settings_stay_as_they_are() {
     assert!(moved.is_empty(), "{beside:?}");
 }
 
+/// Sets the modes of the directories of a home that is there already, each made where it is not.
+fn opened(env: &IsolatedEnv, modes: &[(&str, u32)]) {
+    for (name, mode) in modes {
+        let at = env.tmp.path().join(name);
+        std::fs::create_dir_all(&at).unwrap();
+        std::fs::set_permissions(&at, PermissionsExt::from_mode(*mode)).unwrap();
+    }
+}
+
+/// Starts a daemon that masks these modes alone of what it makes.
+fn masked(env: &IsolatedEnv, umask: u32) -> DaemonGuard {
+    let mut command = env.cmd();
+    command.env("HMZ_PYTHON", "/nonexistent/python3");
+    // SAFETY: one async-signal-safe call between the fork and the exec.
+    unsafe {
+        command.pre_exec(move || {
+            libc::umask(umask);
+            Ok(())
+        });
+    }
+    env.spawns(command)
+}
+
+/// Has a daemon write in each directory of its home, and answers the folderless workspace it made.
+fn writes(env: &IsolatedEnv, client: &mut RpcClient) -> PathBuf {
+    client.does("settings.set", json!({"details": true}));
+    client.does("secrets.generate", json!({"name": "phone"}));
+    let key = json!({"cli": "one", "name": "key", "way": "key", "answers": {"ONE_KEY": "sk-1"}});
+    client.does("accounts.create", key);
+    client.does("files.create", json!({"name": "sent", "size": 1}));
+    let packed = env.tmp.path().join("theirs.tar");
+    let mut tar = tar::Builder::new(std::fs::File::create(&packed).unwrap());
+    let text = "format = \"0\"\ntype = \"flowverse\"\nname = \"Theirs\"\nflows = \".\"\n";
+    let mut head = tar::Header::new_gnu();
+    head.set_size(text.len() as u64);
+    head.set_mode(0o644);
+    head.set_cksum();
+    let put = tar.append_data(&mut head, "hmz.toml", text.as_bytes());
+    put.and_then(|()| tar.finish()).unwrap();
+    client.does("flowverses.add", json!({"url": packed}));
+    let attached = client.does("epic.attach", json!({"slot": "chat:", "scratch": true}));
+    PathBuf::from(attached["workspace"].as_str().unwrap())
+}
+
+/// Whoever may look into a directory its user has already is its user's to say: neither a start
+/// nor anything written there changes the mode of one, which effects.yaml has nothing of.
+#[test]
+fn directories_that_are_there_keep_their_modes() {
+    let env = harnesses();
+    let modes = [
+        ("config/hmz", 0o755),
+        ("data/hmz", 0o750),
+        ("state/hmz", 0o751),
+        ("cache/hmz", 0o711),
+        ("data/hmz/flows", 0o755),
+        ("data/hmz/ai", 0o755),
+        ("state/hmz/nofolder", 0o750),
+        ("state/hmz/asides", 0o750),
+        ("cache/hmz/files", 0o750),
+        ("cache/hmz/archives", 0o750),
+    ];
+    opened(&env, &modes);
+    let keeps = |when: &str| {
+        for (name, was) in modes {
+            assert_eq!(mode(&env.tmp.path().join(name)), was, "{name} {when}");
+        }
+    };
+    let _daemon = daemon(&env);
+    keeps("once a daemon has started");
+    writes(&env, &mut client(&env));
+    keeps("once it has written there");
+}
+
+/// What only its user may read is so by its own mode, in a home others may look into and however
+/// few modes are masked.
+#[test]
+fn what_is_private_is_so_by_its_own_mode() {
+    let env = harnesses();
+    let homes = ["config/hmz", "data/hmz", "state/hmz", "cache/hmz"];
+    opened(&env, &homes.map(|one| (one, 0o775)));
+    let _daemon = masked(&env, 0o002);
+    // A file is held for as long as the session it is sent in.
+    let mut client = client(&env);
+    let made = writes(&env, &mut client);
+    assert_eq!(mode(&made), 0o700);
+    let at = |name: &str| env.tmp.path().join(name);
+    let files = names(&at("cache/hmz/files"));
+    let sent = format!("cache/hmz/files/{}", files.first().unwrap());
+    for (name, only) in [
+        ("data/hmz/secrets.json", 0o600),
+        ("data/hmz/providers/one/key", 0o700),
+        ("data/hmz/providers/one/key/provider.json", 0o600),
+        ("data/hmz/flows/theirs", 0o700),
+        ("state/hmz/nofolder", 0o700),
+        ("cache/hmz/files", 0o700),
+        (&sent, 0o700),
+        ("runtime/hmz/daemon.sock", 0o600),
+        ("runtime/hmz/daemon.json", 0o600),
+        ("runtime/hmz/name", 0o600),
+    ] {
+        assert_eq!(mode(&at(name)), only, "{name}");
+    }
+}
+
 /// The machine directory a daemon makes is its user's alone, and so is the name it gives it, which
 /// is written with nothing left beside it.
 #[test]
@@ -151,8 +256,8 @@ fn folderless_workspaces_are_private_and_each_a_new_one() {
     }
 }
 
-/// A home with one harness, whose accounts are keys and sign-ins.
-fn accounts() -> (IsolatedEnv, DaemonGuard) {
+/// A home with two harnesses, whose accounts are keys and sign-ins.
+fn harnesses() -> IsolatedEnv {
     let env = IsolatedEnv::new();
     settings(&env, "");
     let ways = json!([
@@ -164,6 +269,11 @@ fn accounts() -> (IsolatedEnv, DaemonGuard) {
     let ways = json!([{"name": "token", "about": "a token",
         "asks": [{"env": "ONE_KEY", "about": "it", "secret": true}]}]);
     Driver::install(&env, "two", 2, &[], json!({"profile": {"ways": ways}}));
+    env
+}
+
+fn accounts() -> (IsolatedEnv, DaemonGuard) {
+    let env = harnesses();
     let daemon = daemon(&env);
     (env, daemon)
 }

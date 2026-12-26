@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 
 use super::machine::machine_id;
 use crate::api::{DaemonApp, Part};
-use crate::places::{atomic_write, ensure_private_dir};
+use crate::places::{atomic_write, make_private_dir};
 use crate::session::lock;
 use crate::store::secrets::utc_stamp;
 
@@ -163,8 +163,8 @@ impl Conversations {
         for (key, value) in [("record", ""), ("created", &now), ("updated", &now)] {
             made.insert(key.into(), json!(value));
         }
-        ensure_private_dir(&self.at)?;
-        ensure_private_dir(&self.scratch(next))?;
+        make_private_dir(&self.at)?;
+        make_private_dir(&self.scratch(next))?;
         held.push(made.clone());
         self.writes(&held)?;
         Ok(made)
@@ -212,7 +212,7 @@ impl Conversations {
     }
 
     fn puts(&self, name: &str, held: &[Value]) -> anyhow::Result<()> {
-        ensure_private_dir(&self.at)?;
+        make_private_dir(&self.at)?;
         let at: &Path = &self.at.join(name);
         atomic_write(at, yaml(held).as_bytes(), 0o600)
     }

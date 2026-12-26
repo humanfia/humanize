@@ -45,7 +45,7 @@ address = '[a-z0-9-]+'                 # -e box=sandbox@[<address>]/<path>
 | --- | --- | --- |
 | `format` | yes | `"0"`, as a string, for a driver in Python. |
 | `type` | yes | `"env-driver"`. |
-| `id` | yes | What `-e` and `runtimes.<id>` name it by. Matches `[a-z][a-z0-9-]*`. |
+| `id` | yes | What `-e` and `machines.<id>` name it by. Matches `[a-z][a-z0-9-]*`. |
 | `name` | yes | What it is shown as. |
 | `description` | no | One line about it. |
 | `url` | no | Where it is published: `git+<scheme>://<repository>[@<ref>][#<dir>]`, or an `https://` URL of an archive. |
@@ -149,12 +149,12 @@ environment moves to in order when this one cannot hold it, each `<driver>:<runt
 `workdir`, the directory an `-e` naming the runtime with no path works in.
 
 ```toml [settings.toml]
-[runtimes.sandbox.small]
+[machines.sandbox.small]
 endpoint = "https://small.sandbox.example.com"
 api_key = "sk-..."
 fallback = ["sandbox:big"]
 
-[runtimes.sandbox.big]
+[machines.sandbox.big]
 endpoint = "https://big.sandbox.example.com"
 api_key = "sk-..."
 ```
@@ -166,7 +166,7 @@ What a role asks of the machine `open` brings up:
 | Field | Meaning |
 | --- | --- |
 | `name` | The machine's own name, unique to this role of this run. `open` is idempotent by it: asked again under one name, it answers the same machine, even from another process. |
-| `runtime` | The runtime's name, as `config.name` says it. |
+| `machine` | The runtime's name, as `config.name` says it. |
 | `role` | The flow's role it is for, or `""` for the run's own workspace. |
 | `workdir` | The directory on the machine the environment works in: absolute, or `~/…` for under the home of whoever the machine runs commands as. It must exist once `open` answers. |
 | `cpu_count`, `memory`, `gpu_count`, `gpu_memory` | What the role asks for; `0` asks for none, which is no limit, not a limit of 0. Memory in bytes. |
@@ -187,7 +187,6 @@ What `open` answers: the machine, and how to reach it.
 | `resources` | What the machine was given, as a flow's resource mixins read it. |
 | `managed` | Whether hmz brought the machine up and so takes it down on close. Default `True`; `False` for a machine the runtime names, such as an ssh host, which close leaves running. |
 | `mirrored` | Whether an agent anchored to a machine hmz did not bring up still works in a mirror of its own, as on a machine it brought up. Set it for a machine whose files may be this machine's at the same paths. |
-| `placement_harness` | Where a session working there runs its harness: `env`, `machine` or `auto` (default). |
 
 `target` is any target coganchor reads. Once the machine is reached, files, commands and
 terminals there go over an anchor coganchor ships through that target: the machine needs
@@ -971,7 +970,7 @@ function = "__init__:probe"
 first. The stand-in's platform is a directory, here `/srv/skybox`, holding its key in `api-key`:
 
 ```toml [settings.toml]
-[runtimes.skybox.lab]
+[machines.skybox.lab]
 endpoint = "/srv/skybox"
 api_key = "sky-test-key"
 ```

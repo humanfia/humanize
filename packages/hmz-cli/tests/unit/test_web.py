@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import sys
 import types
 from typing import TYPE_CHECKING, Any
@@ -110,3 +111,38 @@ def test_web_rejects_invalid_allow_host_as_usage_error(
     assert exited.value.code == 2
     assert "argument --allow-host" in capsys.readouterr().err
     assert not calls
+
+
+_OLDER = ConnectionError("held by an older Humanize")
+_OLDER.errno = errno.EADDRINUSE
+
+
+@pytest.mark.parametrize(
+    ("why", "status", "said"),
+    [
+        (
+            ConnectionError("no socket"),
+            3,
+            "the controller cannot be reached: no socket",
+        ),
+        (_OLDER, 1, "held by an older Humanize"),
+        (OSError("in use"), 1, "the web interface cannot be served: in use"),
+    ],
+)
+def test_web_tells_a_controller_not_reached_from_a_page_not_served(
+    why: Exception,
+    status: int,
+    said: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake, _ = _fake_page()
+
+    def serve(**_: Any) -> None:
+        raise why
+
+    fake.serve = serve
+    monkeypatch.setitem(sys.modules, "hmz.web", fake)
+
+    assert web(["--no-open"]) == status
+    assert capsys.readouterr().err == f"hmz web: {said}\n"

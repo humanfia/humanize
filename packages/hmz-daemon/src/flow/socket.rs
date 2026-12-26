@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::rpc::too_long;
 use super::talk::{Dispatch, Speaker, Talk};
-use crate::places::ensure_private_dir;
+use crate::places::ensure_own_dir;
 
 /// How long a connection is given to say who it is.
 const GREETING: Duration = Duration::from_secs(30);
@@ -32,7 +32,7 @@ pub struct Socket {
 impl Socket {
     /// Listens under a directory for the connections of one worker.
     pub fn open(under: &Path, talk: Arc<Talk>, dispatch: Arc<dyn Dispatch>) -> io::Result<Self> {
-        ensure_private_dir(under).map_err(io::Error::other)?;
+        ensure_own_dir(under).map_err(io::Error::other)?;
         let named = uuid::Uuid::new_v4().simple().to_string();
         let at = under.join(format!("flow-{}.sock", &named[..12]));
         let listener = UnixListener::bind(&at)?;

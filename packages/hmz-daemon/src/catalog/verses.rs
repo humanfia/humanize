@@ -13,11 +13,12 @@ use super::index::tags;
 use super::installing::STALE;
 use super::manifest::{FILE, Flowverse as Described, Manifest, read};
 use super::names::{LOCAL, MINE, OFFICIAL, USER, check_name, is_name, plain, quoted, tilded};
-use super::placing::{Holding, Turn, unmoved};
+use super::placing::{Holding, Turn, private, unmoved};
 use super::program::{cancelled, during};
 use super::scan::Skipped;
 use super::source::{Source, archived, expanded, kept_at, located, name_of, stem};
 use crate::epic::whole;
+use crate::lifecycle::logs;
 
 /// Humanize's own flowverse, listed whether or not it was ever fetched.
 const OFFICIAL_URL: &str = "git+https://github.com/humanfia/flowverse";
@@ -248,7 +249,8 @@ impl Catalog {
         }
     }
 
-    /// Why one lists nothing, or "" where nothing is wrong: one not fetched yet has nothing wrong.
+    /// Why one lists nothing, or "" where nothing is wrong: one not fetched yet has nothing wrong
+    /// but where the user's git may not fetch it.
     pub fn problem(&self, one: &Flowverse) -> String {
         if one.is_mine() {
             return String::new();
@@ -260,7 +262,10 @@ impl Catalog {
             return format!("there is nothing at {}", one.at.display());
         }
         if !one.fetched {
-            return String::new();
+            return match &one.source {
+                Some(Source::Git(of)) => git::unreachable(&of.url).unwrap_or_default(),
+                _ => String::new(),
+            };
         }
         self.described(one).err().unwrap_or_default()
     }
@@ -356,15 +361,18 @@ impl Catalog {
     /// Fetches every flowverse, but for one whose clone somebody changed, which nobody asked to
     /// have taken back. One that cannot be reached stays as it is, and so does what was known of
     /// the repositories its refs name. Nobody waits for it: one that somebody fetches or removes
-    /// meanwhile is left to them.
+    /// meanwhile is left to them. What stays so until its user sees to it is logged.
     pub fn fetch_every(&self) {
         for one in self.flowverses() {
             let changed = one.fetched && one.kind() == "git" && !git::is_untouched(&one.at);
             if one.source.is_some() && !changed {
-                let _ = during(cancelled().child_token(), || {
+                let done = during(cancelled().child_token(), || {
                     let turn = Turn::unasked(&self.kept(&one.name))?;
                     self.takes(&one.name, turn, tags::renews)
                 });
+                if let Some(why) = done.err().filter(|why| git::is_sent_on(why)) {
+                    logs(format_args!("{} was not fetched: {why}", one.name));
+                }
             }
         }
     }
@@ -416,7 +424,8 @@ fn refers(by: &Path, url: &str) -> Result<(), String> {
     let text =
         format!("format = \"0\"\ntype = \"ref\"\n\n[ref]\nof = \"flowverse\"\nurl = {url}\n");
     let file = made.join(FILE);
-    fs::create_dir(&made).map_err(|why| whole(&why, &made))?;
+    // Its user's alone: a URL may say how to sign in.
+    private(&made)?;
     fs::write(&file, text).map_err(|why| whole(&why, &file))?;
     fs::rename(&made, by).map_err(|why| unmoved(&why, &made, by))
 }

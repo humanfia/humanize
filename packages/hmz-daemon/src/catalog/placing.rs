@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::fs;
 use std::io;
-use std::os::unix::fs::FileTypeExt;
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, SystemTime};
@@ -97,7 +97,7 @@ impl Holding {
             }
         }
         let at = within.join(format!("{prefix}{}", Uuid::new_v4().simple()));
-        fs::create_dir(&at).map_err(|why| whole(&why, &at))?;
+        private(&at)?;
         Ok(Self(at))
     }
 }
@@ -121,6 +121,12 @@ fn made(at: &Path) -> Result<(), String> {
         Err(why) if !at.is_dir() => Err(whole(&why, at)),
         _ => Ok(()),
     }
+}
+
+/// Makes a directory only this user can look into.
+pub fn private(at: &Path) -> Result<(), String> {
+    let done = fs::DirBuilder::new().mode(0o700).create(at);
+    done.map_err(|why| whole(&why, at))
 }
 
 /// Why something does not go from one path to another.

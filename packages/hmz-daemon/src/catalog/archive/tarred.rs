@@ -9,7 +9,6 @@ use flate2::bufread::MultiGzDecoder;
 use tar::{Archive, Entry};
 
 use super::{Beside, Fault, Member, check, clean, quoted, said_in, written};
-use crate::places::ensure_private_dir;
 
 /// The most an archive compressed by xz may come to, which is held in memory whole.
 const MOST_XZ: u64 = 512 << 20;
@@ -38,7 +37,7 @@ impl Plain {
             let why = format!("holds more than {most} MiB unpacked, compressed by xz");
             return Err(Fault::Refused(why));
         }
-        ensure_private_dir(scratch).map_err(io::Error::other)?;
+        fs::create_dir_all(scratch)?;
         let held = Beside::new(scratch);
         let mut into = OpenOptions::new();
         let into = into.write(true).create_new(true).open(&held.0)?;

@@ -22,7 +22,7 @@ use tokio::time::{Instant, timeout_at};
 use super::{Hosted, Hosts, Left, REDIALLING};
 use crate::epic::{self, under};
 use crate::lifecycle::logs;
-use crate::places::{atomic_write, ensure_private_dir, temporary};
+use crate::places::{atomic_write, temporary};
 use crate::plugins;
 use crate::rpc::RpcError;
 use crate::session::lock;
@@ -244,7 +244,7 @@ impl Hosts {
         slot: &str,
         env: &[(String, String)],
     ) -> anyhow::Result<bool> {
-        ensure_private_dir(&self.places.machine.join("hosts"))?;
+        self.places.ensure_dirs()?;
         let log = OpenOptions::new()
             .create(true)
             .append(true)

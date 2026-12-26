@@ -185,8 +185,9 @@ def listening(
       The server.
 
     Raises:
-      hmz.reach.local.Older: If this machine's daemon is one of an older Humanize.
-      OSError: If the daemon cannot be reached, or the port cannot be listened on.
+      ConnectionError: If this machine's daemon cannot be reached -- `EADDRINUSE` where it is one
+        of an older Humanize.
+      OSError: If the port cannot be listened on.
       ValueError: If `origin`, `host`, or any entry in `allow_hosts` is invalid.
     """
     from .site import Site
@@ -203,19 +204,17 @@ def _reaches() -> None:
     """Reaches this machine's daemon, starting it where none runs.
 
     Raises:
-      hmz.reach.local.Older: If it is one of an older Humanize.
-      OSError: If it cannot be reached.
+      ConnectionError: If it cannot be reached, which no port that cannot be listened on is
+        said with -- `EADDRINUSE` where it is one of an older Humanize.
     """
-    import errno
-
     from hmz.web._internal.reach import local
 
     try:
         local.start()
     except OSError as why:
-        if why.errno == errno.EADDRINUSE:
-            raise local.Older(why.strerror or str(why)) from why
-        raise
+        failed = ConnectionError(why.strerror if why.args[1:] else str(why))
+        failed.errno = why.errno
+        raise failed from why
 
 
 def serve(
@@ -248,8 +247,9 @@ def serve(
       opened: What opens that address in a browser, or None to leave that to whoever reads it.
 
     Raises:
-      hmz.reach.local.Older: If this machine's daemon is one of an older Humanize.
-      OSError: If the daemon cannot be reached, or the port cannot be listened on.
+      ConnectionError: If this machine's daemon cannot be reached -- `EADDRINUSE` where it is one
+        of an older Humanize.
+      OSError: If the port cannot be listened on.
       ValueError: If `origin`, `host`, or any entry in `allow_hosts` is invalid.
     """
     from .site import Site

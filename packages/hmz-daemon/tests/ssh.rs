@@ -127,6 +127,16 @@ impl Lab {
     }
 }
 
+impl Drop for Lab {
+    fn drop(&mut self) {
+        // The controller of this home, which else goes on until it has been idle for long enough.
+        if let Some(pid) = common::listener(&self.home.places.coganchor_sock()) {
+            // SAFETY: a plain system call.
+            unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+        }
+    }
+}
+
 async fn within<T>(does: impl Future<Output = T>) -> T {
     let said = tokio::time::timeout(PATIENCE, does).await;
     said.expect("it did not come to an end in time")
@@ -185,7 +195,7 @@ async fn works(lab: &Lab, env: &Arc<dyn EnvDriver>, work: &Path, target: &str) {
     env.write("kept", b"one").await.unwrap();
     let kept = env.snapshot(None).await.unwrap();
     env.write("kept", b"two").await.unwrap();
-    env.rewind(&kept).await.unwrap();
+    env.rewind(&kept, true).await.unwrap();
     assert_eq!(env.read("kept").await.unwrap(), b"one");
     let scratch = env.scratch("s").await.unwrap();
     scratch.write("in", b"it").await.unwrap();
