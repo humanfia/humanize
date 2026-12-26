@@ -294,6 +294,7 @@ async fn a_worker_there_is_stopped_or_lost() {
     assert_eq!(started["argv"], json!([format!("{at}/run"), "-x"]));
     ran.abort();
     let _ = ran.await;
+    bench.is_waited(20).await;
     bench.passes(19).await;
     assert!(reaches.called("flows.stop").is_empty());
     bench.passes(2).await;
