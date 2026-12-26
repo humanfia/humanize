@@ -20,7 +20,7 @@ use tokio::sync::{Notify, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use crate::fault::{Fault, code};
-use crate::line;
+use crate::{line, whole};
 
 /// How one wire differs from another.
 #[derive(Debug, Clone)]
@@ -116,6 +116,9 @@ pub struct Call {
     pub peer: Peer,
     pub method: String,
     pub params: Map<String, Value>,
+    /// Whether every whole number sent is in `params` as itself: one past 64 bits is there as the
+    /// float nearest to it.
+    pub exact: bool,
     /// None for a notification, which nothing answers.
     pub id: Option<Value>,
     /// Set once the other end gives the call up, or the session closes.
@@ -223,6 +226,9 @@ struct State {
     serving: HashMap<String, CancellationToken>,
     waiting: VecDeque<(Vec<u8>, bool)>,
     size: usize,
+    /// How many bytes were ever queued, and how many of them were written.
+    queued: u64,
+    written: u64,
     /// Written out, then closed: nothing queued after this was set is sent.
     flushing: bool,
     why: Option<String>,
@@ -267,6 +273,12 @@ impl Peer {
     /// Waits for the session to close.
     pub async fn closed(&self) {
         self.0.closed.cancelled().await;
+    }
+
+    /// How many bytes this end was ever given to send, and how many of them went.
+    pub fn traffic(&self) -> (u64, u64) {
+        let state = self.0.lock();
+        (state.queued, state.written)
     }
 
     /// What the pipe said as it failed, where that is what closed the session.
@@ -410,6 +422,7 @@ impl Peer {
                 return;
             }
             state.size += line.len();
+            state.queued += line.len() as u64;
             state.waiting.push_back((line, told));
             let over = self.0.config.behind.is_some_and(|most| state.size > most);
             over.then(|| {
@@ -456,6 +469,7 @@ impl Peer {
                         self.closes(Some(why.to_string()));
                         break;
                     }
+                    self.0.lock().written += line.len() as u64;
                 }
                 (None, true) => {
                     self.closes(None);
@@ -513,7 +527,7 @@ impl Peer {
             return self.refuse(Value::Null, code::INVALID_REQUEST, NONE);
         }
         if said.contains_key("method") {
-            self.called(said);
+            self.called(said, whole::is_exact(line));
         } else if said.contains_key("id")
             && (said.contains_key("result") || said.contains_key("error"))
         {
@@ -530,7 +544,7 @@ impl Peer {
         }
     }
 
-    fn called(&self, mut said: Map<String, Value>) {
+    fn called(&self, mut said: Map<String, Value>, exact: bool) {
         const NONE: &str = "That is not a JSON-RPC 2.0 request.";
         let id = said.remove("id");
         let named = match said.remove("method") {
@@ -578,6 +592,7 @@ impl Peer {
             peer: self.clone(),
             method,
             params,
+            exact,
             id,
             cancelled,
             answered: false,

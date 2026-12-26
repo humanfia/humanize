@@ -13,6 +13,8 @@ use super::failure::Failure;
 pub enum Ending {
     Done,
     Stopped,
+    /// Stopped by what it was allowed to spend: with the error that says which limit.
+    Exceeded(String),
     /// With what the epic says of why.
     Failed(String),
 }

@@ -315,7 +315,7 @@ hmz run: error: ask-parrot: 'coder' requires parrot, but got codex
 A role typed plain `Agent` takes any harness, `parrot` included.
 
 After editing `parrot_driver.py`, run `hmz driver harness install ./.hmz/harnessdrivers/parrot`
-again. Restart the daemon to pick up the new code if it already loaded the old copy.
+again. A chat or an epic under way goes on with the copy it started with.
 
 ## What you did
 

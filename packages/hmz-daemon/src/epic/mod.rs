@@ -1,34 +1,96 @@
 //! What a run writes down as it happens: a directory for each epic or chat, and in it one record
 //! of a line per thing that happened, which is only ever appended to.
+//!
+//! ```text
+//! epics/<workspace>/<when>-<which>/
+//!     epic.jsonl                  what happened, a line at a time
+//!     epic.<flow>_<which>.jsonl   the same, of one flow the run called
+//!     resume.jsonl                what its flow kept, for one that can be picked up
+//!     sessions/<cli>/             its sessions, laid out as that CLI lays out its home
+//!     .held                       locked for as long as it goes
+//!     .taken                      the name of the epic that goes on from it
+//! chats/<workspace>/<when>-<which>/
+//!     chat.jsonl                  the same of a chat, which is opened again as it is carried on
+//! ```
+//!
+//! Records are written through [`Making`], and from outside whatever writes one through [`note`]
+//! alone. They are read through:
+//!
+//! - [`read`], [`read_some`], [`read_chat`]: what one was ([`Had`]), whole or as far as it can
+//!   be read; [`sessions`], [`tree`], [`where_kept`] and [`logs`]: what it opened and called.
+//! - [`epics`], [`every`], [`chats`], [`looked_up`], [`find_chat`]: which there are; [`found`]
+//!   and [`ending`]: which of them a search finds.
+//! - [`liveness`], [`going`]: whether one goes.
+//! - [`line`](fn@line), [`outlay`], [`spending`]: how epics follow one another, and what a line of
+//!   them, or any others, spent.
+//! - [`checked`], [`picks_up`], [`foreign`], [`resumed`], [`attempted`]: what a run can pick up.
+//! - [`state`], [`replayable`]: what a resumable flow kept.
 
-mod reading;
+pub(crate) mod copying;
+mod files;
+mod going;
+mod json;
+mod lineage;
+mod listing;
+mod making;
+pub mod reading;
+mod replay;
+mod sessions;
+mod spend;
+mod taking;
 
-use std::fs::{File, OpenOptions};
-use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
-use hmz_wire::pyjson::{self, Style};
 use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 use time::macros::format_description;
 
-use crate::places::{FileLock, Places};
-use crate::seam::Failure;
-use crate::seam::record::{ChatBegins, Ending, EpicBegins, Record, Records, SessionLine};
 use crate::session::lock;
 
-pub use reading::{Agent, Had, Kept, find_chat, read_chat, where_kept};
+pub use copying::{adopted, forked, logs, opened, reached};
+pub use files::{appended, creates, synced};
+pub use going::{Alone, Liveness, alone, going, liveness, note, settled, settles};
+pub use lineage::{ACCOUNTING, certified, first, line, outlay, predecessor};
+pub use listing::{
+    ENDINGS, RUNNING, UNFINISHED, attempted, chats, chatted, ending, epics, every, find_chat,
+    found, looked_up, newest, resumed,
+};
+pub use making::Making;
+pub use reading::{
+    Agent, Called, Event, Had, Kept, events, first_line, historical, read, read_chat, read_some,
+    recorded, records, session, sessions, tree, where_kept,
+};
+pub use replay::{
+    Call, HEADER, LOST, Past, State, framed, replayable, replayed, state, state_some,
+};
+pub use spend::{Spent, spending};
+pub use taking::{
+    Check, PICKING, Still, TAKEN, Taking, Uncarried, checked, claims, foreign, picking, picks_up,
+    taking, unclaimed,
+};
 
+/// The record of an epic, in its directory.
+pub const JOURNAL: &str = "epic.jsonl";
 /// The record of a chat, in its directory.
 pub const CHATTED: &str = "chat.jsonl";
+/// The journal of a resumable epic: what its flow kept, which a run picking it up goes on from.
+pub const RESUME: &str = "resume.jsonl";
 /// The file whose lock says the run a record is of goes on.
 pub const HELD: &str = ".held";
+/// What an imported epic keeps of the bundle it came in.
+pub const MANIFEST: &str = "manifest.json";
+/// What the runner of a record had to say of it.
+pub const HOST_LOG: &str = "host.log";
 /// Where a run's agents keep the conversations they open, a directory per CLI inside.
 pub const SESSIONS: &str = "sessions";
+/// Where the traces gathered of a run are kept.
+pub const TRACES: &str = "traces";
 /// What a session of this machine's own account is written under.
 pub const LOCAL: &str = "local";
+/// The event that says a run was copied as history, which is never gone on from.
+pub const MIGRATED: &str = "migrated";
 
 /// This moment as every file here writes one.
 pub fn now() -> String {
@@ -48,92 +110,77 @@ fn stamp() -> String {
     OffsetDateTime::from(*last).format(said).unwrap_or_default()
 }
 
-/// The directory under `chats` or `epics` that keeps what ran in one workspace.
+/// A new epic's or chat's name: the moment, and which of those begun in it by other processes.
+fn named_now() -> String {
+    format!("{}-{}", stamp(), hex::encode(rand::random::<[u8; 3]>()))
+}
+
+/// What an epic or a chat is called, which is its directory's name.
+fn name_of(at: &Path) -> String {
+    at.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// The directory under `chats` or `epics` that keeps what ran in one workspace, given as the
+/// path it leads to.
 pub fn under(kept: &Path, workspace: &Path) -> PathBuf {
-    let plain = |one: char| {
-        if one.is_ascii_alphanumeric() {
-            one
-        } else {
-            '-'
+    let mut flat = String::new();
+    for chunk in workspace.as_os_str().as_encoded_bytes().utf8_chunks() {
+        let plain = |one: char| {
+            if one.is_ascii_alphanumeric() {
+                one
+            } else {
+                '-'
+            }
+        };
+        flat.extend(chunk.valid().chars().map(plain));
+        flat.extend(chunk.invalid().iter().map(|_| '-'));
+    }
+    kept.join(flat)
+}
+
+/// The file one directory's own record is: an epic's, or a chat's.
+pub fn journal(at: &Path) -> PathBuf {
+    let own = at.join(JOURNAL);
+    if own.is_file() { own } else { at.join(CHATTED) }
+}
+
+/// Text as part of a file's name: each run of what is not plain in one made one dash.
+fn legible(said: &str) -> String {
+    let mut legible = String::new();
+    let mut dashed = false;
+    for one in said.chars() {
+        let plain = one.is_ascii_alphanumeric() || "._@-".contains(one);
+        if plain {
+            legible.push(one);
+        } else if !dashed {
+            legible.push('-');
         }
-    };
-    kept.join(
-        workspace
-            .to_string_lossy()
-            .chars()
-            .map(plain)
-            .collect::<String>(),
-    )
+        dashed = !plain;
+    }
+    legible.trim_matches('-').to_owned()
 }
 
 /// What a run calls one session: whose it is, what takes its turns, as which account, and the
 /// CLI's own id for it.
 pub fn called(agent: &str, backend: &str, provider: &str, ident: &str) -> String {
     let made = hex::encode(rand::random::<[u8; 4]>());
-    let or = |said: &str, other: &str| {
-        let said = if said.is_empty() { other } else { said };
-        let mut legible = String::new();
-        for one in said.chars() {
-            if one.is_ascii_alphanumeric() || "._@-".contains(one) {
-                legible.push(one);
-            } else if !legible.ends_with('\0') {
-                legible.push('\0');
-            }
-        }
-        legible.replace('\0', "-").trim_matches('-').to_owned()
-    };
+    let or = |said: &str, other: &str| legible(if said.is_empty() { other } else { said });
     let (agent, cli) = (or(agent, "agent"), or(backend, "cli"));
     format!("{agent}-{cli}@{}-{}", or(provider, LOCAL), or(ident, &made))
 }
 
-/// Appends one line to a record, whole, in one write, on a line of its own.
-///
-/// Where the record ends partway through a line, which a process that died writing it left,
-/// that is cut off where `cut`: for one alone to do that holds the record.
-pub fn appended(at: &Path, line: &Value, cut: bool, synced: bool) -> io::Result<()> {
-    let mut said = pyjson::dumps(line, Style::DEFAULT).into_bytes();
-    said.push(b'\n');
-    let mut file = OpenOptions::new()
-        .read(true)
-        .append(true)
-        .create(true)
-        .open(at)?;
-    let end = file.seek(SeekFrom::End(0))?;
-    if end > 0 {
-        let mut last = [0];
-        file.seek(SeekFrom::Start(end - 1))?;
-        file.read_exact(&mut last)?;
-        if last != *b"\n" {
-            if cut {
-                let whole = std::fs::read(at)?;
-                let kept = whole
-                    .iter()
-                    .rposition(|one| *one == b'\n')
-                    .map_or(0, |at| at + 1);
-                file.set_len(kept as u64)?;
-            } else {
-                said.insert(0, b'\n');
-            }
-        }
-    }
-    file.write_all(&said)?;
-    if synced { file.sync_all() } else { Ok(()) }
-}
-
-/// Makes what a file holds, or which names a directory holds, last a crash of the machine. A
-/// file system that syncs no directory is taken at its word.
-fn synced(at: &Path) -> io::Result<()> {
-    match File::open(at)?.sync_all() {
-        Err(why) if at.is_dir() => match why.raw_os_error() {
-            Some(libc::EINVAL | libc::ENOTSUP) => Ok(()),
-            _ => Err(why),
-        },
-        done => done,
-    }
+/// What the record of one call of a flow is called, beside that of the run it is part of.
+fn record_name(flow: &str, ident: &str) -> String {
+    let flow = legible(flow);
+    let flow = if flow.is_empty() { "flow" } else { &flow };
+    format!("epic.{flow}_{ident}.jsonl")
 }
 
 /// One line: the event, when, and what is said of it.
-fn line(event: &str, said: Map<String, Value>) -> Value {
+fn event(event: &str, said: Map<String, Value>) -> Value {
     let mut line = Map::new();
     line.insert("event".into(), json!(event));
     line.insert("at".into(), json!(now()));
@@ -141,219 +188,14 @@ fn line(event: &str, said: Map<String, Value>) -> Value {
     Value::Object(line)
 }
 
-/// Appends one line to a chat's record from outside whatever holds it.
-pub fn note(chat: &Path, event: &str, said: Map<String, Value>) -> io::Result<()> {
-    let only = FileLock::try_exclusive(&chat.join(HELD)).ok().flatten();
-    appended(
-        &chat.join(CHATTED),
-        &line(event, said),
-        only.is_some(),
-        false,
-    )
-}
-
-/// A record being written, and the lock that says so.
-struct Writing {
-    at: PathBuf,
-    /// Its lock while it goes, or None once it has ended or where it cannot be held; and
-    /// whether it has ended.
-    held: Mutex<(Option<FileLock>, bool)>,
-    writing: Mutex<()>,
-}
-
-impl Writing {
-    fn writes(&self, event: &str, said: Map<String, Value>, synced: bool) -> io::Result<()> {
-        let _alone = lock(&self.writing);
-        appended(&self.at.join(CHATTED), &line(event, said), false, synced)
-    }
-}
-
-impl Record for Writing {
-    fn path(&self) -> &Path {
-        &self.at
-    }
-
-    fn write(&self, event: &str, said: Map<String, Value>) -> io::Result<()> {
-        self.writes(event, said, false)
-    }
-
-    fn keep(&self, event: &str, said: Map<String, Value>) -> io::Result<()> {
-        self.writes(event, said, true)
-    }
-
-    fn session(&self, one: &SessionLine) -> io::Result<()> {
-        let own = self.at.join(SESSIONS).join(&one.backend);
-        let kept = one.kept.as_ref().unwrap_or(&own);
-        // Said from the record's directory for one kept in it, which may be moved whole.
-        let kept = kept.strip_prefix(&self.at).unwrap_or(kept);
-        let provider = if one.provider.is_empty() {
-            LOCAL
-        } else {
-            &one.provider
-        };
-        let mut said = Map::new();
-        said.insert("agent".into(), json!(one.agent));
-        said.insert("backend".into(), json!(one.backend));
-        said.insert("provider".into(), json!(provider));
-        said.insert("session".into(), json!(one.ident));
-        let name = called(&one.agent, &one.backend, &one.provider, &one.ident);
-        said.insert("name".into(), json!(name));
-        said.insert("where".into(), json!(kept.to_string_lossy()));
-        for (key, value) in [("parent", &one.parent), ("harness", &one.harness)] {
-            if !value.is_empty() {
-                said.insert(key.into(), json!(value));
-            }
-        }
-        if let Some(holder) = &one.holder {
-            said.insert("holder".into(), holder.clone());
-        }
-        self.write("opened", said)
-    }
-
-    fn held(&self, one: &SessionLine) -> io::Result<()> {
-        let name = called(&one.agent, &one.backend, &one.provider, &one.ident);
-        let mut said = Map::new();
-        said.insert("name".into(), json!(name));
-        said.insert("holder".into(), json!(one.holder));
-        self.write("held", said)
-    }
-
-    fn called(&self, _: &str, _: &str, _: bool) -> io::Result<Arc<dyn Record>> {
-        Err(io::Error::other("a chat calls no flow"))
-    }
-
-    fn end(&self, how: Ending) -> io::Result<()> {
-        let mut held = lock(&self.held);
-        if held.1 {
-            return Ok(());
-        }
-        held.1 = true;
-        let (how, error) = match how {
-            Ending::Done => ("done", String::new()),
-            Ending::Stopped => ("stopped", String::new()),
-            Ending::Failed(error) => ("failed", error),
-        };
-        let mut said = Map::new();
-        said.insert("how".into(), json!(how));
-        if !error.is_empty() {
-            said.insert("error".into(), json!(error));
-        }
-        let done = self.write("ended", said);
-        // Let go of once it says how it ended, and however that went.
-        held.0 = None;
-        done
-    }
-}
-
-/// Where the records of this machine are made.
-pub struct Making(pub Places);
-
-fn unmade(why: &io::Error) -> Failure {
-    Failure::refused(400, format!("The record cannot be made: {why}"))
-}
-
-impl Making {
-    /// Makes a record whole where nothing lists it, its lock held, and puts it in place.
-    fn made(&self, kept: &Path, began: Map<String, Value>) -> io::Result<Writing> {
-        let name = format!("{}-{}", stamp(), hex::encode(rand::random::<[u8; 3]>()));
-        std::fs::create_dir_all(kept)?;
-        let staging = kept.join(format!(".{name}"));
-        let at = staging.join(&name);
-        let put = || -> io::Result<_> {
-            std::fs::create_dir_all(&at)?;
-            // One whose lock cannot be held says no lock, rather than a free one.
-            let held = match FileLock::try_exclusive(&at.join(HELD)) {
-                Ok(held) => held,
-                Err(_) => {
-                    let _ = std::fs::remove_file(at.join(HELD));
-                    None
-                }
-            };
-            appended(&at.join(CHATTED), &line("began", began), false, true)?;
-            synced(&at)?;
-            std::fs::rename(&at, kept.join(&name))?;
-            Ok(held)
-        };
-        let held = put();
-        let _ = std::fs::remove_dir_all(&staging);
-        let held = held?;
-        // Whether or not its name lasts a crash, the chat is had.
-        let _ = synced(kept);
-        Ok(Writing {
-            at: kept.join(name),
-            held: Mutex::new((held, false)),
-            writing: Mutex::default(),
-        })
-    }
-}
-
-impl Records for Making {
-    fn chat(&self, begins: ChatBegins) -> Result<Arc<dyn Record>, Failure> {
-        let mut began = Map::new();
-        began.insert("task".into(), json!(begins.task));
-        began.insert(
-            "workspace".into(),
-            json!(begins.workspace.to_string_lossy()),
-        );
-        began.insert("pid".into(), json!(std::process::id()));
-        began.insert("agents".into(), json!([begins.agent]));
-        if !begins.backup.is_empty() {
-            began.insert("backup".into(), json!(begins.backup));
-        }
-        if begins.ai {
-            began.insert("ai".into(), json!(true));
-        }
-        for (key, value) in [
-            ("prefer", begins.prefer.as_deref().unwrap_or("")),
-            ("permission", begins.permission.as_deref().unwrap_or("")),
-            ("workdir", &begins.workdir),
-            ("env", &begins.env),
-        ] {
-            if !value.is_empty() {
-                began.insert(key.into(), json!(value));
-            }
-        }
-        let kept = under(&self.0.chats_dir(), &begins.workspace);
-        let made = self.made(&kept, began).map_err(|why| unmade(&why))?;
-        Ok(Arc::new(made))
-    }
-
-    fn reopen(&self, chat: &Path, task: &str) -> Result<Arc<dyn Record>, Failure> {
-        let name = chat.file_name().unwrap_or_default().to_string_lossy();
-        let held = match FileLock::try_exclusive(&chat.join(HELD)) {
-            Ok(Some(held)) => held,
-            // Carried on only by the one process that holds it.
-            held => {
-                let why = match held {
-                    Ok(_) => format!("{name} goes on in another process already"),
-                    Err(_) => format!("{name} cannot be carried on: its lock cannot be taken"),
-                };
-                return Err(Failure::refused(409, why));
-            }
-        };
-        let mut said = Map::new();
-        said.insert("task".into(), json!(task));
-        said.insert("pid".into(), json!(std::process::id()));
-        let goes = appended(&chat.join(CHATTED), &line("reopened", said), true, false);
-        goes.map_err(|why| unmade(&why))?;
-        Ok(Arc::new(Writing {
-            at: chat.to_owned(),
-            held: Mutex::new((Some(held), false)),
-            writing: Mutex::default(),
-        }))
-    }
-
-    fn epic(&self, _: EpicBegins) -> Result<Arc<dyn Record>, Failure> {
-        Err(Failure::new(
-            "InternalError",
-            "Epics are not written down yet.",
-        ))
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use std::fs::OpenOptions;
+    use std::io::Write;
+
     use super::*;
+    use crate::places::Places;
+    use crate::seam::record::{ChatBegins, Ending, Records, SessionLine};
 
     fn places(root: &Path) -> Places {
         let mut places = Places::resolve();

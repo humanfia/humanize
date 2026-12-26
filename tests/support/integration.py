@@ -53,7 +53,7 @@ def place_loop(name: str, at: Path) -> None:
     """Copies one stand-in loop into the directory that is to be its flow's.
 
     Its manifest is of format 1. The Python daemon reads format 0 alone, and is given the same
-    flow in it: no command of its own, and the function its entry is.
+    flow in it, with no command of its own.
     """
     shutil.copytree(
         FLOWS / name,
@@ -64,11 +64,7 @@ def place_loop(name: str, at: Path) -> None:
     if daemons.chosen() == daemons.PYTHON:
         manifest = at / "hmz.toml"
         said = manifest.read_text().replace('format = "1"', 'format = "0"')
-        said = re.sub(r"\[exec\]\ncommand = .*\n\n", "", said)
-        said = said.replace(
-            f"[entries.{name}]\n", f'[entries.{name}]\nfunction = "__init__:{name}"\n'
-        )
-        manifest.write_text(said)
+        manifest.write_text(re.sub(r"\[exec\]\ncommand = .*\n\n", "", said))
 
 
 def place_loops(at: Path) -> None:

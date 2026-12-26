@@ -1,1 +1,14 @@
-//! What a name of a flow means in a workspace, and what the flow it names declares.
+//! How flows, agents and environments are named, and what a name comes to in a workspace.
+
+pub mod fetching;
+pub mod finding;
+pub mod forking;
+pub mod given;
+pub mod known;
+pub mod manifests;
+pub mod naming;
+pub mod refs;
+pub mod roles;
+pub mod serving;
+pub mod setups;
+pub mod shelves;

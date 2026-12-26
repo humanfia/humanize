@@ -29,8 +29,7 @@ pytest_workers() {
 # controller) never causes in-place `cp` to fail with ETXTBSY ("Text file busy").
 restore_musl_debug_bins() {
   local stash="${RUNNER_TEMP:-/tmp}/musl-debug-bins"
-  if [[ "$(uname -s)" == Linux && -x "$stash/coganchor" && -x "$stash/hmz-connector" \
-    && -x "$stash/hmz-daemon" ]]; then
+  if [[ "$(uname -s)" == Linux && -x "$stash/coganchor" && -x "$stash/hmz-connector" && -x "$stash/hmz-daemon" ]]; then
     mkdir -p target/debug
     local bin tmp
     for bin in coganchor hmz-connector hmz-daemon; do
@@ -207,7 +206,7 @@ task_pkg_coganchor() {
   fi
 
   if [[ "$run_int" == true ]]; then
-    test -x target/debug/coganchor && test -x target/debug/hmz-connector
+    test -x target/debug/coganchor && test -x target/debug/hmz-connector && test -x target/debug/hmz-daemon
 
     # Landlock fences once while AppArmor still holds unprivileged user namespaces back.
     if [[ -n "${_COGANCHOR_ORIG_USERNS:-}" ]]; then
@@ -234,7 +233,7 @@ task_pkg_coganchor() {
 }
 
 task_pkg_coganchor_py() {
-  test -x target/debug/coganchor && test -x target/debug/hmz-connector
+  test -x target/debug/coganchor && test -x target/debug/hmz-connector && test -x target/debug/hmz-daemon
   task_pkg_python hmz-coganchor
 }
 
@@ -255,7 +254,7 @@ task_pkg_drivers() {
     uv run --frozen --all-extras pytest packages/hmz-drivers/tests/unit --durations=10
   fi
   if [[ "$run_int" == true ]]; then
-    test -x target/debug/coganchor && test -x target/debug/hmz-connector
+    test -x target/debug/coganchor && test -x target/debug/hmz-connector && test -x target/debug/hmz-daemon
     ensure_linux_userns_open
     uv run --frozen --all-extras pytest packages/hmz-drivers/tests/integration \
       --durations=25 --timeout-method=thread -o faulthandler_timeout=240
@@ -264,8 +263,7 @@ task_pkg_drivers() {
 
 task_topic() {
   local suite="$1"
-  test -x target/debug/coganchor && test -x target/debug/hmz-connector \
-    && test -x target/debug/hmz-daemon
+  test -x target/debug/coganchor && test -x target/debug/hmz-connector && test -x target/debug/hmz-daemon
   ensure_linux_userns_open
   if ! compgen -G "tests/integration/test_${suite}_*.py" >/dev/null; then
     echo "::notice::topic $suite has no tests yet"
@@ -294,10 +292,10 @@ task_runtime_linux_landlock() {
 
 task_runtime_macos_rust() {
   export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
-  cargo build --locked -p coganchor -p hmz-connector
-  cargo fmt --check -p coganchor -p hmz-connector
-  cargo clippy --locked -p coganchor -p hmz-connector --all-targets -- -D warnings
-  cargo test --locked -p coganchor -p hmz-connector
+  cargo build --locked -p coganchor -p hmz-connector -p hmz-daemon
+  cargo fmt --check -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon
+  cargo clippy --locked -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon --all-targets -- -D warnings
+  cargo test --locked -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon
 }
 
 task_runtime_macos_desktop() {

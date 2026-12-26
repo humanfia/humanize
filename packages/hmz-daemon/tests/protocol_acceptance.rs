@@ -26,15 +26,15 @@ fn req_daemon_001_002_015_cli_discover_and_strict_dispatch() {
 
     let _daemon = env.spawn_foreground();
 
-    // daemon.json conforms to daemon-record.schema.json
+    let mut client = RpcClient::connect(&env.sock());
+    let hello = client.hello();
+    assert!(hello.get("result").is_some(), "hello failed: {hello}");
+
+    // daemon.json, there once a call is answered, conforms to daemon-record.schema.json
     let rec: Value =
         serde_json::from_str(&std::fs::read_to_string(env.daemon_json()).unwrap()).unwrap();
     assert!(rec["pid"].as_i64().unwrap_or(0) > 0);
     assert_eq!(rec["protocol"].as_str(), Some("4.16.0"));
-
-    let mut client = RpcClient::connect(&env.sock());
-    let hello = client.hello();
-    assert!(hello.get("result").is_some(), "hello failed: {hello}");
 
     // REQ-DAEMON-001: rpc.discover returns canonical OpenRPC doc
     let disc = client.call("rpc.discover", json!({}));
@@ -139,6 +139,7 @@ fn req_daemon_006_to_009_and_inv_daemon_004_machines_and_runtimes() {
         "[runtimes.ssh.lab]\nhost = \"lab.example\"\n",
     )
     .unwrap();
+    env.env_driver("ssh");
 
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
@@ -191,6 +192,7 @@ fn req_daemon_006_to_009_and_inv_daemon_004_machines_and_runtimes() {
 #[test]
 fn req_daemon_010_016_flow_env_and_manifests() {
     let env = IsolatedEnv::new();
+    env.env_driver("ssh");
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
     assert!(client.hello().get("result").is_some());

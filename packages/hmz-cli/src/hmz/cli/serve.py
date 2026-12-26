@@ -25,6 +25,21 @@ __all__ = ["serve"]
 _BACKOFF_MIN = 1.0
 _BACKOFF_MAX = 60.0
 
+#: Runs the program after it as one that is told to end where the process named first, which
+#: started it, is no longer there: `PR_SET_PDEATHSIG`, kept across the exec.
+_TIED = """
+import ctypes, os, signal, sys
+ctypes.CDLL(None).prctl(1, ctypes.c_ulong(signal.SIGTERM))
+if os.getppid() == int(sys.argv[1]):
+    os.execv(sys.argv[2], sys.argv[2:])
+"""
+
+#: What to do about a service that skips a listener, its program being there for its user.
+_SERVICE_HINT = (
+    "A login service looks on the PATH `hmz service install` recorded: to record it again, "
+    "run `hmz service uninstall` and `hmz service install`."
+)
+
 
 @dataclass
 class _Child:
@@ -35,6 +50,8 @@ class _Child:
     proc: subprocess.Popen[bytes] | None = None
     backoff: float = _BACKOFF_MIN
     next_start: float = 0.0
+    #: Whether it has been this machine's controller, for `ctl`.
+    held: bool = False
 
 
 def _connector_kind(spec: str) -> str:
@@ -60,18 +77,36 @@ def _configured_listeners() -> list[str]:
         return []
 
 
-def _controller_running() -> bool:
+def _recorded() -> int | None:
+    """The controller written down as this machine's, where its process is there."""
     from hmz.cli._internal import where
 
-    at = where.at()
-    info = where.held(at)
-    if info.get("pid") is None:
-        return False
+    return where.held(where.at()).get("pid")
+
+
+def _controller() -> int | None:
+    """The controller this machine runs, where one answers."""
+    from hmz.cli._internal import where
+
+    pid = _recorded()
+    if pid is None:
+        return None
     try:
-        where.connects(at, 1.0).close()
+        where.connects(where.at(), 1.0).close()
     except OSError:
-        return False
-    return True
+        return None
+    return pid
+
+
+def _tied(argv: list[str]) -> list[str]:
+    """`argv`, ending with this process however that ends, where the system can have it so.
+
+    A connector left behind would hold its port against the next one's. On a Mac launchd ends
+    what a job leaves behind.
+    """
+    if not sys.platform.startswith("linux") or not sys.executable:
+        return argv
+    return [sys.executable, "-Ic", _TIED, str(os.getpid()), *argv]
 
 
 def _terminate_children(children: list[_Child]) -> None:
@@ -163,21 +198,20 @@ def serve(argv: list[str]) -> int:
         elif not args.quiet:
             print(
                 f"hmz serve: skipping configured listener {spec!r}: "
-                f"`hmz-connector` binary is not installed ({connector_bin.RELEASE_HINT})",
+                "`hmz-connector` binary is not installed "
+                f"({connector_bin.RELEASE_HINT} {_SERVICE_HINT})",
                 file=sys.stderr,
             )
 
     children: list[_Child] = []
-    if not _controller_running():
+    # A controller somebody else started, such as an `hmz serve` ended by force, is let be, and
+    # one is started here once it ends.
+    watched = _controller()
+    if watched is None:
         daemon_path = daemon_bin.found()
         if daemon_path is None:
             return missing_daemon("serve")
-        children.append(
-            _Child(
-                name="ctl",
-                argv=[str(daemon_path), "run"],
-            )
-        )
+        children.append(_Child(name="ctl", argv=[str(daemon_path), "run"]))
 
     if binary is not None:
         for spec in active_specs:
@@ -185,7 +219,7 @@ def serve(argv: list[str]) -> int:
             cmd = [str(binary), kind]
             if kind == "tcp":
                 cmd.append(spec.removeprefix("tcp://"))
-            children.append(_Child(name=f"connector-{kind}", argv=cmd))
+            children.append(_Child(name=f"connector-{kind}", argv=_tied(cmd)))
 
     stopping = False
 
@@ -195,9 +229,12 @@ def serve(argv: list[str]) -> int:
 
     old_int = signal.getsignal(signal.SIGINT)
     old_term = signal.getsignal(signal.SIGTERM)
+    old_hup = signal.getsignal(signal.SIGHUP)
     with contextlib.suppress(ValueError):
         signal.signal(signal.SIGINT, _stop)
         signal.signal(signal.SIGTERM, _stop)
+        # Ignored rather than handled, so that the connectors started here ignore it too.
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
 
     child_env = dict(os.environ)
     child_env.setdefault("HMZ_PYTHON", sys.executable)
@@ -205,9 +242,26 @@ def serve(argv: list[str]) -> int:
     try:
         while not stopping:
             now = time.monotonic()
-            for child in children:
+            if watched is not None and _recorded() != watched:
+                if not args.quiet:
+                    print(
+                        f"hmz serve: the controller (pid {watched}) ended; starting one",
+                        file=sys.stderr,
+                    )
+                watched = None
+                daemon_path = daemon_bin.found()
+                if daemon_path is None:
+                    return missing_daemon("serve")
+                # Not at once: its record goes before its hold on this machine does.
+                ctl = _Child(name="ctl", argv=[str(daemon_path), "run"])
+                ctl.next_start = now + _BACKOFF_MIN
+                children.insert(0, ctl)
+            for child in tuple(children):
                 if child.proc is None:
                     if now >= child.next_start:
+                        if child.name == "ctl" and (watched := _controller()):
+                            children.remove(child)
+                            continue
                         try:
                             is_connector = child.name.startswith("connector-")
                             child.proc = subprocess.Popen(
@@ -228,11 +282,20 @@ def serve(argv: list[str]) -> int:
                             )
                             return REFUSED
                 else:
+                    if child.name == "ctl" and not child.held:
+                        child.held = _recorded() == child.proc.pid
                     code = child.proc.poll()
                     if code is not None:
                         child.proc = None
                         if stopping:
                             break
+                        if child.name == "ctl":
+                            if not child.held and (watched := _controller()):
+                                # Another came first, which a client started.
+                                children.remove(child)
+                                continue
+                            print(f"hmz serve: ctl exited with {code}", file=sys.stderr)
+                            return REFUSED
                         if not args.quiet:
                             print(
                                 f"hmz serve: {child.name} exited with {code}; "
@@ -242,7 +305,7 @@ def serve(argv: list[str]) -> int:
                         child.next_start = now + child.backoff
                         child.backoff = min(child.backoff * 2.0, _BACKOFF_MAX)
             if not children:
-                # Controller was already running and no connectors configured; idle until signalled.
+                # Another's controller runs, and no connectors are configured.
                 time.sleep(0.25)
             else:
                 time.sleep(0.2)
@@ -253,4 +316,5 @@ def serve(argv: list[str]) -> int:
         with contextlib.suppress(ValueError):
             signal.signal(signal.SIGINT, old_int)
             signal.signal(signal.SIGTERM, old_term)
+            signal.signal(signal.SIGHUP, old_hup)
     return DONE

@@ -72,6 +72,16 @@ pub fn answered(name: &str, answer: &Value) {
     );
 }
 
+/// Holds a `settings.toml` the daemon wrote to its schema.
+pub fn kept(at: &std::path::Path) {
+    static SCHEMA: LazyLock<Validator> = LazyLock::new(|| {
+        let said = include_str!("../../../../protocol/daemon/schemas/settings.schema.json");
+        jsonschema::validator_for(&serde_json::from_str(said).unwrap()).unwrap()
+    });
+    let held = hmz_daemon::store::settings::read_settings_json(at).unwrap();
+    holds(&SCHEMA, &held, "settings.toml");
+}
+
 /// Holds a notification to what it states.
 pub fn told(said: &Value) {
     let name = said["method"].as_str().unwrap();

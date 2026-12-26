@@ -1,9 +1,10 @@
 """Which daemon the black-box tests run, and the parts of the Rust one they still wait for.
 
-`hmz`, the page's server and the SDK each find `hmz-daemon` by themselves: where `daemon` of the
-settings names one, on `PATH`, else in this checkout's `target/`. A run of the suite is over the
-Rust one there. `--daemon=python` puts ahead of it on `PATH` a program of the same name that
-starts the Python daemon of `target/oracle`, which says what the Rust one is to do.
+`hmz`, the page's server and the SDK each find `hmz-daemon` by themselves: installed beside them,
+on `PATH`, else in this checkout's `target/`. A run of the suite is over the Rust one there: the
+package `hmz-daemon` a checkout installs holds no program. `--daemon=python` puts first on `PATH`
+a program of the same name that starts the Python daemon of `target/oracle`, which says what the
+Rust one is to do.
 
 `due.tsv` beside this names each test the Rust daemon does not pass yet and the part it waits
 for. Each is run all the same and expected to fail, strictly: one that passes fails the run until

@@ -49,6 +49,9 @@ chat.titles = false
 #: How long anything here waits for what should come.
 PATIENCE = 15.0
 
+#: What each side starts under, and writes its files' modes by, whoever runs this.
+UMASK = 0o022
+
 
 class Session:
     """One session with a daemon, whose every message is kept."""
@@ -195,7 +198,9 @@ class Side:
 
     def settings(self, text: str) -> None:
         """Writes the settings file, after what keeps every home quiet."""
-        (self.config / "hmz/settings.toml").write_text(QUIET + text)
+        at = self.config / "hmz/settings.toml"
+        at.write_text(QUIET + text)
+        at.chmod(0o666 & ~UMASK)
 
     def program(self, name: str, source: str) -> None:
         """Puts a Python program on PATH, a stand-in of a coding agent's."""
@@ -214,7 +219,7 @@ class Side:
         log = (self.root / "daemon.out").open("ab")
         self._daemon = subprocess.Popen(
             command, env=env, cwd=self.home, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-            start_new_session=True,
+            start_new_session=True, umask=UMASK,
         )  # fmt: skip
         until = time.monotonic() + PATIENCE
         while True:
@@ -266,6 +271,16 @@ class Side:
                 message = one["told"]
                 if message.get("type") in SNAPSHOTS:
                     sub["stands"][message["type"]] = message
+                elif message.get("type") == "live":
+                    # Said once what came before is told again: how much that was is a matter of
+                    # time, but it names the last of it.
+                    told = max(
+                        (one["seq"] for one in sub["records"] if "seq" in one),
+                        default=0,
+                    )
+                    sub["stands"]["live"] = {
+                        **message, "seq": "<last>" if message["seq"] == told else message["seq"],
+                    }  # fmt: skip
                 else:
                     sub["records"].append(message)
         files = {

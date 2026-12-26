@@ -1,0 +1,90 @@
+//! What a driver's process says of an open that is going on, and to whom.
+
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use hmz_wire::env::{OpenRequest, Owner};
+use serde_json::json;
+use tempfile::TempDir;
+use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
+
+use crate::envs::drivers::{Drivers, Host, config};
+use crate::plugins::{DiscoveredPlugin, Kind, load_manifest};
+
+/// The double of `tests/doubles/env`, from a copy of its own.
+fn double(held: &TempDir) -> Host {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/doubles/env");
+    for one in std::fs::read_dir(source).unwrap().map(Result::unwrap) {
+        std::fs::copy(one.path(), held.path().join(one.file_name())).unwrap();
+    }
+    let owner = Owner {
+        pid: 1,
+        started: "0".to_owned(),
+        run: None,
+    };
+    Host {
+        plugin: Arc::new(DiscoveredPlugin {
+            manifest: load_manifest(held.path(), Kind::Env).unwrap(),
+            origin: "user".to_owned(),
+            root: held.path().to_owned(),
+        }),
+        drivers: Drivers::new(owner),
+    }
+}
+
+fn request(name: &str) -> OpenRequest {
+    let asked = json!({"name": name, "machine": name, "role": "", "workdir": "/"});
+    serde_json::from_value(asked).unwrap()
+}
+
+/// REQ-ENVDRV-005, scenario "Streaming progress notifications during env.open": each open is told
+/// what is said of it, and of no other, while it is going on.
+#[tokio::test(flavor = "multi_thread")]
+async fn each_open_hears_its_own_progress() {
+    let held = TempDir::new().unwrap();
+    let host = double(&held);
+    let (given_up, waits) = (
+        CancellationToken::new(),
+        config("", &json!({"does": "wait"})),
+    );
+    let said: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (tells, told) = oneshot::channel();
+    let tells = Mutex::new(Some(tells));
+
+    let waiting = {
+        let (host, given_up) = (host.clone(), given_up.clone());
+        let hears = Arc::new(move |line: &str| {
+            let tells = tells.lock().unwrap().take().expect("it is told once");
+            tells.send(line.to_owned()).unwrap();
+        });
+        tokio::spawn(async move { host.open(&waits, &request("one"), hears, &given_up).await })
+    };
+    assert_eq!(told.await.unwrap(), "bringing up one");
+    let kept = said.clone();
+    let hears = Arc::new(move |line: &str| kept.lock().unwrap().push(line.to_owned()));
+    let (opens, two) = (config("", &json!(null)), request("two"));
+    let sandbox = host
+        .open(&opens, &two, hears, &CancellationToken::new())
+        .await;
+
+    assert_eq!(sandbox.unwrap().handle, "two");
+    assert_eq!(*said.lock().unwrap(), ["bringing up two"]);
+    given_up.cancel();
+    assert!(waiting.await.unwrap().unwrap_err().is_cancelled());
+    host.drivers.close().await;
+}
+
+/// REQ-ENVDRV-021: a driver that cannot be asked does not say whether its machines can fence.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_that_cannot_be_asked_says_nothing_of_fences() {
+    let held = TempDir::new().unwrap();
+    let host = double(&held);
+    let fences = config("a", &json!({"unfenced": true}));
+    assert_eq!(host.unfenced(&fences).await, Some(true));
+    host.drivers.close().await;
+
+    std::fs::remove_file(held.path().join("env_driver.py")).unwrap();
+
+    assert_eq!(host.unfenced(&fences).await, None);
+}

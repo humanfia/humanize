@@ -25,7 +25,6 @@ not while the scheduler places its task and the node pulls its image.
 
 from __future__ import annotations
 
-import contextlib
 import errno
 import json
 import os
@@ -41,6 +40,7 @@ from hmz.coganchor import AnchorConfig
 from hmz.coganchor.places import ISOLATED, MANAGED, REMOTE
 from hmz.coganchor.transport import Endpoint, Target, idling
 
+from . import asking
 from .base import MachineBase, MachineConfig
 from .docker import CPUS, GPUS, MEMORY, Allocation, bound, info, whose
 
@@ -244,7 +244,7 @@ def nodes(endpoint: str = "local", seconds: float | None = None) -> list[Node]:
     """
     where = Endpoint.parse(endpoint)
     began = time.monotonic()
-    listed = _asked(where.docker("node", "ls", "--quiet"), seconds)
+    listed = asking.run(where.docker("node", "ls", "--quiet"), seconds)
     if listed.returncode != 0:
         raise OSError(f"could not ask {where} for its nodes: {listed.stderr.strip()}")
     ids = listed.stdout.split()
@@ -279,7 +279,7 @@ def services(
     where = Endpoint.parse(endpoint)
     wanted = [f"label={_LABEL}"]
     wanted += [f"label={key}={value}" for key, value in (labels or {}).items()]
-    listed = _asked(
+    listed = asking.run(
         where.docker(
             "service",
             "ls",
@@ -299,6 +299,11 @@ def services(
     ]
 
 
+def gone(service: str) -> tuple[str, ...]:
+    """What a manager says of a service it has not got, in lower case."""
+    return ("no such service", f"service {service.lower()} not found")
+
+
 def _inspected(
     where: Endpoint, argv: Sequence[str], seconds: float | None
 ) -> list[dict[str, Any]]:
@@ -307,7 +312,7 @@ def _inspected(
     Raises:
       OSError: If it could not be asked, or said something else it could not do.
     """
-    said = _asked(where.docker(*argv), seconds)
+    said = asking.run(where.docker(*argv), seconds)
     trouble = [
         line
         for line in said.stderr.splitlines()
@@ -524,16 +529,25 @@ class Swarm(MachineBase):
             raise
         return anchor
 
-    def stop(self) -> None:
-        """Removes the service, and with it its task, leaving the workspace as it was left."""
-        if self._mirror is None:
-            return
-        if self._service:
-            with contextlib.suppress(OSError):
-                _asked(self._endpoint.docker("service", "rm", self._service), 60.0)
+    def stop(self) -> str | None:
+        """Removes the service, and with it its task, leaving the workspace as it was left.
+
+        Returns:
+          None, or why the service may still be there: its manager did not remove it within a
+          minute, or would not.
+        """
+        if self._mirror is not None:
+            self._mirror.cleanup()
+            self._mirror = None
+        service = self._service
+        if not service:
+            return None
+        why = asking.removed(
+            self._endpoint.docker("service", "rm", service), 60.0, gone(service)
+        )
+        if why is None:
             self._service = ""
-        self._mirror.cleanup()
-        self._mirror = None
+        return why
 
     def _landed(self, manager: str) -> Placed:
         """Waits for the task to be running, and says where.
@@ -589,7 +603,7 @@ class Swarm(MachineBase):
 
     def _task(self) -> dict[str, Any]:
         """The service's task as it is now, or one not yet made."""
-        listed = _asked(
+        listed = asking.run(
             self._endpoint.docker(
                 "service", "ps", "--quiet", "--no-trunc", self._service
             ),

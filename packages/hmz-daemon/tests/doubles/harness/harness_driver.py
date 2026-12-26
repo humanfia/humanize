@@ -6,12 +6,28 @@
 - `big <n>` answers n letters, by reference where they would not fit a line.
 - `fail <kind> <why>` fails the turn.
 - `die` ends the process.
+- `do <json>` takes the steps of a list, one after the other. A list of lists has one for each time
+  the prompt is heard, in whatever process, the last again after that; an object has either for
+  each harness, by its id. A step is an object of:
+  - `say`, `text` as it is said, or `event`, any kind of it, with its `text` and `whose`;
+  - `charge`, what the attempt has spent in all: `{model: kinds}` or the members of a charge;
+  - `late`, the same of the attempt before this one, wherever it was taken in this process;
+  - `hook`, a moment put to the owner, or `tool`, a call of a tool: what it answers is said as text;
+  - `after`, a moment put to the owner once the turn is over;
+  - `wait`, for a word put into the turn, which it `took`, or `deaf`, for as long but taking none;
+  - `fail`, a kind, with its `why` and the `data` it is said with;
+  - `die`; and `answer`, with `cut`, `model` and `effort`.
+
+No session is opened while there is a file `held` beside this one.
+
+An agent at the model `refused` cannot be configured, and one at the effort `odd` neither.
 
 Any other prompt is answered with itself. Every message heard is kept in `heard.jsonl` beside this
 file.
 """
 
 import base64
+import contextlib
 import hashlib
 import itertools
 import json
@@ -19,6 +35,8 @@ import os
 import queue
 import sys
 import threading
+import time
+import tomllib
 from pathlib import Path
 
 LONGEST = 16_777_216
@@ -30,6 +48,8 @@ numbers = itertools.count(1)
 asked: dict[str, queue.Queue] = {}
 sessions: dict[str, dict] = {}
 going: dict[tuple[str, str], queue.Queue] = {}
+#: The turns that take no word.
+deaf: set[tuple[str, str]] = set()
 #: Which turn each turn.start still unanswered is of, by the id of the call.
 turns: dict[object, tuple[str, str]] = {}
 
@@ -74,6 +94,100 @@ def kept(text: str) -> object:
     return {"$blob": {"id": blob, "size": len(data), "sha256": digest}}
 
 
+def charged(whose: dict, spent: dict) -> None:
+    if "models" not in spent:
+        spent = {"models": spent}
+    models = {
+        model: said if "kinds" in said else {"kinds": said}
+        for model, said in spent["models"].items()
+    }
+    usual = {"counting": "exact", "billing": "metered"}
+    tell(
+        {
+            "method": "turn.usage",
+            "params": {**whose, **usual, **spent, "models": models},
+        }
+    )
+
+
+def steps(script: str, harness: str) -> list[dict]:
+    """What a `do` comes to this time it is heard."""
+    read = json.loads(script)
+    if isinstance(read, dict):
+        read = read[harness]
+    if not read or isinstance(read[0], dict):
+        return read
+    heard = Path(__file__).with_name("heard.jsonl").read_bytes().splitlines()
+    said = [one["params"]["prompt"] for one in map(json.loads, heard) if starts(one)]
+    times = sum(1 for one in said if one.partition(" ")[2] == script)
+    return read[min(times, len(read)) - 1]
+
+
+def starts(message: dict) -> bool:
+    return message.get("method") == "turn.start"
+
+
+def later(session_id: str, turn_id: str, moment: dict) -> None:
+    """Puts a moment to the owner once a turn is over, whatever it answers."""
+    while (session_id, turn_id) in going:
+        time.sleep(0.001)
+    with contextlib.suppress(RefusedError):
+        ask("hook.invoke", session_id=session_id, turn_id=turn_id, moment=moment)
+
+
+def does(session_id: str, turn_id: str, script: str, words: queue.Queue) -> dict:
+    """Takes a turn step by step, and answers how it landed."""
+    session = sessions[session_id]
+    whose = {"session_id": session_id, "turn_id": turn_id}
+    before, session["last"] = session.get("last"), turn_id
+    said: list[str] = []
+
+    def says(kind: str, text: str, **more: object) -> None:
+        if kind == "text":
+            said.append(text)
+        event = {**whose, "kind": kind, "text": text, **more}
+        tell({"method": "turn.event", "params": event})
+
+    for step in steps(script, session["agent"]["harness"]):
+        match step:
+            case {"say": text}:
+                says("text", text)
+            case {"event": kind, "text": text, **more}:
+                says(kind, text, **more)
+            case {"charge": spent}:
+                charged(whose, spent)
+            case {"late": spent}:
+                charged({**whose, "turn_id": before}, spent)
+            case {"hook": moment}:
+                verdict = ask("hook.invoke", **whose, moment=moment)
+                says("text", json.dumps(verdict, sort_keys=True))
+            case {"after": moment}:
+                given = (session_id, turn_id, moment)
+                threading.Thread(target=later, args=given, daemon=True).start()
+            case {"tool": call}:
+                answer = ask("tool.invoke", **whose, call=call)
+                says("text", json.dumps(answer, sort_keys=True))
+            case {"wait": _} | {"deaf": _}:
+                if "deaf" in step:
+                    deaf.add((session_id, turn_id))
+                word = words.get()
+                if word is None:
+                    text = "\n".join(said)
+                    raise RefusedError(
+                        "Cancelled", "The turn was interrupted.", said=text
+                    )
+                says("took", word)
+            case {"fail": kind, "why": why, **data}:
+                raise RefusedError(kind, why, **data.get("data", {}))
+            case {"die": _}:
+                os._exit(3)
+            case {"answer": text, **landed}:
+                return {"text": text, **landed}
+            case _:
+                raise RefusedError("InternalError", f"There is no step {step}.")
+    return {"text": "\n".join(said)}
+
+
 def turned(session_id: str, turn_id: str, prompt: str, words: queue.Queue) -> object:
     whose = {"session_id": session_id, "turn_id": turn_id}
 
@@ -107,14 +221,74 @@ def turned(session_id: str, turn_id: str, prompt: str, words: queue.Queue) -> ob
     return kept(text)
 
 
+def checked(agent: dict) -> None:
+    if agent["model"] == "refused" or agent["effort"] == "odd":
+        why = f"no such {'model' if agent['model'] == 'refused' else 'effort'}"
+        raise RefusedError("HarnessUnrecoverable", why)
+
+
+def described() -> dict:
+    """What the driver is, read off its manifest: two copies of it are two harnesses."""
+    manifest = tomllib.loads(Path(__file__).with_name("hmz.toml").read_text())
+    efforts = manifest["driver"].get("efforts", ["max", "high", "medium", "low"])
+    profile = {
+        "name": manifest["id"],
+        "aliases": [manifest["id"], *manifest["driver"].get("aliases", [])],
+        "home_var": "DOUBLE_HOME",
+        "home_dir": ".double",
+        "logs": [],
+        "efforts": efforts,
+    }
+    none = ("models", "accounts", "mirror", "adoption", "tally", "install")
+    return {**dict.fromkeys(none), "profile": profile, "traces": False, "skills": False}
+
+
+def opened(params: dict) -> None:
+    while Path(__file__).with_name("held").exists():
+        time.sleep(0.001)
+    checked(params["agent"])
+    of = params.get("fork_of")
+    if of is not None and not sessions.get(of, {}).get("turns"):
+        raise RefusedError("SessionError", "It has taken no turn.")
+    at = params["placement"]["workdir"]
+    sessions[params["session_id"]] = {"agent": params["agent"], "turns": 0, "at": at}
+
+
 def serve(number: object, method: str, params: dict) -> dict:
     match method:
+        case "driver.info":
+            return described()
+        case "session.keep":
+            session = params["session_id"]
+            if not sessions[session]["turns"]:
+                raise RefusedError("SessionError", "It has not been named.")
+            at = str(Path(params["sessions"]) / "double")
+            kept = {"harness": sessions[session]["agent"]["harness"], "at": at}
+            return {**kept, "id": f"kept-{session[:8]}"}
+        case "session.move":
+            session, at = sessions[params["session_id"]], params["placement"]["workdir"]
+            if at.endswith("/nowhere"):
+                raise RefusedError("UnsupportedOperation", "It cannot be moved there.")
+            renamed, session["at"] = bool(session["turns"]) and at != session["at"], at
+            session["unnamed"] = renamed
+            return {"renamed": renamed}
         case "driver.hello":
             return {"protocol": "1"}
         case "driver.prepare":
             return {}
+        case "agent.check":
+            checked(params["agent"])
+            if params["agent"]["model"] == "gone":
+                raise RefusedError("HarnessUnrecoverable", "There is no model gone.")
+            unheld = "" if params["probe"] else "It was not asked."
+            held = {"holder": "native", "why": params["permission"]["preset"]}
+            counted = {
+                "counting": "accounted",
+                "uncounted": params["agent"]["strictness"],
+            }
+            return {**counted, "unheld": unheld, "prediction": held}
         case "session.open":
-            sessions[params["session_id"]] = {"agent": params["agent"], "turns": 0}
+            opened(params)
             return {}
         case "session.natives":
             about = {"about": "Says what it is told.", "how": "pass"}
@@ -127,6 +301,10 @@ def serve(number: object, method: str, params: dict) -> dict:
             if words is None:
                 raise RefusedError(
                     "SessionError", "That turn is over.", refusal="no-turn"
+                )
+            if (params["session_id"], params["turn_id"]) in deaf:
+                raise RefusedError(
+                    "SessionError", "It has none open.", refusal="between-turns"
                 )
             words.put(params["text"])
             return {}
@@ -141,13 +319,18 @@ def start(number: object, params: dict) -> dict:
     words = going[whose]
     session["turns"] += 1
     try:
-        if session["turns"] == 1:
-            conversation = f"conversation-{params['session_id'][:8]}"
+        if session["turns"] == 1 or session.pop("unnamed", False):
+            moved = f"-{session['turns']}" if session["turns"] > 1 else ""
+            conversation = f"conversation-{params['session_id'][:8]}{moved}"
             holder = {"kind": "none", "limitations": []}
             named = {"conversation": conversation, "holder": holder}
             ask("session.record", session_id=params["session_id"], **named)
-        text = turned(*whose, params["prompt"], words)
         model, effort = session["agent"]["model"], session["agent"]["effort"]
+        first, _, script = params["prompt"].partition(" ")
+        if first == "do":
+            landed = does(*whose, script, words)
+            return {"model": model, "effort": effort, **landed}
+        text = turned(*whose, params["prompt"], words)
         spent = {"kinds": {"input": 10, "output": 3}}
         charge = {"models": {model: spent}, "counting": "exact", "billing": "metered"}
         ids = {"session_id": params["session_id"], "turn_id": params["turn_id"]}
@@ -162,6 +345,10 @@ CODES = {
     "MethodNotFound": -32601,
     "InternalError": -32603,
     "Cancelled": -32800,
+    "HarnessContended": 409,
+    "HarnessSandboxed": 409,
+    "ModelUnavailable": 404,
+    "UnsupportedOperation": 409,
     "HarnessThrottled": 503,
     "HarnessRefused": 403,
     "HarnessUnrecoverable": 502,
@@ -173,7 +360,7 @@ def answers(number: object, method: str, params: dict) -> None:
     try:
         tell({"id": number, "result": serve(number, method, params)})
     except RefusedError as why:
-        code = CODES[why.data["kind"]]
+        code = CODES.get(why.data["kind"], 502)
         tell(
             {
                 "id": number,

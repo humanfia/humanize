@@ -1,5 +1,7 @@
 //! XDG and machine directory resolution, atomic file writes, and file locking.
 
+mod reaching;
+
 use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Write};
@@ -8,7 +10,10 @@ use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+
 use sha2::{Digest, Sha256};
+
+pub use reaching::{Reached, reached};
 
 #[derive(Debug, Clone)]
 pub struct Places {
@@ -20,23 +25,26 @@ pub struct Places {
 }
 
 impl Places {
-    /// Places of a test's own, each a directory of `root`.
+    /// Places of a test's own, each a directory of `root`; the machine directory is made, as a
+    /// daemon has it before it serves anybody.
     #[cfg(any(test, feature = "fakes"))]
     pub fn under(root: &Path) -> Self {
         let at = |name: &str| root.join(name).join("hmz");
-        Self {
+        let places = Self {
             config: at("config"),
             data: at("data"),
             state: at("state"),
             cache: at("cache"),
             machine: at("run"),
-        }
+        };
+        let mut makes = fs::DirBuilder::new();
+        let made = makes.recursive(true).mode(0o700).create(&places.machine);
+        made.expect("a test's machine directory");
+        places
     }
 
     pub fn resolve() -> Self {
-        let home = env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/tmp"));
+        let home = env::home_dir().unwrap_or_else(|| PathBuf::from("/tmp"));
 
         let xdg = |var: &str, default_sub: &str| -> PathBuf {
             if let Some(val) = env::var_os(var) {
@@ -64,13 +72,8 @@ impl Places {
     }
 
     pub fn ensure_dirs(&self) -> Result<()> {
-        for dir in [
-            &self.config,
-            &self.data,
-            &self.state,
-            &self.cache,
-            &self.machine,
-        ] {
+        ensure_own_dir(&self.machine)?;
+        for dir in [&self.config, &self.data, &self.state, &self.cache] {
             ensure_private_dir(dir)?;
         }
         ensure_private_dir(&self.machine.join("hosts"))?;
@@ -91,6 +94,10 @@ impl Places {
 
     pub fn daemon_lock(&self) -> PathBuf {
         self.machine.join("daemon.lock")
+    }
+
+    pub fn daemon_log(&self) -> PathBuf {
+        self.machine.join("daemon.log")
     }
 
     pub fn settings_toml(&self) -> PathBuf {
@@ -205,13 +212,13 @@ impl Places {
 /// What a machine directory is called, named at random by whoever asks first. Linked into place,
 /// so that of two that ask at once both read the name of one.
 fn named(machine: &Path) -> Result<String> {
+    ensure_own_dir(machine)?;
     let at = machine.join("name");
     if let Ok(said) = fs::read_to_string(&at)
         && !said.trim().is_empty()
     {
         return Ok(said.trim().to_owned());
     }
-    ensure_private_dir(machine)?;
     let made = uuid::Uuid::new_v4().simple().to_string();
     let beside = machine.join(format!(".name.{}.new", &made[..16]));
     let mut file = OpenOptions::new()
@@ -230,53 +237,91 @@ fn named(machine: &Path) -> Result<String> {
 }
 
 fn resolve_machine_dir() -> PathBuf {
-    let uid = nix::unistd::geteuid().as_raw();
-    if let Some(val) = env::var_os("XDG_RUNTIME_DIR") {
-        let p = PathBuf::from(val);
-        if p.is_absolute()
-            && let Ok(meta) = fs::metadata(&p)
-            && meta.is_dir()
-            && meta.uid() == uid
-        {
-            return p.join("hmz");
-        }
+    match runtime_dir() {
+        Some(at) => at.join("hmz"),
+        None => temporary().join(format!("hmz-{}", nix::unistd::getuid())),
     }
-    let tmp = env::var_os("TMPDIR")
-        .or_else(|| env::var_os("TEMP"))
-        .or_else(|| env::var_os("TMP"))
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| PathBuf::from("/tmp"));
-    tmp.join(format!("hmz-{uid}"))
 }
 
-pub fn ensure_private_dir(dir: &Path) -> Result<()> {
-    fs::create_dir_all(dir).with_context(|| format!("create dir {}", dir.display()))?;
-    let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+/// `XDG_RUNTIME_DIR`, where it names a whole path to a directory of this user's.
+pub fn runtime_dir() -> Option<PathBuf> {
+    let at = PathBuf::from(env::var_os("XDG_RUNTIME_DIR")?);
+    let found = at.is_absolute().then(|| fs::metadata(&at).ok())??;
+    let own = found.is_dir() && found.uid() == nix::unistd::getuid().as_raw();
+    own.then_some(at)
+}
+
+/// The temporary directory as every client of this machine's finds it: the first of these a file
+/// can be made in.
+pub fn temporary() -> PathBuf {
+    let named = ["TMPDIR", "TEMP", "TMP"].map(|name| env::var_os(name).map(PathBuf::from));
+    let usual = ["/tmp", "/var/tmp", "/usr/tmp"].map(|at| Some(PathBuf::from(at)));
+    let writable = |at: &PathBuf| {
+        use nix::unistd::{AccessFlags, access};
+        at.is_absolute() && at.is_dir() && access(at, AccessFlags::W_OK | AccessFlags::X_OK).is_ok()
+    };
+    let mut all = named.into_iter().chain(usual).flatten();
+    all.find(writable).unwrap_or_else(|| PathBuf::from("/tmp"))
+}
+
+/// Makes a directory, or takes one there that is this user's and that nobody else can write: in a
+/// temporary directory anybody may have put one there, to hand this user files of their own.
+pub fn ensure_own_dir(at: &Path) -> Result<()> {
+    match fs::DirBuilder::new().mode(0o700).create(at) {
+        Err(why) if why.kind() != ErrorKind::AlreadyExists => {
+            return Err(why).with_context(|| at.display().to_string());
+        }
+        _ => {}
+    }
+    let found = fs::symlink_metadata(at).with_context(|| at.display().to_string())?;
+    let own = found.is_dir() && found.uid() == nix::unistd::getuid().as_raw();
+    if !own || found.mode() & 0o022 != 0 {
+        let at = at.display();
+        bail!("{at} is not a directory only this user can write; remove it");
+    }
     Ok(())
 }
 
-/// Write a file atomically (temp file beside target, mode `mode`, fsync, rename).
+/// Makes a directory private to this user. One that cannot be made so, on a file system that is
+/// only read say, is taken as it is where nobody else can write it.
+pub fn ensure_private_dir(dir: &Path) -> Result<()> {
+    fs::create_dir_all(dir).with_context(|| format!("create dir {}", dir.display()))?;
+    if let Err(why) = fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+        && !fs::metadata(dir).is_ok_and(|found| found.mode() & 0o022 == 0)
+    {
+        return Err(why).with_context(|| format!("{} is not private", dir.display()));
+    }
+    Ok(())
+}
+
+/// Writes a file whole: beside it first, then in its place, so that whoever reads it finds the
+/// old one or the new one. Where it cannot, nothing is left beside it.
 pub fn atomic_write(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| anyhow::anyhow!("path has no parent: {}", path.display()))?;
     fs::create_dir_all(parent)?;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
-    let tmp_name = format!(".{name}.{}.hmz-tmp", uuid::Uuid::new_v4().simple());
-    let tmp_path = parent.join(tmp_name);
-    let mut f = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&tmp_path)
-        .with_context(|| format!("create temp {}", tmp_path.display()))?;
-    fs::set_permissions(&tmp_path, fs::Permissions::from_mode(mode))?;
-    f.write_all(bytes)?;
-    f.sync_all()?;
-    drop(f);
-    fs::rename(&tmp_path, path)
-        .with_context(|| format!("rename {} -> {}", tmp_path.display(), path.display()))?;
-    Ok(())
+    let beside = parent.join(format!(".{name}.{}.hmz-tmp", uuid::Uuid::new_v4().simple()));
+    let written = write_beside(&beside, bytes, mode).and_then(|()| {
+        fs::rename(&beside, path)
+            .with_context(|| format!("rename {} -> {}", beside.display(), path.display()))
+    });
+    if written.is_err() {
+        let _ = fs::remove_file(&beside);
+    }
+    written
+}
+
+fn write_beside(at: &Path, bytes: &[u8], mode: u32) -> Result<()> {
+    let mut opens = OpenOptions::new();
+    let opens = opens.write(true).create_new(true).mode(0o600);
+    let mut file = opens
+        .open(at)
+        .with_context(|| format!("create temp {}", at.display()))?;
+    file.set_permissions(fs::Permissions::from_mode(mode))?;
+    file.write_all(bytes)?;
+    Ok(file.sync_all()?)
 }
 
 /// Exclusive advisory `flock(2)` guard.
@@ -329,5 +374,68 @@ impl FileLock {
             );
         }
         Ok(Self { _file: file })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_that_cannot_be_put_in_place_leaves_nothing_beside_it() {
+        let root = tempfile::tempdir().unwrap();
+        let at = root.path().join("kept");
+        fs::create_dir(&at).unwrap();
+        fs::write(at.join("one"), "mine").unwrap();
+        assert!(atomic_write(&at, b"new", 0o600).is_err());
+        assert_eq!(fs::read_to_string(at.join("one")).unwrap(), "mine");
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+
+        let file = root.path().join("file");
+        atomic_write(&file, b"old", 0o644).unwrap();
+        atomic_write(&file, b"new", 0o600).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"new");
+        assert_eq!(file.metadata().unwrap().mode() & 0o777, 0o600);
+    }
+
+    /// openrpc.json, `session.hello`, `daemon`: a daemon goes by the name of a machine directory
+    /// only this user can write, looked at each time it is asked for.
+    #[test]
+    fn a_machine_directory_others_can_write_names_no_daemon() {
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
+        let named = places.daemon_id().unwrap();
+        let mode = |to: u32| {
+            let to = fs::Permissions::from_mode(to);
+            fs::set_permissions(&places.machine, to).unwrap();
+        };
+        let refused = || {
+            let why = places.daemon_id().unwrap_err().to_string();
+            let said = "is not a directory only this user can write; remove it";
+            assert!(why.ends_with(said), "{why}");
+        };
+        mode(0o777);
+        refused();
+        mode(0o700);
+        assert_eq!(places.daemon_id().unwrap(), named);
+        let elsewhere = root.path().join("elsewhere");
+        fs::rename(&places.machine, &elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &places.machine).unwrap();
+        refused();
+    }
+
+    #[test]
+    fn a_directory_that_cannot_be_made_private_is_refused() {
+        let shared = Path::new("/tmp");
+        let found = fs::metadata(shared).unwrap();
+        // Another's that anybody can write, which is only so for who may not change it.
+        if nix::unistd::getuid().is_root()
+            || found.uid() == nix::unistd::getuid().as_raw()
+            || found.mode() & 0o022 == 0
+        {
+            return;
+        }
+        let why = ensure_private_dir(shared).unwrap_err().to_string();
+        assert_eq!(why, "/tmp is not private");
     }
 }
