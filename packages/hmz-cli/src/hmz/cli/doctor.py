@@ -29,7 +29,7 @@ def _check_packages() -> dict[str, Any]:
     return {
         "name": "packages",
         "status": "ok",
-        "detail": f"installed: {', '.join(present) or 'core only'}",
+        "summary": f"installed: {', '.join(present) or 'core only'}",
         "packages": pkgs,
         "components": optional,
     }
@@ -43,14 +43,14 @@ def _check_connectors() -> dict[str, Any]:
         return {
             "name": "connectors",
             "status": "ok",
-            "detail": f"hmz-connector found at {binary} (stdio, tcp, p2p)",
+            "summary": f"hmz-connector found at {binary} (stdio, tcp, p2p)",
             "path": str(binary),
             "connectors": ["p2p", "stdio", "tcp"],
         }
     return {
         "name": "connectors",
         "status": "warn",
-        "detail": "hmz-connector binary not found on PATH",
+        "summary": "hmz-connector binary not found on PATH",
         "connectors": [],
     }
 
@@ -62,7 +62,7 @@ def _check_sockets() -> dict[str, Any]:
         runtime_dir = places.machine()
         daemon_sock = where.at() / where.SOCKET
     except OSError as why:
-        return {"name": "sockets", "status": "fail", "detail": str(why)}
+        return {"name": "sockets", "status": "fail", "summary": str(why)}
     ingress_sock = runtime_dir / "ingress.sock"
     coganchor_sock = runtime_dir / "coganchor.sock"
     sockets = {
@@ -77,7 +77,7 @@ def _check_sockets() -> dict[str, Any]:
     return {
         "name": "sockets",
         "status": "ok" if present else "warn",
-        "detail": (
+        "summary": (
             f"present: {', '.join(present)}"
             if present
             else f"no sockets found in {runtime_dir}"
@@ -92,13 +92,13 @@ def _check_coganchor() -> dict[str, Any]:
         return {
             "name": "coganchor",
             "status": "ok",
-            "detail": f"found at {binary}",
+            "summary": f"found at {binary}",
             "path": binary,
         }
     return {
         "name": "coganchor",
         "status": "warn",
-        "detail": "coganchor binary not found on PATH",
+        "summary": "coganchor binary not found on PATH",
     }
 
 
@@ -113,13 +113,13 @@ def _check_service() -> dict[str, Any]:
         return {
             "name": "service",
             "status": "warn",
-            "detail": f"login service not supported on {sys.platform}",
+            "summary": f"login service not supported on {sys.platform}",
         }
     installed = at.exists()
     return {
         "name": "service",
         "status": "ok" if installed else "warn",
-        "detail": f"installed at {at}" if installed else "not installed",
+        "summary": f"installed at {at}" if installed else "not installed",
         "path": str(at),
         "installed": installed,
     }
@@ -145,7 +145,7 @@ def _check_controller(target: str) -> tuple[dict[str, Any], bool]:
                 {
                     "name": "controller",
                     "status": "ok",
-                    "detail": f"reachable ({label})",
+                    "summary": f"reachable ({label})",
                     "target": label,
                 },
                 True,
@@ -155,7 +155,7 @@ def _check_controller(target: str) -> tuple[dict[str, Any], bool]:
             {
                 "name": "controller",
                 "status": "fail",
-                "detail": f"unknown target {label}",
+                "summary": f"unknown target {label}",
                 "target": label,
             },
             False,
@@ -165,7 +165,7 @@ def _check_controller(target: str) -> tuple[dict[str, Any], bool]:
             {
                 "name": "controller",
                 "status": "fail",
-                "detail": f"unreachable ({label}): {why}",
+                "summary": f"unreachable ({label}): {why}",
                 "target": label,
             },
             False,
@@ -224,7 +224,7 @@ def doctor(argv: list[str]) -> int:
     else:
         for check in checks:
             tag = check["status"].upper()
-            print(f"[{tag:4s}] {check['name']}: {check['detail']}")
+            print(f"[{tag:4s}] {check['name']}: {check['summary']}")
 
     if args.target and not reachable:
         return UNREACHED

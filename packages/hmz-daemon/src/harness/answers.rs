@@ -144,7 +144,7 @@ pub fn answered(why: Failure, fault: &str, offered: impl FnOnce() -> Option<Stri
 pub fn catalogue(model: &str, offered: Option<&Offered>) -> String {
     let held = offered.map_or(0, |one| one.models.len());
     let Some(offered) = offered.filter(|_| held > 0) else {
-        return "this account has not been checked for models; the \"check again\" button under \
+        return "this account has not been checked for models; the \"Refresh models\" button under \
                 its models checks it"
             .to_owned();
     };
@@ -156,12 +156,12 @@ pub fn catalogue(model: &str, offered: Option<&Offered>) -> String {
     if offered.models.iter().any(|one| one.name == model) {
         return format!(
             "the {held} models this account was last offered{asked} still list it, so that list \
-             is stale; the \"check again\" button under its models checks again"
+             is stale; the \"Refresh models\" button under its models checks again"
         );
     }
     format!(
-        "it is not among the {held} models this account was last offered{asked}; the \"check \
-         again\" button under its models checks again, and lists what it can run"
+        "it is not among the {held} models this account was last offered{asked}; the \"Refresh \
+         models\" button under its models checks again, and lists what it can run"
     )
 }
 
