@@ -69,11 +69,11 @@ async fn a_worker_no_epic_takes_is_ended() {
     let flow = bench.launch.flow.at.clone();
     let serves = tokio::spawn(async move { answers().serves(&flow).await });
     let ready = asked(&bench).await;
-    assert!(bench.is_up() && !bench.workers.are_gone());
+    assert!(bench.is_up() && bench.workers.gone().is_none());
     drop(ready);
     gone(&bench).await;
     serves.await.unwrap();
-    until("it is not counted", || bench.workers.are_gone()).await;
+    until("it is not counted", || bench.workers.gone().is_some()).await;
 }
 
 /// Kept or running, it is told to stop as this process goes, and killed 20 s after.
@@ -113,7 +113,7 @@ async fn an_epic_that_is_stopped_waits_for_no_worker_it_never_used() {
     let ran = running.run(bench.told.clone());
     let ran = tokio::time::timeout(Duration::from_secs(10), ran).await;
     assert_eq!(ran.expect("it ends").unwrap(), Outcome::Stopped);
-    assert!(bench.is_up() && !bench.workers.are_gone());
+    assert!(bench.is_up() && bench.workers.gone().is_none());
     bench.passes(21).await;
     gone(&bench).await;
 }
@@ -198,7 +198,7 @@ async fn an_epic_whose_worker_cannot_be_kept_starts_another() {
         if case != "elsewhere" {
             // SAFETY: a plain system call; the process is one this test started.
             unsafe { libc::kill(worker, libc::SIGKILL) };
-            until("it is lost", || bench.workers.are_gone()).await;
+            until("it is lost", || bench.workers.gone().is_some()).await;
             first.abort();
         }
         let running = match running {

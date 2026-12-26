@@ -16,7 +16,7 @@ use super::descent;
 use super::socket::Socket;
 use super::talk::{Dispatch, Fate, Talk};
 use super::there::There;
-use super::workers::Workers;
+use super::workers::{Workers, over};
 use crate::going::Held;
 use crate::places::Places;
 use crate::plugins::python as interpreter;
@@ -126,7 +126,11 @@ impl Worker {
         workers: &Workers,
     ) -> Result<Self, Failure> {
         let held = workers.hold()?;
-        let launch = launch(flow, workspace).await?;
+        let launch = tokio::select! {
+            biased;
+            () = workers.over() => return Err(over()),
+            launch = launch(flow, workspace) => launch?,
+        };
         let socket = Socket::open(&places.machine, talk.clone(), dispatch);
         let socket = socket.map_err(|why| {
             unstarted(format!(

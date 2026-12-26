@@ -1,5 +1,7 @@
 //! The flow workers this process started, so that none of them is left as it goes.
 
+use std::time::Duration;
+
 use hmz_wire::flow::ErrorKind;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
@@ -32,9 +34,9 @@ impl Workers {
         Ok(held)
     }
 
-    /// Whether each is gone, or was killed.
-    pub fn are_gone(&self) -> bool {
-        self.there.over().is_some()
+    /// For how long each has been gone, or None while one is there.
+    pub fn gone(&self) -> Option<Duration> {
+        self.there.over()
     }
 
     /// Waits until they are over: whoever holds one is to end it then.

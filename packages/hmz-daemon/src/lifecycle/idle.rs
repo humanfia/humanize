@@ -6,6 +6,7 @@ use tokio::time::Instant;
 
 use crate::api::DaemonApp;
 use crate::backup::Kept;
+use crate::flow::Workers;
 use crate::going::Going;
 
 /// How long it stays with nobody left, and with nobody ever come.
@@ -48,11 +49,13 @@ impl Idle {
     }
 }
 
-/// For how long nobody has been served, and no call of one that went has been going on, or None
-/// while one is; and whether anybody ever was.
+/// For how long nobody has been served, no call of one that went has been going on, and no worker
+/// asked for one has been there, or None while one is; and whether anybody ever was served.
 fn served(app: &DaemonApp) -> (Option<Duration>, bool) {
-    let ((alone, ever), over) = (app.sessions.alone(), app.part::<Going>().over());
-    (alone.zip(over).map(|(alone, over)| alone.min(over)), ever)
+    let (alone, ever) = app.sessions.alone();
+    let (calls, workers) = (app.part::<Going>().over(), app.part::<Workers>().gone());
+    let least = || Some(alone?.min(calls?).min(workers?));
+    (least(), ever)
 }
 
 /// Whether nobody is served and no host is held, and have not been for long enough.
@@ -198,6 +201,26 @@ mod tests {
         drop(Client::new(&home.app, "cli").await);
         assert_eq!(home.goes().await, None);
         drop(going);
+        home.goes_after(2.0).await;
+    }
+
+    /// REQ-DAEMON-027: the worker of a flow a client that left had asked is slow to go, which is
+    /// waited for while others are served; so it is with runners, and a later release installed.
+    #[tokio::test(start_paused = true)]
+    async fn req_daemon_027_a_worker_is_still_there() {
+        let mut home = Home::new();
+        let workers = home.app.part::<Workers>();
+        let worker = workers.hold().unwrap();
+        drop(Client::new(&home.app, "cli").await);
+        assert_eq!(home.goes().await, None);
+        drop(worker);
+        home.goes_after(2.0).await;
+
+        let _runner = Client::runner(&home.app, "").await;
+        home.later.set(true);
+        let worker = workers.hold().unwrap();
+        assert_eq!(home.goes().await, None);
+        drop(worker);
         home.goes_after(2.0).await;
     }
 
