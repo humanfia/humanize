@@ -1,0 +1,55 @@
+# Proxies the connector takes in small letters
+
+Nothing here is in force, and nothing of it has been asked before. Each proposal can be taken or
+refused by itself. The numbers go on from those of the proposals approved
+at b7c5f4158. Code is named by its path under `packages`; "the Python daemon" is the one this
+daemon replaces, at 3c92922b0.
+
+## Compatibility
+
+- **Level:** `non-breaking`
+- **Migration:** None.
+
+## Proposals
+
+### N3 Proxy variables in small letters
+
+- **What:** The connector goes by `http_proxy`, `https_proxy`, `all_proxy` and `no_proxy` too, where the same name in capitals is not set, for every way of finding the other side (nostr, WebTorrent, IPFS). D20 of the daemon's proposals asks the same for it.
+- **Where:** The IPFS medium does so already, by its library (`hmz-connector/src/p2p/ipns.rs:35`, reqwest). nostr and WebTorrent read the capital names alone (`hmz-connector/src/p2p/dialing.rs`, `proxy_for`) and are to be changed. `effects.yaml` and hmz-connector(1) name the capitals.
+- **Before the migration:** IPFS as today; the other two went by no proxy.
+- **If refused:** Where only the small names are set, as many systems do, nostr and WebTorrent go straight, which a network that needs a proxy blocks; and IPFS has to be made to ignore them.
+- **Advice:** Take it.
+
+## Inbound Contract Diff
+
+N3, `hmz-connector.1.scd`:
+
+```diff
+ *HTTP_PROXY*, *HTTPS_PROXY*, *ALL_PROXY*, *NO_PROXY*
+-	Proxy settings respected by signaling medium HTTP/WebSocket clients.
++	Proxy settings respected by signaling medium HTTP/WebSocket clients. The
++	same names in small letters are read where these are not set.
+```
+
+## Outbound Effects Diff
+
+```diff
+ N3, in `env.read`
++    # http_proxy, https_proxy, all_proxy and no_proxy, which this file has no form for: each read where the same name in capitals is not set
+```
+
+## ADDED Requirements
+
+### Requirement: REQ-CON-008 Proxies named in small letters
+
+WHERE a proxy variable is set in small letters and not in capitals, the connector SHALL take it for every signaling medium as it takes the one in capitals.
+
+#### Scenario: Only the small name is set
+- **GIVEN** `https_proxy` naming a proxy, and none of the names in capitals set
+- **WHEN** `hmz-connector` looks for the other side over nostr, WebTorrent and IPFS
+- **THEN** each of its `https` and `wss` connections is asked of that proxy
+
+#### Scenario: Both names are set
+- **GIVEN** `HTTPS_PROXY` and `https_proxy` naming two proxies
+- **WHEN** such a connection is made
+- **THEN** it is asked of the one `HTTPS_PROXY` names

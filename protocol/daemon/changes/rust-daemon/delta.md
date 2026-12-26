@@ -1,0 +1,213 @@
+# What the Rust daemon does that the contract still does not say
+
+Nothing here is in force, and nothing of it has been asked before. Each proposal can be taken or
+refused by itself. The numbers go on from those of the proposals approved
+at b7c5f4158. Code is named by its path under `packages`; "the Python daemon" is the one this
+daemon replaces, at 3c92922b0.
+
+## Compatibility
+
+- **Level:** `additive`
+- **Migration:** None for a client but D19's: a skill a flow names by `http://` or `git://` is to be named by `https://` or `ssh://`. `info.version` stays 4.16.0: the last release has 4.14.0, so 4.16.0 is still to be released and takes these in.
+
+## Proposals
+
+### D17 What a backup's git started is killed with it
+
+- **What:** Where the `git` of a backup is out of time, or the epic's process has waited for it as long as it does, not only that `git` is killed but also what it started: a hook, Git LFS, `ssh`, a credential helper. To find those the daemon reads the table of processes.
+- **Where:** `store/running.rs` and `flow/descent.rs` on the branch `unit/16c-ends`, held until this is decided. Killed are only descendants of that `git` that are in its process group or in that of the epic's process; no environment is read for it. The contract allows killing the `git` itself and reading the table already.
+- **Python daemon:** It killed `git` alone.
+- **If refused:** A hook or an upload that hangs runs on after the backup was given up, with nobody to end it, and each later backup may leave one more.
+- **Advice:** Take it.
+
+### D18 A runner told of a start while it is checked
+
+- **What:** One more call on the link between the daemon and its own runner, `ready`: the daemon says which start is being checked, and the runner starts meanwhile what that start will need. It starts no epic, and a client sees nothing of it.
+- **Where:** `hosts/hosted.rs` and `runner_link/mod.rs` on the branch `unit/04g-ready`, held until this is decided. `openrpc.json` lists every call of that link under `runners.hello`, and this one is not among them.
+- **Python daemon:** No.
+- **If refused:** An epic takes longer to start, and nothing else is lost. Measured by itself (median time of `epic.start`, debug builds, a busy machine): one start takes 2.8 s without it and 1.6 s with it (the Python daemon 1.3 s); of four at once each takes 3.9 s and 2.4 s (1.5 s); right after a `flows.check`, 2.3 s and 2.0 s (1.3 s).
+- **Advice:** Take it.
+
+### D19 Skills of a repository a flow names
+
+- **What:** A role may name a skill, or all skills, of a repository by its URL. The daemon fetches it, from any host, as the flow is installed or as an epic starts, over `https` or `ssh`. It refuses any other scheme, as REQ-DAEMON-047 has it for flows.
+- **Where:** `hmz-daemon/src/catalog/skills/mod.rs:135-147` and `hmz-daemon/src/flow/skills.rs:174-206` hand the URL to `git clone` as it is written, whatever its scheme. `effects.yaml` lists `https://github.com:443/{owner}/{repo}` for skills and nothing else; `docs/builder/skills.md` promises any git URL. The refusal is still to be written.
+- **Python daemon:** It took every scheme `git` takes.
+- **If refused:** The code is to be held to what the contract allows today, skills of github.com over `https`: those on a company's own server, and those in a private repository reached over `ssh`, cannot be used any more.
+- **Advice:** Take it. A skill tells an agent what to do and may hold programs the agent runs, so it is to come as protected as a flow.
+
+### D20 Proxy variables in small letters
+
+- **What:** The daemon goes by `http_proxy`, `https_proxy`, `all_proxy` and `no_proxy` as it does by the same names in capitals: for `git`, for the price list and for the news of releases. It belongs to N3 of the connector's proposals.
+- **Where:** `hmz-daemon/src/catalog/git.rs:26-36` hands `git` only the variables it lists; `hmz-daemon/src/catalogue/source.rs:57` still uses no proxy at all. The code is still to be written.
+- **Python daemon:** Yes, every variable in either spelling, for both.
+- **If refused:** Where only the small names are set, as many systems do, flows, drivers and backups cannot be fetched or sent behind a proxy, and new prices and releases are not seen.
+- **Advice:** Take it, together with N3.
+
+### D21 A certificate only `git` is told of
+
+- **What:** `git` is handed `GIT_SSL_CAINFO`, the file of certificates it is to trust.
+- **Where:** `hmz-daemon/src/catalog/git.rs:26-36` leaves it out. The line is still to be written.
+- **Python daemon:** Yes: it handed `git` its whole environment.
+- **If refused:** Whoever named the certificate of a company by this variable alone can fetch no flow or driver over `https`. Whoever set `http.sslCAInfo` in git's own configuration is not touched.
+- **Advice:** Take it.
+
+### D22 Words that contradict what is approved
+
+- **What:** REQ-DAEMON-045 has every harness asked for its models as the daemon starts, while the setting `scan_harnesses` turns that off; the description of `epic.start` tells of `409` alone, while `400` was added; that of a runner's record says the runner alone writes it, while the daemon adds `group_killed`; and the comment beside `"{python}"` names `-Pc` alone, while one of the three is run with `-BPc`.
+- **Where:** `behavior.md`; `openrpc.json`; `schemas/runner-record.schema.json`; `effects.yaml`; `hmz-daemon/src/nous/scan.rs:131`, `hmz-daemon/src/plugins/python.rs:109`.
+- **Python daemon:** It had the setting too.
+- **If refused:** Nothing breaks; the documents contradict each other or the code.
+- **Advice:** Take it.
+
+## Inbound Contract Diff
+
+D18, `openrpc.json`, the description of `runners.hello`:
+
+```diff
+-`status`; `detach_all` answering {let_go}; the notification `close`)
++`status`; `ready` {client, said} answering {}: an `ask` whose `said` is a start saying the same may follow. The runner may admit it meanwhile, which starts no epic, records nothing and reaches no env; it is given up, with all it started, once the call is cancelled, the link closes or the host is closed. A runner that has no such method changes nothing; `detach_all` answering {let_go}; the notification `close`)
+```
+
+D22, `openrpc.json`, a sentence before one of `epic.start`:
+
+```diff
+-Refused 409 while an epic is going or starting
++Refused 400 for a `flow_env` that is no env spec. Refused 409 while an epic is going or starting
+```
+
+D22, `schemas/runner-record.schema.json`, the description:
+
+```diff
+-atomic replacement as it starts and as it ends, guarded by
++atomic replacement as it starts and as it ends, and with `group_killed` by a daemon that settles a runner that died, guarded by
+```
+
+## Outbound Effects Diff
+
+Header comments:
+
+```diff
+ D19
++# {role:skill} the repository of a skill that a role of a flow names by a URL.
+ D21
+-# backup target; {tls:ca} the certificates this system trusts, or SSL_CERT_FILE and SSL_CERT_DIR name.
++# backup target; {tls:ca} the certificates this system trusts, or SSL_CERT_FILE, SSL_CERT_DIR and, for git, GIT_SSL_CAINFO name.
+```
+
+`filesystem.read`:
+
+```diff
+ D17
+-    - /proc/  # Linux: the process table, listed for what is left of a closed terminal's session or of a dead flow worker, and for a trace
++    - /proc/  # Linux: the process table, listed for what is left of a closed terminal's session or of a dead flow worker, for what the git of a backup started, where that git is killed, and for a trace
+```
+
+`network.outbound`:
+
+```diff
+ D19
+-    - https://github.com:443/{owner}/{repo}  # a flow's repository, or a skill a flow names
++    - https://github.com:443/{owner}/{repo}  # a flow's repository
++    - "https://{role:skill}"  # by git: a skill a role names, cloned shallow, fetched
++    - "ssh://{role:skill}"
+```
+
+`env.read`:
+
+```diff
+ D20
++    # http_proxy, https_proxy, all_proxy and no_proxy as well, which this file has no form for: git and what reads the prices and the news of releases take the names in small letters too
+ D21
++    - GIT_SSL_CAINFO  # handed to git
+```
+
+`subprocess.exec`:
+
+```diff
+ D22
+-    - "{python}"  # `-Pm hmz.drivers`, the host of a format 0 or built-in driver; `-Pm hmz.flows.worker`, of a format 0 flow, for an epic or to ask what it declares; and `-Pc`, asking which release is installed now, and the version, implementation and platform `requires-python` and a driver's `site` go by, and to read a time in any wording dateparser reads
++    - "{python}"  # `-Pm hmz.drivers`, the host of a format 0 or built-in driver; `-Pm hmz.flows.worker`, of a format 0 flow, for an epic or to ask what it declares; and `-Pc` or `-BPc`, asking which release is installed now, and the version, implementation and platform `requires-python` and a driver's `site` go by, and to read a time in any wording dateparser reads
+```
+
+`subprocess.ipc`:
+
+```diff
+ D17
+-    - signal://SIGKILL  # to the same, not gone 20 s after that; to what is left of the group of a runner that died; to a flow worker still there 20 s after it was told to stop, and to what it started in its own group and the runner's; to a command given up in a `local` env; to every process group of the session of a terminal closed or killed; to a program out of time or given up: the login shell, git, a Python asked what it has, a harness asked its version, wslpath, nvidia-smi, systemctl, and the coganchor controller that does not come up; to the process group of a driver process that answers no valid driver.hello; of a harness driver whose turn does not stop, or that is still there 20 s after its input ended
++    - signal://SIGKILL  # to the same, not gone 20 s after that; to what is left of the group of a runner that died; to a flow worker still there 20 s after it was told to stop, and to what it started in its own group and the runner's; to a command given up in a `local` env; to every process group of the session of a terminal closed or killed; to a program out of time or given up: the login shell, git, a Python asked what it has, a harness asked its version, wslpath, nvidia-smi, systemctl, and the coganchor controller that does not come up; to the process group of a driver process that answers no valid driver.hello; of a harness driver whose turn does not stop, or that is still there 20 s after its input ended; to what the git of a backup out of time or given up started that is in its process group or in that of the epic's process
+```
+
+## ADDED Requirements
+
+### Requirement: REQ-DAEMON-050 A backup given up leaves nothing at work
+
+IF the `git` of a backup is out of time or given up, THEN the daemon SHALL kill it and each descendant of it that is in its process group or in that of the epic's process.
+
+#### Scenario: A hook that never ends
+- **GIVEN** a backup target whose push runs a hook that starts a program and never ends
+- **WHEN** the time of that backup is over
+- **THEN** the epic's record says that the backup failed, and neither the hook nor that program is running
+
+### Requirement: REQ-DAEMON-051 Proxies named in small letters
+
+WHERE a proxy variable is set in small letters and not in capitals, the daemon SHALL take it as it takes the one in capitals for every `git` it starts, for the price list and for the news of releases.
+
+#### Scenario: Only the small name is set
+- **GIVEN** `https_proxy` naming a proxy, and none of the names in capitals set
+- **WHEN** a client calls `flowverses.fetch` for a `git+https://` flowverse
+- **THEN** the connection is asked of that proxy
+
+## MODIFIED Requirements
+
+D22:
+
+### Requirement: REQ-DAEMON-045 Lists fetched as the daemon starts
+
+WHEN the daemon has started to serve, the daemon SHALL fetch every flowverse nobody has edited and, unless `scan_harnesses` is `false`, ask every installed harness not asked before for its models, once, while it answers calls as it does otherwise.
+
+#### Scenario: A flow has a newer version
+- **GIVEN** an installed flow of a flowverse that has offered a newer version since it was last fetched
+- **WHEN** the daemon starts and the flowverse can be reached
+- **THEN** `flowverses.list` tells of the newer version, with no client having called `flowverses.fetch`
+
+#### Scenario: No network
+- **GIVEN** a flowverse that cannot be reached
+- **WHEN** the daemon starts
+- **THEN** it answers calls without waiting for the fetch
+- **AND** `flowverses.list` answers what was fetched last
+
+#### Scenario: A flowverse somebody edited
+- **GIVEN** a fetched flowverse whose files a person has changed
+- **WHEN** the daemon starts
+- **THEN** its files are as that person left them
+
+#### Scenario: The scan is turned off
+- **GIVEN** `scan_harnesses = false` in `settings.toml`, and an installed harness nobody has asked for its models
+- **WHEN** the daemon starts
+- **THEN** that harness is not asked
+
+D19:
+
+### Requirement: REQ-DAEMON-047 Repositories over protected connections only
+
+IF a flowverse, a flow or a driver is named by a `git+` URL, or a skill by a URL, whose scheme is not `https`, `ssh` or `file`, THEN the daemon SHALL refuse it, naming the scheme, and start no `git`.
+
+#### Scenario: Plain http
+- **WHEN** a client calls `envdrivers.install` with the source `git+http://example.com/driver`
+- **THEN** the daemon answers `400` naming `http`, and installs nothing
+
+#### Scenario: Over ssh with a key an agent holds
+- **GIVEN** a repository that only a key held by the user's ssh agent can read
+- **WHEN** a client calls `envdrivers.install` with its `git+ssh://` URL
+- **THEN** the driver is installed
+
+#### Scenario: A skill over plain http
+- **GIVEN** a flow with a role that names the skill `http://example.com/skills#one`
+- **WHEN** a client installs that flow, or starts an epic of it
+- **THEN** it is refused naming `http`, and no `git` is started for it
+
+#### Scenario: A skill of a private repository
+- **GIVEN** a role that names a skill by an `ssh://` URL, of a repository that only a key held by the user's ssh agent can read
+- **WHEN** an epic of that flow starts
+- **THEN** the agent of that role has the skill
