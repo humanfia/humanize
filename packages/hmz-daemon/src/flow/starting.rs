@@ -5,8 +5,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use hmz_wire::flow::{
-    ErrorKind, FlowParamsParams, FlowParamsResult, FlowRunParams, Given, GivenAgent, WorkerCall,
-    method,
+    ErrorKind, FlowParamsParams, FlowParamsResult, FlowRunParams, Given, GivenAgent, Members,
+    WorkerCall, method,
 };
 use serde_json::{Map, Value, json};
 
@@ -218,9 +218,10 @@ impl Flowing {
                 role: role.clone(),
             };
             epic.lists(&view, true);
+            lock(&epic.held).hands(role, driver);
             Some((role.clone(), epic.hands_env(&view, &root).env))
         });
-        let envs = envs.collect();
+        let envs: Members<_> = envs.collect();
         let here = View {
             role: "workspace".to_owned(),
             ..epic.here()
@@ -246,6 +247,17 @@ impl Flowing {
                 role: String::new(),
             }
         });
+        // Named from the start, which the flow's own call is a while after: what is refused of a
+        // role is refused there.
+        let left = launch.spec.envs.iter();
+        for role in left.filter(|one| one.local && envs.get(&one.name).is_none()) {
+            let placed = epic.places(epic.canonical(), role, None, flow_env.as_ref());
+            if let Ok(Some(view)) = placed
+                && Arc::ptr_eq(&view.place, &up.workspace)
+            {
+                lock(&epic.held).hands(&role.name, &view.place.driver);
+            }
+        }
         let default = flow_env.clone().unwrap_or_else(|| epic.here()).bare();
         FlowRunParams {
             at,

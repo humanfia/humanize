@@ -267,7 +267,41 @@ impl Seat {
         if let Some(live) = self.live() {
             return Ok(live);
         }
+        self.leaves().await;
         let talk = self.talk()?;
+        let opened = self.begins(&talk).await;
+        let lost = opened.as_ref().err().and_then(|why| why.lost.as_ref());
+        let Some(lost) = lost.filter(|_| !std::ptr::eq(self, &*talk.current())) else {
+            return opened;
+        };
+        // The talk goes on in the conversation of another route, and is not lost with this one,
+        // which begins from nothing as at a route it never was at.
+        let (harness, why) = (&self.plan.harness, &lost.why);
+        talk.narrates(format!(
+            "what was said to {harness} before could not be carried on ({why}); beginning anew there"
+        ));
+        self.forgets();
+        self.begins(&talk).await
+    }
+
+    /// Waits for the end of the process it was had in, or the one it is a fork of, where that is
+    /// ending: what works on it there is not to go on beside another that carries it on.
+    async fn leaves(&self) {
+        let was = {
+            let state = lock(&self.state);
+            let of = match &state.from {
+                From::Fork(of, _) if state.ident.is_none() => Some(of.clone()),
+                _ => None,
+            };
+            of.map_or_else(|| state.live.clone(), |of| lock(&of.state).live.clone())
+        };
+        if let Some(was) = was.filter(|one| one.driving.is_closed()) {
+            was.driving.ends().await;
+        }
+    }
+
+    /// Opens a session for it to go on in from what it goes on from.
+    async fn begins(&self, talk: &Talk) -> Result<Live, Failure> {
         if talk.is_closed() {
             return Err(closed());
         }

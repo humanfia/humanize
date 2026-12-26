@@ -42,6 +42,10 @@ impl Dispatch for Epic {
             said = self.carries(id, method, params, speaker) => said,
             // Dropped, a turn is interrupted and a wait given up.
             () = self.ending.cancelled() => {
+                if matches!(method, method::CALL_END | method::SESSION_CLOSE) {
+                    // Under way in a task of its own, which the end of the run waits for.
+                    return written(NOTHING);
+                }
                 let why = format!("{}: the run has ended", self.canonical());
                 Err(ErrorKind::FlowCancelled.fault(why))
             }
