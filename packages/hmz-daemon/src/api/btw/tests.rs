@@ -449,6 +449,12 @@ async fn an_aside_is_not_asked_by_what_an_earlier_attachment_held() {
     drop(link);
     assert!(last.upgrade().is_none());
     held.ask("a", "", "q").await.unwrap();
+    // The fork it opens anew has heard nothing yet, and is told what it is.
+    let told = host.prompts().pop().unwrap();
+    assert!(
+        told.starts_with("You are now a read-only side copy"),
+        "{told}"
+    );
     assert_eq!(
         host.asked()
             .iter()

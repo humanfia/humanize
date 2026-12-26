@@ -199,3 +199,29 @@ fn what_no_scope_reaches_is_not_listed() {
             .all(|one| one["method"].as_str().unwrap().starts_with("env."))
     );
 }
+
+/// REQ-DAEMON-001: the setting she is shown how to write is one `settings.set` takes.
+#[test]
+fn the_setting_she_is_shown_to_write_can_be_written() {
+    let all = offered(Link::new("/nowhere/ai-0.sock".into(), String::new()));
+    let takes = &all
+        .iter()
+        .find(|one| one.name == "settings_set")
+        .unwrap()
+        .parameters;
+    let told = &takes["properties"]["values"]["description"];
+    let (_, shown) = told.as_str().unwrap().split_once("e.g. ").unwrap();
+    let shown: Map<String, Value> = serde_json::from_str(shown.trim_end_matches('.')).unwrap();
+    assert!(!shown.is_empty());
+    let spec = &crate::rpc::catalog().methods["settings.set"];
+    crate::rpc::validate_params(spec, &shown).unwrap();
+}
+
+/// REQ-DAEMON-001: an answer longer than a turn could hold is cut, and says by how much.
+#[test]
+fn a_long_answer_is_cut_and_says_so() {
+    let whole = "\u{e9}".repeat(MOST);
+    assert_eq!(told(json!(whole)), whole);
+    let cut = told(json!(format!("{whole}abcde")));
+    assert_eq!(cut, format!("{whole}\n... cut: 5 more characters"));
+}

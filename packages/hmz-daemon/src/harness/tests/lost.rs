@@ -72,8 +72,11 @@ async fn req_hrndrv_028_a_conversation_its_cli_does_not_have_is_lost() {
     assert_eq!(failed.unwrap_err().lost, None);
     assert!(bench.turn(&session, "die").await.is_err());
     let written = bench.record.sessions().len();
+    lock(&bench.heard.lines).push("a line".into());
     for _ in 0..2 {
         let refused = bench.turn(&session, "echo b").await.unwrap_err();
+        // What was to go with it waits for a turn that somebody is given.
+        assert_eq!(*lock(&bench.heard.lines), ["a line"]);
         assert_eq!(refused.kind, "SessionError");
         assert_eq!(refused.message, gone(&session));
         assert!(refused.fields.get("lost").is_none());

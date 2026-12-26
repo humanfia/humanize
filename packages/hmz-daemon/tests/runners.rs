@@ -889,9 +889,30 @@ fn req_daemon_025_a_host_that_does_not_answer() {
     assert_eq!(status["pid"], json!(std::process::id()));
     assert_eq!(status["attached"], json!(0));
     assert_eq!(status["state"], Value::Null);
+    // What the daemon knows of it is said all the same.
+    let known = json!({
+        "workspace": home.workspace(), "started": "2026-01-02T03:04:05Z", "kind": "host",
+        "protocol": PROTOCOL, "slot": "", "flows": [], "calls": [], "pending": [], "clients": [],
+    });
+    for (key, one) in known.as_object().unwrap() {
+        assert_eq!(status[key], *one, "{key}: {status}");
+    }
     assert_eq!(detached["error"]["code"], json!(-32603), "{detached}");
     assert_eq!(running["result"], json!({"running": []}));
     runner.hangs_up();
+}
+
+/// openrpc.json `Slot`: a bare `chat:` is a new conversation's, where one may be made, and no host
+/// there is.
+#[test]
+fn a_new_conversation_is_no_host_there_is() {
+    let home = Home::new();
+    for method in ["hosts.status", "hosts.detach", "hosts.stop"] {
+        let at = json!({"workspace": home.workspace(), "slot": "chat:"});
+        let no = home.client().call(method, at);
+        let why = json!({"code": 400, "message": "chat: is not a slot."});
+        assert_eq!(no["error"], why, "{method}");
+    }
 }
 
 /// REQ-DAEMON-026: the clients of a killed runner are told, and its host is no longer held.
@@ -1081,15 +1102,28 @@ fn req_daemon_019_a_start_taken_is_not_reserved() {
     let at = home.records().pop().unwrap();
     let mut record: Map<String, Value> =
         serde_json::from_slice(&std::fs::read(&at).unwrap()).unwrap();
-    for data in [json!("/another/store"), json!("relative"), Value::Null] {
+    let mut says = |data: Value| {
         record.insert("data".into(), data);
-        std::fs::write(&at, Value::Object(record.clone()).to_string()).unwrap();
+        Value::Object(record.clone()).to_string()
+    };
+    for written in [
+        says(json!("/another/store")),
+        says(json!("relative")),
+        says(Value::Null),
+        "not a record".to_owned(),
+    ] {
+        std::fs::write(&at, written).unwrap();
         refused(
             &client.call("epic.attach", said("", "attempt-last")),
             409,
             another,
         );
     }
+    // This store is this store, whichever way there it is said by.
+    let spelt = home.env.tmp.path().join("spelt");
+    std::os::unix::fs::symlink(home.env.data.join("hmz"), &spelt).unwrap();
+    std::fs::write(&at, says(json!(spelt))).unwrap();
+    client.does("epic.attach", said("", "attempt-last"));
 }
 
 /// REQ-DAEMON-019: a start is handed to its host under the name its frontend reserved, by its

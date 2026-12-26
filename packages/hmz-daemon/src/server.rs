@@ -141,10 +141,11 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
 
 /// Takes the one daemon of this machine, refused at once where another serves. One that is there
 /// and does not is waited for, as whoever had this one started has nobody else to ask. The lock of
-/// one that was killed is held by what it was starting, until that is exec'd: waited for a while
-/// where nobody says it is theirs.
+/// one that has gone is held by what it was starting, until that is exec'd: waited for a while
+/// from when somebody last said it was theirs.
 async fn alone(places: &Places) -> anyhow::Result<FileLock> {
     let since = Instant::now();
+    let mut owned = since;
     let at = places.daemon_lock();
     loop {
         if let Some(lock) = FileLock::try_exclusive(&at)? {
@@ -156,8 +157,14 @@ async fn alone(places: &Places) -> anyhow::Result<FileLock> {
             true => FileLock::owner(&at),
             false => recorded(places).filter(|pid| is_there(*pid)),
         };
-        let patience = if pid.is_some() { GOING } else { LEFT };
-        if pid.is_some() && is_served(places).await || since.elapsed() > patience {
+        let is_over = match pid {
+            Some(_) => {
+                owned = Instant::now();
+                since.elapsed() > GOING || is_served(places).await
+            }
+            None => owned.elapsed() > LEFT,
+        };
+        if is_over {
             let pid = pid.map_or("None".to_owned(), |pid| pid.to_string());
             bail!("a daemon is already running (pid {pid})");
         }

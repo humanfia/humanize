@@ -280,14 +280,22 @@ async fn req_hrndrv_028_a_fork_is_cut_from_a_fork_that_is_gone_on_with() {
 async fn req_hrndrv_031_where_a_harness_ran_is_written_down() {
     let bench = Bench::new();
     let agent = bench.agent("double/m").await;
-    let asked = |kind| {
+    let puts = |kind, on: Option<Placement>| {
         let mut placed = afar("/work");
         placed.wire.harness = Some(PlacedHarness {
             kind,
-            on: None,
+            on: on.map(|one| Box::new(one.wire)),
             env_vars: None,
         });
         placed
+    };
+    let asked = |kind| puts(kind, None);
+    let on = |driver: &str, provider: &str| {
+        let mut other = afar("/work");
+        let target = format!("{driver}://{provider}");
+        other.wire.anchor.as_mut().unwrap().target = target;
+        (other.wire.driver, other.wire.provider) = (driver.to_owned(), provider.to_owned());
+        Some(other)
     };
     for (said, placed, ran) in [
         (None, afar("/work"), ""),
@@ -295,6 +303,27 @@ async fn req_hrndrv_031_where_a_harness_ran_is_written_down() {
         (Some("local"), afar("/work"), "local"),
         (Some("local"), asked(HarnessAt::Auto), "local"),
         (Some("local"), asked(HarnessAt::Env), "env"),
+        // Put on a machine: that of its work, this one, or another, which is named.
+        (
+            Some("local"),
+            puts(HarnessAt::Env, Some(afar("/work"))),
+            "env",
+        ),
+        (
+            Some("env"),
+            puts(HarnessAt::Env, Some(bench.opening().placement)),
+            "local",
+        ),
+        (
+            Some("env"),
+            puts(HarnessAt::Env, on("docker", "u12-gpu")),
+            "docker@u12-gpu",
+        ),
+        (
+            Some("env"),
+            puts(HarnessAt::Env, on("docker", "")),
+            "docker",
+        ),
         (Some("env"), bench.opening().placement, ""),
     ] {
         if let Some(said) = said {

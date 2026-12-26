@@ -694,7 +694,8 @@ return [*said, missing[0]]
         False,
         7,
     ]
-    assert said[9].startswith("FlowState(")
+    held = {"list": [1, 2, 6], "tuple": [1, "a"], "dict": {"1": "one"}}
+    assert said[9] == f"FlowState({held!r})"
     assert said[10:] == [True, "KeyError"]
 
 

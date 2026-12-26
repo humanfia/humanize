@@ -74,6 +74,7 @@ fn epics_are_listed_filtered_and_paged() {
         (json!({"status": "failed"}), vec![TWO]),
         (json!({"flow": "ralph"}), vec![THREE, ONE]),
         (json!({"q": "floor"}), vec![TWO]),
+        (json!({"q": "RALPH"}), vec![THREE, ONE]),
         (json!({"q": "AAAAAA"}), vec![ONE]),
         (json!({"offset": 1, "limit": 1}), vec![TWO]),
         (json!({"offset": 9}), vec![]),
@@ -547,6 +548,12 @@ fn files_left_out_of_a_bundle_are_said_to_be() {
         assert!(said.contains(from), "{file}: {said}");
         fs::write(made, said.replace(from, to)).unwrap();
     }
+    // Its program, which is on nobody's PATH.
+    let program = home.env.tmp.path().join(".local/bin/quiet");
+    fs::create_dir_all(program.parent().unwrap()).unwrap();
+    let script = b"#!/bin/sh\necho\necho \" quiet 1.2.3\"\necho more\n";
+    fs::write(&program, script).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
     // An account that says a part of what its model is called, which is no secret.
     home.account("logger", "work", json!({"LOGGER_MODEL": "frontier-large"}));
     let agent = json!({
@@ -621,6 +628,13 @@ fn files_left_out_of_a_bundle_are_said_to_be() {
     }]);
     assert_eq!(manifest["called"], called);
     assert_eq!(manifest["agents"][0]["model"], "vendor/frontier-large");
+    let quiet = json!({
+        "command": "quiet", "executable": program.canonicalize().unwrap(),
+        "version": "quiet 1.2.3", "sha256": hex::encode(Sha256::digest(script)), "logs": false,
+    });
+    assert_eq!(manifest["backends"]["quiet"], quiet);
+    let none = json!({"command": "nobody", "executable": "", "version": "", "sha256": ""});
+    assert_eq!(manifest["backends"]["nobody"], none);
     for (session, said) in [
         "knows no backend called 'nobody'",
         "quiet keeps its sessions to itself",

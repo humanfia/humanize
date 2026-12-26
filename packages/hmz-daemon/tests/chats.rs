@@ -561,6 +561,9 @@ fn req_daemon_032_a_chat_that_ended_takes_nothing_more() {
     let says = |chat: &mut Chat| refused(&chat.calls("chat.say", json!({"text": "echo two"})));
     let ended = "this chat has ended; carry it on with chat.start";
     assert_eq!(says(&mut chat), (409, ended.to_owned()));
+    let set = chat.calls("chat.set", json!({"prefer": "flow"}));
+    assert_eq!(refused(&set), (409, ended.to_owned()));
+    assert_eq!(events(&home.written(&chat.chat)).last(), Some(&"ended"));
     chat.leaves(&home);
     let folded = "this chat has folded away; carry it on with chat.start";
     assert_eq!(says(&mut chat), (409, folded.to_owned()));
@@ -848,6 +851,50 @@ fn req_daemon_016_a_permission_is_changed_between_turns() {
     assert!(last["carry_on"]["id"].is_string(), "{last}");
     assert_eq!(home.get(&chat.chat)["permission"], json!("read-only"));
     assert_eq!(refused(&chat.calls("chat.set", json!({}))).0, 400);
+}
+
+/// REQ-DAEMON-032: a chat carried on whose turn fails still goes on with the conversation it was
+/// had in, under a permission it is set meanwhile.
+#[test]
+fn req_daemon_032_a_turn_that_fails_loses_no_conversation_carried_on() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let down = home.told("down");
+    let mut again = Chat::resume(&home, &chat, "");
+    again.between();
+    let said = again.answered("recall");
+    assert_eq!(said, "That turn could not be taken: It is down.");
+    std::fs::remove_file(down).unwrap();
+    let carried = home.last("session.open")["carry_on"]["id"].clone();
+    again.calls("chat.set", json!({"permission": "read-only"}));
+    assert_eq!(again.answered("recall"), "echo one");
+    let last = home.last("session.open");
+    assert_eq!(last["permission"]["preset"], json!("read-only"));
+    assert_eq!(last["carry_on"]["id"], carried);
+}
+
+/// REQ-DAEMON-016, REQ-DAEMON-001: a chat given the model or the agent it has writes nothing of
+/// it, and one given another keeps it to itself: neither is what a new chat of the workspace is
+/// offered.
+#[test]
+fn req_daemon_016_what_a_chat_has_already_is_not_set() {
+    let home = Home::new();
+    let settings = || std::fs::read_to_string(home.env.settings_toml()).unwrap();
+    let before = settings();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    assert_eq!(chat.answered("/model m"), "now m");
+    let gives = |agent: &str| {
+        let given = json!({"chat": chat.chat, "agent": agent});
+        home.client().does("chat.agent", given);
+    };
+    gives("tlk/m:high");
+    assert_eq!(count(&home.written(&chat.chat), "set"), 0);
+    assert_eq!(settings(), before);
+    gives("talker/n:high");
+    assert_eq!(count(&home.written(&chat.chat), "set"), 1);
+    assert_eq!(home.get(&chat.chat)["agent"], json!("talker/n:high"));
+    assert_eq!(settings(), before);
 }
 
 /// REQ-DAEMON-032: a chat standing by is not carried on under a permission nothing can hold it
@@ -1142,6 +1189,12 @@ fn req_daemon_016_a_title_is_generated_beside_the_chat() {
         json!(format!("title-{}", chat.chat))
     );
     assert_eq!(asked[0]["sessions"], json!(null));
+    // Its driver keeps nothing of it, a home its CLI had say, for as long as the chat goes on.
+    eventually("its conversation closed", || {
+        let heard = home.heard();
+        let mut closed = heard.iter().filter(|one| one["method"] == "session.close");
+        closed.next().map(|_| assert!(closed.next().is_none()))
+    });
     chat.answered("echo two");
     let sum = chat.ends();
     assert_eq!(sum["how"], json!("stopped"));

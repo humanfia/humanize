@@ -81,6 +81,8 @@ To run the daemon without listeners, use `hmz ctl run`. If a daemon is already r
 hmz-daemon: a daemon is already running (pid 48213)
 ```
 
+A daemon that is stopping takes no more connections and does not count as running. The new one waits for it to go, up to 30 seconds (8 on macOS), and then takes its place. If the old one is still there after that, the new one refuses as above.
+
 ### Run it at login
 
 ```sh

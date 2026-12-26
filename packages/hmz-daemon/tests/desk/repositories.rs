@@ -358,6 +358,35 @@ async fn req_daemon_034_nothing_is_rewound_under_a_working_agent() {
     assert_eq!(no, "what to rewind to is said");
 }
 
+/// A path is a file's name, never a pattern: what it would match beside it is let be.
+#[tokio::test]
+async fn a_path_is_the_name_of_one_file() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path();
+    repository(work);
+    let every = ["*", "[id].tsx", "i.tsx", "other"];
+    let writes = |text: &str| every.map(|name| put(work, name, text));
+    writes("kept\n");
+    git(work, &["add", "-A"]);
+    git(work, &["commit", "-qm", "first"]);
+    writes("changed\n");
+    let (_doing, client) = going(Machine::at(work)).await;
+    let staged = || git(work, &["diff", "--cached", "--name-only"]);
+    let does = async |what: &str, path: &str| {
+        let said = json!({"paths": [path]});
+        client.asks(&format!("env.git.{what}"), said).await;
+    };
+    git(work, &["add", "-A"]);
+    does("unstage", "[id].tsx").await;
+    assert_eq!(staged(), "*\ni.tsx\nother\n");
+    does("unstage", "*").await;
+    assert_eq!(staged(), "i.tsx\nother\n");
+    git(work, &["reset", "-q"]);
+    does("discard", "*").await;
+    let held = every.map(|name| std::fs::read_to_string(work.join(name)).unwrap());
+    assert_eq!(held, ["kept\n", "changed\n", "changed\n", "changed\n"]);
+}
+
 /// Of a directory, what is tracked is put back as the index has it, and what git knows nothing of
 /// is removed; but nothing git ignores, and nothing beside it.
 #[tokio::test]
