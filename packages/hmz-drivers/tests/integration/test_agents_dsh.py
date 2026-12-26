@@ -73,6 +73,24 @@ def test_a_turn_says_what_it_thought_said_and_spent(endpoint: Endpoint) -> None:
     assert _conversation(asked) == [("user", "hello")]
 
 
+def test_a_saved_key_is_sent_to_the_address_of_the_dsh_home_env_file(
+    endpoint: Endpoint, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-HRNDRV-033 (The user's own file)."""
+    monkeypatch.delenv("DEEPSEEK_BASE_URL")
+    monkeypatch.delenv("DEEPSEEK_API_KEY")
+    home = tmp_path / "dsh"
+    home.mkdir()
+    (home / ".env").write_text(f"DEEPSEEK_BASE_URL={endpoint.url}\n")
+    saved = home / ".credentials.yaml"
+    saved.write_text("DEEPSEEK_API_KEY: sk-saved\n")
+    saved.chmod(0o600)
+
+    assert DshAgent(CONFIG).new()("hello") == "hello"
+
+    assert endpoint.keys == ["sk-saved"]
+
+
 def test_a_second_turn_carries_the_session_on(endpoint: Endpoint) -> None:
     agent = DshAgent(CONFIG)
     session = agent.new()

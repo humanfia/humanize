@@ -4,11 +4,10 @@
 # {route:...} a route of a remote target or one `--route` names, {arg:...} what the
 # command line names, {harness:skills} a skills folder the controller's `harnesses.skills` names.
 # Dialling a route: {route:tmp} each temporary directory the host of an ssh route may name
-# (TMPDIR, TEMP, TMP, macOS's DARWIN_USER_TEMP_DIR, /tmp, /var/tmp); {ice:candidate} a
-# target's ICE candidate; {dht:node} a Mainline DHT node; {proxy:variable} and {proxy:url}
-# the proxy variables and the proxies they or the system name; {tls:ca} the certificates a
-# medium's TLS is verified against; {media:redirect} where a medium redirects;
-# {libc:candidate} a file the search for the C library looks at.
+# (TMPDIR, TEMP, TMP, macOS's DARWIN_USER_TEMP_DIR, /tmp, /var/tmp). A p2p route is dialled by
+# hmz-connector, whose effects are in protocol/connector/effects.yaml. {proxy:url} is the proxy a
+# proxy variable or, on macOS, the system's settings name; {tls:ca} certifi's certificates, or
+# those SSL_CERT_FILE or REQUESTS_CA_BUNDLE names.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 version: 1
 unit: cli
@@ -31,8 +30,9 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the ssh control directory: whether it is this user's alone
     - ${TMPDIR}/hmz-ssh-{uid}/  # the same
     - /tmp/hmz-ssh-{uid}/  # the same
-    - "{tls:ca}"  # certifi's bundle, OpenSSL's default store, or SSL_CERT_FILE / SSL_CERT_DIR
-    - "{libc:candidate}"  # ctypes.util.find_library when dialling p2p routes
+    - "{tls:ca}"  # by sentry-sdk, for a report
+    - ${CLIENT_CERT_FILE}  # the same
+    - ${CLIENT_KEY_FILE}
     - ssh:${XDG_RUNTIME_DIR}/hmz/daemon.json  # on the host of an ssh route, by its probe
     - ssh:{route:tmp}/hmz-{uid}/daemon.json
   write:
@@ -46,7 +46,7 @@ filesystem:
     - "{arg:destination}"  # the archive `hmz run export` writes, mode 0600
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # `hmz service install`
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
-    - ${SSLKEYLOGFILE}  # where set: TLS secrets appended by Python's ssl
+    - ${SSLKEYLOGFILE}  # where it is set: the TLS secrets of a report, appended by urllib3 under sentry-sdk
   create:
     - ${XDG_CONFIG_HOME}/hmz/
     - ${XDG_RUNTIME_DIR}/hmz/
@@ -80,42 +80,9 @@ network:
     - tcp://{route:host}:{route:port}  # TLS 1.3, the target's secret as external PSK
     - ssh://{route:host}:*  # an ssh route; probe; bootstrap
     - https://astral.sh:443/uv/0.12.24/install.sh  # fetched by the ssh host when bootstrapping hmz
-    - stun://stun.l.google.com:19302
-    - stun://stun1.l.google.com:19302
-    - stun://stun.cloudflare.com:3478
-    - stun://global.stun.twilio.com:3478
-    - "stun://{settings:ice_servers}"  # STUN and TURN
-    - "turn://{settings:ice_servers}"  # TURN
-    - udp://{ice:candidate}:*  # ICE candidates when dialling a p2p target
-    - mqtts://broker.emqx.io:8883
-    - mqtts://broker.hivemq.com:8883
-    - mqtts://test.mosquitto.org:8886
-    - mqtts://broker-cn.emqx.io:8883
-    - udp://router.bittorrent.com:6881
-    - udp://dht.transmissionbt.com:6881
-    - udp://router.utorrent.com:6881
-    - udp://dht.libtorrent.org:25401
-    - udp://{dht:node}:*
-    - https://delegated-ipfs.dev:443/routing/v1
-    - wss://tracker.openwebtorrent.com:443
-    - wss://tracker.webtorrent.dev:443
-    - wss://tracker.novage.com.ua:443
-    - wss://tracker.peerweb.site:443
-    - wss://relay.damus.io:443
-    - wss://nos.lol:443
-    - wss://relay.primal.net:443
-    - wss://nostr.mom:443
-    - wss://relay.snort.social:443
-    - wss://offchain.pub:443
-    - wss://relay.nostr.net:443
-    - wss://relay.nos.social:443
-    - wss://relay.coinos.io:443
-    - udp://224.0.0.251:5353  # mDNS when dialling a p2p target
-    - "https://{media:redirect}"
-    - "https://{proxy:url}"
+    - "https://{proxy:url}"  # by sentry-sdk, for a report
     - "http://{proxy:url}"
-  listen:
-    - udp://*:*  # dialling a p2p target: Mainline DHT, ICE/DTLS/SCTP, and mDNS 5353
+  listen: []
 
 env:
   read:
@@ -131,8 +98,6 @@ env:
     - TMP
     - HOME
     - PATH
-    - SHELL
-    - UV_TOOL_BIN_DIR
     - NO_COLOR
     - FORCE_COLOR
     - TERM
@@ -140,35 +105,27 @@ env:
     - TERM_PROGRAM
     - LC_TERMINAL
     # dynamic env var pattern: {arg:var} # the variable `--env NAME[=VAR]` of `hmz account add` and `correct` names
-    - HTTP_PROXY
+    - HTTP_PROXY  # by Python's urllib, for sentry-sdk: every variable whose name ends in _proxy, in any case; on macOS also the system's proxy settings
     - HTTPS_PROXY
     - ALL_PROXY
     - NO_PROXY
     - REQUEST_METHOD
-    - SSL_CERT_FILE
-    - SSL_CERT_DIR
-    - SSLKEYLOGFILE
-    - WEBSOCKETS_MAX_REDIRECTS
-    - WEBSOCKETS_MAX_NUM_HEADERS
-    - WEBSOCKETS_MAX_LINE_LENGTH
-    - WEBSOCKETS_MAX_BODY_SIZE
-    - WEBSOCKETS_MAX_LOG_SIZE
-    - WEBSOCKETS_MAX_FRAGMENTS
-    - WEBSOCKETS_BACKOFF_INITIAL_DELAY
-    - WEBSOCKETS_BACKOFF_MIN_DELAY
-    - WEBSOCKETS_BACKOFF_MAX_DELAY
-    - WEBSOCKETS_BACKOFF_FACTOR
-    - WEBSOCKETS_USER_AGENT
-    - WEBSOCKETS_SERVER
-    - LD_LIBRARY_PATH
-    - DYLD_FRAMEWORK_PATH
-    - DYLD_LIBRARY_PATH
-    - DYLD_FALLBACK_FRAMEWORK_PATH
-    - DYLD_FALLBACK_LIBRARY_PATH
-    - DYLD_IMAGE_SUFFIX
+    - SSL_CERT_FILE  # by sentry-sdk
+    - REQUESTS_CA_BUNDLE  # the same, where SSL_CERT_FILE is not set
+    - CLIENT_CERT_FILE  # by sentry-sdk: a certificate of its own to show, and the key of it
+    - CLIENT_KEY_FILE
+    - SENTRY_ENVIRONMENT  # by sentry-sdk: what a report says it comes from
+    - SENTRY_DEBUG  # by sentry-sdk, as the next six; this one and SENTRY_PRINT_ENVELOPES have it write to standard error
+    - SENTRY_KEEP_ALIVE
+    - SENTRY_PRINT_ENVELOPES
+    - SENTRY_USE_ENVIRONMENT
+    - SENTRY_TRACE
+    - SENTRY_BAGGAGE
+    - SENTRY_SPOTLIGHT  # looked at and not gone by: a report goes to one address alone
+    - SSLKEYLOGFILE  # by urllib3, under sentry-sdk
   write:
+    - HMZ_PYTHON  # on the daemon or connector it starts, where nothing set it
     # The installation snapshot, including unsets, passed to `hmz serve` by its service manager.
-    - HMZ_PYTHON
     - XDG_CONFIG_HOME
     - XDG_DATA_HOME
     - XDG_STATE_HOME

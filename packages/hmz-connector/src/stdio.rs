@@ -1,10 +1,14 @@
 //! Stdio connector (`hmz-connector stdio [--route ROUTE]`).
 
+use std::os::fd::IntoRawFd;
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, anyhow, bail};
+use nix::errno::Errno;
 use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal, sigaction};
 use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -15,6 +19,7 @@ use crate::ingress::PARTING;
 use crate::net::p2p::IceServers;
 use crate::net::psk;
 use crate::net::secret::Secret;
+use crate::p2p::media::{Medium, default_media};
 use crate::p2p::racing as p2p_racing;
 use crate::paths;
 use crate::route::{self, Route};
@@ -23,6 +28,12 @@ use crate::settings;
 const BANNER: &[u8] = b"{\"hmz\":\"stdio/1\"}\n";
 const MAX_SECRET_LINE: usize = 4096;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long the last of a session has to go out, and the other side to hear that it ended. A client
+/// kills a connector it told to end after five seconds.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(4);
+/// How long after SIGTERM, or after nobody reads the standard output any more, the standard input is
+/// read to its end.
+const LAST_WORDS: Duration = Duration::from_millis(500);
 /// `hmz` gives the daemon 10 seconds of its own, and says so where it took longer.
 const DAEMON_START_TIMEOUT: Duration = Duration::from_secs(30);
 /// What a line on standard error that says why begins with, `hmz`'s own too.
@@ -219,8 +230,16 @@ where
             if n == 0 {
                 break;
             }
-            stdout.write_all(&buf[..n]).await?;
-            stdout.flush().await?;
+            let passes = async {
+                stdout.write_all(&buf[..n]).await?;
+                stdout.flush().await
+            };
+            if let Err(why) = passes.await {
+                // A client that reads no more may have said something before it left.
+                let reads_on = async { while let Ok(1..) = sr.read(&mut buf).await {} };
+                let _ = tokio::time::timeout(LAST_WORDS, reads_on).await;
+                return Err(why);
+            }
         }
         Ok::<(), std::io::Error>(())
     };
@@ -260,8 +279,12 @@ async fn run_child_proxy(mut cmd: Command) -> anyhow::Result<i32> {
 }
 
 /// Carries the session over `route`, spelled `raw`: `None` where none was, for which alone this
-/// machine's daemon is started.
-async fn run_inner(route: Route, raw: Option<&str>) -> anyhow::Result<i32> {
+/// machine's daemon is started. A route by p2p is met by what `meets` answers.
+async fn run_inner(
+    route: Route,
+    raw: Option<&str>,
+    meets: impl FnOnce() -> (Vec<Arc<dyn Medium>>, IceServers),
+) -> anyhow::Result<i32> {
     match route {
         Route::Unix { path: Some(p) } => {
             let stream = connect_unix(Path::new(&p)).await?;
@@ -294,12 +317,20 @@ async fn run_inner(route: Route, raw: Option<&str>) -> anyhow::Result<i32> {
         Route::P2p => {
             let mut stdin = tokio::io::stdin();
             let secret = read_secret_line(&mut stdin).await?;
-            let ice = IceServers::with_setting(settings::read_ice_servers());
-            let channel = p2p_racing::dial(secret.clone(), ice, None, HANDSHAKE_TIMEOUT).await?;
-            let tls = tokio::time::timeout(HANDSHAKE_TIMEOUT, psk::dial(channel, &secret))
-                .await
-                .map_err(|_| anyhow!("P2P TLS-PSK handshake timed out"))??;
-            splice_stdio(tls).await?;
+            let (media, ice) = meets();
+            let channel =
+                p2p_racing::dial(secret.clone(), ice, Some(media), HANDSHAKE_TIMEOUT).await?;
+            // The system tells a peer of tcp that this end is gone; here nothing does after it.
+            let closed = channel.closed();
+            let carried = async {
+                let tls = tokio::time::timeout(HANDSHAKE_TIMEOUT, psk::dial(channel, &secret))
+                    .await
+                    .map_err(|_| anyhow!("P2P TLS-PSK handshake timed out"))??;
+                splice_stdio(tls).await
+            };
+            let carried = until_told(carried).await;
+            let _ = tokio::time::timeout(CLOSE_TIMEOUT, closed).await;
+            carried?;
             Ok(0)
         }
         Route::Ssh {
@@ -350,10 +381,32 @@ extern "C" fn handle_sigint(_: nix::libc::c_int) {
     }
 }
 
+/// Where a byte is written on SIGTERM for this process to end by itself, or -1 to end it there.
+static TOLD: AtomicI32 = AtomicI32::new(-1);
+
 extern "C" fn handle_sigterm(_: nix::libc::c_int) {
-    // SAFETY: `_exit` is async-signal-safe (POSIX.1-2008).
+    let told = TOLD.load(Ordering::Relaxed);
+    let before = Errno::last_raw();
+    // SAFETY: `_exit` and `write` are async-signal-safe (POSIX.1-2008); the descriptor is never
+    // closed once it is there.
     unsafe {
-        nix::libc::_exit(0);
+        if told < 0 {
+            nix::libc::_exit(0);
+        }
+        nix::libc::write(told, [0_u8].as_ptr().cast(), 1);
+    }
+    Errno::set_raw(before);
+}
+
+/// Carries a session until it ends, or a little longer than SIGTERM: a client closes the standard
+/// input and sends one, and what it said last may be still in between.
+async fn until_told(carried: impl Future<Output = anyhow::Result<()>>) -> anyhow::Result<()> {
+    let (mut told, tells) = UnixStream::pair()?;
+    TOLD.store(tells.into_std()?.into_raw_fd(), Ordering::Relaxed);
+    tokio::pin!(carried);
+    tokio::select! {
+        carried = &mut carried => carried,
+        _ = told.read_u8() => tokio::time::timeout(LAST_WORDS, carried).await.unwrap_or(Ok(())),
     }
 }
 
@@ -387,6 +440,18 @@ fn install_signal_handlers() -> nix::Result<()> {
 }
 
 pub async fn run(route_arg: Option<&str>) -> i32 {
+    run_meeting(route_arg, || {
+        let ice = IceServers::with_setting(settings::read_ice_servers());
+        (default_media(), ice)
+    })
+    .await
+}
+
+/// Runs over a route, a `p2p:` one by the media and the ICE servers it is given.
+pub async fn run_meeting(
+    route_arg: Option<&str>,
+    meets: impl FnOnce() -> (Vec<Arc<dyn Medium>>, IceServers),
+) -> i32 {
     let route = match route_arg {
         Some(raw) => match Route::parse(raw) {
             Ok(r) => r,
@@ -403,7 +468,7 @@ pub async fn run(route_arg: Option<&str>) -> i32 {
         return 1;
     }
 
-    match run_inner(route, route_arg).await {
+    match run_inner(route, route_arg, meets).await {
         Ok(code) => code,
         Err(why) => {
             eprintln!("{UNREACHED}{why:#}");

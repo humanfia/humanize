@@ -12,6 +12,7 @@ answering with what it said.
 from __future__ import annotations
 
 import tempfile
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -276,6 +277,21 @@ def test_a_tool_the_flow_offers_is_called_through_a_plugin_of_humanizes(
     assert session("call secret") == "no tool secret"
     first, second = agy.calls()
     assert first.pid != second.pid
+
+
+def test_a_fence_pinned_for_a_conversation_is_no_sandbox_asked_of_agy(
+    agy: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Which way its fence is put up is Humanize's own, with a flow's tools offered too."""
+    session = AntigravityCLIAgent(replace(CONFIG, fence_backend="bwrap")).new(
+        _plugins_sorted_last(tmp_path, monkeypatch)
+    )
+    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "kiwi")])
+
+    assert session("hello") == "hello"
+    assert session("call secret") == "kiwi"
+    assert agy.calls()
+    assert all("--sandbox" not in call.argv for call in agy.calls())
 
 
 def test_tools_carried_where_agy_would_run_its_commands_are_refused(

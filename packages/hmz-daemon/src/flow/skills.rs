@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use tokio::process::Command;
 
 use super::failing::failure;
+use crate::catalog::git as repositories;
 use crate::seam::Failure;
 use crate::seam::agent::Skill;
 
@@ -175,9 +176,9 @@ async fn fetched(url: &str, cache: &Path) -> Result<PathBuf, String> {
     let at = cache.join(cached(url));
     let shown = at.to_string_lossy().into_owned();
     if at.join(".git").exists() {
-        let fetched = git(&["-C", &shown, "fetch", "--depth", "1", "origin", "HEAD"]).await;
-        if fetched.is_ok() {
-            let _ = git(&["-C", &shown, "reset", "--hard", "FETCH_HEAD"]).await;
+        let fetches = ["-C", &shown, "fetch", "--depth", "1", "origin", "HEAD"];
+        if git(url, &fetches).await.is_ok() {
+            let _ = git(url, &["-C", &shown, "reset", "--hard", "FETCH_HEAD"]).await;
         }
         return Ok(at);
     }
@@ -189,7 +190,7 @@ async fn fetched(url: &str, cache: &Path) -> Result<PathBuf, String> {
         uuid::Uuid::new_v4().simple()
     ));
     let into = beside.to_string_lossy().into_owned();
-    let cloned = git(&["clone", "--depth", "1", "--", url, &into]).await;
+    let cloned = git(url, &["clone", "--depth", "1", "--", url, &into]).await;
     let moved = cloned.and_then(|()| match std::fs::rename(&beside, &at) {
         // Cloned by another meanwhile.
         Err(_) if at.join(".git").exists() => Ok(()),
@@ -203,10 +204,10 @@ async fn fetched(url: &str, cache: &Path) -> Result<PathBuf, String> {
     moved.map(|()| at)
 }
 
-async fn git(said: &[&str]) -> Result<(), String> {
-    let done = Command::new("git")
+/// Runs git for the repository at a URL.
+async fn git(url: &str, said: &[&str]) -> Result<(), String> {
+    let done = Command::from(repositories::git_told_of_skills(url))
         .args(said)
-        .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
         .kill_on_drop(true)
         .output();
@@ -246,6 +247,65 @@ mod tests {
             .output()
             .unwrap();
         assert!(done.status.success(), "{done:?}");
+    }
+
+    /// `effects.yaml`, `env.read`: git is told what it reaches a repository by, and nothing else of
+    /// what this process was told.
+    #[tokio::test]
+    async fn a_repository_is_fetched_with_nothing_told_but_what_reaches_it() {
+        // Run again by itself, as what this process is told is what is asked about.
+        const NAME: &str = "a_repository_is_fetched_with_nothing_told_but_what_reaches_it";
+        const TOLD: [&str; 7] = [
+            "SSH_AUTH_SOCK",
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "NO_PROXY",
+            "SSL_CERT_FILE",
+            "SSL_CERT_DIR",
+        ];
+        let home = tempfile::tempdir().unwrap();
+        let Some(told) = std::env::var_os("SSH_TOLD") else {
+            use std::os::unix::fs::PermissionsExt;
+            let (ssh, told) = (home.path().join("ssh"), home.path().join("told"));
+            // The host is this one: what git would have run there is run here.
+            let said = format!(
+                "#!/bin/sh\nenv >> '{}'\nfor asked; do :; done\nexec sh -c \"$asked\"\n",
+                told.display()
+            );
+            std::fs::write(&ssh, said).unwrap();
+            std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let mut again = std::process::Command::new(std::env::current_exe().unwrap());
+            again.args(["--exact", &format!("flow::skills::tests::{NAME}")]);
+            again.env("SSH_TOLD", &told).env("GIT_SSH_COMMAND", &ssh);
+            again.env("OF_THE_USERS_OWN", "x");
+            for name in TOLD {
+                again.env(name, format!("/of/{name}"));
+            }
+            let done = again.output().unwrap();
+            let said = String::from_utf8_lossy(&done.stdout);
+            assert!(done.status.success() && said.contains("1 passed"), "{said}");
+            return;
+        };
+        let [flow, theirs, cache] = ["flow", "theirs", "cache"].map(|name| home.path().join(name));
+        holds(&flow, &[]);
+        holds(&theirs, &["one"]);
+        does(&theirs, &["init", "-q"]);
+        does(&theirs, &["add", "."]);
+        does(&theirs, &["commit", "-qm", "skills"]);
+        let url = format!("ssh://git@host.example{}", theirs.display());
+        // Cloned, and then brought up to date.
+        for fetches in 1..=2 {
+            let found = brought("local/top:FLOW", &flow, &role(&[&url]), &cache).await;
+            assert_eq!(names(&found.unwrap(), &url), ["one"]);
+            let told = std::fs::read_to_string(&told).unwrap();
+            let count = |said: &str| told.lines().filter(|one| one.starts_with(said)).count();
+            assert_eq!(
+                TOLD.map(|name| count(&format!("{name}=/of/{name}"))),
+                [fetches; 7]
+            );
+            assert_eq!(count("OF_THE_USERS_OWN"), 0);
+        }
     }
 
     fn holds(at: &Path, skills: &[&str]) {
@@ -335,6 +395,27 @@ mod tests {
             "{lost}"
         );
         assert!(brings(vec!["none".into()]).await.is_err());
+    }
+
+    /// What installing a flow fetched into it is brought by its URL, which need not be there any
+    /// more, and is no skill of the flow's own.
+    #[tokio::test]
+    async fn what_an_install_fetched_is_read_from_the_flow() {
+        let home = tempfile::tempdir().unwrap();
+        let [flow, cache] = ["flow", "cache"].map(|name| home.path().join(name));
+        holds(&flow, &["own", "theirs"]);
+        let url = format!("file://{}#theirs", home.path().join("gone").display());
+        let record = json!({"id": "f", "skills": {&url: ["theirs"]}});
+        std::fs::write(flow.join(INSTALLED), record.to_string()).unwrap();
+        let brings =
+            async |skills: &[&str]| brought("local/top:FLOW", &flow, &role(skills), &cache).await;
+        let found = brings(&["own", &url]).await.unwrap();
+        assert_eq!(names(&found, "own"), ["own"]);
+        assert_eq!(names(&found, &url), ["theirs"]);
+        assert!(found[&url][0].at.starts_with(&flow));
+        let why = brings(&["theirs"]).await.unwrap_err();
+        assert!(why.message.contains("the skill 'theirs'"), "{why}");
+        assert!(!cache.exists(), "nothing is fetched");
     }
 
     #[test]

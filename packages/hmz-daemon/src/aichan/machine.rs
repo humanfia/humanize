@@ -34,13 +34,12 @@ fn own() -> Option<String> {
 /// What this machine is called: its own id, and where it has none, as in a container that was
 /// given none, its host name up to its first `.`.
 pub fn machine_id() -> String {
-    let host = nix::unistd::gethostname().unwrap_or_default();
-    called(own(), &host.to_string_lossy())
+    called(own(), crate::places::machine_name)
 }
 
-fn called(own: Option<String>, host: &str) -> String {
+fn called(own: Option<String>, host: impl FnOnce() -> String) -> String {
     let own = own.filter(|one| !one.is_empty() && !one.contains('/'));
-    own.unwrap_or_else(|| host.split('.').next().unwrap_or("").to_owned())
+    own.unwrap_or_else(host)
 }
 
 #[cfg(test)]
@@ -55,21 +54,20 @@ mod tests {
                     \"4F1C9E8A-0B7D-5C3E-9A21-6D0E5F2B7C11\"\n      \"manufacturer\" = <41>\n    }\n";
         let id = "4F1C9E8A-0B7D-5C3E-9A21-6D0E5F2B7C11";
         assert_eq!(registered(said).as_deref(), Some(id));
-        assert_eq!(called(registered(said), "mac.local"), id);
+        assert_eq!(called(registered(said), || "mac".to_owned()), id);
         for said in ["", "\"IOPlatformUUID\"", "\"IOPlatformUUID\" = <00>"] {
             assert_eq!(registered(said), None, "{said}");
         }
     }
 
     /// effects.yaml: one that says no id of its own, or none a directory can be called, is known by
-    /// its host name up to the first dot.
+    /// its host name.
     #[test]
     fn a_machine_that_cannot_say_is_known_by_its_host() {
+        let host = || "box".to_owned();
         for own in [None, Some(""), Some("../elsewhere")] {
-            let own = own.map(ToOwned::to_owned);
-            assert_eq!(called(own.clone(), "box.example.com"), "box");
-            assert_eq!(called(own, "box"), "box");
+            assert_eq!(called(own.map(ToOwned::to_owned), host), "box");
         }
-        assert_eq!(called(Some("0a1b".to_owned()), "box"), "0a1b");
+        assert_eq!(called(Some("0a1b".to_owned()), host), "0a1b");
     }
 }

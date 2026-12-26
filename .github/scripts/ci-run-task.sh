@@ -241,6 +241,9 @@ task_pkg_daemon() {
   trap restore_musl_debug_bins RETURN
   cargo fmt --check -p hmz-wire -p hmz-daemon
   cargo clippy --locked -p hmz-wire -p hmz-daemon --all-targets -- -D warnings
+  # The golden records were made where bubblewrap works: without it a permission that Landlock
+  # alone cannot hold is refused, as Python's daemon refuses it too.
+  ensure_linux_userns_open
   cargo test --locked --no-fail-fast -p hmz-wire -p hmz-daemon
   if [[ "${GITHUB_ACTIONS:-}" == true && -x /usr/bin/rg ]]; then
     searches_without_rg
@@ -289,6 +292,8 @@ task_topic() {
   fi
   export PYTEST_XDIST_AUTO_NUM_WORKERS
   PYTEST_XDIST_AUTO_NUM_WORKERS="$(pytest_workers)"
+  # Ai-chan is held by bubblewrap alone, which the job installs: her tests fail without it.
+  [[ "$(uname -s)" != Linux ]] || export HMZ_BUBBLEWRAP_REQUIRED=1
   uv run --frozen --all-extras pytest tests/integration/test_"$suite"_*.py \
     --durations=25 --timeout-method=thread -o faulthandler_timeout=240
 }

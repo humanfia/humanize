@@ -13,6 +13,10 @@
 //! - `ask` `{client, said}`: what that frontend asks, `said.do` naming it: the method of `epic.*`
 //!   or `env.*` without its `epic.`, beside its parameters but `sub` and `idem`. A `start` says
 //!   `attempt` too, where one was reserved.
+//! - `ready` `{client, said}`: that a `start` saying the same may follow once the daemon has
+//!   checked it. The runner may check it meanwhile, for as long as the call is not given up.
+//!   Answered `{}` once a start took what came of that, or at once; an older runner has no such
+//!   method, which changes nothing.
 //! - `chat` `{said}`: what `chat.*` asks, `said.do` naming it without its `chat.`, and `said.by`
 //!   who asks.
 //! - `env` `{said}`: a `hosts.env.*`, `said.do` naming it.
@@ -50,7 +54,9 @@ use std::time::{Duration, Instant};
 use hmz_wire::peer::CallError;
 use hmz_wire::{Call, Fault, Peer, PeerConfig, Serve};
 use serde_json::{Map, Value, json};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::UnixStream;
+use tokio::sync::watch;
 
 use crate::host::{Host, answered};
 use crate::hosts::CLOSED;
@@ -66,6 +72,11 @@ const REDIALING: Duration = Duration::from_millis(100);
 const REDIAL: Duration = Duration::from_secs(1);
 /// How long it waits to dial again one that refused it.
 const REFUSED: Duration = Duration::from_secs(10);
+/// How long, as the runner goes, whoever asked something of its host is still answered: a host that
+/// has closed refuses all else at once.
+const ANSWERING: Duration = Duration::from_secs(2);
+/// How long what it says last may take to go out.
+const LEAVING: Duration = Duration::from_secs(5);
 
 /// This end of the link: what the daemon asks of the host, carried out.
 pub struct Carrier {
@@ -74,6 +85,24 @@ pub struct Carrier {
     own: Value,
     /// Whether a frontend has ever attached.
     ever: AtomicBool,
+    /// How many answers are still being given.
+    giving: watch::Sender<usize>,
+}
+
+/// An answer being given, until this is dropped.
+struct Giving(Arc<Carrier>);
+
+impl Giving {
+    fn new(carrier: &Arc<Carrier>) -> Self {
+        carrier.giving.send_modify(|many| *many += 1);
+        Self(carrier.clone())
+    }
+}
+
+impl Drop for Giving {
+    fn drop(&mut self) {
+        self.0.giving.send_modify(|many| *many -= 1);
+    }
 }
 
 impl Carrier {
@@ -82,12 +111,37 @@ impl Carrier {
             host,
             own,
             ever: AtomicBool::new(false),
+            giving: watch::Sender::new(0),
         })
     }
 
     /// Whether a frontend has ever attached.
     pub fn was_reached(&self) -> bool {
         self.ever.load(Ordering::Relaxed)
+    }
+
+    /// Carries out what is asked over a connection.
+    pub fn over(
+        self: &Arc<Self>,
+        from: impl AsyncRead + Unpin + Send + 'static,
+        to: impl AsyncWrite + Unpin + Send + 'static,
+    ) -> Peer {
+        Peer::new(
+            from,
+            to,
+            PeerConfig::SESSION,
+            Arc::new(Carried(self.clone())),
+        )
+    }
+
+    /// Closes a link for good, the host having closed: once whoever asked something of it has the
+    /// answer, he who had it closed among them, and the daemon was told how it stood.
+    pub async fn leaves(&self, link: &Peer) {
+        let mut giving = self.giving.subscribe();
+        let _ = tokio::time::timeout(ANSWERING, giving.wait_for(|many| *many == 0)).await;
+        let _ = link.notify("went", self.status());
+        link.flush_then_close();
+        let _ = tokio::time::timeout(LEAVING, link.closed()).await;
     }
 
     /// How the runner and its host stand.
@@ -140,6 +194,10 @@ impl Carrier {
                 json!({"ok": false, "why": "this frontend is not attached"})
             }
             "ask" => answered(self.host.asked(&client, asked).await),
+            "ready" => {
+                self.host.readies(&client, asked).await;
+                json!({})
+            }
             "chat" => answered(self.host.chatted(asked).await),
             "env" => answered(self.host.env(asked).await),
             "detach" => {
@@ -167,12 +225,19 @@ struct Carried(Arc<Carrier>);
 
 impl Serve for Carried {
     fn serve(&self, mut call: Call) {
-        let carrier = self.0.clone();
+        let giving = Giving::new(&self.0);
         tokio::spawn(async move {
+            let carrier = &giving.0;
             if call.method == "close" {
                 return carrier.host.close().await;
             }
-            let answer = carrier.answers(&mut call).await;
+            let given_up = call.cancelled.clone();
+            let is_ready = call.method == "ready";
+            let answer = tokio::select! {
+                answer = carrier.answers(&mut call) => answer,
+                // Any other is carried out all the same.
+                () = given_up.cancelled(), if is_ready => Err(Fault::cancelled()),
+            };
             call.settled(answer);
         });
     }
@@ -255,12 +320,7 @@ impl Link {
             ));
         }
         let (from, to) = stream.into_split();
-        let carried = Arc::new(Carried(carrier.clone()));
-        let dialled = Dialled(
-            Peer::new(from, to, PeerConfig::SESSION, carried),
-            carrier,
-            false,
-        );
+        let dialled = Dialled(carrier.over(from, to), carrier, false);
         let hello = json!({
             "protocol": PROTOCOL_VERSION,
             "client": {"name": format!("runner {}", std::process::id()), "kind": "runner"},

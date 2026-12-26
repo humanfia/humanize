@@ -704,6 +704,14 @@ fn check() {
         read(&json!({"home": "/root"})).unwrap()
     );
 
+    // Nor does such a one fail the check it is in.
+    let more = json!({"ok": true, "details": {"home": "/root", "arch": {"of": [1]}}});
+    assert!(valid(&schema, &more));
+    assert_eq!(
+        read::<Check>(&more).unwrap(),
+        read(&json!({"ok": true, "details": {"home": "/root"}})).unwrap()
+    );
+
     refused::<Check>(
         &schema,
         [

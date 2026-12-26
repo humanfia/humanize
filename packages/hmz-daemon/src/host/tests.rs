@@ -6,6 +6,7 @@ use proptest::prelude::*;
 use tokio::sync::Notify;
 
 use super::*;
+use crate::seam::env::EnvDriver;
 use crate::seam::money::{Counting, Usage};
 use crate::seam::run::{
     ChatSpec, Chatting, EpicSpec, HeldEnv, LiveCall, Outcome, Outworlder, Person, Running, Told,
@@ -54,8 +55,14 @@ impl Running for Flow {
     fn envs(&self) -> Vec<HeldEnv> {
         Vec::new()
     }
+    fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)> {
+        Vec::new()
+    }
     fn calls(&self) -> Vec<LiveCall> {
         lock(&self.calls).clone()
+    }
+    fn board(&self) -> Option<Arc<Board>> {
+        None
     }
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
         *lock(&self.told) = Some(told);
@@ -67,6 +74,9 @@ impl Running for Flow {
         if self.heeds {
             self.ends.notify_one();
         }
+    }
+    fn force(&self) {
+        self.stop();
     }
 }
 
@@ -224,6 +234,45 @@ async fn req_daemon_019_a_start_is_said_until_it_is_settled() {
     let said = json!({"do": "start", "flow": "a-flow", "attempt": "attempt-3"});
     assert_eq!(why(held.asks(&client, said).await), "it does not load");
     assert_eq!(starting(), json!([]));
+}
+
+/// REQ-DAEMON-019: how far a call is is said as its flow said it, as text where it is no finite
+/// number: null is of one that has said nothing.
+#[tokio::test(start_paused = true)]
+async fn req_daemon_019_how_far_a_call_is_is_said_whatever_it_is() {
+    let one = flow("attempt-1", false);
+    let far = |done: Option<f64>, total: Option<f64>| LiveCall {
+        done,
+        total,
+        ..LiveCall::default()
+    };
+    // A flow may count towards what it knows no end of, and may have said nothing.
+    *lock(&one.calls) = vec![
+        far(Some(1.0), Some(f64::INFINITY)),
+        far(Some(f64::NEG_INFINITY), Some(f64::NAN)),
+        far(Some(2.5), None),
+        far(None, None),
+    ];
+    let held = held("", [one.clone()]);
+    let (client, told) = held.attach(None);
+    held.starts(&client, "attempt-1").await;
+    tokio::time::sleep(TICK * 2).await;
+    let snapped = of(&told, "calls").pop().unwrap();
+    for calls in [&held.host.status()["calls"], &snapped["calls"]] {
+        let calls = calls.as_array().unwrap().iter();
+        let said: Vec<Value> = calls
+            .map(|one| json!([one["done"], one["total"]]))
+            .collect();
+        assert_eq!(
+            json!(said),
+            json!([
+                [1.0, "Infinity"],
+                ["-Infinity", "NaN"],
+                [2.5, null],
+                [null, null]
+            ])
+        );
+    }
 }
 
 /// REQ-DAEMON-019: the calls of every run still going are said, the oldest run's first, each

@@ -36,3 +36,10 @@ for one in {named!r}:
 assert not early, early
 """
     subprocess.run([sys.executable, "-c", script], check=True, timeout=60)
+
+
+def test_the_modules_no_name_is_of_are_there_too() -> None:
+    """In a process that has imported nothing else, as a flow may have found them."""
+    for module in ("collecting", "engine"):
+        script = f"import hmz.flows; assert hmz.flows.{module}.__name__ == 'hmz.flows.{module}'"
+        subprocess.run([sys.executable, "-c", script], check=True, timeout=60)

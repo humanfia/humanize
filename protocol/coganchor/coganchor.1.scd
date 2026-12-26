@@ -58,8 +58,9 @@ why and goes on.
 	running on in a session of its own with no controlling terminal and
 	_/dev/null_ as standard input. It exits 0 after *--idle* seconds with no
 	session and no node, and on SIGTERM or SIGINT; it ignores SIGHUP. It keeps
-	one control channel to each shared anchor and cog it reaches (one
-	*attach anchor* or *attach cog* process each), carrying every turn and
+	one control channel to each shared anchor, each shared cog and, for
+	flows, each shared node it reaches (one *attach anchor*, *attach cog* or
+	*attach node* process each), carrying every turn and
 	session of it at once, and one edge between each cog and anchor (or two
 	cogs) its turns join, which those turns share; it ends a channel or edge
 	that no turn or session has held for *--idle* seconds.
@@ -109,13 +110,14 @@ why and goes on.
 	directory (see FILES), started where none of this build listens as
 	*coganchor node --cap* _caps_ *--listen unix:*_machine_*/node.sock*
 	*--record* _machine_*/node.json* *--idle* _seconds_. Serves *work*,
-	*harness*, and optionally *flow* capabilities concurrently over one
-	shared control channel per *(machine_id, uid)*. Under *--cap flow*, the
+	*harness*, and optionally *flow* capabilities to any number of control
+	channels at once. Under *--cap flow*, the
 	node launches and supervises fenced flow worker processes with per-flow
 	local Unix-domain sockets and ephemeral 128-bit tokens exported via
 	*HMZ_FLOW_CALLBACK*=<token>:<socket>, strictly isolated inside each
 	flow's fence directory (_machine_*/tmp/*_<flow-dir>_*/s*). It exits 1
-	where no node comes to listen within 30 seconds or one cannot be started.
+	where no node comes to listen within 30 seconds, one cannot be started, or
+	the one that listens lacks a capability *--cap* asks for, which it names.
 
 *attach anchor*
 	Run on a machine, by the controller down that machine's road: makes
@@ -386,8 +388,8 @@ against the turn's *cwd* where it has one.
 	the machine _name_ names, reached by running the *argv* words here ahead of
 	each command (as one shell-quoted *exec* string under *quote=1*), coganchor
 	kept in *cache* (absolute; default *${XDG_CACHE_HOME:-$HOME/.cache}/hmz* there),
-	mirrors in *mirrors*, both refused unless the far user's alone under
-	*owned=1*; with no *argv*, each command runs here as it is. Values are
+	refused unless the far user's alone under *owned=1*; *mirrors* (absolute) is
+	taken and has no effect; with no *argv*, each command runs here as it is. Values are
 	URL-quoted; *cache* and *mirrors* may not hold *$*, *`*, *"* or *\\*.
 	Choose a *cache* directory only Humanize uses. Fences on the target
 	exclude a separate *cache* from broader grants only if the far user owns
@@ -788,12 +790,12 @@ and by *anchor --listen* and *cog --listen* as they stop listening.
 	Searched for executables started by *controller*, *cog*, *anchor*, and
 	*attach* modes.
 
-*COGANCHOR_LOG*, *RUST_LOG*
-	Optional diagnostic log filter written to standard error or the node's
-	log file.
-
 *HTTP_PROXY*, *HTTPS_PROXY*, *ALL_PROXY*, *NO_PROXY*
 	Outbound proxy settings respected when connecting to external endpoints.
+
+*SSLKEYLOGFILE*
+	The file the TLS secrets of each connection between machines are
+	appended to, where it is set.
 
 # EXAMPLES
 

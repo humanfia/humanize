@@ -404,3 +404,115 @@ impl Holding for Directory {
         self.made(name)?.1.write_all(bytes)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+    use crate::store::epics::Harness;
+
+    struct NoHarness;
+
+    impl Harnesses for NoHarness {
+        fn named(&self, _name: &str) -> Result<Option<Harness>, String> {
+            Ok(None)
+        }
+    }
+
+    /// Takes what is handed over, and once it takes the first of two that were both listed,
+    /// puts a link in the place of the other.
+    struct Swaps {
+        /// The end of the first one's name, the other, and what that is made a link to.
+        each: Vec<(&'static str, PathBuf, PathBuf)>,
+        held: Vec<(String, String)>,
+    }
+
+    impl Swaps {
+        fn takes(&mut self, name: &str, said: String) {
+            for (_, at, to) in self.each.iter().filter(|one| name.ends_with(one.0)) {
+                fs::remove_file(at).unwrap();
+                symlink(to, at).unwrap();
+            }
+            self.held.push((name.to_owned(), said));
+        }
+    }
+
+    impl Holding for Swaps {
+        fn copies(&mut self, name: &str, mut from: File, _scrub: &Scrubber) -> io::Result<bool> {
+            let mut said = String::new();
+            from.read_to_string(&mut said)?;
+            self.takes(name, said);
+            Ok(true)
+        }
+        fn puts(&mut self, name: &str, bytes: &[u8]) -> io::Result<()> {
+            self.takes(name, String::from_utf8_lossy(bytes).into_owned());
+            Ok(())
+        }
+    }
+
+    /// REQ-DAEMON-036: a log, or a trace, made a link once it was listed is not followed.
+    #[test]
+    fn a_link_put_in_place_of_a_file_listed_is_not_followed() {
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
+        let secret = root.path().join("secret");
+        fs::write(&secret, "not of this run\n").unwrap();
+        let epic = places.epics_dir().join("w").join("1");
+        for under in ["sessions/ada-1", TRACES] {
+            fs::create_dir_all(epic.join(under)).unwrap();
+        }
+        let record = [
+            json!({"event": "began", "at": "2026-01-01T00:00:00Z", "kind": "flow",
+                "flow": "ralph", "workspace": "/w"}),
+            json!({"event": "opened", "at": "2026-01-01T00:00:01Z", "agent": "ada",
+                "backend": "none", "session": "s1", "name": "ada-1"}),
+        ];
+        let record: String = record.iter().map(|one| format!("{one}\n")).collect();
+        fs::write(epic.join("epic.jsonl"), record).unwrap();
+        let (trace, log) = (
+            epic.join("traces/t.json"),
+            epic.join("sessions/ada-1/2.jsonl"),
+        );
+        for at in [&trace, &log, &epic.join("sessions/ada-1/1.jsonl")] {
+            fs::write(at, "of this run\n").unwrap();
+        }
+        let hands_over = |each| {
+            let mut into = Swaps {
+                each,
+                held: Vec::new(),
+            };
+            let with = Laying {
+                places: &places,
+                harnesses: &NoHarness,
+            };
+            let told = hands(&with, &epic, &mut into, false).unwrap();
+            let logs = told["sessions"][0]["logs"].clone();
+            into.held.pop();
+            let names: Vec<String> = into.held.iter().map(|one| one.0.clone()).collect();
+            assert!(into.held.iter().all(|one| !one.1.contains("not of")));
+            (names, logs)
+        };
+        let whole = [
+            "epic.jsonl",
+            "traces/t.json",
+            "sessions/ada-1/1.jsonl",
+            "sessions/ada-1/2.jsonl",
+        ];
+        let (names, logs) = hands_over(Vec::new());
+        assert_eq!(
+            (names, logs),
+            (
+                whole.map(str::to_owned).into(),
+                json!(["1.jsonl", "2.jsonl"])
+            )
+        );
+        let (names, logs) = hands_over(vec![
+            ("epic.jsonl", trace.clone(), secret.clone()),
+            ("ada-1/1.jsonl", log.clone(), secret.clone()),
+        ]);
+        assert_eq!(names, ["epic.jsonl", "sessions/ada-1/1.jsonl"]);
+        assert_eq!(logs, json!(["1.jsonl"]));
+    }
+}

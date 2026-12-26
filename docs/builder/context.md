@@ -314,28 +314,18 @@ See [Stop a run](../user/stopping.md) for how users stop and force-stop runs.
 
 The board (covered in [Talk to a running flow](../user/steering.md)) is not part of `hmz.flows`, and flow epics do not display one. To show information to the user, pass context blocks to an `Outworlder` (see [The person as an agent](outworlder.md)). To persist values across runs, store them in `ctx.state` (see [Resumable flows](resumable.md)).
 
-## Find Humanize directories
+## Choose where files go
 
-Call the path helpers on `hmz` to get a `pathlib.Path` for Humanize's directories, even outside a running flow.
+`hmz.flows` has no call for the directories Humanize keeps its own data in. Use the environment and the context the flow is given:
 
-| Call | Answers | Holds |
-| --- | --- | --- |
-| `hmz.config()` | `hmz` in `$XDG_CONFIG_HOME`, else `~/.config/hmz` | Settings. |
-| `hmz.data()` | `hmz` in `$XDG_DATA_HOME`, else `~/.local/share/hmz` | Persistent data: accounts, flowverses, your own flows, epics, and chats. |
-| `hmz.state()` | `hmz` in `$XDG_STATE_HOME`, else `~/.local/state/hmz` | Prompt history, the directories environments derive, and folderless workspaces. |
-| `hmz.cache()` | `hmz` in `$XDG_CACHE_HOME`, else `~/.cache/hmz` | Downloads Humanize can fetch again. |
-| `hmz.here()` | `.hmz`, relative to the current directory | Project data: its `flows/` directory and runs exported here. |
-| `hmz.machine()` | `hmz` in `$XDG_RUNTIME_DIR` where that is a directory of yours, else `hmz-<uid>` in the system's temporary directory | Local runtime state, such as running processes. |
+| To | Use |
+| --- | --- |
+| Find the directory agents work in | `env.workdir`, on the environment's machine |
+| Read or write the project's files, `.hmz/` included | `read` and `write` of [`FilesEnvMixin`](environments.md#read-and-write-files), with a path relative to the workdir |
+| Keep files apart from the project until the flow ends | `derive_scratch` of [`ScratchDirEnvMixin`](worktrees.md#make-a-scratch-directory) |
+| Keep values for the next run | `ctx.state`, in a [resumable flow](resumable.md) |
 
-```python
-import hmz
-
-flows = hmz.here() / "flows"  # this project's own flows, the @local source
-```
-
-`hmz.config()`, `hmz.data()`, `hmz.state()`, `hmz.cache()` and `hmz.here()` do not create the directory on disk. An `XDG_*` variable that is empty or not an absolute path counts as unset. Directory lookup leaves earlier homes untouched. See [Files on disk](../reference/files.md#moving-from-hmz) for the prompted migration. `hmz.machine()` creates its directory with user-only permissions, and raises `PermissionError` if what already exists at that path is not a directory of yours that nobody else can write. Inside a `with hmz.working_in(workspace):` block, `hmz.here()` returns `<workspace>/.hmz` for the current thread. `hmz.scratch()` makes a directory of your process's alone (`hmz.<random>`, mode `0700`) in the temporary directory, or in the directory you pass (made, mode `0700`, where it is not there), and leaves removing it to you. `hmz.former_homes()` names the earlier home (the one `HUMANIZE_HOME` names, and `~/.hmz`). `hmz.location_environment()` maps `HUMANIZE_HOME`, `XDG_RUNTIME_DIR` and the four `XDG_*_HOME` variables to their values in your process, `None` for each it leaves unset, and adds `TMPDIR`, the temporary directory in effect, where `XDG_RUNTIME_DIR` names no absolute directory of yours.
-
-These paths always point to the machine running the flow. An agent's working directory lives in its environment, which may be on another machine; access agent files through the environment instead. See [Files on disk](../reference/files.md) for the directory layout.
+An environment may be on another machine than the flow, so reach its files through the environment and not with `open` or `pathlib`. [Files on disk](../reference/files.md) lists where Humanize keeps its data.
 
 ## Good to know
 
