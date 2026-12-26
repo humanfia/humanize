@@ -379,6 +379,22 @@ fn is_there(pid: i32) -> bool {
     unsafe { libc::kill(pid, 0) == 0 }
 }
 
+/// The worker of the flow of a test that a runner started, and its epic runs in. The one the daemon
+/// asks what the flow declares may start after it, and is gone soon.
+fn worker_of(env: &IsolatedEnv, runner: i32) -> i32 {
+    let started = lines(&env.workspace.join("tasked/workers"));
+    let is_its = |one: &&String| {
+        let asked = Command::new("ps")
+            .args(["-o", "ppid=", "-p", one.as_str()])
+            .output();
+        let whose = String::from_utf8(asked.unwrap().stdout).unwrap();
+        whose.trim() == runner.to_string()
+    };
+    let its: Vec<&String> = started.iter().filter(is_its).collect();
+    assert_eq!(its.len(), 1, "{started:?}");
+    its[0].parse().unwrap()
+}
+
 /// The worker started for the flow of a repository, once it is.
 fn fetched_worker(env: &IsolatedEnv) -> i32 {
     let until = Instant::now() + Duration::from_secs(30);
@@ -550,8 +566,8 @@ fn inv_daemon_007_no_flow_runs_in_the_daemon() {
     let sub = client.does("epic.attach", at)["sub"].clone();
     client.does("epic.start", tasked(&env, &sub, "wait"));
     waits(&env);
-    let workers = std::fs::read_to_string(env.workspace.join("tasked/workers")).unwrap();
-    let worker = workers.lines().last().unwrap().parse::<u64>().unwrap();
+    let worker = worker_of(&env, i32::try_from(runner).unwrap());
+    let worker = u64::try_from(worker).unwrap();
     let maps = |pid: u64| std::fs::read_to_string(format!("/proc/{pid}/maps")).unwrap();
     assert!(maps(worker).contains("python"));
     for pid in [runner, u64::from(daemon.0.id())] {
@@ -581,8 +597,7 @@ fn req_daemon_014_a_runner_that_goes_has_its_epic_recorded_to_its_end() {
     client.does("epic.start", start);
     waits(&env);
     let epic = begun(&mut client, "");
-    let workers = std::fs::read_to_string(env.workspace.join("tasked/workers")).unwrap();
-    let worker = workers.lines().last().unwrap().parse().unwrap();
+    let worker = worker_of(&env, runner);
     // SAFETY: the runner is of this test's own daemon.
     unsafe { libc::kill(runner, libc::SIGTERM) };
     goes_after(runner, worker);
