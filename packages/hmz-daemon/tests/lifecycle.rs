@@ -447,6 +447,19 @@ fn req_daemon_015_an_interrupt_after_a_terminate_is_let_be() {
     drop(unread);
 }
 
+/// hmz-daemon(1), `daemon`: one started while another is still going away takes its place once it
+/// has gone. Nobody could reach the one that is going, which so keeps nobody from starting it.
+#[test]
+fn req_daemon_015_one_started_as_another_goes_takes_its_place() {
+    let env = IsolatedEnv::new();
+    let (mut daemon, unread) = stopping(&env, libc::SIGTERM);
+    let next = Detached::start(&env, |_| ());
+    assert_eq!(next.said, "listening\n");
+    assert_eq!(ended(&mut daemon.0, HELD).code(), Some(0));
+    local(&env).does("hosts.list", json!({}));
+    drop(unread);
+}
+
 /// hmz-daemon(1), `run`: a second interrupt ends it there and then, whatever it still waits for:
 /// its files are not taken away, which the next daemon does.
 #[test]

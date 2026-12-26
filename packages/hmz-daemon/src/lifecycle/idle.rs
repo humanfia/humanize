@@ -8,6 +8,9 @@ use crate::api::DaemonApp;
 use crate::backup::Kept;
 use crate::flow::Workers;
 use crate::going::Going;
+use crate::plugins::drivers::Drivers;
+use crate::run::asked;
+use crate::server::STOPPING;
 
 /// How long it stays with nobody left, and with nobody ever come.
 const LINGERING: Duration = Duration::from_secs(2);
@@ -23,6 +26,8 @@ pub struct Idle {
     /// When it was last asked whether a later release is installed, and whether one was.
     asked: Option<Instant>,
     later: bool,
+    /// Since when the drivers it asked are to end, as nobody is left who asks them.
+    resting: Option<Instant>,
 }
 
 impl Idle {
@@ -31,11 +36,21 @@ impl Idle {
     pub async fn comes(&mut self, app: &DaemonApp, later: impl AsyncFn() -> bool) {
         loop {
             tokio::time::sleep(TICK).await;
-            if alone(app) || left_with_runners(app) && self.superseded(&later).await {
-                // Asking takes a while, in which somebody may have come.
-                if alone(app) || left_with_runners(app) {
-                    return;
-                }
+            let left = alone(app) || left_with_runners(app) && self.superseded(&later).await;
+            // Asking takes a while, in which somebody may have come.
+            if !left || !(alone(app) || left_with_runners(app)) {
+                self.resting = None;
+                continue;
+            }
+            // The drivers are waited for here, where whoever comes meanwhile is served.
+            let since = *self.resting.get_or_insert_with(|| {
+                app.part::<Drivers>().rests();
+                asked::rests(app);
+                Instant::now()
+            });
+            let ended = app.part::<Drivers>().have_ended() && asked::have_ended(app);
+            if ended || since.elapsed() >= STOPPING {
+                return;
             }
         }
     }
