@@ -1,1 +1,219 @@
-//! Epics backed up to a person's own repositories, and pulled from them.
+//! Epics backed up to git repositories, behind whatever else is going on.
+
+mod git;
+mod keeping;
+mod stored;
+mod targets;
+
+use std::collections::HashMap;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+use serde_json::{Map, json};
+
+use crate::api::{DaemonApp, Part};
+use crate::places::Places;
+use crate::session::lock;
+use crate::store::backends::Backends;
+use crate::store::beneath;
+use crate::store::bundle::{Laying, laid_out};
+use crate::store::epics::{Harnesses, JOURNAL, MANIFEST, name_of, noted, reason};
+
+pub use keeping::Keeping;
+pub use stored::{Failed, Stored};
+pub use targets::{POLICIES, Target, configured, plain};
+
+use git::Clone;
+
+/// The backups of this process: a queue and a thread to each target, so that two to one
+/// repository never race in its clone.
+pub struct Backups {
+    places: Places,
+    harnesses: Arc<dyn Harnesses>,
+    queued: Mutex<HashMap<String, Vec<Waiting>>>,
+    done: Condvar,
+}
+
+struct Waiting {
+    epic: PathBuf,
+    why: String,
+}
+
+/// The one a daemon keeps, of the epics backed up as it is asked.
+pub struct Kept(pub Arc<Backups>);
+
+impl Part for Kept {
+    fn new(app: &DaemonApp) -> Self {
+        let runtime = tokio::runtime::Handle::current();
+        let harnesses = Backends::new(app.places.clone(), runtime);
+        Self(Backups::new(app.places.clone(), Arc::new(harnesses)))
+    }
+}
+
+impl Backups {
+    pub fn new(places: Places, harnesses: Arc<dyn Harnesses>) -> Arc<Self> {
+        Arc::new(Self {
+            places,
+            harnesses,
+            queued: Mutex::default(),
+            done: Condvar::new(),
+        })
+    }
+
+    pub fn harnesses(&self) -> &dyn Harnesses {
+        &*self.harnesses
+    }
+
+    /// The targets an epic is backed up to, each once: those named, or the defaults. Refused
+    /// for a name none has.
+    pub fn chosen(&self, names: Option<&[String]>) -> Result<Vec<String>, String> {
+        let (targets, defaults) = configured(&self.places);
+        let Some(names) = names else {
+            return Ok(defaults);
+        };
+        let mut named: Vec<String> = Vec::new();
+        for one in names {
+            if !named.contains(one) {
+                named.push(one.clone());
+            }
+        }
+        let unknown = |one: &&String| targets.iter().all(|other| other.name != **one);
+        let missing: Vec<&str> = named.iter().filter(unknown).map(|one| &**one).collect();
+        if missing.is_empty() {
+            Ok(named)
+        } else {
+            let missing = missing.join(", ");
+            Err(format!("no backup target is named {missing}"))
+        }
+    }
+
+    /// Queues an epic to be backed up to each of some targets, and waits for none. `why` is
+    /// what for, which its commit says.
+    pub fn push(self: &Arc<Self>, epic: &Path, names: &[String], why: &str) {
+        let epic = epic.canonicalize().unwrap_or_else(|_| epic.to_owned());
+        let mut unworked = Vec::new();
+        let mut queued = lock(&self.queued);
+        for name in names {
+            let waits = Waiting {
+                epic: epic.clone(),
+                why: why.to_owned(),
+            };
+            let Some(waiting) = queued.get_mut(name) else {
+                queued.insert(name.clone(), vec![waits]);
+                let (this, target) = (self.clone(), name.clone());
+                let works = std::thread::Builder::new().name("hmz-backup".into());
+                if let Err(why) = works.spawn(move || this.works(&target)) {
+                    queued.remove(name);
+                    unworked.push((name, reason(&why)));
+                }
+                continue;
+            };
+            // One waiting carries whatever has happened since, said as the later reason.
+            match waiting.iter_mut().find(|one| one.epic == epic) {
+                Some(one) => *one = waits,
+                None => waiting.push(waits),
+            }
+        }
+        drop(queued);
+        for (name, error) in unworked {
+            went(&epic, name, &error, why);
+        }
+    }
+
+    /// Waits for every backup queued, for so long at most: whether none is left.
+    pub fn wait(&self, most: Duration) -> bool {
+        let held = lock(&self.queued);
+        let waited = self
+            .done
+            .wait_timeout_while(held, most, |queued| !queued.is_empty());
+        waited.is_ok_and(|(_, timed)| !timed.timed_out())
+    }
+
+    /// Works through one target's queue, and goes once it is empty.
+    fn works(&self, name: &str) {
+        loop {
+            let next = {
+                let mut queued = lock(&self.queued);
+                let waiting = queued.get_mut(name).filter(|one| !one.is_empty());
+                let Some(waiting) = waiting else {
+                    queued.remove(name);
+                    self.done.notify_all();
+                    return;
+                };
+                waiting.remove(0)
+            };
+            let backs_up = || self.backs_up(name, &next);
+            let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(backs_up));
+            let error = match done {
+                Ok(Ok(())) => String::new(),
+                Ok(Err(why)) => plain(&reason(&why)),
+                Err(_) => "it failed unexpectedly".to_owned(),
+            };
+            went(&next.epic, name, &error, &next.why);
+        }
+    }
+
+    /// Commits one epic to one target and pushes it, once more where another push came first.
+    fn backs_up(&self, name: &str, waiting: &Waiting) -> io::Result<()> {
+        let (targets, _) = configured(&self.places);
+        let target = targets.into_iter().find(|one| one.name == name);
+        let target =
+            target.ok_or_else(|| io::Error::other(format!("no backup target is named {name}")))?;
+        let epic = &waiting.epic;
+        let clone = Clone::of(&self.places, &target)?;
+        let into = stored::goes(epic);
+        let message = format!("Back up epic {} ({})", name_of(epic), waiting.why);
+        let with = Laying {
+            places: &self.places,
+            harnesses: self.harnesses(),
+        };
+        let sends = || {
+            clone.fetches()?;
+            if !clone.holds(&into) {
+                let why = format!("{into} is not a plain directory in the backup");
+                return Err(io::Error::other(why));
+            }
+            let at = clone.at.join(&into);
+            if at.exists() {
+                std::fs::remove_dir_all(&at)?;
+            }
+            laid_out(&with, epic, &at)?;
+            unbacked(&at)?;
+            Ok(())
+        };
+        sends()?;
+        clone.sends(&into, MANIFEST, &message).or_else(|_| {
+            sends()?;
+            clone.sends(&into, MANIFEST, &message)
+        })
+    }
+}
+
+/// Writes in an epic how a backup of it went, `error` being "" for one that worked.
+fn went(epic: &Path, name: &str, error: &str, why: &str) {
+    let mut said = Map::new();
+    said.insert("to".into(), json!(name));
+    said.insert("ok".into(), json!(error.is_empty()));
+    said.insert("error".into(), json!(error));
+    said.insert("why".into(), json!(why));
+    // One that has gone meanwhile has nowhere to say it.
+    let _ = noted(epic, "backed", said);
+}
+
+/// Takes out of an epic's copy how it was backed up, which is the epic's own to say: carried,
+/// it would have every copy differ from the last.
+fn unbacked(at: &Path) -> io::Result<()> {
+    let at = at.join(JOURNAL);
+    let Ok(file) = beneath::opened(&at) else {
+        return Ok(());
+    };
+    let said = io::read_to_string(file)?;
+    let backed = |line: &&str| line.starts_with(r#"{"event": "backed""#);
+    let kept: String = said
+        .split_inclusive('\n')
+        .filter(|one| !backed(one))
+        .collect();
+    std::fs::write(at, kept)
+}

@@ -35,7 +35,7 @@ _WRITTEN = re.compile(rf'("(?:{"|".join(sorted(NUMBERS))})": ?)(-?\d+\.\d+|-?\d+
 
 
 class _Settles:
-    def __init__(self, on: Side, names: list[str]) -> None:
+    def __init__(self, on: Side, names: dict[str, str]) -> None:
         self._seen: dict[str, str] = {}
         self._counts: dict[str, int] = {}
         self._own = [(str(on.root), "<root>"), (socket.gethostname(), "<host>")]
@@ -53,8 +53,8 @@ class _Settles:
     def text(self, said: str) -> str:
         for own, called in self._own:
             said = said.replace(own, called)
-        for name in self._names:
-            said = said.replace(name, self._label("agent", name))
+        for name, kind in self._names.items():
+            said = said.replace(name, self._label(kind, name))
         said = _WRITTEN.sub(lambda one: one[1] + _number(one[2]), said)
         # A length of time is no name of anything.
         return _WORDS.sub(
@@ -91,11 +91,15 @@ def _number(said: str) -> str:
 
 def settled(said: dict[str, Any], on: Side) -> Any:
     """What a side did, as it is compared."""
-    names = []
+    names = {
+        one["result"]["handle"]: "handle"
+        for one in said["calls"]
+        if isinstance(one.get("result"), dict) and "handle" in one["result"]
+    }
     for sub in said["told"]:
         for one in sub["records"]:
-            if one.get("type") == "opened" and one["agent"] not in names:
-                names.append(one["agent"])
+            if one.get("type") == "opened":
+                names.setdefault(one["agent"], "agent")
     settles = _Settles(on, names)
     # The calls first: what is first named by an answer is numbered there.
     return {key: settles.value(said[key]) for key in ("calls", "told", "files")}
