@@ -152,6 +152,20 @@ def _is_there() -> bool:
         return True
 
 
+def _absent() -> bool:
+    """Whether there is no `hmz-daemon` here, and no controller either.
+
+    One that runs is asked and stopped as ever, whatever has become of its program.
+    """
+    if daemon_bin.found() is not None:
+        return False
+    try:
+        return not _is_there()
+    except OSError:
+        # What is wrong with this machine's directory is said by whatever looks there next.
+        return False
+
+
 def _status(argv: list[str]) -> int:
     parser = Parser(
         prog="hmz ctl status",
@@ -166,6 +180,8 @@ def _status(argv: list[str]) -> int:
     parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")
     args = parser.parse_args(argv)
 
+    if _absent():
+        return missing_daemon("ctl status", as_json=args.json)
     try:
         state = _told()
     except TimeoutError:
@@ -205,6 +221,8 @@ def _stop(argv: list[str]) -> int:
     def fails(status: int, code: int, message: str) -> int:
         return _fails("stop", status, code, message, as_json=args.json)
 
+    if _absent():
+        return missing_daemon("ctl stop", as_json=args.json)
     try:
         state = _probed()
     except TimeoutError:
@@ -290,6 +308,8 @@ def _runners(argv: list[str]) -> int:
     def fails(status: int, code: int, message: str) -> int:
         return _fails("runners", status, code, message, as_json=args.json)
 
+    if args.target in ("", "local") and _absent():
+        return missing_daemon("ctl runners", as_json=args.json)
     try:
         client = (
             Client.local(kind="cli")
@@ -361,7 +381,4 @@ def ctl(argv: list[str]) -> int:
             file=sys.stderr,
         )
         return UNREAD
-    asks = {"-h", "--help"}.intersection(rest)
-    if not asks and daemon_bin.found() is None:
-        return missing_daemon(f"ctl {sub}", as_json="--json" in rest)
     return handler(rest)

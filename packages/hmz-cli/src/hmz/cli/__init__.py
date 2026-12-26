@@ -701,18 +701,14 @@ COMMANDS = {
 
 def _overview() -> int:
     """Prints concise help and installed plugin overview for bare `hmz`."""
-    import importlib.util
-
     from hmz.cli._internal.reach import connector as connector_bin
 
     from .commands.help import top
 
     print(top(colour=None), end="")
-    extras = [
-        extra
-        for package, extra in OPTIONAL_COMMANDS.values()
-        if importlib.util.find_spec(package.replace("-", ".")) is not None
-    ]
+    # Each registers its command, which says that it is there without a look for its modules.
+    there = discovered_commands()
+    extras = [extra for name, (_, extra) in OPTIONAL_COMMANDS.items() if name in there]
     print(f"\nInstalled extras: {', '.join(extras) or 'none'}")
     if connector_bin.found() is not None:
         print("Installed connectors: p2p, stdio, tcp")

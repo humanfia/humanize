@@ -133,6 +133,19 @@ def _service_path() -> tuple[Path, str] | None:
     return None
 
 
+def _is_there(at: Path) -> bool:
+    """Whether the service is written down.
+
+    Raises:
+      OSError: If nobody here may look.
+    """
+    try:
+        at.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return True
+
+
 def _manage(*, install: bool, as_json: bool) -> int:
     if sys.platform == "darwin":
         at = Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
@@ -164,7 +177,15 @@ def _manage(*, install: bool, as_json: bool) -> int:
             print(f"hmz service: {msg}", file=sys.stderr)
         return REFUSED
 
-    if not install and not at.exists():
+    try:
+        there = _is_there(at)
+    except OSError as why:
+        if as_json:
+            print(json.dumps({"error": {"code": 0, "message": str(why)}}))
+        else:
+            print(f"hmz service: {why}", file=sys.stderr)
+        return REFUSED
+    if not install and not there:
         msg = f"no service is installed at {at}"
         if as_json:
             print(json.dumps({"error": {"code": 0, "message": msg}}))
@@ -276,21 +297,22 @@ def _status(*, as_json: bool) -> int:
         return REFUSED
 
     at, manager = found
-    installed = at.exists()
+    installed = False
     enabled, active, pid = False, False, None
-    if installed:
-        try:
+    try:
+        installed = _is_there(at)
+        if installed:
             if manager == "launchd":
                 enabled, pid = _launchd()
                 active = pid is not None
             else:
                 enabled, active, pid = _systemd()
-        except (OSError, ValueError) as why:
-            if as_json:
-                print(json.dumps({"error": {"code": 0, "message": str(why)}}))
-            else:
-                print(f"hmz service: {why}", file=sys.stderr)
-            return REFUSED
+    except (OSError, ValueError) as why:
+        if as_json:
+            print(json.dumps({"error": {"code": 0, "message": str(why)}}))
+        else:
+            print(f"hmz service: {why}", file=sys.stderr)
+        return REFUSED
 
     payload = {
         "manager": manager,

@@ -96,13 +96,9 @@ def test_bare_hmz_says_which_extras_are_installed(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """hmz(1): "an overview of installed plugins and extras"."""
-    finds = importlib.util.find_spec
-
-    def found(name: str) -> object:
-        extra = name.removeprefix("hmz.")
-        return (extra in extras or None) if extra in ("tui", "web") else finds(name)
-
-    monkeypatch.setattr(importlib.util, "find_spec", found)
+    # A package that is installed registers its command.
+    there = dict.fromkeys(("version", "ctl", *extras))
+    monkeypatch.setattr("hmz.cli.discovered_commands", lambda: there)
     assert main([]) == 0
     (said,) = (
         one
@@ -601,6 +597,18 @@ def test_ctl_run_status_stop_and_runners(
     for one in ("status", "stop", "runners"):
         assert main(["ctl", one, "--json"]) == 4
         assert json.loads(capsys.readouterr().out)["error"]["code"] == 501
+    # One that runs, or is on another machine, is asked and stopped without it.
+    silent = mock.Mock(side_effect=TimeoutError)
+    with monkeypatch.context() as patch:
+        patch.setattr("hmz.cli.ctl._probed", silent)
+        patch.setattr("hmz.sdk.client.Client.local", silent)
+        patch.setattr("hmz.sdk.client.Client.named", mock.Mock(side_effect=LookupError))
+        for line in (["status"], ["stop"], ["runners"]):
+            assert main(["ctl", *line, "--json"]) == 3
+            assert json.loads(capsys.readouterr().out)["error"]["code"] in (503, 504)
+        patch.setattr("hmz.cli.ctl._probed", lambda: {"running": False})
+        assert main(["ctl", "runners", "-t", "far", "--json"]) == 1
+        assert json.loads(capsys.readouterr().out)["error"]["code"] == 404
     monkeypatch.setattr(daemon_bin, "found", there)
 
     # ctl status reports not running with exit 3.
@@ -1024,6 +1032,24 @@ def test_service_status_says_that_its_manager_does_not(
     assert main(["service", "status"]) == 1
     said = capsys.readouterr()
     assert (said.out, said.err.startswith("hmz service: ")) == ("", True)
+
+
+@pytest.mark.usefixtures("unit")
+def test_service_says_why_it_cannot_look_for_itself(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    looks = Path.stat
+
+    def refuses(at: Path, *args: Any, **kwargs: Any) -> os.stat_result:
+        if at.name == "hmz-daemon.service":
+            raise PermissionError(errno.EACCES, "Permission denied", str(at))
+        return looks(at, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", refuses)
+    for doing in ("status", "uninstall"):
+        assert main(["service", doing, "--json"]) == 1
+        error = json.loads(capsys.readouterr().out)["error"]
+        assert (error["code"], "Permission denied" in error["message"]) == (0, True)
 
 
 @pytest.mark.parametrize("where", ["none installed", "no manager"])
