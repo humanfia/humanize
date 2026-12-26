@@ -3,8 +3,9 @@
 # What is ignored is what is as this begins, not what is under the rules the rewind puts back. So it
 # is listed first, with the `.hmz` at the top and that of the workspace, and git is kept off it by
 # what it is told is there: it writes and removes by an index and a tree that name none of it, and
-# cleans by an index that names all of it. The repository's own index is locked throughout, and
-# replaced once the files are done.
+# cleans by an index that names all of it. The repository's own index is replaced once the files are
+# done, and locked for that alone: whoever kills this then leaves no lock that stops git, but in the
+# instant between the two, and that one the next rewind knows for one of these.
 ref=$1 fetches=$2
 [ -n "$fetches" ] || export $shut
 sha=$($git rev-parse -q --verify "$ref^{commit}") || {
@@ -27,21 +28,67 @@ part=$index.hmz-rewind.$$
 locked=
 trap 'rm -f -- "$part".* ${locked:+"$index.lock"}' EXIT
 trap 'exit 143' HUP INT TERM
-(set -C; : >"$index.lock") || exit 7
-locked=1
+busy() {
+  echo "${1-}$index.lock is there: another git is at work here, or was stopped at it" >&2
+  exit 7
+}
+is_older() { [ -n "$(find "$1" -prune -mmin "+$2" 2>/dev/null)" ]; }
+# Whether no git has the index locked, a lock that a killed one of these left being none.
+is_free() {
+  [ -e "$index.lock" ] || return 0
+  by=
+  { IFS= read -r by <"$index.lock"; } 2>/dev/null || :
+  case $by in "hmz-rewind "*) ;; *) return 1 ;; esac
+  ! kill -0 "${by#* }" 2>/dev/null || is_older "$index.lock" 1 || return 1
+  rm -f -- "$index.lock"
+}
+locks() {
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if is_free && (set -C; : >"$index.lock") 2>/dev/null; then
+      locked=1
+      echo "hmz-rewind $$" >"$index.lock"
+      return
+    fi
+    sleep 1
+  done
+  busy "the files are what they were at $ref, and what is checked out and staged is not: "
+}
+rm -f -- "$part".*
+: >"$part.raw"
+# A pid may be of a process of another machine or container, or be another's by now, so what a dead
+# one left is swept only once none can be at it.
+for one in "$index".hmz-rewind.*.raw; do
+  left=${one%.raw} by=${one%.raw}
+  by=${by##*.}
+  if [ "$by" = $$ ]; then continue; fi
+  if is_older "$one" 60; then rm -f -- "$left".*
+  elif kill -0 "$by" 2>/dev/null; then
+    echo "another rewind is at work here, as process $by" >&2; exit 7
+  fi
+done
+is_free || busy
 held=$part.held cleans=$part.cleans
 # With its time, by which git knows a file changed as the index was written.
 [ ! -f "$index" ] || cp -p -- "$index" "$held"
 
+# Has $1 hold what the rest writes. What is missing from a list is lost, and some awks and
+# seds do not tell that they could not write, as on a full disk; every cat does.
+keeps() {
+  to=$1; shift
+  failed=$({ { "$@" 3>&- || echo x >&3; } | cat >"$to" || echo x >&3; } 3>&1)
+  [ -z "$failed" ] || { echo "what is here could not be listed" >&2; exit 8; }
+}
 # Names are a line each as git quotes them, without the quotes: one spelling for each, all ASCII.
 unquotes() { sed 's/^"\(.*\)"$/\1/' "$1"; }
 # What git says of the index $1, asked by the rest.
 lists() {
   by=$1; shift
-  GIT_INDEX_FILE=$by $git -c core.quotePath=true "$@" >"$part.raw"
-  unquotes "$part.raw"
+  GIT_INDEX_FILE=$by $git -c core.quotePath=true "$@" >"$part.raw" && unquotes "$part.raw"
 }
-drops() { sed 's/.*/"&"/' "$2" | GIT_INDEX_FILE=$1 $git update-index --force-remove --stdin; }
+drops() {
+  keeps "$part.quoted" sed 's/.*/"&"/' "$2"
+  GIT_INDEX_FILE=$1 $git update-index --force-remove --stdin <"$part.quoted"
+}
 # The `.hmz` left alone, of which $part.there are there. One within the other is not named beside it.
 spells() {
   printf '160000 %s\t%s\0' "$sha" "$1" | GIT_INDEX_FILE=$part.names $git update-index -z --index-info
@@ -49,7 +96,7 @@ spells() {
 for one in "$under.hmz" .hmz; do
   [ ! -e "$one" ] && [ ! -L "$one" ] || spells "$one"
 done
-lists "$part.names" ls-files >"$part.there"
+keeps "$part.there" lists "$part.names" ls-files
 for one in "$under.hmz" .hmz; do spells "$one"; done
 own=$(lists "$part.names" ls-files)
 folds=$($git config --bool core.ignorecase) || folds=
@@ -70,23 +117,23 @@ if [ -z "$fetches" ] && is_partial; then
     lacks="some directories"
 fi
 if [ -z "$lacks" ]; then
-  lists "$held" ls-files >"$part.now"
-  lists "$held" ls-tree -r --name-only "$sha" >"$part.then"
+  keeps "$part.now" lists "$held" ls-files
+  keeps "$part.then" lists "$held" ls-tree -r --name-only "$sha"
   # Git tells nothing of a directory where the index has a file, so it is asked by one that has not.
   seen=$held
   $git -c core.quotePath=true diff-files --ignore-submodules=all >"$part.changed"
-  awk '$1 != ":160000" && ($5 == "D" || $2 == "160000") {
-    sub(/^[^\t]*\t/, ""); sub(/^"/, ""); sub(/"$/, ""); print }' "$part.changed" >"$part.gone"
+  keeps "$part.gone" awk '$1 != ":160000" && ($5 == "D" || $2 == "160000") {
+    sub(/^[^\t]*\t/, ""); sub(/^"/, ""); sub(/"$/, ""); print }' "$part.changed"
   if [ -s "$part.gone" ]; then
     seen=$part.seen; cp -p -- "$held" "$seen"; drops "$seen" "$part.gone"
   fi
   GIT_INDEX_FILE=$seen $git -c core.quotePath=true -c status.renames=false -c diff.renames=false \
     status --porcelain --ignored=matching -uall --ignore-submodules=all >"$part.status"
   # What is spared, a directory with a slash after it.
-  sorts '
+  keeps "$part.found" sorts '
     FILENAME == ARGV[1] { print $0 "/"; next }
     /^!! / { $0 = substr($0, 4); sub(/^"/, ""); sub(/"$/, ""); if (!is_own($0)) print }
-  ' "$part.there" "$part.status" >"$part.found"
+  ' "$part.there" "$part.status"
   LC_ALL=C sort -ru "$part.found" >"$part.spared"
 
   # Of the other files to be there, those that would be written over what $1 names, or below it.
@@ -105,14 +152,15 @@ if [ -z "$lacks" ]; then
       }
     ' "$1" "$part.then"
   }
-  crosses "$part.spared" >"$part.crossed"
+  keeps "$part.crossed" crosses "$part.spared"
   if [ -s "$part.crossed" ]; then
     # One missing from an ignored directory is written there, so each file in it is asked after.
-    lists "$seen" ls-files -o -i --exclude-standard >"$part.each"
+    keeps "$part.each" lists "$seen" ls-files -o -i --exclude-standard
     cat "$part.there" >>"$part.each"
-    crosses "$part.each" >"$part.crossed"
+    keeps "$part.crossed" crosses "$part.each"
   fi
-  sorts 'is_own($0)' "$part.then" >>"$part.crossed"
+  keeps "$part.own" sorts 'is_own($0)' "$part.then"
+  cat "$part.own" >>"$part.crossed"
 
   if is_partial; then unheld=--missing-ok; else unheld=; fi
   tree=$sha
@@ -121,11 +169,20 @@ if [ -z "$lacks" ]; then
     drops "$cleans" "$part.crossed"
     tree=$(GIT_INDEX_FILE=$cleans $git write-tree $unheld)
   fi
-  sorts 'is_own($0)' "$part.now" >"$part.theirs"
+  keeps "$part.theirs" sorts 'is_own($0)' "$part.now"
   [ ! -s "$part.theirs" ] || drops "$held" "$part.theirs"
-  # Any object will do for what is named to be left alone, and a directory is as a submodule is.
-  awk -v id="$sha" '{ mode = sub(/\/$/, "") ? 160000 : 100644; print mode " " id "\t\"" $0 "\"" }' \
-    "$part.spared" >"$part.named"
+  # Any object will do for what is named to be left alone, and a directory is as a submodule is. An
+  # empty one a file takes the place of is named no more, or the file would not be.
+  keeps "$part.named" awk -v id="$sha" '
+    FILENAME == ARGV[1] { crossed[$0]; next }
+    FILENAME == ARGV[2] { if (!($0 in crossed)) files[$0]; next }
+    {
+      mode = sub(/\/$/, "") ? 160000 : 100644
+      name = $0
+      while (sub(/\/[^\/]*$/, "", name)) if (name in files) next
+      print mode " " id "\t\"" $0 "\""
+    }
+  ' "$part.crossed" "$part.then" "$part.spared"
   GIT_INDEX_FILE=$cleans $git update-index --index-info <"$part.named"
 
   if [ -z "$fetches" ] && is_partial; then
@@ -139,9 +196,11 @@ fi
   exit 6
 }
 
+is_free || busy
 GIT_INDEX_FILE=$held $git read-tree --reset -u "$tree"
 GIT_INDEX_FILE=$cleans $git clean -ffdq
 [ "$staged" = "$tree" ] || GIT_INDEX_FILE=$held $git read-tree --reset "$staged"
+locks
 mv -f -- "$held" "$index"
 rm -f -- "$index.lock"
 locked=
