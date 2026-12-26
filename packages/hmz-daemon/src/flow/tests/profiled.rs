@@ -43,7 +43,8 @@ async fn what_a_run_starts_is_written_down_while_it_goes() {
             .to_owned();
         let worker = std::fs::read_to_string(worker).unwrap();
         let worker: i64 = worker.trim().parse().unwrap();
-        for _ in 0..200 {
+        // It is caught between two looks or not, and a busy machine is looked at less often.
+        for _ in 0..1200 {
             tokio::time::sleep(Duration::from_millis(50)).await;
             let seen = programs(&epic);
             // The workers of other tests are of this process too, and sleep as this one does.

@@ -214,6 +214,25 @@ impl Drop for IsolatedEnv {
                 let _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL);
             }
         }
+        // One on its way up listens nowhere yet, and may be started by what was just ended.
+        let runtime = self.runtime.to_string_lossy();
+        let until = Instant::now() + Duration::from_secs(5);
+        loop {
+            let mut there = processes::those_of(&runtime);
+            there.retain(|(_, line)| {
+                let program = Path::new(line.split(' ').next().unwrap_or_default());
+                let name = program.file_name().unwrap_or_default().to_string_lossy();
+                name.starts_with("coganchor")
+            });
+            if there.is_empty() || Instant::now() > until {
+                return;
+            }
+            for (pid, _) in there {
+                let pid = nix::unistd::Pid::from_raw(pid);
+                let _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 }
 

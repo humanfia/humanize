@@ -99,8 +99,12 @@ def tell(message: dict) -> None:
         {"jsonrpc": "2.0", **message}, separators=(",", ":"), ensure_ascii=False
     )
     with writing:
-        out.write(line.encode() + b"\n")
-        out.flush()
+        try:
+            out.write(line.encode() + b"\n")
+            out.flush()
+        except BrokenPipeError:
+            # Whoever ran it is gone, and what it says of that would be in their log after the end.
+            os.dup2(os.open(os.devnull, os.O_WRONLY), out.fileno())
 
 
 def ask(method: str, stops: tuple[str, str] | None = None, **params: object) -> dict:
