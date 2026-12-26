@@ -251,7 +251,7 @@ mod tests {
         let at = places.data.join("harnessdrivers").join(name);
         std::fs::create_dir_all(&at).unwrap();
         let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/doubles/harness");
-        for one in ["hmz.toml", "harness_driver.py"] {
+        for one in ["hmz.toml", "harness_driver.py", "host.py"] {
             std::fs::copy(from.join(one), at.join(one)).unwrap();
         }
     }

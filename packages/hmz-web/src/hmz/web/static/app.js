@@ -258,7 +258,9 @@ async function routing(mine) {
   }
   behind = location.hash.replace(/^#/, '') || '/new/chat'
   const key = `${parts.join('/')}?${query}`
-  const same = key === shown || key === stayed
+  // Once the view has put a query of its own in the address, the one it was drawn for is another's
+  // again: a folder asked for is not the one picked since. An address asking for none is still its own.
+  const same = key === stayed || (key === shown && !(stayed && String(query)))
   close(same)
   if (same) {
     // What the view called itself while the dialog was over it.

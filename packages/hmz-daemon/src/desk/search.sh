@@ -132,14 +132,19 @@ else
           IFS=$nl; set -f; set -- $found; unset IFS ;;
         esac
         # The last line of a name, after a slash that no number of a line begins with, and then the
-        # lines found. No shell reads those: it would a byte at a time.
+        # lines found. No shell reads those: it would a byte at a time. An older BusyBox has an awk
+        # that prints no NUL: a byte that is in no UTF-8 ends the name until it is one, and where
+        # the text has that byte, another such stands for it, which is read as the same.
         for f do
           kill -0 "$PPID" 2>/dev/null || exit
           tr -d "\000" <"$f" | cmp -s - "$f" || continue
           printf "/%s\n" "${f##*"$nl"}"
           grep "-n$how" -e "$q" -- "$f"
-        done | LC_ALL=C awk "
-          /^\// { name = substr(\$0, 2); next }
-          { printf \"%s%c\", name, 0; print }"' sh "$how" "$said" {} +
+        done | {
+          export LC_ALL=C
+          tr "\377" "\376" | awk "
+            /^\// { name = substr(\$0, 2); next }
+            { printf \"%s\377\", name; print }" | tr "\377" "\000"
+        }' sh "$how" "$said" {} +
   fi
 fi
