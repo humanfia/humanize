@@ -871,6 +871,48 @@ fn is_killed_at(afar: &Afar, word: &str, after: Option<&str>) {
     afar.has("git", &script);
 }
 
+/// What a killed rewind was to spare is told by its name in either case, on a disk where that is one:
+/// the index that rewind put in place may have it as the commit spells it.
+#[tokio::test]
+async fn req_daemon_034_what_a_killed_rewind_spared_is_so_by_any_spelling_on_a_disk_that_folds_case()
+ {
+    let afar = Afar::new().await;
+    let tree = &afar.tree;
+    tree.puts("a", "one\n");
+    if !tree.at.join("A").exists() {
+        eprintln!("skipped: the names of this disk differ by case");
+        return;
+    }
+    tree.commits();
+    for name in ["Data", "Dir/X"] {
+        tree.puts(name, "one\n");
+    }
+    tree.commits();
+    tree.git(&["rm", "-qr", "Data", "Dir"]);
+    tree.puts(".gitignore", "data\ndir/\n");
+    tree.commits();
+    let held = ["data", "dir/x"];
+    for name in held {
+        tree.puts(name, "mine\n");
+    }
+    // Once its index is in place.
+    afar.has(
+        "rm",
+        "case \"$*\" in *index.lock*) [ -e .git/cut ] || { : >.git/cut; kill -KILL 0; } ;; esac
+        exec '$0' \"$@\"",
+    );
+    let bare = tree.git(&["rev-parse", "HEAD~2"]);
+    afar.env.rewind("HEAD~1", false).await.unwrap_err();
+    afar.mends();
+    assert_eq!(tree.git(&["ls-files"]), "Data\nDir/X\na\n");
+    afar.env.rewind(bare.trim(), false).await.unwrap();
+    for name in held {
+        assert_eq!(tree.reads(name).as_deref(), Some("mine\n"), "{name}");
+    }
+    assert!(tree.is_tidy());
+    afar.env.close().await;
+}
+
 /// What a rewind that was killed wrote is nobody's, though the rules have git ignore it: the next
 /// has it be as its own commit has it, or as none has. What somebody has put there since is theirs.
 #[tokio::test]
