@@ -214,14 +214,39 @@ pub fn is_untouched(clone: &Path) -> bool {
     // Not with what gpg says of each, which the user's settings may ask for.
     let log = ["log", "--walk-reflogs", "--no-show-signature"];
     let log = [&log[..], &["--format=%H %gs"]].concat();
+    let stands_so = |said: String| {
+        let mut all = said.lines().filter_map(|line| line.split_once(' '));
+        let fetches = |how: &str| how.starts_with("clone:") || how == TAKEN;
+        let Some((stands, _)) = all.clone().next() else {
+            return is_at_fetched(clone);
+        };
+        all.find(|(_, how)| fetches(how))
+            .is_some_and(|(commit, _)| commit == stands)
+    };
     is_clone(clone)
         && git(&at(clone, &said)).is_ok_and(|said| said.trim().is_empty())
-        && git(&at(clone, &log)).is_ok_and(|said| {
-            let mut all = said.lines().filter_map(|line| line.split_once(' '));
-            let fetches = |how: &str| how.starts_with("clone:") || how == TAKEN;
-            let stands = all.clone().next().map(|(commit, _)| commit);
-            stands == all.find(|(_, how)| fetches(how)).map(|(commit, _)| commit)
-        })
+        && git(&at(clone, &log)).is_ok_and(stands_so)
+}
+
+/// Whether a clone that keeps no log of where it stood, as the user's settings may have it, is at
+/// the commit last fetched into it, or else at one it was cloned with.
+fn is_at_fetched(clone: &Path) -> bool {
+    let commit = |of: &str| {
+        let said = git(&at(clone, &["rev-parse", "--quiet", "--verify", of]));
+        said.ok().map(|said| said.trim().to_owned())
+    };
+    let Some(stands) = commit("HEAD") else {
+        return false;
+    };
+    if let Some(fetched) = commit("FETCH_HEAD") {
+        return fetched == stands;
+    }
+    let mut said = vec!["for-each-ref", "--points-at", &stands, "refs/remotes"];
+    // A tag is cloned with no branch. On one, a tag there may be the user's own.
+    if git(&at(clone, &["symbolic-ref", "--quiet", "HEAD"])).is_err() {
+        said.push("refs/tags");
+    }
+    git(&at(clone, &said)).is_ok_and(|said| !said.trim().is_empty())
 }
 
 /// Takes what a repository says now into a clone of it, whatever is in that.
@@ -509,6 +534,45 @@ pub mod tests {
         assert!(!is_untouched(&to), "a commit that is there still");
         refresh(&to, &theirs.url(), None).unwrap();
         assert!(is_untouched(&to), "taken to what is fetched");
+    }
+
+    /// REQ-DAEMON-045: where git keeps no log of a clone, a commit made there is somebody's too, and
+    /// what was fetched is not.
+    #[test]
+    fn a_commit_in_a_clone_without_a_log_is_somebodys() {
+        let root = tempfile::tempdir().unwrap();
+        let theirs = Repository::new(&root.path().join("theirs"));
+        theirs.write("a", "1");
+        let first = theirs.commit();
+        theirs.git(&["tag", "v1"]);
+        theirs.git(&["branch", "other"]);
+        theirs.write("a", "2");
+        theirs.commit();
+        for (at, of) in [
+            ("default", None),
+            ("tag", Some("v1")),
+            ("branch", Some("other")),
+            ("ref", Some("refs/heads/other")),
+            ("commit", Some(first.as_str())),
+        ] {
+            let to = root.path().join(at);
+            clone(&theirs.url(), &to, of).unwrap();
+            let mine = Repository(to.clone());
+            mine.git(&["config", "core.logAllRefUpdates", "false"]);
+            // As a clone made under that setting is.
+            fs::remove_dir_all(to.join(".git/logs")).unwrap();
+            assert!(is_untouched(&to), "{at}: as it was cloned");
+            mine.write("a", "mine");
+            assert!(!is_untouched(&to), "{at}: written into");
+            mine.commit();
+            assert!(!is_untouched(&to), "{at}: committed");
+            refresh(&to, &theirs.url(), of).unwrap();
+            assert!(is_untouched(&to), "{at}: taken to what is fetched");
+            assert!(!to.join(".git/logs/HEAD").exists(), "{at}");
+            mine.write("a", "mine");
+            mine.commit();
+            assert!(!is_untouched(&to), "{at}: committed again");
+        }
     }
 
     #[test]
