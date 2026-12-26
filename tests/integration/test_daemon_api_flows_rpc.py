@@ -294,8 +294,10 @@ async def edited(task, *, agents, envs, params, ctx):
 def test_a_flow_edited_between_two_questions_is_asked_as_it_is_now(
     client: Client, project: Path
 ) -> None:
-    at = project / "edited"
-    written(project, "edited", _EDITED)
+    flows = project / ".hmz" / "flows"
+    flows.mkdir(parents=True)
+    written(flows, "edited", _EDITED)
+    at = flows / "edited"
     manifest = at / "hmz.toml"
     said = manifest.read_text().splitlines()
     # Described by its function alone.
@@ -311,10 +313,10 @@ def test_a_flow_edited_between_two_questions_is_asked_as_it_is_now(
             (at / name).write_text(text)
             os.utime(at / name, (1_000_000_000, 1_000_000_000))
 
-    named = {"workspace": str(project), "flow": "./edited"}
+    named = {"workspace": str(project), "flow": "@local/edited"}
     for number in (1, 2, 3):
         edits(number)
-        got = client.call("flows.get", workspace=str(project), name="./edited")
+        got = client.call("flows.get", workspace=str(project), name="@local/edited")
         assert got["description"] == f"It is number {number}."
         assert got["params"]["properties"]["size"]["default"] == number
         assert client.call("flows.params", **named, params={})["params"] == {
@@ -325,7 +327,7 @@ def test_a_flow_edited_between_two_questions_is_asked_as_it_is_now(
 
     # What a check was told is not gone by once the flow is another.
     edits(4)
-    Hmz(project).run("./edited", "x", budget={"cost": 1}).run()
+    Hmz(project).run("@local/edited", "x", budget={"cost": 1}).run()
     assert (project / "ran").read_text() == "4 4"
 
 

@@ -658,6 +658,8 @@ fn req_daemon_004_an_admission_yet_to_be_logged_is_as_the_daemon_stops() {
         stops(&daemon);
         assert!(closed(&mut phone));
         if is_taken {
+            // Not taken at once: a daemon that did not wait for it would be gone by then.
+            std::thread::sleep(Duration::from_millis(300));
             let mut log = String::new();
             takes.read_to_string(&mut log).unwrap();
             assert!(

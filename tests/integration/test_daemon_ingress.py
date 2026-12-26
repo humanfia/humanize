@@ -199,9 +199,17 @@ def test_closing_closes_a_client_awaiting_admission() -> None:
         try:
             os.kill(pid, signal.SIGTERM)
             assert _closed(ours, 10)
-            assert until(lambda: not where.held(where.at()), 10)
+            assert until(lambda: not _is_there(pid), 10)
         finally:
             os.close(found[0])
+
+
+def _is_there(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 def test_no_more_clients_await_admission_at_once_than_the_daemon_takes() -> None:
