@@ -25,7 +25,7 @@ from .asking import (
     Opening,
     read,
 )
-from .failing import fault
+from .failing import StillUpError, fault
 from .hosting import Host
 from .installing import Installing, in_thread
 
@@ -164,20 +164,31 @@ class Env:
         taken_back = call.cancelled.then(stops)
         await asyncio.wait({work})
         taken_back()
-        error = None if work.cancelled() else work.exception()
-        if work.cancelled() or (error is not None and call.cancelled):
-            call.fails(Fault.cancelled())
-        elif error is not None:
-            call.fails(cast("Exception", error))
-        elif call.cancelled and call.method == "env.open":
-            # The cancel was read as the sandbox came up.
-            await self._host.gives_back(work.result()["handle"])
-            call.fails(Fault.cancelled())
-        else:
+        error = await self._told(call, work)
+        if error is None:
             try:
                 call.answers(work.result())
             except Exception as why:  # noqa: BLE001 -- nothing JSON has a word for
-                call.fails(why)
+                error = why
+        if error is not None:
+            call.fails(error)
+
+    async def _told(self, call: Call, work: asyncio.Future[Answer]) -> Exception | None:
+        """What a call that is over is refused with, or None where it is answered."""
+        if work.cancelled():
+            return Fault.cancelled()
+        error = cast("Exception | None", work.exception())
+        if not call.cancelled or isinstance(error, StillUpError):
+            return error  # Cancelled would say that what is still up is down.
+        if error is None:
+            if call.method != "env.open":
+                return None
+            # The cancel was read as the sandbox came up.
+            try:
+                await self._host.gives_back(work.result()["handle"])
+            except StillUpError as why:
+                return why
+        return Fault.cancelled()
 
     # --- the methods
 

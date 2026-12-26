@@ -10,32 +10,17 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-if TYPE_CHECKING:
-    from collections.abc import Coroutine
+from .failing import StillUpError
 
+if TYPE_CHECKING:
     from hmz.envdrivers import EnvDriver, Sandbox
 
-__all__ = ["Kept", "to_its_end"]
+__all__ = ["Kept"]
 
 _log = logging.getLogger(__name__)
 
-
-async def to_its_end[T](does: Coroutine[Any, Any, T]) -> T:
-    """Awaits something to its end, which a cancel of whoever waits neither ends nor hastens.
-
-    Raises:
-      CancelledError: Whoever waits was cancelled meanwhile. What it waited for is over.
-    """
-    task = asyncio.ensure_future(does)
-    given_up: asyncio.CancelledError | None = None
-    while not task.done():
-        try:
-            await asyncio.wait({task})
-        except asyncio.CancelledError as why:
-            given_up = why
-    if given_up is not None:
-        raise given_up
-    return task.result()
+#: How long after one try to take a sandbox down whose `open` was given up the next is made.
+_PAUSES = (0.1, 0.5)
 
 
 @dataclass(slots=True)
@@ -74,14 +59,29 @@ class Kept:
             raise
 
     async def gives_back(self, handle: str) -> None:
-        """Takes a sandbox down whose `open` was given up, unless another answered it too."""
-        held = self._held.get(handle)
-        if held is None:
-            return
-        if held.answers > 1:
-            held.answers -= 1
-            return
-        await self._closes_quietly(held)
+        """Takes a sandbox down whose `open` was given up, unless another answered it too.
+
+        Raises:
+          StillUpError: The driver did not take it down, however often it was asked.
+        """
+        for pause in (*_PAUSES, None):
+            # Between two tries it may be taken down at the end, or answered to another.
+            held = self._held.get(handle)
+            if held is None:
+                return
+            if held.answers > 1:
+                held.answers -= 1
+                return
+            try:
+                await self.closes(held.driver, held.box)
+            except BaseException as why:
+                if _is_cancelled():
+                    raise
+                if pause is None:
+                    raise StillUpError(handle, why) from why
+                await asyncio.sleep(pause)
+            else:
+                return
 
     async def closes_all(self) -> None:
         """Takes down whatever is up, side by side."""
@@ -93,8 +93,13 @@ class Kept:
         try:
             await self.closes(held.driver, held.box)
         except BaseException:
-            task = asyncio.current_task()
-            if task is not None and task.cancelling():
+            if _is_cancelled():
                 raise
             # A driver may exit or give up here too, which is no reason to leave the others.
             _log.exception("the sandbox %s is not closed", held.box.handle)
+
+
+def _is_cancelled() -> bool:
+    """Whether it is this task that was cancelled, and not the driver that raises so."""
+    task = asyncio.current_task()
+    return task is not None and task.cancelling() > 0

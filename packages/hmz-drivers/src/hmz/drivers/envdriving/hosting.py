@@ -47,11 +47,12 @@ from hmz.envdrivers import (
     OpenRequest,
     Sandbox,
 )
+from hmz.envdrivers._threads import to_its_end
 from hmz.envdrivers.bridge import BRIDGED, target
 from hmz.flows import EnvError, EnvUnavailable
 
 from .failing import failed, worded
-from .keeping import Kept, to_its_end
+from .keeping import Kept
 from .loaded import made
 from .sites import prepared, site
 
@@ -288,6 +289,7 @@ class Host:
           EnvError: The flow API's error the driver raised, an `EnvError` saying what else it
             raised, or `EnvUnavailable` for a driver that cannot be loaded.
           ResourceUnmet: Likewise.
+          StillUpError: What a call that was cancelled did could not be undone.
         """
         driver, loop = await asyncio.to_thread(self._held)
         outcome: concurrent.futures.Future[T] = concurrent.futures.Future()
@@ -367,7 +369,11 @@ class Host:
             await asyncio.shield(asyncio.wrap_future(over))
 
     async def gives_back(self, handle: str) -> None:
-        """Takes a sandbox `open` answered down, unless another `open` answered it too."""
+        """Takes a sandbox `open` answered down, unless another `open` answered it too.
+
+        Raises:
+          StillUpError: The driver did not take it down.
+        """
         await self._on_loop(self._loop, self._kept.gives_back(handle))
 
     async def closes_all(self) -> None:
@@ -410,8 +416,7 @@ class Host:
           EnvUnavailable: If they are not what the `Config` takes, saying why in its words.
         """
         driver, _ = await asyncio.to_thread(self._held)
-        # On a thread, a validator being the driver's own code, which may take its time.
-        read = await asyncio.to_thread(_config, driver, config)
+        read = await _read(driver, config)
         return read.model_dump(mode="json", by_alias=True)
 
     async def open(
@@ -435,7 +440,7 @@ class Host:
                 await self._kept.gives_back(up.pop())
 
         async def opening(driver: EnvDriver[Any]) -> Sandbox:
-            read = _config(driver, config)
+            read = await _read(driver, config)
             box = cast("object", await driver.open(read, req))
             if not isinstance(box, Sandbox):
                 raise EnvError(f"open answered {type(box).__name__}, not a Sandbox")
@@ -479,7 +484,7 @@ class Host:
         """Says whether a runtime is usable."""
 
         async def checking(driver: EnvDriver[Any]) -> Check:
-            said = cast("object", await driver.check(_config(driver, config)))
+            said = cast("object", await driver.check(await _read(driver, config)))
             if not isinstance(said, Check):
                 raise EnvError(f"check answered {type(said).__name__}, not a Check")
             return said
@@ -490,7 +495,7 @@ class Host:
         """Takes down what runs that died left on a runtime, where the driver can."""
 
         async def sweeping(driver: EnvDriver[Any]) -> None:
-            read = _config(driver, config)
+            read = await _read(driver, config)
             if isinstance(driver, CanSweep):
                 await cast("CanSweep[Config]", driver).sweep(read)
 
@@ -552,6 +557,11 @@ def _config(driver: EnvDriver[Any], given: Mapping[str, Any]) -> Config:
     except pydantic.ValidationError as why:
         name = said.get("name") or "(none)"
         raise EnvUnavailable(f"the runtime {name} cannot be read: {why}") from None
+
+
+async def _read(driver: EnvDriver[Any], given: Mapping[str, Any]) -> Config:
+    """:func:`_config`, on a thread: a validator is the driver's own code, and may never end."""
+    return await asyncio.to_thread(_config, driver, given)
 
 
 def _settled(

@@ -9,8 +9,8 @@ from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
 from hmz.drivers._internal.peer import Cancelled
+from hmz.envdrivers._threads import to_its_end
 
-from .keeping import to_its_end
 from .sites import prepared
 
 if TYPE_CHECKING:

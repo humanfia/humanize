@@ -582,24 +582,52 @@ def test_settings_the_config_refuses_reach_nothing(toy: Toy, owner: Owner) -> No
     assert toy.did("open", "sweep") == []
 
 
-def test_a_config_of_a_drivers_own_mind_holds_up_no_other_call(toy: Toy) -> None:
-    """REQ-ENVDRV-005, REQ-ENVDRV-019."""
-    toy.package(
-        MODULE.replace(
-            '        if value == "refused":\n',
-            '        if value == "exits":\n            raise SystemExit(3)\n'
-            '        if value == "waits":\n            time.sleep(3600)\n'
-            '        if value == "refused":\n',
-        )
-    )
+#: The toy, with a validator that exits or never returns.
+MINDFUL = MODULE.replace(
+    '        if value == "refused":\n',
+    '        if value == "exits":\n            raise SystemExit(3)\n'
+    '        if value == "waits":\n'
+    '            log("waits")\n            time.sleep(3600)\n'
+    '        if value == "refused":\n',
+)
+
+#: What reads a machine's settings, and what it takes besides them.
+READING: list[tuple[str, dict[str, Any]]] = [
+    ("env.validate", {}),
+    ("env.check", {}),
+    ("env.sweep", {}),
+    ("env.open", {"request": request("waits")}),
+]
+
+
+@pytest.mark.parametrize(("method", "more"), READING)
+def test_a_config_of_a_drivers_own_mind_holds_up_no_other_call(
+    toy: Toy, method: str, more: dict[str, Any]
+) -> None:
+    """REQ-ENVDRV-005, REQ-ENVDRV-012, REQ-ENVDRV-019."""
+    toy.package(MINDFUL)
     with toy.owner() as owner:
-        for method in ("env.validate", "env.check"):
-            refused = owner.refused(method, config={**HERE, "way": "exits"})
-            assert (refused.kind, refused.message) == ("EnvError", "SystemExit: 3")
-        waiting = owner.asks("env.validate", config={**HERE, "way": "waits"})
-        assert owner.call("env.check", config=HERE)["ok"] is True
+        refused = owner.refused(method, config={**HERE, "way": "exits"}, **more)
+        assert (refused.kind, refused.message) == ("EnvError", "SystemExit: 3")
+        waiting = owner.asks(method, config={**HERE, "way": "waits"}, **more)
+        until(lambda: toy.did("waits") != [])
+        assert owner.asks("env.check", config=HERE).answer(10)["ok"] is True
         waiting.cancel()
-        assert waiting.refusal().kind == "Cancelled"
+        assert waiting.refusal(10).kind == "Cancelled"
+    assert toy.did("open") == []
+
+
+def test_the_end_of_input_waits_for_no_config_that_is_never_read(toy: Toy) -> None:
+    """REQ-ENVDRV-020, REQ-ENVDRV-012."""
+    toy.package(MINDFUL)
+    with toy.owner() as owner:
+        owner.call("env.open", config=HERE, request=request())
+        for method, more in READING:
+            owner.asks(method, config={**HERE, "way": "waits"}, **more)
+        until(lambda: len(toy.did("waits")) > 0)
+        owner.ends_input()
+        assert owner.process.wait(20) == 0
+    assert toy.did("closed") == [["closed", "box-run-1-box"]]
 
 
 @pytest.mark.parametrize(
@@ -653,6 +681,50 @@ def test_a_sandbox_brought_up_regardless_is_closed_before_the_cancel_is_answered
         ["close", handle],
         ["closed", handle],
     ]
+
+
+def test_a_sandbox_that_closes_at_the_second_try_is_gone_once_the_cancel_is_answered(
+    toy: Toy, owner: Owner
+) -> None:
+    """REQ-ENVDRV-012."""
+    stubborn = {**HERE, "way": "stubborn", "wait": 60}
+    opening = owner.asks("env.open", config=stubborn, request=request("hard"))
+    until(lambda: opening.progress == ["waiting"])
+    opening.cancel()
+
+    assert opening.refusal().kind == "Cancelled"
+    assert toy.did("close", "closed") == [
+        ["close", "box-hard"],
+        ["close", "box-hard"],
+        ["closed", "box-hard"],
+    ]
+
+
+def test_a_sandbox_still_up_after_a_cancel_is_told_of(toy: Toy) -> None:
+    """REQ-ENVDRV-012, REQ-ENVDRV-020."""
+    closing = '        log("close", sandbox.handle)\n'
+    toy.package(
+        MODULE.replace(
+            closing,
+            f"{closing}        if not os.path.exists(os.environ['TOY_LOG'] + '.lets'):\n"
+            "            raise GoneError('the wire is cut')\n",
+        )
+    )
+    with toy.owner() as owner:
+        stubborn = {**HERE, "way": "stubborn", "wait": 60}
+        opening = owner.asks("env.open", config=stubborn, request=request())
+        until(lambda: opening.progress == ["waiting"])
+        opening.cancel()
+
+        refused = opening.refusal()
+
+        # Cancelled would say that it is down.
+        assert (refused.code, refused.kind) == (503, "EnvConnectionError")
+        assert "box-run-1-box" in refused.message
+        assert "the wire is cut" in refused.message
+        toy.log.with_name("toy.log.lets").touch()
+    # And it is the end's to close, as whatever is up.
+    assert toy.did("closed") == [["closed", "box-run-1-box"]]
 
 
 def test_a_cancelled_check_is_answered(owner: Owner) -> None:
