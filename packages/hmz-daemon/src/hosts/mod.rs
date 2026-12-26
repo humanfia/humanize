@@ -39,7 +39,7 @@ pub use hosted::{CLOSED, Hosted};
 use rewinding::Hold;
 pub use rewinding::Rewinding;
 use starting::Owed;
-pub use starting::{holding, recorded, running};
+pub use starting::{exists, holding, recorded, running};
 pub use subscription::Subscription;
 
 /// How long a daemon coming up waits for the runners left running to dial it again.
