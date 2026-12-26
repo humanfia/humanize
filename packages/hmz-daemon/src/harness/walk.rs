@@ -14,7 +14,7 @@ use super::turn::Flight;
 use super::{answers, efforts, hooks, tools};
 use crate::seam::Failure;
 use crate::seam::agent::Admission;
-use crate::seam::reach::{Route, Step, Walk};
+use crate::seam::reach::{Again, Route, Step, Walk};
 
 /// What one round asks, wherever it is taken.
 pub(super) struct Ask {
@@ -105,6 +105,8 @@ impl Talk {
         // The conversation the session is had in, where it is lost: it takes no turn any more.
         let mut lost: Option<Lost> = None;
         let mut step = walk.next(None, false);
+        // Whether the step after the last wait is another try of the route that failed.
+        let mut tries_again = false;
         loop {
             if cut.is_cancelled() {
                 let gone = || Failure::new(ErrorKind::Cancelled.as_str(), "The turn was cut off.");
@@ -126,10 +128,11 @@ impl Talk {
                     return Err(flight.loses(why, went));
                 }
                 Step::Wait(lasting) => {
+                    let again = walk.again();
+                    tries_again = !matches!(again, Some(Again::Nous { .. }));
                     if let Some((why, fault, at)) = &last {
                         let ident = at.resumes();
                         let (harness, ident) = (&at.plan.harness, ident.as_deref());
-                        let again = walk.again();
                         let said = answers::waits(harness, why, fault, ident, lasting, again);
                         self.narrates(said);
                     }
@@ -143,6 +146,7 @@ impl Talk {
                 }
                 Step::Take(route) => route,
             };
+            let tries_again = std::mem::take(&mut tries_again);
             let gone = lost.as_ref().map(|one| &one.1);
             let found = tokio::select! {
                 found = self.stands(&route, begins.as_deref(), ask, gone) => found,
@@ -161,7 +165,7 @@ impl Talk {
                 }
             };
             if let Some((why, fault, was)) = &last
-                && !Arc::ptr_eq(was, &at.seat)
+                && !(tries_again && Arc::ptr_eq(was, &at.seat))
             {
                 let rung = at.effort.clone().unwrap_or_else(|| at.seat.runs_at().1);
                 let to = answers::spelled(&Route {
