@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 
-from sides import Session, Side
+from sides import ORACLE, REPO, Session, Side
 
 from . import case
+from .chat import ended, had, standin, waits
 
 #: Secrets as a hand may have left them: two that admit, and entries that are none.
 SECRETS = {
@@ -135,3 +137,57 @@ def secrets(on: Side) -> None:
     client.call("secrets.revoke", name="phone", idem="once-1")
     client.call("secrets.revoke", name="phone")
     client.call("secrets.list")
+
+
+@case()
+def discovered(on: Side) -> None:
+    """The document of the contract, served as the repository of each has it."""
+    client = on.start()
+    at = REPO if on.side == "rust" else ORACLE
+    kept = json.loads((at / "protocol/daemon/openrpc.json").read_text())
+    served = client.call("rpc.discover")
+    # Said by which of its members are the same: whole, it is half a megabyte of what is reviewed.
+    on.kept.pop()
+    on.says(
+        "members", {key: served.get(key) == kept.get(key) for key in {*served, *kept}}
+    )
+
+
+@case(drives=True)
+def given_up(on: Side) -> None:
+    """Calls given up by whoever made them, as they are carried out and after."""
+    on.program("claude", standin())
+    client = on.start()
+    at = had(on, client)
+    other = on.session("other")
+    asked = {
+        **at,
+        "env": "workspace",
+        "argv": ["sh", "-c", "touch began; sleep 2; echo went on"],
+    }
+    call = {"jsonrpc": "2.0", "id": "a", "method": "hosts.env.exec", "params": asked}
+    other.says(call)
+    waits(on, (on.project / "began").exists)
+    other.says({"jsonrpc": "2.0", "method": "session.cancel", "params": {"id": "b"}})
+    other.says({"jsonrpc": "2.0", "method": "session.cancel", "params": {"id": "a"}})
+    on.says("given up", other.hears())
+    other.says({"jsonrpc": "2.0", "method": "session.cancel", "params": {"id": "a"}})
+    other.call("session.cancel", id="a")
+    other.call("hosts.env.exec", **{**asked, "argv": ["true"]})
+    client.call("chat.say", **at, text="")
+    client.until(ended)
+
+
+@case()
+def too_large(on: Side) -> None:
+    """A line longer than any may be, which ends the session it came by alone."""
+    client = on.start()
+    other = on.session("other")
+    with contextlib.suppress(OSError):
+        other.says('{"jsonrpc": "2.0", "id": 1, "method": "' + "x" * (32 << 20) + '"}')
+    said: list[object] = []
+    with contextlib.suppress(OSError):
+        while (one := other.hears()) is not None:
+            said.append(one)
+    on.says("answered", said)
+    client.call("hosts.list")

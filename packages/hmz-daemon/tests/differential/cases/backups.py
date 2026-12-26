@@ -183,6 +183,24 @@ def as_it_runs(on: Side) -> None:
         on.says(name, git(at, "log", "--format=%s %an", "main").splitlines())
 
 
+@case(drives=True)
+def unreachable(on: Side) -> None:
+    """Targets that are not there, and that are no repository."""
+    on.settings(target("gone", on.root / "gone.git") + target("empty", on.project))
+    epic = Record(on, ONE, began(on), DONE)
+    client = on.start()
+    for many, name in enumerate(("gone", "empty")):
+        client.call("runs.backup", name=ONE, to=[name])
+        went(epic.at, many + 1)
+        client.call("backups.epics", target=name)
+        client.call("backups.pull", target=name, key="a/b/c")
+    client.call("runs.backup", name=ONE, to=["nobody"])
+    client.call("backups.epics", target="nobody")
+    client.call("backups.pull", target="nobody", key="a/b/c")
+    client.call("runs.backup", name=ONE)
+    client.call("runs.get", name=ONE)
+
+
 @case()
 def none_set(on: Side) -> None:
     epic = Record(on, ONE, began(on), DONE)

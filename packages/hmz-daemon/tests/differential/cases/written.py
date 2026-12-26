@@ -364,6 +364,58 @@ def unreadable(on: Side) -> None:
     asks()
 
 
+@case(drives=True)
+def unreadable_to_all(on: Side) -> None:
+    """What else is asked of an epic and a chat whose records nobody may read, or all of them."""
+    on.program("claude", standin())
+    where, flow = str(on.project), flows(on)
+    epic = Record(on, ONE, began(on, resumable=True, ref=flow, flow=flow), DONE)
+    digest = epic.registers("out.txt", b"made")
+    first = {**CHAT, "workspace": where}
+    chat = Record(on, "20260102T000000.000Z", first, DONE, chat=True)
+    client = on.start()
+    sub = attached(client, where)
+    given = {
+        "flow": "./works:carries", "task": "it", "agents": {"worker": AGENT},
+        "budget": {"cost": 1},
+    }  # fmt: skip
+
+    def asks() -> None:
+        for method in ("trace", "traced", "timeline", "artifacts"):
+            client.call(f"runs.{method}", name=ONE)
+        client.call("runs.span", name=ONE, id="x")
+        client.call("runs.artifact", name=ONE, digest=digest)
+        client.call("runs.list", workspace=where)
+        client.call("runs.list")
+        client.call("runs.usage", workspace=str(on.home))
+        client.call("runs.attempt", workspace=where, attempt="attempt-one")
+        client.call("flows.check", workspace=where, **given, resume=ONE)
+        client.call("flows.check", workspace=where, **given, resume=True)
+        client.call("epic.start", sub=sub, **given, resume=ONE)
+        named = {"workspace": where, "question": "what?", "aside": "a", "to": "A/1"}
+        client.call("btw.ask", **named, epic=ONE)
+        client.call("btw.ask", **named, chat=chat.at.name)
+        client.call("chat.get", chat=chat.at.name, trace=True)
+        client.call("chat.list", workspace=where)
+        client.call(
+            "chat.start", workspace=where, agent=AGENT, task="", resume=chat.at.name
+        )
+
+    for closed in (
+        (epic.at / "epic.jsonl", chat.at / "chat.jsonl"),
+        (epic.at, chat.at),
+        (epic.at.parent, chat.at.parent),
+    ):
+        modes = [at.stat().st_mode & 0o777 for at in closed]
+        try:
+            for at in closed:
+                at.chmod(0)
+            asks()
+        finally:
+            for at, mode in zip(closed, modes, strict=True):
+                at.chmod(mode)
+
+
 @case(differs=MADE)
 def held_elsewhere(on: Side) -> None:
     """An epic and a chat another process holds, and both again once it has let go."""
@@ -537,3 +589,5 @@ def raced(on: Side) -> None:
     # Which of them it was is chance, and so is what it wrote.
     on.stop()
     shutil.rmtree(on.data / "hmz")
+    for one in ("standin.log", "heard.log"):
+        (on.root / "claude" / one).unlink(missing_ok=True)

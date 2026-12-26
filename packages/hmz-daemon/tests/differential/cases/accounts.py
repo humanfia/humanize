@@ -79,3 +79,49 @@ def signed_into(on: Side) -> None:
     mine = {"cli": "claude", "name": "mine", "way": "login"}
     client.call("accounts.preview", cli="claude", way="login", names=[])
     client.call("accounts.login", **mine, answers={})
+
+
+@case(drives=True)
+def corrected(on: Side) -> None:
+    client = on.start()
+    mine = {"cli": "claude", "name": "mine"}
+    # What `env` asks is whatever it was made with, `key` one name of its own.
+    made = {"ANTHROPIC_API_KEY": KEY, "ANTHROPIC_BASE_URL": "http://localhost:9"}
+    client.call("accounts.create", **mine, way="env", answers=made)
+    client.call("accounts.create", **{**mine, "name": "key"}, way="key", answers={
+        "ANTHROPIC_API_KEY": KEY
+    })  # fmt: skip
+    for answers in (
+        {}, {"ANTHROPIC_BASE_URL": "http://localhost:10"}, {"ANTHROPIC_BASE_URL": ""},
+        {"MORE": "x"}, {"A B": "x"}, {"MORE": 3},
+    ):  # fmt: skip
+        client.call("accounts.correct", **mine, answers=answers)
+    client.call("accounts.correct", **mine)
+    client.call("accounts.correct", cli="claude", name="key", answers={
+        "ANTHROPIC_API_KEY": f"{KEY}-else"
+    })  # fmt: skip
+    client.call("accounts.list")
+
+
+@case(drives=True)
+def asked(on: Side) -> None:
+    """What each CLI runs, as each account of it: a stand-in answers, and one that will not."""
+    on.program("claude", standin())
+    on.program("codex", "raise SystemExit('codex: not today')\n")
+    client = on.start()
+    mine = {"cli": "claude", "name": "mine"}
+    client.call(
+        "accounts.create", **mine, way="key", answers={"ANTHROPIC_API_KEY": KEY}
+    )
+    client.call("accounts.models", **mine)
+    client.call("accounts.models", cli="claude", name="")
+    client.call("accounts.models", cli="codex", name="")
+    client.call("accounts.list")
+    (on.bin / "models-refused").touch()
+    client.call("accounts.models", **mine)
+    client.call("accounts.list")
+    client.call("nous.scan")
+    (on.bin / "models-refused").unlink()
+    client.call("nous.scan")
+    client.call("nous.list")
+    client.call("accounts.list")

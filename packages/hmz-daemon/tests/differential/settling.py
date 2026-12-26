@@ -23,8 +23,12 @@ if TYPE_CHECKING:
 #: Members whose number is a time, a size of this machine, or the number of a process.
 NUMBERS = {
     "at", "mono", "wall", "began", "updated", "started", "ended", "mtime", "seconds", "pid",
-    "cpus", "memory", "fetched", "duration", "loads", "ino", "since",
+    "cpus", "memory", "fetched", "duration", "loads", "ino", "since", "rate",
 }  # fmt: skip
+
+#: Members that name a notice, by the millisecond it was made in: one is past what `SINCE` is.
+NOTICES = {"id", "last", "after"}
+SINCE = 10**12
 
 _KINDS = (
     ("stamp", r"\d{8}T\d{6}(?:\.\d+)?Z(?:-[0-9a-f]{6,})?"),
@@ -32,6 +36,8 @@ _KINDS = (
     ("uuid", r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"),
     ("secret", r"[a-z2-7]{4}(?:-[a-z2-7]{4}){7}"),
     ("hex", r"(?<![0-9A-Za-z])(?=[a-f]*[0-9])[0-9a-f]{8,64}(?![0-9A-Za-z])"),
+    ("folder", r"(?<=nofolder/)tmp\w{8}|(?<=nofolder-)tmp\w{8}"),
+    ("home", r"(?<=homes/)hmz\.\w{8}|(?<=/)hmz\.\w{8}(?= away)|(?<=')hmz\.\w{8}(?=')"),
     ("lasting", r"PT(?:\d+H)?(?:\d+M)?\d+(?:\.\d+)?S"),
 )
 #: How long something worked, as a list of chats or runs says it.
@@ -161,6 +167,8 @@ class _Settles:
                 return self.text(said)
             case bool() | None:
                 return said
+            case int() if key in NOTICES and said > SINCE:
+                return self._label("notice", str(said))
             case int() | float() if key in NUMBERS:
                 return f"<{type(said).__name__}>"
         return said
@@ -202,4 +210,4 @@ def settled(said: dict[str, Any], on: Side) -> Any:
     names += [name for name in on.named if name not in names]
     settles = _Settles(on, names, attempts, handles)
     # The calls first: what is first named by an answer is numbered there.
-    return {key: settles.value(said[key]) for key in ("calls", "told", "files")}
+    return {key: settles.value(one) for key, one in said.items()}

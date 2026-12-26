@@ -116,3 +116,31 @@ def skills(on: Side) -> None:
     on.program("claude", "")
     client = on.start()
     client.call("harnesses.skills")
+
+
+@case(drives=True, differs=_LOADED)
+def of_a_workspace(on: Side) -> None:
+    """What a project refers to is installed, looked at and removed for it."""
+    one, two = on.root / "one", on.root / "two"
+    package(one, "env", "one")
+    commit(one, "v1.0.0", "v1.1.0")
+    package(two, "harness", "two")
+    flows = verse(on.root / "theirs")
+    ref(flows / "one", f"git+file://{one}", of="env-driver")
+    package(on.project / ".hmz/harnessdrivers/mine", "harness", "mine")
+    client = on.start()
+    where = {"workspace": str(on.project)}
+    client.call("harnessdrivers.list")
+    client.call("harnessdrivers.list", **where)
+    client.call("flowverses.add", url=str(on.root / "theirs"), **where)
+    client.call("envdrivers.install", source="@theirs/one", version="v1.0.0", **where)
+    client.call("envdrivers.install", source="@theirs/one", version="v9", **where)
+    client.call("envdrivers.get", id="one", **where)
+    client.call("harnessdrivers.install", source=str(two), **where)
+    client.call("harnessdrivers.get", id="two", **where)
+    client.call("harnessdrivers.get", id="mine", **where)
+    client.call("harnessdrivers.list", **where)
+    client.call("flowverses.fetch", name="theirs", **where)
+    client.call("harnessdrivers.remove", id="two", **where)
+    client.call("envdrivers.remove", id="one", **where)
+    client.call("envdrivers.list", **where)

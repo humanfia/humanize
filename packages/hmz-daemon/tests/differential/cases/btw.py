@@ -6,7 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from . import case
-from .chat import AGENT, codex, ended, listens, standin
+from .chat import AGENT, codex, ended, listens, standin, talker
 from .epic import attached, going, rests
 
 if TYPE_CHECKING:
@@ -61,6 +61,29 @@ name = "asks"
 function = "__init__:asks"
 description = "Asks how many."
 """
+
+
+#: A flow whose one agent has one turn.
+TURNS = '''
+from hmz.flows import Agent, AgentCollection, flow
+
+
+class Agents(AgentCollection):
+    worker: Agent
+
+
+@flow(agents=Agents)
+async def works(task, *, agents, envs, params, ctx):
+    """Has its agent do the task."""
+    return await agents.worker.run(task, session=await agents.worker.spawn())
+'''
+
+
+def opened(on: Side) -> list[str]:
+    """What the records of epics say of the sessions opened, by when they were."""
+    records = sorted(on.data.glob("hmz/epics/*/*/epic.jsonl"))
+    lines = [line for one in records for line in one.read_text().splitlines()]
+    return [line for line in lines if json.loads(line)["event"] == "opened"]
 
 
 def _writes(at: Path, *lines: dict[str, Any]) -> None:
@@ -159,6 +182,28 @@ def beside_a_chat(on: Side) -> None:
     client.until(ended)
 
 
+@case(drives=True)
+def answered_nothing(on: Side) -> None:
+    """One whose agent says nothing, and one of a chat that is not there."""
+    on.program("claude", talker())
+    client = on.start()
+    where = str(on.project)
+    started = client.call("chat.start", workspace=where, agent=AGENT, task="one")
+    client.call("epic.attach", workspace=where, slot=started["slot"])
+    opened = client.until(lambda one: one["type"] == "opened")
+    client.until(listens)
+    asked = {"workspace": where, "chat": started["chat"], "to": opened["key"]}
+    client.call("btw.ask", **asked, aside="a", question="say nothing")
+    client.call("btw.ask", **asked, aside="a", question="and then?")
+    client.call("btw.ask", **{**asked, "to": "nobody/1"}, aside="b", question="what?")
+    client.call("btw.ask", **{**asked, "chat": "none"}, aside="c", question="what?")
+    client.call("btw.list", workspace=where, chat="none")
+    client.call("btw.list", workspace=where, chat=started["chat"])
+    client.call("btw.leave", workspace=where)
+    client.call("chat.say", workspace=where, slot=started["slot"], text="")
+    client.until(ended)
+
+
 @case(
     drives=True,
     differs={
@@ -222,3 +267,51 @@ def an_answer_the_flow_refuses(on: Side) -> None:
         client.call("epic.answer", sub=sub, question=question, **given)
     client.until(ended)
     rests(client, sub)
+
+
+@case(
+    drives=True,
+    differs={
+        r"/files/data/hmz/epics/[^/]+/[^/]+/sessions/claude/projects/[^/]+/<uuid [356]>\.jsonl": (
+            "openrpc.json, epic.aside: a side conversation writes nothing, and is seen by no epic; "
+            "Python keeps its forks with an epic that is over"
+        )
+    },
+)
+def beside_an_epic(on: Side) -> None:
+    """Side questions about an epic that is over, by its name, and about its newest."""
+    on.program("claude", standin())
+    at = on.project / "works"
+    at.mkdir()
+    (at / "__init__.py").write_text(TURNS)
+    (at / "hmz.toml").write_text(MANIFEST.replace("asks", "works"))
+    client = on.start()
+    where = str(on.project)
+    sub = attached(client, where)
+    given = {
+        "flow": "./works:works",
+        "agents": {"worker": AGENT},
+        "budget": {"duration": 60},
+    }
+    names = []
+    for task in ("one", "two"):
+        client.call("epic.start", sub=sub, task=task, **given)
+        client.until(ended)
+        rests(client, sub)
+        names.append(client.call("runs.list", workspace=where)["runs"][0]["name"])
+    started = [json.loads(one) for one in opened(on)]
+    on.named += [one["name"] for one in started]
+    to = f"{started[-1]['agent']}/1"
+    asked = {"workspace": where, "question": "what now?"}
+    client.call("btw.ask", **asked, to=to, aside="a")
+    client.call("btw.ask", **asked, to=to, aside="a")
+    client.call(
+        "btw.ask", **asked, to=f"{started[0]['agent']}/1", aside="b", epic=names[0]
+    )
+    client.call("btw.ask", **{**asked, "question": "fail: no"}, to=to, aside="c")
+    client.call("btw.ask", **{**asked, "question": "run: []"}, to=to, aside="d")
+    client.call("btw.list", workspace=where)
+    client.call("btw.list", workspace=where, epic=names[0])
+    client.call("btw.leave", workspace=where, aside="a")
+    client.call("btw.leave", workspace=where, aside="a")
+    client.call("btw.list", workspace=where)

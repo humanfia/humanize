@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import json
+import shutil
 import time
 from typing import TYPE_CHECKING, Any
 
 from sides import PATIENCE
 
 from . import case
-from .chat import AGENT, standin
+from .chat import AGENT, holds, standin
 
 if TYPE_CHECKING:
     from sides import Session, Side
@@ -391,3 +393,113 @@ def stopped_once_named(on: Side) -> None:
     client.until(lambda told: told["type"] == "ended")
     rests(client, sub)
     client.call("runs.list", workspace=where)
+
+
+@case()
+def told_everything(on: Side) -> None:
+    """A start given all a start takes, whose set-up is remembered."""
+    on.program("claude", standin())
+    client = on.start()
+    where, one = str(on.project), flows(on)
+    sub = attached(client, where, attempt="attempt-one")
+    good: dict[str, Any] = {
+        "flow": one, "task": "hi", "agents": {"worker": AGENT}, "envs": {}, "backup": [],
+        "params": {"how": "returns"}, "budget": {"duration": 60, "output_tokens": 1000},
+    }  # fmt: skip
+    client.call("epic.start", sub=sub, **good, idem="start-1")
+    client.call("epic.start", sub=sub, **good, idem="start-1")
+    client.until(lambda told: told["type"] == "ended")
+    rests(client, sub)
+    client.call("epic.start", sub=sub, **good, remember=True)
+    shutil.copytree(on.project / "works", on.project / ".hmz/flows/works")
+    offered = {**good, "flow": "@local/works:works"}
+    for more in (
+        {**good, "profile_flow": True},
+        {**good, "profile_environment": True},
+        {**offered, "profile_flow": True, "profile_environment": True, "remember": True},
+    ):  # fmt: skip
+        client.call("epic.start", sub=sub, **more)
+        client.until(lambda told: told["type"] == "ended")
+    rests(client, sub)
+    client.call("runs.attempt", workspace=where, attempt="attempt-one")
+    client.call("runs.attempt", workspace=where, attempt="attempt-two")
+    client.call("flows.get", workspace=where, name="@local/works:works")
+    client.call("runs.list", workspace=where)
+    client.call("settings.get")
+    # What was going on as it was looked at is chance, and so is how often it was.
+    profiled = {}
+    for at in sorted(on.data.glob("hmz/epics/*/*/*profile.jsonl")):
+        lines = [json.loads(one) for one in at.read_text().splitlines()]
+        profiled[at.name] = [
+            *profiled.get(at.name, []),
+            sorted({key for one in lines for key in one}),
+        ]
+        at.write_text("")
+    on.says("profiled", profiled)
+
+
+@case(
+    differs={
+        r"/calls/\d+/found": (
+            "REQ-DAEMON-010: a flow runs where its `flow_env` is, and in Python where the epic is"
+        )
+    }
+)
+def elsewhere(on: Side) -> None:
+    """A flow whose own environment is another directory of this machine."""
+    on.program("claude", standin())
+    client = on.start()
+    where, one = str(on.project), flows(on)
+    (on.project / "beside").mkdir()
+    sub = attached(client, where)
+    client.call(
+        "epic.start", sub=sub, flow=one, task="hi", agents={"worker": AGENT},
+        budget={"duration": 60}, flow_env=f"local{on.project}/beside",
+    )  # fmt: skip
+    client.until(lambda told: told["type"] == "ended")
+    rests(client, sub)
+    found = on.project.rglob("going")
+    on.says("ran in", sorted(str(at.parent.relative_to(on.project)) for at in found))
+
+
+@case()
+def of_no_folder(on: Side) -> None:
+    """A workspace made for a frontend that names none."""
+    client = on.start()
+    said = client.call("epic.attach", scratch=True)
+    client.until(lambda one: one["type"] == "live")
+    client.call("epic.status", sub=said["sub"])
+    client.call("epic.attach", scratch=True, workspace=str(on.project))
+    client.call("epic.attach", scratch=False)
+    client.call("hosts.list")
+    client.call("workspaces.list")
+    client.call("epic.quit", sub=said["sub"])
+    client.until(lambda one: one["type"] == "gone")
+
+
+#: What is told until the flow is called.
+UNSAID = "nothing says whether a flow is imported before or after `started`; Python says before"
+
+
+@case(differs={r"/told/0/records/[0-3]/\w+": UNSAID})
+def printing(on: Side) -> None:
+    """A flow that prints as it is imported and as it runs, to both of what it may print to."""
+    client = on.start()
+    where, one = str(on.project), flows(on)
+    at = on.project / "works/__init__.py"
+    says = 'import sys\nprint("imported")\nprint("aside", file=sys.stderr)\n'
+    body = at.read_text().replace(
+        '    Path("going").touch()\n',
+        '    Path("going").touch()\n    print("é\\nran")\n    print("no end", end="")\n',
+    )
+    at.write_text(says + body)
+    sub = attached(client, where)
+    client.call("flows.get", workspace=where, name=one)
+    client.call(
+        "epic.start", sub=sub, flow=one, task="it", agents={"worker": AGENT},
+        budget={"duration": 60}, params={"how": "waits"},
+    )  # fmt: skip
+    holds(client, lambda told: told["type"] == "printed" and told["text"] == "ran")
+    client.call("epic.stop", sub=sub)
+    client.until(lambda told: told["type"] == "ended")
+    rests(client, sub)

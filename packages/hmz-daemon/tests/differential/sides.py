@@ -398,7 +398,15 @@ class Side:
             and at != self.gits
             and at.parent.name != "__pycache__"
         }
-        return {"calls": calls, "told": list(subs.values()), "files": files}
+        # What a stand-in `claude` noted of how it was started, and of each prompt it was given.
+        heard = {
+            name: [json.loads(line) for line in at.read_text("utf-8").splitlines()]
+            for name in ("standin.log", "heard.log")
+            if (at := self.root / "claude" / name).exists()
+        }
+        said = {"calls": calls, "told": list(subs.values())}
+        # Before the files, whose order is that of their names, which are drawn anew.
+        return {**said, **({"heard": heard} if heard else {}), "files": files}
 
     def _read(self, at: Path) -> object:
         if at.is_symlink():
