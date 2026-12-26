@@ -345,15 +345,17 @@ credential = 736251
 password = \"planted-machine\"
 ";
     let mut home = home(planted);
-    home.does("secrets.generate", json!({ "name": "phone" }));
+    // Past the schema, which a credential written as a number breaks and any write leaves so.
+    let local = &mut home.client;
+    local.does("secrets.generate", json!({ "name": "phone" }));
     let mut phone = RpcClient::connect(&home.env.ingress_sock());
     phone.send_raw(r#"{"trusted":false,"device":"phone"}"#);
     assert!(phone.hello().get("result").is_some());
     let here = json!({ "workspace": home.here });
     let answers = [
-        home.does("settings.get", json!({})),
-        home.does("settings.set", json!({ "details": true })),
-        home.does("settings.forget", here.clone()),
+        local.does("settings.get", json!({})),
+        local.does("settings.set", json!({ "details": true })),
+        local.does("settings.forget", here.clone()),
         phone.does("settings.get", here),
     ];
     for said in answers {
@@ -376,6 +378,48 @@ password = \"planted-machine\"
         assert_eq!(said["listen"], json!(["tcp://127.0.0.1:1", "p2p"]));
     }
     assert!(home.kept().contains("planted-turn"));
+}
+
+/// settings.schema.json: "keeps every key this schema does not name", and every value JSON has none
+/// of, through the writes of every kind there is.
+#[test]
+fn settings_keep_what_json_cannot_hold() {
+    let hand = "\
+# Mine.
+most = inf # no end
+least = -inf
+none = nan
+born = 1979-05-27T07:32:00.123-08:00 # a day
+day = 1979-05-27
+hour = 07:32:00
+local = 1979-05-27 07:32:00
+hex = 0xFF
+long = 1_000_000
+spread = [ inf, 1979-05-27, # both
+  nan ]
+held = { a = inf, b = 07:32:00 }
+
+[unknown.deep] # kept
+raw = 'c:\\x'
+since = 1979-05-27T07:32:00Z
+
+[[unknown.many]]
+cost = +inf
+";
+    let mut home = home(hand);
+    let here = json!({ "workspace": home.here });
+    for (method, said) in [
+        ("settings.set", json!({ "details": true })),
+        ("settings.set", json!({ "details": false, "reports": true })),
+        ("workspaces.add", here.clone()),
+        ("settings.forget", here),
+    ] {
+        home.does(method, said);
+        let kept = home.kept();
+        for line in hand.lines() {
+            assert!(kept.contains(line), "{line:?} is lost: {kept}");
+        }
+    }
 }
 
 /// openrpc.json `settings.set`: "reports as enable_sentry": what is answered over the API is what

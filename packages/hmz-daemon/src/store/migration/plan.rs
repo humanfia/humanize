@@ -42,7 +42,7 @@ impl Item {
 /// Whether there is anything a migration would bring over or remove.
 pub fn has_any(places: &Places, homes: &[PathBuf]) -> bool {
     let (mut seen, mut claimed) = (HashSet::new(), HashSet::new());
-    let mut can = |one: &Item| {
+    let can = |one: &Item| {
         seen.insert(one.from.clone()) && can_go(one, &claimed) && {
             claimed.extend(one.to.clone());
             true
