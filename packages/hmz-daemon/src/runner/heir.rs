@@ -204,7 +204,7 @@ mod tests {
         let (printed, mut prints) = io::pipe().unwrap();
         let heir = Heir::of(&printed).unwrap();
         let pid = heir.own.pid();
-        assert!(own::roots().ours.contains(&pid));
+        assert!(own::roots().started.contains(&pid));
         let [first, last] = ["first", "last"].map(|one| at.path().join(one).join("host.log"));
         for log in [&first, &last] {
             assert_eq!(heir.tells(|| log.clone()), *log);

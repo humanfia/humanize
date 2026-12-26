@@ -362,6 +362,79 @@ fn a_push_another_came_before_is_made_again() {
     assert!(!git(&kept, &["ls-tree", "-r", "--name-only", "main"]).contains(TWO));
 }
 
+/// `effects.yaml`, `env.read`: git, whether it backs an epic up or looks at the workspace of one,
+/// is told what it reaches a repository by, and nothing else of what the daemon was told.
+#[test]
+fn git_is_told_nothing_but_what_reaches_a_repository() {
+    use std::os::unix::fs::PermissionsExt;
+
+    const TOLD: [&str; 7] = [
+        "SSH_AUTH_SOCK",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+    ];
+    const OWN: [&str; 3] = ["OF_THE_USERS_OWN", "GIT_DIR", "GIT_WORK_TREE"];
+    let home = Home::new();
+    let kept = repository(&home, "kept.git");
+    home.settings(&target("own", &kept));
+    let workspace = home.workspace();
+    let workspace = Path::new(&workspace);
+    git(workspace, &["init", "--quiet"]);
+    let who = ["-c", "user.name=a", "-c", "user.email=a@b"];
+    let one = ["commit", "--quiet", "--allow-empty", "-m", "one"];
+    git(workspace, &[&who[..], &one].concat());
+    let head = git(workspace, &["rev-parse", "HEAD"]);
+    let epic = home.epic(ONE);
+    let imported = home.epic(TWO);
+    imported.says(json!({"event": "imported", "head": head.trim()}));
+
+    let tmp = home.env.tmp.path().canonicalize().unwrap();
+    let (programs, told) = (tmp.join("programs"), tmp.join("told"));
+    std::fs::create_dir(&programs).unwrap();
+    std::fs::create_dir(&told).unwrap();
+    let path = std::env::var("PATH").unwrap();
+    // Each git leaves what it was asked and told in a file of its own.
+    let says = format!(
+        "#!/bin/sh\nPATH='{path}'\n(echo \"asked $*\"; env) > '{}'/$$\nexec git \"$@\"\n",
+        told.display()
+    );
+    std::fs::write(programs.join("git"), says).unwrap();
+    let runs = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(programs.join("git"), runs).unwrap();
+    let mut daemon = home.env.cmd();
+    daemon.env("PATH", format!("{}:{path}", programs.display()));
+    for name in TOLD.iter().chain(&OWN) {
+        daemon.env(name, format!("/of/{name}"));
+    }
+    let _daemon = home.env.spawns(daemon);
+    let mut client = home.client();
+    let row = client.does("runs.get", json!({"name": TWO}));
+    client.does("runs.backup", json!({"name": ONE, "to": ["own"]}));
+    let went = backed(&epic, 1);
+
+    let told = std::fs::read_dir(&told).unwrap();
+    let told: Vec<String> = told
+        .map(|one| std::fs::read_to_string(one.unwrap().path()).unwrap())
+        .collect();
+    for asked in [" cat-file ", " rev-parse HEAD", " fetch ", " push "] {
+        let is_asked = |one: &String| one.lines().next().unwrap().contains(asked);
+        assert!(told.iter().any(is_asked), "no git was asked to{asked}");
+    }
+    for one in &told {
+        let has = |name: &&str| one.lines().any(|line| line == format!("{name}=/of/{name}"));
+        let asked = one.lines().next().unwrap();
+        assert!(TOLD.iter().all(has), "{asked}: told too little");
+        let more: Vec<_> = OWN.iter().filter(|name| has(name)).collect();
+        assert!(more.is_empty(), "{asked}: told {more:?}");
+    }
+    assert_eq!(went[0]["ok"], true, "{went:?}");
+    assert_eq!(row["foreign"], "");
+}
+
 /// REQ-DAEMON-037: one target that cannot be reached is said so, and the other is backed up to.
 #[test]
 fn a_target_that_cannot_be_reached_is_said() {
