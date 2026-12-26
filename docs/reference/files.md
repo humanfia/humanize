@@ -354,7 +354,8 @@ Aside from files created by agents and flows, Humanize writes only these entries
 | `<workspace>/.hmz/flows/**/hmz.toml` | Flows of the flowverse `local`, and refs to flowverses. Humanize writes here only when you copy a flow into the workspace. It never removes anything here. When this project directory is also an earlier Humanize home, copies go to the user flows instead. |
 | `refs/hmz/snapshots/<name>` in the repository | One snapshot of an environment: a commit by `humanize <humanize@localhost>`. The default `<name>` is `YYYYMMDDTHHMMSS.ffffffZ-<hex4>`. Never removed. |
 | `<index>.hmz-snapshot.<pid>` beside the repository's index | A temporary index while a snapshot is taken. |
-| `<index>.hmz-rewind.<pid>.*` beside the repository's index | Temporary indexes and lists of names while an environment is rewound. The index is locked by `<index>.lock` meanwhile. |
+| `<index>.hmz-rewind.<pid>.*` beside the repository's index | Temporary indexes and lists of names while an environment is rewound. A rewind that was killed leaves them, and one an hour later or more removes them. |
+| `<index>.lock` beside the repository's index | `hmz-rewind <pid>`, for the instant in which a rewind replaces the index. The next rewind removes one that a killed rewind left. |
 | `.<hex12>.hmz-tmp` beside a file | A file a flow is writing through its environment, before it is renamed into place. |
 
 Humanize never adds `.hmz/` to `.gitignore`. Snapshots exclude the `.hmz/` at the root of the working tree and the one in the workspace, and rewinds leave both untouched. A `.hmz/` in any other directory of the repository is recorded, restored and removed as other files are.
