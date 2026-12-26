@@ -39,7 +39,7 @@ use crate::store::secrets::utc_stamp;
 const HELLO: Duration = Duration::from_secs(60);
 /// How long installing what a driver depends on is given: wheels of a few hundred megabytes over
 /// a slow link. One asked what it is may install that first.
-const PREPARING: Duration = Duration::from_secs(900);
+pub(super) const PREPARING: Duration = Duration::from_secs(900);
 /// How long one that was told to give a call up is given to answer it.
 const GIVING_UP: Duration = Duration::from_secs(5);
 /// How long a process nobody asks anything is kept.

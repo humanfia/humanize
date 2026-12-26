@@ -54,11 +54,15 @@ impl Pins {
 /// it where there is none: in a temporary directory everybody shares, one is somebody else's way
 /// of handing this user a checkout to trust.
 fn owned(machine: &Path) -> io::Result<()> {
-    if !machine.exists() {
-        ensure_private_dir(machine).map_err(|why| match why.downcast_ref::<io::Error>() {
-            Some(why) => io::Error::other(whole(why, machine)),
-            None => io::Error::other(why),
-        })?;
+    if !machine.exists()
+        && let Err(why) = ensure_private_dir(machine)
+    {
+        match why.downcast_ref::<io::Error>() {
+            // Something is there that is no directory: a link that leads nowhere, say.
+            Some(why) if why.kind() == io::ErrorKind::AlreadyExists => {}
+            Some(why) => return Err(io::Error::other(whole(why, machine))),
+            None => return Err(io::Error::other(why)),
+        }
     }
     let found = std::fs::symlink_metadata(machine);
     let found = found.map_err(|why| io::Error::other(whole(&why, machine)))?;
