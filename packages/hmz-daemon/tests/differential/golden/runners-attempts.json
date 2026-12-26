@@ -1,0 +1,436 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "attempt is 8 to 128 letters, digits, '-' or '_'."
+   },
+   "method": "epic.attach",
+   "params": {
+    "attempt": "short",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "attempt is 8 to 128 letters, digits, '-' or '_'."
+   },
+   "method": "epic.attach",
+   "params": {
+    "attempt": "dots.are.not.allowed",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "attempt is 8 to 128 letters, digits, '-' or '_'."
+   },
+   "method": "epic.attach",
+   "params": {
+    "attempt": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "attempt is 8 to 128 letters, digits, '-' or '_'."
+   },
+   "method": "epic.attach",
+   "params": {
+    "attempt": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "a start is reserved on a host of flows"
+   },
+   "method": "epic.attach",
+   "params": {
+    "attempt": "attempt-1",
+    "slot": "chat:",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "a start is reserved on a host of flows"
+   },
+   "method": "epic.attach",
+   "params": {
+    "attempt": "attempt-1",
+    "slot": "ai:0a",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "<hex 2>_attempt names another daemon (<hex 2>)."
+   },
+   "method": "epic.attach",
+   "params": {
+    "attempt": "<hex 2>_attempt",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "hosts.list",
+   "params": {},
+   "result": {
+    "held": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "other"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "other"
+  },
+  {
+   "method": "epic.attach",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "client": "c1",
+    "slot": "",
+    "sub": "s1",
+    "workspace": "<root>/project"
+   },
+   "session": "other"
+  },
+  {
+   "method": "epic.attach",
+   "params": {
+    "attempt": "attempt-1",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "client": "c2",
+    "slot": "",
+    "sub": "s1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "attempt-1 is starting already."
+   },
+   "method": "epic.attach",
+   "params": {
+    "attempt": "attempt-1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.claim",
+   "params": {
+    "role": "coder",
+    "sub": "s1"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "method": "epic.detach",
+   "params": {
+    "sub": "s1"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "method": "epic.attach",
+   "params": {
+    "attempt": "attempt-1",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "client": "c4",
+    "slot": "",
+    "sub": "s3",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no Ai-chan conversation ai:0a."
+   },
+   "method": "epic.attach",
+   "params": {
+    "slot": "ai:0a",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "epic.attach needs workspace."
+   },
+   "method": "epic.attach",
+   "params": {},
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": [
+  {
+   "records": [
+    {
+     "client": "c1",
+     "epoch": "<hex 3>",
+     "kind": "cli",
+     "name": "other",
+     "pid": "<int>",
+     "protocol": "4.16.0",
+     "slot": "",
+     "type": "welcome",
+     "workspace": "<root>/project"
+    },
+    {
+     "client": "c2",
+     "epoch": "<hex 3>",
+     "kind": "cli",
+     "name": "test",
+     "pid": "<int>",
+     "protocol": "4.16.0",
+     "slot": "",
+     "type": "welcome",
+     "workspace": "<root>/project"
+    },
+    {
+     "type": "gone",
+     "why": "let go"
+    }
+   ],
+   "stands": {
+    "away": {
+     "all": false,
+     "of": {},
+     "type": "away"
+    },
+    "board": {
+     "items": null,
+     "type": "board"
+    },
+    "calls": {
+     "calls": [],
+     "type": "calls"
+    },
+    "claims": {
+     "claims": {
+      "coder": "c2"
+     },
+     "type": "claims"
+    },
+    "clients": {
+     "clients": [
+      {
+       "client": "c1",
+       "kind": "cli",
+       "name": "other"
+      },
+      {
+       "client": "c2",
+       "kind": "cli",
+       "name": "test"
+      }
+     ],
+     "type": "clients"
+    },
+    "envs": {
+     "envs": [],
+     "type": "envs"
+    },
+    "live": {
+     "elided": 0,
+     "seq": "<last>",
+     "type": "live"
+    },
+    "pending": {
+     "pending": [],
+     "type": "pending"
+    },
+    "run": {
+     "chat": "",
+     "epic": "",
+     "run": 0,
+     "slot": "",
+     "state": "idle",
+     "stopping": null,
+     "type": "run"
+    },
+    "sessions": {
+     "open": [],
+     "run": 0,
+     "type": "sessions",
+     "working": []
+    },
+    "usage": {
+     "api_equivalent": null,
+     "budget": null,
+     "cost_accounted": null,
+     "cost_complete": null,
+     "run": 0,
+     "type": "usage",
+     "usage": null
+    },
+    "waiting": {
+     "given": [],
+     "queued": [],
+     "type": "waiting"
+    }
+   }
+  },
+  {
+   "records": [
+    {
+     "client": "c4",
+     "epoch": "<hex 3>",
+     "kind": "cli",
+     "name": "test",
+     "pid": "<int>",
+     "protocol": "4.16.0",
+     "slot": "",
+     "type": "welcome",
+     "workspace": "<root>/project"
+    }
+   ],
+   "stands": {
+    "away": {
+     "all": false,
+     "of": {},
+     "type": "away"
+    },
+    "board": {
+     "items": null,
+     "type": "board"
+    },
+    "calls": {
+     "calls": [],
+     "type": "calls"
+    },
+    "claims": {
+     "claims": {},
+     "type": "claims"
+    },
+    "clients": {
+     "clients": [
+      {
+       "client": "c1",
+       "kind": "cli",
+       "name": "other"
+      },
+      {
+       "client": "c4",
+       "kind": "cli",
+       "name": "test"
+      }
+     ],
+     "type": "clients"
+    },
+    "envs": {
+     "envs": [],
+     "type": "envs"
+    },
+    "live": {
+     "elided": 0,
+     "seq": "<last>",
+     "type": "live"
+    },
+    "pending": {
+     "pending": [],
+     "type": "pending"
+    },
+    "run": {
+     "chat": "",
+     "epic": "",
+     "run": 0,
+     "slot": "",
+     "state": "idle",
+     "stopping": null,
+     "type": "run"
+    },
+    "sessions": {
+     "open": [],
+     "run": 0,
+     "type": "sessions",
+     "working": []
+    },
+    "usage": {
+     "api_equivalent": null,
+     "budget": null,
+     "cost_accounted": null,
+     "cost_complete": null,
+     "run": 0,
+     "type": "usage",
+     "usage": null
+    },
+    "waiting": {
+     "given": [],
+     "queued": [],
+     "type": "waiting"
+    }
+   }
+  }
+ ]
+}
