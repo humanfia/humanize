@@ -1052,15 +1052,16 @@ pub mod tests {
         let root = tempfile::tempdir().unwrap();
         let (theirs, to) = of_skills(root.path());
         // More than a pipe holds, of which nothing can be packed.
-        let much: String = (0..60_000_u32)
+        let much: String = (0..240_000_u32)
             .map(|one| blake2b(&one.to_le_bytes(), 8))
             .collect();
         theirs.write("much", &much);
         let commit = theirs.commit();
-        // What git asks says the beginning, and then nothing more.
+        // What git asks says the beginning, and then nothing more: a part of that is as little as
+        // git writes at once, of which there are some twenty before anything is locked.
         let slow = root.path().join("slow");
         let says =
-            "#!/bin/sh\ngit-upload-pack \"$@\" | { dd bs=4096 count=20 2>/dev/null; sleep 60; }\n";
+            "#!/bin/sh\ngit-upload-pack \"$@\" | { dd bs=4096 count=200 2>/dev/null; sleep 60; }\n";
         fs::write(&slow, says).unwrap();
         let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
         fs::set_permissions(&slow, runs).unwrap();
@@ -1072,6 +1073,7 @@ pub mod tests {
         let locked = to.join(".git/shallow.lock");
         let until = std::time::Instant::now() + Duration::from_secs(30);
         while !locked.exists() {
+            assert!(!fetches.is_finished(), "{:?}", fetches.join());
             assert!(std::time::Instant::now() < until, "nothing is locked");
             std::thread::sleep(Duration::from_millis(5));
         }

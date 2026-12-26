@@ -1,4 +1,7 @@
-//! Black-box tests of Ai-chan's tools: what each asks the daemon, and what it answers her.
+//! Black-box tests of Ai-chan's tools: what each asks the daemon, and what it answers her. She
+//! runs on Linux alone, under bubblewrap.
+
+#![cfg(target_os = "linux")]
 
 mod chatting;
 mod common;
@@ -19,7 +22,6 @@ fn doing(home: &Home) -> Value {
 /// REQ-DAEMON-001: a host attached to for one call is let go of once that is answered, or it would
 /// never fold away.
 #[test]
-#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_001_a_host_is_attached_to_for_one_call_alone() {
     let home = Home::new();
     let mut one = made(&home, doing(&home));
@@ -48,7 +50,6 @@ fn req_daemon_001_a_host_is_attached_to_for_one_call_alone() {
 /// REQ-DAEMON-001: the methods listed for her to call are those some reach may, each with what it
 /// takes.
 #[test]
-#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_001_the_methods_listed_are_those_she_may_call() {
     let home = Home::new();
     let mut one = made(&home, json!({}));
@@ -88,7 +89,6 @@ fn req_daemon_001_the_methods_listed_are_those_she_may_call() {
 
 /// protocol/daemon/asyncapi.yaml: who connects is known by the user id the system says, whole: one
 /// past 2**31 is no other user's.
-#[cfg(target_os = "linux")]
 #[test]
 fn req_daemon_001_a_user_id_is_read_whole() {
     use std::process::Command;
