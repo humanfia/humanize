@@ -224,9 +224,10 @@ class Session:
         self._moments.hangs(self.hung)
         self.engine.watch(self._heard)
         self.conversation.bills(self._bills)
-        if self._tools:
+        # A fork comes with its original's, which are the original's owner's to answer.
+        if self._tools or self.conversation.tools:
             self.conversation.offers(self._tools)
-        if self._programs:
+        if self._programs or self.conversation.clis:
             self.conversation.shelves(self._programs)
 
     def _heard(

@@ -630,6 +630,24 @@ def test_a_fork_knows_what_was_said_and_is_its_own(owner: Owner, work: Path) -> 
     assert len(names) == 2
 
 
+def test_a_fork_is_offered_what_it_is_opened_with(owner: Owner, work: Path) -> None:
+    """REQ-HRNDRV-016, REQ-HRNDRV-017."""
+    takes: dict[str, Any] = {"type": "object", "properties": {}}
+    count = {"name": "count", "about": "Counts.", "takes": takes}
+    talk = Talk(owner, work, tools=[count], clis=["tix"])
+
+    def offered(one: Talk) -> list[str]:
+        return json.loads(one.turn(prompt="where")["text"])["offered"]
+
+    assert offered(talk) == ["count", "tix"]
+    assert offered(Talk(owner, work, "s2", fork_of="s1")) == []
+    fork = Talk(owner, work, "s3", fork_of="s1", tools=[count])
+    assert offered(fork) == ["count"]
+    owner.on["tool.invoke"] = lambda _params: {"text": "1", "failed": False}
+    fork.turn(["call", "count", {}])
+    assert [one["session_id"] for one in owner.of("tool.invoke")] == ["s3"]
+
+
 def test_a_fork_outlives_its_original(owner: Owner, work: Path) -> None:
     """REQ-HRNDRV-017."""
     talk = Talk(owner, work)

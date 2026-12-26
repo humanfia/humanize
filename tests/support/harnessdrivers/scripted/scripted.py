@@ -155,6 +155,7 @@ class Conversation(SessionBase):
                     "cwd": self.cwd,
                     "effort": self.effort,
                     "env": self._scripted(),
+                    "offered": [one.name for one in (*self.tools, *self.clis)],
                     "schema": schema and schema.model_json_schema(),
                 }
             )
