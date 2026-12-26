@@ -12,7 +12,7 @@ Each tutorial walks through one job from start to finish. Follow the steps in or
 Run agents with Humanize Desktop, the browser page, the terminal or the command line.
 
 - [Finish your first task in Humanize Desktop](first-task-desktop.md): install the app, add an account, chat and run a flow on a small task with a budget.
-- [Finish your first task in the terminal](first-task-terminal.md): install the CLI, open `hmz`, install a flow, give it a task and read the output.
+- [Finish your first task in the terminal](first-task-terminal.md): install the CLI, open the terminal interface, install a flow, give it a task and read the output.
 - [Use Humanize from a browser and your phone](browser-and-phone.md): open the page with `hmz web`, reach it from your phone and add a second machine with its secret.
 - [Leave a long task running overnight](overnight-run.md): set a time and cost budget, leave the task running and review what it did.
 - [Run two coding agents with a fallback](two-agents-with-fallback.md): set up two coding agents and build a virtual nous that falls back from one to the other.

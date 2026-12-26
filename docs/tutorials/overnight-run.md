@@ -23,7 +23,7 @@ Open `hmz` in your project:
 
 ```sh
 cd ~/shop
-hmz
+hmz tui
 ```
 
 1. Type `/flow stateful_ralph` and press <kbd>enter</kbd>.
@@ -87,11 +87,11 @@ Keep `Done`, `Failed`, and `Stopped` checked and **System** on, as they are by d
 
 ## 6. Reattach to the epic
 
-Run `hmz` in the same directory:
+Run `hmz tui` in the same directory:
 
 ```sh
 cd ~/shop
-hmz
+hmz tui
 ```
 
 `hmz` reattaches and loads the transcript from the start. If the epic is still running, you watch it live. Here, the budget ended it overnight:

@@ -135,7 +135,7 @@ The agent receives your note, updates the code, and the flow asks again. Click *
 
 ## 3. Answer in the terminal
 
-Run `hmz` in your project. On the first run, set a budget: type `/flow @local/sign_off`, open `budget`, set `duration` to `10m`, and save (see [Finish your first task in the terminal](first-task-terminal.md)). Start the flow:
+Run `hmz tui` in your project. On the first run, set a budget: type `/flow @local/sign_off`, open `budget`, set `duration` to `10m`, and save (see [Finish your first task in the terminal](first-task-terminal.md)). Start the flow:
 
 ```text
 /flow @local/sign_off Add a discount code to checkout

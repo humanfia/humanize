@@ -11,7 +11,7 @@ Serve the Humanize page from your computer, open it in a browser and on your pho
 
 ## What you need
 
-- A computer with `hmz` installed and one coding agent signed in. See [Install and update](../user/install.md) and [Finish your first task in the terminal](first-task-terminal.md).
+- A computer with `hmz` and its browser page installed (`'hmz[web]'`), and one coding agent signed in. See [Install and update](../user/install.md) and [Finish your first task in the terminal](first-task-terminal.md).
 - A project directory. This page uses `~/shop`.
 - A phone and a private network to reach your computer. This page uses Tailscale on both.
 - For step 6 only: a second machine with `hmz` installed, called `devbox`.

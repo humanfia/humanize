@@ -23,7 +23,7 @@ The app marks the chat or epic **Failed** in the sidebar, and a chat shows `The 
 
 ### In the terminal
 
-Run `hmz` and send the message. Read the red line that starts with `hmz:`.
+Run `hmz tui` and send the message. Read the red line that starts with `hmz:`.
 
 ### From the command line
 
@@ -85,7 +85,7 @@ Every error in the launch window has a **Documentation** button. See [Humanize D
 
 | What you see | Cause | Fix |
 | --- | --- | --- |
-| `hmz: the daemon cannot be reached: <why>` | The daemon did not start, or stopped answering. | Read `daemon.log` for the reason. |
+| `… the daemon cannot be reached: <why>`, or `… the controller cannot be reached: <why>` | The daemon did not start, or stopped answering. | Read `daemon.log` for the reason. |
 | `hmz: the runs on this machine are held by an older Humanize (pid <pid>); stop it with that version` | You updated `hmz` while a daemon of the old version was still running. | Let its runs finish or stop them, run `kill <pid>`, then run `hmz` again. |
 | `… held for frontends by a newer Humanize …` | The daemon is newer than the `hmz` you ran. | Run the newer `hmz`, or update this one: see [Install and update](install.md). |
 | `<name> did not accept this secret.` | The secret you typed for that daemon was rotated or revoked there, mistyped, or the address now reaches another machine. | Run `hmz secret list` on that machine. Make or rotate a secret there with `hmz secret create <name>` or `hmz secret rotate <name>`, then edit the daemon here and type the new secret. |

@@ -5,7 +5,7 @@ description: "Serve Humanize to a browser with hmz web, and find your way around
 
 # The browser page
 
-`hmz web` serves Humanize in your browser, showing every chat and epic in every folder on this machine. [Humanize Desktop](desktop.md) shows the same page in its own window, so everything here applies to the desktop app too.
+`hmz web` serves Humanize in your browser, showing every chat and epic in every folder on this machine. [Installing `hmz[web]`](install.md#install-the-cli) installs it. [Humanize Desktop](desktop.md) shows the same page in its own window, so everything here applies to the desktop app too.
 
 ![The page in a browser: the sidebar on the left lists the chats and epics of the shop folder, and a chat is open beside it](/shots/user-web-page.svg)
 

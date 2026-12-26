@@ -54,7 +54,7 @@ See [Humanize Desktop](desktop.md) and [The browser page](web.md).
 
 ## In the terminal
 
-Run `hmz`, type `/flow`, and open a flow. You see one row for each agent role, with its nous written as a single string.
+Run `hmz tui`, type `/flow`, and open a flow. You see one row for each agent role, with its nous written as a single string.
 
 ![The terminal interface on the set-up sheet of the flow rlar: rows for actor, reviewer and budget](/shots/user-concepts-terminal.svg)
 
