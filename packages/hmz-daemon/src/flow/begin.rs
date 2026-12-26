@@ -71,8 +71,9 @@ impl Epic {
         };
         if let (Some(role), Some(at)) = (&spec.flow_env, &flow_env) {
             serves(canonical, role, &*at.place.driver)?;
-            self.serves_of_a_machine(canonical, role, at).await?;
+            // What a machine has too little of is said first, as it is of any role.
             meets(canonical, role, &*at.place.driver)?;
+            self.serves_of_a_machine(canonical, role, at).await?;
         }
         let mut agents = Vec::new();
         for role in &spec.agents {
