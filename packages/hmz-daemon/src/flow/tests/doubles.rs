@@ -10,6 +10,7 @@ use async_trait::async_trait;
 use hmz_wire::harness::Anchor;
 use tokio_util::sync::CancellationToken;
 
+use crate::flow::journal::RESUME;
 use crate::seam::Failure;
 use crate::seam::agent::{AgentDriver, AgentSession, Opening};
 use crate::seam::env::{Command, Entry, EnvDriver, Hardware, Placement, Pty, Ran};
@@ -450,10 +451,15 @@ impl Records for Kept {
         if begins.task == "unwritable" {
             return Err(Failure::new("InternalError", "No space left on device"));
         }
+        let unjournaled = begins.task == "unjournaled";
         lock(&self.begins).push(begins);
         let mut made = lock(&self.made);
         let at = self.under.join(format!("run-{}", made.len() + 1));
         std::fs::create_dir(&at).unwrap();
+        if unjournaled {
+            // Where its journal would go.
+            std::fs::create_dir(at.join(RESUME)).unwrap();
+        }
         made.push(FakeRecord::at(at));
         Ok(made.last().unwrap().clone())
     }

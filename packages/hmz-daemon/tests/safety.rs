@@ -1,4 +1,5 @@
-//! Black-box tests that no call destroys what the user keeps. Derived from `protocol/daemon/{openrpc.json,asyncapi.yaml,schemas}`.
+//! Black-box tests that no call destroys what the user keeps, and that none claims to have read
+//! what is not there. Derived from `protocol/daemon/{openrpc.json,asyncapi.yaml,schemas}`.
 
 mod common;
 
@@ -223,4 +224,24 @@ fn hosts_env_write_writes_nothing_with_no_epic_going() {
         assert_eq!(said["error"]["code"], 409, "{said}");
         assert!(!env.workspace.join("sub").exists());
     }
+}
+
+/// REQ-DAEMON-001: what was said in a chat or a session that is not there is refused, and never
+/// answered as though there had been one.
+#[test]
+fn req_daemon_001_a_trace_of_nothing_is_refused() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = local(&env);
+    for (method, params) in [
+        ("chat.get", json!({"chat": "none", "trace": true})),
+        (
+            "chat.harness.get",
+            json!({"workspace": env.workspace, "harness": "claude", "session": "s", "trace": true}),
+        ),
+    ] {
+        let said = client.call(method, params);
+        assert_eq!(said["error"]["code"], json!(404), "{method}: {said}");
+    }
+    let _: Value = client.call("rpc.discover", json!({}));
 }

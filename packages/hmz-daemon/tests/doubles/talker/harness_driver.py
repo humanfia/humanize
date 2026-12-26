@@ -87,7 +87,7 @@ def info() -> dict[str, Any]:
         "adoption": {"carried": True, "package": ""},
         "tally": None,
         "install": None if (HOME / "cli").exists() else INSTALL,
-        "traces": False,
+        "traces": True,
         "skills": False,
     }
 
@@ -100,6 +100,28 @@ def adoptable(home: Path, workspace: str) -> list[dict[str, Any]]:
             continue
         said = {"title": "", "model": "", **first, "ident": log.stem, "log": str(log)}
         found.append({"began": 1.5, "updated": log.stat().st_mtime, **said})
+    return found
+
+
+def collected(home: Path, named: list[str]) -> list[dict[str, Any]]:
+    """The sessions asked for: a turn of half a second for each prompt, a second apart."""
+    found = []
+    for log in sorted(home.glob("logs/*.jsonl")):
+        key = f"talker:{log.stem}"
+        if key not in named:
+            continue
+        lines = [json.loads(one) for one in log.read_text().splitlines()]
+        turns = [
+            {
+                "category": "turn", "name": f"turn {n}", "start": n + 0.0, "end": n + 0.5,
+                "args": {"prompt": one["prompt"]},
+            }
+            for n, one in enumerate((one for one in lines if "prompt" in one), start=1)
+        ]  # fmt: skip
+        found.append({
+            "key": key, "backend": "talker", "ident": log.stem, "label": "main", "title": "",
+            "args": {"model": "m"}, "actions": turns,
+        })  # fmt: skip
     return found
 
 
@@ -150,6 +172,8 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
             return {"installed": True, "missing": "", "ready": True}
         case "sessions.adopt.list":
             return {"sessions": adoptable(Path(params["home"]), params["workspace"])}
+        case "traces.collect":
+            return {"sessions": collected(Path(params["home"]), params["sessions"])}
         case "agent.check":
             counted = {"counting": "exact", "uncounted": "", "prediction": None}
             return {**counted, "unheld": unheld(params)}

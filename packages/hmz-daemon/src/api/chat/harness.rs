@@ -60,8 +60,11 @@ pub async fn get(ask: Ask) -> RpcResult {
     let (workspace, one) = named(&ask).await?;
     let mut said = row(&one, &workspace);
     if ask.flag("trace") {
-        let runs = ask.app.part::<Runs>();
-        said["trace"] = runs.session(&one.harness, &one.ident).await?;
+        said["trace"] = ask
+            .app
+            .part::<Runs>()
+            .said(&one.harness, &one.ident)
+            .await?;
     }
     Ok(said)
 }

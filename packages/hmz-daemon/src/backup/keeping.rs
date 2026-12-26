@@ -66,17 +66,22 @@ impl Keeping {
         self.backups.push(&self.epic, &self.session, "session");
     }
 
-    /// The epic ended, however it did.
-    pub fn ended(self) {
+    /// The epic ended, however it did. A session may close after, which it waited for no longer.
+    pub fn ended(&self) {
+        self.stops();
         self.backups.push(&self.epic, &self.end, "end");
+    }
+
+    fn stops(&self) {
+        for one in &self.ticking {
+            one.abort();
+        }
     }
 }
 
 impl Drop for Keeping {
     fn drop(&mut self) {
-        for one in &self.ticking {
-            one.abort();
-        }
+        self.stops();
     }
 }
 
@@ -169,5 +174,7 @@ mod tests {
         clock.passes(Duration::from_secs(3600));
         settles().await;
         assert_eq!(went(), of(&[]), "backed up after it ended");
+        keeping.closed();
+        assert_eq!(went(), of(&[("each", "session"), ("last", "session")]));
     }
 }

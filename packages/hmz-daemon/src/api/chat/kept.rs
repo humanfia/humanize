@@ -142,8 +142,7 @@ pub async fn get(ask: Ask) -> RpcResult {
     let status = stands.of(&story);
     let mut said = detail(&ask.app.places, &story, status, going(&story.at));
     if ask.flag("trace") {
-        let trace = ask.app.part::<Runs>().transcripts(&story).await?;
-        said["trace"] = Value::clone(&trace);
+        said["trace"] = (*ask.app.part::<Runs>().transcripts(&story).await?).clone();
     }
     Ok(said)
 }

@@ -384,7 +384,7 @@ impl Talk {
         if own.capabilities().contains("steering") {
             return Ok(());
         }
-        let why = format!("{} cannot be steered", own.harness);
+        let why = format!("{} cannot be steered", own.id());
         Err(Failure::new(ErrorKind::UnsupportedOperation.as_str(), why))
     }
 
@@ -465,7 +465,7 @@ impl AgentSession for Talk {
         self.open()?;
         let seat = self.current();
         if seat.ident().is_none() {
-            let harness = &seat.plan.harness;
+            let harness = seat.plan.id();
             let why = format!("{harness}: the session has not been named yet");
             return Err(session_error(why));
         }
@@ -474,7 +474,11 @@ impl AgentSession for Talk {
             session_id: live.id,
             sessions: super::said(sessions),
         };
-        live.driving.call(method::SESSION_KEEP, &asked).await
+        let kept = live.driving.call(method::SESSION_KEEP, &asked).await;
+        kept.map(|kept: Kept| Kept {
+            harness: seat.plan.id().to_owned(),
+            ..kept
+        })
     }
 
     async fn relocate(&self, placement: Placement) -> Result<bool, Failure> {

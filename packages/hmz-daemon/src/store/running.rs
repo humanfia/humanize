@@ -5,6 +5,7 @@ use std::io::{self, ErrorKind, Read};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -30,7 +31,11 @@ const ELSEWHERE: [&str; 6] = [
 ];
 
 /// One program to run, told nothing on its input.
-pub struct Program(Command);
+pub struct Program {
+    command: Command,
+    /// Set where it is in the group of this process, and is ended once this is true.
+    within: Option<Arc<AtomicBool>>,
+}
 
 /// How a program ended, and what it wrote: to its output, then to its errors.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,7 +50,19 @@ impl Program {
         // A group of its own, so that what it started goes with it.
         command.process_group(0).stdin(Stdio::null());
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
-        Self(command)
+        Self {
+            command,
+            within: None,
+        }
+    }
+
+    /// Runs it in the group of this process, which it is killed with, and only until `left` is
+    /// set. What it started is let be where it alone is killed.
+    pub fn within(mut self, left: &Arc<AtomicBool>) -> Self {
+        // SAFETY: a plain system call, which cannot fail.
+        self.command.process_group(unsafe { libc::getpgrp() });
+        self.within = Some(left.clone());
+        self
     }
 
     /// Git, run in a directory.
@@ -55,36 +72,42 @@ impl Program {
     }
 
     pub fn args(mut self, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Self {
-        self.0.args(args);
+        self.command.args(args);
         self
     }
 
     pub fn env(mut self, name: &str, value: impl Into<OsString>) -> Self {
-        self.0.env(name, value.into());
+        self.command.env(name, value.into());
         self
     }
 
     /// Runs it without some of the variables this process has.
     fn without(mut self, names: &[&str]) -> Self {
         for name in names {
-            self.0.env_remove(name);
+            self.command.env_remove(name);
         }
         self
     }
 
-    /// Runs it, and kills it with all it started once `most` has passed.
+    /// Runs it, and kills it, with all it started in a group of its own, once `most` has passed.
     pub fn runs(mut self, most: Duration) -> io::Result<Ended> {
         let until = Instant::now() + most;
-        let mut child = self.0.spawn()?;
+        let mut child = self.command.spawn()?;
         let group = nix::unistd::Pid::from_raw(child.id().cast_signed());
         let reads = [reads(child.stdout.take()), reads(child.stderr.take())];
         let mut ended = child.try_wait()?;
-        while ended.is_none() && Instant::now() < until {
+        let left = self.within;
+        let is_left = || left.as_ref().is_some_and(|one| one.load(Ordering::Relaxed));
+        while ended.is_none() && Instant::now() < until && !is_left() {
             std::thread::sleep(ASKED);
             ended = child.try_wait()?;
         }
         let Some(ended) = ended else {
-            let _ = nix::sys::signal::killpg(group, nix::sys::signal::Signal::SIGKILL);
+            if left.is_some() {
+                let _ = child.kill();
+            } else {
+                let _ = nix::sys::signal::killpg(group, nix::sys::signal::Signal::SIGKILL);
+            }
             let _ = child.wait();
             let why = format!("it took more than {} seconds", most.as_secs());
             return Err(io::Error::new(ErrorKind::TimedOut, why));

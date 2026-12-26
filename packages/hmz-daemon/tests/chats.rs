@@ -1136,6 +1136,95 @@ fn req_daemon_001_a_session_of_the_harness_is_made_a_chat() {
     assert_eq!(listed["total"], json!(0), "{listed}");
 }
 
+/// What a trace says was asked, by the session of each turn.
+fn asked(trace: &Value) -> Vec<(&str, &str, Vec<&str>)> {
+    let sessions = trace.as_array().unwrap().iter();
+    let said = sessions.map(|one| {
+        let actions = one["actions"].as_array().unwrap().iter();
+        let prompts = actions.map(|one| one["args"]["prompt"].as_str().unwrap());
+        let text = |name: &str| one[name].as_str().unwrap();
+        (text("key"), text("agent"), prompts.collect())
+    });
+    said.collect()
+}
+
+/// REQ-DAEMON-001: `chat.get` says what was said in a chat where it is asked for the trace, as
+/// `runs.trace` says it of an epic, and has no `trace` where it is not.
+#[test]
+fn req_daemon_001_a_chat_is_got_with_what_was_said_in_it() {
+    let home = Home::new();
+    let chat = home.had(&["echo one", "echo two"]);
+    let before = home.written(&chat);
+    let got = |named: Value| home.client().does("chat.get", named);
+    let mut said = got(json!({"chat": chat, "trace": true}));
+    let trace = said.as_object_mut().unwrap().remove("trace").unwrap();
+    let sessions = asked(&trace);
+    assert_eq!(sessions.len(), 1, "{trace}");
+    assert!(sessions[0].0.starts_with("talker:conversation-"), "{trace}");
+    assert!(sessions[0].1.ends_with(" · m · 1 session"), "{trace}");
+    assert_eq!(sessions[0].2, ["echo one", "echo two"]);
+    let first = json!({
+        "category": "turn", "name": "turn 1", "at": "1970-01-01T00:00:01+00:00",
+        "start": 1.0, "seconds": 0.5, "args": {"prompt": "echo one"},
+    });
+    assert_eq!(trace[0]["actions"][0], first);
+    for untraced in [json!({"chat": chat}), json!({"chat": chat, "trace": false})] {
+        assert_eq!(got(untraced), said);
+    }
+    assert_eq!(home.written(&chat), before);
+
+    // Carried on, it is read again, both conversations of it.
+    let mut again = Chat::resume(&home, &chat, "echo three");
+    again.between();
+    again.ends();
+    let said = got(json!({"chat": chat, "trace": true}));
+    let prompts = |at: usize| asked(&said["trace"])[at].2.clone();
+    assert_eq!(asked(&said["trace"]).len(), 2);
+    // The harness goes on in a conversation that begins with what was said in the last one.
+    assert_eq!(prompts(0), ["echo one", "echo two"]);
+    assert_eq!(prompts(1), ["echo one", "echo two", "echo three"]);
+    let none = home
+        .client()
+        .call("chat.get", json!({"chat": "none", "trace": true}));
+    let why = "There is no chat none.".to_owned();
+    assert_eq!(refused(&none), (404, why));
+}
+
+/// REQ-DAEMON-001: `chat.harness.get` says what was said in a session of the harness's own where
+/// it is asked for the trace, and in that session alone.
+#[test]
+fn req_daemon_001_a_session_of_the_harness_is_got_with_what_was_said_in_it() {
+    let home = Home::new();
+    let logs = home.env.tmp.path().join(".talker/logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    for (name, prompt) in [("own-1", "echo before"), ("own-2", "echo other")] {
+        let first = json!({"cwd": home.workspace(), "title": name, "model": "m"});
+        let said = json!({ "prompt": prompt });
+        std::fs::write(
+            logs.join(format!("{name}.jsonl")),
+            format!("{first}\n{said}\n"),
+        )
+        .unwrap();
+    }
+    let of = json!({"workspace": home.workspace(), "harness": "talker", "session": "own-1"});
+    let untraced = home.client().does("chat.harness.get", of.clone());
+    assert!(untraced.get("trace").is_none(), "{untraced}");
+    let mut named = of;
+    named["trace"] = json!(true);
+    let mut said = home.client().does("chat.harness.get", named.clone());
+    let trace = said.as_object_mut().unwrap().remove("trace").unwrap();
+    let expected = (
+        "talker:own-1",
+        "talker · m · 1 session",
+        vec!["echo before"],
+    );
+    assert_eq!(asked(&trace), [expected]);
+    assert_eq!(said, untraced);
+    named["session"] = json!("own-3");
+    let none = home.client().call("chat.harness.get", named);
+    assert_eq!(refused(&none).0, 404);
+}
+
 /// Git in one directory, by nobody's settings.
 fn git(at: &Path, said: &[&str]) -> String {
     let mut git = Command::new("git");

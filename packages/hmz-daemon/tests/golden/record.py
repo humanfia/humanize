@@ -552,8 +552,8 @@ def followed(
             for one in following.tally._sessions:  # noqa: SLF001
                 one.kept = one.kept and str(kept)
     said = json.dumps(steps).replace(json.dumps(str(kept)), '"KEPT"')
-    # What JSON has no number for is written as null.
-    return json.loads(said.replace("Infinity", "null"))
+    # As the daemon's messages say what JSON has no number for.
+    return json.loads(said.replace("Infinity", '"Infinity"'))
 
 
 if __name__ == "__main__":

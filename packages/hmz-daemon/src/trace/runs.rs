@@ -151,17 +151,16 @@ impl Runs {
         Ok((held, whole))
     }
 
-    /// What a session that nobody opened here said and did, and each subagent of it, by the logs
-    /// in its harness's own home.
-    pub async fn session(&self, harness: &str, ident: &str) -> Result<Value, RpcError> {
-        let one = Kept {
-            backend: harness.to_owned(),
-            ident: ident.to_owned(),
-            agent: harness.to_owned(),
-            ..Kept::default()
-        };
+    /// What one session a harness had of its own said and did, and every subagent of it, by the
+    /// logs in that harness's own home.
+    pub async fn said(&self, harness: &str, ident: &str) -> Result<Value, RpcError> {
         let of = Had {
-            sessions: vec![one],
+            sessions: vec![Kept {
+                backend: harness.to_owned(),
+                ident: ident.to_owned(),
+                agent: harness.to_owned(),
+                ..Kept::default()
+            }],
             ..Had::default()
         };
         let sessions = gather(&self.drivers.reading(), &of, &[], ALWAYS).await;

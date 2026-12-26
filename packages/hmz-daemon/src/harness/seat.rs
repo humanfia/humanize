@@ -181,7 +181,7 @@ impl Seat {
             return Err(session_error(format!(
                 "{}: the conversation this one was forked from has taken a turn since; fork it \
                  again to branch from where it is now",
-                self.plan.harness
+                self.plan.id()
             )));
         }
         let state = lock(&self.state);

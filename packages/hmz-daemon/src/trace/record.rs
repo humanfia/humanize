@@ -6,7 +6,7 @@ use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use crate::epic::{self, CHATTED, Had, JOURNAL, SESSIONS, looked_up, records, where_kept};
+use crate::epic::{self, Had, SESSIONS, looked_up, records, where_kept};
 use crate::places::Places;
 
 /// An epic of a plain name, of whichever workspace it ran in. None for none, and an error for one
@@ -71,7 +71,7 @@ pub fn stamp(epic: &Path) -> Option<Vec<i64>> {
         Some(())
     };
     looks(epic)?;
-    looks(&epic.join(JOURNAL)).or_else(|| looks(&epic.join(CHATTED)))?;
+    looks(&epic::journal(epic))?;
     for at in records(epic) {
         looks(&at)?;
     }

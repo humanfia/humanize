@@ -12,6 +12,9 @@ Where these are there, as when its flow is imported or once it is told to stop:
 - `starts`: it starts a program that stays, whose pid is kept in `children`.
 - `hangs`: it goes no further.
 - `lingers`: it does not go.
+- `efforts`: it keeps its agent as it is told of it in `agent.json`, asks for a turn at an effort
+  first, and keeps what is answered in `effort.json`.
+- `keeps`: it keeps its session in `kept.json`, which the next epic carries on.
 """
 
 import json
@@ -66,11 +69,14 @@ def main() -> None:
     says("callback.hello", {"token": token})
     number = 0
 
-    def asks(method: str, params: dict) -> dict:
+    def answer(method: str, params: dict) -> dict:
         nonlocal number
         number += 1
         says(method, params, number)
-        return json.loads(lines.readline())["result"]
+        return json.loads(lines.readline())
+
+    def asks(method: str, params: dict) -> dict:
+        return answer(method, params)["result"]
 
     def works(run: dict) -> dict:
         """Does the task of a `flow.run`, and gives what it is answered with, if it is yet."""
@@ -87,13 +93,23 @@ def main() -> None:
             },
         )
         agent = call["agents"]["worker"]["agent"]
+        kept = HERE / "kept.json"
+        opens = {"kept": json.loads(kept.read_text())} if kept.exists() else {}
+        session = asks("session.open", {"agent": agent, **opens})["session"]
         turn = {
             "agent": agent,
-            "session": asks("session.open", {"agent": agent})["session"],
+            "session": session,
             "prompt": f"echo {run['task']}",
             "default_env": call["default_env"]["env"],
         }
+        if (HERE / "efforts").exists():
+            (HERE / "agent.json").write_text(json.dumps(call["agents"]["worker"]))
+            tried = answer("agent.run", {**turn, "effort": "high"})
+            (HERE / "effort.json").write_text(json.dumps(tried))
         said = asks("agent.run", turn)["text"]
+        if (HERE / "keeps").exists():
+            asked = {"call": call["call"], "session": session}
+            kept.write_text(json.dumps(asks("session.keep", asked)))
         if run["task"] == "wait":
             (HERE / "waiting").touch()
             return {}
