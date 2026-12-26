@@ -1234,7 +1234,7 @@ async fn what_is_in_the_way_of_a_checkout_is_not_taken_for_one() {
     );
     let kept = fs::read_dir(at.parent().unwrap()).unwrap().flatten();
     let kept: Vec<PathBuf> = kept.map(|one| one.path()).collect();
-    assert_eq!(kept, [at.clone()]);
+    assert_eq!(kept, std::slice::from_ref(&at));
     assert!(at.join("hmz.toml").exists());
 }
 
