@@ -17,18 +17,18 @@ maintainer asked for that change.
 
 - [Set up a checkout](setup.md): the tools, the first build, and the desktop app from a checkout.
 - [The checks](checks.md): what to run before you push, and what else for what you changed.
-- [Where a test goes](tests.md): the three directories of Python tests and their rules.
+- [Where a test goes](tests.md): the directories of tests and their rules.
 
 ## The project
 
-- [Architecture](architecture.md): the parts of the repository, the layers of `hmz/src/hmz`, and where a change goes.
+- [Architecture](architecture.md): the parts of the repository, the layers of `hmz`, and where a change goes.
 - [CI](ci.md): the jobs, what runs them, and how to read a failure.
 - [Work on the docs](docs.md): the site, its sections, and its pictures.
 - [Releasing](releasing.md): cut, check and yank a release.
 
 ## What the code is held to
 
-- `pyright` in strict mode over `hmz/src`, `hmz/tests` and `e2e`. `# type: ignore` is switched off: a
+- `pyright` in strict mode over `packages/`, `tests/` and `tools/`. `# type: ignore` is switched off: a
   suppression names a pyright rule.
 - `ruff` with every rule on, less the ones `pyproject.toml` gives a written reason for.
 - Google-style docstrings, and type annotations everywhere.

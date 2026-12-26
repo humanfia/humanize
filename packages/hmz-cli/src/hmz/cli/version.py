@@ -23,6 +23,7 @@ _KNOWN_PACKAGES: tuple[str, ...] = (
     "hmz-tui",
     "hmz-web",
     "hmz-coganchor",
+    "hmz-drivers",
 )
 
 
