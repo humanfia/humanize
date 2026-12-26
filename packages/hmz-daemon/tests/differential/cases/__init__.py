@@ -28,6 +28,7 @@ class Case:
         With a pattern of what the right side says there, only that is meant.
       due: What is still to be done before it is the same, whose differences are said and pass.
       unrecorded: Why it is only compared with Python: what it does is another on each machine.
+      reads: The case whose golden it lays out and reads, and is recorded with.
     """
 
     name: str
@@ -36,6 +37,7 @@ class Case:
     differs: dict[str, str | tuple[str, str]] = field(default_factory=dict)
     due: str = ""
     unrecorded: str = ""
+    reads: str = ""
 
     def meant(self, at: str, theirs: object) -> str | None:
         for pattern, meant in self.differs.items():
@@ -56,13 +58,14 @@ def case(
     differs: dict[str, str | tuple[str, str]] | None = None,
     due: str = "",
     unrecorded: str = "",
+    reads: str = "",
 ) -> Callable[[Callable[[Side], None]], Callable[[Side], None]]:
     """Makes a function a case, named after its module and itself."""
 
     def names(does: Callable[[Side], None]) -> Callable[[Side], None]:
         family = does.__module__.rpartition(".")[2]
         name = f"{family}-{does.__name__.replace('_', '-')}"
-        _CASES[name] = Case(name, does, drives, differs or {}, due, unrecorded)
+        _CASES[name] = Case(name, does, drives, differs or {}, due, unrecorded, reads)
         return does
 
     return names

@@ -675,6 +675,7 @@ fn req_daemon_018_the_python_beside_the_hmz_on_path() {
 
 /// The environment `run` goes by, as whatever it starts is given it: of `run` under a login
 /// shell, with no terminal.
+#[cfg(target_os = "linux")]
 fn taken(env: &IsolatedEnv, shell: &Path, change: impl FnOnce(&mut Command)) -> Vec<String> {
     let mut command = env.cmd();
     command.arg("run").env("SHELL", shell).env("FROM", "caller");
@@ -703,6 +704,7 @@ fn taken(env: &IsolatedEnv, shell: &Path, change: impl FnOnce(&mut Command)) -> 
     all.split('\0').map(ToOwned::to_owned).collect()
 }
 
+#[cfg(target_os = "linux")]
 fn value<'a>(all: &'a [String], name: &str) -> Option<&'a str> {
     all.iter()
         .find_map(|one| one.strip_prefix(name)?.strip_prefix('='))

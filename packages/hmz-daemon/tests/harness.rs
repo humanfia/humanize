@@ -16,6 +16,10 @@ struct Chat {
     slot: Value,
     sub: Value,
     env: IsolatedEnv,
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(dead_code, reason = "it is ended with this")
+    )]
     daemon: DaemonGuard,
 }
 
