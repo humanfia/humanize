@@ -1,0 +1,12 @@
+//! Black-box tests of the environments: directories of this machine, those an env driver brings up,
+//! over a double whose machines are such directories, and those of other machines, over a double of
+//! the controller.
+
+#[path = "../common/mod.rs"]
+mod common;
+
+mod bringing;
+mod controller;
+mod far;
+mod home;
+mod local;

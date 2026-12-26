@@ -1,0 +1,130 @@
+"""A format 1 env driver whose machines are directories of this one, as their settings say.
+
+- `does` is what opening one comes to: nothing said opens it; `wait` waits until it is cancelled;
+  `late` waits so too, and then answers the sandbox all the same; `die` ends the process; `refuse`
+  answers `why` as an error of the kind `kind`.
+- `sandbox` is laid over the sandbox it answers.
+
+Beside this file, `can.json` is what the driver says it is capable of, `refuses` why it refuses
+hello, and while there is a `held` no sandbox is closed.
+
+Every message heard is kept in `heard.jsonl` beside this file, with the process's own pid.
+"""
+
+import json
+import os
+import sys
+import threading
+import time
+from pathlib import Path
+
+CODES = {
+    "Cancelled": -32800,
+    "MethodNotFound": -32601,
+    "EnvError": 500,
+    "EnvUnavailable": 503,
+    "EnvConnectionError": 503,
+    "ResourceUnmet": 409,
+}
+
+writing = threading.Lock()
+cancelled: dict[object, threading.Event] = {}
+
+
+class RefusedError(Exception):
+    def __init__(self, kind: str, why: str) -> None:
+        super().__init__(why)
+        self.kind = kind
+
+
+def tell(message: dict) -> None:
+    line = json.dumps({"jsonrpc": "2.0", **message}, separators=(",", ":"))
+    with writing:
+        sys.stdout.write(line + "\n")
+        sys.stdout.flush()
+
+
+def opens(number: object, config: dict, request: dict) -> dict:
+    says = {"request_id": number, "line": f"bringing up {request['machine'] or 'one'}"}
+    tell({"method": "env.progress", "params": says})
+    does = config.get("does")
+    if does in {"wait", "late"}:
+        cancelled[number].wait()
+        if does == "wait":
+            raise RefusedError("Cancelled", "It was given up.")
+    if does == "die":
+        os._exit(3)
+    if does == "refuse":
+        raise RefusedError(config["kind"], config["why"])
+    workdir = request["workdir"].replace("~", os.environ["HOME"], 1)
+    return {
+        "handle": request["name"],
+        "target": "local",
+        "workdir": workdir,
+        "managed": True,
+        **config.get("sandbox", {}),
+    }
+
+
+def serve(number: object, method: str, params: dict) -> dict:
+    match method:
+        case "driver.hello":
+            refuses = Path(__file__).with_name("refuses")
+            if refuses.exists():
+                raise RefusedError("EnvUnavailable", refuses.read_text())
+            return {"protocol": "1"}
+        case "driver.info":
+            can = Path(__file__).with_name("can.json")
+            can = (
+                json.loads(can.read_text())
+                if can.exists()
+                else ["sweep", "address", "unfenced"]
+            )
+            schema = {"type": "object", "properties": {}}
+            return {"id": "double", "config_schema": schema, "capabilities": can}
+        case "env.open":
+            return opens(number, params["config"], params["request"])
+        case "env.close":
+            while Path(__file__).with_name("held").exists():
+                time.sleep(0.01)
+            return {}
+        case "env.sweep":
+            return {}
+        case "env.address":
+            return {"name": "", "zone": params["address"]}
+        case "env.unfenced":
+            return {"unfenced": params["config"].get("unfenced")}
+    raise RefusedError("MethodNotFound", f"There is no method {method}.")
+
+
+def answers(number: object, method: str, params: dict) -> None:
+    try:
+        tell({"id": number, "result": serve(number, method, params)})
+    except RefusedError as why:
+        error = {
+            "code": CODES[why.kind],
+            "message": str(why),
+            "data": {"kind": why.kind},
+        }
+        tell({"id": number, "error": error})
+
+
+def main() -> None:
+    with Path(__file__).with_name("heard.jsonl").open("a") as heard:
+        for line in sys.stdin:
+            message = json.loads(line)
+            heard.write(json.dumps({"pid": os.getpid(), **message}) + "\n")
+            heard.flush()
+            params = message.get("params", {})
+            if message["method"] == "rpc.cancel":
+                if given_up := cancelled.get(params["id"]):
+                    given_up.set()
+                continue
+            number = message["id"]
+            cancelled[number] = threading.Event()
+            given = (number, message["method"], params)
+            threading.Thread(target=answers, args=given, daemon=True).start()
+
+
+if __name__ == "__main__":
+    main()
