@@ -33,10 +33,10 @@ pub(super) struct Answer {
 
 impl Answer {
     /// The answer of one asked as its package was of `files`.
-    pub fn now(files: Files, said: Result<DriverInfo, Failure>) -> Self {
+    pub fn now(plugin: &DiscoveredPlugin, files: Files, said: Result<DriverInfo, Failure>) -> Self {
         Self {
             at: Instant::now(),
-            of: shipped(files),
+            of: shipped(plugin, files),
             said: said.map(Arc::new),
         }
     }
@@ -173,7 +173,7 @@ impl Drivers {
                     }
                 }
             };
-            tells.send_replace(Some(Answer::now(files, said)));
+            tells.send_replace(Some(Answer::now(&plugin, files, said)));
         });
         telling
     }
