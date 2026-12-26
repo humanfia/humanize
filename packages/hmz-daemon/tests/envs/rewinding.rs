@@ -949,9 +949,10 @@ async fn req_daemon_034_names_are_the_same_to_busybox() {
 /// On a full disk some awks and seds write nothing and say that all is well.
 #[tokio::test]
 async fn req_daemon_034_nothing_is_lost_to_a_list_that_could_not_be_written() {
-    // Not every system has a file that is always full, and nothing can be written to one shut.
-    let quiet = "[ ! -f /dev/fd/1 ] || exec >&- 2>/dev/null\n'$0' \"$@\"\nexit 0";
-    let loud = "[ ! -f /dev/fd/1 ] || exec >&-\nexec '$0' \"$@\"";
+    // Not every system has a file that is always full: to one open for reading alone nothing can be
+    // written either. One that is shut would do less, as some programs open another in its place.
+    let quiet = "[ ! -f /dev/fd/1 ] || exec 1</dev/null 2>/dev/null\n'$0' \"$@\"\nexit 0";
+    let loud = "[ ! -f /dev/fd/1 ] || exec 1</dev/null\nexec '$0' \"$@\"";
     for is_full in [false, true] {
         let afar = Afar::new().await;
         let tree = &afar.tree;
