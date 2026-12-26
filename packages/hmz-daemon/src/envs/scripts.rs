@@ -2,11 +2,13 @@
 
 /// `$git`, which starts no program that a repository names: whoever wrote that, an agent too, would
 /// have it run as Humanize is, outside every fence. The filters of its files are run, as git needs
-/// them to know what large file storage keeps.
+/// them to know what large file storage keeps. No index it writes is in two parts, or git would
+/// forget the shared part of the user's own, by its age, for one of these that is thrown away.
 macro_rules! git {
     () => {
         r#"
-git='git -c core.hooksPath=/dev/null -c core.fsmonitor=false'
+git='git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.splitIndex=false'
+git="$git -c splitIndex.sharedIndexExpire=never"
 "#
     };
 }
@@ -44,7 +46,8 @@ exec /bin/sh -l
 ///
 /// One is only ever there whole: it is made as `<place>.part.<pid>` beside its place and renamed
 /// into it where nothing is there yet. What a copy or a removal left there is swept once the
-/// process that made it is gone, and not before. The copy is a reflink where the filesystem can
+/// process that made it is gone, and not before; one that does not come to be, as on a full disk,
+/// takes what it copied with it. The copy is a reflink where the filesystem can
 /// make one: GNU `cp --reflink=auto`, then macOS's `cp -c`, then a plain copy.
 ///
 /// A repository copied with it is made to stand alone, since one that names the original's files
@@ -74,6 +77,7 @@ for stale in "$dst".part.*; do
   kill -0 "$owner" 2>/dev/null || rm -rf -- "$stale" 2>/dev/null || :
 done
 part=$dst.part.$$
+trap 'rm -rf -- "$part"' EXIT
 mkdir -p -- "$part"
 here=$(cd -- "$part" && pwd -P)
 if ! cp -a --reflink=auto -- "$src/." "$part/" 2>/dev/null; then
@@ -188,6 +192,7 @@ index=$($git rev-parse --git-path index)
 case $index in /*) ;; *) index=$PWD/$index ;; esac
 held=$index.hmz-snapshot.$$
 trap 'rm -f -- "$held" "$held.lock"' EXIT
+trap 'exit 143' HUP INT TERM
 rm -f -- "$held"
 [ ! -f "$index" ] || cp -p -- "$index" "$held"
 head=$($git rev-parse -q --verify 'HEAD^{commit}') || head=
@@ -211,18 +216,30 @@ printf '%s\n' "$ref"
 ///
 /// A commit a snapshot ref points at is a snapshot, whose parents say what was checked out and what
 /// was in the index; any other commit is all three. The files are made the commit's first, removing
-/// every other, untracked repositories too, and the index put back, so that a rewind git refuses
-/// halfway leaves what is checked out and what is untracked where it was. Only then is the branch,
-/// or a detached `HEAD`, moved as `git reset` moves it, or made unborn again for a snapshot taken
-/// before the first commit, which a detached `HEAD` cannot be and is refused before anything is
-/// done. A merge, cherry-pick or revert under way is forgotten.
+/// every other, untracked repositories too, so that a rewind git refuses halfway leaves what is
+/// checked out and what is staged where it was. Only then is the branch, or a detached `HEAD`, moved
+/// as `git reset` moves it, or made unborn again for a snapshot taken before the first commit, which
+/// a detached `HEAD` cannot be and is refused before anything is done; and the index put back. A
+/// merge, cherry-pick or revert under way is forgotten.
 ///
 /// What git ignores as this is called, the `.hmz/` at the top and that of the workspace are neither
 /// written nor removed, be it that the commit has a file there: the index then says that it differs.
 ///
 /// Where `$2` is empty nothing is fetched, and nothing at all done where a partial clone left out
 /// what would be written.
-pub const REWIND: &str = concat!(to_top!(), include_str!("rewind.sh"));
+///
+/// The index is locked from its start to its end, by a lock that says whose it is. Killed, it leaves
+/// that for [`FREES`] or the next to take away; and the names of what it was to leave alone, where
+/// it ended half way, for the next to leave alone too.
+pub const REWIND: &str = concat!(
+    to_top!(),
+    include_str!("locking.sh"),
+    include_str!("rewind.sh")
+);
+
+/// Takes away the lock on the index of the git worktree it is run in where a rewind that is gone
+/// left it, and nothing else.
+pub const FREES: &str = concat!(to_top!(), include_str!("locking.sh"), "frees\n");
 
 /// Lists the snapshots of the repository it is run in, the oldest first.
 pub const SNAPSHOTS: &str = concat!(

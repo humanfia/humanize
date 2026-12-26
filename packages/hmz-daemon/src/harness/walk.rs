@@ -214,7 +214,9 @@ impl Talk {
                 continue;
             }
             let Some(fault) = answers::fault_of(&why) else {
-                return Err(why);
+                // What an agent was asked for and failed at, before what none had.
+                let had = last.filter(|_| flight.is_asked() && !flight.attempted(&turn_id));
+                return Err(had.map_or(why, |one| one.0));
             };
             let plan = &at.seat.plan;
             let why = answers::answered(why, &fault, || {

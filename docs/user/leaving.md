@@ -46,11 +46,11 @@ When nothing is running, `/exit` leaves at once. Leaving a chat also exits at on
 
 ### Reconnect in the terminal
 
-Run `hmz` in the same folder from any terminal on that machine:
+Run `hmz tui` in the same folder from any terminal on that machine:
 
 ```sh
 cd ~/shop
-hmz
+hmz tui
 ```
 
 `hmz` attaches to the folder's epic and reads it from the start.

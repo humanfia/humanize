@@ -1,5 +1,6 @@
 //! Holds nous to what the Python daemon's come to, which `tests/tables/nous.py` writes down.
 
+mod day;
 mod readings;
 
 use std::sync::{Arc, LazyLock, Mutex};

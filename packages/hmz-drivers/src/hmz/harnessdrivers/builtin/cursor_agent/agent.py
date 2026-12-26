@@ -308,7 +308,7 @@ def _listed(account: str) -> tuple[Model, ...]:
     """Every model one account was last offered, which a built id is checked against.
 
     Read where it is wanted rather than kept from the first time: a catalogue is a file
-    somebody asks for again with `check again` while a run is going, and a check holding the
+    somebody asks for again with `Refresh models` while a run is going, and a check holding the
     list from before that would go on refusing a model this account has had all along. One
     file read, beside a process being started.
 

@@ -1045,6 +1045,8 @@ class KimiCodeCLISession(SessionBase):
         super().__init__(agent, cwd)
         #: The turn under way, which is what a word put in is steered into.
         self._running = _Running()
+        #: Whether the turn is a compaction, which no word is steered into.
+        self._compacting = False
         #: What this session has cost so far, by kind: a running total for the whole
         #: conversation, so what one turn cost is the rise across it.
         self._counted: Counter[str] = Counter()
@@ -1127,8 +1129,11 @@ class KimiCodeCLISession(SessionBase):
         Raises:
           NotOpenError: If the server is running no turn to steer it into, or none yet:
             nothing of the word is sent.
+          RuntimeError: If the conversation is being compacted, which takes none.
           subprocess.CalledProcessError: If the daemon refuses either call.
         """
+        if self._compacting:
+            raise RuntimeError("kimi takes no word while it compacts the conversation")
         running = self._running
         if running.session is None:
             raise NotOpenError("no turn is running to be talked to")
@@ -1177,7 +1182,11 @@ class KimiCodeCLISession(SessionBase):
         rest = rest.strip()
         if self.native_turn and name.startswith("/") and self._id is not None:
             if name == f"/{_COMPACT.name}":
-                yield from self._compact(self._id, rest)
+                self._compacting = True
+                try:
+                    yield from self._compact(self._id, rest)
+                finally:
+                    self._compacting = False
                 return
             named = name.removeprefix("/")
             if named not in self._activatable:

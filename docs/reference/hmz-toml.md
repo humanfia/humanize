@@ -278,7 +278,7 @@ Project sources under `.hmz/envdrivers/` appear as skipped. Run
 | --- | --- |
 | `user` | `~/.local/share/hmz/envdrivers/`. `hmz driver env install` puts one given by a path or a URL in `<id>/` here. |
 | `flowverse` | `~/.local/share/hmz/flowverses/<verse>/envdrivers/`. `hmz driver env install @<verse>/<id>` puts one the flowverse lists in `<id>/` here. |
-| `builtin` | Shipped in the `hmz` package. |
+| `builtin` | Shipped with Humanize. |
 
 An id is answered by the first place in that order that holds one; the ones it hides are listed
 as shadowed. Within one place, the first entry of an id is taken and a later one skipped.
@@ -352,7 +352,7 @@ machine. The install and remove responses also include this list. Project source
 | --- | --- |
 | `user` | `~/.local/share/hmz/harnessdrivers/`. `hmz driver harness install` puts one given by a path or a URL in `<id>/` here. |
 | `flowverse` | `~/.local/share/hmz/flowverses/<verse>/harnessdrivers/`. Flowverses do not list harness drivers yet. |
-| `builtin` | Shipped in the `hmz` package. |
+| `builtin` | Shipped with Humanize. |
 
 A name -- an `id` or an alias -- is answered by the first place in that order that holds one;
 the drivers it hides are listed as shadowed. Within one place, the first entry of an id is

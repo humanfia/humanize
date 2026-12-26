@@ -95,7 +95,7 @@ See [Ask a side question](side-questions.md) for **Side questions**, [Talk to a 
 
 ## In the terminal
 
-Start the flow in `hmz`. Watch it in the log (one agent's transcript) or the monitor (the whole run).
+Start the flow in `hmz tui`. Watch it in the log (one agent's transcript) or the monitor (the whole run).
 
 ### Read the log
 
@@ -192,7 +192,7 @@ See [Budgets](budgets.md) for limits and [Cost and usage](usage.md) for totals b
 ## Good to know
 
 - The monitor is only for epics. In a chat, <kbd>←</kbd> does not open it.
-- An agent appears in the terminal monitor once it starts its first turn. Until then, the monitor says `no agent has taken a turn yet; agents appear as they take turns`.
+- An agent appears in the terminal monitor once it starts its first turn. Until then, the monitor says `no agent has taken a turn yet; they appear as they do`.
 - The terminal forgets your graph or list choice and expanded agents when you quit `hmz`.
 - A thread in the app renders at most the last 3000 lines, though the epic stores every line.
 - When an epic ends, the app reconstructs turns and handovers from the logs. If this fails, press **Read turns** to retry.

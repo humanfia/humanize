@@ -687,6 +687,8 @@ impl UsageSink for Spent {
 pub struct FakeClock {
     began: (Instant, SystemTime),
     passed: Mutex<Duration>,
+    /// What the time of day is set to beside that, where somebody set it.
+    set: Mutex<Option<SystemTime>>,
     moved: Notify,
     /// How long each who waits on it is to wait, and until when.
     waited: Mutex<Vec<(Duration, Duration)>>,
@@ -699,6 +701,7 @@ impl FakeClock {
         Arc::new(Self {
             began: (Instant::now(), SystemTime::UNIX_EPOCH),
             passed: Mutex::default(),
+            set: Mutex::default(),
             moved: Notify::new(),
             waited: Mutex::default(),
             skips,
@@ -709,6 +712,12 @@ impl FakeClock {
     pub fn passes(&self, lasting: Duration) {
         *lock(&self.passed) += lasting;
         self.moved.notify_waiters();
+    }
+
+    /// Sets the time of day, back or forward, as a person does, and as it is found once the machine
+    /// has slept: no time has passed for whoever waits.
+    pub fn sets(&self, wall: SystemTime) {
+        *lock(&self.set) = Some(wall);
     }
 
     /// How long it has moved since it was made.
@@ -737,7 +746,7 @@ impl Clock for FakeClock {
         self.began.0 + self.passed()
     }
     fn wall(&self) -> SystemTime {
-        self.began.1 + self.passed()
+        lock(&self.set).unwrap_or(self.began.1 + self.passed())
     }
     async fn sleep(&self, lasting: Duration) {
         if self.skips {

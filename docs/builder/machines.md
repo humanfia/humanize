@@ -262,6 +262,8 @@ Pass keyword arguments to construct a frozen `AnchorConfig`. These match the opt
 | `brings` | `()` | Native: `(VARIABLE/PATH, local directory)` files retrieved from a projected directory after the turn. |
 | `tells` | `""` | Native: local directory written with the target paths of projected variables. |
 | `home` | `None` | Virtual home directory for the CLI. |
+| `paths` | `()` | Directories put first on the CLI's `PATH`, on the machine it runs on. |
+| `target_paths` | `()` | Native: directories put ahead of the target's own `PATH`, each absolute or `~/...`. |
 | `installs` | `""` | Installation command shown in the `NotInstalled` error. |
 
 Read `config.capabilities` to inspect the connection mode without connecting: `anchor:supervised`, `anchor:native-cli`, and `anchor:afar` when the harness runs remotely.
@@ -278,13 +280,13 @@ Set `machine` on an `AgentConfig` (from `hmz.coganchor.agents`) below the flow A
 | `SwarmConfig` | A new swarm service. |
 | `SlurmConfig` | A new Slurm job. |
 
-Call `allocations(endpoint="local")` to list running Humanize Docker containers as `Allocation` objects (`name`, `cpus`, `memory`, `gpus`, `labels`). Inspect other drivers with `services()` and `nodes()` on `swarm`, `allocations()` on `apple_container`, and `jobs()` on `slurm`. For Docker, `info(endpoint)` returns what the daemon reports, and `gpus_listed()` and `gpus_usable()` read its GPUs; `apple_container.status()` reports this Mac's container system, and `apple_container.capacity(status)` reads the CPUs and memory it can hand out from that. Read `capabilities` on a machine config to see what it promises before anything starts: `remote`, `isolated`, `managed`, and `linux` or `darwin`, plus the anchor's own words. To support a custom machine type, subclass `MachineConfig` (implement `create()`) and `MachineBase` (implement `start()` to return an `AnchorConfig`, and `stop()`).
+Each kind of machine has a module of its own under `hmz.coganchor.machines`: `docker`, `swarm`, `apple_container` and `slurm`. Call `docker.allocations(endpoint="local")` to list running Humanize Docker containers as `Allocation` objects (`name`, `cpus`, `memory`, `gpus`, `labels`). Inspect other drivers with `services()` and `nodes()` on `swarm`, `allocations()` on `apple_container`, and `jobs()` on `slurm`. For Docker, `info(endpoint)` returns what the daemon reports, and `gpus_listed()` and `gpus_usable()` read its GPUs; `apple_container.status()` reports this Mac's container system, and `apple_container.capacity(status)` reads the CPUs and memory it can hand out from that. Read `capabilities` on a machine config to see what it promises before anything starts: `remote`, `isolated`, `managed`, and `linux` or `darwin`, plus the anchor's own words. To support a custom machine type, subclass `MachineConfig` (implement `create()`) and `MachineBase` (implement `start()` to return an `AnchorConfig`, and `stop()`).
 
 ## Good to know
 
 - Containers and jobs also start before the flow's first line, so a refusal uses zero tokens.
 - Setting `CUDA_VISIBLE_DEVICES` to an empty string on `local` or `ssh` reports 0 GPUs.
 - A `docker` runtime attached to an already-running container ignores `image`.
-- A `LocalEnv` role always uses the local workspace; passing a remote environment to a callee's `LocalEnv` role raises `CapabilityMissing`.
+- A `LocalEnv` role is where the flow runs: this machine, unless `--flow-env` puts the flow on another. A callee's `LocalEnv` role takes an environment on any machine, if the role you pass has `ShellEnvMixin`, `FilesEnvMixin`, `TemporaryClonedDirEnvMixin` and `ScratchDirEnvMixin`.
 - A `litellm` agent ignores the default environment, and raises `UnsupportedOperation` for an environment given to its turn.
 - Running an agent's CLI on a different machine from its workspace raises `UnsupportedOperation` if [project settings](../user/sandbox.md#project-settings-on-a-different-machine) such as Claude Code's hooks or `env` would act on the CLI's machine.
