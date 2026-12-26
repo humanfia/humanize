@@ -459,6 +459,10 @@ impl Sessions {
         }
     }
 
+    pub fn is_closed(&self) -> bool {
+        lock(&self.held).is_none()
+    }
+
     /// Holds a session no longer: closed, or a runner's link from now on.
     pub fn forget(&self, session: &Arc<Session>) {
         if let Some(held) = &mut *lock(&self.held) {
@@ -473,13 +477,11 @@ impl Sessions {
 
     /// Closes every session of a secret's value rotated or revoked, by that value's identity.
     pub fn rekeyed(&self, identity: &str) {
-        let gone = {
-            let mut held = lock(&self.held);
-            let Some(held) = &mut *held else {
-                return;
-            };
-            let gone = held.extract_if(.., |one| one.identity == identity);
-            gone.collect::<Vec<_>>()
+        let gone: Vec<_> = match &mut *lock(&self.held) {
+            Some(held) => held
+                .extract_if(.., |one| one.identity == identity)
+                .collect(),
+            None => return,
         };
         for one in gone {
             one.close();
