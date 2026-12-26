@@ -240,6 +240,13 @@ impl State {
         Some((id, session))
     }
 
+    /// Whether a line a turn had nowhere to put yet is to be tried again: not where the turn has
+    /// refused it since, nor, where it waits no more, one that is then next.
+    fn is_due(&self, id: &str) -> bool {
+        let is_refused = |one: &Line| one.back && one.early == 0;
+        self.is_early(|one| one.id == id) || !self.queue.iter().any(is_refused)
+    }
+
     /// Whether one of these waits for a turn that is going to have somewhere to put it.
     fn is_early(&self, these: impl Fn(&Line) -> bool) -> bool {
         self.queue.iter().any(|one| one.early > 0 && these(one))
@@ -511,7 +518,7 @@ impl Host {
         Ok(Map::new())
     }
 
-    pub(super) fn unsay(&self, by: &By, said: &Map<String, Value>) -> Done {
+    pub(super) fn unsay(self: &Arc<Self>, by: &By, said: &Map<String, Value>) -> Done {
         let mut state = lock(&self.state);
         if state.slot.starts_with("chat:") {
             return Err(No::new(TO_CHAT));
@@ -531,6 +538,11 @@ impl Host {
             record.extend(members(json!({"by": by.name, "client": by.client})));
             state.records("unsaid", Value::Object(record));
             state.snap_waiting();
+            drop(state);
+            if line.back {
+                // Those behind it have been tried in no turn that is going.
+                self.hands_over();
+            }
             return Ok(said);
         }
         let claimed =
@@ -562,8 +574,7 @@ impl Host {
                 if let Some(again) = again {
                     if !again.is_zero() {
                         tokio::time::sleep(again).await;
-                        // Its turn may have been heard and have refused it since.
-                        if !lock(&host.state).is_early(|one| one.id == id) {
+                        if !lock(&host.state).is_due(&id) {
                             return;
                         }
                     }
