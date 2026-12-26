@@ -39,6 +39,8 @@ class _Held:
     box: Sandbox
     #: How many opens answered it: one of them given up takes it from none of the others.
     answers: int = 1
+    #: Whether it was to be taken down and did not go, so that no open answers it any more.
+    leaving: bool = False
 
 
 class Kept:
@@ -50,11 +52,14 @@ class Kept:
         self._trying: set[asyncio.Task[None]] = set()
 
     def keeps(self, driver: EnvDriver[Any], box: Sandbox) -> None:
-        """Remembers a sandbox an `open` of the driver answered, or left up."""
+        """Remembers a sandbox an `open` of the driver answered, or left up.
+
+        One of the handle of another that did not go is what is up under it now.
+        """
         if not box.managed:
             return
         held = self._held.get(box.handle)
-        if held is None:
+        if held is None or held.leaving:
             self._held[box.handle] = _Held(driver, box)
         else:
             held.answers += 1
@@ -67,6 +72,7 @@ class Kept:
             await driver.close(box)
         except BaseException:
             if held is not None:
+                held.leaving = True
                 self._held.setdefault(box.handle, held)
             raise
 
@@ -94,7 +100,10 @@ class Kept:
 
     async def _goes_on(self, held: _Held, pauses: Iterable[float]) -> None:
         await asyncio.sleep(_LATER[0])
-        if await self._tried(held, pauses) is None:
+        if (
+            await self._tried(held, pauses) is None
+            and held.box.handle not in self._held
+        ):
             _log.info("the sandbox %s is not kept up any longer", held.box.handle)
 
     async def _tried(

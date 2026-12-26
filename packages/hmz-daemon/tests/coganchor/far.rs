@@ -124,7 +124,7 @@ impl Home {
 }
 
 /// The program built beside the daemon.
-fn built() -> String {
+pub fn built() -> String {
     let beside = Path::new(env!("CARGO_BIN_EXE_hmz-daemon")).with_file_name("coganchor");
     assert!(
         beside.is_file(),
