@@ -35,8 +35,10 @@ const ROADS: &str = "https:ssh:file";
 /// What a git at work in a repository that was fetched is told first. Where the user's settings have
 /// it look for hooks among a repository's own files, whoever may push there would run what they
 /// like here; and it leaves none to watch the files. It keeps the log that [`is_untouched`] reads,
-/// also where the user's settings have git keep none.
-const OWN: [&str; 6] = [
+/// also where the user's settings have git keep none. And one that only asks, as each listing does,
+/// takes no lock that a fetch meanwhile would fail on.
+const OWN: [&str; 7] = [
+    "--no-optional-locks",
     "-c",
     "core.hooksPath=/dev/null",
     "-c",
@@ -782,6 +784,28 @@ pub mod tests {
         assert!(!is_untouched(&to), "a commit that is there still");
         refresh(&to, &theirs.url(), None).unwrap();
         assert!(is_untouched(&to), "taken to what is fetched");
+    }
+
+    /// REQ-DAEMON-045: what a listing asks of a clone locks nothing there, which a fetch of a start
+    /// that comes to it meanwhile would fail on.
+    #[test]
+    fn what_is_asked_of_a_clone_writes_nothing_there() {
+        let root = tempfile::tempdir().unwrap();
+        let theirs = Repository::new(&root.path().join("theirs"));
+        theirs.write("a", "1");
+        theirs.commit();
+        let to = root.path().join("clone");
+        clone(&theirs.url(), &to, None).unwrap();
+        // Written again with what it held, so that git has something new to keep of it.
+        let old = SystemTime::now() - Duration::from_secs(3600);
+        let file = fs::File::options().append(true).open(to.join("a")).unwrap();
+        file.set_modified(old).unwrap();
+        let index = to.join(".git/index");
+        fs::File::open(&index).unwrap().set_modified(old).unwrap();
+        assert!(!is_edited(&to) && is_untouched(&to));
+        assert_eq!(index.metadata().unwrap().modified().unwrap(), old);
+        Repository(to.clone()).git(&["status"]);
+        assert_ne!(index.metadata().unwrap().modified().unwrap(), old);
     }
 
     /// Files, each with what is written there, or "" for one that is taken away.
