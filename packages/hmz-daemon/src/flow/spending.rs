@@ -23,7 +23,10 @@ impl Epic {
     pub fn turn_ends(&self) -> bool {
         let mut turning = lock(&self.turning);
         *turning -= 1;
-        self.says_spent("spending", *turning == 0)
+        let told = self.says_spent("spending", *turning == 0);
+        drop(turning);
+        self.reaped.notify_waiters();
+        told
     }
 
     /// Writes down what the epic spent, in dollars only where that is all of it: no turn is

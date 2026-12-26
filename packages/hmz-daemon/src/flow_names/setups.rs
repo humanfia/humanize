@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use super::given::{kept_agent, respelled};
 use super::known::Known;
 use crate::rpc::RpcError;
-use crate::store::settings::{effective_machines, update_settings};
+use crate::store::settings::{effective_machines, restored, update_settings};
 
 /// How an environment is spelled now, as `spelling` of the settings says it.
 const SPELLING: i64 = 2;
@@ -119,13 +119,19 @@ fn backup(entry: &Value) -> Option<Vec<String>> {
 }
 
 /// Writes down what a workspace runs a flow with, and that it is the flow it runs.
-pub fn remember(at: &Path, workspace: &Path, flow: &str, setup: Setup) -> Result<(), RpcError> {
-    update_settings(at, |settings| {
+pub async fn remember(
+    at: &Path,
+    workspace: &Path,
+    flow: &str,
+    setup: Setup,
+) -> Result<(), RpcError> {
+    let (workspace, flow) = (workspace.to_owned(), flow.to_owned());
+    update_settings(at, move |settings| {
         respell(settings);
         let mine = within(within(settings, "workspaces"), &workspace.to_string_lossy());
         mine["flow"] = json!(flow);
         let flows = within(mine, "flows");
-        let was = flows.get(flow).cloned().unwrap_or_default();
+        let was = flows.get(&flow).cloned().unwrap_or_default();
         let kept = |given: Option<Map<String, Value>>, name: &str| {
             given.unwrap_or_else(|| table(&was[name]))
         };
@@ -136,7 +142,8 @@ pub fn remember(at: &Path, workspace: &Path, flow: &str, setup: Setup) -> Result
             ("budget", setup.budget),
         ] {
             if !one.is_empty() {
-                said.insert(name.to_owned(), Value::Object(one));
+                let one = restored(Value::Object(one), &was[name]);
+                said.insert(name.to_owned(), one);
             }
         }
         for (name, is_on) in [
@@ -152,9 +159,10 @@ pub fn remember(at: &Path, workspace: &Path, flow: &str, setup: Setup) -> Result
             named.retain(|one| seen.insert(one.clone()));
             said.insert("backup".to_owned(), json!(named));
         }
-        flows[flow] = Value::Object(said);
+        flows[&flow] = Value::Object(said);
         Ok(())
     })
+    .await
 }
 
 /// A table of the settings by name, made where there is none.
@@ -184,7 +192,7 @@ pub fn targets(settings: &Value) -> Vec<String> {
             .is_none_or(|all| all.iter().all(is_policy));
         let every = one
             .get("every")
-            .is_none_or(|one| one.as_i64().is_some_and(|one| one > 0));
+            .is_none_or(|one| one.as_u64().is_some_and(|one| one > 0));
         (has_url && policies && every).then(|| name.to_owned())
     });
     named.collect()

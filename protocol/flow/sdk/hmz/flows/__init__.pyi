@@ -2196,8 +2196,9 @@ class Budget(pydantic.BaseModel):
     stays spent, even when the CLI later says some of what it spent was a cheaper model's.
     Cost and tokens count against a call and every call above it;
     `duration` is a deadline, the earliest over the chain of calls, past which the call
-    is cancelled and raises `DurationExceeded`. A turn is held to the least remaining
-    of each limit, the not-graceful one winning a tie. `cost=math.inf` is unlimited and
+    is cancelled and raises `DurationExceeded`. Every limit around a turn holds by its own
+    grace: one that is not graceful stops the harness as it is reached, however much less a
+    graceful one had left. `cost=math.inf` is unlimited and
     survives JSON as `"Infinity"`. A cost limit holds what can be priced: what cannot is
     counted as no money and leaves `Usage.cost_complete` false, never a cost of 0. Under
     strict cost caps, a finite `cost` over a turn that spends what cannot be counted as

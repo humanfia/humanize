@@ -126,10 +126,13 @@ driver is refused, saying which interpreters were tried.
 
 # ENVIRONMENT
 
-*HUMANIZE_HOME*, *XDG_CONFIG_HOME*, *XDG_DATA_HOME*, *XDG_STATE_HOME*, *XDG_CACHE_HOME*, *XDG_RUNTIME_DIR*
+*XDG_CONFIG_HOME*, *XDG_DATA_HOME*, *XDG_STATE_HOME*, *XDG_CACHE_HOME*, *XDG_RUNTIME_DIR*
 	Select this machine's configuration directory _CONFIG_, data directory
 	_DATA_, state directory _STATE_, cache directory _CACHE_, and machine
 	directory _MDIR_.
+
+*HUMANIZE_HOME*
+	An earlier home, looked in only for what is still to be migrated.
 
 *TMPDIR*, *TEMP*, *TMP*
 	Fallback directory for _MDIR_ (_TMPDIR_/hmz-_UID_) when *XDG_RUNTIME_DIR*
