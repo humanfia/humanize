@@ -1199,6 +1199,13 @@ class OpencodeAgent(AgentBase):
     #: What its configuration is called, in its directory under `$XDG_CONFIG_HOME`.
     configured: ClassVar[str] = "opencode"
 
+    @classmethod
+    def has(cls, at: Path, session_id: str) -> bool:
+        """Whether a file is named for it, or one of the databases there holds it."""
+        from .opencode_rows import has
+
+        return super().has(at, session_id) or has(at, session_id)
+
     def fenced(self) -> Fence | None:
         """The fence, with the model API this machine's configuration points the model at.
 

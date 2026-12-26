@@ -49,7 +49,7 @@ class AgentType(NamedTuple):
       permission: What its sessions run under, and the least an agent given for it holds.
       skills: The skills its sessions are given, as it names them.
       tools: The tools its sessions hand the agent, of either mode.
-      default_agent: The agent that fills it where nobody names one, or None.
+      default_agent: The agent the author of the flow suggests for it, or None. It fills nothing.
     """
 
     declared: type

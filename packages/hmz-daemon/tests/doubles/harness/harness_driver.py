@@ -29,7 +29,8 @@ Where its manifest names no mixin that forks, no conversation is forked or carri
 carried on while there is a file `sole` beside this one; where its manifest says that it works in
 no environment, it runs nowhere it is asked to.
 
-Its efforts are those a file `efforts.json` beside this one lists, or four of its own.
+Its efforts are those a file `efforts.json` beside this one lists, or four of its own. Its CLI
+reports the kinds of token `counts.json` lists, or those it says nothing of.
 
 An agent at the model `refused` cannot be configured, and one at the effort `odd` neither. One at
 the model `unfenced` can be, but not held to its permission as a session is opened.
@@ -266,7 +267,10 @@ def described() -> dict:
         "efforts": efforts,
     }
     none = ("models", "accounts", "mirror", "adoption", "tally", "install")
-    return {**dict.fromkeys(none), "profile": profile, "traces": False, "skills": False}
+    said = {"profile": profile, "traces": False, "skills": False}
+    if (counts := Path(__file__).with_name("counts.json")).exists():
+        said["counts"] = json.loads(counts.read_text())
+    return {**dict.fromkeys(none), **said}
 
 
 def driver() -> dict:
@@ -341,7 +345,9 @@ def serve(number: object, method: str, params: dict) -> dict:
             preset = params["permission"]["preset"]
             asks = preset == "read-only" and not params["probe"]
             unheld = "It was not asked." if asks else ""
-            held = {"holder": "native", "why": preset}
+            refuses = preset == "read-only"
+            held = {"holder": "refused" if refuses else "native"}
+            held["why"] = preset if refuses else ""
             counted = {
                 "counting": "accounted",
                 "uncounted": params["agent"]["strictness"],
