@@ -511,7 +511,7 @@ def test_hmz_run_with_no_daemon_to_be_had_says_so(
     del monkeypatch
 
     assert ran.returncode == 3
-    assert ran.stderr.startswith("hmz: the daemon cannot be reached: ")
+    assert ran.stderr.startswith("hmz run: the daemon cannot be reached: ")
 
 
 def test_a_run_of_a_pooled_flow_refuses_params_that_are_not_its_own(
