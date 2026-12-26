@@ -3,6 +3,7 @@
 use std::time::Instant;
 
 use super::*;
+use crate::seam::agent::{Opened, Said, Watch};
 use crate::seam::reach::Clock as _;
 
 fn hard() -> Limits {
@@ -299,4 +300,62 @@ async fn an_interrupted_turn_tells_what_it_spent_where_that_is_known() {
         let expected = if known { spent } else { json!({}) };
         assert_eq!(told, Some(expected), "{counting}");
     }
+}
+
+/// A machine held from the second round on, until past any deadline.
+struct Held(Arc<Heard>, Arc<FakeClock>, Mutex<usize>);
+
+#[async_trait]
+impl Watch for Held {
+    fn opened(&self, session: &Arc<dyn AgentSession>, about: &Opened) {
+        self.0.opened(session, about);
+    }
+    fn said(&self, session: &Arc<dyn AgentSession>, said: &Said) {
+        self.0.said(session, said);
+    }
+    fn closed(&self, session: &Arc<dyn AgentSession>) {
+        self.0.closed(session);
+    }
+    async fn may_begin(&self, session: &Arc<dyn AgentSession>, takes: bool) -> Vec<String> {
+        let before = std::mem::replace(&mut *lock(&self.2), 1);
+        if before > 0 {
+            self.1.passes(Duration::from_secs(3600));
+            std::future::pending::<()>().await;
+        }
+        self.0.may_begin(session, takes).await
+    }
+    fn given(&self, session: &Arc<dyn AgentSession>) {
+        self.0.given(session);
+    }
+}
+
+/// REQ-DAEMON-044: a round cut off before its agent was asked anything spent nothing, whatever the
+/// one before it did.
+#[tokio::test]
+async fn a_round_no_agent_was_asked_for_spent_nothing() {
+    let bench = Bench::new().still();
+    let on = |_| {
+        Ok(Verdict::Stop {
+            block: true,
+            reason: "on".into(),
+        })
+    };
+    bench.hangs(HookKind::Stop, on);
+    let watch = Held(bench.heard.clone(), bench.clock.clone(), Mutex::default());
+    let opening = Opening {
+        watch: Arc::new(watch),
+        ..bench.opening()
+    };
+    let session = bench.agent("double/m:high").await.open(opening).await;
+    let session = session.unwrap();
+    let limits = Limits {
+        deadline: Some(bench.clock.now() + Duration::from_secs(60)),
+        ..hard()
+    };
+    let script = does(json!([wrote(3), {"say": "one"}]));
+    let answer = session.turn(within(limits, &script), bench.spent.clone());
+    assert_eq!(why(answer.await).0, "DurationExceeded");
+    assert_eq!(bench.said("result"), ["one", ""]);
+    let told = lock(&bench.heard.spent).clone();
+    assert_eq!(told, [json!({"output": 3.0}), json!({})]);
 }

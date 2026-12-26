@@ -148,12 +148,11 @@ impl Talk {
                 let said = self.sofar();
                 // Past a limit, what it spent by then is what it was held to. Cut off for another
                 // reason, it is told where its agent had said all it spent: what was counted of one
-                // that had not is no figure of it.
-                let whole = || {
-                    let given_up = why.kind == ErrorKind::Cancelled.as_str();
-                    given_up && flight.is_given() && self.meter.is_known(&flight.last())
-                };
-                let spent = (cut == Some(SPENT) || whole()).then(|| flight.last());
+                // that had not is no figure of it. One no agent was asked for spent nothing.
+                let whole = why.kind == ErrorKind::Cancelled.as_str()
+                    && self.meter.is_known(&flight.last());
+                let told = flight.is_given() && (cut == Some(SPENT) || whole);
+                let spent = told.then(|| flight.last());
                 self.says(&self.meter.result(said.clone(), spent.as_deref()));
                 Ok(said)
             }
