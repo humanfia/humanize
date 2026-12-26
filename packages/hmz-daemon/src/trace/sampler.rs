@@ -8,14 +8,16 @@ use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use hmz_wire::pyjson::{Style, dumps};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
-use super::processes::{Machine, Running, Table};
+use super::processes::{About, Machine, Running, Table};
 use super::profile::{PROFILE, Program, Thread};
+use crate::session::lock;
 
 /// How often the programs are looked at: often enough to catch a `grep`.
 const EVERY: Duration = Duration::from_millis(50);
@@ -41,6 +43,7 @@ pub struct Roots {
 pub struct Sampler {
     ends: Sender<()>,
     ended: oneshot::Receiver<()>,
+    seen: Arc<Mutex<Seen>>,
 }
 
 impl Sampler {
@@ -50,22 +53,25 @@ impl Sampler {
     pub fn start(epic: &Path, roots: impl Fn() -> Roots + Send + 'static) -> Self {
         let mut look = Looking::new(&epic.join(PROFILE), Machine::default());
         look.passes_over(&roots);
+        let seen = look.seen.clone();
         let (ends, waits) = channel();
         let (done, ended) = oneshot::channel();
         let samples = move || {
             sampling(&mut look, &roots, &waits);
-            look.ends();
+            lock(&look.seen).ends();
             let _ = done.send(());
         };
         // One that cannot be started is a run without a profile.
         let _ = std::thread::Builder::new().spawn(samples);
-        Self { ends, ended }
+        Self { ends, ended, seen }
     }
 
-    /// Ends it, with what still runs written down as it was last seen.
+    /// Ends it, with what still runs written down as it was last seen: here, where the last look
+    /// takes longer than it is waited for, and that look then writes nothing.
     pub async fn stop(self) {
         let _ = self.ends.send(());
         let _ = tokio::time::timeout(ENDING, self.ended).await;
+        lock(&self.seen).ends();
     }
 }
 
@@ -122,12 +128,19 @@ impl Listed {
     }
 }
 
-struct Looking<T> {
+/// The programs of a run seen so far, and the profile they are written down in.
+struct Seen {
     at: PathBuf,
-    table: T,
     /// In the order they were first seen, with whether each has been written down as gone.
-    seen: Vec<(Key, Program, bool)>,
+    held: Vec<(Key, Program, bool)>,
     known: HashMap<Key, usize>,
+    /// Whether the run has ended, after which nothing is written.
+    over: bool,
+}
+
+struct Looking<T> {
+    table: T,
+    seen: Arc<Mutex<Seen>>,
     /// What was under the runner before the run: neither it nor what it starts is the run's.
     before: HashSet<Key>,
     /// What was under a worker or a driver before the run, and may be the worker or the driver:
@@ -137,11 +150,15 @@ struct Looking<T> {
 
 impl<T: Table> Looking<T> {
     fn new(at: &Path, table: T) -> Self {
-        Self {
+        let seen = Seen {
             at: at.to_owned(),
-            table,
-            seen: Vec::new(),
+            held: Vec::new(),
             known: HashMap::new(),
+            over: false,
+        };
+        Self {
+            table,
+            seen: Arc::new(Mutex::new(seen)),
             before: HashSet::new(),
             parts: HashSet::new(),
         }
@@ -195,66 +212,81 @@ impl<T: Table> Looking<T> {
                 continue;
             };
             running.insert(key(&one));
-            let known = self.known.get(&key(&one)).copied();
-            // One that ended before it was ever looked at: nothing says any more what it was.
-            if known.is_none() && about.ended {
-                continue;
-            }
-            let was = known.map_or(&[][..], |at| &self.seen[at].1.threads);
-            let threads = about.threads.iter().map(|(tid, cpu)| {
-                let tid = i64::from(*tid);
-                let was = was.iter().find(|one| one.tid == tid);
-                Thread {
-                    tid,
-                    began: was.map_or(now, |one| one.began),
-                    ended: now,
-                    cpu: *cpu,
-                }
-            });
-            let threads: Vec<Thread> = threads.collect();
-            if let Some(at) = known {
-                // One that outlives a turn is seen again in the next: how it ends is written again.
-                self.seen[at].2 = false;
-                let held = &mut self.seen[at].1;
-                held.ended = now;
-                if !threads.is_empty() {
-                    held.threads = threads;
-                }
-                // One first seen between its fork and its exec carried the line of what forked
-                // it. A line that reads empty, as one that ended does, leaves the last.
-                if !about.argv.is_empty() && about.argv != held.argv {
-                    held.name = about.name;
-                    held.argv = about.argv;
-                }
-                continue;
-            }
-            let made = Program {
-                pid: one.pid.into(),
-                ppid: one.ppid.into(),
-                name: about.name,
-                argv: about.argv,
-                began: about.began,
-                seen: now,
-                ended: now,
-                threads,
-            };
-            self.wrote("ran", &made);
-            self.known.insert(key(&one), self.seen.len());
-            self.seen.push((key(&one), made, false));
+            lock(&self.seen).saw(&one, about, now);
         }
-        self.leaves(|one| !running.contains(one));
+        lock(&self.seen).leaves(|one| !running.contains(one));
+    }
+}
+
+impl Seen {
+    /// Takes what one of them is at a look, and writes it down where it is new.
+    fn saw(&mut self, one: &Running, about: About, now: f64) {
+        if self.over {
+            return;
+        }
+        let known = self.known.get(&key(one)).copied();
+        // One that ended before it was ever looked at: nothing says any more what it was.
+        if known.is_none() && about.ended {
+            return;
+        }
+        let was = known.map_or(&[][..], |at| &self.held[at].1.threads);
+        let threads = about.threads.iter().map(|(tid, cpu)| {
+            let tid = i64::from(*tid);
+            let was = was.iter().find(|one| one.tid == tid);
+            Thread {
+                tid,
+                began: was.map_or(now, |one| one.began),
+                ended: now,
+                cpu: *cpu,
+            }
+        });
+        let threads: Vec<Thread> = threads.collect();
+        if let Some(at) = known {
+            // One that outlives a turn is seen again in the next: how it ends is written again.
+            self.held[at].2 = false;
+            let held = &mut self.held[at].1;
+            held.ended = now;
+            if !threads.is_empty() {
+                held.threads = threads;
+            }
+            // One first seen between its fork and its exec carried the line of what forked
+            // it. A line that reads empty, as one that ended does, leaves the last.
+            if !about.argv.is_empty() && about.argv != held.argv {
+                held.name = about.name;
+                held.argv = about.argv;
+            }
+            return;
+        }
+        let made = Program {
+            pid: one.pid.into(),
+            ppid: one.ppid.into(),
+            name: about.name,
+            argv: about.argv,
+            began: about.began,
+            seen: now,
+            ended: now,
+            threads,
+        };
+        self.wrote("ran", &made);
+        self.known.insert(key(one), self.held.len());
+        self.held.push((key(one), made, false));
     }
 
+    /// Writes down all that still run as gone, and nothing from then on.
     fn ends(&mut self) {
         self.leaves(|_| true);
+        self.over = true;
     }
 
     fn leaves(&mut self, gone: impl Fn(&Key) -> bool) {
-        for at in 0..self.seen.len() {
-            let (one, _, left) = &self.seen[at];
+        if self.over {
+            return;
+        }
+        for at in 0..self.held.len() {
+            let (one, _, left) = &self.held[at];
             if !left && gone(one) {
-                self.wrote("left", &self.seen[at].1);
-                self.seen[at].2 = true;
+                self.wrote("left", &self.held[at].1);
+                self.held[at].2 = true;
             }
         }
     }
@@ -285,8 +317,8 @@ fn appended(at: &Path, lines: &[Value]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use std::process::Command;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
-    use super::super::processes::About;
     use super::super::profile::programs;
     use super::*;
 
@@ -327,8 +359,8 @@ mod tests {
     }
 
     fn names(look: &Looking<Written>) -> Vec<String> {
-        let held = look.seen.iter().map(|one| one.1.name.clone());
-        held.collect()
+        let seen = lock(&look.seen);
+        seen.held.iter().map(|one| one.1.name.clone()).collect()
     }
 
     #[test]
@@ -435,8 +467,8 @@ mod tests {
         look.table.0.push(bare);
         look.look(&roots, 103.0);
         look.look(&roots, 104.0);
-        look.ends();
-        let seen: Vec<_> = look.seen.iter().map(|one| one.1.pid).collect();
+        lock(&look.seen).ends();
+        let seen: Vec<_> = lock(&look.seen).held.iter().map(|one| one.1.pid).collect();
         assert_eq!(seen, [6, 7]);
     }
 
@@ -472,7 +504,7 @@ mod tests {
         look.table.0 = vec![process(1, 0, 1, "init"), process(2, 1, 1, "runner")];
         look.passes_over(&|| ours(&[2]));
         look.look(&|| ours(&[2]), 5.0);
-        look.ends();
+        lock(&look.seen).ends();
         assert!(!epic.path().join(PROFILE).exists());
     }
 
@@ -493,8 +525,8 @@ mod tests {
         // The same pid of a program started since is another.
         look.table.0 = vec![process(5, 1, 105, "ld")];
         look.look(&roots, 106.0);
-        look.ends();
-        look.ends();
+        lock(&look.seen).ends();
+        lock(&look.seen).ends();
 
         let said = std::fs::read_to_string(epic.path().join(PROFILE)).unwrap();
         let lines: Vec<Value> = said
@@ -559,5 +591,58 @@ mod tests {
         assert_eq!(one.name, "sleep");
         assert!(one.ended > one.began);
         assert!(!held.iter().any(|one| named(one, "20.5")));
+    }
+
+    /// The last look of a run may take longer than its end is held up for: what was running is
+    /// said to have ended all the same, and the look writes nothing once it is through.
+    #[tokio::test]
+    async fn a_run_that_ends_before_its_last_look_does_has_said_all() {
+        let epic = tempfile::tempdir().unwrap();
+        let me = std::process::id() as i32;
+        let held_up = Arc::new(AtomicBool::new(false));
+        let roots = {
+            let held_up = held_up.clone();
+            move || {
+                while held_up.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                ours(&[me])
+            }
+        };
+        let sampler = Sampler::start(epic.path(), roots);
+        let mut child = Command::new("sleep").arg("20.125").spawn().unwrap();
+        let pid = i64::from(child.id());
+        let has_child = || programs(epic.path()).iter().any(|one| one.pid == pid);
+        for _ in 0..400 {
+            if has_child() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        held_up.store(true, Ordering::SeqCst);
+        // What a look that is under way still writes is written by then.
+        sampler.stop().await;
+        let read = || std::fs::read_to_string(epic.path().join(PROFILE)).unwrap();
+        let said = read();
+        // One that comes meanwhile is none that the run is to say anything of.
+        let mut late = Command::new("sleep").arg("20.0625").spawn().unwrap();
+        held_up.store(false, Ordering::SeqCst);
+        // The thread lets go of what it asks for the roots by as it ends.
+        for _ in 0..400 {
+            if Arc::strong_count(&held_up) == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let over = Arc::strong_count(&held_up) == 1;
+        for one in [&mut child, &mut late] {
+            one.kill().unwrap();
+            one.wait().unwrap();
+        }
+        assert!(over, "the look goes on");
+        let of = |event: &str| said.matches(&format!(r#""event": "{event}""#)).count();
+        assert!(of("ran") > 0);
+        assert_eq!(of("ran"), of("left"), "{said}");
+        assert_eq!(read(), said);
     }
 }
