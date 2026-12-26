@@ -483,39 +483,47 @@ impl Afar {
     }
 }
 
-/// Killed at any step with nothing told to it, a rewind leaves a repository every git works in, and
-/// so does the next one.
+/// Ended at any step, by a signal it hears of or one it does not, a rewind leaves a repository
+/// every git works in, and so does the next one, which spares what the first was to: the rules put
+/// back by then may not.
 #[tokio::test]
-async fn a_rewind_killed_half_way_is_in_the_way_of_nothing() {
-    for (program, at) in [
-        ("git", "ls-tree"),
-        ("git", "status"),
-        ("git", "-u"),
-        ("git", "clean"),
-        ("mv", ""),
-        ("git", "update-ref"),
-    ] {
+async fn req_daemon_034_a_rewind_killed_half_way_is_in_the_way_of_nothing() {
+    let steps = [
+        ("git", " ls-tree "),
+        ("git", " status "),
+        ("git", " -u "),
+        ("git", " clean "),
+        ("mv", "/.git/index "),
+        ("git", " update-ref "),
+    ];
+    let signals = [Signal::SIGKILL, Signal::SIGTERM];
+    let ways = steps.iter().flat_map(|one| signals.map(|by| (*one, by)));
+    for ((program, at), by) in ways {
         let afar = Afar::new().await;
         let tree = &afar.tree;
-        for name in ["a", "b"] {
+        for name in ["a", "b", "settings", "dist/one", "dist/two"] {
             tree.puts(name, "one\n");
         }
         tree.commits();
+        tree.git(&["rm", "-qr", "settings", "dist"]);
         tree.puts("a", "two\n");
-        tree.puts(".gitignore", "*.env\n");
+        tree.puts(".gitignore", "*.env\nsettings\ndist/\n");
         tree.commits();
-        tree.puts("my.env", "mine\n");
+        let ignored = ["my.env", "sub/my.env", "dist/mine", "dist/one", "settings"];
+        for name in ignored {
+            tree.puts(name, "mine\n");
+        }
         tree.puts("loose", "mine\n");
         let pid = tree.at.join(".git/pid");
         let stalls = format!(
-            "case \" $* \" in *\" {at}\"*) cut -d' ' -f5 /proc/$$/stat >'{}'; exec sleep 60 ;; esac\n\
+            "case \" $* \" in *\"{at}\"*) cut -d' ' -f5 /proc/$$/stat >'{}'; exec sleep 60 ;; esac\n\
              exec '$0' \"$@\"",
             pid.display()
         );
         afar.has(program, &stalls);
         let kills = async {
             let pid = tree.home.pid(".git/pid").await;
-            killpg(Pid::from_raw(pid), Signal::SIGKILL).unwrap();
+            killpg(Pid::from_raw(pid), by).unwrap();
         };
         let (said, ()) =
             soon(async { tokio::join!(afar.env.rewind("HEAD~1", false), kills) }).await;
@@ -536,8 +544,16 @@ async fn a_rewind_killed_half_way_is_in_the_way_of_nothing() {
         for name in ["a", "b"] {
             assert_eq!(tree.reads(name).as_deref(), Some("one\n"), "{at}");
         }
+        // With the index put back, those the commit has are files of git's as others are.
+        let is_back = at == " update-ref ";
+        for name in &ignored[..if is_back { 3 } else { 5 }] {
+            assert_eq!(tree.reads(name).as_deref(), Some("mine\n"), "{name}, {at}");
+        }
+        assert_eq!(tree.reads("dist/two").as_deref(), Some("one\n"), "{at}");
         assert_eq!(tree.reads("loose"), None);
-        assert_eq!(tree.git(&["diff", "HEAD", "--name-only"]), "", "{at}");
+        let differs = if is_back { "" } else { "dist/one\nsettings\n" };
+        let said = tree.git(&["diff", "HEAD", "--name-only"]);
+        assert_eq!(said, differs, "{at}, {by}");
         assert!(!tree.at.join(".git/index.lock").exists(), "{at}");
 
         // What the one killed left beside the index goes with the first to come an hour later.
@@ -803,7 +819,11 @@ fn req_daemon_034_nothing_ignored_is_lost_in_any_tree() {
         prop::sample::select(FROM),
         any::<[bool; 2]>(),
     );
-    proptest!(ProptestConfig::with_cases(80), |((then, now, from, [snaps, fetches]) in trees)| {
+    let config = ProptestConfig {
+        max_shrink_time: 60_000,
+        ..ProptestConfig::with_cases(80)
+    };
+    proptest!(config, |((then, now, from, [snaps, fetches]) in trees)| {
         let tree = Tree::new();
         tree.puts("a file", "one\n");
         tree.commits();
@@ -839,7 +859,11 @@ fn req_daemon_034_nothing_ignored_is_lost_in_any_tree() {
             .filter(|one| is_hmz(from, one) || ignored.contains(one))
             .collect();
 
-        runtime.block_on(tree.rewinds(from, &to, fetches)).unwrap();
+        let rewinds = async {
+            let within = std::time::Duration::from_mins(1);
+            tokio::time::timeout(within, tree.rewinds(from, &to, fetches)).await
+        };
+        runtime.block_on(rewinds).expect("it is over within a minute").unwrap();
 
         let after = tree.holds();
         for name in &spared {

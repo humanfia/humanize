@@ -6,6 +6,9 @@
 # cleans by an index that names all of it. The repository's own index is replaced once the files are
 # done, and locked for that alone: whoever kills this then leaves no lock that stops git, but in the
 # instant between the two, and that one the next rewind knows for one of these.
+#
+# One that ends half way may have put back rules that ignore less already. So it leaves the names of
+# what it was to spare, in $part.kept, and the rewinds to come spare it too, until one is done.
 ref=$1 fetches=$2
 [ -n "$fetches" ] || export $shut
 sha=$($git rev-parse -q --verify "$ref^{commit}") || {
@@ -26,7 +29,13 @@ index=$($git rev-parse --git-path index)
 case $index in /*) ;; *) index=$PWD/$index ;; esac
 part=$index.hmz-rewind.$$
 locked=
-trap 'rm -f -- "$part".* ${locked:+"$index.lock"}' EXIT
+# Removes what is of a rewind, but for what is told to the next.
+sweeps() {
+  for one in "$1".*; do
+    case $one in *.kept) ;; *) rm -f -- "$one" ;; esac
+  done
+}
+trap 'sweeps "$part"; [ -z "$locked" ] || rm -f -- "$index.lock"' EXIT
 trap 'exit 143' HUP INT TERM
 busy() {
   echo "${1-}$index.lock is there: another git is at work here, or was stopped at it" >&2
@@ -53,20 +62,22 @@ locks() {
   done
   busy "the files are what they were at $ref, and what is checked out and staged is not: "
 }
-rm -f -- "$part".*
+sweeps "$part"
 : >"$part.raw"
 # A pid may be of a process of another machine or container, or be another's by now, so what a dead
 # one left is swept only once none can be at it.
-for one in "$index".hmz-rewind.*.raw; do
-  left=${one%.raw} by=${one%.raw}
-  by=${by##*.}
+for raw in "$index".hmz-rewind.*.raw; do
+  left=${raw%.raw}
+  by=${left##*.}
   if [ "$by" = $$ ]; then continue; fi
-  if is_older "$one" 60; then rm -f -- "$left".*
+  if is_older "$raw" 60; then sweeps "$left"
   elif kill -0 "$by" 2>/dev/null; then
     echo "another rewind is at work here, as process $by" >&2; exit 7
   fi
 done
 is_free || busy
+set -- "$index".hmz-rewind.*.kept
+[ -e "$1" ] || set --
 held=$part.held cleans=$part.cleans
 # With its time, by which git knows a file changed as the index was written.
 [ ! -f "$index" ] || cp -p -- "$index" "$held"
@@ -134,7 +145,27 @@ if [ -z "$lacks" ]; then
     FILENAME == ARGV[1] { print $0 "/"; next }
     /^!! / { $0 = substr($0, 4); sub(/^"/, ""); sub(/"$/, ""); if (!is_own($0)) print }
   ' "$part.there" "$part.status"
+  : >"$part.again"
+  if [ $# -gt 0 ]; then
+    cat -- "$@" >"$part.before"
+    keeps "$part.others" lists "$seen" ls-files -o
+    keeps "$part.again" sorts '
+      { name = $0; sub(/\/$/, "", name) }
+      FILENAME == ARGV[1] { spared[name]; next }
+      FILENAME == ARGV[2] { before[name]; next }
+      {
+        was_spared = 0
+        do {
+          if (name in spared) next
+          if (name in before) was_spared = 1
+        } while (sub(/\/[^\/]*$/, "", name))
+        if (was_spared) print
+      }
+    ' "$part.found" "$part.before" "$part.others"
+    cat "$part.again" >>"$part.found"
+  fi
   LC_ALL=C sort -ru "$part.found" >"$part.spared"
+  each=$part.spared
 
   # Of the other files to be there, those that would be written over what $1 names, or below it.
   crosses() {
@@ -155,10 +186,12 @@ if [ -z "$lacks" ]; then
   keeps "$part.crossed" crosses "$part.spared"
   if [ -s "$part.crossed" ]; then
     # One missing from an ignored directory is written there, so each file in it is asked after.
-    keeps "$part.each" lists "$seen" ls-files -o -i --exclude-standard
-    cat "$part.there" >>"$part.each"
-    keeps "$part.crossed" crosses "$part.each"
+    each=$part.each
+    keeps "$each" lists "$seen" ls-files -o -i --exclude-standard
+    cat "$part.there" "$part.again" >>"$each"
+    keeps "$part.crossed" crosses "$each"
   fi
+  keeps "$part.ignored" sorts '!is_own($0)' "$each"
   keeps "$part.own" sorts 'is_own($0)' "$part.then"
   cat "$part.own" >>"$part.crossed"
 
@@ -197,6 +230,7 @@ fi
 }
 
 is_free || busy
+[ ! -s "$part.ignored" ] || mv -f -- "$part.ignored" "$part.kept"
 GIT_INDEX_FILE=$held $git read-tree --reset -u "$tree"
 GIT_INDEX_FILE=$cleans $git clean -ffdq
 [ "$staged" = "$tree" ] || GIT_INDEX_FILE=$held $git read-tree --reset "$staged"
@@ -213,4 +247,5 @@ for state in MERGE_HEAD MERGE_MSG MERGE_MODE MERGE_RR AUTO_MERGE SQUASH_MSG \
   CHERRY_PICK_HEAD REVERT_HEAD; do
   rm -f -- "$($git rev-parse --git-path "$state")"
 done
+rm -f -- "$part.kept" "$@"
 $git update-index -q --refresh >/dev/null 2>&1 || :
