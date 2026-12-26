@@ -35,6 +35,9 @@ Whose = tuple[str, str]
 
 #: Held as a word is put into a turn, or a turn is over.
 deciding = threading.Lock()
+#: Held as something is noted, and for good once this process is noted to end: what another turn is
+#: told after that would read as told by a process that lived.
+noting = threading.Lock()
 #: Whether each turn that has begun takes a word.
 hearing: dict[Whose, bool] = {}
 #: The scripts refused once already.
@@ -44,8 +47,11 @@ refused: set[str] = set()
 def notes(how: str, whose: Whose, text: str) -> None:
     ids = [one for one, _ in SCRIPT.findall(text)]
     said = {"how": how, "session": whose[0], "turn": whose[1], "ids": ids, "text": text}
+    noting.acquire()
     with (HERE / "told.jsonl").open("ab", buffering=0) as told:
         told.write(json.dumps(said).encode() + b"\n")
+    if how != "died":
+        noting.release()
 
 
 def script(text: str) -> tuple[str, dict[str, Any]] | None:
