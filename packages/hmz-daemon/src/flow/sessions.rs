@@ -357,7 +357,7 @@ impl Epic {
     ) -> Result<Placement, Failure> {
         let mut placement = match env {
             Some(env) => env.view.place.driver.placement(),
-            None => self.workspace.driver.placement(),
+            None => self.up().workspace.driver.placement(),
         };
         placement.wire.env = Some(env.map_or_else(String::new, |env| env.view.role.clone()));
         let Some(on) = harness_env else {

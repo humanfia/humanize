@@ -415,8 +415,8 @@ const SERVED: [&str; 6] = [
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(128))]
 
-    /// INV-FLOW-005: an epic whose flow_env serves less than the flow needs is never loaded, and
-    /// one that serves it all is.
+    /// INV-FLOW-005: an epic whose flow_env serves less than the flow needs never runs, and one
+    /// that serves it all does.
     #[test]
     fn a_flow_env_that_lacks_what_the_flow_needs_is_refused(
         serves in proptest::sample::subsequence(&SERVED, 0..=SERVED.len()),
@@ -435,7 +435,10 @@ proptest! {
             let subdir = serves.iter().any(|one| makes.contains(one));
             let has = |one: &&str| serves.contains(one) || (subdir && *one == "SubdirEnvMixin");
             let met = needs.iter().all(has) && cpus.0 <= cpus.1;
-            assert_eq!(bench.loads().await.is_ok(), met, "{needs:?} of {serves:?}, {cpus:?}");
+            let engine = bench.engine();
+            let loaded = engine.loads(bench.launch.clone(), bench.person.clone()).await;
+            let up = loaded.unwrap().epic.brings_all_up().await;
+            assert_eq!(up.is_ok(), met, "{needs:?} of {serves:?}, {cpus:?}");
         });
     }
 

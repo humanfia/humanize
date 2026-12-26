@@ -42,10 +42,10 @@ impl Flowing {
         });
         let dispatch: Arc<dyn Dispatch> = epic.clone();
         let with = (epic.talk.clone(), dispatch);
-        let elsewhere = epic.loaded.flow_env.as_ref();
+        let elsewhere = epic.up().flow_env.as_ref();
         let elsewhere = elsewhere.filter(|one| one.placement().wire.anchor.is_some());
         let Some(env) = elsewhere else {
-            let own = epic.loaded.flow_env.as_ref();
+            let own = epic.up().flow_env.as_ref();
             let own = own.map(|one| Path::new(one.workdir()));
             let at = own.unwrap_or(&epic.launch.workspace);
             let places = (&epic.installed.places, clock);
@@ -80,6 +80,7 @@ impl Flowing {
 
     fn begins(&self, params: Map<String, Value>) -> EpicBegins {
         let (launch, loaded) = (&self.epic.launch, &self.epic.loaded);
+        let up = self.epic.up();
         let agents = loaded.agents.iter().flat_map(|(role, drivers)| {
             let many = self.is_many(role);
             drivers.iter().enumerate().map(move |(at, one)| {
@@ -94,7 +95,7 @@ impl Flowing {
             })
         });
         let used = launch.envs.iter().map(|(role, given)| {
-            let opened = loaded.envs.iter().find(|one| one.0 == *role);
+            let opened = up.envs.iter().find(|one| one.0 == *role);
             let used = opened.map_or_else(|| given.clone(), |one| one.1.spelled());
             format!("{role}={used}")
         });
@@ -154,7 +155,7 @@ impl Flowing {
     /// What `flow.run` is told: what the epic's roles are filled with, handed to its own call.
     pub(super) fn hands(&self, at: String) -> FlowRunParams {
         let epic = &self.epic;
-        let (launch, loaded) = (&epic.launch, &epic.loaded);
+        let (launch, loaded, up) = (&epic.launch, &epic.loaded, epic.up());
         let root = epic.root.get().expect("begun").clone();
         let agents = loaded.agents.iter().filter_map(|(role, drivers)| {
             let declared = launch.spec.agents.iter().find(|one| one.name == *role)?;
@@ -179,7 +180,7 @@ impl Flowing {
             Some((role.clone(), given))
         });
         let agents = agents.collect();
-        let envs = loaded.envs.iter().filter_map(|(role, driver)| {
+        let envs = up.envs.iter().filter_map(|(role, driver)| {
             let declared = launch.spec.envs.iter().find(|one| one.name == *role)?;
             let place = Place::new(epic.number(), driver.clone());
             let view = View {
@@ -204,7 +205,7 @@ impl Flowing {
             Some((declared.name.clone(), epic.hands_pool(view).pool))
         });
         let pools = pools.collect();
-        let flow_env = loaded.flow_env.as_ref().map(|driver| {
+        let flow_env = up.flow_env.as_ref().map(|driver| {
             let place = Place::new(epic.number(), driver.clone());
             View {
                 chain: place.root_chain(),

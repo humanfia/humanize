@@ -120,7 +120,7 @@ impl Epic {
     }
 }
 
-pub fn need(canonical: &str, role: &EnvRole) -> Need {
+fn need(canonical: &str, role: &EnvRole) -> Need {
     let amounts = role.amounts.clone().unwrap_or_default();
     Need {
         flow: canonical.to_owned(),

@@ -9,7 +9,6 @@ use serde_json::{Value, json};
 use super::bench::{Bench, Wire, agent, env};
 use crate::seam::Failure;
 use crate::seam::fake::{FakeAgent, Takes};
-use crate::seam::flow::Engine;
 use crate::seam::record::Ending;
 use crate::seam::run::Outcome;
 use crate::session::lock;
@@ -80,7 +79,7 @@ async fn params_its_model_refuses_and_a_record_not_to_be_had_refuse_the_epic() {
     none_is_left(&bench);
 }
 
-/// What does not meet what the flow declares is refused as it is loaded, and let go of.
+/// What does not meet what the flow declares is refused before anything runs, and let go of.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_does_not_meet_the_declaration_never_starts() {
     let spec = json!({
@@ -88,10 +87,16 @@ async fn what_does_not_meet_the_declaration_never_starts() {
         "envs": [env("big", &["ShellEnvMixin"], json!({"amounts": {"cpu_count": 64}}))],
     });
     let refused = async |bench: &Bench| {
-        let Err(why) = bench.loads().await else {
-            panic!("it was loaded")
+        let why = match bench.loads().await {
+            Ok(running) => running.run(bench.told.clone()).await.unwrap_err(),
+            Err(why) => why,
         };
         assert!(why.code.is_some());
+        assert!(lock(&bench.kept.made).is_empty());
+        assert!(
+            !bench.launch.flow.at.join("cb").exists(),
+            "no worker is started"
+        );
         let log = bench.envs.log();
         let count = |what: &str| log.iter().filter(|one| one.starts_with(what)).count();
         assert_eq!(count("opened"), count("closed"), "{log:?}");
@@ -216,12 +221,8 @@ async fn one_stopped_before_it_runs_writes_nothing_down() {
         Outcome::Stopped
     );
     assert!(lock(&bench.kept.made).is_empty());
-    let closed = bench
-        .envs
-        .log()
-        .into_iter()
-        .filter(|one| one.starts_with("closed"));
-    assert_eq!(closed.count(), 2);
+    // Nothing was brought up for it, so that a start is answered before any of that.
+    assert!(bench.envs.log().is_empty());
 }
 
 /// REQ-DAEMON-014: a worker still there 20 s after it was told to stop is killed.
@@ -252,45 +253,90 @@ async fn a_worker_that_does_not_go_is_killed() {
     none_is_left(&bench);
 }
 
-/// What is opened for an epic that is not to be is closed: where another of it cannot be had, and
-/// where nobody waits for it any more.
+/// REQ-DAEMON-014: an epic whose environments are still coming up is stopped at once, however it
+/// is ended, and what came up is closed.
 #[tokio::test(flavor = "multi_thread")]
-async fn what_is_opened_for_no_epic_is_closed() {
-    let mut bench = Bench::new(json!({
-        "envs": [env("slow", &[], json!({})), env("other", &[], json!({}))],
-    }));
+async fn a_bring_up_that_hangs_is_cut_short_and_leaves_nothing_open() {
     let count = |bench: &Bench, what: &str| {
         let log = bench.envs.log();
         log.iter().filter(|one| one.starts_with(what)).count()
     };
-    for given_up in [false, true] {
-        let making = bench.envs.makes_wait();
-        bench.launch.envs[1].1 = if given_up { "other" } else { "nowhere" }.to_owned();
-        let begun = count(&bench, "opened");
-        let engine = bench.engine();
-        let (launch, person) = (bench.launch.clone(), bench.person.clone());
-        let loads = tokio::spawn(async move { engine.load(launch, person).await.map(drop) });
-        until("the workspace is open", || count(&bench, "opened") > begun).await;
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        if given_up {
-            loads.abort();
+    for how in ["stop", "force", "drop"] {
+        let bench = Bench::new(json!({
+            "envs": [env("other", &[], json!({})), env("slow", &[], json!({}))],
+        }));
+        let _hangs = bench.envs.makes_wait();
+        let running = bench.loads().await.unwrap();
+        assert_eq!(count(&bench, "opened"), 0, "loading brings nothing up");
+        let ran = tokio::spawn(running.clone().run(bench.told.clone()));
+        until("one is up", || count(&bench, "opened other") == 1).await;
+        match how {
+            "stop" => running.stop(),
+            "force" => running.force(),
+            _ => ran.abort(),
         }
-        assert!(count(&bench, "opened slow") <= usize::from(given_up));
-        making.cancel();
-        let loaded = loads.await;
-        assert_eq!(loaded.is_err(), given_up);
-        if let Ok(loaded) = loaded {
-            assert_eq!(loaded.unwrap_err().kind, "EnvConnectionError");
+        let ran = tokio::time::timeout(Duration::from_secs(20), ran).await;
+        match ran.unwrap() {
+            Ok(ran) => assert_eq!(ran.unwrap(), Outcome::Stopped),
+            Err(why) => assert!(how == "drop" && why.is_cancelled()),
         }
-        until("the slow one is open", || {
-            count(&bench, "opened slow") == 1 + usize::from(given_up)
-        })
-        .await;
-        until("all are closed", || {
-            count(&bench, "opened") == count(&bench, "closed")
-        })
-        .await;
+        until("all are closed", || count(&bench, "closed") == 2).await;
+        assert_eq!(count(&bench, "opened"), 2, "{how}");
+        assert_eq!(count(&bench, "opened slow"), 0);
+        assert!(lock(&bench.kept.made).is_empty());
+        assert!(!bench.launch.flow.at.join("cb").exists());
     }
+}
+
+/// One environment that cannot be had refuses the epic without waiting for another, and what came
+/// up is closed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bring_up_that_fails_closes_what_came_up() {
+    let mut bench = Bench::new(json!({
+        "envs": [
+            env("other", &[], json!({})), env("slow", &[], json!({})), env("lost", &[], json!({})),
+        ],
+    }));
+    bench.launch.envs[2].1 = "nowhere".into();
+    let _hangs = bench.envs.makes_wait();
+    let running = bench.loads().await.unwrap();
+    let ran = tokio::time::timeout(Duration::from_secs(20), running.run(bench.told.clone()));
+    let why = ran.await.unwrap().unwrap_err();
+    assert_eq!(
+        (why.kind.as_str(), why.code),
+        ("EnvConnectionError", Some(400))
+    );
+    let log = bench.envs.log();
+    assert_eq!(
+        log,
+        [
+            "opened work",
+            "opened other-0",
+            "closed other-0",
+            "closed work"
+        ]
+    );
+    assert!(lock(&bench.kept.made).is_empty());
+}
+
+/// REQ-DAEMON-014: one that does not close holds the end of a run up for thirty seconds at most.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_environment_that_does_not_close_is_not_waited_for_without_end() {
+    let bench = Bench::new(json!({
+        "envs": [env("stuck", &[], json!({})), env("slow", &[], json!({}))],
+    }));
+    let _hangs = bench.envs.makes_wait();
+    let running = bench.loads().await.unwrap();
+    let ran = tokio::spawn(running.clone().run(bench.told.clone()));
+    let up = || bench.envs.log().contains(&"opened stuck-0".to_owned());
+    until("it is up", up).await;
+    running.stop();
+    bench.passes(29).await;
+    assert!(!ran.is_finished());
+    bench.passes(2).await;
+    let ran = tokio::time::timeout(Duration::from_secs(20), ran).await;
+    assert_eq!(ran.unwrap().unwrap().unwrap(), Outcome::Stopped);
+    assert!(bench.envs.log().contains(&"closed work".to_owned()));
 }
 
 /// Waits, in the time of the machine, until something holds.

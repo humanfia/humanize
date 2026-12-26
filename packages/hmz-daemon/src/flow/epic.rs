@@ -12,8 +12,9 @@ use tokio_util::sync::CancellationToken;
 use super::artifacts::Artifacts;
 use super::budget::Capped;
 use super::failing::failure;
-use super::held::{Env, Held, Listed, Place, View};
+use super::held::{Env, Held, Listed, View};
 use super::journal::{Journal, Past};
+use super::opening::Opened;
 use super::permission;
 use super::pools::PoolView;
 use super::resolving::Installed;
@@ -79,13 +80,7 @@ pub enum Handle {
 pub struct Loaded {
     /// The drivers of each agent role, in the order the roles were given.
     pub agents: Vec<(String, Vec<Arc<dyn AgentDriver>>)>,
-    pub envs: Vec<(String, Arc<dyn EnvDriver>)>,
-    pub workspace: Arc<dyn EnvDriver>,
-    /// Where the flow runs, where that was said.
-    pub flow_env: Option<Arc<dyn EnvDriver>>,
     pub past: Option<Past>,
-    /// What a person should know of how it was loaded.
-    pub notices: Vec<String>,
 }
 
 pub struct Epic {
@@ -102,7 +97,9 @@ pub struct Epic {
     pub record: OnceLock<Arc<dyn Record>>,
     pub journal: OnceLock<Arc<Journal>>,
     pub root: OnceLock<Arc<Call>>,
-    pub workspace: Arc<Place>,
+    pub opened: OnceLock<Opened>,
+    /// Every environment that came up for it, closed as it ends however far it came.
+    pub brought: Mutex<Vec<Arc<dyn EnvDriver>>>,
     pub calls: Mutex<BTreeMap<u64, Arc<Call>>>,
     pub handles: Mutex<HashMap<String, Handle>>,
     pub held: Mutex<Held>,
@@ -140,7 +137,6 @@ impl Epic {
         installed: Installed,
         person: Arc<dyn Outworlder>,
     ) -> Arc<Self> {
-        let workspace = Place::new(0, loaded.workspace.clone());
         let strict = if launch.strictly_capped {
             Counting::Exact
         } else {
@@ -160,7 +156,8 @@ impl Epic {
             record: OnceLock::new(),
             journal: OnceLock::new(),
             root: OnceLock::new(),
-            workspace,
+            opened: OnceLock::new(),
+            brought: Mutex::default(),
             calls: Mutex::default(),
             handles: Mutex::default(),
             held: Mutex::default(),
@@ -326,13 +323,13 @@ impl Epic {
 
     /// The epic's own workspace, granted all its machine can do.
     pub fn here(&self) -> View {
-        let driver = &self.workspace.driver;
-        let has: Vec<String> = driver.capabilities().into_iter().collect();
+        let workspace = &self.up().workspace;
+        let has: Vec<String> = workspace.driver.capabilities().into_iter().collect();
         View {
-            place: self.workspace.clone(),
+            place: workspace.clone(),
             granted: Arc::new(super::mixins::declared(&has)),
             role: String::new(),
-            chain: self.workspace.root_chain(),
+            chain: workspace.root_chain(),
         }
     }
 

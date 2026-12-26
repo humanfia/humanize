@@ -15,6 +15,7 @@ mod letting;
 mod loading;
 mod methods;
 mod mixins;
+mod opening;
 mod outworlders;
 mod permission;
 mod pools;

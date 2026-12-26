@@ -314,7 +314,7 @@ impl Epic {
             }
             return Ok(None);
         }
-        let elsewhere = flow_env.filter(|one| !Arc::ptr_eq(&one.place, &self.workspace));
+        let elsewhere = flow_env.filter(|one| !Arc::ptr_eq(&one.place, &self.up().workspace));
         let here = self.here();
         let at = elsewhere.unwrap_or(&here);
         if mixins::lacking(&mixins::declared(&role.capabilities), &at.granted).is_some() {
@@ -323,7 +323,7 @@ impl Epic {
         }
         let view = narrowed(at)?;
         if elsewhere.is_none() {
-            lock(&self.held).names(&self.workspace, &role.name);
+            lock(&self.held).names(&self.up().workspace, &role.name);
         }
         Ok(view)
     }

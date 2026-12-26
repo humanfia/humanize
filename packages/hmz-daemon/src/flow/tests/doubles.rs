@@ -292,6 +292,9 @@ impl EnvDriver for Dir {
         self.says("released", &self.named());
     }
     async fn close(&self) {
+        if self.named().starts_with("stuck") {
+            std::future::pending::<()>().await;
+        }
         self.says("closed", &self.named());
     }
 }

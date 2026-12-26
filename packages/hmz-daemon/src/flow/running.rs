@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
+use futures_util::future::join_all;
 use hmz_wire::Fault;
 use hmz_wire::flow::{ErrorKind, FlowRunResult, WorkerCall, method};
 use serde_json::{Map, Value, json};
@@ -169,24 +170,34 @@ impl Flowing {
         why
     }
 
-    /// Closes the agents and environments the epic was given.
+    /// Closes the agents the epic was given and the environments that came up for it. One that
+    /// takes longer than what a call made may is closed all the same, and not waited for.
     async fn closes_given(&self) {
-        let loaded = &self.epic.loaded;
-        for one in loaded.agents.iter().flat_map(|one| &one.1) {
-            one.close().await;
-        }
-        let envs = loaded.envs.iter().map(|one| &one.1);
-        for one in envs.chain(&loaded.flow_env).chain([&loaded.workspace]) {
-            one.close().await;
+        let epic = self.epic.clone();
+        let closes = tokio::spawn(async move {
+            // At once: one that hangs keeps no other open.
+            let agents = epic.loaded.agents.iter().flat_map(|one| &one.1);
+            join_all(agents.map(|one| one.close())).await;
+            let brought = std::mem::take(&mut *lock(&epic.brought));
+            join_all(brought.iter().rev().map(|one| one.close())).await;
+        });
+        tokio::select! {
+            _ = closes => {}
+            () = self.epic.parts.clock.sleep(REAP) => {
+                eprintln!("hmz-daemon: closing what a run was given took longer than 30 s");
+            }
         }
     }
 
     async fn runs(&self, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
         let epic = &self.epic;
         let _ = epic.told.set(told.clone());
-        for line in &epic.loaded.notices {
-            told.noticed(line);
-        }
+        let opened = tokio::select! {
+            biased;
+            () = epic.stopping.cancelled() => return Ok(Outcome::Stopped),
+            opened = epic.brings_all_up() => opened.map_err(refused)?,
+        };
+        let _ = epic.opened.set(opened);
         // Stopped as it starts, it is let start and ended: dropped halfway, what it had started
         // would be left behind.
         let (worker, at) = match self.starts().await {
