@@ -11,6 +11,8 @@ use super::{READ_ONLY, kept};
 use crate::api::DaemonApp;
 use crate::api::workspace::{absolute, resolved};
 use crate::chat::shelf::{Shelf, ran_in};
+use crate::flow_names::naming::{LOCAL, is_path, split};
+use crate::flow_names::refs::Ref;
 use crate::hosts::Hosted;
 use crate::rpc::{RpcError, catalog};
 use crate::session::{Session, lock};
@@ -72,18 +74,12 @@ fn whole(named: &str) -> String {
 /// Whether what a call names a flow with has this daemon import code that is not of a flowverse
 /// fetched: a repository's, a path's, or a flow of the workspace itself.
 fn imports(flow: &str) -> bool {
-    let flow = flow.trim();
-    if flow.starts_with("git+") {
-        return true;
-    }
-    if flow.contains('#') {
+    // As what loads it reads it, or it could be read as another. One that is none is refused.
+    let Ok(read) = Ref::read(flow) else {
         return false;
-    }
-    let at = match flow.rsplit_once(':') {
-        Some((at, key)) if !key.contains('/') => at,
-        _ => flow,
     };
-    at.starts_with(['.', '/', '~']) || at.starts_with("@local/")
+    let local = |place: &str| split(place).is_ok_and(|one| one.0 == LOCAL);
+    read.url.is_some() || is_path(&read.place) || local(&read.place)
 }
 
 /// Whether a call changes something beyond what its method says it does.
@@ -352,6 +348,9 @@ mod tests {
             "git+https://example.com/x",
             "@local/x:key",
             "~",
+            "\u{1c}/a/b",
+            "\u{1f}@local/x",
+            "\u{1d}git+https://example.com/x",
         ] {
             assert!(imports(flow), "{flow}");
         }

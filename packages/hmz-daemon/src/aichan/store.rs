@@ -135,9 +135,19 @@ impl Conversations {
         Ok(all.filter(|one| !one.is_empty()).collect())
     }
 
+    /// As many of them as can be read: what is forgotten stays hidden where what is kept cannot
+    /// be read, and the other way about.
+    pub fn hidden(&self) -> Vec<String> {
+        let kept = self.all().into_iter();
+        let kept = kept.map(|one| text(&one, "record").to_owned());
+        let forgotten = self.read(FORGOTTEN).unwrap_or_default().into_iter();
+        let forgotten = forgotten.filter_map(|one| one.as_str().map(str::to_owned));
+        let all = kept.chain(forgotten);
+        all.filter(|one| !one.is_empty()).collect()
+    }
+
     pub fn holds(&self, record: &str) -> bool {
-        let records = self.records().unwrap_or_default();
-        records.iter().any(|one| one == record)
+        self.hidden().iter().any(|one| one == record)
     }
 
     /// Keeps a new conversation, `said` every key but those that are this one's to say, with a

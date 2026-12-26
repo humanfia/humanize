@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 
 use super::talk::{Chat, State};
-use super::{PERMISSION, backed_up, preset};
+use super::{PERMISSION, preset};
 use crate::epic::{Had, note};
 use crate::seam::Failure;
 use crate::seam::money::Counting;
@@ -63,7 +63,8 @@ impl Chat {
                 task: task.to_owned(),
                 workspace: self.spec.workspace.clone(),
                 agent: state.agent.to_json(),
-                backup: backed_up(&self.places),
+                // None is pushed anywhere yet, so none is said to be.
+                backup: Vec::new(),
                 ai: false,
                 prefer: state.prefer.clone(),
                 permission: permission.filter(|one| !role && one != PERMISSION),

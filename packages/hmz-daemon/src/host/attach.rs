@@ -86,27 +86,35 @@ impl Host {
 
     /// Lets one frontend go.
     pub fn detach(&self, client: &str) {
+        self.lets_go(client, "let go");
+    }
+
+    fn lets_go(&self, client: &str, why: &str) {
         let mut state = lock(&self.state);
         if let Some(id) = state.id_of(client) {
-            state.lets_go(id, "let go");
+            state.lets_go(id, why);
         }
+        drop(state);
+        self.desk.lets_go(client);
     }
 
     /// Lets every frontend go, and answers how many there were.
     pub fn detach_all(&self) -> usize {
         let mut state = lock(&self.state);
-        let every: Vec<u64> = state.frontends.keys().copied().collect();
-        for id in &every {
+        let of = |(id, one): (&u64, &Frontend)| (*id, one.client.clone());
+        let every: Vec<_> = state.frontends.iter().map(of).collect();
+        for (id, _) in &every {
             state.lets_go(*id, "let go");
+        }
+        drop(state);
+        for (_, client) in &every {
+            self.desk.lets_go(client);
         }
         every.len()
     }
 
     /// Lets go of one frontend that takes what it is told slower than it is told it.
     pub fn falls_behind(&self, client: &str) {
-        let mut state = lock(&self.state);
-        if let Some(id) = state.id_of(client) {
-            state.lets_go(id, "too far behind; attach again");
-        }
+        self.lets_go(client, "too far behind; attach again");
     }
 }

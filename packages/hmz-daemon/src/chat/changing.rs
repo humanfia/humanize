@@ -21,7 +21,8 @@ const TURN_OPEN: &str = "a turn is open; move the chat once it is done";
 const NONE: &str = "no chat is going here";
 
 impl Chat {
-    /// Moves it to another environment, or leaves it where it was, as it was.
+    /// Moves it to another environment, or leaves it where it was, as it was. Only a refusal of
+    /// the chat's own has a code: the rest say what kept it from the environment.
     async fn moves(
         self: Arc<Self>,
         env: String,
@@ -56,7 +57,8 @@ impl Chat {
             let held = self.held(&driver, &grant, &env, here, false).await;
             held.map_err(|why| no(&why.message))?;
             let place = Place::read(&self.places, &env).map_err(|why| no(&why))?;
-            place.open(self.parts.envs.as_ref()).await
+            let opened = place.open(self.parts.envs.as_ref()).await;
+            opened.map_err(|why| no(&why.message))
         };
         let local = tokio::select! {
             local = opening => local?,
@@ -104,7 +106,7 @@ impl Chat {
             lock(&self.state).moved = back;
         }
         local.close().await;
-        Err(why)
+        Err(no(&why.message))
     }
 }
 

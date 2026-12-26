@@ -26,6 +26,7 @@ pub use lines::{Kind, RESERVED, Resolved, resolve};
 pub use placing::{Place, env_spec};
 pub use talk::Chat;
 
+use crate::accounts::store::Store;
 use crate::epic::{Agent, find_chat, historical, read_chat};
 use crate::harness::known;
 use crate::harness::spec::{AUTO, Spec};
@@ -101,6 +102,20 @@ pub fn assistant(places: &Places, said: &str) -> Result<Spec, String> {
     Ok(read)
 }
 
+/// As [`assistant`] reads one, refused where it names an account nobody saved.
+pub fn assigned(places: &Places, said: &str) -> Result<Spec, String> {
+    let read = assistant(places, said)?;
+    let accounts = Store::new(places.clone());
+    if accounts.find(&read.harness, &read.provider).is_none() {
+        let (cli, account) = (&read.harness, quoted(&read.provider));
+        return Err(format!(
+            "the chat names no {cli} account called {account}; make it on the accounts page of \
+             /settings"
+        ));
+    }
+    Ok(read)
+}
+
 /// A harness by its driver's id, where an alias or its id names one, and as it was said elsewhere.
 pub fn canonical(places: &Places, harness: &str) -> String {
     let found = find_plugin(places, Package::Harness, harness);
@@ -118,7 +133,7 @@ fn runs(one: &Agent) -> (&str, &str) {
 /// and 400 for one that is none.
 pub fn carried_as(places: &Places, now: &Agent, said: &str) -> Result<Agent, Failure> {
     let kept = |why: String| Err(Failure::refused(409, why));
-    let read = assistant(places, said).map_err(|why| Failure::refused(400, why))?;
+    let read = assigned(places, said).map_err(|why| Failure::refused(400, why))?;
     let wanted = read.recorded(ASSISTANT, &now.name);
     let had = &now.backend;
     if canonical(places, had) != wanted.backend {
@@ -215,7 +230,7 @@ pub fn checked(
     if agent.is_empty() {
         return Err(bad("an agent for the chat is named".into()));
     }
-    assistant(places, &agent).map_err(bad)?;
+    assigned(places, &agent).map_err(bad)?;
     Ok(Checked {
         agent,
         task: task.to_owned(),

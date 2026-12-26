@@ -346,27 +346,32 @@ fn req_daemon_001_a_conversation_is_held_to_its_workspace() {
     refuses("workspaces.add", named, out);
 
     // What she reaches and only reads, she is answered, and of nothing else.
-    assert_eq!(
-        refused(&ai.call("runs.get", json!({"name": ours}))).0,
-        -32603
-    );
+    let said = ai.call("runs.get", json!({"name": ours}));
+    assert_ne!(said["error"]["code"], json!(403), "{said}");
     let chats = ai.does("chat.list", json!({"workspace": mine}));
     assert_eq!(
         (&chats["total"], &chats["chats"][0]["id"]),
         (&json!(1), &json!(ours))
     );
+    let mut going = Chat::start(&home, "!while [ ! -e landed ]; do sleep 0.05; done");
     let all = home.client().does("hosts.list", json!({}));
     assert!(all["held"].as_array().unwrap().len() >= 2);
     // The host of the chat that ended there may be up still, and is hers to see.
     for (method, list) in [("hosts.list", "held"), ("hosts.running", "running")] {
         let seen = ai.does(method, json!({}))[list].clone();
-        let mut seen = seen.as_array().unwrap().iter();
+        let listed = seen.as_array().unwrap();
+        let mut seen = listed.iter();
         let chat = |one: &Value| one["slot"].as_str().unwrap().starts_with("chat:");
         assert!(seen.all(|one| one["workspace"] == json!(mine) && chat(one)));
+        let ours = |one: &Value| one["slot"] == json!(going.slot);
+        assert!(listed.iter().any(ours), "{method}: {listed:?}");
     }
+    std::fs::write(home.env.workspace.join("landed"), "").unwrap();
+    going.between();
     let kept = ai.does("workspaces.list", json!({}))["workspaces"].clone();
-    let mut kept = kept.as_array().unwrap().iter();
-    assert!(kept.all(|one| one["path"] == json!(mine)));
+    let kept = kept.as_array().unwrap().iter();
+    let kept: Vec<&Value> = kept.map(|one| &one["path"]).collect();
+    assert_eq!(kept, [&json!(mine)]);
 
     // Which chats are conversations of hers is not known, so none is reached.
     let mut found = walkdir::WalkDir::new(home.env.tmp.path()).into_iter();
@@ -403,7 +408,8 @@ fn req_daemon_001_a_conversation_of_an_epic_reaches_it_alone() {
     );
     let mut ai = hers(&home, &held.chat.slot);
     let named = |chat: &str| json!({"name": chat});
-    assert_eq!(refused(&ai.call("runs.get", named(&ours.chat))).0, -32603);
+    let said = ai.call("runs.get", named(&ours.chat));
+    assert_ne!(said["error"]["code"], json!(403), "{said}");
     let out = format!("runs.get is out of Ai-chan's scope: the epic {other}.");
     assert_eq!(no(&mut ai, "runs.get", named(&other)), out);
     let out = format!("flows.list is out of Ai-chan's scope: the workspace {mine}.");

@@ -13,6 +13,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use crate::api::{BEGUN, DaemonApp};
+use crate::going::Going;
 use crate::ingress;
 use crate::lifecycle::{self, Idle, Log, signals};
 use crate::places::{FileLock, Places, atomic_write, reached};
@@ -22,6 +23,9 @@ use crate::store::secrets;
 
 /// How long a socket that gives no connection, as for want of descriptors, is let be.
 pub const TICK: Duration = Duration::from_millis(100);
+
+/// How long the calls still being carried out as the daemon stops are given to be given up.
+const STOPPING: Duration = Duration::from_secs(5);
 
 /// Serves this machine until it is told to stop, or, where not `kept`, until nobody is left, and
 /// gives the status to end with. `ready` is called once it listens and has taken on the runners
@@ -103,6 +107,8 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
     app.sessions.closes();
     app.part::<crate::aichan::Links>().closes();
     app.hosts.release_all();
+    // What a call runs ends with it, and what it was making is taken away.
+    let _ = tokio::time::timeout(STOPPING, app.part::<Going>().ended()).await;
     let _ = tokio::task::spawn_blocking(move || app.part::<Log>().closes()).await;
     Ok(status)
 }

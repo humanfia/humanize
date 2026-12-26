@@ -11,7 +11,7 @@ use crate::aichan::reach::Held as Reaching;
 use crate::chat::carried_as;
 use crate::chat::rows::{TITLE, cut, detail, row};
 use crate::chat::shelf::Shelf;
-use crate::epic::{Had, forked, going, note};
+use crate::epic::{Had, folded, forked, going, note, strerror};
 use crate::rpc::{RpcError, RpcResult};
 
 /// The most rows of a page.
@@ -51,7 +51,7 @@ impl Stands {
     async fn now(app: &DaemonApp) -> Self {
         let mut stands = Self {
             held: HashMap::new(),
-            hers: crate::aichan::kept(app).records().unwrap_or_default(),
+            hers: crate::aichan::kept(app).hidden(),
         };
         for (host, status) in hosted(app).await {
             let name = status["chat"].as_str().unwrap_or("").to_owned();
@@ -89,8 +89,9 @@ fn sets(ask: &Ask, story: &Had, stands: &Stands, said: Option<(&str, Value)>) ->
         line.insert(key.to_owned(), value);
         note(&story.at, "set", line).map_err(|why| {
             let why = format!(
-                "The record of chat {} cannot be written: {why}.",
-                story.name()
+                "The record of chat {} cannot be written: {}.",
+                story.name(),
+                strerror(&why)
             );
             RpcError::new(503, why)
         })?;
@@ -106,7 +107,7 @@ pub async fn list(ask: Ask) -> RpcResult {
     };
     let offset = within(&ask, "offset", 0, 0)?;
     let limit = within(&ask, "limit", 50, 1)?;
-    let (archived, wanted) = (ask.flag("archived"), ask.text("q").to_lowercase());
+    let (archived, wanted) = (ask.flag("archived"), folded(ask.text("q")));
     let stands = Stands::now(&ask.app).await;
     let (app, session) = (ask.app.clone(), ask.session.clone());
     let reading = move || {
@@ -114,7 +115,7 @@ pub async fn list(ask: Ask) -> RpcResult {
         let mut found = app.part::<Shelf>().all(of.as_deref());
         found.retain(|one| {
             let name = one.name();
-            let holds = |said: &str| said.to_lowercase().contains(&wanted);
+            let holds = |said: &str| folded(said).contains(&wanted);
             one.archived == archived
                 && !stands.hers.contains(&name)
                 && reach
@@ -240,8 +241,10 @@ pub async fn delete(ask: Ask) -> RpcResult {
         return Err(RpcError::conflict(why));
     }
     // A worktree it worked in is never removed.
-    std::fs::remove_dir_all(&story.at)
-        .map_err(|why| RpcError::new(503, format!("Chat {name} cannot be deleted: {why}.")))?;
+    std::fs::remove_dir_all(&story.at).map_err(|why| {
+        let why = strerror(&why);
+        RpcError::new(503, format!("Chat {name} cannot be deleted: {why}."))
+    })?;
     let of = workspace::resolved(story.workspace.as_ref());
     ask.app.hosts.sweeps(&of);
     Ok(json!({}))

@@ -542,7 +542,7 @@
      "run": 2,
      "seq": 4,
      "type": "ended",
-     "why": "Traceback (most recent call last):\n  <frames>\nRuntimeError: no running event loop\n\nDuring handling of the above exception, another exception occurred:\n\nTraceback (most recent call last):\n  <frames>\n  File \"<root>/project/works/__init__.py\", line 39, in works\n    raise ValueError(\"no such thing\")\nValueError: no such thing"
+     "why": "Traceback (most recent call last):\n  <frames>\n  File \"<root>/project/works/__init__.py\", line 40, in works\n    raise ValueError(\"no such thing\")\nValueError: no such thing"
     },
     {
      "agents": {

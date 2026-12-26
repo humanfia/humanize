@@ -14,9 +14,10 @@ use super::keeping::{recorded, unwritten};
 use super::placing::absolute;
 use super::shelf::unreadable;
 use super::turns::Conversation;
-use super::{ASSISTANT, PERMISSION, Place, assistant, migrated, preset, runs};
+use super::{ASSISTANT, PERMISSION, Place, assigned, migrated, preset, runs};
 use crate::api::workspace::resolved;
 use crate::epic::{Agent, Had, Liveness, historical, liveness, read_chat};
+use crate::flow_names::given::place;
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::agent::{Admission, AgentDriver, AgentSession};
@@ -96,12 +97,7 @@ fn refused(mut why: Failure) -> Failure {
 
 /// Where an environment is, as `-e` spells it.
 pub(super) fn spelt(local: &Arc<dyn EnvDriver>) -> String {
-    let place = Place {
-        driver: local.driver().to_owned(),
-        provider: local.provider().to_owned(),
-        workdir: local.workdir().to_owned(),
-    };
-    place.spelled()
+    place(local.driver(), local.provider(), local.workdir())
 }
 
 impl Chat {
@@ -113,7 +109,7 @@ impl Chat {
         person: Arc<dyn Person>,
     ) -> Result<Arc<Self>, Failure> {
         let bad = |why: String| Failure::refused(400, why);
-        let agent = assistant(&places, &spec.agent).map_err(bad)?;
+        let agent = assigned(&places, &spec.agent).map_err(bad)?;
         let agent = agent.recorded(ASSISTANT, "");
         let permission = spec.permission.as_deref().unwrap_or(PERMISSION);
         let state = State {
@@ -342,7 +338,6 @@ impl Chat {
         // From here to the answer to it, so that nothing moves the chat as its turn opens.
         let busy = self.busy.lock().await;
         if stands {
-            lock(&self.state).between = false;
             let permission = lock(&self.state).permission.clone();
             self.admits(&permission).await.map_err(refused)?;
             // It may have been written in, or carried on elsewhere, since.

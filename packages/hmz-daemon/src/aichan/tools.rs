@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::cli;
-use super::link::{Link, said};
+use super::link::{Link, outlasts, said};
 use crate::seam::Failure;
 use crate::seam::agent::{Tool, ToolAnswer, ToolCall};
 
@@ -188,7 +188,7 @@ fn methods(document: &Value, prefix: &str) -> Value {
 }
 
 /// A side question of one session, asked as `btw.ask` asks one, and its aside left.
-async fn asks_session(link: &Link, given: &Value) -> Result<Value, Failure> {
+async fn asks_session(link: &Arc<Link>, given: &Value) -> Result<Value, Failure> {
     let (workspace, slot) = (link.workspace(&given["workspace"]), &given["slot"]);
     let mut epic = String::new();
     if slot != "" {
@@ -209,15 +209,23 @@ async fn asks_session(link: &Link, given: &Value) -> Result<Value, Failure> {
         "workspace": workspace, "epic": epic, "aside": aside, "to": key,
         "question": given["question"],
     });
-    let answered = link.call("btw.ask", said(asked)).await?;
-    // Left where her reach lets her leave it: one it does not is not the question failing.
-    let left = json!({"workspace": workspace, "aside": aside});
-    let _ = link.call("btw.leave", said(left)).await;
+    let left = said(json!({"workspace": workspace, "aside": aside}));
+    let link = link.clone();
+    let answered = outlasts(|given_up| async move {
+        let answered = link.unless(&given_up, "btw.ask", said(asked)).await;
+        // Left where her reach lets her leave it: one it does not is not the question failing. One
+        // that was refused may be still answering another, and is not hers.
+        if answered.is_ok() || given_up.is_cancelled() {
+            let _ = link.call("btw.leave", left).await;
+        }
+        answered
+    });
+    let answered = answered.await?;
     Ok(answered.get("answer").cloned().unwrap_or(json!("")))
 }
 
 /// Carries out one of her calls, given all it takes.
-pub async fn carried(link: &Link, name: &str, mut given: Value) -> Result<String, Failure> {
+pub async fn carried(link: &Arc<Link>, name: &str, mut given: Value) -> Result<String, Failure> {
     let workspace = given["workspace"].clone();
     let but = |given: &Value, names: &[&str]| {
         let mut given = said(given.clone());
@@ -317,10 +325,8 @@ impl ToolCall for Calls {
                 Err(Failure::new("ValidationError", why))
             }
         };
-        let (out, status) = said.map_or_else(|why| (why.message, 1), |out| (out, 0));
         Ok(ToolAnswer {
-            out,
-            status,
+            out: said?,
             ..ToolAnswer::default()
         })
     }

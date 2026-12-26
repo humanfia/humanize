@@ -16,7 +16,7 @@ use time::OffsetDateTime;
 use super::{ASSISTANT, assistant};
 use crate::api::{DaemonApp, Part};
 use crate::epic::adopted;
-use crate::harness::{Harnesses, Means};
+use crate::harness::{Harnesses, Means, known};
 use crate::places::Places;
 use crate::plugins::{Kind, discover_plugins};
 use crate::seam::Failure;
@@ -194,9 +194,14 @@ pub fn adopt(
         "" => format!("{harness}/{}", one.model),
         said => said.to_owned(),
     };
+    let other = || format!("{ident} is a session of {harness}, not of {agent}");
+    let named = said.split(['/', '@']).next().unwrap_or("").trim();
+    if said.contains('/') && !known(places, named)? {
+        return Err(other());
+    }
     let read = assistant(places, &said)?;
     if read.harness != *harness {
-        return Err(format!("{ident} is a session of {harness}, not of {agent}"));
+        return Err(other());
     }
     let files = files(&one.home, &one.sessions, ident);
     if files.is_empty() {

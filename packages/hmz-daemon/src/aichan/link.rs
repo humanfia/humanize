@@ -9,6 +9,7 @@ use hmz_wire::{Peer, PeerConfig};
 use serde_json::{Map, Value, json};
 use tokio::net::UnixStream;
 use tokio::sync::Mutex;
+use tokio_util::sync::CancellationToken;
 
 use crate::places::reached;
 use crate::rpc::{PROTOCOL_VERSION, catalog};
@@ -36,6 +37,17 @@ fn failed(why: CallError) -> Failure {
         CallError::Refused(why) => Failure::new("Refused", why.message),
         why => Failure::new("Refused", format!("{why}, and may have carried this out")),
     }
+}
+
+/// Has something done to its end on a task of its own, told where whoever asked for it is gone.
+pub async fn outlasts<F>(does: impl FnOnce(CancellationToken) -> F) -> Result<Value, Failure>
+where
+    F: Future<Output = Result<Value, Failure>> + Send + 'static,
+{
+    let given_up = CancellationToken::new();
+    let _asks = given_up.clone().drop_guard();
+    let done = tokio::spawn(does(given_up)).await;
+    done.unwrap_or_else(|why| Err(Failure::new("InternalError", why.to_string())))
 }
 
 impl Link {
@@ -99,20 +111,47 @@ impl Link {
     }
 
     /// Calls one method of what a host holds, attached to it as one frontend for the call.
+    ///
+    /// Let go of whatever becomes of whoever asked: a host nobody lets go of never folds away.
     pub async fn on_host(
-        &self,
+        self: &Arc<Self>,
         workspace: &Value,
         slot: &Value,
         method: &str,
-        mut params: Map<String, Value>,
+        params: Map<String, Value>,
     ) -> Result<Value, Failure> {
         let to = said(json!({
             "workspace": self.workspace(workspace), "slot": slot, "replay": false,
         }));
+        let (me, method) = (self.clone(), method.to_owned());
+        outlasts(|given_up| me.attached(to, method, params, given_up)).await
+    }
+
+    /// Calls one method, unless whoever asked for it gives it up first.
+    pub async fn unless(
+        &self,
+        given_up: &CancellationToken,
+        method: &str,
+        params: Map<String, Value>,
+    ) -> Result<Value, Failure> {
+        tokio::select! {
+            biased;
+            () = given_up.cancelled() => Err(Failure::new("Cancelled", "It was given up.")),
+            answer = self.call(method, params) => answer,
+        }
+    }
+
+    async fn attached(
+        self: Arc<Self>,
+        to: Map<String, Value>,
+        method: String,
+        mut params: Map<String, Value>,
+        given_up: CancellationToken,
+    ) -> Result<Value, Failure> {
         let attached = self.call("epic.attach", to).await?;
         let sub = said(json!({"sub": attached["sub"]}));
         params.extend(sub.clone());
-        let answer = self.call(method, params).await;
+        let answer = self.unless(&given_up, &method, params).await;
         // Whatever it was refused with is what is said, and not how letting go went.
         let _ = self.call("epic.detach", sub).await;
         answer
@@ -123,6 +162,63 @@ impl Drop for Link {
     fn drop(&mut self) {
         if let Some(peer) = self.held.get_mut().take() {
             peer.close();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::UnixListener;
+
+    use super::*;
+
+    /// REQ-DAEMON-001: a tool of hers given up lets go of the host it attached to, whether it had
+    /// attached by then or not.
+    #[tokio::test]
+    async fn what_is_given_up_lets_go_of_its_host() {
+        for given_up_at in ["epic.attach", "epic.say"] {
+            let held = tempfile::tempdir().unwrap();
+            let at = held.path().join("l");
+            let listener = UnixListener::bind(&at).unwrap();
+            let link = Arc::new(Link::new(at, "/w".to_owned()));
+            let asked = tokio::spawn(async move {
+                let said = said(json!({"text": "hi"}));
+                let to = (Value::Null, json!("chat:0a"));
+                link.on_host(&to.0, &to.1, "epic.say", said).await
+            });
+            let (stream, _) = listener.accept().await.unwrap();
+            let (from, mut to) = stream.into_split();
+            let mut lines = BufReader::new(from).lines();
+            let mut heard = Vec::new();
+            while let Some(line) = lines.next_line().await.unwrap() {
+                let line: Value = serde_json::from_str(&line).unwrap();
+                let method = line["method"].as_str().unwrap_or("").to_owned();
+                heard.push(method.clone());
+                if method == given_up_at {
+                    asked.abort();
+                    // Dropped before the answer to what it waits on is read.
+                    while !asked.is_finished() {
+                        tokio::task::yield_now().await;
+                    }
+                }
+                let answer = match method.as_str() {
+                    "session.hello" => json!({}),
+                    "epic.attach" => json!({"sub": "s1"}),
+                    "epic.detach" => {
+                        assert_eq!(line["params"]["sub"], json!("s1"));
+                        break;
+                    }
+                    _ => continue,
+                };
+                let answer = json!({"jsonrpc": "2.0", "id": line["id"], "result": answer});
+                to.write_all(format!("{answer}\n").as_bytes())
+                    .await
+                    .unwrap();
+            }
+            assert_eq!(heard.last().unwrap(), "epic.detach", "{heard:?}");
+            let said = heard.iter().any(|one| one == "epic.say");
+            assert_eq!(said, given_up_at == "epic.say", "{heard:?}");
         }
     }
 }

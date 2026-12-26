@@ -10,6 +10,7 @@ use crate::aichan::{self, Entry, Links, PRESETS, ROLE, SCOPES, preview, store, t
 use crate::chat::assistant;
 use crate::chat::rows::cut;
 use crate::chat::shelf::{Shelf, ran_in};
+use crate::epic::first_line;
 use crate::hosts::Hosted;
 use crate::places::ensure_private_dir;
 use crate::rpc::{RpcError, RpcResult};
@@ -75,15 +76,13 @@ async fn create(ask: Ask) -> RpcResult {
     }
     let nous = nous(&ask)?;
     let task = ask.text("task");
-    let Some(first) = task.trim().lines().next().map(str::trim_end) else {
+    let first = first_line(task);
+    if first.is_empty() {
         return Err(bad("Tell Ai-chan something to start with."));
-    };
+    }
     let kept = aichan::kept(&ask.app);
     let unwritten = |why: anyhow::Error| {
-        RpcError::new(
-            503,
-            format!("The conversation cannot be written down: {why:#}."),
-        )
+        RpcError::internal(format!("The conversation cannot be written down: {why:#}."))
     };
     let of = if scope == "daemon" {
         ensure_private_dir(&kept.at).map_err(unwritten)?;
@@ -196,7 +195,7 @@ async fn rename(ask: Ask) -> RpcResult {
     let mut said = Entry::new();
     said.insert("title".into(), json!(title));
     let changed = aichan::kept(&ask.app).changed(store::text(&one, "slot"), said);
-    changed.map_err(|why| RpcError::new(503, format!("It cannot be renamed: {why:#}.")))?;
+    changed.map_err(|why| RpcError::internal(format!("It cannot be renamed: {why:#}.")))?;
     Ok(json!({}))
 }
 
@@ -214,7 +213,7 @@ async fn forget(ask: Ask) -> RpcResult {
         None => String::new(),
     };
     let forgot = aichan::kept(&ask.app).forgot(store::text(&one, "slot"), &record);
-    forgot.map_err(|why| RpcError::new(503, format!("It cannot be forgotten: {why:#}.")))?;
+    forgot.map_err(|why| RpcError::internal(format!("It cannot be forgotten: {why:#}.")))?;
     if let Some(host) = host {
         host.stop();
     }

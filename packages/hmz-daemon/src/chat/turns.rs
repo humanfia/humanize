@@ -2,6 +2,7 @@
 //! moved, or given another model, effort or permission, between two of them.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use hmz_wire::flow::{Hook as HookKind, Moment, Verdict};
@@ -25,6 +26,8 @@ use crate::session::lock;
 
 /// What a turn stopped by the person is answered with, the conversation going on.
 const STOPPED: &str = "That turn was stopped.";
+/// How long a driver is waited for to list the commands of its harness after a turn.
+const LISTING: Duration = Duration::from_secs(5);
 
 /// A conversation opened for the chat to go on in.
 pub(super) struct Conversation {
@@ -77,7 +80,6 @@ impl Holding<'_> {
         self.busy = None;
         let said = self.chat.person.next(answered).await;
         self.busy = Some(self.chat.busy.lock().await);
-        lock(&self.chat.state).between = false;
         said
     }
 }
@@ -212,6 +214,7 @@ impl Chat {
             // One that landed as the last turn ended stopped nothing, and stops nothing now.
             state.interrupted = false;
             state.turning = Some(stops.clone());
+            state.between = false;
         }
         let request = TurnRequest {
             prompt: prompt.to_owned(),
@@ -228,10 +231,15 @@ impl Chat {
                 taken.await
             }
         };
-        let natives = session.natives().await;
-        let mut state = lock(&self.state);
-        state.turning = None;
-        state.natives = natives;
+        {
+            let mut state = lock(&self.state);
+            state.turning = None;
+            state.between = true;
+        }
+        // The answer waits on no driver that says nothing of its commands: those had stand.
+        if let Ok(natives) = tokio::time::timeout(LISTING, session.natives()).await {
+            lock(&self.state).natives = natives;
+        }
         answered.map(|one| one.text())
     }
 
@@ -365,7 +373,12 @@ impl Chat {
                     continue;
                 }
                 Kind::Native(entry) if entry.sigil == Sigil::Bang && entry.how == How::Emulate => {
-                    let local = lock(&self.state).local.clone();
+                    let local = {
+                        let mut state = lock(&self.state);
+                        // No turn is open while it runs, which may be the first thing said.
+                        state.between = true;
+                        state.local.clone()
+                    };
                     if let Some(local) = local {
                         let done = shell::runs(&read.rest, &session, &local).await;
                         let (out, err) = (&done.stdout, &done.stderr);

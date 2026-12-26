@@ -50,12 +50,13 @@ use time::macros::format_description;
 use crate::session::lock;
 
 pub use copying::{adopted, forked, logs, opened, reached};
-pub use files::{appended, creates, synced};
+pub use files::{appended, creates, strerror, synced};
 pub use going::{Alone, Liveness, alone, going, liveness, note, settled, settles};
+pub use json::DEEPEST;
 pub use lineage::{ACCOUNTING, certified, first, line, outlay, predecessor};
 pub use listing::{
     ENDINGS, RUNNING, UNFINISHED, attempted, chats, chatted, ending, epics, every, find_chat,
-    found, looked_up, newest, resumed,
+    folded, found, looked_up, newest, resumed,
 };
 pub use making::Making;
 pub use reading::{

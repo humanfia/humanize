@@ -1,5 +1,7 @@
 //! Her tools as a program: `hmz-ai <call> --<param> <value> ...`, a mapping typed as JSON.
 
+use std::sync::Arc;
+
 use serde_json::{Map, Value, json};
 
 use super::link::Link;
@@ -154,7 +156,7 @@ fn read(of: &Offered, words: &[&str]) -> Result<Option<Map<String, Value>>, Stri
 
 /// Answers one run of the program with the words it was run with, as a program would have: 2 for
 /// words it does not take, and 1 for a call that failed.
-pub async fn ran(program: &str, about: &str, link: &Link, argv: Option<&Value>) -> ToolAnswer {
+pub async fn ran(program: &str, about: &str, link: &Arc<Link>, argv: Option<&Value>) -> ToolAnswer {
     let argv = argv.and_then(Value::as_array).into_iter().flatten();
     let words: Vec<&str> = argv.filter_map(Value::as_str).collect();
     let out = |out: String| ToolAnswer {
@@ -221,7 +223,7 @@ mod tests {
     }
 
     async fn run(words: &[&str]) -> ToolAnswer {
-        let link = Link::new("/nowhere/ai-0.sock".into(), String::new());
+        let link = Arc::new(Link::new("/nowhere/ai-0.sock".into(), String::new()));
         ran("hmz-ai", "Operates hmz.", &link, Some(&json!(words))).await
     }
 

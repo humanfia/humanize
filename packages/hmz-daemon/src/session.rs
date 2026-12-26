@@ -24,6 +24,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::aichan::reach::{Held as Reaching, Reach};
 use crate::api::{Ask, DaemonApp, Handler, served};
+use crate::going::Going;
 use crate::hosts::{Hosted, Subscription};
 use crate::rpc::{RpcError, RpcResult, catalog, validate_params};
 use greeting::{Greeting, Hello};
@@ -186,7 +187,9 @@ impl Session {
         let sub = call.params.get("sub").and_then(Value::as_str);
         let mut lane = sub.filter(|_| !apart).map(|sub| self.lanes.enter(sub));
         let session = self.clone();
+        let held = app.part::<Going>().hold();
         tokio::spawn(async move {
+            let _held = held;
             let cancelled = call.cancelled.clone();
             let mut call = Some(call);
             if let Some(lane) = &mut lane {

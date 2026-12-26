@@ -32,7 +32,7 @@ def listens(one: dict[str, Any]) -> bool:
     return one["type"] == "asked" and one["mode"] == "listen"
 
 
-@case(drives=True, due="`chat.list`, the environments told and how a failed turn ends")
+@case(drives=True, due="which tokens a harness counts, and how a failed turn ends")
 def two_turns(on: Side) -> None:
     on.program("claude", standin())
     client = on.start()
@@ -143,7 +143,7 @@ def refused(on: Side) -> None:
         client.call("chat.say", workspace=where, slot=slot, text="x")
 
 
-@case(drives=True, due="the Python host of the built-in drivers")
+@case(drives=True)
 def adopted(on: Side) -> None:
     on.program("claude", standin())
     where = str(on.project)

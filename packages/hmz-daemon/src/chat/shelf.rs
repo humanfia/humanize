@@ -2,7 +2,7 @@
 //! it has been written again.
 
 use std::collections::{HashMap, HashSet};
-use std::io::{self, ErrorKind};
+use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -11,7 +11,7 @@ use serde_json::json;
 
 use crate::api::workspace::resolved;
 use crate::api::{DaemonApp, Part};
-use crate::epic::{self, CHATTED, Had, chatted, looked_up, read_chat};
+use crate::epic::{self, CHATTED, Had, chatted, looked_up, read_chat, strerror};
 use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::session::lock;
@@ -35,10 +35,7 @@ impl Part for Shelf {
 
 /// Why a record cannot be read, which is not that the chat is not there.
 pub fn unreadable(name: &str, why: &io::Error) -> RpcError {
-    let why = match why.kind() {
-        ErrorKind::PermissionDenied => "Permission denied".to_owned(),
-        _ => why.to_string(),
-    };
+    let why = strerror(why);
     let why = format!("The record of chat {name} cannot be read: {why}.");
     RpcError::with_data(503, why, json!({"unreadable": true}))
 }

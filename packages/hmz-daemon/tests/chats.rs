@@ -829,3 +829,61 @@ fn req_daemon_001_a_worktree_of_no_repository_is_refused() {
     );
     assert!(home.prompts().is_empty());
 }
+
+/// REQ-DAEMON-016: a `!` command opens no turn: while one runs there is none to stop, and the
+/// chat is forked as between any two.
+#[test]
+fn req_daemon_016_a_command_that_runs_is_no_turn() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    chat.say("!touch began; while [ ! -e landed ]; do sleep 0.05; done");
+    let began = home.env.workspace.join("began");
+    eventually("the command run", || began.exists().then_some(()));
+
+    let status = chat.calls("hosts.status", json!({}));
+    assert_eq!(status["result"]["turn"], json!("done"), "{status}");
+    let why = "no turn is open, so there is nothing to stop";
+    let stopped = chat.calls("chat.stop", json!({}));
+    assert_eq!(refused(&stopped), (409, why.to_owned()));
+    let moved = chat.calls("chat.move", json!({"env": "local/"}));
+    assert_eq!(refused(&moved).0, 409);
+    let forked = home.client().does("chat.fork", json!({"chat": chat.chat}));
+    assert_ne!(forked["chat"], json!(chat.chat));
+
+    std::fs::write(home.env.workspace.join("landed"), "").unwrap();
+    chat.between();
+    assert!(chat.answered("still here").ends_with("\nstill here"));
+}
+
+/// REQ-DAEMON-001: a move that cannot be says that the chat stays where it was.
+#[test]
+fn req_daemon_001_a_move_that_cannot_be_says_where_the_chat_is() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    for env in ["local/~nobody/x", "local/no/such/place"] {
+        let moved = chat.calls("chat.move", json!({ "env": env }));
+        let (code, why) = refused(&moved);
+        assert_eq!(code, 409, "{why}");
+        assert!(why.starts_with("The chat stays where it was: "), "{why}");
+    }
+}
+
+/// REQ-DAEMON-001: an account nobody saved is no account to carry a chat on as.
+#[test]
+fn req_daemon_001_an_account_nobody_saved_is_refused() {
+    let home = Home::new();
+    let chat = home.had(&["echo Straße sperren"]);
+    let why = "the chat names no talker account called 'work'; make it on the accounts page of \
+               /settings";
+    let given = json!({"chat": chat, "agent": "talker@work/m"});
+    let said = home.client().call("chat.agent", given);
+    assert_eq!(refused(&said), (400, why.to_owned()));
+    let given = json!({"workspace": home.workspace(), "agent": "talker@work/m", "task": "echo"});
+    let said = home.client().call("chat.start", given);
+    assert_eq!(refused(&said), (400, why.to_owned()));
+    // Found whatever the cases of its letters.
+    let found = home.client().does("chat.list", json!({"q": "STRASSE"}));
+    assert_eq!(found["total"], json!(1), "{found}");
+}
