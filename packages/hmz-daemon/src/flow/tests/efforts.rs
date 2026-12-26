@@ -126,7 +126,7 @@ async fn an_effort_is_asked_under_the_grant_of_its_session() {
         let coder = &call["agents"]["coder"]["agent"];
         let session = wire.opens(coder).await?;
         let less = json!({"preset": "read-only", "network": false, "granular": []});
-        let less = json!({"agent": coder, "permission": less});
+        let less = json!({"agent": coder, "permission": less, "skills": null});
         let less = wire.call("agent.derive", less).await?["agent"].clone();
         for effort in [json!(null), json!(""), json!("auto")] {
             let how = json!({ "effort": effort });
