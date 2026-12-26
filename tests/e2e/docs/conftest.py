@@ -460,11 +460,17 @@ def _stand_in() -> str:
     patched("    answered = answer(text)\n", "    answered = scripted(text)\n")
     patched(
         '    if "Write" not in flags.get("--disallowedTools", "").split(","):\n'
+        "        # One at a time: two agents of a directory would lose a line of each other's, or\n"
+        "        # find the file to rename gone. The directory itself is locked, so that no file\n"
+        "        # of a lock is seen in it.\n"
+        '        there = os.open(".", os.O_RDONLY)\n'
+        "        fcntl.flock(there, fcntl.LOCK_EX)\n"
         "        # Renamed into place whole: a test may read it as soon as it is there.\n"
         '        landed = pathlib.Path("landed.txt")\n'
         '        kept = landed.read_text() if landed.exists() else ""\n'
         '        pathlib.Path("landed.txt.part").write_text(kept + said + "\\n")\n'
         '        pathlib.Path("landed.txt.part").replace(landed)\n'
+        "        os.close(there)\n"
         '    return "did: " + said\n',
         f"    return {_DONE!r}\n",
     )
