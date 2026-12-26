@@ -897,6 +897,41 @@ async fn each_role_of_a_workspace_is_a_name_of_it() {
     ran.await.unwrap();
 }
 
+/// A role that takes the flow's own environment, where that is not the run's workspace, is one of
+/// what the run holds, with what the role declares; the workspace is another.
+#[tokio::test(flavor = "multi_thread")]
+async fn each_role_of_a_flows_own_environment_is_a_name_of_it() {
+    let local = || json!({"local": true, "required": false});
+    let some = ["ShellEnvMixin"];
+    let mut bench = Bench::new(json!({"envs": [
+        env("code", &some, local()), env("docs", &some, local()),
+    ]}));
+    bench.launch.flow_env = Some("base".into());
+    let spec = bench.launch.spec.clone();
+    let running = bench.loads().await.unwrap();
+    let live = running.clone();
+    let ran = bench.drives(running, Wire::default(), |wire: Wire| async move {
+        let stands = || {
+            let roots = live.roots();
+            let names: Vec<_> = roots.iter().map(|one| one.0.clone()).collect();
+            assert_eq!(names, ["code", "docs", "workspace"]);
+            assert!(Arc::ptr_eq(&roots[0].1, &roots[1].1));
+            assert!(!Arc::ptr_eq(&roots[0].1, &roots[2].1));
+            let held = live.envs();
+            let roles: Vec<_> = held.iter().map(|one| one.role.clone()).collect();
+            assert_eq!(roles, ["code", "workspace"]);
+            assert!(held[0].derived.declared.contains("ShellEnvMixin"));
+            assert!(held[1].derived.declared.is_empty());
+        };
+        stands();
+        let call = wire.begins(&spec).await?;
+        stands();
+        wire.ends(&call, true).await?;
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+}
+
 /// A workspace no role takes goes by a name of its own.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_workspace_no_role_takes_is_named_for_what_it_is() {
