@@ -234,13 +234,18 @@ class Harness:
                 self._served, asked, self._peer, self._asks(), given_up, origin
             )
             with self._lock:
-                late = bool(given_up)
-                if not late:
+                late, twice = bool(given_up), self._is_open(made)
+                if not late and not twice:
                     held.session = made
                     self._used.add(("session", id_))
-            if late:
+            if late or twice:
                 made.closes()
+            if late:
                 raise Fault.cancelled()
+            if twice:
+                raise session_error(
+                    f"The conversation {made.resumes} is open in another session."
+                )
             return {}
 
         def lets_go() -> None:
@@ -250,6 +255,17 @@ class Harness:
             held.ends()
 
         self._runs(call, params.SessionOpen, does, lets_go=lets_go)
+
+    def _is_open(self, made: Session) -> bool:
+        """Whether what a session goes on with in place is had in another, called under the lock.
+
+        Two CLIs would write into one conversation.
+        """
+        name = made.resumes
+        others = [one.session for one in (*self._sessions.values(), *self._closing)]
+        return bool(name) and any(
+            one is not None and one.conversation.named == name for one in others
+        )
 
     def _asks(self) -> Machines:
         """What the machines sessions are put on said, one for all of them."""
