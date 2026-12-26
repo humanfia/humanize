@@ -12,14 +12,16 @@ use crate::{MIB, b64, bytes, put, sha};
 
 #[tokio::test]
 async fn a_directory_is_listed_and_a_path_stated() {
-    let root = tempfile::tempdir().unwrap();
-    put(root.path(), "a.txt", "hello\n");
-    put(root.path(), "src/main.py", "print(1)\n");
-    put(root.path(), "B", "");
-    std::os::unix::fs::symlink("a.txt", root.path().join("link")).unwrap();
-    nix::unistd::mkfifo(&root.path().join("pipe"), nix::sys::stat::Mode::S_IRUSR).unwrap();
-    let (_doing, client) = going(Machine::at(root.path())).await;
-    let work = root.path().to_str().unwrap();
+    // In a directory of its own, whose parent is listed too.
+    let above = tempfile::tempdir().unwrap();
+    let root = above.path().join("work");
+    put(&root, "a.txt", "hello\n");
+    put(&root, "src/main.py", "print(1)\n");
+    put(&root, "B", "");
+    std::os::unix::fs::symlink("a.txt", root.join("link")).unwrap();
+    nix::unistd::mkfifo(&root.join("pipe"), nix::sys::stat::Mode::S_IRUSR).unwrap();
+    let (_doing, client) = going(Machine::at(&root)).await;
+    let work = root.to_str().unwrap();
 
     let listed = client.asks("env.list", json!({"path": "."})).await;
     assert_eq!(listed["path"], work);
@@ -51,11 +53,9 @@ async fn a_directory_is_listed_and_a_path_stated() {
         (&json!("main.py"), &json!(9))
     );
     // Anywhere on its machine, as a person looks around it.
-    let above = client.asks("env.list", json!({"path": ".."})).await;
-    assert_eq!(
-        above["path"],
-        root.path().parent().unwrap().to_str().unwrap()
-    );
+    let listed = client.asks("env.list", json!({"path": ".."})).await;
+    assert_eq!(listed["path"], above.path().to_str().unwrap());
+    assert_eq!(listed["entries"][0]["name"], "work");
     let gone = client.refused("env.stat", json!({"path": "nope"})).await;
     assert_eq!(gone, "No such file: nope");
     let nowhere = client
@@ -447,4 +447,40 @@ async fn an_environment_that_does_not_answer_is_given_up_on() {
     tokio::time::sleep(Duration::from_secs(5)).await;
     doing.ends();
     assert_eq!(asked.await.unwrap(), "That environment has closed.");
+}
+
+/// A write that hangs holds up those of its own file alone, and each no longer than it is waited
+/// for itself.
+#[tokio::test(start_paused = true)]
+async fn a_write_that_hangs_holds_up_no_other_file() {
+    let root = tempfile::tempdir().unwrap();
+    let (doing, client) = going(Machine::at(root.path())).await;
+    let client = Arc::new(client);
+    let began = tokio::time::Instant::now();
+    let writes = |path: &str| {
+        let (client, said) = (client.clone(), json!({"path": path, "data": b64("x")}));
+        tokio::spawn(async move {
+            let said = client.asked("env.write", client.here(said)).await;
+            (said, began.elapsed().as_secs())
+        })
+    };
+    *doing.machine(0).stuck.lock().unwrap() = true;
+    let mut same = Vec::new();
+    for _ in 0..5 {
+        same.push(writes("a"));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    *doing.machine(0).stuck.lock().unwrap() = false;
+    let (said, after) = writes("b").await.unwrap();
+    assert_eq!((&said["ok"], after), (&json!(true), 5));
+    *doing.machine(0).stuck.lock().unwrap() = true;
+    let late = "repo: the environment did not answer in time";
+    let mut waited = Vec::new();
+    for one in same {
+        let (said, after) = one.await.unwrap();
+        assert_eq!(said["why"], late, "{said}");
+        waited.push(after);
+    }
+    // The second has the file once the first is given up on; the others never do.
+    assert_eq!(waited, [120, 240, 122, 123, 124]);
 }

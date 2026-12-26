@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+use tokio::sync::OwnedMutexGuard;
 
 use super::{
     Answered, Desk, Env, PATIENCE, data, decoded, encoded, int, is_under, joined, members, named,
@@ -206,6 +207,23 @@ impl Env {
         Ok(found)
     }
 
+    /// Waits for whoever is writing a file to be done, and has it to itself until let go of. Two
+    /// names that a link makes one file are two here.
+    async fn writes(&self, at: &str) -> Result<OwnedMutexGuard<()>, Failure> {
+        let file = {
+            let mut writing = lock(&self.writing);
+            writing.retain(|_, one| one.strong_count() > 0);
+            let held = writing.entry(normal(at)).or_default();
+            held.upgrade().unwrap_or_else(|| {
+                let made = Arc::default();
+                *held = Arc::downgrade(&made);
+                made
+            })
+        };
+        self.on(async { Ok(file.lock_owned().await) }, PATIENCE)
+            .await
+    }
+
     /// One chunk of a file too large to keep, read where it is, with its etag the once.
     async fn ranged(
         &self,
@@ -332,7 +350,8 @@ impl Desk {
         env.needs("files")?;
         let path = path(said)?;
         let data = Arc::new(data(said)?);
-        let _alone = env.writing.lock().await;
+        let at = named(env.driver.workdir(), path);
+        let _alone = env.writes(&at).await?;
         if let Some(expected) = said.get("if_match").filter(|one| !one.is_null()) {
             let etag = match env.chunk(&self.files, path, 0, 0).await {
                 Ok(chunk) => chunk.etag,
@@ -343,7 +362,6 @@ impl Desk {
                 return Err(no(format!("{path} changed since you read it.")));
             }
         }
-        let at = named(env.driver.workdir(), path);
         env.on(env.driver.write(&at, &data), PATIENCE).await?;
         let found = env.file(path).await?;
         let etag = etag_of(data.clone()).await;

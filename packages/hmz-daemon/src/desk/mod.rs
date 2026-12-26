@@ -111,8 +111,8 @@ struct Env {
     top: Mutex<Option<String>>,
     /// The home of whoever is signed in there, once asked for.
     home: Mutex<Option<String>>,
-    /// Held as a file is written, from the look at what it replaces on.
-    writing: tokio::sync::Mutex<()>,
+    /// What is held as a file is written, from the look at what it replaces on, by its path.
+    writing: Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>,
 }
 
 impl Env {
@@ -135,7 +135,7 @@ impl Env {
             closed: CancellationToken::new(),
             top: Mutex::default(),
             home: Mutex::default(),
-            writing: tokio::sync::Mutex::default(),
+            writing: Mutex::default(),
         }
     }
 
