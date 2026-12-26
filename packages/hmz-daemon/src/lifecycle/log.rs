@@ -6,8 +6,12 @@
 
 use std::collections::VecDeque;
 use std::fmt::Display;
+use std::fs::OpenOptions;
 use std::io::Write;
-use std::sync::{Arc, Condvar, Mutex};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::api::{DaemonApp, Part};
@@ -19,6 +23,26 @@ use crate::store::secrets::utc_stamp;
 /// nothing that serves may fail for its log, as `eprintln!` has it.
 pub fn logs(said: impl Display) {
     let _ = std::io::stderr().write_all(format!("hmz-daemon: {said}\n").as_bytes());
+}
+
+/// Where a process of this one's that may outlive it writes what it prints, where this process's
+/// standard error ends with it.
+static OUTLIVING: OnceLock<Box<dyn Fn() -> PathBuf + Send + Sync>> = OnceLock::new();
+
+/// Has what may outlive this process write to the file this says, as each is started.
+pub fn outlive_in(file: impl Fn() -> PathBuf + Send + Sync + 'static) {
+    let _ = OUTLIVING.set(Box::new(file));
+}
+
+/// The standard error of a process that may outlive this one: a pipe that this one reads would
+/// fail whatever it prints as it ends what it opened.
+pub fn outliving() -> Stdio {
+    let Some(file) = OUTLIVING.get() else {
+        return Stdio::inherit();
+    };
+    let mut open = OpenOptions::new();
+    let open = open.append(true).create(true).mode(0o600).open(file());
+    open.map_or_else(|_| Stdio::null(), Stdio::from)
 }
 
 /// How many lines wait to be written, the latest.

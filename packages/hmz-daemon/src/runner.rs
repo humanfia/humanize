@@ -25,7 +25,7 @@ use crate::epic::Making;
 use crate::harness::Harnesses;
 use crate::host::Host;
 use crate::hosts::{holding, recorded};
-use crate::lifecycle::{logs, telemetry};
+use crate::lifecycle::{logs, outlive_in, telemetry};
 use crate::places::{Places, atomic_write, ensure_own_dir, ensure_private_dir};
 use crate::rpc::PROTOCOL_VERSION;
 use crate::run::epic::Epics;
@@ -44,6 +44,10 @@ const GRACE: Duration = Duration::from_secs(60);
 const RETOUCH: Duration = Duration::from_secs(3600);
 /// How long what it says last may take to go out.
 const LEAVING: Duration = Duration::from_secs(5);
+/// How long the driver processes are given to end once the link has closed: less than the start of
+/// another runner waits for this one's record, and more than one of a harness has before it is
+/// killed.
+const CLOSING: Duration = Duration::from_secs(22);
 /// How long a backup still going is let finish, which nothing else waits on.
 const BACKING: Duration = Duration::from_secs(15);
 
@@ -245,18 +249,23 @@ async fn carries(
     drop(linked);
     // Closed by whoever asked it to, and here once more, which waits for the runs to let go.
     host.close().await;
-    // One that is left has nobody to end it.
-    workers.end().await;
-    harnesses.close().await;
-    envs.close().await;
-    telemetry::flushed(LEAVING).await;
     // How it stood as it goes, which nobody can ask of it after.
     if let Some(peer) = link.taken() {
         let _ = peer.notify("went", carrier.status());
         peer.flush_then_close();
         let _ = tokio::time::timeout(LEAVING, peer.closed()).await;
     }
-    let _ = tokio::task::spawn_blocking(move || backups.wait(BACKING)).await;
+    // Only then: until its link closes the daemon answers for the slot with this host, which
+    // refuses everything. Whoever is started on it next waits for this one's record.
+    let left = async {
+        // One that is left has nobody to end it, and may run in an environment.
+        workers.end().await;
+        envs.close().await;
+    };
+    let ends = async { tokio::join!(harnesses.close(), left) };
+    let ends = tokio::time::timeout(CLOSING, ends);
+    let backs = tokio::task::spawn_blocking(move || backups.wait(BACKING));
+    let _ = tokio::join!(ends, backs, telemetry::flushed(LEAVING));
     Ok(())
 }
 
@@ -283,15 +292,18 @@ fn keeps(places: &Places, host: Weak<Host>) -> anyhow::Result<()> {
     }
     drop(writing);
     let log = places.machine.join("daemon.log");
+    let into = move || {
+        let run = host.upgrade().and_then(|host| host.record());
+        run.map_or_else(|| log.clone(), |run| run.join(HOST_LOG))
+    };
+    outlive_in(into.clone());
     std::thread::Builder::new()
         .name("kept".to_owned())
         .spawn(move || {
             let mut some = [0; 1 << 16];
             while let Ok(read @ 1..) = reading.read(&mut some) {
-                let run = host.upgrade().and_then(|host| host.record());
-                let into = run.map_or_else(|| log.clone(), |run| run.join(HOST_LOG));
                 let mut open = OpenOptions::new();
-                let open = open.append(true).create(true).mode(0o600).open(into);
+                let open = open.append(true).create(true).mode(0o600).open(into());
                 let _ = open.and_then(|mut into| into.write_all(&some[..read]));
             }
         })?;

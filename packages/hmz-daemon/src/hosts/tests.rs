@@ -136,9 +136,11 @@ impl Settling for Settled {
         if *lock(&self.fails) > 0 {
             *lock(&self.fails) -= 1;
             if *lock(&self.lasts) {
-                return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into());
+                let why = std::io::ErrorKind::PermissionDenied.into();
+                return Err(crate::epic::Unsettled::Own(why).into());
             }
-            return Err(std::io::Error::from_raw_os_error(libc::EIO).into());
+            let why = std::io::Error::from_raw_os_error(libc::EIO);
+            return Err(crate::epic::Unsettled::Own(why).into());
         }
         let held = lock(&self.held).take();
         if let Some(mut held) = held {

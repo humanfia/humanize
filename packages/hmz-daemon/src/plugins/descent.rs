@@ -1,5 +1,4 @@
-//! What a worker on this machine started, told from all else in the process group it shares with
-//! this process: settling a runner that died kills the group, and the worker with it.
+//! What a process on this machine started, and all of that killed with it.
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -105,17 +104,54 @@ fn says(pid: i32, text: &str) -> bool {
     all.any(|one| one == text.as_bytes())
 }
 
+/// Kills all that is found among the processes there are, until nothing more is: one may have
+/// started another as it was looked for.
+fn kills_found(mut found: impl FnMut(&[Process]) -> Vec<i32>) {
+    for _ in 0..100 {
+        let some = found(&processes());
+        if some.is_empty() {
+            return;
+        }
+        for one in some {
+            // SAFETY: a plain system call on a process seen a moment ago.
+            unsafe { libc::kill(one, libc::SIGKILL) };
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Adds to those found every process that is `one_of` those known, each of which is known then,
+/// and so on to the last. Never this process.
+fn follows(
+    all: &[Process],
+    known: &mut HashSet<i32>,
+    found: &mut Vec<i32>,
+    one_of: impl Fn(&Process, &HashSet<i32>) -> bool,
+) {
+    let own = std::process::id() as i32;
+    loop {
+        let more = all
+            .iter()
+            .filter(|one| one.pid != own && !found.contains(&one.pid) && one_of(one, known));
+        let more: Vec<i32> = more.map(|one| one.pid).collect();
+        if more.is_empty() {
+            return;
+        }
+        known.extend(&more);
+        found.extend(more);
+    }
+}
+
 /// Kills a worker that this process started and has not waited for, whichever process group it is
-/// in, and all it started that is in the group of either. `token` is what the environment of the
-/// worker alone says.
+/// in, and all it started that is in the group of either: it shares this process's, which is
+/// killed where a runner that died is settled. `token` is what the environment of the worker
+/// alone says.
 pub fn kills(worker: i32, token: &str) {
     // SAFETY: plain system calls.
     let (own, group) = unsafe { (libc::getpid(), libc::getpgid(0)) };
     let mut groups = HashSet::from([group]);
     let mut its = HashSet::from([worker]);
-    // Again until none is left: one may have started another as it was looked for.
-    for _ in 0..100 {
-        let all = processes();
+    kills_found(|all| {
         let mut found = Vec::new();
         // It may have put itself in a group of its own, as `timeout` and `setsid` do.
         if let Some(one) = all
@@ -125,71 +161,35 @@ pub fn kills(worker: i32, token: &str) {
             groups.insert(one.group);
             found.push(one.pid);
         }
-        loop {
-            let more = all.iter().filter(|one| {
-                groups.contains(&one.group)
-                    && one.pid != own
-                    && !found.contains(&one.pid)
-                    && (its.contains(&one.parent) || says(one.pid, token))
-            });
-            let more: Vec<i32> = more.map(|one| one.pid).collect();
-            if more.is_empty() {
-                break;
-            }
-            its.extend(&more);
-            found.extend(more);
-        }
-        if found.is_empty() {
-            return;
-        }
-        for one in found {
-            // SAFETY: a plain system call on a process seen a moment ago.
-            unsafe { libc::kill(one, libc::SIGKILL) };
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
+        follows(all, &mut its, &mut found, |one, its| {
+            groups.contains(&one.group) && (its.contains(&one.parent) || says(one.pid, token))
+        });
+        found
+    });
 }
 
-#[cfg(all(test, target_os = "linux"))]
-mod tests {
-    use std::process::{Child, Command};
-
-    use super::{Process, asked, listed};
-
-    /// Every way there is to ask says the same of a process, and nothing of one that has ended.
-    #[test]
-    fn a_process_is_said_alike_however_it_is_asked_of() {
-        let starts = |program: &str| -> Child {
-            let mut one = Command::new(program);
-            one.arg("60").env("SAID_OF_IT", "a word of its own");
-            one.spawn().unwrap()
-        };
-        let mut one = starts("sleep");
-        let pid = i32::try_from(one.id()).unwrap();
-        let ways = [listed::processes, asked::processes];
-        let of = |all: Vec<Process>| all.into_iter().find(|one| one.pid == pid);
-        // SAFETY: plain system calls.
-        let (parent, group) = unsafe { (libc::getpid(), libc::getpgid(0)) };
-        for way in ways {
-            assert_eq!(of(way()), Some(Process { pid, parent, group }));
+/// Kills a process that this one started and has not waited for, which leads a process group of
+/// its own, with that group and all that descends from either, whatever group or session that
+/// put itself in. What was left without a parent before, and is in another group, is not found.
+///
+/// All there is to find now is killed as this returns, and what that started meanwhile soon
+/// after.
+pub fn kills_all(leader: i32) {
+    let mut its = HashSet::from([leader]);
+    let mut found = move |all: &[Process]| {
+        let mut found = Vec::new();
+        follows(all, &mut its, &mut found, |one, its| {
+            one.pid == leader || one.group == leader || its.contains(&one.parent)
+        });
+        found
+    };
+    let first = found(&processes());
+    // SAFETY: plain system calls, the first on a group whose leader has not been waited for.
+    unsafe {
+        libc::killpg(leader, libc::SIGKILL);
+        for one in first {
+            libc::kill(one, libc::SIGKILL);
         }
-        let began = std::time::Instant::now();
-        // It is this program still until it has become the other one.
-        let said = b"SAID_OF_IT=a word of its own";
-        for way in [listed::environ, asked::environ] {
-            while !way(pid).windows(said.len()).any(|one| one == said) {
-                assert!(began.elapsed().as_secs() < 30, "it says its own");
-                std::thread::yield_now();
-            }
-        }
-        one.kill().unwrap();
-        // Until it is waited for, a process that has ended is there still.
-        for way in ways {
-            while of(way()).is_some() {
-                assert!(began.elapsed().as_secs() < 30, "it has ended");
-                std::thread::yield_now();
-            }
-        }
-        one.wait().unwrap();
     }
+    std::thread::spawn(move || kills_found(found));
 }

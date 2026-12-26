@@ -7,7 +7,6 @@ mod budget;
 mod calls;
 mod carrying;
 mod declares;
-mod descent;
 mod environments;
 mod epic;
 mod failing;

@@ -11,7 +11,8 @@ use serde_json::Value;
 use tokio::process::{Child, Command};
 use tokio::sync::watch;
 
-use super::{DiscoveredPlugin, launch};
+use super::{DiscoveredPlugin, descent, launch};
+use crate::lifecycle::outliving;
 
 /// How long a process whose standard input ended is given to end what it runs and go.
 const ENDING: Duration = Duration::from_secs(20);
@@ -52,7 +53,7 @@ impl Process {
             .args(&launch.args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit());
+            .stderr(outliving());
         if let Some(cwd) = &launch.cwd {
             command.current_dir(cwd);
         }
@@ -111,10 +112,10 @@ impl Process {
         }
     }
 
-    /// Ends it now, with every process it started in its session.
+    /// Ends it now, with every process it started, those in a session of their own among them.
     pub fn kill(&self) {
         if self.ended.borrow().is_none() {
-            kills(self.pid);
+            descent::kills_all(self.pid);
         }
     }
 
@@ -130,11 +131,6 @@ impl Process {
     }
 }
 
-fn kills(pid: i32) {
-    // SAFETY: a plain system call on a group whose leader has not been waited for.
-    unsafe { libc::killpg(pid, libc::SIGKILL) };
-}
-
 /// Waits for a process to end, however that comes about, and says how it did.
 async fn attended(
     mut child: Child,
@@ -143,14 +139,18 @@ async fn attended(
     tells: watch::Sender<Option<String>>,
     overdue: Overdue,
 ) {
-    let _ = overdue;
     let how = tokio::select! {
         how = child.wait() => how,
         () = peer.closed() => match tokio::time::timeout(ENDING, child.wait()).await {
             Ok(how) => how,
-            Err(_) => {
-                kills(pid);
+            Err(_) if overdue == Overdue::Killed => {
+                descent::kills_all(pid);
                 child.wait().await
+            }
+            // Let go of here, `child` neither kills it nor leaves it unreaped.
+            Err(_) => {
+                let _ = tells.send(Some("it still ends what it opened".to_owned()));
+                return;
             }
         },
     };

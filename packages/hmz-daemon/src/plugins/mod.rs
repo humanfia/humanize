@@ -1,5 +1,6 @@
 //! The packages installed: found by their `hmz.toml` alone, and started as processes.
 
+pub(crate) mod descent;
 mod driven;
 pub mod drivers;
 pub mod finding;

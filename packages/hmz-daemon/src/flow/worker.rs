@@ -12,7 +12,6 @@ use tokio::io::{AsyncRead, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::watch;
 
-use super::descent;
 use super::socket::Socket;
 use super::talk::{Dispatch, Fate, Talk};
 use super::there::There;
@@ -20,6 +19,7 @@ use super::workers::{Workers, over};
 use crate::going::Held;
 use crate::lifecycle::logs;
 use crate::places::Places;
+use crate::plugins::descent;
 use crate::plugins::python as interpreter;
 use crate::seam::Failure;
 use crate::seam::flow::Found;
