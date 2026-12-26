@@ -251,10 +251,21 @@ async fn forget(ask: Ask) -> RpcResult {
         }
         None => String::new(),
     };
+    let unforgotten = |why| RpcError::internal(format!("It cannot be forgotten: {why}."));
+    // Forgotten, nothing would close a host that the next daemon was left.
+    if host.as_ref().is_some_and(|one| !ask.app.hosts.closes(one)) {
+        return Err(unforgotten("the daemon is going".to_owned()));
+    }
     let forgot = aichan::kept(&ask.app).forgot(store::text(&one, "slot"), &record);
-    forgot.map_err(|why| RpcError::internal(format!("It cannot be forgotten: {why:#}.")))?;
-    if let Some(host) = host {
-        host.stop();
+    match (forgot, host) {
+        (Ok(()), Some(host)) => host.stop(),
+        (Ok(()), None) => {}
+        (Err(why), host) => {
+            if let Some(host) = host {
+                host.stays();
+            }
+            return Err(unforgotten(format!("{why:#}")));
+        }
     }
     Ok(json!({}))
 }
