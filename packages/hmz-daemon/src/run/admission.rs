@@ -17,7 +17,7 @@ use super::holding::{Reach, reach};
 use super::resuming::{Cap, left, picks};
 use super::roles::{Agents, Binding, labelled, openable, refused};
 use super::routes::Routes;
-use super::setting::{Strict, backup};
+use super::setting::{Settings, Strict, backup};
 use super::specs::EnvSpec;
 use super::taking::By;
 use crate::rpc::RpcError;
@@ -25,7 +25,6 @@ use crate::seam::Failure;
 use crate::seam::flow::{Admitted, Found, Launch};
 use crate::seam::money::Budget;
 use crate::seam::reach::{Nous, Prices, Route as Turn};
-use crate::store::settings::read_settings_json;
 
 /// The permission a role declares, as a harness is asked of it.
 fn permission(said: &hmz_wire::flow::Permission) -> Permission {
@@ -108,9 +107,8 @@ impl Admission {
             .describe(&found)
             .await
             .map_err(turned_down)?;
-        let settings_toml = grounds.places.settings_toml();
-        let settings = read_settings_json(&settings_toml)?;
-        let machines = Machines::of(&settings);
+        let settings = Settings::read(&grounds.places);
+        let machines = Machines::of(&settings.held);
         // Read once: a nous written meanwhile is the next run's.
         let book = grounds.books.read()?;
         let binding = Binding {
@@ -140,7 +138,7 @@ impl Admission {
                 )));
             }
         };
-        let strict = Strict::read(&settings);
+        let strict = settings.strict(&asked)?;
         let (picked, left) = {
             let (epics, workspace) = (grounds.places.epics_dir(), workspace.to_owned());
             let (canonical, named) = (spec.r#ref.clone(), named.clone());
@@ -167,7 +165,7 @@ impl Admission {
                 let names = all.iter().filter_map(Value::as_str);
                 names.map(str::to_owned).collect()
             });
-        let backup = backup(&settings, targets.as_deref())?;
+        let backup = backup(&settings.held, targets.as_deref())?;
 
         let there = grounds.drivers.envs();
         let reach = reach(workspace, &spec, &envs, &there, &machines, &*grounds.checks).await;
@@ -188,6 +186,7 @@ impl Admission {
             .filter(|one| !pooled(&one.role))
             .cloned()
             .collect();
+        let settings_toml = grounds.places.settings_toml();
         openable(&single, &there, &machines, &settings_toml.to_string_lossy())?;
         Ok(Self {
             grounds,

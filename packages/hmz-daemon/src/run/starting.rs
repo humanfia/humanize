@@ -9,13 +9,12 @@ use serde_json::{Map, Value, json};
 
 use super::admission::{Grounds, check};
 use super::remembering::{Setup, remembers};
-use super::setting::Strict;
+use super::setting::Settings;
 use super::specs::parse_envs;
-use super::{drivers::Machines, parts};
+use super::{budget, drivers::Machines, parts};
 use crate::api::Ask;
 use crate::rpc::{RpcError, RpcResult};
 use crate::session::lock;
-use crate::store::settings::read_settings_json;
 
 /// From which protocol on a runner says what each start it takes is called.
 const NAMING: (u64, u64) = (4, 5);
@@ -55,9 +54,9 @@ pub async fn checks(
         None | Some(Value::Null) => {}
         Some(Value::String(at)) if at.is_empty() => {}
         Some(Value::String(at)) => {
-            let settings = read_settings_json(&grounds.places.settings_toml())?;
+            let settings = Settings::read(&grounds.places);
             let given = [format!("flow_env={at}")];
-            parse_envs(&given, &*grounds.drivers, &Machines::of(&settings))
+            parse_envs(&given, &*grounds.drivers, &Machines::of(&settings.held))
                 .map_err(RpcError::bad_request)?;
         }
         Some(_) => return Err(RpcError::bad_request("flow_env must be a string.")),
@@ -100,9 +99,13 @@ pub async fn start(ask: Ask) -> RpcResult {
         Some(ask.app.hosts.handing(&hosted.workspace, &attempt, &sub)?)
     };
     if !hosted.older {
-        let strict = Strict::read(&read_settings_json(&places.settings_toml())?);
+        let budget = said.get("budget").and_then(Value::as_object);
+        let asked = budget.and_then(|said| budget::read(said).ok());
+        let strict = Settings::read(places).strict(&asked.unwrap_or_default());
+        // Where that cannot be known, a runner that could not hold one strictly takes no start.
+        let level = strict.map_or(Strictness::Exact, |one| one.level);
         let protocol = hosted.said.get("protocol").and_then(Value::as_str);
-        speaks(protocol.unwrap_or(""), strict.level)?;
+        speaks(protocol.unwrap_or(""), level)?;
     }
     let grounds = parts::checking(&ask.app, workspace);
     let setup = checks(&grounds, workspace, &said).await?;

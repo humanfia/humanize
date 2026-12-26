@@ -115,6 +115,26 @@ fn a_malformed_flow_env_is_refused() {
     home.stops("");
 }
 
+/// REQ-DAEMON-024: a settings file nobody can read refuses only what would write it, and what is
+/// wrong with a start is said as ever.
+#[test]
+fn a_settings_file_left_half_edited_hides_nothing() {
+    let mut home = Home::new("");
+    let sub = home.attach("");
+    let at = home.env.settings_toml();
+    let broken = "[look]\nno line of TOML\n";
+    std::fs::write(&at, broken).unwrap();
+    for given in ["", "near/tmp"] {
+        let said = home.refused("epic.start", json!({"sub": sub, "flow_env": given}));
+        assert_eq!(said, (409, "a flow to start is named".to_owned()));
+    }
+    let given = json!({"sub": sub, "flow": "x"});
+    let (_, why) = home.refused("epic.start", given);
+    assert!(!why.contains("settings.toml"), "{why}");
+    assert_eq!(std::fs::read_to_string(&at).unwrap(), broken);
+    home.stops("");
+}
+
 /// REQ-DAEMON-005: what is no start of this host's is refused 409, or 410 where nothing is
 /// attached.
 #[test]

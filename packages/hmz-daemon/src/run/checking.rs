@@ -246,3 +246,34 @@ async fn a_start_is_remembered_where_it_is_asked_to_be() {
         assert_eq!(setup, Ok(None));
     }
 }
+
+/// REQ-DAEMON-024: settings that cannot be read are nothing set, but where what they say of the
+/// start has to be known: whether its cost limit is held strictly, and what it would write.
+#[tokio::test]
+async fn settings_nobody_can_read_stand_in_the_way_of_what_needs_them() {
+    let home = Home::new();
+    let at = home.places.settings_toml();
+    let broken = format!("{SETTINGS}\nno line of TOML\n");
+    std::fs::write(&at, &broken).unwrap();
+    let start = async |more| checks(&home.grounds, home.work(), &said(more)).await;
+    for budget in [json!({"duration": 60}), json!({"cost": "inf"})] {
+        assert_eq!(start(json!({"budget": budget})).await, Ok(None));
+    }
+    // What is wrong with it is said as ever.
+    let why = start(json!({"flow": "ghost"})).await.unwrap_err();
+    assert_eq!(why.message, "there is no flow ghost");
+    let why = start(json!({"flow_env": "ssh@gpu-box"})).await.unwrap_err();
+    assert_eq!(why.code, 400);
+
+    let why = start(json!({})).await.unwrap_err();
+    assert_eq!(why.code, 409);
+    let named = at.to_string_lossy();
+    assert!(
+        why.message.contains(&*named) && why.message.contains("strict"),
+        "{}",
+        why.message
+    );
+    let why = start(json!({"budget": {"duration": 60}, "remember": true}));
+    assert!(why.await.unwrap_err().message.contains(&*named));
+    assert_eq!(std::fs::read_to_string(&at).unwrap(), broken);
+}

@@ -6,11 +6,47 @@ use hmz_wire::harness::Strictness;
 use regex::Regex;
 use serde_json::{Value, json};
 
+use super::budget;
 use super::roles::refused;
+use crate::places::Places;
 use crate::seam::Failure;
+use crate::store::settings::read_settings_json;
 
 /// The setting that holds every finite cost limit strictly.
 const STRICT: &str = "strict_cost_caps";
+
+/// The settings of this machine, as a start reads them.
+pub struct Settings {
+    /// What they set: nothing, where their file cannot be read.
+    pub held: Value,
+    /// The file, where it cannot be read.
+    unread: Option<String>,
+}
+
+impl Settings {
+    pub fn read(places: &Places) -> Self {
+        let at = places.settings_toml();
+        match read_settings_json(&at) {
+            Ok(held) => Self { held, unread: None },
+            Err(_) => Self {
+                held: json!({}),
+                unread: Some(at.to_string_lossy().into_owned()),
+            },
+        }
+    }
+
+    /// How strictly a run that may spend `asked` holds its cost limit. Refused where it has one
+    /// and what holds it cannot be read: a limit that was to be strict must not read as loose.
+    pub fn strict(&self, asked: &budget::Asked) -> Result<Strict, Failure> {
+        match &self.unread {
+            Some(at) if asked.capped().is_some() => Err(refused(format!(
+                "whether its cost limit is to be held strictly cannot be known: {at} cannot be \
+                 read; correct or remove it, or start with budget.cost=inf"
+            ))),
+            _ => Ok(Strict::read(&self.held)),
+        }
+    }
+}
 
 /// How strictly a run holds its finite cost limits, and which layer of the settings said so.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
