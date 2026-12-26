@@ -256,6 +256,12 @@ fn waiting(listener: &UnixListener) -> Option<UnixStream> {
 #[cfg(test)]
 pub mod strangers {
     use std::cell::Cell;
+    use std::path::Path;
+    use std::time::Duration;
+
+    use serde_json::json;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::net::UnixStream;
 
     thread_local! {
         /// Whose every process that this thread has a socket to is, where not whoever's it is.
@@ -277,12 +283,26 @@ pub mod strangers {
             OTHER.set(None);
         }
     }
+
+    /// Whether a client that greets what listens there is answered, rather than closed.
+    pub async fn is_answered(at: &Path) -> bool {
+        let mut client = UnixStream::connect(at).await.unwrap();
+        let hello = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "session.hello", "params": {
+                "protocol": crate::rpc::PROTOCOL_VERSION, "client": {"name": "", "kind": "cli"},
+            },
+        });
+        // One closed already is not written to.
+        let _ = client.write_all(format!("{hello}\n").as_bytes()).await;
+        let mut heard = [0; 1];
+        let read = client.read(&mut heard);
+        let read = tokio::time::timeout(Duration::from_secs(20), read).await;
+        read.expect("it is answered or closed").unwrap_or(0) == 1
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-
     use super::*;
 
     /// REQ-DAEMON-015: a connection from another user is closed, and its greeting not answered,
@@ -294,25 +314,10 @@ mod tests {
         let app = DaemonApp::new(Places::under(root.path()));
         let listener = UnixListener::bind(&at).unwrap();
         tokio::spawn(async move { takes(&app, listener, None).await });
-        let greets = async || {
-            let mut client = UnixStream::connect(&at).await.unwrap();
-            let hello = json!({
-                "jsonrpc": "2.0", "id": 1, "method": "session.hello", "params": {
-                    "protocol": PROTOCOL_VERSION, "client": {"name": "", "kind": "cli"},
-                },
-            });
-            let hello = format!("{hello}\n");
-            // One closed already is not written to.
-            let _ = client.write_all(hello.as_bytes()).await;
-            let mut heard = [0; 1];
-            let read = client.read(&mut heard);
-            let read = tokio::time::timeout(Duration::from_secs(20), read).await;
-            read.expect("it is answered or closed").unwrap_or(0)
-        };
-        let strangers = strangers::Strangers::all();
-        assert_eq!(greets().await, 0);
-        drop(strangers);
-        assert_eq!(greets().await, 1);
+        let others = strangers::Strangers::all();
+        assert!(!strangers::is_answered(&at).await);
+        drop(others);
+        assert!(strangers::is_answered(&at).await);
     }
 
     /// REQ-DAEMON-027: whoever connected as the daemon looked whether to go is there to be
