@@ -8,12 +8,17 @@ use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 
-use hmz_daemon::seam::reach::Envs;
+use hmz_daemon::seam::env::EnvDriver;
+use hmz_daemon::seam::reach::{Controller, Envs};
+use nix::sys::signal::{Signal, killpg};
+use nix::unistd::Pid;
 use proptest::prelude::*;
 
 use crate::common::partial::Partial;
-use crate::home::Home;
+use crate::controller::{Double, Over};
+use crate::home::{Home, soon};
 
 /// A repository, and the home of the environments opened in it.
 struct Tree {
@@ -244,6 +249,27 @@ async fn req_daemon_034_what_is_ignored_where_a_file_was_is_left() {
     }
 }
 
+/// An ignored directory with nothing in it has nothing to lose to a file of the commit.
+#[tokio::test]
+async fn an_empty_ignored_directory_gives_way_to_a_file() {
+    let tree = Tree::new();
+    for name in ["a", "b", "c/x"] {
+        tree.puts(name, "then\n");
+    }
+    tree.commits();
+    tree.puts(".gitignore", "void/\nb/\n");
+    for name in ["a", "b", "c/x"] {
+        fs::remove_file(tree.at.join(name)).unwrap();
+        fs::create_dir_all(tree.at.join(name).join("deep/void")).unwrap();
+    }
+    tree.puts("a/x", "now\n");
+    tree.rewinds("", "HEAD", false).await.unwrap();
+    for name in ["a", "b", "c/x"] {
+        assert_eq!(tree.reads(name).as_deref(), Some("then\n"), "{name}");
+    }
+    assert_eq!(tree.git(&["status", "--porcelain"]), "");
+}
+
 /// A workspace may be any directory of its repository, and has its `.hmz/` in it. That one and the
 /// one at the top are left alone, and any other is files as others are.
 #[tokio::test]
@@ -413,6 +439,182 @@ async fn req_daemon_034_a_rewind_that_fails_half_way_loses_nothing_untracked() {
     tree.rewinds("", "HEAD~1", false).await.unwrap();
     assert_eq!(tree.reads("a").as_deref(), Some("one\n"));
     assert_eq!(tree.reads("loose"), None);
+}
+
+/// A repository on a machine whose programs may be others than they are here.
+struct Afar {
+    tree: Tree,
+    double: Arc<Double>,
+    env: Arc<dyn EnvDriver>,
+}
+
+impl Afar {
+    async fn new() -> Self {
+        let machine = "[runtimes.double.b.sandbox]\ntarget = \"ssh://box\"\nmanaged = false\n";
+        let double = Arc::<Double>::default();
+        let over: Arc<dyn Controller> = Arc::new(Over(double.clone()));
+        let home = Home::with(machine, Some(over));
+        let at = home.work();
+        *double.state.lock().unwrap() = Some(at.with_file_name("theirs"));
+        asks(&at, &["init", "-q", "-b", "main"]);
+        let env = soon(home.envs.open(&home.spec("b"))).await.unwrap();
+        let tree = Tree { home, at };
+        Self { tree, double, env }
+    }
+
+    /// Has a program there be this script, in which `$0` is a name for what it is instead of.
+    fn has(&self, program: &str, script: &str) {
+        let bin = self.tree.at.with_file_name("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let real = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+            .map(|one| one.join(program))
+            .find(|one| one.is_file())
+            .unwrap();
+        let said = script.replace("$0", real.to_str().unwrap());
+        fs::write(bin.join(program), format!("#!/bin/sh\n{said}\n")).unwrap();
+        fs::set_permissions(bin.join(program), fs::Permissions::from_mode(0o755)).unwrap();
+        let path = std::env::var("PATH").unwrap();
+        *self.double.path.lock().unwrap() = Some(format!("{}:{path}", bin.display()));
+    }
+
+    /// Has every program there be what it is here.
+    fn mends(&self) {
+        *self.double.path.lock().unwrap() = None;
+    }
+}
+
+/// Killed at any step with nothing told to it, a rewind leaves a repository every git works in, and
+/// so does the next one.
+#[tokio::test]
+async fn a_rewind_killed_half_way_is_in_the_way_of_nothing() {
+    for (program, at) in [
+        ("git", "ls-tree"),
+        ("git", "status"),
+        ("git", "-u"),
+        ("git", "clean"),
+        ("mv", ""),
+        ("git", "update-ref"),
+    ] {
+        let afar = Afar::new().await;
+        let tree = &afar.tree;
+        for name in ["a", "b"] {
+            tree.puts(name, "one\n");
+        }
+        tree.commits();
+        tree.puts("a", "two\n");
+        tree.puts(".gitignore", "*.env\n");
+        tree.commits();
+        tree.puts("my.env", "mine\n");
+        tree.puts("loose", "mine\n");
+        let pid = tree.at.join(".git/pid");
+        let stalls = format!(
+            "case \" $* \" in *\" {at}\"*) cut -d' ' -f5 /proc/$$/stat >'{}'; exec sleep 60 ;; esac\n\
+             exec '$0' \"$@\"",
+            pid.display()
+        );
+        afar.has(program, &stalls);
+        let kills = async {
+            let pid = tree.home.pid(".git/pid").await;
+            killpg(Pid::from_raw(pid), Signal::SIGKILL).unwrap();
+        };
+        let (said, ()) =
+            soon(async { tokio::join!(afar.env.rewind("HEAD~1", false), kills) }).await;
+        assert!(said.is_err(), "{at}");
+        fs::remove_file(pid).unwrap();
+        afar.mends();
+
+        // The index is locked for no longer than it takes to put another in its place.
+        if program == "git" {
+            assert!(!tree.at.join(".git/index.lock").exists(), "{at}");
+            tree.puts("new", "new\n");
+            tree.git(&["add", "new"]);
+            tree.git(&["commit", "-qm", "three"]);
+            tree.git(&["reset", "-q", "--soft", "HEAD~1"]);
+        }
+        let to = tree.git(&["rev-list", "--max-parents=0", "HEAD"]);
+        afar.env.rewind(to.trim(), false).await.unwrap();
+        for name in ["a", "b"] {
+            assert_eq!(tree.reads(name).as_deref(), Some("one\n"), "{at}");
+        }
+        assert_eq!(tree.reads("loose"), None);
+        assert_eq!(tree.git(&["diff", "HEAD", "--name-only"]), "", "{at}");
+        assert!(!tree.at.join(".git/index.lock").exists(), "{at}");
+
+        // What the one killed left beside the index goes with the first to come an hour later.
+        let left: Vec<PathBuf> = fs::read_dir(tree.at.join(".git"))
+            .unwrap()
+            .map(|one| one.unwrap().path())
+            .filter(|one| one.to_str().unwrap().contains("index."))
+            .collect();
+        let then = std::time::SystemTime::now() - std::time::Duration::from_hours(2);
+        for one in left {
+            let file = fs::File::options().write(true).open(one).unwrap();
+            file.set_modified(then).unwrap();
+        }
+        afar.env.rewind("HEAD", false).await.unwrap();
+        assert!(tree.is_tidy(), "{at}");
+        afar.env.close().await;
+    }
+}
+
+/// Two at once are not each in the other's files.
+#[tokio::test]
+async fn a_rewind_under_way_is_left_to_be_done() {
+    let afar = Afar::new().await;
+    let tree = &afar.tree;
+    tree.puts("a", "one\n");
+    tree.commits();
+    tree.puts("a", "two\n");
+    let waits = "case \" $* \" in *\" clean \"*) cut -d' ' -f5 /proc/$$/stat >.git/pid
+        while [ -e .git/pid ]; do sleep 0.1; done ;; esac\nexec '$0' \"$@\"";
+    afar.has("git", waits);
+    let other = async {
+        tree.home.pid(".git/pid").await;
+        let said = tree.rewinds("", "HEAD", false).await;
+        fs::remove_file(tree.at.join(".git/pid")).unwrap();
+        said.unwrap_err()
+    };
+    let (said, why) = soon(async { tokio::join!(afar.env.rewind("HEAD", false), other) }).await;
+    said.unwrap();
+    assert!(why.contains("another rewind"), "{why}");
+    assert_eq!(tree.reads("a").as_deref(), Some("one\n"));
+    assert!(tree.is_tidy());
+    afar.env.close().await;
+}
+
+/// On a full disk some awks and seds write nothing and say that all is well.
+#[tokio::test]
+async fn req_daemon_034_nothing_is_lost_to_a_list_that_could_not_be_written() {
+    let quiet = "[ ! -f /proc/self/fd/1 ] || exec >/dev/full 2>/dev/null\n'$0' \"$@\"\nexit 0";
+    let loud = "[ ! -f /proc/self/fd/1 ] || exec >/dev/full\nexec '$0' \"$@\"";
+    for is_full in [false, true] {
+        let afar = Afar::new().await;
+        let tree = &afar.tree;
+        for name in ["a", "kept/x"] {
+            tree.puts(name, "one\n");
+        }
+        tree.commits();
+        tree.git(&["rm", "-q", "--cached", "kept/x"]);
+        tree.puts(".gitignore", "*.env\nkept/\n");
+        let mine = [".env", "kept/x", "sub/my.env", ".hmz/f", "a"];
+        for name in mine {
+            tree.puts(name, "mine\n");
+        }
+        afar.has("awk", quiet);
+        afar.has("sed", quiet);
+        if is_full {
+            afar.has("cat", loud);
+        }
+        let said = afar.env.rewind("HEAD", false).await;
+        assert_eq!(said.is_err(), is_full, "{said:?}");
+        for name in &mine[..4] {
+            assert_eq!(tree.reads(name).as_deref(), Some("mine\n"), "{name}");
+        }
+        let a = if is_full { "mine\n" } else { "one\n" };
+        assert_eq!(tree.reads("a").as_deref(), Some(a));
+        assert!(tree.is_tidy());
+        afar.env.close().await;
+    }
 }
 
 /// A copy made of a linked worktree lacks what its repository does, and gets it where that would.
