@@ -107,3 +107,9 @@ def _held(package: str, stubs: Path, allowlist: Path | None) -> None:
         timeout=240,
     )
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_an_earlier_driver_still_finds_a_name_the_engine_offers_no_more() -> None:
+    engine = importlib.import_module("hmz.harnessdrivers.engine")
+    assert engine.ReflectiveToolProtocol.__name__ == "ReflectiveToolProtocol"
+    assert "ReflectiveToolProtocol" not in engine.__all__

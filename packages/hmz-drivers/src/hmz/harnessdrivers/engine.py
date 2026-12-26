@@ -333,6 +333,8 @@ _WRITTEN = {
     "Question": "hmz.coganchor.agents.event",
     "ReflectiveCommand": "hmz.drivers._internal.model.reflective",
     "ReflectiveTool": "hmz.drivers._internal.model.reflective",
+    # Not offered: a driver written for an earlier release may import it by name.
+    "ReflectiveToolProtocol": "hmz.coganchor.types",
     "SERVICE_TIERS": "hmz.coganchor.agents.config",
     "SKILLS": "hmz.coganchor.agents.skills",
     "SUBAGENTS": "hmz.coganchor.agents.hooks",
