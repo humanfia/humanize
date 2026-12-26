@@ -292,7 +292,10 @@ impl Session {
         let done = outcome.is_ok();
         call.settled(outcome.map_err(Into::into));
         answered.cancel();
-        if let Some(told) = opens.as_ref().and_then(|sub| lock(&self.notices).get(sub).cloned()) {
+        if let Some(told) = opens
+            .as_ref()
+            .and_then(|sub| lock(&self.notices).get(sub).cloned())
+        {
             told.notify_one();
         }
         if let Some(sub) = opens.and_then(|sub| lock(&self.subs).get(&sub).cloned()) {
