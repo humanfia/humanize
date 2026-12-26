@@ -47,6 +47,10 @@ def serve(method: str, params: dict) -> object:
         case "install.check":
             here = not (HERE / "missing").exists()
             return {"installed": here, "missing": "" if here else "it", "ready": here}
+        case "agent.check":
+            held = {"holder": "native", "why": ""}
+            answer = {"counting": "exact", "uncounted": "", "unheld": ""}
+            return {**answer, "prediction": held}
         case "models.list":
             name = params["account"]["name"] if params["account"] else ""
             while (HERE / f"{name}.wait").exists():

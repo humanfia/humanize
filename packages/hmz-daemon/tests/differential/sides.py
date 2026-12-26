@@ -69,6 +69,10 @@ def listener(at: Path) -> int | None:
         return struct.unpack("3i", said)[0]
 
 
+class Elsewhere(Exception):  # noqa: N818 -- nothing failed
+    """A case found that this machine has not what it needs, which it says."""
+
+
 class Session:
     """One session with a daemon, whose every message is kept."""
 
@@ -125,17 +129,24 @@ class Session:
                 break
             if said is None:
                 break
-            params = said["params"]
-            message = params.get("message", params)
-            self._kept.append(
-                {"session": self.name, "sub": params["sub"], "told": message}
-            )
+            message = self._takes(said)
             if is_it(message):
                 return message
         last = "\n".join(
             json.dumps(one)[:700] for one in self._kept[-24:] if "stands" not in one
         )
         raise AssertionError(f"what was waited for never came; last:\n{last}")
+
+    def catches_up(self) -> None:
+        """Takes in what it was told before the last answer it was given, and not waited for."""
+        while self._told:
+            self._takes(self._told.popleft())
+
+    def _takes(self, said: dict[str, Any]) -> dict[str, Any]:
+        params = said["params"]
+        message = params.get("message", params)
+        self._kept.append({"session": self.name, "sub": params["sub"], "told": message})
+        return message
 
     def close(self) -> None:
         self._socket.close()
@@ -189,7 +200,7 @@ class Side:
 
     def __exit__(self, kind: object, *_: object) -> None:
         self.stop()
-        if kind is not None:
+        if kind not in {None, Elsewhere}:
             for one in ("state/hmz/daemon.log", "daemon.out"):
                 with contextlib.suppress(OSError):
                     print(

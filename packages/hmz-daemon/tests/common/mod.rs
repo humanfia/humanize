@@ -140,12 +140,17 @@ impl IsolatedEnv {
     }
 
     /// Starts the daemon as [`IsolatedEnv::cmd`] would, but for what a test sets on it.
-    pub fn spawns(&self, mut command: Command) -> DaemonGuard {
+    pub fn spawns(&self, command: Command) -> DaemonGuard {
+        self.spawn_logging(command, Stdio::piped())
+    }
+
+    /// As [`Self::spawns`], with its log going where it is said.
+    pub fn spawn_logging(&self, mut command: Command, log: Stdio) -> DaemonGuard {
         self.learned();
         let child = command
             .arg("run")
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(log)
             .spawn()
             .unwrap();
         let mut daemon = DaemonGuard(child);
@@ -219,6 +224,11 @@ pub fn double(name: &str) -> PathBuf {
         .join(name)
 }
 
+/// How long nothing is told before nothing is taken to come.
+const QUIET: Duration = Duration::from_secs(5);
+/// How long a call may take to be answered on a machine with much else to do.
+const ANSWERED: Duration = Duration::from_secs(60);
+
 pub struct RpcClient {
     pub reader: BufReader<UnixStream>,
     writer: UnixStream,
@@ -230,9 +240,7 @@ pub struct RpcClient {
 impl RpcClient {
     pub fn connect(path: &Path) -> Self {
         let stream = UnixStream::connect(path).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
+        stream.set_read_timeout(Some(QUIET)).unwrap();
         let writer = stream.try_clone().unwrap();
         Self {
             reader: BufReader::new(stream),
@@ -290,9 +298,11 @@ impl RpcClient {
             "params": params,
         });
         self.send_raw(&req.to_string());
+        self.writer.set_read_timeout(Some(ANSWERED)).unwrap();
         loop {
             let msg = self.read_json();
             if msg.get("id").and_then(Value::as_u64) == Some(id) {
+                self.writer.set_read_timeout(Some(QUIET)).unwrap();
                 contract::answered(method, &msg);
                 return msg;
             }

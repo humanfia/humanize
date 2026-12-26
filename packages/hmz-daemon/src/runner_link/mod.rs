@@ -54,6 +54,7 @@ use tokio::net::UnixStream;
 
 use crate::host::{Host, answered};
 use crate::hosts::CLOSED;
+use crate::lifecycle::logs;
 use crate::places::reached;
 use crate::rpc::PROTOCOL_VERSION;
 use told::told;
@@ -145,7 +146,13 @@ impl Carrier {
                 self.host.detach(&client);
                 json!({})
             }
-            "status" => self.status(),
+            "status" => {
+                let mut stands = self.status();
+                if said.get("asked") == Some(&json!(true)) {
+                    self.host.when_asked(&mut stands["pending"]);
+                }
+                stands
+            }
             "detach_all" => json!({"let_go": self.host.detach_all()}),
             does => {
                 let why = format!("There is no method {does}.");
@@ -230,7 +237,7 @@ impl Link {
             }
             Err(Some(why)) => {
                 if !std::mem::replace(&mut self.refused, true) {
-                    eprintln!("hmz-daemon: {why}");
+                    logs(why);
                 }
                 self.next = Instant::now() + REFUSED;
             }

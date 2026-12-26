@@ -41,13 +41,15 @@ pub async fn checks(
         why.code = conflict(why.code);
         why
     };
+    let mut declared = None;
     if !flow.starts_with("git+") {
-        check(grounds, workspace, said).await.map_err(refused)?;
+        let checked = check(grounds, workspace, said).await.map_err(refused)?;
+        declared = Some(checked.1.declared().1.clone());
     }
     if said.get("remember") != Some(&Value::Bool(true)) {
         return Ok(None);
     }
-    let setup = remembers(grounds, workspace, said).await;
+    let setup = remembers(grounds, workspace, said, declared).await;
     setup.map(Some).map_err(refused)
 }
 

@@ -115,15 +115,63 @@ result = await sweep(task, agents={}, envs={}, params=SweepParams(), pools={"box
 
 ## Test a flow with pools
 
-`run_fake` opens an empty fake environment per acquire, sized to what the acquire asks for. To script what an acquire gets, pass a function per pool role:
+Move what the flow does with its machines into a function that takes the pool:
 
 ```python
-from hmz.sdk import fakes
+async def measured(source: bytes, benches: Benches) -> list[str]:
+    async def bench(gpus: int) -> str:
+        async with benches.acquire(gpu_count=gpus) as box:
+            await box.write("kernel.cu", source)
+            _, out, _ = await box.exec("nvcc -O3 kernel.cu -o k && ./k")
+            return out
 
-
-async def opened(role):
-    return fakes.FakeEnvDriver(gpu_count=role.gpu_count, run=answers)
-
-
-await fakes.run_fake(tune, pools={"benches": opened})
+    return await asyncio.gather(*(bench(gpus) for gpus in (2, 4, 4, 8)))
 ```
+
+The flow is then `return await measured(await repo.read("kernel.cu"), benches)`. Test the function with a pool of your own, whose `acquire` gives a stand-in for a machine:
+
+```python
+# tests/test_tune.py
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from tune import measured
+
+
+class Bench:
+    """Stands in for a machine, and says how many GPUs it was acquired with."""
+
+    def __init__(self, gpus: int) -> None:
+        self.gpus = gpus
+        self.files: dict[str, bytes] = {}
+
+    async def write(self, path: str, data: bytes) -> None:
+        self.files[path] = data
+
+    async def exec(self, command: str) -> tuple[int, str, str]:
+        assert "kernel.cu" in self.files
+        return 0, f"{self.gpus} GPUs", ""
+
+
+class Benches:
+    """Stands in for the pool, and counts what is held."""
+
+    def __init__(self) -> None:
+        self.held = 0
+
+    @asynccontextmanager
+    async def acquire(self, *, gpu_count: int) -> AsyncIterator[Bench]:
+        self.held += gpu_count
+        yield Bench(gpu_count)
+        self.held -= gpu_count
+
+
+def test_every_bench_is_measured_and_released() -> None:
+    benches = Benches()
+
+    assert asyncio.run(measured(b"kernel", benches)) == ["2 GPUs", "4 GPUs", "4 GPUs", "8 GPUs"]
+    assert benches.held == 0
+```
+
+A stand-in holds the flow to no cap. To test the caps, run the flow on the runtime you mean to use. See [Test a flow](testing.md).

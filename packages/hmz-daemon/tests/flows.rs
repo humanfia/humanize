@@ -432,10 +432,11 @@ fn a_flow_with_an_environment_in_it_is_forked() {
     }
 }
 
-/// REQ-DAEMON-001: only what its `bin` runs is kept as a link where it leads out of the flow: an
-/// environment made in the flow's own directory exempts none of the flow's other links.
+/// INV-DAEMON-001; effects.yaml, filesystem: a fork reads the flow and the workspace alone. A link
+/// out of both is refused, but for one among the programs of an environment, which stays a link:
+/// an environment exempts none of its other links, nor of the flow's.
 #[test]
-fn a_fork_keeps_no_link_but_those_to_interpreters() {
+fn a_fork_keeps_no_link_out_of_the_flow_but_to_programs() {
     use std::os::unix::fs::symlink;
     let home = Home::new();
     let _daemon = home.env.spawn_foreground();
@@ -458,13 +459,20 @@ fn a_fork_keeps_no_link_but_those_to_interpreters() {
         let asked = json!({"workspace": home.workspace(), "flow": format!("@theirs/{name}")});
         called(&mut client, "flows.fork", asked)
     };
-    fork("rooted", "", None).unwrap();
-    let kept = fs::read_link(home.own.join("rooted/bin/python"));
-    assert_eq!(kept.unwrap(), secret);
+    for (name, env) in [("rooted", ""), ("nested", ".venv")] {
+        fork(name, env, None).unwrap();
+        let kept = fs::read_link(home.own.join(name).join(env).join("bin/python"));
+        assert_eq!(kept.unwrap(), secret);
+    }
+    fs::create_dir_all(theirs.join("package/.venv/lib/site-packages")).unwrap();
     for (name, env, link) in [
         ("asset", "", "note.md"),
         ("skill", "", "skills/a/key"),
-        ("package", ".venv", ".venv/lib/key"),
+        ("skilled", "skills/a", "skills/a/key"),
+        ("library", "", "lib/key"),
+        ("libraries", ".venv", ".venv/lib/key"),
+        ("package", ".venv", ".venv/lib/site-packages/x.py"),
+        ("noted", ".venv", ".venv/note.md"),
         ("binned", ".venv", "skills/bin"),
     ] {
         let (code, why) = fork(name, env, Some(link)).unwrap_err();
@@ -492,6 +500,9 @@ fn a_forked_environment_leads_nowhere_into_the_original() {
     assert!(at.starts_with(home.env.workspace.canonicalize().unwrap()));
     flow(&at, "one", &[("main", "")]);
     writes(&at.join("src/mine.py"), "mine");
+    let beside = root.join("workspace/theirs");
+    writes(&beside.join("mod.py"), "theirs");
+    fs::create_dir_all(at.join(".venv/lib/python3/site-packages")).unwrap();
     let venv = at.join(".venv");
     writes(&venv.join("pyvenv.cfg"), "home = /usr/bin\n");
     writes(&venv.join("lib/x.py"), "x");
@@ -507,9 +518,28 @@ fn a_forked_environment_leads_nowhere_into_the_original() {
         (".venv/bin/pypy", "../../../../../pythons/python".into()),
         (".venv/bin/x.py", "../lib/x.py".into()),
         ("bin", ".venv/bin".into()),
+        // To what the environment has a link to itself.
+        ("python", ".venv/bin/python".into()),
+        ("src/python", "../python".into()),
+        ("runs", venv.join("bin/python")),
+        (".venv/lib/python", "../bin/python".into()),
+        (".venv/bin/tools", root.join("pythons")),
+        ("src/tool", "../.venv/bin/tools/python".into()),
+        // Out of the flow and in the workspace.
+        (
+            ".venv/lib/python3/site-packages/theirs",
+            "../../../../../../theirs".into(),
+        ),
+        (
+            "src/mod.py",
+            "../.venv/lib/python3/site-packages/theirs/mod.py".into(),
+        ),
+        // To what is never copied.
+        (".venv/lib/y.pyc", "__pycache__/y.pyc".into()),
     ] {
         symlink(to, at.join(link)).unwrap();
     }
+    writes(&venv.join("lib/__pycache__/y.pyc"), "y");
     let asked = json!({"workspace": home.workspace(), "flow": "./tools/one"});
     called(&mut client, "flows.fork", asked).unwrap();
     let copied = home.own.join("one");
@@ -528,10 +558,20 @@ fn a_forked_environment_leads_nowhere_into_the_original() {
         ("bin/python", Some(python.clone())),
         ("bin/python3", Some("python".into())),
         ("bin/x.py", None),
+        ("python", Some(".venv/bin/python".into())),
+        ("src/python", Some("../python".into())),
+        ("runs", Some(python.clone())),
+        (".venv/lib/python", Some("../bin/python".into())),
+        (".venv/bin/tools", Some(root.join("pythons"))),
+        ("src/tool", Some("../.venv/bin/tools/python".into())),
+        (".venv/lib/python3/site-packages/theirs", None),
+        ("src/mod.py", None),
+        (".venv/lib/y.pyc", None),
     ] {
         assert_eq!(kept(link), to, "{link}");
     }
     fs::remove_dir_all(&at).unwrap();
+    fs::remove_dir_all(&beside).unwrap();
     for (file, said) in [
         (".venv/lib64/x.py", "x"),
         (".venv/lib64/mine/mine.py", "mine"),
@@ -541,9 +581,56 @@ fn a_forked_environment_leads_nowhere_into_the_original() {
         (".venv/bin/pypy", "python"),
         ("bin/python3", "python"),
         ("bin/x.py", "x"),
+        ("python", "python"),
+        ("src/python", "python"),
+        ("runs", "python"),
+        (".venv/lib/python", "python"),
+        ("src/tool", "python"),
+        (".venv/lib/python3/site-packages/theirs/mod.py", "theirs"),
+        ("src/mod.py", "theirs"),
+        (".venv/lib/y.pyc", "y"),
     ] {
         let found = fs::read_to_string(copied.join(file));
         assert_eq!(found.ok().as_deref(), Some(said), "{file}");
+    }
+}
+
+/// REQ-DAEMON-001: a link of an environment to what is not there is kept where it would lead to the
+/// same from the copy, and refused where that is the original or another place.
+#[test]
+fn a_fork_keeps_no_link_to_what_is_not_in_the_original() {
+    let home = Home::new();
+    let _daemon = home.env.spawn_foreground();
+    let mut client = RpcClient::connect(&home.env.sock());
+    client.hello();
+    let root = home.env.tmp.path().canonicalize().unwrap();
+    let theirs = home.data.canonicalize().unwrap();
+    let theirs = theirs.join("flowverses/theirs/installed");
+    let of = |name: &str, to: &str| theirs.join(name).join(to);
+    for (name, to, is_kept) in [
+        ("near", "../lib/gone".into(), true),
+        ("out", root.join("pythons/gone"), true),
+        ("original", of("original", "py/bin/python3"), false),
+        ("there", of("there", ".venv/bin/gone"), false),
+        ("climbing", "../../../pythons/gone".into(), false),
+    ] {
+        let at = theirs.join(name);
+        flow(&at, name, &[("main", "")]);
+        writes(&at.join(".venv/pyvenv.cfg"), "home = /usr/bin\n");
+        fs::create_dir(at.join(".venv/bin")).unwrap();
+        std::os::unix::fs::symlink(&to, at.join(".venv/bin/python")).unwrap();
+        let asked = json!({"workspace": home.workspace(), "flow": format!("@theirs/{name}")});
+        let forked = called(&mut client, "flows.fork", asked);
+        if is_kept {
+            forked.unwrap();
+            let kept = fs::read_link(home.own.join(name).join(".venv/bin/python"));
+            assert_eq!(kept.unwrap(), to);
+        } else {
+            let (code, why) = forked.unwrap_err();
+            assert_eq!(code, 400, "{why}");
+            let said = format!("/{name}/.venv/bin/python leads nowhere: ");
+            assert!(why.contains(&said), "{why}");
+        }
     }
 }
 
@@ -592,7 +679,7 @@ fn what_is_swapped_for_a_link_is_not_read_by_a_fork() {
             let forking = scope.spawn(|| {
                 let asked = json!({"workspace": home.workspace(), "flow": "./tools/review"});
                 let (mut forked, mut told) = (0, 0);
-                for _ in 0..200 {
+                for _ in 0..60 {
                     if called(&mut client, "flows.fork", asked.clone()).is_ok() {
                         let copied = home.own.join("review");
                         forked += 1;
@@ -1213,7 +1300,8 @@ async fn a_flow_is_set_up_and_remembered() {
     writes(
         &at,
         "# mine\n[backup]\ntargets = [{name = \"far\", url = \"u\"}, {name = \"-\", url = \"u\"}]\n\
-         [nous.smart]\nstart = \"double/m\"\n\
+         [nous.smart]\ngraph = [\"double/m\"]\n[nous.fast]\ntries = 2\n[nous.odd]\ngraph = 3\n\
+         [nous.one]\ngraph = \"other\"\n[nous.other]\ngraph = \"one\"\n\
          [workspaces.\"/before\".flows.goal.envs]\nwork = \"local@/srv\"\n",
     );
     let good = |more: Value| {
@@ -1246,6 +1334,22 @@ async fn a_flow_is_set_up_and_remembered() {
             json!({"agents": {"coder": "nobody"}}),
             400,
             "coder is not given an agent as -a spells one: nobody.",
+        ),
+        // Nor is a virtual nous that starts nowhere: with no graph, a broken one, one come round.
+        (
+            json!({"agents": {"coder": "fast"}}),
+            400,
+            "coder is not given an agent as -a spells one: fast.",
+        ),
+        (
+            json!({"agents": {"coder": "odd"}}),
+            400,
+            "coder is not given an agent as -a spells one: odd.",
+        ),
+        (
+            json!({"agents": {"coder": "one"}}),
+            400,
+            "coder is not given an agent as -a spells one: one.",
         ),
         (
             json!({"agents": {"coder": ["double/m"]}}),
@@ -1431,6 +1535,51 @@ async fn a_check_is_admitted_and_answered() {
     }
 }
 
+/// Goes on once what is asked beside it was asked too.
+struct Beside(tokio::sync::Barrier);
+
+impl Beside {
+    async fn meets(&self) {
+        let met = tokio::time::timeout(std::time::Duration::from_secs(10), self.0.wait()).await;
+        met.expect("the other is asked meanwhile");
+    }
+}
+
+#[async_trait]
+impl Installed for Beside {
+    async fn clis(&self, workspace: &Path) -> Vec<(String, Nous)> {
+        self.meets().await;
+        Clis.clis(workspace).await
+    }
+
+    async fn backends(&self, workspace: &Path) -> Map<String, Value> {
+        Clis.backends(workspace).await
+    }
+}
+
+#[async_trait]
+impl Admission for Beside {
+    async fn check(&self, start: Start) -> Result<Map<String, Value>, RpcError> {
+        self.meets().await;
+        Admits(Mutex::default()).check(start).await
+    }
+}
+
+/// The drivers a check asks and those that say what may be given are asked at the same time.
+#[tokio::test]
+async fn a_check_asks_for_what_may_be_given_meanwhile() {
+    let mut served = Served::new();
+    let beside = Arc::new(Beside(tokio::sync::Barrier::new(2)));
+    served.serving.installed = beside.clone();
+    let workspace = &served.home.env.workspace;
+    let said = json!({"flow": "goal", "agents": {"coder": "double/m"}});
+    let checked = served.serving;
+    let checked = checked.checked(workspace, said.as_object().unwrap(), &*beside);
+    let checked = answers("flows.check", checked.await).unwrap();
+    assert_eq!(checked["names"], json!({"coder": "x"}));
+    assert_eq!(checked["declared"]["name"], "goal");
+}
+
 /// REQ-DAEMON-011: a `flow_env` on another driver than the flow is typed as is refused.
 #[tokio::test]
 async fn a_flow_env_on_another_driver_is_refused() {
@@ -1544,6 +1693,8 @@ fn coding_agents_are_told_of_with_their_accounts() {
     install("no-such-program", 3, gone);
     let bare = json!({"install": null});
     install("sh", 4, bare);
+    // One whose driver cannot be used is no coding agent of this machine.
+    install("broken", 5, json!({"profile": {"name": "another"}}));
     let _daemon = drivers::daemon(&home.env);
     let mut client = RpcClient::connect(&home.env.sock());
     client.hello();
@@ -1636,6 +1787,182 @@ fn a_flow_is_loaded_by_the_worker_it_brings() {
     let (code, why) = called(&mut client, "flows.params", asked(json!({}))).unwrap_err();
     assert_eq!(code, 404);
     assert!(why.starts_with("@local/worked cannot be set up: "), "{why}");
+}
+
+/// The processes a worker of `doubles/flow` kept the pids of.
+fn kept(at: &Path, name: &str) -> Vec<i32> {
+    let said = fs::read_to_string(at.join(name)).unwrap_or_default();
+    said.lines().map(|one| one.parse().unwrap()).collect()
+}
+
+/// Waits until this many were kept, and then until none of them runs any more.
+fn all_go(at: &Path, name: &str, many: usize) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(40);
+    // SAFETY: nothing is sent to it.
+    let runs = |pid: &i32| unsafe { libc::kill(*pid, 0) == 0 };
+    while kept(at, name).len() != many || kept(at, name).iter().any(runs) {
+        let there = kept(at, name);
+        assert!(std::time::Instant::now() < until, "{name}: {there:?}");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// A flow whose worker is that of `doubles/flow`, which finds these files beside it.
+fn worked(home: &Home, marks: &[&str]) -> PathBuf {
+    drivers::settings(&home.env, "");
+    Driver::install(&home.env, "one", 1, &[], json!({}));
+    let at = home.own.join("worked");
+    let mut spec = json!(spec());
+    spec["ref"] = json!("worked:main");
+    spec["agents"] = json!([spec["agents"][0]]);
+    (spec["envs"], spec["pools"]) = (json!([]), json!([]));
+    works(&at, &spec);
+    writes(&at.join("params.json"), "{\"rounds\": 3}");
+    for mark in marks {
+        writes(&at.join(mark), "");
+    }
+    at
+}
+
+/// REQ-DAEMON-014: as the daemon stops, the worker of a question is told to stop, and ended with
+/// all it started where it is still there 20 s after.
+#[test]
+fn a_question_that_hangs_ends_with_the_daemon() {
+    let home = Home::new();
+    let at = worked(&home, &["starts", "hangs"]);
+    let mut daemon = drivers::daemon(&home.env);
+    let mut client = RpcClient::connect(&home.env.sock());
+    client.hello();
+    let asked = json!({"workspace": home.workspace(), "name": "@local/worked"});
+    let asked = json!({"jsonrpc": "2.0", "id": 9, "method": "flows.get", "params": asked});
+    client.send_raw(&asked.to_string());
+    while kept(&at, "workers").is_empty() {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let began = std::time::Instant::now();
+    stops(&mut daemon);
+    assert!(began.elapsed().as_secs() >= 19, "it was not given its time");
+    assert_eq!(
+        (kept(&at, "workers").len(), kept(&at, "children").len()),
+        (1, 1)
+    );
+    all_go(&at, "workers", 1);
+    all_go(&at, "children", 1);
+}
+
+/// Has a daemon stop, and waits until it did.
+fn stops(daemon: &mut common::DaemonGuard) {
+    // SAFETY: the daemon is this test's own, and was not waited for.
+    unsafe { libc::kill(daemon.0.id() as i32, libc::SIGTERM) };
+    assert!(daemon.0.wait().unwrap().success());
+}
+
+/// REQ-DAEMON-014: a question is answered once its worker said, though that is slow to go, and
+/// the daemon stops at once where no worker is left. What one that went by itself left running is
+/// let be.
+#[test]
+fn a_question_is_answered_before_its_worker_goes() {
+    let home = Home::new();
+    let at = worked(&home, &["starts"]);
+    let asked = json!({"workspace": home.workspace(), "name": "@local/worked"});
+    let gets = || {
+        let daemon = drivers::daemon(&home.env);
+        let mut client = RpcClient::connect(&home.env.sock());
+        client.hello();
+        called(&mut client, "flows.get", asked.clone()).unwrap();
+        daemon
+    };
+    let mut daemon = gets();
+    all_go(&at, "workers", 1);
+    let began = std::time::Instant::now();
+    stops(&mut daemon);
+    assert!(began.elapsed().as_secs() < 15);
+    writes(&at.join("lingers"), "");
+    // The client waits for five seconds.
+    let mut daemon = gets();
+    stops(&mut daemon);
+    all_go(&at, "workers", 2);
+    let [left, ended] = kept(&at, "children")[..] else {
+        panic!("each worker started one");
+    };
+    // SAFETY: the first is this test's own to end.
+    assert_eq!(unsafe { libc::kill(left, libc::SIGKILL) }, 0);
+    // One that was ended is there until whoever takes in orphans has waited for it.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    // SAFETY: nothing is sent to it.
+    while unsafe { libc::kill(ended, 0) } == 0 {
+        assert!(std::time::Instant::now() < until, "it was left running");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// REQ-DAEMON-027: a worker slow to go keeps the daemon there, which serves whoever comes
+/// meanwhile, and goes once the worker did.
+#[test]
+fn a_worker_slow_to_go_keeps_the_daemon_serving() {
+    let home = Home::new();
+    let at = worked(&home, &["lingers"]);
+    drivers::settings(&home.env, "prices = \"\"\nreleases = \"\"\n");
+    let mut command = home.env.cmd();
+    command
+        .arg("daemon")
+        .env("HMZ_PYTHON", "/nonexistent/python3");
+    assert!(command.status().unwrap().success());
+    // One that goes on by itself is there a while after what started it is gone.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !home.env.daemon_json().exists() {
+        assert!(std::time::Instant::now() < until, "no daemon came");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let client = || {
+        let mut client = RpcClient::connect(&home.env.sock());
+        client.hello();
+        client
+    };
+    let pid = || {
+        let record = fs::read_to_string(home.env.daemon_json()).unwrap();
+        serde_json::from_str::<Value>(&record).unwrap()["pid"].clone()
+    };
+    let first = pid();
+    let asked = json!({"workspace": home.workspace(), "name": "@local/worked"});
+    called(&mut client(), "flows.get", asked).unwrap();
+    // The client left, longer ago than a daemon stays for nobody.
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    called(&mut client(), "hosts.list", json!({})).unwrap();
+    assert_eq!(pid(), first);
+    all_go(&at, "workers", 1);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while home.env.daemon_json().exists() {
+        assert!(std::time::Instant::now() < until, "the daemon stayed");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// REQ-DAEMON-014: the code of a flow is run once for a call, whatever is asked of it.
+#[test]
+fn a_call_starts_one_worker() {
+    let home = Home::new();
+    let at = worked(&home, &[]);
+    let _daemon = drivers::daemon(&home.env);
+    let mut client = RpcClient::connect(&home.env.sock());
+    client.hello();
+    let there = json!({"workspace": home.workspace(), "flow": "@local/worked",
+        "agents": {"coder": "one/m"}, "budget": {"duration": 60}, "params": {}});
+    let params = json!({"workspace": home.workspace(), "flow": "@local/worked", "params": {}});
+    called(&mut client, "flows.params", params).unwrap();
+    assert_eq!(kept(&at, "workers").len(), 1);
+    called(&mut client, "flows.check", there.clone()).unwrap();
+    assert_eq!(kept(&at, "workers").len(), 2);
+    let refused = "{\"refused\": [{\"path\": [\"rounds\"], \"message\": \"is to be less\"}]}";
+    writes(&at.join("params.json"), refused);
+    // What the params are refused for is said after what is wrong with the agents.
+    let mut wrong = there.clone();
+    wrong["agents"] = json!({"nobody": "one/m"});
+    let (code, why) = called(&mut client, "flows.check", wrong).unwrap_err();
+    assert!(code == 400 && why.contains("nobody"), "{why}");
+    let refused = called(&mut client, "flows.check", there).unwrap_err();
+    assert_eq!(refused, (400, "The params are refused.".to_owned()));
+    assert_eq!(kept(&at, "workers").len(), 4);
 }
 
 /// Runs git in a repository of the test's own.

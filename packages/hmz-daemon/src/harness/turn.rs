@@ -38,6 +38,8 @@ struct State {
     why: Option<&'static str>,
     /// Whether it takes no more words.
     done: bool,
+    /// Whether what it answers is settled, which nothing that fails after changes.
+    answered: bool,
 }
 
 impl State {
@@ -91,9 +93,12 @@ impl Flight {
     }
 
     pub fn runs(&self, running: Option<Running>) {
-        let mut state = lock(&self.state);
-        state.given |= running.is_some();
-        state.running = running;
+        lock(&self.state).running = running;
+    }
+
+    /// Notes that an agent has the prompt of the round going.
+    pub fn gives(&self) {
+        lock(&self.state).given = true;
     }
 
     /// Whether the prompt of the round going was given to an agent.
@@ -137,15 +142,22 @@ impl Flight {
         lock(&self.state).interrupted
     }
 
-    /// Stops the turn for what a hook of it failed with.
-    pub fn fails(&self, why: Failure) {
+    /// Stops the turn for what a hook of it failed with; or false, where it was answered already.
+    pub fn fails(&self, why: Failure) -> bool {
         let mut state = lock(&self.state);
+        if state.answered {
+            return false;
+        }
         state.raised.get_or_insert(why);
-        Self::cuts(&mut state, "a hook failed");
+        Self::cuts(&mut state, INTERRUPTED);
+        true
     }
 
-    pub fn raised(&self) -> Option<Failure> {
-        lock(&self.state).raised.clone()
+    /// Settles what it answers: what the first of its hooks to fail did, where any has by now.
+    pub fn answers(&self) -> Option<Failure> {
+        let mut state = lock(&self.state);
+        state.answered = true;
+        state.raised.clone()
     }
 
     pub fn is_stopped(&self) -> bool {

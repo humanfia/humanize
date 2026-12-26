@@ -93,6 +93,30 @@ impl Budget {
     }
 }
 
+/// A bill as a person reads it: to four places while it is under a cent, since what cost a tenth of
+/// one still cost something, and with a `+` where it is not the `whole` of it. One that is no
+/// number nobody can read, nor one nothing of which could be priced.
+pub fn spelled(dollars: f64, whole: bool) -> String {
+    if !dollars.is_finite() || !whole && dollars <= 0.0 {
+        return "$?".to_owned();
+    }
+    let more = if whole { "" } else { "+" };
+    if dollars >= 100.0 {
+        let digits = format!("{dollars:.0}");
+        let mut said = String::new();
+        for (at, one) in digits.chars().enumerate() {
+            if at > 0 && (digits.len() - at).is_multiple_of(3) {
+                said.push(',');
+            }
+            said.push(one);
+        }
+        return format!("${said}{more}");
+    }
+    let small = dollars > 0.0 && dollars < 0.01;
+    let places = if small { 4 } else { 2 };
+    format!("${:.places$}{more}", dollars.max(0.0))
+}
+
 /// How the budget of a run that picks an epic up is held: its cost limit is its line's, so that
 /// what the line spent before it counts against it.
 #[derive(Debug, Clone, PartialEq)]
@@ -161,6 +185,35 @@ pub fn lasting_micros(micros: u128) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the Python daemon wrote of the same dollars.
+    #[test]
+    fn a_bill_is_written_as_python_writes_it() {
+        for (dollars, said) in [
+            (0.0, "$0.00"),
+            (0.000_04, "$0.0000"),
+            (0.0012, "$0.0012"),
+            (0.00123, "$0.0012"),
+            (0.01, "$0.01"),
+            (1.005, "$1.00"),
+            (1.239, "$1.24"),
+            (99.999, "$100.00"),
+            (100.0, "$100"),
+            (100.4, "$100"),
+            (1234.5, "$1,234"),
+            (1_234_567.0, "$1,234,567"),
+            (1_234_567.5, "$1,234,568"),
+        ] {
+            assert_eq!(spelled(dollars, true), said);
+            if dollars > 0.0 {
+                assert_eq!(spelled(dollars, false), format!("{said}+"));
+            }
+        }
+        for none in [f64::INFINITY, f64::NAN] {
+            assert_eq!([spelled(none, true), spelled(none, false)], ["$?", "$?"]);
+        }
+        assert_eq!(spelled(0.0, false), "$?");
+    }
 
     /// What pydantic 2 wrote for the same durations and budgets.
     #[test]

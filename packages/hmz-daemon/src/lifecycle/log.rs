@@ -5,6 +5,7 @@
 //! there are.
 
 use std::collections::VecDeque;
+use std::fmt::Display;
 use std::io::Write;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -12,6 +13,13 @@ use std::time::{Duration, Instant};
 use crate::api::{DaemonApp, Part};
 use crate::session::lock;
 use crate::store::secrets::utc_stamp;
+
+/// Writes a line to this process's log, its standard error, from wherever something went wrong
+/// that whoever asked is not told of. One that cannot be written, as on a full disk, is lost:
+/// nothing that serves may fail for its log, as `eprintln!` has it.
+pub fn logs(said: impl Display) {
+    let _ = std::io::stderr().write_all(format!("hmz-daemon: {said}\n").as_bytes());
+}
 
 /// How many lines wait to be written, the latest.
 const WAITING: usize = 1024;

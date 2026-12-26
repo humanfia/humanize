@@ -46,24 +46,33 @@ if command -v rg >/dev/null 2>&1; then
     # As rg reads a glob, the ends of lines at its end are none of it.
     named=$(printf '%s' "$named")
     named=$(printf '%s\n' "$named" | tr '\n' '\001' | sed "s/$mark\$//; s/$mark/$broken/g; s/\\\\ \$/[ ]/")
-    # A line for each name that is ignored in a repository.
+    # A line for each name that is ignored in a repository. Its settings may be anybody's, an
+    # agent's too: no program they name is run, and nothing is fetched as they say.
     leaves() {
-      git --no-optional-locks -C "$1" ls-files -z -oi --exclude-standard --directory |
+      GIT_ALLOW_PROTOCOL='' GIT_NO_LAZY_FETCH=1 git --no-optional-locks \
+        -c core.fsmonitor=false -c core.hooksPath=/dev/null -C "$1" \
+        ls-files -z -oi --exclude-standard --directory |
         tr '\n\000' '\001\n'
     }
     ignored=$(
       {
         leaves .
-        # Git says nothing of what is in the repositories within: they are asked themselves.
+        # Git says nothing of what is in the repositories within: they are asked themselves, eight
+        # at a time. A line is written whole, so theirs may come in any order.
         rg --no-config --files --null --hidden --no-ignore-dot --glob '**/.git' \
-          --glob '**/.git/HEAD' --glob '!**/.git/*/' -- . | tr '\n\000' '\001\n' |
+          --glob '**/.git/HEAD' --glob '!**/.git/*/' -- . | tr '\n\000' '\001\n' | {
+          asked=0
           while IFS= read -r at; do
             at=${at%/HEAD}
             at=${at%/.git}
-            [ "$at" = . ] ||
-              leaves "$(printf '%s' "$at" | tr '\001' '\n')" </dev/null |
-              while IFS= read -r name; do printf '%s\n' "${at#./}/$name"; done
+            [ "$at" != . ] || continue
+            leaves "$(printf '%s' "$at" | tr '\001' '\n')" </dev/null |
+              while IFS= read -r name; do printf '%s\n' "${at#./}/$name"; done &
+            asked=$((asked + 1))
+            [ $((asked % 8)) -ne 0 ] || wait
           done
+          wait
+        }
       } | sed -e 's/[][\\*?{} ]/\\&/g; s/\\ $/[ ]/' -e "s/$mark/$broken/g" \
         -e 's/[[:cntrl:]]$/?/' -e "s/$high$high*\$/{&}/" -e 's|^|--glob=!/|'
     )
@@ -83,12 +92,14 @@ if command -v rg >/dev/null 2>&1; then
   fi
 elif git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   echo grep
-  git grep "-$how" -e "$q" -- . ':!.' >/dev/null; [ "$?" -lt 2 ] || exit 2
+  # The repository's settings may name a program that is asked what changed: none is.
+  git -c core.fsmonitor=false grep "-$how" -e "$q" -- . ':!.' >/dev/null
+  [ "$?" -lt 2 ] || exit 2
   set -- -nIz --no-color --untracked --exclude-standard "-$how"
   [ "$case_" = i ] && set -- "$@" -i
   set -- "$@" -e "$q" --; [ -n "$glob" ] && set -- "$@" "$glob"
   export GIT_OPTIONAL_LOCKS=0 GIT_PAGER=cat
-  some git --no-optional-locks -c core.quotepath=off grep "$@"
+  some git --no-optional-locks -c core.quotepath=off -c core.fsmonitor=false grep "$@"
 else
   echo grep
   grep "-$how" -e "$q" /dev/null; [ "$?" -lt 2 ] || exit 2

@@ -7,6 +7,7 @@ to be. Nothing is dropped: a number that is a time stays a number of its type.
 from __future__ import annotations
 
 import functools
+import itertools
 import re
 import socket
 import subprocess
@@ -38,6 +39,8 @@ _WORKED = re.compile(r"\d+[dhms](?: ?\d+[dhms])*")
 _WORDS = re.compile("|".join(f"(?P<{name}>{pattern})" for name, pattern in _KINDS))
 #: A number in the text of a file, under one of the names above.
 _WRITTEN = re.compile(rf'("(?:{"|".join(sorted(NUMBERS))})": ?)(-?\d+\.\d+|-?\d+)')
+#: What a record says of the file its lock is, whose kind of handle is its file system's.
+_HELD = re.compile(r'("handle": ")\d+:(?=<hex )')
 #: The end of a line and a quote, as they are and as they stand within JSON.
 _END, _QUOTE = r"(?:\n|\\n)", r"(?:\"|\\\")"
 _LINE = rf"(?:(?!{_END}).)*{_END}"
@@ -52,6 +55,9 @@ _LOOPLESS = re.compile(
     rf"RuntimeError: no running event loop{_END}{{2}}"
     rf"During handling of the above exception, another exception occurred:{_END}{{2}}"
 )
+#: What a journal knows the top call by, which a resumed epic always picks up: `flow/openrpc.json`
+#: has it left out, and it is matched by nothing.
+_TOP = re.compile(r'("parent":0,"digest":")[0-9a-f]*(")')
 
 
 @functools.cache
@@ -113,13 +119,14 @@ class _Settles:
                 rf"(?<![\w.]){re.escape(self._version)}(?![\w.])", "<version>", said
             )
         said = _LOOPLESS.sub("", _FRAMES.sub(_framed, said))
+        said = _TOP.sub(r"\1<top>\2", said)
         for kind, name in self._named:
             if name in said:
                 said = said.replace(name, self._label(kind, name))
         said = _WRITTEN.sub(lambda one: one[1] + _number(one[2]), said)
         # A length of time is no name of anything, nor is a time to the second: which two of a run
         # are the same is chance.
-        return _WORDS.sub(
+        said = _WORDS.sub(
             lambda one: (
                 f"<{one.lastgroup}>"
                 if one.lastgroup in ("lasting", "time")
@@ -127,6 +134,7 @@ class _Settles:
             ),
             said,
         )
+        return _HELD.sub(r"\1<int>:", said)
 
     def _stands(self, key: str) -> str:
         """Where a key stands among others: a name drawn by chance as it was first told of."""
@@ -177,6 +185,14 @@ def settled(said: dict[str, Any], on: Side) -> Any:
             attempts.append(result["attempt"])
         if isinstance(result, dict) and result.get("handle"):
             handles.append(result["handle"])
+        if isinstance(result, dict) and isinstance(result.get("names"), dict):
+            given = (
+                one if isinstance(one, list) else [one]
+                for one in result["names"].values()
+            )
+            for name in itertools.chain.from_iterable(given):
+                if name and name not in names:
+                    names.append(name)
     for sub in said["told"]:
         for one in sub["records"]:
             if one.get("type") == "opened" and one["agent"] not in names:

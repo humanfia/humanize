@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use super::{Answered, PATIENCE, caps_of, is_under, joined, members, normal, plainly, scripted};
 use crate::seam::Failure;
 use crate::seam::env::{EnvDriver, Ran};
-use crate::seam::run::{Derived, HeldEnv};
+use crate::seam::run::HeldEnv;
 
 /// How a host with no run going refuses each of them.
 pub(crate) const NO_FLOW: &str = "no flow is running, so no env is open";
@@ -36,10 +36,10 @@ pub(crate) struct Named {
 }
 
 /// The environments a run holds at its root, by role: what a derived one is known by is no name.
-pub(crate) fn roots(held: Vec<(HeldEnv, Derived)>) -> Vec<Named> {
+pub(crate) fn roots(held: Vec<HeldEnv>) -> Vec<Named> {
     let mut named: Vec<Named> = Vec::new();
-    for (one, derived) in held {
-        if derived.parent.is_none() && !named.iter().any(|had| had.name == one.role) {
+    for one in held {
+        if one.derived.parent.is_none() && !named.iter().any(|had| had.name == one.role) {
             named.push(Named {
                 name: one.role,
                 driver: one.driver,

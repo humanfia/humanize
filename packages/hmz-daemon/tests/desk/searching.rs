@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use crate::machine::Machine;
 use crate::running::going;
-use crate::{TOOLS, b64, bare, git, put, repository};
+use crate::{TOOLS, b64, bare, git, hostile, put, repository};
 
 fn found(said: &Value) -> Vec<(String, u64, u64, String)> {
     let text = |one: &Value, name: &str| one[name].as_str().unwrap().to_owned();
@@ -478,6 +478,67 @@ async fn a_glob_leaves_out_what_a_repository_within_ignores() {
         ];
         assert_eq!(paths, held, "{glob}");
     }
+}
+
+/// Of many repositories within, each is asked what it ignores, and what they say is not mixed up.
+#[tokio::test]
+async fn many_repositories_within_each_say_what_they_ignore() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let Some(machine) = with_rg(&work, &root.path().join("tools")) else {
+        return;
+    };
+    repository(&work);
+    let long = "x".repeat(200);
+    for n in 0..20 {
+        let within = work.join(format!("got{n:02}"));
+        put(&within, "kept.ts", "a needle\n");
+        put(&within, ".gitignore", "*.log.ts\n");
+        for one in 0..30 {
+            put(&within, &format!("{one}{long}.log.ts"), "a needle\n");
+        }
+        git(&within, &["init", "-q"]);
+    }
+    let (_doing, client) = going(machine).await;
+    let said = json!({"query": "needle", "glob": "*.ts"});
+    let said = client.asks("env.search", said).await;
+    let mut paths: Vec<String> = found(&said).into_iter().map(|one| one.0).collect();
+    paths.sort();
+    let kept: Vec<String> = (0..20).map(|n| format!("got{n:02}/kept.ts")).collect();
+    assert_eq!(paths, kept);
+}
+
+/// Whoever wrote a repository within has nothing run by a search, though it is asked what it
+/// ignores.
+#[tokio::test]
+async fn a_repository_within_has_nothing_run() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let Some(machine) = with_rg(&work, &root.path().join("tools")) else {
+        return;
+    };
+    repository(&work);
+    let within = work.join("got");
+    put(&within, "a.ts", "a needle\n");
+    put(&within, "b.log.ts", "a needle\n");
+    put(&within, ".gitignore", "*.log.ts\n");
+    put(&within, ".gitattributes", "* diff=x\n");
+    repository(&within);
+    git(&within, &["add", "."]);
+    git(&within, &["commit", "-qm", "some"]);
+    let mark = hostile(&within, root.path());
+    let (_doing, client) = going(machine).await;
+    for glob in ["", "*", "*.ts", "!*.md"] {
+        let said = json!({"query": "needle", "glob": glob});
+        let said = client.asks("env.search", said).await;
+        let paths: Vec<String> = found(&said).into_iter().map(|one| one.0).collect();
+        assert_eq!(paths, ["got/a.ts"], "{glob}");
+    }
+    client.asks("env.find", json!({})).await;
+    let ran = std::fs::read_to_string(&mark).unwrap_or_default();
+    assert_eq!(ran, "");
 }
 
 /// The lines after a glob are none of it, as `rg` reads one.

@@ -1,5 +1,7 @@
 //! How a run's figures are said: tokens, time, money and bytes.
 
+pub use crate::seam::money::spelled as money;
+
 /// Every kind of token, in the order a reader is shown them.
 pub const KINDS: [&str; 5] = ["input", "output", "cache_read", "cache_write", "reasoning"];
 
@@ -46,36 +48,6 @@ pub fn short(agent: &str) -> String {
     }
     let tail: String = tail.chars().take(4).collect();
     format!("{}#{tail}", backend.to_lowercase())
-}
-
-/// A bill: `$0.42`, to four places under a cent, with a `+` after one that is not `complete`,
-/// and `$?` for one nobody can read, or of which nothing could be counted.
-pub fn money(dollars: f64, complete: bool) -> String {
-    if !dollars.is_finite() || !complete && dollars <= 0.0 {
-        return "$?".to_owned();
-    }
-    let said = if dollars >= 100.0 {
-        format!("${}", grouped(&format!("{dollars:.0}")))
-    } else if dollars >= 0.01 {
-        format!("${dollars:.2}")
-    } else if dollars > 0.0 {
-        format!("${dollars:.4}")
-    } else {
-        "$0.00".to_owned()
-    };
-    if complete { said } else { said + "+" }
-}
-
-/// Digits with a comma between each three.
-fn grouped(digits: &str) -> String {
-    let mut said = String::new();
-    for (nth, one) in digits.chars().enumerate() {
-        if nth > 0 && (digits.len() - nth).is_multiple_of(3) {
-            said.push(',');
-        }
-        said.push(one);
-    }
-    said
 }
 
 /// A size in three digits and a unit: `912 kB`, `1.4 MB`.

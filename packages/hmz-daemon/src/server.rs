@@ -13,6 +13,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use crate::api::{BEGUN, DaemonApp};
+use crate::flow::Workers;
 use crate::going::Going;
 use crate::hosts;
 use crate::ingress;
@@ -114,8 +115,10 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
     app.sessions.closes();
     app.part::<crate::aichan::Links>().closes();
     app.hosts.release_all();
-    // What a call runs ends with it, and what it was making is taken away.
-    let _ = tokio::time::timeout(STOPPING, app.part::<Going>().ended()).await;
+    // What a call runs ends with it, and what it was making is taken away. The worker of a flow is
+    // given longer, which nothing would end once this is gone.
+    let (workers, going) = (app.part::<Workers>(), app.part::<Going>());
+    let _ = tokio::join!(workers.end(), tokio::time::timeout(STOPPING, going.ended()));
     let _ = tokio::task::spawn_blocking(move || app.part::<Log>().closes()).await;
     Ok(status)
 }
