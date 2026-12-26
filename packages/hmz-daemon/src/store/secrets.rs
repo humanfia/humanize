@@ -232,7 +232,8 @@ impl Secrets {
         let text = match fs::read_to_string(&self.at) {
             Ok(text) => text,
             Err(why) if why.kind() == ErrorKind::NotFound => return Ok(Map::new()),
-            Err(why) => return Err(whole(&why, &self.at)),
+            Err(why) if why.raw_os_error().is_some() => return Err(whole(&why, &self.at)),
+            Err(why) => return Err(format!("{}: {why}", self.at.display())),
         };
         match serde_json::from_str(&text) {
             Ok(Once(Value::Object(held))) => Ok(held),
