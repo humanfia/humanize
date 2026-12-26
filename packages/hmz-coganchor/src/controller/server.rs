@@ -19,7 +19,7 @@ use jsonrpsee_types::{ErrorObjectOwned, Id, Notification, Request, Response, Res
 use serde_json::{Map, Value};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::signal::unix::{SignalKind, signal};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
 
 use super::{PROTOCOL, nodes, proxy, turns};
@@ -30,6 +30,11 @@ pub const MAX_LINE: usize = 32 * 1024 * 1024;
 
 /// How many bytes may wait for a client before its notifications are dropped: 64 MiB.
 pub const MAX_QUEUED: usize = 64 * 1024 * 1024;
+
+/// How many bytes may wait for a client before the commands it reads are held, and how many still
+/// do as they are let go of: 8 MiB, and 4.
+const BEHIND: usize = 8 * 1024 * 1024;
+const CAUGHT_UP: usize = BEHIND / 2;
 
 /// How long an ending controller gives the nodes it started to go of themselves.
 const CLOSING: Duration = Duration::from_millis(500);
@@ -204,6 +209,7 @@ async fn run(stream: UnixStream, controller: Arc<Controller>) {
     let (out, mut queue) = mpsc::unbounded_channel::<String>();
     let queued = Arc::new(AtomicUsize::new(0));
     let sent = Arc::clone(&queued);
+    let (moves, moved) = watch::channel(());
     let writer = tokio::spawn(async move {
         let mut sink = FramedWrite::new(writing, LinesCodec::new());
         while let Some(line) = queue.recv().await {
@@ -212,6 +218,7 @@ async fn run(stream: UnixStream, controller: Arc<Controller>) {
                 break;
             }
             sent.fetch_sub(size, Ordering::Relaxed);
+            moves.send_replace(());
         }
     });
     let (writes, mut writing_calls) = mpsc::unbounded_channel::<(Id<'static>, Params)>();
@@ -219,6 +226,7 @@ async fn run(stream: UnixStream, controller: Arc<Controller>) {
         controller: Arc::clone(&controller),
         out,
         queued,
+        moved,
         hello: AtomicBool::new(false),
         closed: AtomicBool::new(false),
         overflowed: tokio::sync::Notify::new(),
@@ -518,6 +526,8 @@ pub struct Session {
     out: mpsc::UnboundedSender<String>,
     /// The bytes waiting in `out`.
     queued: Arc<AtomicUsize>,
+    /// Told as each line has gone, and closed once none goes any more.
+    moved: watch::Receiver<()>,
     hello: AtomicBool,
     closed: AtomicBool,
     /// Woken once more than [`MAX_QUEUED`] bytes wait for the client.
@@ -592,6 +602,17 @@ impl Session {
             return;
         }
         let _ = self.out.send(line);
+    }
+
+    /// Whether the client is far behind in what it reads.
+    pub fn is_behind(&self) -> bool {
+        self.queued.load(Ordering::Relaxed) > BEHIND
+    }
+
+    /// Waits until the client has read most of what waits for it, or its session is over.
+    pub async fn catches_up(&self) {
+        let caught_up = |(): &()| self.queued.load(Ordering::Relaxed) <= CAUGHT_UP;
+        let _ = self.moved.clone().wait_for(caught_up).await;
     }
 
     /// Sends a notification, dropping one too long for a line.
