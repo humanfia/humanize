@@ -96,7 +96,8 @@ def attempts(on: Side) -> None:
     client.until(live)
     client.call("epic.attach", workspace=where, attempt="attempt-1")
     client.call("epic.claim", sub=sub, role="coder")
-    client.until(lambda one: one["type"] == "claims")
+    # The refused one may have been told of the claims before, of which there were none.
+    client.until(lambda one: one["type"] == "claims" and one["claims"], sub)
     # The refused one was attached for a moment, and goes in its own time.
     told = [
         one["told"] for one in on.kept if one.get("session") == "test" and "told" in one
