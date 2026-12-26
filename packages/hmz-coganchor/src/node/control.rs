@@ -85,7 +85,25 @@ pub type Notify = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
 /// Calls the controller on the control channel: its method and params, answered with the
 /// controller's result or its refusal; a channel that has ended is 503.
-pub type Caller = Arc<dyn Fn(&str, Value) -> BoxFuture<Answer> + Send + Sync>;
+pub type Caller = Arc<dyn Fn(&str, Value) -> Asked + Send + Sync>;
+
+/// A call made of the controller: awaited, its answer.
+pub struct Asked {
+    /// What the call is known by on the channel, as `session.cancel` names it.
+    pub id: u64,
+    answer: BoxFuture<Answer>,
+}
+
+impl Future for Asked {
+    type Output = Answer;
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Answer> {
+        self.answer.as_mut().poll(cx)
+    }
+}
 
 /// What an operation is carried out against: the scopes of the channel it came on.
 #[derive(Clone, Default)]
@@ -576,8 +594,12 @@ impl Node {
         let node = Arc::downgrade(self);
         Arc::new(move |method: &str, params: Value| {
             let gone = || Err(refuse(503, "The control channel has ended."));
+            let over = |id| Asked {
+                id,
+                answer: Box::pin(async move { gone() }),
+            };
             let Some(node) = node.upgrade() else {
-                return Box::pin(async move { gone() });
+                return over(0);
             };
             let id = node.ids.fetch_add(1, Ordering::Relaxed);
             let (told, answer) = oneshot::channel();
@@ -587,7 +609,7 @@ impl Node {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 if node.over.load(Ordering::SeqCst) {
-                    return Box::pin(async move { gone() });
+                    return over(id);
                 }
                 calls.insert(id, told);
             }
@@ -595,7 +617,10 @@ impl Node {
                 .out
                 .send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
             drop(node);
-            Box::pin(async move { answer.await.unwrap_or_else(|_| gone()) })
+            Asked {
+                id,
+                answer: Box::pin(async move { answer.await.unwrap_or_else(|_| gone()) }),
+            }
         })
     }
 

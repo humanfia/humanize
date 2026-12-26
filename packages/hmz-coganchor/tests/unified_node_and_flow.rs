@@ -7,6 +7,7 @@
 //! - `REQ-COGANCHOR-012`: Controller flow lifecycle and scope grant RPCs
 //! - `REQ-COGANCHOR-013`: Bounded `flow.callback` relay over control channel (65536-byte cap, 413)
 //! - `REQ-COGANCHOR-014`: Scoped NodeFlow-to-NodeWork data edge routing
+//! - `REQ-COGANCHOR-015`: A callback its worker hung up on is given up by `session.cancel`
 //! - `INV-COGANCHOR-005`: Control channel bounded payload and zero direct daemon path
 //! - `INV-COGANCHOR-006`: Data-plane isolation across NodeFlow-to-NodeWork edges (PBT)
 
@@ -797,5 +798,110 @@ fn req_coganchor_012_a_flow_ends_with_a_session_that_closed_as_it_started() {
         nix::sys::signal::kill(pid, None).is_ok()
     });
     assert!(!runs, "the worker outlives its session");
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
+/// A callback connection of a worker, greeted: `said` is what the worker wrote of
+/// `HMZ_FLOW_CALLBACK`.
+fn called_back(said: &str) -> UnixStream {
+    let (token, socket) = said.trim_end().split_once(':').unwrap();
+    let mut worker = UnixStream::connect(socket).unwrap();
+    let timeout = Some(Duration::from_secs(15));
+    worker.set_read_timeout(timeout).unwrap();
+    let hello = json!({"jsonrpc": "2.0", "method": "callback.hello", "params": {"token": token}});
+    worker.write_all(format!("{hello}\n").as_bytes()).unwrap();
+    worker
+}
+
+/// Hears until the controller says `method`, and what it said.
+fn heard(client: &mut RpcClient, method: &str) -> Value {
+    loop {
+        let said = client.hear();
+        if said["method"] == method {
+            return said;
+        }
+        client.told.push(said);
+    }
+}
+
+// REQ-COGANCHOR-015: what a worker asked and hung up on is given up at once, and nothing else is:
+// not what another connection asked, nor what was answered already.
+#[test]
+fn req_coganchor_015_a_callback_is_given_up_with_its_connection() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let flow = client.ok(
+        "flows.start",
+        json!({
+            "target": "local",
+            "argv": ["/bin/sh", "-c", "echo \"$HMZ_FLOW_CALLBACK\"; exec sleep 600"],
+            "fence": {"rules": [], "online": true},
+            "callbacks": callbacks,
+        }),
+    );
+    let said = written(&mut client, flow["sub"].as_str().unwrap(), 1);
+    let answers = |client: &mut RpcClient, asked: &Value, how: Value| {
+        let mut answer = json!({"jsonrpc": "2.0", "id": asked["id"]});
+        answer
+            .as_object_mut()
+            .unwrap()
+            .extend(how.as_object().unwrap().clone());
+        let line = format!("{answer}\n");
+        client.writer.write_all(line.as_bytes()).unwrap();
+    };
+
+    let (mut one, mut two) = (called_back(&said), called_back(&said));
+    one.write_all(b"one\n").unwrap();
+    let first = heard(&mut client, "flows.callback");
+    assert_eq!(first["params"]["line"], "one", "{first}");
+    two.write_all(b"two\n").unwrap();
+    let second = heard(&mut client, "flows.callback");
+    assert_eq!(second["params"]["line"], "two", "{second}");
+
+    // The worker goes on running, and waits on its other connection.
+    drop(one);
+    let given_up = heard(&mut client, "session.cancel");
+    assert_eq!(given_up["params"], json!({"id": first["id"]}), "{given_up}");
+    assert!(given_up.get("id").is_none(), "a notification: {given_up}");
+    let given_up = json!({"error": {"code": -32800, "message": "The call was given up."}});
+    answers(&mut client, &first, given_up);
+    answers(
+        &mut client,
+        &second,
+        json!({"result": {"line": "answered"}}),
+    );
+    let mut two = BufReader::new(two);
+    let mut answered = String::new();
+    two.read_line(&mut answered).unwrap();
+    assert_eq!(answered, "answered\n");
+    drop(two);
+
+    // Lines sent at once before the connection closed are each called for, and given up; what
+    // is no whole line is not one.
+    let mut three = called_back(&said);
+    three.write_all(b"three\nfour\nfi").unwrap();
+    drop(three);
+    for line in ["three", "four"] {
+        let asked = heard(&mut client, "flows.callback");
+        assert_eq!(asked["params"]["line"], line, "{asked}");
+        let given_up = heard(&mut client, "session.cancel");
+        assert_eq!(given_up["params"], json!({"id": asked["id"]}), "{given_up}");
+        answers(&mut client, &asked, json!({"result": {}}));
+    }
+
+    std::thread::sleep(Duration::from_millis(500));
+    client.told.clear();
+    client.ok("fence.able", json!({}));
+    let more: Vec<_> = client
+        .told
+        .iter()
+        .filter(|one| one["method"] == "session.cancel" || one["method"] == "flows.callback")
+        .collect();
+    assert!(more.is_empty(), "{more:?}");
+    client.ok("flows.stop", json!({"flow": flow["flow"]}));
     client.ok("callbacks.close", json!({"callbacks": callbacks}));
 }

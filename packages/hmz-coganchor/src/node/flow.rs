@@ -20,8 +20,7 @@ use std::sync::{Arc, Mutex};
 
 use rand::RngExt;
 use serde_json::{Map, Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{UnixListener, UnixStream};
+use tokio::net::UnixListener;
 use tokio::process::Command;
 
 use crate::anchor::{ExportTable, server as anchor_server};
@@ -32,9 +31,9 @@ use crate::fence::wrap::Scratch;
 use crate::node::control::{Context, Many, Notify, Ops, Refusal, Start, refuse};
 use crate::node::daemon::{Daemon, Hosted, idle_of, socket_of};
 use crate::node::edges::{BoxFuture, Delivered, Role, Wiring};
-use crate::node::flow_fence;
 use crate::node::ops::AnchorOps;
 use crate::node::wiring;
+use crate::node::{flow_callback, flow_fence};
 
 /// Strict maximum payload size in bytes for `flow.callback` control messages (`REQ-COGANCHOR-013`).
 pub const FLOW_CALLBACK_MAX_BYTES: usize = 65536;
@@ -159,6 +158,7 @@ impl FlowOps {
         let cb_flow = flow.clone();
         let cb_token = token.clone();
         let cb_caller = context.call.clone();
+        let cb_notify = Arc::clone(&notify);
         tokio::spawn(async move {
             loop {
                 tokio::select! {
@@ -167,9 +167,17 @@ impl FlowOps {
                         Ok((stream, _)) => {
                             let flow_id = cb_flow.clone();
                             let expected_token = cb_token.clone();
-                            let caller = cb_caller.clone();
+                            let Some(caller) = cb_caller.clone() else { continue };
+                            let notify = Arc::clone(&cb_notify);
                             tokio::spawn(async move {
-                                serve_flow_callback(stream, flow_id, expected_token, caller).await;
+                                flow_callback::serve(
+                                    stream,
+                                    flow_id,
+                                    expected_token,
+                                    caller,
+                                    notify,
+                                )
+                                .await;
                             });
                         }
                         Err(_) => break,
@@ -458,104 +466,6 @@ impl Ops for FlowOps {
                 );
             }
             drop((entry.dir, entry.scratch));
-        }
-    }
-}
-
-/// Serve one connection to a flow worker's isolated callback socket `s`.
-///
-/// Enforces:
-/// 1. Peer UID matches this node process's effective UID (`REQ-COGANCHOR-011`).
-/// 2. First line is `callback.hello` with exact ephemeral 128-bit token; otherwise closes with
-///    zero bytes written (`REQ-COGANCHOR-011`).
-/// 3. Every subsequent line is <= [`FLOW_CALLBACK_MAX_BYTES`] (`65536` bytes); oversized lines
-///    are rejected with JSON-RPC error `413` and never forwarded onto the control channel
-///    (`REQ-COGANCHOR-013`, `INV-COGANCHOR-005`).
-async fn serve_flow_callback(
-    stream: UnixStream,
-    flow: String,
-    expected_token: String,
-    caller: Option<crate::node::control::Caller>,
-) {
-    if crate::detach::peer_uid(&stream) != Some(nix::unistd::getuid().as_raw()) {
-        return;
-    }
-    let Some(caller) = caller else {
-        return;
-    };
-    let (read_half, mut write_half) = stream.into_split();
-    let mut reader = BufReader::new(read_half);
-
-    // 1. Authenticate with `callback.hello` and ephemeral token.
-    let mut hello_line = Vec::new();
-    match tokio::time::timeout(
-        std::time::Duration::from_secs(30),
-        reader.read_until(b'\n', &mut hello_line),
-    )
-    .await
-    {
-        Ok(Ok(n)) if n > 0 && hello_line.len() <= FLOW_CALLBACK_MAX_BYTES => {}
-        _ => return,
-    }
-    let Ok(hello) = serde_json::from_slice::<Value>(&hello_line) else {
-        return;
-    };
-    let method_ok = hello.get("method").and_then(Value::as_str) == Some("callback.hello");
-    let token_ok = hello
-        .get("params")
-        .and_then(|p| p.get("token"))
-        .and_then(Value::as_str)
-        == Some(expected_token.as_str());
-    if !method_ok || !token_ok {
-        return;
-    }
-
-    // 2. Relay bounded control lines as `flow.callback` over the existing control channel.
-    loop {
-        let mut buf = Vec::new();
-        let Ok(n) = reader.read_until(b'\n', &mut buf).await else {
-            break;
-        };
-        if n == 0 {
-            break;
-        }
-        while matches!(buf.last(), Some(b'\n' | b'\r')) {
-            buf.pop();
-        }
-        if buf.len() > FLOW_CALLBACK_MAX_BYTES {
-            let err_line = json!({
-                "jsonrpc": "2.0",
-                "error": {
-                    "code": 413,
-                    "message": "flow.callback payload exceeds 65536 bytes."
-                }
-            });
-            let _ = write_half
-                .write_all(format!("{err_line}\n").as_bytes())
-                .await;
-            let _ = write_half.flush().await;
-            break;
-        }
-        let Ok(line) = String::from_utf8(buf) else {
-            break;
-        };
-        match caller("flow.callback", json!({"flow": flow, "line": line})).await {
-            Ok(answered) => {
-                if let Some(reply) = answered.get("line").and_then(Value::as_str) {
-                    if reply.len() > FLOW_CALLBACK_MAX_BYTES {
-                        break;
-                    }
-                    if write_half
-                        .write_all(format!("{reply}\n").as_bytes())
-                        .await
-                        .is_err()
-                    {
-                        break;
-                    }
-                    let _ = write_half.flush().await;
-                }
-            }
-            Err(_) => break,
         }
     }
 }
