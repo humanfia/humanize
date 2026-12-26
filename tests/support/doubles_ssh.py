@@ -26,6 +26,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.support import daemons
 from tests.support.homes import places
 
 from .doubles_daemon import login_shell
@@ -114,6 +115,7 @@ sys.exit(subprocess.run(argv, env=env).returncode)
 """
 
 _HMZ = """#!/bin/sh
+PATH="{path}"
 if [ ! -f "$HOME/.hmz-version" ]; then echo "sh: hmz: not found" >&2; exit 127; fi
 if [ "$1" = "--version" ]; then echo "hmz $(cat "$HOME/.hmz-version")"; exit 0; fi
 if [ -f "$HOME/.hmz-old" ] && [ "$1" = "connector" ]; then
@@ -257,7 +259,10 @@ def faked(
                 log=str(host.log),
             ),
         ),
-        (host.home / ".local" / "bin" / "hmz", _HMZ.format(python=sys.executable)),
+        (
+            host.home / ".local" / "bin" / "hmz",
+            _HMZ.format(python=sys.executable, path=daemons.path("$PATH")),
+        ),
         (host.home / ".local" / "bin" / "uv", _UV),
         # Where macOS says a user's temporary directory is, which is this machine's own: its
         # daemon, running or not, is none of the machine's there.

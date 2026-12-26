@@ -78,13 +78,15 @@ def _commit(repository: Path) -> str:
     ).stdout.strip()
 
 
-#: A `git` that is the machine's, but whose first clone is done only once the file `landed`
-#: beside it is there, having made the file `cloned`.
+#: A `git` that is the machine's, but whose first clone of a flow is done only once the file
+#: `landed` beside it is there, having made the file `cloned`. A daemon also clones the official
+#: flowverse as it starts, `--depth 1`, which is let through.
 _GIT = """#!/bin/sh
 {git} "$@"
 status=$?
 here=$(dirname "$0")
 case " $* " in
+  *" clone --depth "*) ;;
   *" clone "*)
     if mkdir "$here/first" 2>/dev/null; then
       touch "$here/cloned"
@@ -144,9 +146,9 @@ def test_a_clone_that_cannot_be_put_in_place_is_not_fetched(
     shutil.rmtree(at)
     (at / "unrelated").mkdir(parents=True)
 
-    with pytest.raises(
-        Refused, match=rf"could not be fetched: \[Errno {errno.ENOTEMPTY}\]"
-    ):
+    # Either is what a file system may say of a directory with something in it (POSIX `rename`).
+    full = f"(?:{errno.ENOTEMPTY}|{errno.EEXIST})"
+    with pytest.raises(Refused, match=rf"could not be fetched: \[Errno {full}\]"):
         Hmz(project).exec(line)
 
     assert not (project / "fetched.txt").exists()

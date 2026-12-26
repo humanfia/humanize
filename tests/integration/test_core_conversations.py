@@ -258,7 +258,7 @@ def test_a_later_turn_that_fails_is_shown_as_failed_to_whoever_watches_the_chat(
     # which is what `hmz chat` exits 1 on.
     (said,) = again.shown
     assert said.startswith("That turn could not be taken: ")
-    (failed,) = again.heard.of("failed")
+    (failed,) = [one for one in again.heard.of("event") if one["kind"] == "failed"]
     assert "it broke" in failed["text"]
     assert said.endswith(failed["text"])
 

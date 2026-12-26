@@ -1171,7 +1171,7 @@ def test_an_agent_nothing_here_can_hold_is_refused_before_anything_is_allocated(
     assert started(tmp_path) == []
 
     # Where the flow may put the role on another machine, where it works is decided as it is
-    # put there: nothing is refused before the epic.
+    # put there: what stops it is that machine, which there is none of, and not its permission.
     flow = write_flow(tmp_path / "flows", "elsewhere", ELSEWHERE)
     run = hmz.run(
         flow,
@@ -1183,9 +1183,9 @@ def test_an_agent_nothing_here_can_hold_is_refused_before_anything_is_allocated(
     run.start()
     try:
         assert run.wait(60)
+        assert "there is no ssh host [nowhere.invalid]" in str(run.raised)
     finally:
         run.close()
-    assert len(epics(project)) == 1
 
 
 @pytest.mark.parametrize(
@@ -1223,13 +1223,13 @@ def test_a_role_that_must_stay_here_is_refused_only_where_it_could_work_nowhere(
             run.start()
         assert epics(project) == []
         return
-    # Started, whatever becomes of an agent this machine has not installed.
+    # Started, and stopped by the machine there is none of, not by the permission.
     run.start()
     try:
         assert run.wait(60)
+        assert "there is no ssh host [nowhere.invalid]" in str(run.raised)
     finally:
         run.close()
-    assert len(epics(project)) == 1
 
 
 def test_a_grant_the_cli_refuses_anywhere_is_refused_by_the_check(

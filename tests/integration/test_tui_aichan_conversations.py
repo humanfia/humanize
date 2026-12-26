@@ -330,6 +330,7 @@ async def test_a_nous_the_daemon_refused_is_not_the_one_the_next_form_opens_on(
     assert Settings().ai_chan == ""
 
 
+@pytest.mark.usefixtures("bubblewrap")
 async def test_f3_lists_her_conversations_beside_the_log_and_enter_follows_one(
     workspace: Path,
 ) -> None:

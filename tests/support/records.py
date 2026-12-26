@@ -33,6 +33,7 @@ from hmz.sdk._internal.model.epics import (
 from hmz.sdk._internal.model.machines import SPELLING
 from hmz.sdk._internal.places import data
 from hmz.sdk.client import Client
+from tests.support.doubles_daemon import until
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -221,17 +222,28 @@ def _calls(events: Sequence[Mapping[str, Any]]) -> tuple[Called, ...]:
 
 
 def _spent(events: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
-    """What the last opening of a record spent: its final `usage`, else its last `spending`."""
-    since = [at for at, one in enumerate(events) if one["event"] == "reopened"]
-    last = events[since[-1] if since else 0 :]
-    for kind in ("usage", "spending"):
-        if said := [one for one in last if one["event"] == kind]:
-            return {
-                key: value
-                for key, value in said[-1].items()
-                if key not in ("event", "at")
-            }
-    return None
+    """What a record spent, over every opening of it: a cost only where each says one.
+
+    An opening says it in its final `usage`, else in its last `spending`.
+    """
+    openings: list[Mapping[str, Any]] = [{}]
+    for one in events:
+        if one["event"] == "reopened":
+            openings.append({})
+        elif one["event"] == "usage" or (
+            one["event"] == "spending" and openings[-1].get("event") != "usage"
+        ):
+            openings[-1] = one
+    if not any(openings):
+        return None
+    held: dict[str, Any] = {}
+    for one in openings:
+        for key, value in one.items():
+            if key not in ("event", "at"):
+                held[key] = held[key] + value if key in held else value
+    if not all("cost" in one for one in openings):
+        held.pop("cost", None)
+    return held
 
 
 def read(at: Path) -> Ran | None:
@@ -298,7 +310,7 @@ def read(at: Path) -> Ran | None:
         env=last("env", "") if kind == CHAT else "",
         forked=began.get("forked", ""),
         adopted=began.get("adopted", ""),
-        updated=events[-1]["at"],
+        updated=events[-1].get("at", ""),
         ai=began.get("ai") is True,
     )
 
@@ -490,6 +502,17 @@ class Call:
 
 def backs_up(at: Path, target: str) -> None:
     """Backs an epic or a chat up to one target now, the daemon doing it, and waits for it."""
+    before = _backed(at, target)
     with Client.local() as hmz:
-        went = hmz.runs.backup(at.name, to=[target], wait=60)
-    assert went[target]["ok"], went
+        if journal(at).name == CHATTED:
+            hmz.call("chat.backup", {"chat": at.name, "to": [target]})
+        else:
+            hmz.call("runs.backup", {"name": at.name, "to": [target]})
+    assert until(lambda: _backed(at, target) != before, 60)
+    assert _backed(at, target)["ok"], _backed(at, target)
+
+
+def _backed(at: Path, target: str) -> dict[str, Any]:
+    """How an epic's last backup to one target went, or nothing where there is none yet."""
+    ran = read(at)
+    return {} if ran is None else ran.backed.get(target, {})

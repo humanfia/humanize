@@ -84,7 +84,8 @@ async def test_another_chat_is_told_with_no_epic_to_dot_and_this_one_never(
 async def test_another_epic_is_told_and_dotted_until_opened(
     workspace: Path, elsewhere: Path
 ) -> None:
-    own_flow(workspace)
+    for each in (workspace, elsewhere):
+        own_flow(each)
     # An epic of this directory, told of nothing, which is never dotted.
     with Epic(OWN, "here", workspace):
         pass

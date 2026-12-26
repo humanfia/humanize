@@ -433,7 +433,7 @@ def _humanize_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     one cannot patch: `git` there is told that GitHub is a directory that is not there, so
     that its clone fails at once, as `_clones_nothing_elsewhere` fails one here.
     """
-    rehome(monkeypatch, home_of(tmp_path))
+    _home_at(monkeypatch, home_of(tmp_path))
     monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
     monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.{tmp_path / 'no-github'}/.insteadOf")
     monkeypatch.setenv("GIT_CONFIG_VALUE_0", "https://github.com/")
@@ -520,11 +520,18 @@ def rehome(monkeypatch: pytest.MonkeyPatch, under: Path) -> None:
     Until the test ends. Its runtime directory is another too, beside the test's own and named
     after it, so that the daemon of the machine it was on is not found.
     """
-    quieted(under)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", _beside())
+    _home_at(monkeypatch, under)
+
+
+def _beside() -> str:
+    """Another runtime directory, beside this one and named after it."""
     was = Path(os.environ["XDG_RUNTIME_DIR"])
-    monkeypatch.setenv(
-        "XDG_RUNTIME_DIR", tempfile.mkdtemp(prefix=f"{was.name}.", dir=was.parent)
-    )
+    return tempfile.mkdtemp(prefix=f"{was.name}.", dir=was.parent)
+
+
+def _home_at(monkeypatch: pytest.MonkeyPatch, under: Path) -> None:
+    quieted(under)
     for name, value in places(under).items():
         monkeypatch.setenv(name, value)
 
@@ -536,9 +543,9 @@ def homed(under: Path) -> Generator[Path]:
     Yields:
       Its data directory, which holds epics and chats.
     """
-    was = {one: os.environ.get(one) for one in BASES}
+    was = {one: os.environ.get(one) for one in (*BASES, "XDG_RUNTIME_DIR")}
     quieted(under)
-    os.environ |= places(under)
+    os.environ |= {**places(under), "XDG_RUNTIME_DIR": _beside()}
     try:
         yield under / "data" / "hmz"
     finally:

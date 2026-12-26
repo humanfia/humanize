@@ -7,7 +7,7 @@ starts the Python daemon of `target/oracle`, which says what the Rust one is to 
 
 `due.tsv` beside this names each test the Rust daemon does not pass yet and the part it waits
 for. Each is run all the same and expected to fail, strictly: one that passes fails the run until
-its row is taken out.
+its row is taken out, which a run given `--settle` does by itself.
 """
 
 from __future__ import annotations
@@ -34,10 +34,20 @@ _ORACLE = Path(__file__).parents[2] / "target" / "oracle" / ".venv" / "bin" / "p
 #: The tests the Rust daemon does not pass yet: a node id, a tab, and what it waits for.
 DUE = Path(__file__).parent / "due.tsv"
 
+#: How long a test of :data:`DUE` is given, in seconds: most of them would wait their whole
+#: patience for what the daemon cannot say yet.
+_DUE_WITHIN = 20
+
+#: What pytest says of a test that passed though it was strictly expected to fail.
+_PASSED = "[XPASS(strict)]"
+
 #: How long what puts chats away is given to stop.
 _PATIENCE = 30.0
 
 _chosen: str = RUST
+
+#: The tests of :data:`DUE` that passed in this run, where `--settle` was given.
+_settled: set[str] = set()
 
 
 def chosen() -> str:
@@ -62,6 +72,11 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=RUST,
         help="the daemon the black-box tests run: this checkout's Rust one, or the Python "
         "one of target/oracle, which it is held to",
+    )
+    parser.addoption(
+        "--settle",
+        action="store_true",
+        help="take the rows of the tests that passed out of tests/support/due.tsv",
     )
 
 
@@ -93,6 +108,23 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     for item in items:
         if why := waiting.get(item.nodeid):
             item.add_marker(pytest.mark.xfail(strict=True, reason=why))
+            item.add_marker(pytest.mark.timeout(_DUE_WITHIN))
+
+
+def pytest_runtest_logreport(report: pytest.TestReport) -> None:
+    if report.when == "call" and str(report.longrepr or "").startswith(_PASSED):
+        _settled.add(report.nodeid)
+
+
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    # The workers of `-n` tell the process that started them, which alone writes.
+    if session.config.getoption("--settle") and not hasattr(
+        session.config, "workerinput"
+    ):
+        rows = DUE.read_text().splitlines(keepends=True)
+        DUE.write_text(
+            "".join(one for one in rows if one.rpartition("\t")[0] not in _settled)
+        )
 
 
 def of_this_test(runtime: str) -> list[tuple[int, str]]:

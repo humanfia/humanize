@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from hmz.tui import Humanize
 from hmz.tui._internal.places import state
+from hmz.tui._internal.reach import link
 from tests.support.doubles_tui import (
     RUNS,
     SIZE,
@@ -21,7 +22,6 @@ from tests.support.doubles_tui import (
     typed,
     until,
 )
-from tests.support.homes import setting
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -199,14 +199,15 @@ async def test_ctrl_c_takes_back_a_half_typed_line(workspace: Path) -> None:
 async def test_a_newer_release_is_said_as_it_opens(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import hmz.coganchor
-    from hmz.coganchor import releases
+    del workspace
 
-    pypi = workspace.parent / "pypi.json"
-    pypi.write_text(json.dumps({"info": {"version": "99.0.0"}}))
-    setting(releases.WHENCE, value=str(pypi))
-    # What the daemon asks as it starts, and says as `newer` in every hello from then on.
-    releases.fetch()
-    monkeypatch.setattr(hmz.coganchor, "__version__", "0.1.0", raising=False)
+    # As a daemon of an earlier release says it: this checkout's own is of none, and so never
+    # behind one.
+    def behind(*given: Any, **options: Any) -> tuple[Any, dict[str, Any]]:
+        peer, said = dialed(*given, **options)
+        return peer, said | {"newer": "99.0.0"}
+
+    dialed = link.dialed
+    monkeypatch.setattr(link, "dialed", behind)
     async with Humanize().run_test(size=SIZE) as pilot:
         await shows(pilot, "hmz 99.0.0 is out; run `hmz update` to update.")
