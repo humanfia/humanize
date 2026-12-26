@@ -78,7 +78,26 @@ class Played:
         self.link.says({"jsonrpc": "2.0", "method": "told", "params": params})
 
 
-@case()
+def warned(asked: Any) -> object:
+    """What a runner is asked, with word of the start that is refused before it is asked for it."""
+    if not isinstance(asked, list):
+        return None
+    does = [said["said"]["do"] if method == "ask" else "" for method, said in asked]
+    if "start" in does or does.count("say") != 1:
+        return None
+    at = does.index("say")
+    start = {"do": "start", "flow": "one", "task": "it"}
+    return [*asked[:at], ["ready", {"client": "c1", "said": start}], *asked[at:]]
+
+
+@case(
+    differs={
+        r"/calls/33/found": (
+            "openrpc.json, runners.hello: `ready` says that a start may follow",
+            warned,
+        )
+    }
+)
 def played(on: Side) -> None:
     client = on.start()
     where = str(on.project)
