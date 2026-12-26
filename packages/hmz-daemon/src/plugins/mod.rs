@@ -26,7 +26,7 @@ use crate::catalog::manifest::{self, Manifest, ORDERLESS};
 use crate::catalog::scan::children;
 use crate::catalog::verses::{INSTALLED, directories};
 use crate::places::Places;
-use crate::rpc::{RpcError, RpcResult};
+use crate::rpc::RpcError;
 
 /// What a package is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,6 +200,11 @@ pub fn load_manifest(dir: &Path, kind: Kind) -> Result<PluginManifest, RpcError>
     }
 }
 
+/// Every driver of a kind there is, and the Python they run on, or why there is none.
+pub fn found(places: &Places, kind: Kind) -> (finding::Found, Result<Python, String>) {
+    waited(|| (finding::drivers(places, kind), python()))
+}
+
 /// Every package of a kind installed, by id: the nearest of the user's, a flowverse's and Humanize's own.
 ///
 /// Read off manifests alone. Where no Python has Humanize's own, they are not among them.
@@ -270,13 +275,4 @@ pub fn launch(plugin: &DiscoveredPlugin) -> Result<Launch, String> {
         args,
         cwd: Some(plugin.root.clone()),
     })
-}
-
-/// Asks one thing of a driver in a process of its own, ended once it is answered.
-pub async fn invoke_stdio_plugin(
-    plugin: &DiscoveredPlugin,
-    method: &str,
-    params: Value,
-) -> RpcResult {
-    Ok(drivers::once(plugin, method, params).await?)
 }

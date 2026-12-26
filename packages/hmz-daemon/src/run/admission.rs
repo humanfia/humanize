@@ -149,7 +149,7 @@ impl Admission {
             machines: &machines,
         };
         let (flow_env, mut others) = binding.flow_env(said.get("flow_env"))?;
-        let agents = binding.agents(&object(said.get("agents")))?;
+        let agents = binding.agents(&object(said.get("agents"))).await?;
         let (envs, more) = binding.envs(&object(said.get("envs")))?;
         others.extend(more);
         let ready = ready.filter(|_| flow_env.is_none());

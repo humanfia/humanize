@@ -7,7 +7,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use super::finding::Driver;
-use super::{DiscoveredPlugin, PluginManifest, Python};
+use super::{PluginManifest, Python};
 use crate::places::Places;
 
 /// The `site` a driver's host puts on its path, whether or not it is there yet; None for one that
@@ -24,17 +24,6 @@ pub fn site(places: &Places, one: &Driver, python: &Python) -> Option<PathBuf> {
     };
     let at = places.cache.join(kept).join(&manifest.id);
     Some(at.join(digest(manifest, python)).join("site"))
-}
-
-/// Whether what a driver depends on is not there: an installation leaves it only once it is whole.
-pub fn is_uninstalled(places: &Places, plugin: &DiscoveredPlugin, python: &Python) -> bool {
-    let one = Driver {
-        plugin: plugin.clone(),
-        verse: String::new(),
-        at: plugin.root.clone(),
-        installed: None,
-    };
-    site(places, &one, python).is_some_and(|at| !at.is_dir())
 }
 
 /// What tells one set of requirements for one Python from every other. A patch release takes what

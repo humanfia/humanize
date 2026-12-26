@@ -2,14 +2,16 @@
 
 use serde_json::Value;
 
+use crate::harness::added::all;
 use crate::places::Places;
-use crate::plugins::{DiscoveredPlugin, Kind, discover_plugins, lacks};
+use crate::plugins::finding::Driver;
+use crate::plugins::{Kind, found, lacks};
 use crate::store::settings;
 
 /// How a harness is reached.
 #[derive(Debug, Clone)]
 pub enum Source {
-    Driver(Box<DiscoveredPlugin>),
+    Driver(Box<Driver>),
     /// The command of a CLI somebody added by hand, spoken to in the Agent Client Protocol.
     Added(Vec<String>),
 }
@@ -18,12 +20,14 @@ pub enum Source {
 pub struct Harness {
     pub id: String,
     pub source: Source,
+    /// The packages of its id that the nearest hides, for where that will not load.
+    pub behind: Vec<Driver>,
 }
 
 impl Harness {
     fn answers_to(&self, name: &str) -> bool {
         match &self.source {
-            Source::Driver(plugin) => plugin.manifest.answers_to(name),
+            Source::Driver(one) => one.plugin.manifest.answers_to(name),
             Source::Added(_) => self.id == name,
         }
     }
@@ -46,23 +50,21 @@ impl Known {
 
     /// Those there are by these settings.
     pub fn of(places: &Places, settings: &Value) -> Self {
-        let drivers = discover_plugins(places, Kind::Harness).into_values();
-        let mut drivers: Vec<_> = drivers
-            .map(|plugin| Harness {
-                id: plugin.manifest.id.clone(),
-                source: Source::Driver(Box::new(plugin)),
-            })
-            .collect();
-        drivers.sort_by_key(|one| match &one.source {
-            Source::Driver(plugin) => plugin.manifest.driver["order"].as_i64().unwrap_or(1000),
-            Source::Added(_) => i64::MAX,
+        let (mut found, _) = found(places, Kind::Harness);
+        let mut drivers = std::mem::take(&mut found.drivers);
+        drivers.sort_by_key(|one| one.plugin.manifest.order());
+        let drivers = drivers.into_iter().map(|one| Harness {
+            id: one.id().to_owned(),
+            behind: found.behind(&one).cloned().collect(),
+            source: Source::Driver(Box::new(one)),
         });
-        let mut known = Self(drivers);
-        for (name, entry) in settings["clis"].as_object().into_iter().flatten() {
-            if let (None, Some(command)) = (known.named(name), command(entry)) {
+        let mut known = Self(drivers.collect());
+        for (name, command) in all(settings) {
+            if let (None, Ok(command)) = (known.named(name), command) {
                 known.0.push(Harness {
                     id: name.clone(),
                     source: Source::Added(command),
+                    behind: Vec::new(),
                 });
             }
         }
@@ -86,22 +88,4 @@ impl Known {
     pub fn iter(&self) -> impl Iterator<Item = &Harness> {
         self.0.iter()
     }
-}
-
-/// The command of an entry of `clis`, or None for an entry that is ignored.
-fn command(entry: &Value) -> Option<Vec<String>> {
-    let argv = match entry {
-        Value::Object(said) => {
-            let known = |key: &String| ["command", "hosts", "state"].contains(&key.as_str());
-            let lists = ["hosts", "state"].map(|key| said.get(key).is_none_or(Value::is_array));
-            if !said.keys().all(known) || lists != [true; 2] {
-                return None;
-            }
-            said.get("command")?
-        }
-        entry => entry,
-    };
-    let argv = argv.as_array().filter(|all| !all.is_empty())?;
-    let text = |one: &Value| one.as_str().map_or_else(|| one.to_string(), str::to_owned);
-    Some(argv.iter().map(text).collect())
 }

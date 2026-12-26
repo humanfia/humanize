@@ -21,6 +21,7 @@ use crate::accounts::Accounts;
 use crate::accounts::known::Known;
 use crate::accounts::profile::takes;
 use crate::places::Places;
+use crate::plugins::drivers::Drivers;
 use crate::seam::fake::FakeClock;
 use crate::seam::reach::{Again, Nous as _, Picked, Step, Walk};
 use crate::session::lock;
@@ -79,7 +80,7 @@ static HARNESSES: LazyLock<Harnesses> = LazyLock::new(|| {
     Harnesses {
         known: Arc::new(Known::read(&places)),
         profiles,
-        accounts: Arc::new(Accounts::over(places)),
+        accounts: Arc::new(Accounts::over(places, Drivers::own())),
     }
 });
 

@@ -11,10 +11,8 @@ use serde_json::Value;
 use tokio::process::{Child, Command};
 use tokio::sync::watch;
 
-use super::{DiscoveredPlugin, launch};
+use super::{DiscoveredPlugin, Kind, launch};
 
-/// How long a process whose standard input ended is given to end what it runs and go.
-const ENDING: Duration = Duration::from_secs(20);
 /// How long what one that ended still had to say is waited for.
 const DRAINING: Duration = Duration::from_secs(1);
 
@@ -69,6 +67,11 @@ fn is_none_to_run(why: &io::Error) -> bool {
 }
 
 impl Process {
+    /// How long the process of a harness driver whose standard input ended is given to end what it
+    /// runs and go. That of an env driver that opened machines has as long as it takes: ended
+    /// before, it would leave them running.
+    pub const ENDING: Duration = Duration::from_secs(20);
+
     /// Starts the process of a driver, `serve` carrying out what it asks. Nothing is said yet.
     pub fn start(plugin: &DiscoveredPlugin, serve: Arc<dyn Serve>) -> Result<Self, Unstarted> {
         let id = plugin.manifest.id.clone();
@@ -106,7 +109,9 @@ impl Process {
         let from = child.stdout.take().expect("piped");
         let peer = Peer::new(from, to, PeerConfig::DRIVER, serve);
         let (tells, ended) = watch::channel(None);
-        tokio::spawn(attended(child, pid, peer.clone(), tells));
+        let lasts = plugin.manifest.kind == Kind::Env.as_str();
+        let patience = (!lasts).then_some(Self::ENDING);
+        tokio::spawn(attended(child, pid, peer.clone(), patience, tells));
         Ok(Self {
             id,
             peer,
@@ -167,17 +172,32 @@ fn kills(pid: i32) {
     unsafe { libc::killpg(pid, libc::SIGKILL) };
 }
 
-/// Waits for a process to end, however that comes about, and says how it did.
-async fn attended(mut child: Child, pid: i32, peer: Peer, tells: watch::Sender<Option<String>>) {
+/// Waits for a process to end, however that comes about, and says how it did. It is killed where
+/// it has not within its `patience` once its standard input ended.
+async fn attended(
+    mut child: Child,
+    pid: i32,
+    peer: Peer,
+    patience: Option<Duration>,
+    tells: watch::Sender<Option<String>>,
+) {
+    let overdue = async {
+        peer.closed().await;
+        match patience {
+            Some(patience) => tokio::time::sleep(patience).await,
+            None => std::future::pending().await,
+        }
+    };
     let how = tokio::select! {
-        how = child.wait() => how,
-        () = peer.closed() => match tokio::time::timeout(ENDING, child.wait()).await {
-            Ok(how) => how,
-            Err(_) => {
-                kills(pid);
-                child.wait().await
-            }
-        },
+        how = child.wait() => Some(how),
+        () = overdue => None,
+    };
+    let how = match how {
+        Some(how) => how,
+        None => {
+            kills(pid);
+            child.wait().await
+        }
     };
     // Said before the conversation closes, so that whoever that fails can say why.
     let _ = tells.send(Some(ends(how)));

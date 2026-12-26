@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
+use futures_util::future::join_all;
 use hmz_wire::harness::{Account, Agent, Profile, Strictness};
 use serde_json::Value;
 
@@ -135,8 +136,14 @@ impl Who {
     /// opened at.
     pub fn begins(&self, nous: &dyn Nous) -> Option<String> {
         let mut entry = self.written.then(|| nous.entry(&self.root).ok())??;
-        entry.harness = self.harnesses.finds(&entry.harness).ok()??.2;
+        entry.harness = self.called(&entry.harness)?;
         self.runs(&entry).then_some(entry.effort)
+    }
+
+    /// What the harness of a name is called.
+    fn called(&self, name: &str) -> Option<String> {
+        let found = super::finds(&self.harnesses.places, name);
+        Some(found.ok()??.2)
     }
 
     fn runs(&self, route: &Route) -> bool {
@@ -171,8 +178,8 @@ impl Who {
 
     /// The route made out: this agent's own, another, or None where nothing here can take a turn
     /// there.
-    pub fn plan(&self, route: &Route, begins: Option<&str>) -> Option<Arc<Plan>> {
-        let (plugin, command, harness) = self.harnesses.finds(&route.harness).ok()??;
+    pub async fn plan(&self, route: &Route, begins: Option<&str>) -> Option<Arc<Plan>> {
+        let harness = self.called(&route.harness)?;
         let route = Route {
             harness,
             ..route.clone()
@@ -180,6 +187,8 @@ impl Who {
         if self.owns(&route, begins) {
             return Some(self.own.clone());
         }
+        let found = self.harnesses.finds(&route.harness).await;
+        let (plugin, command, _) = found.ok()??;
         let account = self.harnesses.account(&route.harness, &route.provider);
         Some(Arc::new(Plan {
             plugin,
@@ -213,8 +222,8 @@ impl Who {
     }
 
     async fn profile(&self, of: &Plan) -> Option<Profile> {
-        let driving = self.harnesses.driving(&of.plugin).await.ok()?;
-        Some(driving.info().await.ok()?.profile.clone())
+        let info = self.harnesses.info(&of.plugin).await?;
+        Some(info.profile.clone())
     }
 
     /// The agent as a harness driver is told of it, at a route, a model and a rung.
@@ -257,10 +266,12 @@ impl Who {
         let begins = self.begins(&*nous);
         let mut all = nous.routes(std::slice::from_ref(&self.root)).await;
         let all = all.pop().expect("one for each nous")?;
-        let all = all.into_iter().map(|one| {
-            let plan = self.plan(&one.route, begins.as_deref());
+        // At once, so that those that are not ready are waited for together.
+        let all = all.into_iter().map(async |one| {
+            let plan = self.plan(&one.route, begins.as_deref()).await;
             (one.route, plan)
         });
+        let all = join_all(all).await.into_iter();
         let own = |plan: &Arc<Plan>| Arc::ptr_eq(plan, &self.own);
         Ok(all.filter(|one| !one.1.as_ref().is_some_and(own)).collect())
     }

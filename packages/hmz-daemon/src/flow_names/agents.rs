@@ -68,12 +68,13 @@ impl Installed for Agents {
     async fn clis(&self, workspace: &Path) -> Vec<(String, Nous)> {
         let known = self.0.known();
         let mut found = Vec::new();
-        for one in self.0.drivers.told(&perhaps_here(&known)).await {
+        let told = self.0.drivers.told(&perhaps_here(&known)).await;
+        for one in &told {
             if one.info.is_none() {
                 continue;
             }
-            if let (Here::Whole { .. }, _) = self.here(&one, workspace).await {
-                found.extend(serves(&known, &one).map(|nous| (one.id().to_owned(), nous)));
+            if let (Here::Whole { .. }, _) = self.here(one, workspace).await {
+                found.extend(serves(&told, one).map(|nous| (one.id().to_owned(), nous)));
             }
         }
         found
@@ -146,7 +147,8 @@ fn perhaps_here(known: &Known) -> Known {
         .any(|one| matches!(one.source, Source::Added(_)));
     let perhaps = known.iter().filter(|one| match &one.source {
         Source::Added(_) => true,
-        Source::Driver(plugin) => {
+        Source::Driver(driver) => {
+            let plugin = &driver.plugin;
             plugin.origin != "builtin"
                 || (adds && one.id == ACP)
                 || starts_none(&plugin.manifest)
@@ -157,15 +159,13 @@ fn perhaps_here(known: &Known) -> Known {
 }
 
 /// What a harness serves a role with. A CLI somebody added is driven over the one protocol.
-fn serves(known: &Known, one: &Told) -> Option<Nous> {
-    let driver = match &one.harness.source {
-        Source::Driver(plugin) => plugin,
-        Source::Added(_) => match &known.named(ACP)?.source {
-            Source::Driver(plugin) => plugin,
-            Source::Added(_) => return None,
-        },
+fn serves(told: &[Told], one: &Told) -> Option<Nous> {
+    let driver = |one: &Told| match &one.harness.source {
+        Source::Driver(driver) => Some(Harness::of(&driver.plugin.manifest)),
+        Source::Added(_) => None,
     };
-    let said = Harness::of(&driver.manifest);
+    let acp = || told.iter().find(|one| one.id() == ACP).and_then(driver);
+    let said = driver(one).or_else(acp)?;
     let modes = [("cli", Mode::Cli), ("mcp", Mode::Mcp)].into_iter();
     let modes = modes.filter(|(name, _)| said.reflective.contains(*name));
     Some(Nous {
@@ -200,8 +200,8 @@ mod tests {
     use super::*;
     use crate::accounts::known::Harness;
     use crate::places::Places;
+    use crate::plugins::drivers::Drivers;
     use crate::plugins::{Kind, load_manifest};
-    use crate::seam::fake::FakeClock;
 
     fn python() -> Python {
         Python {
@@ -239,8 +239,8 @@ mod tests {
                 .iter()
                 .filter(|one| ["sh", "no-such-cli", "sdk", ACP].contains(&&*one.id));
             let all = all.cloned().map(|mut one| {
-                if let Source::Driver(plugin) = &mut one.source {
-                    plugin.origin = origin.to_owned();
+                if let Source::Driver(driver) = &mut one.source {
+                    driver.plugin.origin = origin.to_owned();
                 }
                 one
             });
@@ -255,6 +255,7 @@ mod tests {
         let mine = Harness {
             id: "mine".to_owned(),
             source: Source::Added(vec!["sh".to_owned()]),
+            behind: Vec::new(),
         };
         assert_eq!(of("builtin", Some(mine)), [ACP, "mine", "sdk", "sh"]);
     }
@@ -342,13 +343,14 @@ mod tests {
                         [exec]\ncommand = [\"python3\", \"harness_driver.py\"]\n[driver]\n";
         std::fs::write(at.join("hmz.toml"), manifest).unwrap();
         std::fs::write(at.join("info.wait"), "").unwrap();
-        let clock = FakeClock::new(false);
-        let agents = Agents(Arc::new(Accounts::told_by(places, clock.clone())));
+        let agents = Agents(Arc::new(Accounts::over(places, Drivers::own())));
         let moves = async {
             while !at.join("heard.jsonl").exists() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
-            clock.passes(Duration::from_mins(1));
+            tokio::time::pause();
+            tokio::time::advance(Duration::from_mins(1)).await;
+            tokio::time::resume();
         };
         let (said, ()) = tokio::join!(agents.backends(root.path()), moves);
         for of in ["clis", "installable", "adding"] {

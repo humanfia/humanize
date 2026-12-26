@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, Weak};
 
 use async_trait::async_trait;
-use hmz_wire::harness::{AgentCheckResult, DriverInfo, ErrorKind, Nothing, method};
+use hmz_wire::harness::{AgentCheckResult, ErrorKind};
 
 use super::plan::{Plan, Who};
 use super::seat::{Seat, absent, session_error};
@@ -136,10 +136,13 @@ impl AgentDriver for Driver {
     }
 
     async fn efforts(&self) -> Result<Vec<String>, Failure> {
-        let harnesses = &self.who.harnesses;
-        let info = harnesses.asks(self.harness(), method::DRIVER_INFO, &Nothing {});
-        let info: DriverInfo = info.await?;
-        Ok(info.profile.efforts)
+        let own = &self.who.own;
+        let info = self.who.harnesses.drivers.info(&own.plugin).await?;
+        let not_yet = || {
+            let why = format!("The driver {} is still getting ready.", own.harness);
+            Failure::new(ErrorKind::HarnessDropped.as_str(), why)
+        };
+        Ok(info.ok_or_else(not_yet)?.profile.efforts.clone())
     }
 
     async fn check(&self, asked: &Admission) -> Result<Vec<Admitted>, Failure> {

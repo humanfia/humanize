@@ -222,7 +222,7 @@ impl Talk {
     /// there.
     async fn stands(&self, route: &Route, begins: Option<&str>, ask: &Ask) -> Option<At> {
         let who = &self.who;
-        let plan = who.plan(route, begins)?;
+        let plan = who.plan(route, begins).await?;
         let own = Arc::ptr_eq(&plan, &who.own);
         // The entry is held to the rung it now names, whatever its conversation was opened at.
         let pin = if own && who.written {
