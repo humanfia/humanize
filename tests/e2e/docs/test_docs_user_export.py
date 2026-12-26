@@ -266,7 +266,8 @@ async def test_an_epic_is_exported_and_imported_in_the_terminal(world: World) ->
             await pilot.press("enter")
             await _settled(pilot)
         await on(pilot, Epics)
-        await shows(pilot, f"{name}.hmzepic")
+        # The path, which may be told on more lines than one, and what is in the file.
+        await shows(pilot, " kB · ")
         await _settled(pilot)
         reel.tui(app, hold=4.5, keys="enter enter", caption="written", poster=True)
         reel.save()

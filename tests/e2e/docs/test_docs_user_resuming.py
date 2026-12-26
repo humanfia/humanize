@@ -158,7 +158,7 @@ async def test_an_epic_is_resumed_in_the_terminal(world: World) -> None:
         reel.tui(app, hold=1.0, keys="/epics", cut=True)
         await pilot.press("enter")
         await on(pilot, Epics)
-        await shows(pilot, "Every epic in this folder")
+        await shows(pilot, "Every epic in this folder", _TASK[:18])
         await _settled(pilot)
         reel.tui(app, hold=2.0, keys="enter")
         await pilot.press("enter")

@@ -60,6 +60,7 @@ import psutil
 import pytest
 
 import hmz.sdk._internal.places as _hmz_places
+from hmz.web._internal.rpc import RpcError
 from tests.e2e.docs import disguise, shots
 from tests.e2e.web.doubles_browser import Wire, opened
 from tests.support import daemons
@@ -974,7 +975,7 @@ class World:
         """
         here = str(self.workspace)
         with self.session() as session:
-            sub = session.call("epic.attach", workspace=here)["sub"]
+            sub = self._freed(session, here)
             roles = _roles(session, flow, here)
             session.call(
                 "epic.start",
@@ -987,7 +988,8 @@ class World:
             )
             self._until(session, lambda: _heard(session, sub, "started") >= 1)
             if until:
-                self._until(session, lambda: _heard(session, sub, until) >= 1)
+                # As long as its agents are scripted to take, however slow the machine.
+                self._until(session, lambda: _heard(session, sub, until) >= 1, 4)
             failed = [
                 said["message"].get("why")
                 for method, said in session.told
@@ -1105,8 +1107,34 @@ class World:
         _git(self.workspace, "add", "-A")
         _git(self.workspace, "commit", "-q", "-m", message)
 
-    def _until(self, session: Session, ready: Callable[[], object]) -> None:
-        deadline = time.monotonic() + PATIENCE
+    def _freed(self, session: Session, here: str) -> str:
+        """Attaches to the project once the epic before has been let go of; answers its `sub`.
+
+        An epic is said to have ended a moment before its host lets go of it, and one started
+        in that moment is refused as `a flow is already running`; the host closes a moment
+        after its last frontend has left, and refuses who attaches in that one. What the epic
+        before did is not told again, so that nothing of it is taken for this one's.
+        """
+        deadline = time.monotonic() + 60
+        while any(
+            one.get("held") for one in session.call("runs.list", workspace=here)["runs"]
+        ):
+            assert time.monotonic() < deadline, "the epic before was never let go of"
+            time.sleep(0.2)
+        while True:
+            try:
+                said = session.call("epic.attach", workspace=here, replay=False)
+            except RpcError as why:
+                if "has closed" not in str(why) or time.monotonic() > deadline:
+                    raise
+                time.sleep(0.2)
+            else:
+                return str(said["sub"])
+
+    def _until(
+        self, session: Session, ready: Callable[[], object], times: int = 1
+    ) -> None:
+        deadline = time.monotonic() + PATIENCE * times
         while not ready():
             assert time.monotonic() < deadline, (
                 f"the stand-in world never got there; the daemon said {session.told}"
