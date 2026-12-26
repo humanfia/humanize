@@ -247,6 +247,7 @@ async fn carries(
     host.close().await;
     // One that is left has nobody to end it.
     workers.end().await;
+    host.settles().await;
     harnesses.close().await;
     envs.close().await;
     telemetry::flushed(LEAVING).await;

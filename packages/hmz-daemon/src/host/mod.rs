@@ -374,7 +374,7 @@ impl Host {
     /// Closes every run here and lets every frontend go, telling each why, and waits a while
     /// for the runs to let go of what they made.
     pub async fn close(self: &Arc<Self>) {
-        let (runs, until, sides, mut spoke) = {
+        let (runs, until, sides) = {
             let mut state = lock(&self.state);
             let going: Vec<u64> = state.current.into_iter().chain(state.stopping).collect();
             let runs: Vec<_> = going
@@ -401,21 +401,29 @@ impl Host {
             let until = *state
                 .letting_go
                 .get_or_insert_with(|| Instant::now() + LETTING_GO);
-            (runs, until, state.asides.closed(), state.spoke.subscribe())
+            (runs, until, state.asides.closed())
         };
         for one in runs {
             one.force();
         }
-        let ends = async {
-            while lock(&self.state).held.values().any(|one| one.going) {
-                if spoke.changed().await.is_err() {
-                    return;
-                }
-            }
-        };
-        let ends = futures_util::future::join(ends, sides);
+        let ends = futures_util::future::join(self.runs_ended(), sides);
         let ends = tokio::time::timeout_at(until, ends);
         let _ = tokio::join!(self.desk.closes(), ends);
+    }
+
+    /// Waits a while longer for the runs of a host that is closed: one waits for its worker, and
+    /// writes down how it ended after.
+    pub async fn settles(&self) {
+        let _ = tokio::time::timeout(LETTING_GO, self.runs_ended()).await;
+    }
+
+    async fn runs_ended(&self) {
+        let mut spoke = lock(&self.state).spoke.subscribe();
+        while lock(&self.state).held.values().any(|one| one.going) {
+            if spoke.changed().await.is_err() {
+                return;
+            }
+        }
     }
 
     /// Says what is open, what is running and what it spent, as it changes.

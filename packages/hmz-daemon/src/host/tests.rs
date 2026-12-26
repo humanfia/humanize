@@ -312,6 +312,30 @@ async fn req_daemon_019_snapshots_are_said_as_they_change() {
     assert_eq!(of(&told, "run").pop().unwrap()["epic"], json!("one"));
 }
 
+/// REQ-DAEMON-028: a run that outlasts the closing, as one whose worker is slow to go, is waited
+/// for once more, though not for ever.
+#[tokio::test(start_paused = true)]
+async fn a_run_that_outlasts_the_closing_is_waited_for_once_more() {
+    let one = flow("attempt-1", false);
+    let held = held("", [one.clone()]);
+    let (client, _) = held.attach(None);
+    held.starts(&client, "attempt-1").await;
+    held.host.close().await;
+    let began = Instant::now();
+    held.host.settles().await;
+    assert_eq!(began.elapsed(), LETTING_GO);
+
+    let began = Instant::now();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        one.ends.notify_one();
+    });
+    held.host.settles().await;
+    assert_eq!(began.elapsed().as_secs(), 3);
+    held.host.settles().await;
+    assert_eq!(began.elapsed().as_secs(), 3, "none is left");
+}
+
 /// REQ-DAEMON-026: closing waits for the runs once, however often it is asked, and tells every
 /// frontend why it is let go of.
 #[tokio::test(start_paused = true)]
