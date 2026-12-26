@@ -1,18 +1,14 @@
 //! One epic subscription: a frontend this daemon attached to a host for one session.
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::figures::Figures;
-use super::{Hosted, Hosts};
+use super::Hosted;
 use crate::rpc::RpcError;
-use crate::seam::run::mono;
 use crate::session::{Session, lock};
+use crate::watch::following::Following;
 
-/// How often the figures of an epic are sent, at most.
-const FIGURING: Duration = Duration::from_secs(1);
 /// Why an epic-scoped Ai-chan's subscription ends once another epic starts on its host.
 const OUT_OF_SCOPE: &str = "out of Ai-chan's scope";
 
@@ -40,16 +36,15 @@ struct State {
     held: Vec<Value>,
     ending: Vec<Ending>,
     /// Those of the epic told here, where its client asked for them.
-    figures: Option<Figures>,
+    figures: Option<Arc<Following>>,
 }
 
 impl Subscription {
-    /// One of a session's, not attached yet, `figured` where its client asked for figures.
+    /// One of a session's, not attached yet, with the `figures` its client asked for.
     pub fn new(
-        hosts: &Hosts,
         session: Arc<Session>,
         hosted: Arc<Hosted>,
-        figured: bool,
+        figures: Option<Following>,
     ) -> Arc<Self> {
         let sub = session.numbered();
         let made = Arc::new(Self {
@@ -59,7 +54,7 @@ impl Subscription {
             client: OnceLock::new(),
             attempt: Mutex::default(),
             state: Mutex::new(State {
-                figures: figured.then(|| hosts.figures()),
+                figures: figures.map(Arc::new),
                 ..State::default()
             }),
             session,
@@ -105,30 +100,23 @@ impl Subscription {
         for message in held {
             self.sends(&mut state, message);
         }
-        let figured = state.figures.is_some() && !state.gone;
+        let figures = state.figures.clone().filter(|_| !state.gone);
         self.settles(state);
-        if figured {
-            tokio::spawn(self.clone().figures());
+        if let Some(figures) = figures {
+            tokio::spawn(self.clone().figures(figures));
         }
     }
 
     /// Sends the figures of the epic as they change, for as long as this is open.
-    async fn figures(self: Arc<Self>) {
-        let mut last = None;
-        loop {
-            {
-                let mut state = lock(&self.state);
-                if state.gone {
-                    return;
-                }
-                let said = state.figures.as_mut().and_then(|one| one.said(mono()));
-                if let Some(said) = said.filter(|one| last.as_ref() != Some(one)) {
-                    last = Some(said.clone());
-                    self.sends(&mut state, said);
-                }
+    async fn figures(self: Arc<Self>, of: Arc<Following>) {
+        let sends = |changed: Option<Value>| {
+            let mut state = lock(&self.state);
+            if let Some(figures) = changed {
+                self.sends(&mut state, figures);
             }
-            tokio::time::sleep(FIGURING).await;
-        }
+            !state.gone
+        };
+        of.tells(sends).await;
     }
 
     /// Whether a message says another epic than the one it is held to has started.
@@ -150,8 +138,8 @@ impl Subscription {
             drop(state);
             return self.end(OUT_OF_SCOPE);
         }
-        if let Some(figures) = &mut state.figures {
-            figures.follows(&message, mono());
+        if let Some(figures) = &state.figures {
+            figures.told(&message);
         }
         if state.open {
             self.sends(&mut state, message);

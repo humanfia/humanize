@@ -7,7 +7,6 @@
 //! link tagged with the subscription.
 
 mod attempts;
-pub mod figures;
 mod following;
 mod hosted;
 mod starting;
@@ -29,10 +28,8 @@ use tokio::time::Instant;
 use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::rpc::RpcError;
-use crate::seam::reach::Prices;
 use crate::session::{Session, lock};
 
-use figures::Figures;
 use hosted::ANSWERING;
 
 pub use attempts::{Handing, checked};
@@ -84,7 +81,6 @@ pub struct Hosts {
     state: Mutex<State>,
     ai: OnceLock<Arc<dyn Conversations>>,
     settling: Mutex<Option<Arc<dyn Settling>>>,
-    prices: OnceLock<Arc<dyn Prices>>,
 }
 
 /// How each of some hosts stands, all asked at once.
@@ -99,7 +95,6 @@ impl Hosts {
             state: Mutex::default(),
             ai: OnceLock::new(),
             settling: Mutex::default(),
-            prices: OnceLock::new(),
         })
     }
 
@@ -112,11 +107,6 @@ impl Hosts {
     /// Has what a dead runner left settled by this: until it is said, that is tried again.
     pub fn settled_by(&self, settling: Arc<dyn Settling>) {
         *lock(&self.settling) = Some(settling);
-    }
-
-    /// Has what epics spent priced by this in their figures: until it is said, nobody prices it.
-    pub fn priced_by(&self, prices: Arc<dyn Prices>) {
-        let _ = self.prices.set(prices);
     }
 
     pub fn listed(&self) -> Vec<Arc<Hosted>> {
@@ -345,11 +335,6 @@ impl Hosts {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         true
-    }
-
-    /// The figures of a frontend that asked for them.
-    fn figures(&self) -> Figures {
-        Figures::new(self.prices.get().cloned())
     }
 
     /// Lets go of every host, as this daemon goes, leaving each running for the next one.

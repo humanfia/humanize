@@ -4,11 +4,12 @@
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use common::pythons::{installed, python, ran, script};
 use common::{DaemonGuard, IsolatedEnv, RpcClient};
 
 fn put(at: &Path, text: &str) {
@@ -184,7 +185,7 @@ fn req_daemon_022_a_setup_ends_with_the_daemon() {
         let mut daemon: DaemonGuard = daemon.unwrap();
         // SAFETY: a plain system call, on what this test started.
         unsafe { libc::kill(daemon.0.id() as i32, signal) };
-        assert!(daemon.0.wait().unwrap().success());
+        assert!(daemon.ends().success());
         assert_eq!(going.left(), 0);
         going.is_over();
     }
@@ -307,4 +308,47 @@ fn req_daemon_042_a_setup_that_cannot_be_moved_is_no_install() {
             assert_eq!(at.parent().unwrap().read_dir().unwrap().count(), 1);
         }
     }
+}
+
+/// What installing a driver whose setup is a command is answered, by a daemon started so.
+fn sets_up(env: &IsolatedEnv, daemon: Command, runs: &str) -> Value {
+    let root = env.tmp.path().canonicalize().unwrap();
+    let from = root.join("from");
+    package(&from, "env-driver", "");
+    let manifest = std::fs::read_to_string(from.join("hmz.toml")).unwrap();
+    let before = r#"["sh", "-c", ""]"#;
+    assert!(manifest.contains(before));
+    put(&from.join("hmz.toml"), &manifest.replace(before, runs));
+    let _daemon = env.spawns(daemon);
+    client(env).call("envdrivers.install", json!({ "source": from }))
+}
+
+/// REQ-DAEMON-018: a setup that names the worker Humanize brings has the one its flow would.
+#[test]
+fn req_daemon_018_a_setup_has_the_worker_its_flow_would() {
+    let env = IsolatedEnv::new();
+    let named = env.tmp.path().join("named");
+    python(&named);
+    let mut command = env.cmd();
+    command.env("HMZ_PYTHON", named.join("python3"));
+    // It has no flow to work for there, which the double fails for.
+    let asked = sets_up(&env, command, r#"["hmz-flowrt-worker", "--package", "."]"#);
+    assert!(asked["error"].is_object(), "{asked}");
+    let with = "-Pm hmz.flows.worker --package .";
+    assert_eq!(ran(&named).as_deref(), Some(with));
+}
+
+/// Any other program a setup names is on `PATH`: the `python3` beside the daemon is Humanize's.
+#[test]
+fn a_setup_that_names_python_has_the_one_on_path() {
+    let env = IsolatedEnv::new();
+    let (bin, on_path) = (env.tmp.path().join("bin"), env.tmp.path().join("other"));
+    script(&bin.join("python3"), "exit 1");
+    script(&on_path.join("python3"), ": > ran");
+    let mut command = installed(&bin, &env.cmd());
+    command.env("PATH", format!("{}:/usr/bin:/bin", on_path.display()));
+    command.env("SHELL", "/bin/false");
+    let asked = sets_up(&env, command, r#"["python3"]"#);
+    assert!(asked["result"].is_object(), "{asked}");
+    assert!(env.data.join("hmz/envdrivers/one/ran").exists());
 }
