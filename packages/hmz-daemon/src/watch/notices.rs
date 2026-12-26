@@ -323,7 +323,10 @@ fn noticed(key: &Key, was: &Value, now: &Value, (began, at): (f64, f64), made: &
             Some("listen") => "listening",
             _ => continue,
         };
-        if asked(one) {
+        // The first seen of a host may be long after, and it may have started in the second the
+        // watching began, which is all that says which of the two was first.
+        let earlier = was.is_null() && one["at"].as_f64().is_some_and(|when| when < began);
+        if earlier || asked(one) {
             continue;
         }
         if chat && kind == "listening" {
