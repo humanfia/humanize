@@ -186,9 +186,12 @@ def at_once(on: Side, *calls: tuple[Session, str, dict[str, Any]]) -> None:
 def tidies(on: Side) -> None:
     """Takes away what is hidden beside a place, and says what it was, with no name of chance in it.
 
-    With it goes what is in a clone, of which it is only compared where it stands.
+    With it goes what is in a clone, of which it is only compared where it stands. The daemon is
+    stopped by then: once it has cloned Humanize's own flowverse it fetches every other, and git
+    would write where this takes away.
     """
     settles(on)
+    on.stop()
     found = []
     for base in (on.data / "hmz", on.root / "cache/hmz"):
         for at in sorted(base.rglob(".*")):
