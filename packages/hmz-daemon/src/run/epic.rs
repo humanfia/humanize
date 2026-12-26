@@ -40,7 +40,11 @@ impl Epics {
             // Asked in here, where a start that comes meanwhile waits for it.
             if self.grounds.is_unprepared(&spec.said) {
                 let why = "what a driver depends on is still to be installed";
-                return (None, Err(Failure::new("InternalError", why)));
+                return (
+                    None,
+                    Arc::default(),
+                    Err(Failure::new("InternalError", why)),
+                );
             }
             let was = Stands::of(&self.grounds, &spec).await;
             let printed = Arc::default();

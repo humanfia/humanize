@@ -8,7 +8,7 @@ import { nousOffered, offering, parted, spelled } from './chips/agent.js'
 import { kindSaid } from './chips/environment.js'
 import { fill, h, iconButton } from './dom.js'
 import { t } from './i18n.js'
-import { effortName, harnessName, learnHarnesses } from './names.js'
+import { effortName, harnessName, learnHarnesses, named } from './names.js'
 import { pathPicker } from './paths.js'
 
 /** The CLIs here, each with its accounts and the models each runs, shared by every picker. */
@@ -22,7 +22,7 @@ const failed = new Map()
 /**
  * Reads the product names of a daemon's harnesses: one that cannot be read leaves each harness
  * called by its id, and is no failure of what this answers. What was drawn before they were said
- * is drawn again by name: every picker, and whoever hears `hmz:harnesses`.
+ * is drawn again by name: every picker, whatever is `naming` one, and whoever hears `hmz:harnesses`.
  */
 export function readHarnesses(from = '') {
   const of = daemon()
@@ -31,7 +31,9 @@ export function readHarnesses(from = '') {
       if (of !== daemon()) return
       learnHarnesses(answer.harness_drivers)
       for (const one of told) one()
-      globalThis.window?.dispatchEvent(new CustomEvent('hmz:harnesses'))
+      if (!globalThis.window) return
+      named()
+      window.dispatchEvent(new CustomEvent('hmz:harnesses'))
     },
     () => {},
   )
