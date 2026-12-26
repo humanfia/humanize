@@ -278,6 +278,19 @@ async def main(task, *, agents: AgentCollection, envs: Envs, params: FlowParams)
     assert value(at, tmp_path / "home", envs=envs) == ["ssh", False]
 
 
+def test_an_environment_is_copied_as_it_is(tmp_path: Path) -> None:
+    """REQ-FLOW-013: a flow may keep one in what it copies."""
+    at = flow(
+        tmp_path,
+        """
+import copy
+held = copy.copy(box)
+return [held is box, held.role, held.cpu_count, held.machine == box.machine]
+""",
+    )
+    assert value(at, tmp_path / "home", **GIVEN) == [False, "box", 2, True]
+
+
 def test_an_amount_a_role_asks_none_of_is_none(tmp_path: Path) -> None:
     """REQ-FLOW-013: a mixin declared as it is has the attribute, whatever its amount."""
     at = package(

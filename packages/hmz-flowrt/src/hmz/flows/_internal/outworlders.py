@@ -210,7 +210,7 @@ class OutworlderView:
         if face is not None:
             said["face"] = {"html": face.html, "title": face.title, "hash": face.hash}
         opened = await node.run.at_once(node, "outworlder.open", said)
-        view.id = opened["session"]
+        view.handle = opened["session"]
         return view
 
     def _own(self, session: object) -> SessionView:
@@ -230,7 +230,7 @@ class OutworlderView:
         await node.run.at_once(
             node,
             "outworlder.show",
-            {"outworlder": self.id, "session": taken.id, "context": said},
+            {"outworlder": self.id, "session": taken.handle, "context": said},
         )
 
     async def run(
@@ -267,7 +267,7 @@ class OutworlderView:
             return await self._hooked(self.made, prompt, taken, output_schema, blocks)
         asked: dict[str, Any] = {
             "outworlder": self.id,
-            "session": taken.id,
+            "session": taken.handle,
             "prompt": prompt,
             "context": said,
             **limits,

@@ -61,7 +61,7 @@ class SessionView:
 
     Attributes:
       agent: Whose it is.
-      id: What the daemon calls it, or None for one kept in a state that has taken no turn
+      handle: What the daemon calls it, or None for one kept in a state that has taken no turn
         since: it is opened as it takes one.
       kept: What the state it was read from has of it, for one not open yet.
       parent: The session it was forked from, held open until its first turn has been taken.
@@ -78,7 +78,7 @@ class SessionView:
         "busy",
         "closed",
         "conversation",
-        "id",
+        "handle",
         "kept",
         "parent",
         "turns",
@@ -91,7 +91,7 @@ class SessionView:
         conversation: Conversation | None = None,
     ) -> None:
         self.agent = agent
-        self.id = id_
+        self.handle = id_
         self.conversation = conversation
         self.kept: Mapping[str, str] | None = None
         self.parent: SessionView | None = None
@@ -106,9 +106,9 @@ class SessionView:
     @property
     def usage(self) -> Usage:
         """What its turns have spent so far, up to date whenever it is read."""
-        if self.id is None or self.conversation is not None:
+        if self.handle is None or self.conversation is not None:
             return Usage()
-        return usage_of(link.asks("session.status", {"session": self.id})["usage"])
+        return usage_of(link.asks("session.status", {"session": self.handle})["usage"])
 
     def forks(self, parent: SessionView) -> None:
         """Makes this one a fork of another, as that one stands."""
@@ -256,14 +256,14 @@ class Conversations:
             raise StateNotSerializable(
                 f"{role}: a turn of the session to keep is under way"
             )
-        if value.id is None:
+        if value.handle is None:
             assert value.kept is not None  # noqa: S101 -- so by construction
             return {SESSION: dict(value.kept)}
         if value.turns == 0 and value.kept is None:
             raise StateNotSerializable(
                 f"{role}: the session to keep has taken no turn to carry on from"
             )
-        said = {"call": self._node.id, "session": value.id}
+        said = {"call": self._node.id, "session": value.handle}
         return {SESSION: link.asks("session.keep", said)}
 
     def carried(self, said: Mapping[str, str]) -> SessionView:

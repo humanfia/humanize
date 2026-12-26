@@ -312,7 +312,8 @@ def located(flow: object) -> str:
     `x` alone is the name of a flow on offer.
 
     A module is sent as the directory of the flow it is in, and a `Flow` as that directory and
-    the key of the entry point its `hmz.toml` declares it as.
+    the key of the entry point its `hmz.toml` declares it as, or, where a script loaded it by a
+    ref, as that ref.
 
     Raises:
       Refused: For a `Flow` or module a daemon cannot load from a flow's directory, and for
@@ -332,7 +333,9 @@ def located(flow: object) -> str:
                 f"{flow.__name__} is not imported from a file a daemon can load"
             )
         return where
-    return _located_flow(flow)
+    # One `hmz.flows.load` answered outside a flow worker says what it was asked for as.
+    asked = getattr(flow, "asked_as", None)
+    return asked if isinstance(asked, str) else _located_flow(flow)
 
 
 def _located_flow(flow: object) -> str:

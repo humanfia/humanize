@@ -9,10 +9,12 @@ from typing import TYPE_CHECKING, Any
 from hmz.flows.errors import FlowNotFound, FlowRefError
 
 from . import link
+from .calling import outside
+from .finding import found
 from .flows import FlowImpl
 from .modules import ENTRY, FlowModule, module_of, placed, within
 from .nodes import current
-from .refs import parse
+from .refs import PATH, Ref, parse
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -21,7 +23,7 @@ if TYPE_CHECKING:
     from hmz.flows.defining import FlowParams
     from hmz.flows.envs import EnvCollection, EnvPoolCollection
 
-__all__ = ["Remote", "load"]
+__all__ = ["Loaded", "Remote", "load"]
 
 
 class _Scope:
@@ -87,6 +89,8 @@ def _asking(caller_globals: Mapping[str, Any]) -> FlowModule | _Scope | None:
 def load(ref: str, caller_globals: Mapping[str, Any]) -> FlowImpl | Remote:
     """The flow a ref names, from where it was asked for.
 
+    With no daemon to ask, any but a relative one is answered before it is looked for.
+
     Raises:
       FlowRefError: `ref` is not a ref, or is relative with nothing to be relative to.
       FlowNotFound: It names no flow.
@@ -96,6 +100,8 @@ def load(ref: str, caller_globals: Mapping[str, Any]) -> FlowImpl | Remote:
     said = parse(ref)
     asking = _asking(caller_globals)
     at = None if asking is None or asking.at is None else str(asking.at)
+    if (said.where or said.url is not None) and not link.linked():
+        return Loaded(said, ref.strip(), at)
     if said.url is not None:
         known = link.found.get((ref.strip(), at))
         return Remote(ref, at) if known is None else _picked(known, ref)
@@ -218,9 +224,10 @@ class Remote:
     ) -> Any:
         """Runs it, from inside another flow, and answers with what it returned."""
         caller = current()
-        if caller is not None:
-            # Refused before anything is fetched for a call that is over.
-            caller.check()
+        if caller is None:
+            raise outside(self._ref)
+        # Refused before anything is fetched for a call that is over.
+        caller.check()
         flow = await self._fetched()
         return await flow(
             task,
@@ -231,3 +238,38 @@ class Remote:
             pools=pools,
             flow_env=flow_env,
         )
+
+
+class Loaded(Remote):
+    """A flow loaded where no daemon is to be asked, as a script does.
+
+    It is looked for on this machine once what it declares is read, and imported here.
+
+    Attributes:
+      asked_as: The ref, a path in it made whole: what `hmz.sdk.Hmz.run` has a daemon find.
+    """
+
+    __slots__ = ("_said", "asked_as")
+
+    def __init__(self, said: Ref, ref: str, asking: str | None) -> None:
+        if said.url is None and said.where.startswith(PATH):
+            # What it is relative to may change before it is looked for. A `~` nobody has the
+            # name of is a directory's, which `Path.expanduser` refuses.
+            at = Path(os.path.expanduser(said.where))  # noqa: PTH111
+            at = at if at.is_absolute() else Path.cwd() / at
+            said = said._replace(where=str(at))
+            # A colon in its last name would be read as an entry point's, but for the slash.
+            slash = "/" if ":" in at.name else ""
+            ref = f"{at}:{said.sub}" if said.sub else f"{at}{slash}"
+        super().__init__(ref, asking)
+        self.asked_as = ref
+        self._said = said
+
+    def __repr__(self) -> str:
+        return f"<flow {self._ref}>"
+
+    def _now(self) -> FlowImpl:
+        if self._flow is None:
+            at, entry = found(self._said, self._ref, self._asking)
+            self._flow = module_of(at).pick(entry, self._ref)
+        return self._flow

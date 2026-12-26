@@ -20,7 +20,7 @@ from hmz.flows.errors import FlowDefinitionError
 if TYPE_CHECKING:
     from pathlib import Path
 
-__all__ = ["FILE", "NAME", "OWN", "Entry", "Manifest", "read"]
+__all__ = ["FILE", "NAME", "OWN", "Entry", "Manifest", "loads", "read"]
 
 #: The file whose being there makes a directory a flow.
 FILE = "hmz.toml"
@@ -144,17 +144,29 @@ def read(root: Path) -> Manifest:
     """
     held = root / FILE
     try:
-        said = tomllib.loads(held.read_text(encoding="utf-8"))
+        text = held.read_text(encoding="utf-8")
     except FileNotFoundError:
         raise FlowDefinitionError(f"{root} has no {FILE}") from None
     except UnicodeDecodeError:
         raise FlowDefinitionError(f"{held} is not UTF-8") from None
-    except tomllib.TOMLDecodeError as why:
-        raise FlowDefinitionError(f"{held} is not TOML: {why}") from None
     except OSError as why:
         raise FlowDefinitionError(
             f"{held} could not be read: {why.strerror or why}"
         ) from None
+    return loads(text, root)
+
+
+def loads(text: str, root: Path) -> Manifest:
+    """The manifest a text is, of the flow at `root`.
+
+    Raises:
+      FlowDefinitionError: It describes no flow.
+    """
+    held = root / FILE
+    try:
+        said = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as why:
+        raise FlowDefinitionError(f"{held} is not TOML: {why}") from None
     kind = said.get("type")
     if kind != "flow":
         raise FlowDefinitionError(f"{root}: its {FILE} is a {kind}, not a flow")

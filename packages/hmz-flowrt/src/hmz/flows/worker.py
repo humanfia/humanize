@@ -13,6 +13,7 @@ import os
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -53,6 +54,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     callback = os.environ.get("HMZ_FLOW_CALLBACK", "")
     if not callback:
         parser.error("HMZ_FLOW_CALLBACK is not set: the daemon starts this process")
+    # Said as a shell says it: whoever started this process may have been elsewhere.
+    os.environ["PWD"] = str(Path.cwd())
     # A flow's directory is the daemon's copy of it, which nothing here writes to.
     sys.dont_write_bytecode = True
     sys.stdout = sys.stderr = _printing()
