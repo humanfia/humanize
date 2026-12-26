@@ -7,6 +7,11 @@ ignores() (
   export $shut
   git --no-optional-locks -c core.fsmonitor=false -C "$top" check-ignore -q -- "$1" 2>/dev/null
 )
+# The `.hmz` at the top is left be, and that of the workspace, which is $under it.
+under=$(g rev-parse --show-prefix 2>/dev/null) || under=
+in_hmz() {
+  case $1/ in .hmz/* | "$under".hmz/*) ;; *) return 1 ;; esac
+}
 for at in "$@"; do
   case $at in "~") at=$HOME ;; "~/"*) at=$HOME/${at#"~/"} ;; esac
   at=$(cd -- "$at" 2>/dev/null && pwd -P || printf '%s\n' "$at")
@@ -14,7 +19,6 @@ for at in "$@"; do
   own=$(root=$at; g rev-parse --show-toplevel 2>/dev/null) || own=$top
   within=${own#"${top%/}/"}
   if [ "$own" = "$top" ]; then echo 1
-  elif [ "${within#.hmz/}" != "$within" ]; then echo 0
-  elif ignores "./$within"; then echo 0
+  elif in_hmz "$within" || ignores "./$within"; then echo 0
   else echo 1; fi
 done
