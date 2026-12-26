@@ -279,7 +279,7 @@ async fn one_that_writes_its_own_files_as_it_starts_is_not_asked_for_ever() {
 
 /// REQ-DAEMON-038: nor is one that writes on in a file that its package had already, as the double
 /// does of each call: it is asked a few times, however often it is called and looked at, and again
-/// once another of its files is edited.
+/// once another of its files is edited, or its manifest.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_that_writes_a_file_of_its_own_at_every_call_is_not_asked_for_ever() {
     let root = tempfile::tempdir().unwrap();
@@ -290,19 +290,26 @@ async fn one_that_writes_a_file_of_its_own_at_every_call_is_not_asked_for_ever()
     }
     let pool = pool(None);
     let logs = Reads::at(places, pool.clone()).reading();
-    let looks = async || {
+    let looks = async |aliases: &[&str]| {
         for _ in 0..8 {
-            assert!(logs.info("one").await.is_some());
+            let info = logs.info("one").await.unwrap();
+            assert_eq!(info.profile.aliases, aliases);
             let nothing = json!({});
             let called = pool.call::<Value>(&one.plugin, method::DRIVER_INFO, &nothing, PREPARING);
             called.await.unwrap();
         }
     };
-    looks().await;
+    looks(&["one"]).await;
     assert_eq!(hellos(&one.at), 3);
     std::fs::write(one.at.join("more.py"), "edited").unwrap();
-    looks().await;
+    looks(&["one"]).await;
     assert_eq!(hellos(&one.at), 4);
+    // Its manifest alone edited, it is what that says, in the process everybody asks and apart.
+    let manifest = std::fs::read_to_string(one.at.join(FILE)).unwrap();
+    let edited = format!("{manifest}[driver]\naliases = [\"uno\"]\n");
+    std::fs::write(one.at.join(FILE), edited).unwrap();
+    looks(&["one", "uno"]).await;
+    assert_eq!(hellos(&one.at), 6);
 }
 
 /// REQ-DAEMON-038: a file that was written each time a driver was asked may be one that somebody
