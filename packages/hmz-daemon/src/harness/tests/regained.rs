@@ -398,23 +398,39 @@ async fn req_hrndrv_025_a_lost_conversation_leaves_a_directory_that_is_gone() {
     }
 }
 
-/// REQ-HRNDRV-025: one of a harness that makes no copies stays where it was, and goes on there once
-/// its directory is back.
+/// REQ-HRNDRV-025: one of a harness that makes no copies, or none that goes on in another directory
+/// or on another machine, stays where it was, and goes on there once its directory is back.
 #[tokio::test]
 async fn req_hrndrv_025_a_lost_conversation_that_cannot_leave_stays() {
-    let bench = Bench::new();
-    bench.serving("plain", "[]");
-    let agent = bench.agent("plain/m").await;
-    let tree = bench.at("tree");
-    let (session, had) = left(&bench, &agent, &tree).await;
-    let refused = session.relocate(placed(&bench.at("work"))).await;
-    assert_eq!(refused.unwrap_err().kind, "UnsupportedOperation");
-    assert_eq!(session.id(), had);
-    std::fs::create_dir(&tree).unwrap();
-    assert_eq!(bench.turn(&session, "echo b").await, text("b"));
-    assert_eq!(session.id(), had);
-    let last = opened(&bench, "plain").pop().unwrap();
-    assert_eq!(last, (tree, had, true));
+    for (serves, to, why) in [
+        (
+            r#"["fork-in-place"]"#,
+            None,
+            "plain cannot move a session into another workdir",
+        ),
+        (
+            r#"["fork"]"#,
+            Some(afar("/work")),
+            "plain cannot move a session onto another machine",
+        ),
+        ("[]", None, "plain cannot move a session"),
+    ] {
+        let bench = Bench::new();
+        bench.serving("plain", serves);
+        let agent = bench.agent("plain/m").await;
+        let tree = bench.at("tree");
+        let (session, had) = left(&bench, &agent, &tree).await;
+        let to = to.unwrap_or_else(|| placed(&bench.at("work")));
+        let refused = session.relocate(to).await.unwrap_err();
+        assert_eq!(refused.kind, "UnsupportedOperation");
+        assert_eq!(refused.message, why);
+        assert_eq!((session.id(), refused.lost), (had.clone(), None));
+        std::fs::create_dir(&tree).unwrap();
+        assert_eq!(bench.turn(&session, "echo b").await, text("b"));
+        assert_eq!(session.id(), had);
+        let last = opened(&bench, "plain").pop().unwrap();
+        assert_eq!(last, (tree, had, true));
+    }
 }
 
 /// A session of an agent that has had a turn in a directory, its process and that directory gone, and

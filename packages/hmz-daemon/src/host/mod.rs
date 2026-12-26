@@ -399,6 +399,10 @@ impl Host {
                 .filter_map(|one| Some(state.held.get(one)?.driven.running()))
                 .collect();
             if !state.closed {
+                // Told before what they ask is let go of, as where one is stopped.
+                for one in &runs {
+                    one.stop();
+                }
                 for one in &going {
                     state.releases(*one);
                 }

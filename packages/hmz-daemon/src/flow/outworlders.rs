@@ -153,6 +153,10 @@ impl Epic {
         };
         outside.call.goes_on()?;
         match answer {
+            // Whoever it asked was let go of as it was stopped, and may be there still.
+            Err(_) if self.stopping.is_cancelled() => {
+                Err(failure(ErrorKind::Cancelled, "The run was stopped."))
+            }
             Err(why) if why.kind == ErrorKind::OutworlderAway.as_str() => away,
             Err(why) => Err(why),
             Ok(value) if shaped => Ok(OutworlderRunResult::Value { value }),

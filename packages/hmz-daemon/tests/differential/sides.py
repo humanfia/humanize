@@ -272,7 +272,8 @@ class Session:
                 break
             if said is None:
                 break
-            if self._takes(said).get("type") != "envs":
+            seen = any(one.get("sub") == said["params"]["sub"] for one in self._kept)
+            if self._takes(said).get("type") != "envs" or not seen:
                 self._kept.pop()
 
     def close(self) -> None:

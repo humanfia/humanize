@@ -595,6 +595,14 @@ def titled(on: Side) -> None:
     client.call("chat.list", **listed)
     client.call("chat.say", **at, text="")
     client.until(ended)
+    # Both were started at once: the chat's own is put first.
+    heard, started = (on.root / "claude" / one for one in ("heard.log", "standin.log"))
+    lines = [json.loads(one) for one in heard.read_text().splitlines()]
+    titles = {one["session"] for one in lines if one["said"].startswith("Title this")}
+    for log in (heard, started):
+        lines = [json.loads(one) for one in log.read_text().splitlines()]
+        lines.sort(key=lambda one: one["session"] in titles)
+        log.write_text("".join(f"{json.dumps(one)}\n" for one in lines))
 
 
 @case(drives=True)

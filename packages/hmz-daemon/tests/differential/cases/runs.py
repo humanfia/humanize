@@ -433,6 +433,18 @@ def imported(on: Side) -> None:
     client.call("runs.get", name=FOUR)
 
 
+#: What the manifest of a bundle may be instead, as one that was cut short or written over is.
+NO_JSON = (
+    b"",
+    b'{"run": {},\n "workspace": ',
+    b'{"run": {},}',
+    b'{"run": "\xc3\xa9" "x"}',
+    b'{"run": "\xe2\x82"}',
+    b"\0" * 64,
+    b"[]",
+)
+
+
 @case(
     differs={
         "/calls/[2-5]/error/message": (
@@ -567,6 +579,10 @@ def refused(on: Side) -> None:
         {"records": [{"name": 1}]},
     ):
         carrying(f"not {held}", held)
+    for broken in NO_JSON:
+        brings(
+            "a manifest that is none", packed(good | {f"{ONE}/manifest.json": broken})
+        )
     client.call("runs.import", path="x.hmzepic")
     client.call("runs.import", path=str(on.root / "none.hmzepic"))
     client.call("runs.import")

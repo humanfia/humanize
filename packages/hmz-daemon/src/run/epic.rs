@@ -33,8 +33,15 @@ pub struct Epics {
 impl Epics {
     /// Admits an epic that may start next, for as long as this is waited for and it did not:
     /// nothing of it runs, and nobody is told what is wrong with it but whoever starts it.
+    /// Where what a driver of it depends on is still to be installed, that is left to whoever
+    /// checks it: tried here meanwhile, it would be tried twice.
     pub async fn readies(&self, spec: EpicSpec) {
         let admits = async {
+            // Asked in here, where a start that comes meanwhile waits for it.
+            if self.grounds.is_unprepared(&spec.said) {
+                let why = "what a driver depends on is still to be installed";
+                return (None, Err(Failure::new("InternalError", why)));
+            }
             let was = Stands::of(&self.grounds, &spec).await;
             let printed = Arc::default();
             let admitted = self.admits(&spec, &printed).await;

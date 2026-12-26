@@ -34,6 +34,8 @@ pub struct Failure {
     pub told: bool,
     /// The conversation that is lost with it, where nothing can be carried on of one.
     pub lost: Option<Box<Lost>>,
+    /// Whether an agent had the prompt of the turn it is of, and may have acted on it.
+    pub asked: bool,
 }
 
 impl Failure {
@@ -45,6 +47,7 @@ impl Failure {
             code: None,
             told: false,
             lost: None,
+            asked: false,
         }
     }
 
@@ -125,6 +128,7 @@ impl From<Fault> for Failure {
             code: None,
             told: false,
             lost: None,
+            asked: false,
         }
     }
 }

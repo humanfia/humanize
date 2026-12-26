@@ -30,12 +30,15 @@ fn stamp(at: &Path) -> Option<FileStamp> {
     })
 }
 
-/// Those of the files of a package, taken before its driver was asked, that are as they were: the
-/// others are what the driver keeps beside its program.
-pub(super) fn shipped(files: Files) -> Files {
+/// The files of a package, taken before its driver was asked, but for what that wrote beside its
+/// program meanwhile. The program itself no driver writes: that was edited as it was asked.
+pub(super) fn shipped(plugin: &DiscoveredPlugin, files: Files) -> Files {
+    let command = plugin.manifest.exec.iter().flat_map(|exec| &exec.command);
+    let command: Vec<PathBuf> = command.map(|one| plugin.root.join(one)).collect();
+    let is_program = |at: &PathBuf| at.extension() == Some("py".as_ref()) || command.contains(at);
     let kept = files
         .into_iter()
-        .filter(|(at, was)| stamp(at) == Some(*was));
+        .filter(|(at, was)| is_program(at) || stamp(at) == Some(*was));
     kept.collect()
 }
 
@@ -87,7 +90,7 @@ impl Drivers {
             // That a process died once says nothing of the edit.
             said = self.asks_apart(plugin).await;
         }
-        let answer = Answer::now(of, said);
+        let answer = Answer::now(plugin, of, said);
         let said = answer.said.clone();
         edited.insert(root.clone(), answer);
         said

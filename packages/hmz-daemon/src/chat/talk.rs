@@ -190,6 +190,7 @@ impl Chat {
         let role = self.spec.role.as_ref();
         let how = Driving {
             name: agent.name.clone(),
+            role: ASSISTANT.to_owned(),
             fence: role.map_or(String::new(), |one| one.fence.clone()),
             ..Driving::default()
         };

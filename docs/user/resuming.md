@@ -85,7 +85,7 @@ When `/resume` or `Resume epic` cannot run, it shows one of these messages:
 | --- | --- |
 | `No flow has run here, so there is nothing to resume.` | No epic in this directory. |
 | `No epic here was of a flow that can be resumed, so there is nothing to resume.` | Every epic here is of a flow that is not resumable. |
-| `<flow> does not support resuming, so <epic> cannot be resumed` | The flow is not currently resumable. |
+| `<flow> does not support resuming, so <epic> cannot be resumed.` | The flow is not currently resumable. |
 | `<epic> cannot be resumed: <why>` | The flow can no longer be loaded. |
 | `<epic> cannot be read, so there is nothing to resume.` | The epic's record is unreadable. |
 | `<epic> has no saved state to resume; enter a task to start the flow from the beginning.` | The run ended before saving state. |

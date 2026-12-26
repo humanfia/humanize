@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 from typing import TYPE_CHECKING, Any
 
 from . import case
@@ -177,6 +178,25 @@ def asked_and_answered(on: Side) -> None:
     rests(other, theirs)
 
 
+def taken_first(on: Side) -> None:
+    """Puts a line a turn began with before that it began, as Python tells the two.
+
+    Rust says a line once an agent has it, and so after: a turn may be cut off before.
+    """
+    for first, then in itertools.pairwise([one for one in on.kept if "told" in one]):
+        one, two = first["told"], then["told"]
+        if (
+            first["sub"] == then["sub"]
+            and first["session"] == then["session"]
+            and one["type"] == "event"
+            and one["kind"] == "begins"
+            and two["type"] == "said"
+            and one["text"].endswith(f"\n\n{two['text']}")
+        ):
+            one["seq"], two["seq"] = two["seq"], one["seq"]
+            first["told"], then["told"] = two, one
+
+
 @case(drives=True)
 def lines(on: Side) -> None:
     client, sub = began(on, "works")
@@ -215,6 +235,7 @@ def lines(on: Side) -> None:
     figured.until(ended)
     rests(client, sub)
     client.call("epic.say", sub=sub, text="after it")
+    taken_first(on)
 
 
 @case(drives=True)
@@ -253,6 +274,9 @@ def beside(on: Side) -> None:
         client.call("epic.aside", sub=sub, side=side, prompt="fail: no more")
         client.call("epic.unaside", sub=sub, side=side)
         client.call("epic.unaside", sub=sub, side=side)
+    # No turn is cut off, which is told of or not as it happens.
+    client.call("epic.say", sub=sub, text="enough")
+    waits(on, (on.project / "rests").exists)
     client.call("epic.stop", sub=sub)
     client.until(ended)
     rests(client, sub)

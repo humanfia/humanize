@@ -213,6 +213,22 @@ def _number(said: str) -> str:
     return "<float>" if "." in said else "<int>"
 
 
+def are_shared(said: dict[str, Any]) -> bool:
+    """Whether two runs drew one name for an agent, of which nothing says whose it is then.
+
+    A name is given once by a process, and each half of the time is one of a few: two processes
+    that run one after the other give the same now and then.
+    """
+    drawn: dict[str, str] = {}
+    for one in itertools.chain.from_iterable(sub["records"] for sub in said["told"]):
+        if one.get("type") != "started":
+            continue
+        for name in one["names"].values():
+            if drawn.setdefault(str(name), one["attempt"]) != one["attempt"]:
+                return True
+    return False
+
+
 def settled(said: dict[str, Any], on: Side) -> Any:
     """What a side did, as it is compared."""
     names: list[str] = []

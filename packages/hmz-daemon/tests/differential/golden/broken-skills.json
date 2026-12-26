@@ -333,6 +333,12 @@
     ]
    },
    "session": "test"
+  },
+  {
+   "case": "left beside",
+   "found": [
+    "data/hmz/flowverses/theirs/installed/.inner.<other>"
+   ]
   }
  ],
  "files": {

@@ -22,6 +22,7 @@ import re
 import shlex
 import subprocess
 import sys
+import sysconfig
 import tomllib
 import zipfile
 from pathlib import Path
@@ -29,7 +30,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.__main__ import lost
+from hmz.__main__ import lost, mends
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -285,6 +286,58 @@ def test_an_import_that_fails_with_nothing_lost_is_not_hidden(
     said = runs("hmz")
     assert said.returncode == 1
     assert "ModuleNotFoundError: No module named 'nothing_of_the_kind'" in said.stderr
+
+
+def test_what_a_release_left_behind_is_not_missed(
+    environment: Path, runs: Runs
+) -> None:
+    """`hmz-core`, which nothing needs now, is still there and without files it had."""
+    _installs(runs, "hmz==0.4.5")
+    _installs(runs, "--upgrade", "hmz==0.5.0b1")
+    asks = "from hmz.__main__ import lost; print(lost())"
+    # Of the release that is there, it is missed.
+    assert "hmz-core==0.5.0b1" in runs("python", "-c", asks).stdout
+    for version in (NEW, NEWER):
+        _installs(runs, "--upgrade", f"hmz=={version}")
+        assert "hmz/model/__init__.py" in _lost(environment)
+        assert runs("hmz").stdout == f"hmz {version}\n"
+        said = runs("python", "-c", asks)
+        assert (said.stdout, said.stderr) == ("[]\n", "")
+
+
+@pytest.mark.parametrize("pip", [True, False], ids=["pip", "uv"])
+@pytest.mark.parametrize(
+    ("managed", "made", "breaks"),
+    [(True, False, True), (True, True, False), (False, False, False)],
+    ids=["managed", "environment", "unmanaged"],
+)
+def test_what_mends_a_managed_python_says_that_it_may(
+    managed: bool,
+    made: bool,
+    breaks: bool,
+    pip: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pip and uv both refuse a Python its system manages, but not an environment of it."""
+    import importlib.util
+
+    def stdlib(name: str) -> str:
+        assert name == "stdlib"
+        return str(tmp_path)
+
+    def found(_: str) -> object:
+        return object() if pip else None
+
+    if managed:
+        (tmp_path / "EXTERNALLY-MANAGED").touch()
+    monkeypatch.setattr(sys, "base_prefix", str(tmp_path / "base"))
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / ("env" if made else "base")))
+    monkeypatch.setattr(sysconfig, "get_path", stdlib)
+    monkeypatch.setattr(importlib.util, "find_spec", found)
+    line = shlex.split(mends([f"hmz-cli=={NEW}"]))
+    assert line[-1] == f"hmz-cli=={NEW}"
+    assert ("--break-system-packages" in line) is breaks
 
 
 def _installed(site: Path, record: str | None) -> None:
