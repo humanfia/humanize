@@ -167,7 +167,7 @@ Rewinding restores the checked-out commit, the index, and every file, returning 
 
 A snapshot also records edits to files git was told not to look at (`git update-index --assume-unchanged` or `--skip-worktree`) and files that are there although a sparse checkout leaves them out. Rewinding to a commit that is no snapshot leaves such marked edits alone, since they are recorded nowhere.
 
-`snapshot`, `rewind`, and `snapshots` raise `RewindError` when the workdir is not in a git worktree, the snapshot name is not a valid git ref name, or git does not recognize the ref. `rewind` raises it, before it changes anything, where it could not leave an ignored file alone or could not remove a directory, and names which. A tracked file to change in a directory you may not write to ends a rewind half way: make the directory writable, and rewind again. An ignored socket or pipe is replaced where the commit has a directory by its name. `rewind` also refuses a ref that is empty or starts with `-`.
+`snapshot`, `rewind`, and `snapshots` raise `RewindError` when the workdir is not in a git worktree, the snapshot name is not a valid git ref name, or git does not recognize the ref. `rewind` raises it, before it changes anything, where it could not leave an ignored file alone or could not remove a directory, and names which. A tracked file to change in a directory you may not write to ends a rewind half way: make the directory writable, and rewind again. An ignored socket or pipe may be replaced where the commit has a file or directory by its name. `rewind` also refuses a ref that is empty or starts with `-`.
 
 You can also rewind to these snapshots manually while the flow runs. See [Snapshots and rewind](../user/snapshots.md).
 
