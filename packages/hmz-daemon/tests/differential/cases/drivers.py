@@ -15,14 +15,14 @@ if TYPE_CHECKING:
 #: Where a driver of Humanize's own is, in the package Rust has it of.
 ITS_PACKAGE = puts(("^<daemon>/packages/hmz-daemon/", "<repo>/packages/hmz-drivers/"))
 #: Each side has Humanize's own drivers where its own Python has them, among those a call answers.
-_OWN = {
+OWN = {
     r"/calls/\d+/result/(env|harness)_drivers/\d+/at": (
         "Humanize's own drivers are in the package of each side",
         ITS_PACKAGE,
     ),
 }
 #: What the listings of harness drivers differ in besides.
-_LISTED = _OWN | {
+_LISTED = OWN | {
     r"/calls/\d+/result/((harness_drivers/\d+|touched)/)?error": (
         "why a driver does not load is said by its process, which has no exception's name first",
         puts(
@@ -51,7 +51,7 @@ def package(
     put(at / f"{driver_id}_driver.py", "raise RuntimeError('not to be run')\n")
 
 
-@case(drives=True, differs=_OWN)
+@case(drives=True, differs=OWN)
 def env(on: Side) -> None:
     """One env driver installed from everywhere, hidden, and removed."""
     one = on.root / "from"
