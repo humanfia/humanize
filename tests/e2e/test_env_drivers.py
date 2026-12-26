@@ -14,7 +14,7 @@ acquires at once. No agent runs, so nothing is paid for.
 The guide prints each example's `hmz.toml` and module whole, and the last test holds it to
 the files here.
 
-Run it by naming it: `uv run pytest e2e/test_env_drivers.py`.
+Run it by naming it: `uv run pytest tests/e2e/test_env_drivers.py`.
 """
 
 from __future__ import annotations
