@@ -186,6 +186,22 @@ impl Home {
         self.starts_by(self.env.cmd())
     }
 
+    /// The same, with nothing else given, and what it logs in a file made new.
+    fn starts_logging(&self, log: &Path) -> (DaemonGuard, RpcClient) {
+        let to = std::fs::File::create(log).unwrap();
+        let daemon = self.env.spawn_logging(self.env.cmd(), to.into());
+        let mut client = RpcClient::connect(&self.env.sock());
+        assert!(client.hello().get("result").is_some());
+        (daemon, client)
+    }
+
+    /// The clone of the one flowverse of a name.
+    fn clone_of(&self, name: &str) -> PathBuf {
+        let clones = self.env.data.join("hmz/flowverses").join(name);
+        let mut all = clones.join("clones").read_dir().unwrap();
+        all.next().unwrap().unwrap().path()
+    }
+
     fn starts_by(&self, mut command: Command) -> (DaemonGuard, RpcClient) {
         for name in [&GITHUB[..], &ANSWERS, &WHOSE, &EVERY].concat() {
             command.env_remove(name);
@@ -733,8 +749,7 @@ fn what_signs_a_url_is_read_by_nobody_else() {
     client.does("flowverses.install", json!({ "flow": "@named/y" }));
     is_hidden("a flow of it was installed");
 
-    let clones = home.env.data.join("hmz/flowverses/named/clones");
-    let clone = clones.read_dir().unwrap().next().unwrap().unwrap().path();
+    let clone = home.clone_of("named");
     std::fs::set_permissions(&clone, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(!shown_to_others(&clone, SECRET).is_empty());
     client.does("flowverses.fetch", json!({ "name": "named" }));
@@ -898,6 +913,22 @@ fn req_daemon_047_a_repository_the_users_git_sends_on_is_told_of() {
     }
 }
 
+/// Waits until something is so.
+fn waits(what: &str, is_so: &dyn Fn() -> bool) {
+    let until = Instant::now() + Duration::from_secs(20);
+    while !is_so() {
+        assert!(Instant::now() < until, "{what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The commit a repository is at.
+fn head(at: &Path) -> String {
+    let mut asks = Command::new("git");
+    let done = asks.arg("-C").arg(at).args(["rev-parse", "HEAD"]).output();
+    String::from_utf8(done.unwrap().stdout).unwrap()
+}
+
 /// REQ-DAEMON-045 (A flow has a newer version): a flowverse nobody edited is fetched as the daemon
 /// starts, also after a start that could not reach it, for a user whose git keeps no log. One that
 /// somebody committed to is left to them, and that is logged.
@@ -914,20 +945,7 @@ fn req_daemon_045_a_flowverse_is_fetched_again_after_a_start_that_did_not_reach_
     };
     offers("one");
     let log = home.at("log");
-    let starts = || {
-        let to = std::fs::File::create(&log).unwrap();
-        let daemon = home.env.spawn_logging(home.env.cmd(), to.into());
-        let mut client = RpcClient::connect(&home.env.sock());
-        assert!(client.hello().get("result").is_some());
-        (daemon, client)
-    };
-    let waits = |what: &str, is_so: &dyn Fn() -> bool| {
-        let until = Instant::now() + Duration::from_secs(20);
-        while !is_so() {
-            assert!(Instant::now() < until, "{what}");
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    };
+    let starts = || home.starts_logging(&log);
     let (daemon, mut client) = starts();
     let url = format!("git+file://{}", verse.display());
     let added = client.does("flowverses.add", json!({ "url": url, "name": "named" }));
@@ -937,18 +955,7 @@ fn req_daemon_045_a_flowverse_is_fetched_again_after_a_start_that_did_not_reach_
     };
     assert!(!is_edited(&added));
     drop(daemon);
-    let kept = home.env.data.join("hmz/flowverses");
-    let all = walkdir::WalkDir::new(kept).into_iter().flatten();
-    let clone = all
-        .map(walkdir::DirEntry::into_path)
-        .find(|at| at.ends_with(".git"))
-        .unwrap();
-    let clone = clone.parent().unwrap();
-    let head = |at: &Path| {
-        let mut asks = Command::new("git");
-        let done = asks.arg("-C").arg(at).args(["rev-parse", "HEAD"]).output();
-        String::from_utf8(done.unwrap().stdout).unwrap()
-    };
+    let clone = &home.clone_of("named");
     let is_there = || head(clone) == head(&verse);
 
     offers("two");
@@ -980,4 +987,88 @@ fn req_daemon_045_a_flowverse_is_fetched_again_after_a_start_that_did_not_reach_
         told().contains("named is not fetched")
     });
     assert_eq!(head(clone), own);
+}
+
+/// A home with a flowverse of a repository, `srv/verse`, fetched while a daemon was there.
+fn with_a_flowverse() -> (Home, PathBuf) {
+    let home = Home::new();
+    put(&home.env.config.join("git/config"), NOWHERE);
+    let verse = home.at("srv/verse");
+    put(&verse.join("hmz.toml"), VERSE);
+    put(&verse.join(".gitignore"), "*.own\n");
+    commits(&verse);
+    let (_daemon, mut client) = home.starts();
+    let url = format!("git+file://{}", verse.display());
+    client.does("flowverses.add", json!({ "url": url, "name": "named" }));
+    (home, verse)
+}
+
+/// REQ-DAEMON-045 (A flowverse somebody edited): a file somebody added to one is as they left it
+/// once the daemon has started, though its repository has one there by now, and that is logged. One
+/// that its repository ignores keeps nothing else from being fetched.
+#[test]
+fn req_daemon_045_a_file_somebody_added_to_a_flowverse_stays() {
+    let (home, verse) = with_a_flowverse();
+    let (clone, log) = (home.clone_of("named"), home.at("log"));
+    let reads = |at: &Path| std::fs::read_to_string(at).unwrap_or_default();
+    let is_there = || head(&clone) == head(&verse);
+    let offers = |name: &str| {
+        put(&verse.join(name), "theirs");
+        git(&verse, &["add", "--force", name]);
+        git(&verse, &["commit", "--quiet", "-m", "x"]);
+    };
+    for (name, says) in [
+        ("mine/hmz.toml", "named is not fetched"),
+        ("mine.own", "named was not fetched"),
+    ] {
+        put(&clone.join(name), "mine");
+        if name.ends_with(".own") {
+            offers("another");
+            let (_daemon, _) = home.starts_logging(&log);
+            waits("one that is ignored keeps all away", &is_there);
+        }
+        offers(name);
+        let (_daemon, mut client) = home.starts_logging(&log);
+        waits("nothing is said of it", &|| reads(&log).contains(says));
+        assert_eq!(reads(&clone.join(name)), "mine");
+        assert!(!is_there());
+        // Whoever asks for it has what its repository says.
+        client.does("flowverses.fetch", json!({ "name": "named" }));
+        assert_eq!(reads(&clone.join(name)), "theirs");
+    }
+}
+
+/// REQ-DAEMON-045: a flowverse in which a git was killed is fetched again as the daemon starts, and
+/// where it is asked for, once no git can hold what that one left locked; while one may, that is
+/// logged.
+#[test]
+fn req_daemon_045_a_lock_left_in_a_flowverse_is_got_over() {
+    let (home, verse) = with_a_flowverse();
+    let (clone, log) = (home.clone_of("named"), home.at("log"));
+    let is_there = || head(&clone) == head(&verse);
+    for name in ["shallow.lock", "index.lock"] {
+        let at = clone.join(".git").join(name);
+        for is_asked in [false, true] {
+            put(&verse.join("new"), &format!("{name} {is_asked}"));
+            commits(&verse);
+            let lock = std::fs::File::create(&at).unwrap();
+            let (daemon, mut client) = home.starts_logging(&log);
+            waits("nothing is said of it", &|| {
+                let said = std::fs::read_to_string(&log).unwrap();
+                said.contains("named was not fetched") && said.contains(name)
+            });
+            assert!(at.exists() && !is_there(), "{name}");
+            let old = std::time::SystemTime::now() - Duration::from_secs(2 * 3600);
+            lock.set_modified(old).unwrap();
+            if is_asked {
+                client.does("flowverses.fetch", json!({ "name": "named" }));
+                assert!(is_there(), "{name}");
+            } else {
+                drop((daemon, client));
+                let (_daemon, _) = home.starts_logging(&log);
+                waits("it is never fetched again", &is_there);
+            }
+            assert!(!at.exists(), "{name}");
+        }
+    }
 }

@@ -23,6 +23,9 @@ use crate::places::make_private_dir;
 /// Humanize's own flowverse, listed whether or not it was ever fetched.
 const OFFICIAL_URL: &str = "git+https://github.com/humanfia/flowverse";
 
+/// How a clone that is there is taken on to what its repository says now.
+type Refresh = fn(&Path, &str, Option<&str>) -> Result<(), String>;
+
 /// The file of a flowverse's directory that keeps what its refs' repositories tag.
 pub const TAGS: &str = "tags.json";
 
@@ -304,7 +307,7 @@ impl Catalog {
         let one = self.placed(&name, url, &by, Some(&by));
         // Named first: one that is being fetched is listed as that, and fetched on where this
         // process ends meanwhile.
-        let done = refers(&by, url).and_then(|()| self.fetched(&one));
+        let done = refers(&by, url).and_then(|()| self.fetched(&one, git::refresh));
         let done = done.and_then(|()| {
             let one = self.placed(&name, url, &by, Some(&by));
             let problem = self.problem(&one);
@@ -325,11 +328,12 @@ impl Catalog {
     /// Takes what a flowverse's source says now. What is installed out of it stays as it is.
     pub fn fetch(&self, name: &str) -> Result<Flowverse, String> {
         let turn = Turn::ahead(&self.kept(name))?;
-        self.takes(name, turn, |tags| drop(fs::remove_file(tags)))
+        self.takes(name, turn, true)
     }
 
-    /// Fetches a flowverse, then has `renews` see to what is kept of the tags its refs name.
-    fn takes(&self, name: &str, _turn: Turn, renews: impl Fn(&Path)) -> Result<Flowverse, String> {
+    /// Fetches a flowverse, whatever is in its clone where somebody asked for that. What its refs
+    /// name is then asked for its tags as they are listed, and at once where nobody did.
+    fn takes(&self, name: &str, _turn: Turn, is_asked: bool) -> Result<Flowverse, String> {
         let Some(one) = self.flowverse(name) else {
             return Err(format!("no flowverse called {}", quoted(name)));
         };
@@ -341,17 +345,21 @@ impl Catalog {
             };
             return Err(format!("{name} is {why}; there is nothing to fetch"));
         }
-        self.fetched(&one)?;
-        renews(&self.kept(name).join(TAGS));
+        let tags = self.kept(name).join(TAGS);
+        if is_asked {
+            self.fetched(&one, git::refresh)?;
+            let _ = fs::remove_file(tags);
+        } else {
+            self.fetched(&one, git::refresh_unasked)?;
+            tags::renews(&tags);
+        }
         Ok(self.flowverse(name).unwrap_or(one))
     }
 
-    fn fetched(&self, one: &Flowverse) -> Result<(), String> {
+    fn fetched(&self, one: &Flowverse, refresh: Refresh) -> Result<(), String> {
         match &one.source {
             // Said again rather than read off the clone: how to sign in may have changed.
-            Some(Source::Git(of)) if one.fetched => {
-                git::refresh(&one.at, &of.url, of.at.as_deref())
-            }
+            Some(Source::Git(of)) if one.fetched => refresh(&one.at, &of.url, of.at.as_deref()),
             Some(Source::Git(of)) => git::clone(&of.url, &one.at, of.at.as_deref()),
             Some(Source::Archive(url)) => download(url, &one.at),
             _ => Ok(()),
@@ -367,8 +375,8 @@ impl Catalog {
         for one in self.flowverses() {
             if one.fetched && one.kind() == "git" && !git::is_untouched(&one.at) {
                 logs(format_args!(
-                    "{} is not fetched as the daemon starts: something may have been changed or \
-                     committed in {}, which fetching it by hand takes back",
+                    "{} is not fetched as the daemon starts: something may have been added, \
+                     changed or committed in {}, which fetching it by hand may write over",
                     one.name,
                     one.at.display()
                 ));
@@ -377,9 +385,9 @@ impl Catalog {
             if one.source.is_some() {
                 let done = during(cancelled().child_token(), || {
                     let turn = Turn::unasked(&self.kept(&one.name))?;
-                    self.takes(&one.name, turn, tags::renews)
+                    self.takes(&one.name, turn, false)
                 });
-                if let Some(why) = done.err().filter(|why| git::is_sent_on(why)) {
+                if let Some(why) = done.err().filter(|why| git::is_theirs(why)) {
                     logs(format_args!("{} was not fetched: {why}", one.name));
                 }
             }

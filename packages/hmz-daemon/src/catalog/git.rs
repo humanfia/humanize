@@ -1,6 +1,6 @@
 //! The repositories flows, drivers and skills are fetched from, by the `git` on `PATH`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, ErrorKind};
@@ -24,6 +24,10 @@ use crate::epic::whole;
 const PATIENCE: Duration = Duration::from_secs(60);
 /// How long one is given that has a checkout made, for which a repository is cloned with all it was.
 const CHECKING_OUT: Duration = Duration::from_secs(120);
+
+/// How old a lock is that is left over, whatever says that a git is at work: each that is started
+/// here is ended long before, and one of its user's own holds none for as long.
+const OVER: Duration = Duration::from_secs(3600);
 
 /// What a repository is fetched over, also where its host sends git on to elsewhere.
 const ROADS: &str = "https:ssh:file";
@@ -216,6 +220,12 @@ pub fn is_sent_on(why: &str) -> bool {
     why.contains(SENT_ON)
 }
 
+/// Whether what went wrong is for the user to see to: that, a file of theirs in the way, or a lock
+/// that a git holds or left.
+pub fn is_theirs(why: &str) -> bool {
+    is_sent_on(why) || why.starts_with(IN_THE_WAY) || why.contains(".lock': File exists")
+}
+
 /// Why a repository cannot be fetched as the user's git is configured, before it is tried.
 pub fn unreachable(url: &str) -> Option<String> {
     let asked = git(&words(&["ls-remote", "--get-url", "--", url])).ok()?;
@@ -269,10 +279,11 @@ pub fn is_edited(clone: &Path) -> bool {
 /// How the log of a clone says that [`refresh`] took it to what was fetched.
 const TAKEN: &str = "reset: moving to FETCH_HEAD";
 
-/// Whether a clone is known to be as it was fetched: with nothing written into it, and at the
-/// commit it was last taken to, by whatever way it came back there.
+/// Whether a clone is known to be as it was fetched: with nothing written into it or added there,
+/// but for what its repository ignores, and at the commit it was last taken to, by whatever way it
+/// came back there.
 pub fn is_untouched(clone: &Path) -> bool {
-    let said = ["status", "--porcelain", "--untracked-files=no"];
+    let said = ["status", "--porcelain", "--untracked-files=all"];
     // Not with what gpg says of each, which the user's settings may ask for.
     let log = ["log", "--walk-reflogs", "--no-show-signature"];
     let log = [&log[..], &["--format=%H %gs"]].concat();
@@ -326,15 +337,57 @@ fn is_at_fetched(clone: &Path) -> bool {
 
 /// Takes what a repository says now into a clone of it, whatever is in that.
 pub fn refresh(clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> {
+    unlocks(clone, OVER);
     refreshed(By::User, clone, url, to)
 }
 
+/// As [`refresh`], where nobody asked for it: a file that somebody has there is not written over.
+pub fn refresh_unasked(clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> {
+    unlocks(clone, OVER);
+    fetches(By::User, clone, url, to)?;
+    if let Some(one) = in_the_way(clone)? {
+        return Err(format!("{IN_THE_WAY}{}", clone.join(one).display()));
+    }
+    takes(By::User, clone)
+}
+
+/// How it is said that somebody's own file is where one that was fetched goes.
+const IN_THE_WAY: &str = "there is a file of your own at ";
+
+/// The first file in a clone that is none of its repository's, and that what was fetched would
+/// write over or take the place of.
+fn in_the_way(clone: &Path) -> Result<Option<String>, String> {
+    let said = ["ls-tree", "-r", "-z", "--name-only", "FETCH_HEAD"];
+    let theirs = git(&at(clone, &said))?;
+    let theirs: BTreeSet<&str> = theirs.split_terminator('\0').collect();
+    // Also those that are ignored, which git writes over without a word.
+    let own = git(&at(clone, &["ls-files", "--others", "-z"]))?;
+    let meets = |one: &&str| {
+        let one = one.trim_end_matches('/');
+        let above = one.match_indices('/').map(|(end, _)| &one[..end]);
+        let within = format!("{one}/");
+        let first = theirs.range(within.as_str()..).next();
+        theirs.contains(one)
+            || above.into_iter().any(|above| theirs.contains(above))
+            || first.is_some_and(|first| first.starts_with(&within))
+    };
+    Ok(own.split_terminator('\0').find(meets).map(str::to_owned))
+}
+
 fn refreshed(by: By<'_>, clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> {
+    fetches(by, clone, url, to)?;
+    takes(by, clone)
+}
+
+fn fetches(by: By<'_>, clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> {
     // One that an earlier release made is as the umask had it.
     keeps_private(clone)?;
     let to = to.unwrap_or("HEAD");
     let fetches = ["fetch", "--depth", "1", "--", url, to];
-    said(by, PATIENCE, &at(clone, &fetches))?;
+    said(by, PATIENCE, &at(clone, &fetches)).map(|_| ())
+}
+
+fn takes(by: By<'_>, clone: &Path) -> Result<(), String> {
     said(by, PATIENCE, &at(clone, &["reset", "--hard", "FETCH_HEAD"])).map(|_| ())
 }
 
@@ -358,21 +411,26 @@ pub fn skills(url: &str, to: &Path) -> Result<Option<String>, String> {
 }
 
 /// Says that a git is at work in a clone, to every process here, for as long as what is answered is
-/// held. Where none is, what one that was killed left locked is let go of first: one that is not
-/// old may be of a git that does not say so.
+/// held. What one that was killed left locked is let go of first. One that is not old may be of a
+/// git that does not say so; and that one is at work may be said by what an earlier one left
+/// running, as git does what keeps a password for it.
 fn at_work(clone: &Path) -> Option<fs::File> {
     let git = clone.join(".git");
     let works = fs::File::open(&git).ok()?;
-    if works.try_lock().is_ok() {
-        let since = SystemTime::now().checked_sub(PATIENCE * 2);
-        for one in locks(&git) {
-            let made = one.metadata().and_then(|of| of.modified());
-            if made.is_ok_and(|made| since.is_some_and(|since| made < since)) {
-                let _ = fs::remove_file(one);
-            }
+    let is_free = works.try_lock().is_ok();
+    unlocks(clone, if is_free { PATIENCE * 2 } else { OVER });
+    works.lock_shared().ok().map(|()| works)
+}
+
+/// Takes away every lock in a clone that is so old.
+fn unlocks(clone: &Path, old: Duration) {
+    let since = SystemTime::now().checked_sub(old);
+    for one in locks(&clone.join(".git")) {
+        let made = one.metadata().and_then(|of| of.modified());
+        if made.is_ok_and(|made| since.is_some_and(|since| made < since)) {
+            let _ = fs::remove_file(one);
         }
     }
-    works.lock_shared().ok().map(|()| works)
 }
 
 /// Every lock there is in the directory git keeps a repository in.
@@ -641,6 +699,38 @@ pub mod tests {
         assert!(is_untouched(&to), "taken to what is fetched");
     }
 
+    /// REQ-DAEMON-045: a file somebody has in a clone, which its repository ignores, is not written
+    /// over by a fetch nobody asked for, nor what a directory of it holds, and keeps no other away.
+    #[test]
+    fn a_file_that_is_ignored_is_in_the_way_of_its_like_alone() {
+        let root = tempfile::tempdir().unwrap();
+        for (own, theirs, is_met) in [
+            ("own/a", "own/a", true),
+            ("own/a/b", "own/a", true),
+            ("own/a", "own/a/b", true),
+            ("own/a", "own/b", false),
+            ("own/a", "own/a.b", false),
+            ("own/a.b", "own/a", false),
+        ] {
+            let name = format!("{own} {theirs}").replace('/', "-");
+            let one = Repository::new(&root.path().join("theirs").join(&name));
+            one.write(".gitignore", "own\n");
+            one.commit();
+            let to = root.path().join(&name);
+            clone(&one.url(), &to, None).unwrap();
+            let mine = Repository(to.clone());
+            mine.write(own, "mine");
+            assert!(is_untouched(&to), "{name}");
+            one.write(theirs, "theirs");
+            one.git(&["add", "--force", theirs]);
+            let commit = one.commit();
+            let done = refresh_unasked(&to, &one.url(), None);
+            assert_eq!(done.is_err(), is_met, "{name}: {done:?}");
+            assert_eq!(standing(&to) == commit, !is_met, "{name}");
+            assert_eq!(fs::read(to.join(own)).unwrap(), b"mine", "{name}");
+        }
+    }
+
     /// The same of a clone that an earlier release made without a log, whose last fetch reached
     /// nothing, or was cut short before the clone was taken to it.
     #[test]
@@ -785,9 +875,12 @@ pub mod tests {
             skills(&theirs.url(), &to).unwrap();
             standing(&to)
         };
-        for name in ["shallow.lock", "index.lock", "refs/heads/main.lock"] {
+        let locks = ["shallow.lock", "index.lock", "refs/heads/main.lock"];
+        // Something may be left running that holds what says a git is at work, as git leaves what
+        // keeps a password for it.
+        for (name, is_said) in locks.map(|one| [(one, false), (one, true)]).concat() {
             let before = standing(&to);
-            theirs.write("a", name);
+            theirs.write("a", &format!("{name} {is_said}"));
             let after = theirs.commit();
             let at = to.join(".git").join(name);
             let lock = fs::File::create(&at).unwrap();
@@ -802,7 +895,12 @@ pub mod tests {
             assert!(at.exists(), "{name}: of one at work");
 
             // What is started here has all that is open here until it runs, whoever starts it.
-            drop(works);
+            if is_said {
+                let old = std::time::SystemTime::now() - Duration::from_secs(2 * 3600);
+                lock.set_modified(old).unwrap();
+            } else {
+                works.unlock().unwrap();
+            }
             let until = std::time::Instant::now() + Duration::from_secs(20);
             while brings() != after {
                 let is_late = std::time::Instant::now() > until;
