@@ -9,6 +9,7 @@ use crate::session::lock;
 
 mod ends;
 mod queue;
+mod telling;
 
 fn texts(said: &Value) -> Vec<String> {
     let said = said.as_array().unwrap().iter();

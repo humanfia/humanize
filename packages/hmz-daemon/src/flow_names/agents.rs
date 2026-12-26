@@ -91,7 +91,7 @@ impl Installed for Agents {
         let (mut adding, mut swarms) = (Map::new(), Vec::new());
         let mut released = None;
         for one in self.0.drivers.told(&known).await {
-            // One whose driver cannot be used is no coding agent.
+            // One whose driver cannot be used, or not yet, is no coding agent.
             if one.info.is_none() {
                 continue;
             }
@@ -195,10 +195,12 @@ fn adds(one: &Told, missing: &str, python: Option<&Python>, released: Option<&st
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::time::Duration;
 
     use super::*;
     use crate::accounts::known::Harness;
     use crate::places::Places;
+    use crate::plugins::drivers::Drivers;
     use crate::plugins::{Kind, load_manifest};
 
     fn python() -> Python {
@@ -297,6 +299,8 @@ mod tests {
         let told = |info| Told {
             harness: harness.clone(),
             info,
+            pending: false,
+            passing: false,
         };
         let info = json!({
             "profile": {
@@ -323,5 +327,34 @@ mod tests {
         let adds = |released| adds(&one, "It is not here", Some(&python), released);
         assert_eq!(adds(None), said("'sdk>=1' other"));
         assert_eq!(adds(Some("1.2.3")), said("'hmz[dsh]==1.2.3'"));
+    }
+
+    /// One whose driver is still getting ready is left out: neither here nor to be installed.
+    #[tokio::test]
+    async fn a_harness_whose_driver_gets_ready_is_left_out() {
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
+        let at = places.data.join("harnessdrivers/sh");
+        std::fs::create_dir_all(&at).unwrap();
+        let program = "harness_driver.py";
+        let double = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/doubles/told");
+        std::fs::copy(Path::new(double).join(program), at.join(program)).unwrap();
+        let manifest = "format = \"1\"\ntype = \"harness-driver\"\nid = \"sh\"\nname = \"sh\"\n\
+                        [exec]\ncommand = [\"python3\", \"harness_driver.py\"]\n[driver]\n";
+        std::fs::write(at.join("hmz.toml"), manifest).unwrap();
+        std::fs::write(at.join("info.wait"), "").unwrap();
+        let agents = Agents(Arc::new(Accounts::over(places, Drivers::own())));
+        let moves = async {
+            while !at.join("heard.jsonl").exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            tokio::time::pause();
+            tokio::time::advance(Duration::from_mins(1)).await;
+            tokio::time::resume();
+        };
+        let (said, ()) = tokio::join!(agents.backends(root.path()), moves);
+        for of in ["clis", "installable", "adding"] {
+            assert!(!said[of].as_object().unwrap().contains_key("sh"), "{of}");
+        }
     }
 }

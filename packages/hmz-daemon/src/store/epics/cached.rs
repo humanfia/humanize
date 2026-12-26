@@ -203,6 +203,33 @@ mod tests {
         at
     }
 
+    /// One whose records cannot all be listed is read again each time: nothing says it changed.
+    #[test]
+    fn a_run_whose_records_cannot_be_listed_is_kept_for_no_reading() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
+        let runs = Runs::new(places.clone(), Kind::Epic);
+        let one = begins(&places, Kind::Epic, "/w", "1");
+        let may = |mode| std::fs::set_permissions(&one, PermissionsExt::from_mode(mode)).unwrap();
+        may(0o300);
+        if std::fs::read_dir(&one).is_ok() {
+            // Not asked: whoever runs this may read anywhere.
+            return;
+        }
+        let read = || runs.read(&one).unwrap().unwrap();
+        let (first, second) = (read(), read());
+        may(0o755);
+        assert!(
+            first.unread.contains("cannot be listed"),
+            "{}",
+            first.unread
+        );
+        assert!(!Arc::ptr_eq(&first, &second));
+        assert_eq!(read().unread, "");
+    }
+
     /// REQ-DAEMON-036: what cannot be read is named, and what changed is read again.
     #[test]
     fn a_run_is_read_again_once_it_changes() {

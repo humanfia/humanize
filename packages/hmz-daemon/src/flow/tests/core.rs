@@ -72,3 +72,22 @@ async fn a_flow_runs_from_its_start_to_its_end() {
             .is_none()
     );
 }
+
+/// REQ-DAEMON-019: what a start tells of its agents is the name of each that fills a role, numbered
+/// where the role takes many.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_names_the_agents_of_its_roles() {
+    let mut bench = Bench::new(json!({"agents": [
+        agent("coder", json!(null)), agent("reviewer", json!({"multiple": true})),
+    ]}));
+    for (role, places) in &mut bench.launch.agents {
+        if role == "reviewer" {
+            places.push("fake/model".to_owned());
+        }
+    }
+    let running = bench.loads().await.unwrap();
+    assert_eq!(
+        running.about()["names"],
+        json!({"coder": "Fake1", "reviewer[0]": "Fake1", "reviewer[1]": "Fake1"})
+    );
+}

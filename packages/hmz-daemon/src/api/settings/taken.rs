@@ -7,7 +7,9 @@ use serde_json::{Map, Value, json};
 
 use super::remembered::{SetUp, agent};
 use super::{APPEARANCES, LANGUAGES, LOOK, key, refs, refused};
+use crate::accounts::known::Known;
 use crate::chat::assistant;
+use crate::nous::names::lacks;
 use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::store::backups::{self, Target};
@@ -54,7 +56,9 @@ pub fn nous(places: &Places, sent: &str) -> Result<(), RpcError> {
     if sent.is_empty() || assistant(places, sent).is_ok() {
         return Ok(());
     }
-    Err(refused(format!("{sent} is not a nous or an agent spec.")))
+    let why = lacks(&Known::read(places), sent);
+    let why = why.unwrap_or_else(|| format!("{sent} is not a nous or an agent spec."));
+    Err(refused(why))
 }
 
 /// Which notifications are wanted once what was sent is taken, the rest as they were.

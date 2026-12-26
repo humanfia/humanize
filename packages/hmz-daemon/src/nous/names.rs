@@ -74,6 +74,12 @@ pub fn anywhere(known: &Known, said: &str) -> Option<String> {
     reads(known, said).or_else(|| said.contains('/').then(away)?)
 }
 
+/// Why there is no harness a text names, where that is one of Humanize's own.
+pub fn lacks(known: &Known, said: &str) -> Option<String> {
+    let harness = said.split(['/', '@']).next().unwrap_or("").trim();
+    known.there(harness).err()
+}
+
 /// Whether a text is a nous but for its harness, of which there is none now.
 pub fn is_away(known: &Known, said: &str) -> bool {
     reads(known, said).is_none() && anywhere(known, said).is_some()
