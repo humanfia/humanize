@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::common::partial::{Partial, older};
+use crate::common::partial::{Partial, is_told_to_fetch_nothing, older};
 use crate::machine::Machine;
 use crate::running::going;
 use crate::{TOOLS, bare, bytes, put};
@@ -115,7 +115,12 @@ async fn nothing_is_fetched_to_show_or_change_a_partial_clone() {
 async fn the_hooks_of_a_commit_reach_what_they_did() {
     let root = tempfile::tempdir().unwrap();
     let machines = machines(root.path());
-    for ((clone, machine), expected) in machines.into_iter().zip(["any", ""]) {
+    let newer = if is_told_to_fetch_nothing() {
+        "any"
+    } else {
+        ""
+    };
+    for ((clone, machine), expected) in machines.into_iter().zip([newer, ""]) {
         let hook = put(
             &clone.at,
             ".git/hooks/pre-commit",

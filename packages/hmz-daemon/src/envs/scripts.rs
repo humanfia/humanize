@@ -224,7 +224,7 @@ if [ -z "$fetches" ] && is_partial; then
   lacks=
   $git ls-tree -r "$index" >/dev/null 2>&1 &&
     changed=$($git diff-index --no-abbrev --ignore-submodules=all "$sha" 2>/dev/null) &&
-    lacks=$(lacking "$changed") || lacks="some directories"
+    lacks=$(lacking "$changed" "$sha") || lacks="some directories"
   [ -z "$lacks" ] || {
     echo "this partial clone is without what $lacks were at $ref, and nothing is fetched for a" \
       "rewind: \`git diff $ref\`, run there, fetches it" >&2
