@@ -16,6 +16,8 @@ use super::descent;
 use super::socket::Socket;
 use super::talk::{Dispatch, Fate, Talk};
 use super::there::There;
+use super::workers::Workers;
+use crate::going::Held;
 use crate::places::Places;
 use crate::plugins::python as interpreter;
 use crate::seam::Failure;
@@ -57,6 +59,8 @@ pub struct Worker {
     clock: Arc<dyn Clock>,
     /// Shut before the worker is waited for where it is to have no further answer.
     socket: Option<Socket>,
+    /// Has this process stay for it.
+    _held: Held,
 }
 
 enum Process {
@@ -119,7 +123,9 @@ impl Worker {
         (places, clock): (&Places, Arc<dyn Clock>),
         (talk, dispatch): (Arc<Talk>, Arc<dyn Dispatch>),
         prints: Prints,
+        workers: &Workers,
     ) -> Result<Self, Failure> {
+        let held = workers.hold()?;
         let launch = launch(flow, workspace).await?;
         let socket = Socket::open(&places.machine, talk.clone(), dispatch);
         let socket = socket.map_err(|why| {
@@ -162,6 +168,7 @@ impl Worker {
             process: Process::Here(pid, socket.token.clone()),
             clock,
             socket: Some(socket),
+            _held: held,
         })
     }
 
@@ -171,6 +178,7 @@ impl Worker {
         ended: watch::Receiver<bool>,
         talk: Arc<Talk>,
         clock: Arc<dyn Clock>,
+        held: Held,
     ) -> Self {
         Self {
             talk,
@@ -178,6 +186,7 @@ impl Worker {
             process: Process::There(there),
             clock,
             socket: None,
+            _held: held,
         }
     }
 

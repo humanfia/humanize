@@ -18,6 +18,7 @@ use super::failing::{answered, failure};
 use super::loading::refused;
 use super::starting::labeled;
 use super::tree::Call;
+use super::workers::Workers;
 use crate::run::ending::ending;
 use crate::seam::Failure;
 use crate::seam::money::{Counting, Usage};
@@ -30,16 +31,22 @@ use crate::session::lock;
 pub struct Flowing {
     pub(super) epic: Arc<Epic>,
     pub(super) controller: Option<Arc<dyn Controller>>,
+    pub(super) workers: Arc<Workers>,
     /// Set once nothing of it is waited for.
     forced: CancellationToken,
     begun: AtomicBool,
 }
 
 impl Flowing {
-    pub fn new(epic: Arc<Epic>, controller: Option<Arc<dyn Controller>>) -> Arc<Self> {
+    pub fn new(
+        epic: Arc<Epic>,
+        controller: Option<Arc<dyn Controller>>,
+        workers: Arc<Workers>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             epic,
             controller,
+            workers,
             forced: CancellationToken::new(),
             begun: AtomicBool::new(false),
         })
@@ -50,11 +57,11 @@ impl Flowing {
     async fn flows(&self, at: String) -> Result<Outcome, Failure> {
         let epic = &self.epic;
         let run = epic
-            .talk
+            .talk()
             .starts(WorkerCall::FlowRun(Box::new(self.hands(at))));
         let id = run.id.clone();
         epic.arms(epic.root.get().expect("begun"));
-        let answer = epic.talk.waits(run);
+        let answer = epic.talk().waits(run);
         tokio::pin!(answer);
         let mut told = false;
         let said: Result<Value, Fault> = loop {
@@ -64,7 +71,7 @@ impl Flowing {
                 () = self.forced.cancelled() => break Err(Fault::cancelled()),
                 () = epic.stopping.cancelled(), if !told => {
                     told = true;
-                    epic.talk.cancels(&id);
+                    epic.talk().cancels(&id);
                 }
             }
         };
@@ -264,7 +271,7 @@ impl Flowing {
             (Some(_), Some(why)) => Err(why.clone()),
             (Some(at), None) => match self.flows(at).await {
                 // Told to stop, it went without a word, or was signalled with this process's group.
-                Err(_) if epic.stopping.is_cancelled() && epic.talk.is_lost() => {
+                Err(_) if epic.stopping.is_cancelled() && epic.talk().is_lost() => {
                     Ok(Outcome::Stopped)
                 }
                 ran => ran,
@@ -414,7 +421,7 @@ impl Running for Flowing {
                 self.runs(told).await
             };
             if let Some(ready) = &self.epic.launch.admitted.ready {
-                ready.ends().await;
+                ready.lets_go();
             }
             self.closes_given().await;
             ran
@@ -447,6 +454,7 @@ impl Drop for Flowing {
         let never = Self {
             epic: self.epic.clone(),
             controller: None,
+            workers: self.workers.clone(),
             forced: CancellationToken::new(),
             begun: AtomicBool::new(true),
         };

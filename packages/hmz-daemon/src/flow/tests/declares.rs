@@ -7,7 +7,7 @@ use hmz_wire::flow::ErrorKind;
 use serde_json::{Map, Value, json};
 
 use super::bench::{Bench, Wire, spec};
-use crate::flow::{Declaring, Questions};
+use crate::flow::{Declaring, Workers};
 use crate::seam::flow::Declares;
 use crate::seam::reach::SystemClock;
 use crate::session::lock;
@@ -18,7 +18,7 @@ pub fn declaring(bench: &Bench) -> Declaring {
         flows: bench.installed.clone(),
         workspace: bench.launch.workspace.clone(),
         clock: Arc::new(SystemClock),
-        questions: Arc::default(),
+        workers: bench.workers.clone(),
     }
 }
 
@@ -129,10 +129,10 @@ async fn a_worker_that_does_not_answer_is_ended() {
     gone(&bench).await;
 
     // As the daemon stops, one still there 20 s after it was told to stop is killed, not before.
-    let (questions, given) = (Arc::<Questions>::default(), flow.clone());
+    let (workers, given) = (Arc::<Workers>::default(), flow.clone());
     let declaring = Declaring {
         clock: clock.clone(),
-        questions: questions.clone(),
+        workers: workers.clone(),
         ..declaring(&bench)
     };
     let _ = std::fs::remove_file(flow.at.join("pid"));
@@ -141,7 +141,7 @@ async fn a_worker_that_does_not_answer_is_ended() {
         (declaring, why)
     });
     up().await;
-    let ends = tokio::spawn(async move { questions.end().await });
+    let ends = tokio::spawn(async move { workers.end().await });
     let (declaring, why) = asked.await.unwrap();
     assert_eq!(why.message, "The daemon is stopping.");
     bench.passes(19).await;

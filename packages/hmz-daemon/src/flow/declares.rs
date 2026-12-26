@@ -16,12 +16,12 @@ use serde_json::{Map, Value};
 use tokio::sync::oneshot;
 
 use super::failing::{answered, failure, fault};
-use super::questions::Questions;
-use super::ready::{Hands, Ready};
+use super::ready::{Hands, Kept, Printed, Ready};
 use super::resolving::Installed;
 use super::rpc::{read, written};
 use super::talk::{Dispatch, Speaker, Talk};
 use super::worker::{Worker, unstarted};
+use super::workers::{Workers, over};
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::flow::{Both, Declares, Flows, Found};
@@ -36,7 +36,7 @@ pub struct Declaring {
     pub flows: Arc<dyn Flows>,
     pub workspace: PathBuf,
     pub clock: Arc<dyn Clock>,
-    pub questions: Arc<Questions>,
+    pub workers: Arc<Workers>,
 }
 
 /// What a worker that runs no flow may ask: what its flows refer to as they are loaded.
@@ -96,33 +96,30 @@ impl Declaring {
         Ok(((spec, params), ready))
     }
 
-    /// Asks questions of a worker started for them, one after another until one is refused. It
-    /// ends once it answered, is out of time, or is not waited for any more. One that `stays`, in
-    /// the workspace, is answered too where it refused nothing.
+    /// Asks questions of a worker started for them, one after another until one is refused. It is
+    /// told to stop once it answered, is out of time, is not waited for any more, or the workers
+    /// of this process are over. One that `stays`, in the workspace, is answered too where it
+    /// refused nothing.
     async fn asks(&self, flow: &Found, calls: Vec<WorkerCall>, stays: bool) -> Answers {
         let (places, clock) = (self.places.clone(), self.clock.clone());
         let installed = Installed::new(places, self.flows.clone(), self.workspace.clone());
-        let (flow, questions) = (flow.clone(), self.questions.clone());
+        let (flow, workers) = (flow.clone(), self.workers.clone());
         let (mut tells, told) = oneshot::channel();
         let workspace = stays.then(|| self.workspace.clone());
         let asking = async move {
-            let is_over = || failure(ErrorKind::Cancelled, "The daemon is stopping.");
-            // Until the worker is gone.
-            let Some(_held) = questions.hold() else {
-                let _ = tells.send(Err(is_over()));
-                return;
-            };
             let talk = Talk::new();
             let places = installed.places.clone();
             let hands = Hands::new(Arc::new(Loading(installed)));
-            let serves = hands.clone();
-            let prints = Arc::new(move |line: &str| serves.prints(line));
+            let printed = Arc::<Printed>::default();
+            let prints = printed.clone();
+            let prints = Arc::new(move |line: &str| prints.prints(line));
             let worker = Worker::here(
                 &flow,
                 workspace.as_deref(),
                 (&places, clock.clone()),
                 (talk.clone(), hands.clone()),
                 prints,
+                &workers,
             );
             let worker = match worker.await {
                 Ok(worker) => worker,
@@ -155,16 +152,22 @@ impl Declaring {
             let said = tokio::select! {
                 said = answers => said,
                 () = tells.closed() => Err(failure(ErrorKind::Cancelled, "Nobody waits for it.")),
-                () = questions.over() => Err(is_over()),
+                () = workers.over() => Err(over()),
             };
             if stays
                 && let Ok(all) = &said
                 && all.iter().all(Result::is_ok)
             {
-                let ready = Arc::new(Ready::new(worker, talk, hands));
+                let (ready, asked) = Ready::new();
                 // Let go of, it ends: nobody may wait for it any more.
                 let _ = tells.send(said.map(|all| (all, Some(ready))));
-                return;
+                let kept = Kept {
+                    worker,
+                    talk,
+                    hands,
+                    printed,
+                };
+                return kept.stays(asked, workers).await;
             }
             // What its flow started may keep it from going for long.
             let _ = tells.send(said.map(|all| (all, None)));

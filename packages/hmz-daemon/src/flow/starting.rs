@@ -45,11 +45,14 @@ impl Flowing {
         let dispatch: Arc<dyn Dispatch> = epic.clone();
         let here = || flow.at.to_string_lossy().into_owned();
         let ready = epic.launch.admitted.ready.as_ref();
-        let ready = ready.and_then(|one| one.taken(&epic.talk, dispatch.clone(), prints.clone()));
-        if let Some(worker) = ready {
-            return Ok((worker, here()));
+        if let Some(ready) = ready.filter(|_| epic.launch.flow_env.is_none())
+            && let Some(kept) = ready.taken().await
+        {
+            let _ = epic.talk.set(kept.talk.clone());
+            return Ok((kept.serves(dispatch, prints), here()));
         }
-        let with = (epic.talk.clone(), dispatch);
+        let with = (epic.talk().clone(), dispatch);
+        let workers = &*self.workers;
         let elsewhere = epic.up().flow_env.as_ref();
         let elsewhere = elsewhere.filter(|one| one.placement().wire.anchor.is_some());
         let Some(env) = elsewhere else {
@@ -57,7 +60,7 @@ impl Flowing {
             let own = own.map(|one| Path::new(one.workdir()));
             let at = own.unwrap_or(&epic.launch.workspace);
             let places = (&epic.installed.places, clock);
-            let worker = Worker::here(flow, Some(at), places, with, prints).await?;
+            let worker = Worker::here(flow, Some(at), places, with, prints, workers).await?;
             return Ok((worker, here()));
         };
         let controller = self.controller.clone().ok_or_else(|| {
@@ -69,7 +72,8 @@ impl Flowing {
         let far = Far::new(env.clone(), epic.stopping.clone());
         let _ = epic.installed.far.set(far.clone());
         let at = epic.installed.puts(&flow.at).await.map_err(unstarted)?;
-        let worker = Worker::far(&far, (flow, &at), (controller, clock), with, prints).await?;
+        let by = (controller, clock);
+        let worker = Worker::far(&far, (flow, &at), by, with, prints, workers).await?;
         Ok((worker, at))
     }
 
@@ -80,7 +84,7 @@ impl Flowing {
             entry: self.epic.launch.flow.entry.clone(),
             params: self.epic.launch.params.clone(),
         };
-        let said = self.epic.talk.asks(WorkerCall::FlowParams(call)).await;
+        let said = self.epic.talk().asks(WorkerCall::FlowParams(call)).await;
         let said = said.map_err(|why| refused(answered(why)))?;
         let said: FlowParamsResult = reads(method::FLOW_PARAMS, said)?;
         Ok(said.params)

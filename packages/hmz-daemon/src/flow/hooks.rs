@@ -98,10 +98,10 @@ impl Hook for Hung {
         let (Some(epic), Some(session)) = (self.epic.upgrade(), self.session.upgrade()) else {
             return Ok(unhooked(kind));
         };
-        if epic.talk.is_over() {
+        if epic.talk().is_over() {
             return Ok(unhooked(kind));
         }
-        let asked = epic.talk.asks(WorkerCall::HookFire(HookFireParams {
+        let asked = epic.talk().asks(WorkerCall::HookFire(HookFireParams {
             session: session.id.clone(),
             moment,
         }));

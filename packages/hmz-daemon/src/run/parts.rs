@@ -19,7 +19,7 @@ use crate::accounts::Accounts;
 use crate::api::{DaemonApp, Part};
 use crate::catalogue::PriceList;
 use crate::envs::Environments;
-use crate::flow::{self, Declaring, Questions};
+use crate::flow::{self, Declaring, Workers};
 use crate::flow_names::finding::Finding;
 use crate::flow_names::serving::{Loads, Serving};
 use crate::harness::{Asking, Harnesses, Means};
@@ -38,7 +38,7 @@ pub struct Shelf {
     pub places: Places,
     pub flows: Arc<dyn Flows>,
     pub declares: Loads,
-    pub questions: Arc<Questions>,
+    pub workers: Arc<Workers>,
     pub accounts: Arc<Accounts>,
     pub nous: Arc<Reader>,
     pub prices: Arc<PriceList>,
@@ -48,8 +48,8 @@ impl Shelf {
     pub fn new(places: &Places) -> Self {
         let accounts = Arc::new(Accounts::over(places.clone()));
         let flows: Arc<dyn Flows> = Arc::new(Finding::new(places));
-        let questions = Arc::<Questions>::default();
-        let asked = (places.clone(), flows.clone(), questions.clone());
+        let workers = Arc::<Workers>::default();
+        let asked = (places.clone(), flows.clone(), workers.clone());
         Self {
             places: places.clone(),
             flows,
@@ -59,10 +59,10 @@ impl Shelf {
                     flows: asked.1.clone(),
                     workspace: workspace.to_owned(),
                     clock: Arc::new(SystemClock),
-                    questions: asked.2.clone(),
+                    workers: asked.2.clone(),
                 })
             }),
-            questions,
+            workers,
             nous: Arc::new(Reader::over(accounts.clone(), Arc::new(SystemClock))),
             accounts,
             prices: PriceList::new(places.clone(), Arc::new(SystemClock)),
@@ -85,7 +85,7 @@ impl Part for Shelf {
             places: app.places.clone(),
             flows: serving.flows.clone(),
             declares: serving.declares.clone(),
-            questions: app.part(),
+            workers: app.part(),
             accounts: app.part(),
             nous: app.part(),
             prices: PriceList::new(app.places.clone(), Arc::new(SystemClock)),
@@ -154,6 +154,7 @@ pub fn epics(
             parts,
             flows: shelf.flows.clone(),
             controller: Some(controller),
+            workers: shelf.workers.clone(),
         }),
     }
 }

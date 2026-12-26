@@ -100,7 +100,7 @@ impl Epic {
             Some(flow) => flow.canonical.clone(),
             None => self.canonical().to_owned(),
         };
-        let (clock, talk, call) = (self.parts.clock.clone(), self.talk.clone(), call.clone());
+        let (clock, talk, call) = (self.parts.clock.clone(), self.talk().clone(), call.clone());
         tokio::spawn(async move {
             let left = until.saturating_duration_since(clock.now());
             let mut passing = clock.sleep(left);
