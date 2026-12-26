@@ -9,7 +9,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from . import case
-from .aichan import NOUS, remembered, says, scripted, settled
+from .aichan import NOUS, let_go, remembered, says, scripted, settled
 from .chat import AGENT, ended, had, listens, looked, standin, waits
 from .epic import attached, flows, goes, rests
 from .whole import constant
@@ -217,6 +217,8 @@ def once_gone(on: Side) -> None:
     at = had(on, client)
     client.call("chat.say", **at, text="")
     client.until(ended)
+    # Told of after the end, and by no host that is stopped.
+    client.until(let_go)
     client.call("hosts.stop", **at)
     client.until(lambda one: one["type"] == "gone")
 
