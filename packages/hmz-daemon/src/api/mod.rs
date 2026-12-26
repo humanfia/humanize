@@ -158,7 +158,7 @@ pub trait Part: Send + Sync + 'static {
 }
 
 /// What is begun as the daemon starts, beside what it is asked.
-pub const BEGUN: &[fn(&Arc<DaemonApp>)] = &[];
+pub const BEGUN: &[fn(&Arc<DaemonApp>)] = &[crate::nous::scan::begins];
 
 impl DaemonApp {
     pub fn new(places: Places) -> Arc<Self> {

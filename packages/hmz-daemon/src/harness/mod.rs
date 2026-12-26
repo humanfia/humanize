@@ -13,6 +13,8 @@ use async_trait::async_trait;
 use hmz_wire::harness::{
     Agent, GivenSkill, Nothing, Owner, SessionOpenParams, Strictness, ToolOffer, method,
 };
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::places::Places;
@@ -66,6 +68,16 @@ impl Harnesses {
         let driving = Arc::new(Driving::start(plugin, &self.owner).await?);
         *held = Some(driving.clone());
         Ok(driving)
+    }
+
+    /// Asks the driver of a package something that is of no session.
+    pub async fn ask<T: DeserializeOwned>(
+        &self,
+        plugin: &DiscoveredPlugin,
+        method: &'static str,
+        params: &impl Serialize,
+    ) -> Result<T, Failure> {
+        self.driving(plugin).await?.call(method, params).await
     }
 
     /// Ends every process.

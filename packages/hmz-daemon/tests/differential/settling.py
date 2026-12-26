@@ -10,6 +10,8 @@ import re
 import socket
 from typing import TYPE_CHECKING, Any
 
+from sides import ORACLE, REPO
+
 if TYPE_CHECKING:
     from sides import Side
 
@@ -39,6 +41,8 @@ class _Settles:
         self._own = [(str(on.root), "<root>"), (socket.gethostname(), "<host>")]
         # A workspace's name on disk.
         self._own.append((re.sub(r"[^a-zA-Z0-9]", "-", str(on.root)), "<root>"))
+        # Where each daemon's own programs are.
+        self._own += [(str(ORACLE.resolve()), "<python>"), (str(REPO), "<repo>")]
         self._own.sort(key=lambda one: -len(one[0]))
         self._names = names
 

@@ -1,0 +1,67 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "accounts.preview",
+   "params": {
+    "cli": "claude",
+    "names": [],
+    "way": "login"
+   },
+   "result": {
+    "serves": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "accounts.login",
+   "params": {
+    "answers": {},
+    "cli": "claude",
+    "name": "mine",
+    "way": "login"
+   },
+   "result": {
+    "argv": [
+     "<python>/.venv/bin/python",
+     "-Pm",
+     "hmz.coganchor.launch",
+     "{\"cog\": null, \"argv\": [\"claude\", \"auth\", \"login\"], \"cred\": {\"map\": [[\"<root>/claude/.credentials.json\", \"<root>/data/hmz/providers/claude/mine/home/.credentials.json\"], [\"<root>/claude/.claude.json\", \"<root>/data/hmz/providers/claude/mine/home/.claude.json\"], [\"<root>/home/.claude.json\", \"<root>/data/hmz/providers/claude/mine/user/.claude.json\"], [\"<root>/config/anthropic\", \"<root>/data/hmz/providers/claude/mine/config/anthropic\"]], \"keep\": []}, \"fence\": null, \"callbacks\": null, \"machine\": \"<root>/run/hmz\"}"
+    ],
+    "cwd": "<root>/data/hmz/providers/claude/mine",
+    "env": {}
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o664",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/providers/claude/mine/provider.json": {
+   "mode": "0o600",
+   "text": "{\n  \"cli\": \"claude\",\n  \"name\": \"mine\",\n  \"way\": \"login\",\n  \"env\": {},\n  \"args\": [],\n  \"made\": \"<time 1>\"\n}\n"
+  }
+ },
+ "told": []
+}

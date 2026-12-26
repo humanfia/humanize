@@ -22,7 +22,7 @@ pub struct Spec {
 
 /// What follows the harness, split into its model and its effort, which a word after the last
 /// `:` alone is: a model may hold slashes and colons of its own.
-fn parted(said: &str) -> (&str, &str) {
+pub fn parted(said: &str) -> (&str, &str) {
     static EFFORT: LazyLock<Regex> =
         LazyLock::new(|| Regex::new("^[A-Za-z]+(?:[-_ ][A-Za-z]+)*$").expect("a pattern"));
     match said.rsplit_once(':') {

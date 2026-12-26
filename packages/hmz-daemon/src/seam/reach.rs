@@ -1,11 +1,12 @@
 //! What opens agents and environments, and what they are kept and charged by.
 
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use async_trait::async_trait;
-use hmz_wire::harness::{Account, Usage as Tokens};
+use hmz_wire::harness::{Account, Model, Usage as Tokens};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
@@ -47,6 +48,21 @@ pub trait Accounts: Send + Sync {
     fn find(&self, harness: &str, name: &str) -> Result<Option<Account>, Failure>;
 }
 
+/// The models an account was last offered.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Offered {
+    pub models: Vec<Model>,
+    /// The day it was asked for them, as `2026-09-09`, or "" where nothing says.
+    pub asked: String,
+}
+
+/// The models accounts were offered, as they are kept. Nothing is asked of a harness.
+pub trait Models: Send + Sync {
+    /// What an account of a harness was offered, or None where it was never asked. `account` is
+    /// "" for whoever this machine's CLI is signed in as.
+    fn offered(&self, harness: &str, account: &str) -> Option<Offered>;
+}
+
 /// One route a turn is taken at: a harness, an account, a model and an effort.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Route {
@@ -67,18 +83,45 @@ pub enum Step {
     Spent,
 }
 
+/// What a walk waits before, as whoever follows the turn is told of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Again {
+    /// The route just tried is tried again: for the `taken`th time beyond the first, of `goes`.
+    Route { taken: u32, goes: u32 },
+    /// The whole of a virtual nous is walked again.
+    Nous { name: String, taken: u32, goes: u32 },
+}
+
 /// One turn's walk through a nous.
 pub trait Walk: Send {
     /// Where to go, after an attempt that failed with `fault`, or None for the first.
     /// `skipped` for a route given up before anything was asked of it.
+    ///
+    /// After a [`Step::Wait`] that was waited out it is asked again with the same fault.
     fn next(&mut self, fault: Option<&str>, skipped: bool) -> Step;
+    /// What the wait just given is before, or None where there is nothing to say of it.
+    fn again(&self) -> Option<Again> {
+        None
+    }
     /// The turn landed on the last route given.
     fn landed(&mut self);
+    /// Tokens the attempt at the last route given has spent, beyond those said before.
+    fn spent(&mut self, _tokens: u64) {}
 }
 
-/// The nous book, as a run read it when it started.
+/// What each balance node a conversation walked through picked the last time a turn of it
+/// landed, which its next turn tries first. One of its own for each conversation.
+#[derive(Debug, Clone, Default)]
+pub struct Picked(pub Arc<Mutex<HashMap<String, String>>>);
+
+/// The nous book, as it was once read: a run holds one reading, and a chat reads it for each turn.
 pub trait Nous: Send + Sync {
+    /// The walk of the first turn of a conversation.
     fn walk(&self, root: &str) -> Result<Box<dyn Walk>, Failure>;
+    /// The walk of a turn of a conversation whose earlier ones landed as `picked` holds.
+    fn carries(&self, root: &str, _picked: &Picked) -> Result<Box<dyn Walk>, Failure> {
+        self.walk(root)
+    }
     /// Every route a turn at a nous may take.
     fn routes(&self, root: &str) -> Result<Vec<Route>, Failure>;
 }
