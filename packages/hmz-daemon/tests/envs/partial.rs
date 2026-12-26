@@ -64,6 +64,29 @@ async fn nothing_is_fetched_to_rewind_a_partial_clone() {
     env.close().await;
 }
 
+/// Whoever can write in a repository can name in it what is not there, and what it is fetched by.
+#[tokio::test]
+async fn nothing_is_fetched_to_snapshot_a_partial_clone_or_list_its_snapshots() {
+    let home = Home::new("");
+    let work = home.work();
+    fs::remove_dir(&work).unwrap();
+    let clone = Partial::new(&work, &work.with_file_name("beside"));
+    let env = home.envs.local(&work).await.unwrap();
+    let absent = "1".repeat(40);
+
+    let kept = work.join(".git/refs/hmz/snapshots");
+    fs::create_dir_all(&kept).unwrap();
+    fs::write(kept.join("gone"), format!("{absent}\n")).unwrap();
+    env.snapshots().await.unwrap_err();
+    assert!(!clone.is_asked(), "it was asked for a list");
+    fs::remove_file(kept.join("gone")).unwrap();
+
+    fs::write(work.join(".git/refs/heads/main"), format!("{absent}\n")).unwrap();
+    let _ = env.snapshot(Some("kept")).await;
+    assert!(!clone.is_asked(), "it was asked for a snapshot");
+    env.close().await;
+}
+
 /// A flow's own rewind gets what it needs, as every flow has had it.
 #[tokio::test]
 async fn a_flow_rewinds_a_partial_clone_to_what_it_left_out() {
