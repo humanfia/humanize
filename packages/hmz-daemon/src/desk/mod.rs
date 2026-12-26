@@ -114,6 +114,8 @@ struct Env {
     closed: CancellationToken,
     /// The root of the repository its working directory is in, once asked for.
     top: Mutex<Option<String>>,
+    /// Held as one commits: git keeps what a commit is to say in one file of the repository.
+    committing: tokio::sync::Mutex<()>,
     /// The home of whoever is signed in there, once asked for.
     home: Mutex<Option<String>>,
     /// What is held as a file is written, from the look at what it replaces on, by its path.
@@ -139,6 +141,7 @@ impl Env {
             label: Mutex::new(label),
             closed: CancellationToken::new(),
             top: Mutex::default(),
+            committing: tokio::sync::Mutex::default(),
             home: Mutex::default(),
             writing: Mutex::default(),
         }

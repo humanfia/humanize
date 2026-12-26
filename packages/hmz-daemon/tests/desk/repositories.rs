@@ -438,6 +438,63 @@ async fn a_directory_discarded_is_put_back_and_cleared_of_what_is_new() {
     assert!(!work.join("dir/fresh").exists() && !work.join("dir/new").exists());
 }
 
+/// A file in place of a directory is unstaged with what was in that, though git, told both, says
+/// that it knows one of them alone.
+#[tokio::test]
+async fn a_directory_where_a_file_was_is_unstaged_with_that_file() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path();
+    repository(work);
+    put(work, "file", "was\n");
+    put(work, "dir/one", "was\n");
+    git(work, &["add", "-A"]);
+    git(work, &["commit", "-qm", "first"]);
+    std::fs::remove_file(work.join("file")).unwrap();
+    std::fs::remove_dir_all(work.join("dir")).unwrap();
+    put(work, "file/one", "now\n");
+    put(work, "dir", "now\n");
+    git(work, &["add", "-A"]);
+    let (_doing, client) = going(Machine::at(work)).await;
+    let every = ["file", "file/one", "dir", "dir/one"];
+    let paths = json!({ "paths": every });
+    client.asks("env.git.unstage", paths).await;
+    assert_eq!(git(work, &["diff", "--cached", "--name-only"]), "");
+    let paths = json!({"paths": ["file", "nowhere"]});
+    let no = client.refused("env.git.unstage", paths).await;
+    assert!(no.contains("nowhere"), "{no}");
+}
+
+/// Two commit at once, and each commit says what was said for it: git writes that down in one
+/// file of the repository, whoever is at work.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_commits_at_once_each_say_their_own() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path();
+    repository(work);
+    put(work, "file", "one\n");
+    git(work, &["add", "-A"]);
+    git(work, &["commit", "-qm", "first"]);
+    let hook = put(work, ".git/hooks/commit-msg", "#!/bin/sh\nsleep 0.5\n");
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(hook, mode).unwrap();
+    put(work, "file", "two\n");
+    git(work, &["add", "-A"]);
+    let (_doing, alice) = going(Machine::at(work)).await;
+    let bob = alice.beside("bob");
+    let (one, two) = tokio::join!(
+        alice.asks("env.git.commit", json!({"message": "alice's"})),
+        async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let said = json!({"message": "bob's", "amend": true});
+            bob.asks("env.git.commit", said).await
+        },
+    );
+    for (of, said) in [(one, "alice's\n"), (two, "bob's\n")] {
+        let head = of["head"].as_str().unwrap();
+        assert_eq!(git(work, &["log", "-1", "--format=%s", head]), said);
+    }
+}
+
 /// What stands where the directory of a file to put back was is lost to nobody who did not name it,
 /// and a repository of its own is not said to be gone where git leaves it.
 #[tokio::test]

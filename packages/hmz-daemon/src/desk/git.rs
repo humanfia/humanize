@@ -43,13 +43,7 @@ g commit -q \"$@\" && g rev-parse HEAD";
 
 /// Changed, new and deleted alike.
 pub(super) const STAGE: &str = "g add -A -- \"$@\"";
-/// Back as `HEAD` has them, or before the first commit out of the index, though what is staged is
-/// neither in a commit nor in the file any more.
-pub(super) const UNSTAGE: &str = "if g rev-parse -q --verify HEAD >/dev/null; then
-  g restore --staged -- \"$@\"
-else
-  g rm --cached -r -f -q --ignore-unmatch -- \"$@\"
-fi";
+pub(super) const UNSTAGE: &str = include_str!("unstage.sh");
 pub(super) const DISCARD: &str = include_str!("discard.sh");
 
 impl Env {
@@ -187,7 +181,10 @@ impl Desk {
         }
         let args = ["--amend", "-m", message];
         let args = &args[usize::from(!flag(said, "amend"))..];
-        let printed = env.gits(&top, COMMIT, args).await?;
+        let printed = {
+            let _turn = env.committing.lock().await;
+            env.gits(&top, COMMIT, args).await?
+        };
         let head = printed.trim().lines().last().unwrap_or("");
         self.used(&env, by, "committed", None);
         Ok(members(json!({ "head": head })))
