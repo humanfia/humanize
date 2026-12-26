@@ -18,7 +18,7 @@ use super::plan::Plan;
 use super::process::Route;
 use super::session::Talk;
 use super::turn::{Flight, Running};
-use super::{fence, hooks, said, tools};
+use super::{driver, fence, hooks, said, tools};
 use crate::plugins::drivers::Using;
 use crate::seam::Failure;
 use crate::seam::env::Placement;
@@ -630,11 +630,19 @@ impl Seat {
 
     /// Has it work somewhere else from its next turn on where the directory it worked in is gone, in
     /// which no process can go on with it: in a copy of what was kept of it. False where its process
-    /// still is, which can move it.
+    /// still is, which can move it, or refuse to.
     async fn departs(&self, talk: &Talk, to: &Placement) -> Result<bool, Failure> {
         let _opening = self.opening.lock().await;
         if self.live().is_some() {
             return Ok(false);
+        }
+        let is_had = {
+            let state = lock(&self.state);
+            state.ident.is_some() || matches!(state.from, From::Fork(..))
+        };
+        if is_had {
+            // No driver knows where it was had, so none would refuse it.
+            driver::reaches(&self.plan, &talk.placement(), to, "move")?;
         }
         self.leaves().await;
         self.regains().await?;
