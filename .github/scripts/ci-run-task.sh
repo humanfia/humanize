@@ -504,11 +504,55 @@ dispatch_task() {
     # Test hooks for unit-testing report mode locally.
     __test/pass) echo "test task passed" ;;
     __test/fail) echo "simulated failure output"; return 42 ;;
+    __test/runtime) stat -c '%a %n' "$XDG_RUNTIME_DIR" ;;
+    __test/shared) mkdir "$CI_SHARED_DIRECTORY" ;;
     *)
       echo "::error::Unknown CI task: $task" >&2
       return 2
       ;;
   esac
+}
+
+# Runs a task with a runtime directory of its own, and has it fail where it leaves the machine
+# directory of a Humanize that has none, `/tmp/hmz-<uid>`: while that is there Landlock refuses each
+# fence that writes `/tmp`, so that whichever test made it, others fail by chance.
+watched_task() {
+  local shared="${CI_SHARED_DIRECTORY:-/tmp/hmz-$(id -u)}" was=0 rc=0 log watcher
+  case "$(uname -s)" in
+    Linux | Darwin) ;;
+    *) dispatch_task "$1"; return ;;
+  esac
+  log="$(mktemp "${RUNNER_TEMP:-/tmp}/shared-directory.XXXXXX")"
+  # Short, for the sockets in it, and not in /tmp, which a fence that keeps a machine directory out
+  # could not write then. It is left there where it was used: what a test left running would make the
+  # shared one as soon as its own is gone.
+  mkdir -p "$HOME/.cache"
+  XDG_RUNTIME_DIR="$(mktemp -d "$HOME/.cache/r.XXXXXX")"
+  export XDG_RUNTIME_DIR
+  [[ ! -e "$shared" ]] || was=1
+  python3 "$PWD/.github/scripts/shared_directory.py" "$log" "$shared" &
+  watcher=$!
+  set +e
+  (
+    set -euo pipefail
+    dispatch_task "$1"
+  )
+  rc=$?
+  set -e
+  kill "$watcher" 2>/dev/null || true
+  wait "$watcher" 2>/dev/null || true
+  rmdir "$XDG_RUNTIME_DIR" 2>/dev/null || true
+  if [[ -s "$log" ]]; then
+    echo "$shared was made while $1 ran, by one of these:"
+    cat "$log"
+  fi
+  rm -f "$log"
+  if ((was == 0)) && [[ -e "$shared" ]]; then
+    echo "::error::$1 left $shared, which holds:$(printf ' %s' "$(ls -A "$shared")"). End what a test started before its home is taken away, and start it with an XDG_RUNTIME_DIR of its own." >&2
+    [[ "${GITHUB_ACTIONS:-}" != true ]] || rm -rf "$shared"
+    ((rc != 0)) || rc=1
+  fi
+  return "$rc"
 }
 
 cmd_report() {
@@ -552,7 +596,7 @@ cmd_report() {
       if [[ "$(uname -s)" == Darwin && "$task" != __test/* ]]; then
         limited "$([[ "$task" == runtime/* ]] && echo 2400 || echo 900)" "$0" run "$task"
       else
-        dispatch_task "$task"
+        watched_task "$task"
       fi
     ) 2>&1 | tee "$log_file"
     rc="${PIPESTATUS[0]}"
@@ -635,7 +679,7 @@ main() {
         echo "Usage: $0 run <task>" >&2
         exit 2
       fi
-      dispatch_task "$1"
+      watched_task "$1"
       ;;
     report)
       cmd_report "$@"

@@ -2,6 +2,7 @@
 
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind};
 
@@ -79,6 +80,24 @@ pub fn those_of(text: &str) -> Vec<(i32, String)> {
         (pid.as_u32().try_into().unwrap(), line.join(" "))
     })
     .collect()
+}
+
+/// Ends every process started with a text among its arguments or in its environment, and those they
+/// start meanwhile. A process that is just becoming another program shows neither, so there are none
+/// only once there were none twice.
+pub fn ends_those_of(text: &str) {
+    let until = Instant::now() + Duration::from_secs(10);
+    let mut none = 0;
+    while none < 2 && Instant::now() < until {
+        let mut all = those_of(text);
+        all.retain(|one| one.0 != std::process::id() as i32);
+        none = if all.is_empty() { none + 1 } else { 0 };
+        for (pid, _) in all {
+            let pid = nix::unistd::Pid::from_raw(pid);
+            let _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL);
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// The numbers of the processes a process has, each with its command line.

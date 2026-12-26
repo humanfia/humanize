@@ -27,7 +27,7 @@ use crate::session::lock;
 
 /// Prints a line, hands over how it calls back, by which it is answered for, and goes with the
 /// status it is told to: or once its directory is gone, where its test ended without a word.
-const STANDS: &str = r#"
+pub const STANDS: &str = r#"
 rm -f gone; echo $$ > pid
 echo "worker up"
 printf %s "$HMZ_FLOW_CALLBACK" > said; mv said cb

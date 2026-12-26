@@ -26,7 +26,7 @@
 
 No session is opened while there is a file `held` beside this one, and it says nothing of what it
 is while there is one `dumb`. It leaves a file `ended` there
-once its input has ended, and goes on until no file `lingers` is there.
+once its input has ended, and goes on until no file `lingers` is there, whose text it then prints.
 
 Where its manifest names no mixin that forks, no conversation is forked or carried on in a copy. One
 is regained where it was had, which a line of `had.jsonl` beside this file says of each. While there
@@ -99,12 +99,8 @@ def tell(message: dict) -> None:
         {"jsonrpc": "2.0", **message}, separators=(",", ":"), ensure_ascii=False
     )
     with writing:
-        try:
-            out.write(line.encode() + b"\n")
-            out.flush()
-        except BrokenPipeError:
-            # Whoever ran it is gone, and what it says of that would be in their log after the end.
-            os.dup2(os.open(os.devnull, os.O_WRONLY), out.fileno())
+        out.write(line.encode() + b"\n")
+        out.flush()
 
 
 def ask(method: str, stops: tuple[str, str] | None = None, **params: object) -> dict:
@@ -638,8 +634,12 @@ def main() -> None:
             threading.Thread(target=answers, args=given, daemon=True).start()
     with contextlib.suppress(OSError):
         Path(__file__).with_name("ended").touch()
-        while Path(__file__).with_name("lingers").exists():
+        lingers, last = Path(__file__).with_name("lingers"), ""
+        while lingers.exists():
+            with contextlib.suppress(FileNotFoundError):
+                last = lingers.read_text()
             time.sleep(0.005)
+        sys.stderr.write(last)
 
 
 if __name__ == "__main__":

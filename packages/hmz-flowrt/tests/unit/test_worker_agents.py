@@ -38,6 +38,8 @@ async def file(ticket: Ticket) -> str:
 def rows(): return {"rows": [1, None]}
 def nothing(): return None
 def fails(): raise ValueError("no such row")
+def wordless(): raise ValueError
+def spaced(): raise ValueError(" x \\n")
 def leaves(): raise SystemExit(4)
 async def waits(): await asyncio.sleep(3600)
 class Slow(pydantic.BaseModel):
@@ -60,6 +62,8 @@ class Coder(Agent, SteeringAgentMixin, ForkAgentMixin, GoalCommandAgentMixin,
         ReflectiveTool("rows", "Rows.", rows),
         ReflectiveTool("nothing", "Nothing.", nothing),
         ReflectiveTool("fails", "Fails.", fails),
+        ReflectiveTool("wordless", "Fails without a word.", wordless),
+        ReflectiveTool("spaced", "Fails with blanks around its words.", spaced),
         ReflectiveTool("leaves", "Leaves.", leaves),
         ReflectiveTool("waits", "Waits.", waits),
         ReflectiveTool("tix", "Files tickets.", mode="cli", commands=(
@@ -1103,6 +1107,8 @@ def test_an_agent_reads_what_a_tool_of_the_flow_answers(tmp_path: Path) -> None:
         assert used("rows") == {"text": '{"rows": [1, null]}', "failed": False}
         assert used("nothing") == {"text": "done", "failed": False}
         assert used("fails") == {"text": "ValueError: no such row", "failed": True}
+        assert used("wordless") == {"text": "ValueError", "failed": True}
+        assert used("spaced") == {"text": "ValueError: x", "failed": True}
         assert used("leaves") == {"text": "SystemExit: 4", "failed": True}
         refused = used("file", title=3)
         assert refused["failed"]

@@ -8,7 +8,10 @@ by :class:`~tests.support.harness_owner.Owner`.
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import subprocess
+import sys
 import threading
 from typing import TYPE_CHECKING, Any
 
@@ -857,6 +860,48 @@ def test_the_end_of_its_input_ends_it(work: Path) -> None:
     owner.waits(lambda: owner.events("s1-t1"))
     assert owner.ends() == 0
     assert not owner.wrong
+
+
+def test_a_process_whose_owner_is_killed_prints_nothing(
+    work: Path, tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-022: what it prints is kept in the log of the run it was of."""
+    log = tmp_path / "host.log"
+    with log.open("wb") as printed:
+        process = subprocess.Popen(
+            [sys.executable, "-Pm", "hmz.drivers"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=printed,
+        )
+    assert process.stdin is not None
+    assert process.stdout is not None
+    owner = {"pid": os.getpid(), "started": "2026-12-25T00:00:00Z"}
+    of = {"id": "scripted", "root": str(SCRIPTED), "format": "0"}
+    plugin = {**of, "object": "scripted:Scripted"}
+    # No cut ends it, so that it speaks, and is answered for, with nobody there.
+    speaks = json.dumps([["say", "here"], ["deaf", 0.5], ["say", "on"]])
+    turn: dict[str, Any] = {"session_id": "s1", "turn_id": "t1", "prompt": speaks}
+    turn["hooks"] = []
+    for n, (method, asked) in enumerate(
+        (
+            ("driver.hello", {"protocol": "1", "owner": owner, "plugin": plugin}),
+            ("session.open", opening(work)),
+            ("turn.start", turn),
+        )
+    ):
+        line = {"jsonrpc": "2.0", "id": n, "method": method, "params": asked}
+        process.stdin.write(json.dumps(line).encode() + b"\n")
+        process.stdin.flush()
+        until = f'"id":{n},' if n < 2 else "turn.event"
+        for told in process.stdout:
+            if until in told.decode().replace(" ", ""):
+                break
+    # Both at once, as they go with a process.
+    process.stdout.close()
+    process.stdin.close()
+    assert process.wait(45) == 0
+    assert log.read_text(encoding="utf-8") == ""
 
 
 def test_the_end_of_its_input_kills_a_cli_that_does_not_end(work: Path) -> None:

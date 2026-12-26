@@ -5,4 +5,7 @@
 mod far;
 mod given_up;
 mod machines;
+#[path = "../common/processes.rs"]
+#[allow(dead_code)]
+mod processes;
 mod session;
