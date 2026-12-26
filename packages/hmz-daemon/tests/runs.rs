@@ -27,6 +27,11 @@ fn epics_are_listed_filtered_and_paged() {
                     "error": "FlowError"}),
     );
     home.epic_of(THREE, json!({"workspace": "/elsewhere/kept"}));
+    // One of Ai-chan's, which only its record says is hers: no list has it, nor a count.
+    home.epic_of(
+        "20260105T000000.000Z-dddddd",
+        json!({"ai": true, "flow": "hers"}),
+    );
     let home = home.started();
     let mut client = home.client();
 
