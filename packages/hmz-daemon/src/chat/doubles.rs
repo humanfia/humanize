@@ -47,6 +47,9 @@ impl AgentSession for Fenced {
     async fn relocate(&self, _: Placement) -> Result<bool, Failure> {
         unserved()
     }
+    fn placement(&self) -> Option<Placement> {
+        None
+    }
     async fn natives(&self) -> Vec<NativeCommand> {
         Vec::new()
     }
