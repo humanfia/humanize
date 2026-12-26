@@ -111,6 +111,19 @@ pub fn is_edited(clone: &Path) -> bool {
     is_clone(clone) && git(&at(clone, &said)).is_ok_and(|said| !said.trim().is_empty())
 }
 
+/// Whether a clone is known to be as it was fetched: with nothing written into it, and nothing
+/// committed or checked out there since.
+pub fn is_untouched(clone: &Path) -> bool {
+    let said = ["status", "--porcelain", "--untracked-files=no"];
+    let last = ["log", "--walk-reflogs", "--max-count=1", "--format=%gs"];
+    is_clone(clone)
+        && git(&at(clone, &said)).is_ok_and(|said| said.trim().is_empty())
+        && git(&at(clone, &last)).is_ok_and(|said| {
+            let said = said.trim();
+            said.is_empty() || said.starts_with("clone:") || said == "reset: moving to FETCH_HEAD"
+        })
+}
+
 /// Takes what a repository says now into a clone of it, whatever is in that.
 pub fn refresh(clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> {
     let to = to.unwrap_or("HEAD");
