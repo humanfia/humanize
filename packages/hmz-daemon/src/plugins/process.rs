@@ -12,6 +12,7 @@ use tokio::process::{Child, Command};
 use tokio::sync::watch;
 
 use super::{DiscoveredPlugin, Kind, launch};
+use crate::trace::own::{self, Own};
 
 /// How long what one that ended still had to say is waited for.
 const DRAINING: Duration = Duration::from_secs(1);
@@ -93,7 +94,7 @@ impl Process {
                 _ => Ok(()),
             });
         }
-        let mut child = command.spawn().map_err(|why| {
+        let (mut child, own) = own::starts(&mut command).map_err(|why| {
             let program = launch.program.display();
             Unstarted {
                 passes: !is_none_to_run(&why),
@@ -111,7 +112,7 @@ impl Process {
         let (tells, ended) = watch::channel(None);
         let lasts = plugin.manifest.kind == Kind::Env.as_str();
         let patience = (!lasts).then_some(Self::ENDING);
-        tokio::spawn(attended(child, pid, peer.clone(), patience, tells));
+        tokio::spawn(attended((child, own), pid, peer.clone(), patience, tells));
         Ok(Self {
             id,
             peer,
@@ -175,7 +176,7 @@ fn kills(pid: i32) {
 /// Waits for a process to end, however that comes about, and says how it did. It is killed where
 /// it has not within its `patience` once its standard input ended.
 async fn attended(
-    mut child: Child,
+    (mut child, own): (Child, Option<Own>),
     pid: i32,
     peer: Peer,
     patience: Option<Duration>,
@@ -199,6 +200,7 @@ async fn attended(
             child.wait().await
         }
     };
+    drop(own);
     // Said before the conversation closes, so that whoever that fails can say why.
     let _ = tells.send(Some(ends(how)));
     // What it wrote last is still in the pipe, which a program it left behind may hold open.

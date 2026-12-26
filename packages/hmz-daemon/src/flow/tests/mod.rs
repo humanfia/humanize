@@ -19,6 +19,7 @@ mod leaving;
 mod lines;
 mod opening;
 mod people;
+mod profiled;
 mod ready;
 mod real;
 mod resume;

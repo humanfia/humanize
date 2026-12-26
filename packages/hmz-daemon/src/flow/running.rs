@@ -29,6 +29,8 @@ use crate::seam::reach::Controller;
 use crate::seam::record::Ending;
 use crate::seam::run::{Derived, HeldEnv, LiveCall, Outcome, Running, Told};
 use crate::session::lock;
+use crate::trace::own;
+use crate::trace::sampler::Sampler;
 
 /// One epic, loaded.
 pub struct Flowing {
@@ -217,11 +219,12 @@ impl Flowing {
         }
     }
 
-    /// Runs the flow until it is over, and leaves the worker it runs in for whoever ends it.
+    /// Runs the flow until it is over, and leaves the worker it runs in, and what samples the
+    /// programs it starts, for whoever ends them.
     async fn runs(
         &self,
         told: Arc<dyn Told>,
-        started: &mut Option<Worker>,
+        (started, sampler): (&mut Option<Worker>, &mut Option<Sampler>),
     ) -> Result<Outcome, Failure> {
         let epic = &self.epic;
         let _ = epic.told.set(told.clone());
@@ -262,6 +265,9 @@ impl Flowing {
         };
         // Of one whose journal could not be made too: it is there, and ends as any other.
         if let Some(record) = epic.record.get() {
+            if epic.launch.profile_environment {
+                *sampler = Some(Sampler::start(record.path(), own::roots));
+            }
             told.began(record.path());
         }
         let at = made?;
@@ -282,7 +288,7 @@ impl Flowing {
     async fn ends(
         &self,
         ran: Option<Result<Outcome, Failure>>,
-        worker: Option<Worker>,
+        (worker, sampler): (Option<Worker>, Option<Sampler>),
         steps: &mut Steps,
     ) -> Result<Outcome, Failure> {
         let epic = &self.epic;
@@ -299,6 +305,10 @@ impl Flowing {
             self.closes_made().await;
             let accounted = steps.takes(async { self.accounts(ran) }).await;
             ran = accounted.unwrap_or_else(crashed);
+        }
+        // Before the record says it ended: whoever reads it then finds all of its profile.
+        if let Some(sampler) = sampler {
+            sampler.stop().await;
         }
         if steps.has_panicked() {
             // As whoever watches it is told, whatever it came to before.
@@ -447,13 +457,15 @@ impl Running for Flowing {
         // calls made still let go of.
         let ran = tokio::spawn(async move {
             // One that panics lets go of all it made and was given too.
-            let (mut steps, mut worker) = (Steps::default(), None);
+            let (mut steps, mut worker, mut sampler) = (Steps::default(), None, None);
             let ran = if self.epic.stopping.is_cancelled() {
                 Some(Ok(Outcome::Stopped))
             } else {
-                steps.takes(self.runs(told, &mut worker)).await
+                steps
+                    .takes(self.runs(told, (&mut worker, &mut sampler)))
+                    .await
             };
-            let ran = self.ends(ran, worker, &mut steps).await;
+            let ran = self.ends(ran, (worker, sampler), &mut steps).await;
             if let Some(ready) = &self.epic.launch.admitted.ready {
                 ready.lets_go();
             }
