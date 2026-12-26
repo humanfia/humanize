@@ -372,7 +372,7 @@ fn a_daemon_that_cannot_be_named_says_the_whole_of_why() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut greeted = local(&env);
-    let mut others = [(); 2].map(|()| RpcClient::connect(&env.sock()));
+    let mut others = [(); 3].map(|()| RpcClient::connect(&env.sock()));
     let machine = env.runtime().join("hmz");
     let mut refused = |other: &mut RpcClient, why: &str| {
         let why = format!("Something went wrong here: {}{why}", machine.display());
@@ -385,9 +385,13 @@ fn a_daemon_that_cannot_be_named_says_the_whole_of_why() {
     std::fs::rename(env.runtime(), &away).unwrap();
     refused(&mut others[0], ": No such file or directory (os error 2)");
     std::fs::rename(&away, env.runtime()).unwrap();
+    let name = machine.join("name");
+    std::fs::remove_file(&name).unwrap();
+    std::fs::create_dir(&name).unwrap();
+    refused(&mut others[1], "/name: Is a directory (os error 21)");
     std::fs::set_permissions(&machine, std::fs::Permissions::from_mode(0o777)).unwrap();
     let why = " is not a directory only this user can write; remove it";
-    refused(&mut others[1], why);
+    refused(&mut others[2], why);
 }
 
 /// REQ-DAEMON-003: a refusal is replayed as an answer is, another device's key is its own, and a
