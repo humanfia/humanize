@@ -866,6 +866,37 @@ def test_a_lost_conversation_goes_on_in_its_place(
     assert recorded(host) == ["told"]
 
 
+@pytest.mark.parametrize("how", ["variable", "home"])
+def test_a_lost_conversation_its_cli_keeps_itself_goes_on_here(
+    host: Host,
+    asking: Asking,
+    lost_there: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    how: str,
+) -> None:
+    """REQ-HRNDRV-028: where the CLI has its home here, though none is kept with the run."""
+    own = tmp_path / "me" / ".scripted"
+    own.mkdir(parents=True)
+    (own / "told").write_text(json.dumps(["papaya"]))
+    given: dict[str, Any] = {**AUTO}
+    if how == "home":
+        monkeypatch.setenv("HOME", str(own.parent))
+    else:
+        given["env_vars"] = {"SCRIPTED_HOME": str(own)}
+
+    session = host.opens(SHADOW, given, **lost_there)
+
+    assert runs(session) == IN_MIRROR
+    assert not asking.asked
+    assert host.turn(session, "recall")["text"] == "papaya"
+    assert recorded(host) == ["told"]
+    # One it has none of is on the other machine, as ever.
+    kept: dict[str, Any] = {**lost_there["carry_on"], "id": "elsewhere"}
+    other: dict[str, Any] = {**lost_there, "carry_on": kept}
+    assert runs(host.opens(SHADOW, given, **other)) == NATIVE
+
+
 @pytest.mark.parametrize(
     ("asked", "runs_there"), [(AUTO, NATIVE), (ENV, NATIVE), (GPU, AFAR)]
 )

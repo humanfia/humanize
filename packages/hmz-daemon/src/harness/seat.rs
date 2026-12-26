@@ -98,7 +98,7 @@ struct State {
     /// What the CLI calls the conversation, and what holds it.
     ident: Option<String>,
     holder: Option<Value>,
-    /// The own home of its CLI, where that keeps it.
+    /// The own home of its CLI, where that keeps it, as a driver is to find it.
     home: Option<PathBuf>,
     /// What it was forked from, or "".
     parent: String,
@@ -280,9 +280,8 @@ impl Seat {
     /// with those of its run.
     fn kept(&self, sessions: &Path, home: Option<&Path>, id: String) -> Kept {
         let harness = self.plan.harness.clone();
-        let home = home.map(|home| std::path::absolute(home).unwrap_or(home.to_owned()));
         Kept {
-            at: said(&home.unwrap_or_else(|| sessions.join(&harness))),
+            at: home.map_or_else(|| said(&sessions.join(&harness)), said),
             harness,
             id,
         }
@@ -480,7 +479,7 @@ impl Seat {
         {
             // No run keeps it, so it is where its CLI keeps its own.
             let home = keeping::own(&self.plan, &profile, &placement);
-            kept.at = said(&std::path::absolute(&home).unwrap_or(home));
+            kept.at = said(&keeping::found(&home, &placement, talk.sessions()));
         }
         let opening = &talk.opening;
         let (model, effort) = self.runs_at();
@@ -773,12 +772,15 @@ impl Route for Seat {
             talk.opening.record.session(&line)
         };
         written.map_err(|why| internal(why.to_string()))?;
+        // As it leads now: made a link of later, it is not where the conversation is.
+        let home = line.kept.as_deref();
+        let home = home.map(|home| keeping::found(home, &placement, talk.sessions()));
         // Its CLI has begun it.
         talk.given(None);
         let mut state = lock(&self.state);
         state.ident = Some(line.ident);
         state.parent = line.parent;
-        state.home = line.kept;
+        state.home = home;
         state.holder = line.holder.or(state.holder.take());
         state.named = true;
         state.from = From::Nothing;

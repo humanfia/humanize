@@ -129,6 +129,24 @@ pub(super) fn own(plan: &Plan, profile: &Profile, placement: &Placement) -> Path
     directory(profile, &variables(plan, placement))
 }
 
+/// Where a driver is to look for the conversations a CLI keeps in its own home: where that leads,
+/// as nobody else made it a link. But one in what an agent works in, or in what its run keeps, an
+/// agent may have made, so it is left for the driver to refuse.
+pub(super) fn found(home: &Path, placement: &Placement, sessions: &Path) -> PathBuf {
+    let home = std::path::absolute(home).unwrap_or_else(|_| home.to_owned());
+    let real = |at: &Path| at.canonicalize().unwrap_or_else(|_| at.to_owned());
+    let is_at = match (home.parent(), home.file_name()) {
+        (Some(parent), Some(name)) => real(parent).join(name),
+        _ => home.clone(),
+    };
+    let written = [Path::new(&placement.workdir), sessions];
+    let mut written = written.into_iter().filter(|one| one.is_absolute());
+    if written.any(|one| is_at.starts_with(real(one))) {
+        return home;
+    }
+    real(&home)
+}
+
 impl Harnesses {
     /// Whether the conversations of a session are to be kept with those of its run, where its CLI
     /// can be had to.
