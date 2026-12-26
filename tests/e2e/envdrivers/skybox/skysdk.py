@@ -101,17 +101,21 @@ class Commands:
         """Starts `cmd`, a line of shell, in the background, its input open for writing."""
         if not self._home.is_dir():
             raise NotFoundError(self._home.parent.name)
+        # What a command finds its own by on the machine it is on, a `coganchor` among them, is
+        # the sandbox's, and never this machine's: that would be `/tmp/hmz-<uid>` with neither.
+        temporary = Path(tempfile.gettempdir())
+        running = temporary / "run"
+        running.mkdir(mode=0o700, exist_ok=True)
         process = await asyncio.create_subprocess_exec(
             "sh",
             "-c",
             cmd,
             cwd=self._home,
-            # The temporary directory of whoever runs the platform: what a command finds its
-            # own by there, a `coganchor` among them, is not shared with this machine's `/tmp`.
             env={
                 "HOME": str(self._home),
                 "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
-                "TMPDIR": tempfile.gettempdir(),
+                "TMPDIR": str(temporary),
+                "XDG_RUNTIME_DIR": str(running),
             },
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,

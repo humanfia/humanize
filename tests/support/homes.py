@@ -810,6 +810,28 @@ def _machine_temp(_sockets: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(run))
 
 
+@pytest.fixture(autouse=True)
+def _makes_no_machine_directory_everybody_shares() -> Iterator[None]:
+    """Fails a test that made `/tmp/hmz-<uid>`, which holds up every other Humanize here.
+
+    While it is there Landlock refuses each fence that writes `/tmp`. What made it was started
+    with neither `XDG_RUNTIME_DIR` nor `TMPDIR`, as a stand-in for another machine may start it.
+    """
+    if sys.platform == "win32":
+        yield
+        return
+    shared = Path("/tmp") / f"hmz-{os.getuid()}"
+    before = os.path.lexists(shared)
+    yield
+    if not before and os.path.lexists(shared):
+        held = sorted(one.name for one in shared.glob("*"))
+        pytest.fail(
+            f"{shared} was made during this test, holding {held}: start what it starts "
+            "with a TMPDIR and an XDG_RUNTIME_DIR of the test's own",
+            pytrace=False,
+        )
+
+
 def _handlers() -> dict[int, Any]:
     """Every signal's handler but `SIGALRM`, which pytest-timeout owns."""
     held: dict[int, Any] = {}

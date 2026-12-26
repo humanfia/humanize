@@ -63,11 +63,15 @@ def path(*directories: Path | str) -> str:
     """A `PATH` of these directories, on which the daemon of this run is the one found.
 
     A test that names a whole `PATH` makes it with this: one without it finds the Rust daemon
-    whatever the suite was told.
+    whatever the suite was told. That one is told the interpreter flows and drivers run on by
+    the `hmz` on `PATH` (REQ-DAEMON-018), which is last here: this environment's.
     """
     named = os.pathsep.join(map(str, directories))
     if _chosen == PYTHON:
         return f"{_PYTHON_AT}{os.pathsep}{named}"
+    environment = str(Path(sys.executable).parent)
+    if environment not in map(str, directories):
+        named = f"{named}{os.pathsep}{environment}"
     if shutil.which("hmz-daemon", path=named) and (built := _built()):
         # One installed on this machine is some release's, and not what is under test.
         return f"{built}{os.pathsep}{named}"
