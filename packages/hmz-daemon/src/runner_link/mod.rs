@@ -145,7 +145,13 @@ impl Carrier {
                 self.host.detach(&client);
                 json!({})
             }
-            "status" => self.status(),
+            "status" => {
+                let mut stands = self.status();
+                if said.get("asked") == Some(&json!(true)) {
+                    self.host.when_asked(&mut stands["pending"]);
+                }
+                stands
+            }
             "detach_all" => json!({"let_go": self.host.detach_all()}),
             does => {
                 let why = format!("There is no method {does}.");
