@@ -66,7 +66,7 @@ from hmz.envdrivers import (
     hints,
     sharing,
 )
-from hmz.envdrivers._leaving import LeftUpError
+from hmz.envdrivers._leaving import LeftUpError, Names, taken_down
 from hmz.envdrivers._owner import owner
 from hmz.envdrivers._threads import over, to_its_end
 
@@ -644,6 +644,8 @@ class DockerDriver:
         self._made: dict[str, Docker] = {}
         #: Those it took down since, by handle: there is nothing to ask of one again.
         self._closed: set[str] = set()
+        #: The handles being brought up and taken down.
+        self._names = Names()
         #: Held while a container is opened, by the name it is asked for under.
         self._opening: dict[str, asyncio.Lock] = {}
 
@@ -695,9 +697,10 @@ class DockerDriver:
         """
         provider = config.name or LOCAL
         name = _called(provider, req.role, config.name_prefix, req.name)
+        handle = _handle(endpoint, name)
         # Asked again under a name it closed, what comes up is another of that name.
-        self._closed.discard(_handle(endpoint, name))
-        async with sharing.held_async(DRIVER, provider):
+        self._closed.discard(handle)
+        async with self._names.opening(handle), sharing.held_async(DRIVER, provider):
             starting = asyncio.ensure_future(
                 asyncio.to_thread(
                     _brought_up, config, req, endpoint, workdir, provider, name
@@ -712,13 +715,15 @@ class DockerDriver:
                     raise LeftUpError(failed.box, str(failed), error) from None
                 if failed is None:
                     late, _ = starting.result()
-                    why = await asyncio.to_thread(late.stop)
-                    if why is not None:
-                        box = _left(endpoint, name, config, workdir)
-                        self._made[box.handle] = late
-                        raise LeftUpError(box, why, error) from None
+                    # Closed by its id, unless another comes up under its name.
+                    self._made[handle] = late
+                    await taken_down(
+                        late.stop,
+                        lambda: _left(endpoint, name, config, workdir),
+                        error,
+                    )
+                    del self._made[handle]
                 raise
-        handle = _handle(endpoint, name)
         self._made[handle] = docker
         given: dict[str, int] = {"gpu_count": len(share.gpus)}
         if share.cpus:
@@ -749,6 +754,10 @@ class DockerDriver:
                 self._opening.pop(name, None)
         if not sandbox.managed:
             return
+        async with self._names.closing(sandbox.handle):
+            await self._taken_down(sandbox)
+
+    async def _taken_down(self, sandbox: Sandbox) -> None:
         docker = self._made.pop(sandbox.handle, None)
         if docker is not None:
             why = await to_its_end(asyncio.to_thread(docker.stop))

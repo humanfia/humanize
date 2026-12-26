@@ -85,7 +85,7 @@ os.execv({real!r}, ["docker", *sys.argv[1:]])
 """
 
 
-#: Goes before a stand-in: it refuses, or never ends, what a test has it.
+#: Goes before a stand-in: it holds, refuses, or never ends, what a test has it.
 BETWEEN = """#!{python}
 import os, pathlib, sys, time
 at = pathlib.Path({at!r})
@@ -95,6 +95,17 @@ def told(what):
         return any(one in said for one in (at / what).read_text().splitlines())
     except OSError:
         return False
+with (at / "said").open("a") as log:
+    print(said, file=log)
+try:
+    words, after = (at / "held").read_text().splitlines()
+except OSError:
+    words, after = "", 0
+if words and words in said:
+    if sum(words in one for one in (at / "said").read_text().splitlines()) > int(after):
+        (at / "holding").touch()
+        while (at / "held").exists():
+            time.sleep(0.01)
 if told("refused"):
     sys.exit("the daemon is busy")
 if told("stuck"):
@@ -112,9 +123,19 @@ class Between:
     def __init__(self, at: Path) -> None:
         self.at = at
 
-    def refuses(self, said: str) -> None:
-        """Has each command holding these words fail, until :meth:`relents`."""
-        (self.at / "refused").write_text(f"{said}\n")
+    def refuses(self, *said: str) -> None:
+        """Has each command holding any of these words fail, until :meth:`relents`."""
+        (self.at / "refused").write_text("\n".join(said) + "\n")
+
+    def holds(self, said: str, after: int = 0) -> None:
+        """Has each command holding these words wait, but for the first so many."""
+        (self.at / "held").write_text(f"{said}\n{after}\n")
+
+    def is_holding(self) -> bool:
+        return (self.at / "holding").exists()
+
+    def lets_go(self) -> None:
+        (self.at / "held").unlink()
 
     def relents(self) -> None:
         (self.at / "refused").unlink()
@@ -720,6 +741,7 @@ class Platform:
         stands: Stands,
     ) -> None:
         self._held: Path | None = None
+        self._kept: Path | None = None
         self.id = id_
         if id_ == "docker":
             daemon = Daemon(tmp_path, monkeypatch)
@@ -728,6 +750,7 @@ class Platform:
                 daemon.names,
                 daemon.hold,
             )
+            self._kept = daemon.fakes.kept
         elif id_ == "swarm":
             self.fakes = doubles.swarm(tmp_path, monkeypatch)
             self._names = self.fakes.services
@@ -738,6 +761,7 @@ class Platform:
         else:
             mac = Mac(tmp_path, monkeypatch)
             self.fakes, self._names, self._held = mac.fakes, mac.names, mac.hold
+            self._kept = mac.kept
         tools, self.removing = self.TOOLS[id_]
         self._squeue = shutil.which("squeue")
         self.between = stands(*tools)
@@ -752,6 +776,11 @@ class Platform:
     def names(self) -> list[str]:
         """The sandboxes that are up."""
         return self._names()
+
+    def goes(self, name: str) -> None:
+        """Takes a container away, telling nobody."""
+        assert self._kept is not None
+        (self._kept / f"{name}.json").unlink()
 
     def holds(self) -> None:
         """Has what is opened from here on wait to be up."""
@@ -833,6 +862,90 @@ def test_a_sandbox_a_cancelled_open_could_not_remove_is_removed_later(
         if ends == "by itself":
             until(lambda: platform.names() == [], 20)
     until(lambda: platform.names() == [], 10)
+
+
+def _fails(platform: Platform) -> None:
+    """Has whatever is opened come up, and then fail by itself."""
+    if platform.id == "slurm":
+        platform.holds()  # Until it is over the time a job may wait.
+        platform.between.refuses(platform.removing)
+    else:
+        tool = platform.TOOLS[platform.id][0][0]
+        platform.between.refuses(platform.removing, f"{tool} exec")
+
+
+def test_a_cancel_read_as_a_failed_open_removes_its_sandbox_loses_none(
+    tmp_path: Path, platform: Platform, starts: Starts
+) -> None:
+    """REQ-ENVDRV-012, REQ-ENVDRV-020."""
+    machine: dict[str, Any] = {"name": "m"}
+    if platform.id == "slurm":
+        machine["max_wait"] = 1
+    _fails(platform)
+    # The first is the sandbox's own, but for a job's, and the next what is waited for.
+    platform.between.holds(platform.removing, after=0 if platform.id == "slurm" else 1)
+    with starts(platform.id) as owner:
+        opening = owner.asks(
+            "env.open", config=machine, request=request(workdir=_work(tmp_path))
+        )
+        until(platform.between.is_holding)
+        opening.cancel()
+        assert not opening.answered.wait(0.5)
+        platform.between.lets_go()
+
+        assert opening.refusal().kind == "Cancelled"
+        (name,) = platform.names()
+        assert "is still up" in owner.log()
+        assert name in owner.log()
+        platform.between.relents()
+    until(lambda: platform.names() == [], 10)
+
+
+@pytest.mark.parametrize("platform", ["docker", "apple-container"], indirect=True)
+def test_what_is_tried_again_is_not_the_next_sandbox_of_its_name(
+    tmp_path: Path, platform: Platform, starts: Starts
+) -> None:
+    """REQ-ENVDRV-020."""
+    asked = request(workdir=_work(tmp_path))
+    _fails(platform)
+    with starts(platform.id) as owner:
+        refused = owner.refused("env.open", config={"name": "m"}, request=asked)
+        assert refused.kind in ("EnvConnectionError", "EnvUnavailable")
+        (name,) = platform.names()
+        until(lambda: "is still up" in owner.log())
+        # Down after all, though nobody was told.
+        platform.goes(name)
+        platform.between.relents()
+        platform.between.holds(f"{platform.TOOLS[platform.id][0][0]} exec")
+
+        opening = owner.asks("env.open", config={"name": "m"}, request=asked)
+        until(platform.between.is_holding)
+        threading.Event().wait(3)  # Longer than until the first is tried again.
+        assert platform.names() == [name]
+        platform.between.lets_go()
+
+        box = opening.answer()
+        threading.Event().wait(3)
+        assert platform.names() == [name]
+        assert owner.call("env.close", sandbox=box) == {}
+        assert platform.names() == []
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux ends it with its parent")
+@pytest.mark.parametrize("platform", ["docker", "slurm"], indirect=True)
+def test_a_question_ends_with_a_process_that_is_killed(
+    platform: Platform, starts: Starts
+) -> None:
+    """REQ-ENVDRV-020."""
+    platform.between.sticks("docker ps" if platform.id == "docker" else "squeue")
+    owner = starts(platform.id)
+    owner.asks("env.sweep", config={"name": "m"})
+    until(lambda: platform.between.pids() != [])
+    (pid,) = platform.between.pids()
+
+    owner.kill()
+
+    until(lambda: not _lives(pid), 5)
 
 
 #: Every question of each platform's that a check or a sweep asks, by the words of it.
