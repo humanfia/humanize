@@ -104,7 +104,7 @@ def programs(on: Side) -> None:
     _asks(on)
 
 
-@case(drives=True, due="the Python host of the built-in drivers")
+@case(drives=True)
 def sessions(on: Side) -> None:
     opened = {"event": "opened", "at": "2026-01-01T00:00:01+00:00", "agent": "ada"}
     opened |= {
