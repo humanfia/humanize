@@ -10,6 +10,7 @@ use proptest::strategy::ValueTree;
 use serde_json::{Value, json};
 
 use super::bench::{Bench, Said, Wire, env, spec as spec_of};
+use super::calls::begins;
 use crate::seam::env::Hardware;
 use crate::session::lock;
 
@@ -434,6 +435,41 @@ async fn a_pool_brings_environments_up_within_its_caps() {
     assert_eq!(count(&log, "opened"), count(&log, "closed"), "{log:?}");
 }
 
+/// What a flow and those it calls acquire of one pool counts against its caps together.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pool_handed_on_is_drawn_on_together() {
+    let bench = Bench::new(json!({"pools": [pool(json!({}))]}));
+    lock(&bench.envs.hardware).cpus = 8;
+    let spec = bench.launch.spec.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let top = wire.begins(&spec).await?;
+        let farm = &top["pools"]["farm"]["pool"];
+        let calls = async |name: &str| {
+            let sub = json!({"ref": format!("local/{name}:SUB"), "pools": [pool(json!({}))]});
+            let more = json!({"pools": {"farm": farm}});
+            wire.call("call.begin", begins(&top, sub, more)).await
+        };
+        let acquire = |of: &Value| {
+            let farm = &of["pools"]["farm"]["pool"];
+            let said = json!({"call": of["call"], "pool": farm, "amounts": {}});
+            let wire = wire.clone();
+            tokio::spawn(async move { wire.call("pool.acquire", said).await })
+        };
+        let (one, two) = (calls("one").await?, calls("two").await?);
+        // Two of its four CPUs, and the two that are left.
+        acquire(&top).await.unwrap()?;
+        let held = acquire(&one).await.unwrap()?;
+        let waits = acquire(&two);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!waits.is_finished());
+        wire.call("env.release", json!({"env": held["env"]}))
+            .await?;
+        waits.await.unwrap()?;
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+}
+
 /// One brought up that is not what its role needs is not handed on, and its share is let go.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pool_hands_on_no_machine_that_is_too_small() {
@@ -444,6 +480,12 @@ async fn a_pool_hands_on_no_machine_that_is_too_small() {
         let call = wire.begins(&spec).await?;
         let farm = &call["pools"]["farm"]["pool"];
         let said = json!({"call": call["call"], "pool": farm, "amounts": {"cpu_count": 4}});
+        let serves = std::mem::take(&mut *lock(&envs.capabilities));
+        assert_eq!(
+            kind(wire.call("pool.acquire", said.clone())).await,
+            "CapabilityMissing"
+        );
+        *lock(&envs.capabilities) = serves;
         assert_eq!(
             kind(wire.call("pool.acquire", said.clone())).await,
             "ResourceUnmet"

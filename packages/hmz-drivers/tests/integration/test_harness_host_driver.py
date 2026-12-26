@@ -25,6 +25,45 @@ if TYPE_CHECKING:
 
 #: Humanize's own.
 IDS = sorted(one.parent.name for one in BUILTIN.glob("*/hmz.toml"))
+#: What each serves a flow. What one is said to do and does not is refused only as it is asked.
+_HOOKS = {
+    "ask-user-hook",
+    "permission-request-hook",
+    "subagent-start-hook",
+    "subagent-stop-hook",
+}
+SERVES = {
+    "acp": {"fork-in-place"},
+    "agy": set[str](),
+    "claude": {
+        "blocking-pre-tool-use-hook",
+        "fork",
+        "goal-command",
+        "loop-command",
+        "memory",
+        "steering",
+        *_HOOKS,
+    },
+    "codex": {"fork", "goal-command", "memory", "steering", *_HOOKS},
+    "cursor_agent": {"subagent-start-hook", "subagent-stop-hook"},
+    "devin": set[str](),
+    "dsh": {"goal-command"},
+    "grok": {"fork-in-place", "memory"},
+    "kimi": {
+        "ask-user-hook",
+        "fork",
+        "goal-command",
+        "permission-request-hook",
+        "steering",
+    },
+    "litellm": {"fork"},
+    "mcode": {"subagent-start-hook", "subagent-stop-hook"},
+    "mimo": {"fork-in-place"},
+    "omp": {"ask-user-hook", "fork-in-place", "steering"},
+    "opencode": {"fork-in-place"},
+    "pi": {"ask-user-hook", "fork-in-place", "steering"},
+    "qwen": {"blocking-pre-tool-use-hook", "fork-in-place", "memory"},
+}
 ECHO = ROOT / "tests" / "e2e" / "harnessdrivers" / "echo-cli"
 
 
@@ -53,6 +92,7 @@ def test_every_harness_of_humanize_s_says_what_it_is(work: Path, name: str) -> N
     """REQ-HRNDRV-008, REQ-HRNDRV-021."""
     manifest = read(BUILTIN / name)
     assert isinstance(manifest, HarnessDriver)
+    assert set(manifest.agent_mixins) == SERVES[name]
     with Owner(BUILTIN / name) as owner:
         owner.call("driver.prepare")
         said = owner.call("driver.info")

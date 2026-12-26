@@ -91,6 +91,35 @@ async fn sessions_are_opened_forked_and_closed() {
     assert_eq!(closed, ["Fake1-1", "Fake1-2"]);
 }
 
+/// The skills an install fetched are read from the flow, by what named them, and are none of its
+/// own.
+#[tokio::test]
+async fn what_an_install_fetched_is_fetched_no_more() {
+    let root = tempfile::tempdir().unwrap();
+    let (flow, cache) = (root.path().join("flow"), root.path().join("cache"));
+    for name in ["own", "theirs"] {
+        let at = flow.join("skills").join(name);
+        std::fs::create_dir_all(&at).unwrap();
+        std::fs::write(at.join("SKILL.md"), "---\n---\n").unwrap();
+    }
+    // Nothing is ever there to be fetched.
+    let url = "file:///nowhere/skills";
+    let record = json!({"skills": {url: ["theirs"]}}).to_string();
+    std::fs::write(flow.join(".installed.json"), record).unwrap();
+    let brought = async |skills: &[&str]| {
+        let role = serde_json::from_value(agent("worker", json!({"skills": skills}))).unwrap();
+        crate::flow::skills::brought("top", &flow, &role, &cache).await
+    };
+    let found = brought(&["own", url]).await.unwrap();
+    let theirs = &found[url];
+    assert_eq!(theirs.len(), 1);
+    assert_eq!(theirs[0].name, "theirs");
+    assert_eq!(theirs[0].at, flow.join("skills/theirs"));
+    assert!(!cache.exists());
+    let refused = brought(&["theirs"]).await.unwrap_err();
+    assert_eq!(refused.kind, "FlowDefinitionError");
+}
+
 /// What a session was opened with: what its role was granted, and what the flow brings.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_is_opened_with_what_its_role_is_granted() {

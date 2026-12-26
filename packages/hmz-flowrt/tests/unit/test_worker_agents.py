@@ -112,12 +112,15 @@ session = await coder.spawn()
 said = await coder.run("hi", session=session, effort="low",
     budget=Budget(cost=2.5, output_tokens=9))
 plan = await coder.run("plan", session=session, output_schema=Plan)
+bare = await coder.run("bare", session=session, output_schema=Plan)
 return [str(coder.harness), coder.provider, coder.model, coder.effort, coder.role, said,
-        plan.steps, session.usage.output_tokens]
+        plan.steps, bare.steps, session.usage.output_tokens]
 """,
     )
 
     def turns(ask: Ask) -> Any:
+        if ask.params.get("prompt") == "bare":
+            return {"text": 'It is {"steps": ["b"]}, as you asked.'}
         if "output_schema" in ask.params:
             return {"text": 'Here:\n```json\n{"steps": ["a"]}\n```\nDone.'}
         return daemon.model.answers(ask)
@@ -133,9 +136,10 @@ return [str(coder.harness), coder.provider, coder.model, coder.effort, coder.rol
             "coder",
             "said hi",
             ["a"],
+            ["b"],
             3,
         ]
-        first, second = daemon.seen("agent.run")
+        first, second, _ = daemon.seen("agent.run")
         assert first["effort"] == "low"
         assert first["budget"]["cost"] == 2.5
         assert "duration" not in first["budget"]

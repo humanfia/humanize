@@ -221,6 +221,23 @@ def test_a_fenced_turn_asks_nothing_and_an_unfenced_one_is_told_nothing(
     assert argv[argv.index(str(tmp_path)) + 1 : argv.index("--model")] == flags
 
 
+def test_a_fence_with_what_it_needs_of_its_own_writes_no_workdir_it_only_reads(
+    monkeypatch: pytest.MonkeyPatch, spawner: Spawner, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(fence, "enforceable", fenceable)
+    work = tmp_path / "work"
+    work.mkdir()
+    spawner.answering(_turn())
+    agent = _mcode(fence=Fence(read=("/",), write=(), online=True))
+    agent.new(work)("go")
+
+    held = agent.fenced()
+
+    assert held is not None
+    assert held.write
+    assert not any(work.is_relative_to(one) for one in held.write)
+
+
 def test_no_model_leaves_the_flag_off(spawner: Spawner, tmp_path: Path) -> None:
     spawner.answering(_turn())
     _mcode(model="").new(tmp_path)("go")
