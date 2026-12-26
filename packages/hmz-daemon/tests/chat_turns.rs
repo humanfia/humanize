@@ -143,6 +143,31 @@ fn req_daemon_001_a_harness_that_forks_nothing_keeps_its_model() {
     assert!(of(&home, &chat.chat, "set").is_empty());
 }
 
+/// REQ-DAEMON-001: so does one whose driver says it copies none, whatever its manifest names, both
+/// while the chat is held and once it has ended.
+#[test]
+fn req_daemon_001_a_driver_that_copies_nothing_keeps_its_model() {
+    let home = Home::new();
+    home.told("sole");
+    home.renews();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    let name = chat.chat.clone();
+    let gives = |agent: &str| {
+        let given = json!({"chat": name, "agent": agent});
+        home.client().call("chat.agent", given)
+    };
+    let why = "talker cannot carry a conversation on with another model or effort; start a new \
+               chat for another";
+    assert_eq!(refused(&gives("talker/n:high")), (409, why.to_owned()));
+    assert!(gives("talker/m:high").get("result").is_some());
+    chat.ends();
+    assert_eq!(refused(&gives("talker/n:high")), (409, why.to_owned()));
+    assert!(gives("talker/m:high").get("result").is_some());
+    assert_eq!(home.get(&chat.chat)["agent"], json!("talker/m:high"));
+    assert!(of(&home, &chat.chat, "set").is_empty());
+}
+
 /// REQ-DAEMON-016: a permission set before any turn was taken loses no conversation, there being
 /// none yet, and nothing is said of one.
 #[test]
