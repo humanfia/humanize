@@ -9,7 +9,6 @@ from . import case
 if TYPE_CHECKING:
     from sides import Side
 
-HOST = "the Python host of the built-in drivers"
 
 HAND = """\
 # Written by hand.
@@ -32,12 +31,12 @@ to = ["claude/haiku"]
 """
 
 
-@case(drives=True, due=HOST)
+@case(drives=True)
 def none(on: Side) -> None:
     on.start().call("nous.list")
 
 
-@case(drives=True, due=HOST)
+@case(drives=True)
 def kept(on: Side) -> None:
     on.settings(HAND)
     client = on.start()

@@ -53,12 +53,8 @@ impl Shelf {
 
     /// What the agents of this process are driven by.
     pub fn means(&self) -> Means {
-        let prices = self.prices.clone();
         Means {
-            // As they stand when an agent is opened, which it keeps.
-            prices: Some(Arc::new(move || {
-                Ok(prices.pinned().unwrap_or_else(|| prices.clone()))
-            })),
+            prices: Some(self.prices.reads()),
             nous: Some(self.nous.clone().reads(Some(self.prices.clone()))),
             accounts: Some(self.accounts.clone()),
             models: Some(self.accounts.clone()),

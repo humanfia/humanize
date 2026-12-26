@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 use super::published::{PriceError, kept, trimmed};
 use super::source::{Answer, Reading, named};
 use super::{Listing, fresh, loose};
+use crate::harness::Reads;
 use crate::places::{Places, atomic_write};
 use crate::seam::Failure;
 use crate::seam::money::Counting;
@@ -189,6 +190,19 @@ impl PriceList {
         read
     }
 
+    /// The list as it is kept now, whatever is fetched since; None where there is none.
+    pub fn pinned(&self) -> Option<Arc<dyn Prices>> {
+        let listing = self.read().ok().filter(|one| !one.is_empty())?;
+        Some(listing)
+    }
+
+    /// Gives each agent the list as it is kept when it is opened, by which its drivers mark its
+    /// requests; and where there is none yet, whatever there is as it is asked.
+    pub fn reads(self: &Arc<Self>) -> Reads<dyn Prices> {
+        let list = self.clone();
+        Arc::new(move || Ok(list.pinned().unwrap_or_else(|| list.clone())))
+    }
+
     /// The file as it was written, or nothing.
     fn held(&self) -> Value {
         let read = std::fs::read(self.places.prices_json()).ok();
@@ -279,11 +293,6 @@ impl Prices for PriceList {
 
     fn sheet(&self) -> Value {
         self.read().unwrap_or_default().sheet()
-    }
-
-    fn pinned(&self) -> Option<Arc<dyn Prices>> {
-        let listing = self.read().ok().filter(|one| !one.is_empty())?;
-        Some(listing)
     }
 }
 

@@ -463,7 +463,11 @@ fn a_sign_in_writes_into_the_account() {
     // An interpreter that says it has Humanize's packages, whose own drivers are none.
     let python = env.tmp.path().join("python3");
     let none = env.tmp.path().join("none").display().to_string();
-    let said = json!([none, none, none, none]);
+    let said = json!({
+        "hmz.flows": none, "hmz.drivers": none, "hmz.harnessdrivers": none,
+        "hmz.envdrivers": none, "version": "3.12.0", "implementation": "cpython",
+        "platform": "linux-x86_64",
+    });
     std::fs::write(&python, format!("#!/bin/sh\necho '{said}'\n")).unwrap();
     std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
     let mut command = env.cmd();
