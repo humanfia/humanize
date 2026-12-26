@@ -1,4 +1,5 @@
-//! Partial clones, snapshotted and rewound with nothing fetched from the server they name.
+//! Partial clones, snapshotted and rewound: with nothing fetched from the server they name, but for
+//! a flow that asks.
 
 use std::fs;
 
@@ -21,9 +22,9 @@ async fn nothing_is_fetched_to_rewind_a_partial_clone() {
     fs::write(work.join("new"), "new\n").unwrap();
     let kept = env.snapshot(Some("kept")).await.unwrap();
     fs::write(work.join("a"), "later\n").unwrap();
-    env.rewind(&kept).await.unwrap();
+    env.rewind(&kept, false).await.unwrap();
     assert_eq!(clone.reads("a"), "mine\n");
-    env.rewind("HEAD").await.unwrap();
+    env.rewind("HEAD", false).await.unwrap();
     assert!(!work.join("new").exists());
 
     // What it left out is said, and nothing is touched.
@@ -34,7 +35,7 @@ async fn nothing_is_fetched_to_rewind_a_partial_clone() {
         clone.git(&["rev-parse", "HEAD"]),
     );
     let first = &clone.first;
-    let why = env.rewind(first).await.unwrap_err();
+    let why = env.rewind(first, false).await.unwrap_err();
     assert_eq!(why.kind, "RewindError");
     let expected = format!(
         "could not rewind {}: this partial clone is without what a, b were at {first}, and \
@@ -57,9 +58,25 @@ async fn nothing_is_fetched_to_rewind_a_partial_clone() {
     // Fetched by whoever is there, it is rewound to.
     clone.git(&["diff", first]);
     assert!(clone.is_asked());
-    env.rewind(first).await.unwrap();
+    env.rewind(first, false).await.unwrap();
     assert_eq!(clone.reads("a").lines().count(), 100);
     assert!(work.join("b").exists() && !work.join("c").exists());
+    env.close().await;
+}
+
+/// A flow's own rewind gets what it needs, as every flow has had it.
+#[tokio::test]
+async fn a_flow_rewinds_a_partial_clone_to_what_it_left_out() {
+    let home = Home::new("");
+    let work = home.work();
+    fs::remove_dir(&work).unwrap();
+    let clone = Partial::new(&work, &work.with_file_name("beside"));
+    let env = home.envs.local(&work).await.unwrap();
+    env.rewind(&clone.first, true).await.unwrap();
+    assert!(clone.is_asked());
+    assert_eq!(clone.reads("a").lines().count(), 100);
+    assert!(work.join("b").exists() && !work.join("c").exists());
+    assert_eq!(clone.git(&["rev-parse", "HEAD"]).trim(), clone.first);
     env.close().await;
 }
 
@@ -75,9 +92,9 @@ async fn a_rewind_needs_nothing_a_sparse_checkout_leaves_out() {
     let two = clone.git(&["rev-parse", "HEAD~1"]).trim().to_owned();
     fs::write(work.join("c"), "mine\n").unwrap();
     let kept = env.snapshot(Some("kept")).await.unwrap();
-    env.rewind(&two).await.unwrap();
+    env.rewind(&two, false).await.unwrap();
     assert_eq!(clone.reads("c").lines().count(), 201);
-    env.rewind(&kept).await.unwrap();
+    env.rewind(&kept, false).await.unwrap();
     assert_eq!(clone.reads("c"), "mine\n");
     assert!(!work.join("a").exists());
     assert_eq!((clone.left_out(), clone.is_asked()), (3, false));
@@ -96,7 +113,7 @@ async fn an_index_a_partial_clone_cannot_fill_is_kept() {
     let env = home.envs.local(&work).await.unwrap();
     let kept = env.snapshot(Some("kept")).await.unwrap();
     clone.git(&["read-tree", "HEAD"]);
-    env.rewind(&kept).await.unwrap();
+    env.rewind(&kept, false).await.unwrap();
     assert_eq!(clone.git(&["ls-files", "-s"]), staged);
     assert_eq!((clone.left_out(), clone.is_asked()), (3, false));
     env.close().await;
