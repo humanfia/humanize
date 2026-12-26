@@ -8,7 +8,8 @@
 - `die` ends the process.
 - `do <json>` takes the steps of a list, one after the other. A list of lists has one for each time
   the prompt is heard, in whatever process, the last again after that; an object has either for
-  each harness, by its id. A step is an object of:
+  each harness, by its id. Whatever goes with it in the prompt is passed over. A step is an object
+  of:
   - `say`, `text` as it is said, or `event`, any kind of it, with its `text` and `whose`;
   - `charge`, what the attempt has spent in all: `{model: kinds}` or the members of a charge;
   - `late`, the same of the attempt before this one, wherever it was taken in this process;
@@ -32,9 +33,13 @@ is regained where it was had, which a line of `had.jsonl` beside this file says 
 is a file `afar` there, one had on another machine is carried on in no copy, and while there is one
 `sole`, none is carried on at all. While there is one `missing`, a session that carries one on finds
 that it is not there only as it is to take a turn, and so does a fork of one; where that file names
-another, it is left beside this one as that is said. Where its manifest says that it works in no
-environment, it runs nowhere it is asked to; where that is left to it, on another machine, it says
-what a file `ran` there does of where that was.
+another, it is left beside this one as that is said. While there is one `elsewhere`, another process
+has any that a session carries on. While there is one `uncounted`, each turn says as it opens that
+what it spends is not known, as most harnesses' do. One `readies` holds the turn that finds it, and
+takes it away, until that is cut off, which its CLI is then asked nothing of; any other that is cut
+off before it said what it spent says that it spent nothing. Where its manifest says that it works
+in no environment, it runs nowhere it is asked to; where that is left to it, on another machine, it
+says what a file `ran` there does of where that was.
 
 Its efforts are those a file `efforts.json` beside this one lists, or four of its own. Its CLI
 reports the kinds of token `counts.json` lists, or those it says nothing of.
@@ -75,6 +80,8 @@ going: dict[tuple[str, str], queue.Queue] = {}
 given_up: set[str] = set()
 #: The turns that take no word.
 deaf: set[tuple[str, str]] = set()
+#: The turns its CLI has that nothing was said yet of what they spend, by their id.
+silent: dict[str, dict] = {}
 #: Which turn each turn.start still unanswered is of, by the id of the call.
 turns: dict[object, tuple[str, str]] = {}
 
@@ -127,6 +134,7 @@ def charged(whose: dict, spent: dict) -> None:
         for model, said in spent["models"].items()
     }
     usual = {"counting": "exact", "billing": "metered"}
+    silent.pop(whose["turn_id"], None)
     tell(
         {
             "method": "turn.usage",
@@ -137,7 +145,7 @@ def charged(whose: dict, spent: dict) -> None:
 
 def steps(script: str, harness: str) -> list[dict]:
     """What a `do` comes to this time it is heard."""
-    read = json.loads(script)
+    read, _ = json.JSONDecoder().raw_decode(script)
     if isinstance(read, dict):
         read = read[harness]
     if not read or isinstance(read[0], dict):
@@ -489,8 +497,20 @@ def lands(session_id: str) -> None:
 def start(number: object, params: dict) -> dict:
     session = sessions[params["session_id"]]
     whose = (params["session_id"], params["turn_id"])
+    ids = {"session_id": params["session_id"], "turn_id": params["turn_id"]}
     words = going[whose]
     try:
+        readies = Path(__file__).with_name("readies")
+        if readies.exists():
+            readies.unlink()
+            while words.get() is not None:
+                pass
+            raise RefusedError("Cancelled", "The turn was interrupted.")
+        if Path(__file__).with_name("uncounted").exists():
+            charged(ids, {"models": {}, "counting": "unknown"})
+        if session["carries"] and Path(__file__).with_name("elsewhere").exists():
+            why = f"{session['carries']} is already in use"
+            raise RefusedError("SessionError", why)
         missing = Path(__file__).with_name("missing")
         if (gone := session["carries"] or session["cut_from"]) and missing.exists():
             if leaves := missing.read_text():
@@ -499,6 +519,7 @@ def start(number: object, params: dict) -> dict:
             # Which is said only of a session opened with the conversation itself.
             lost = {"lost": True} if session["carries"] else {}
             raise RefusedError("SessionError", why, **lost)
+        silent[whose[1]] = ids
         session["turns"] += 1
         # In a new one where it moved.
         if session.pop("unnamed", False) or session.get("conversation") is None:
@@ -515,7 +536,6 @@ def start(number: object, params: dict) -> dict:
         text = turned(*whose, params["prompt"], words)
         spent = {"kinds": {"input": 10, "output": 3}}
         charge = {"models": {model: spent}, "counting": "exact", "billing": "metered"}
-        ids = {"session_id": params["session_id"], "turn_id": params["turn_id"]}
         tell({"method": "turn.usage", "params": {**ids, **charge}})
         lands(params["session_id"])
         return {"text": text, "model": model, "effort": effort}
@@ -544,6 +564,9 @@ def answers(number: object, method: str, params: dict) -> None:
     try:
         tell({"id": number, "result": serve(number, method, params)})
     except RefusedError as why:
+        turn = silent.pop(params.get("turn_id", ""), None)
+        if turn and why.data["kind"] == "Cancelled":
+            charged(turn, {"models": {}})
         code = CODES.get(why.data["kind"], 502)
         tell(
             {
