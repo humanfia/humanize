@@ -329,15 +329,21 @@ def test_the_answer_is_not_said_twice_on_one_terminal(
 
 
 def test_json_puts_each_event_out_as_one_object(
-    plain: None, capsys: pytest.CaptureFixture[str]
+    plain: None,
+    capsys: pytest.CaptureFixture[str],
+    conforms: Callable[[Any, str], None],
 ) -> None:
+    """REQ-CLI-003."""
     with Out(as_json=True) as out, Shown(out) as shown:
         shown.heard(
-            "alice", None, _RECORD | {"kind": "text", "text": "hi", "tokens": {"m": {}}}
+            "alice",
+            None,
+            _RECORD | {"at": 1.5, "kind": "text", "text": "hi", "tokens": {"m": {}}},
         )
     captured = capsys.readouterr()
+    conforms(json.loads(captured.out), "run-event")
     assert json.loads(captured.out) == {
-        "at": "t",
+        "at": 1.5,
         "agent": "alice",
         "cli": "claude",
         "model": "m1",
