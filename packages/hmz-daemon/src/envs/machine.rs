@@ -31,6 +31,11 @@ pub struct Ended {
 pub trait Running: Send + Sync {
     /// Waits for it to end. Killed, it ends this wait too, however long the program takes to go.
     async fn finished(&self) -> Result<Arc<Ended>, Failure>;
+    /// Asks it and everything it started to end, on which git takes its locks away and what it
+    /// made half. What cannot be asked is killed.
+    fn asks(&self) {
+        self.kills();
+    }
     /// Starts killing it and everything it started, once however many ask.
     fn kills(&self);
     /// Kills it, and waits a while for it to be gone.
@@ -150,6 +155,21 @@ pub async fn runs(
     Ok((said.status, text(&said.out), text(&said.err)))
 }
 
+/// Runs git, or a script that is all git, as [`runs`] does. Called off, it is asked to end before
+/// it is killed: killed at once it leaves `index.lock` in the user's repository, and every git
+/// there refuses to go on until somebody removes it.
+pub async fn runs_git(
+    machine: &dyn Machine,
+    work: &Arc<Work>,
+    argv: &[String],
+    cwd: &str,
+) -> Result<(i32, String, String), Failure> {
+    let shown = words::joined(argv);
+    let running = starts(machine, work, argv, cwd, &[], &shown).await?;
+    let said = work.waits_asking(&*running, &shown).await?;
+    Ok((said.status, text(&said.out), text(&said.err)))
+}
+
 /// Starts a program, for work that is not called off.
 pub async fn starts(
     machine: &dyn Machine,
@@ -248,7 +268,7 @@ pub async fn adds_worktree(
     let argv = argv.into_iter().chain(git_ref).map(str::to_owned);
     let argv: Vec<String> = argv.collect();
     let failed = |why: String| Failure::new(kind::WORKTREE, why);
-    match runs(machine, work, &argv, "/").await {
+    match runs_git(machine, work, &argv, "/").await {
         Ok((0, ..)) => Ok(()),
         Ok((status, out, err)) => {
             let why = words::said(status, &out, &err);

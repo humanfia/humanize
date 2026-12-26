@@ -216,9 +216,9 @@ impl Exec {
         self.call("stdin", json!({"data": "", "eof": true})).await
     }
 
-    /// Kills its process group.
-    pub async fn kills(&self) -> Result<(), Trouble> {
-        self.call("signal", json!({"sig": libc::SIGKILL})).await
+    /// Signals its process group.
+    pub async fn signals(&self, signal: i32) -> Result<(), Trouble> {
+        self.call("signal", json!({"sig": signal})).await
     }
 
     pub async fn resize(&self, cols: u16, rows: u16) -> Result<(), Trouble> {
