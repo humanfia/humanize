@@ -396,7 +396,8 @@ local = 1979-05-27 07:32:00
 hex = 0xFF
 long = 1_000_000
 spread = [ inf, 1979-05-27, # both
-  nan ]
+  -inf ]
+nans = [nan, 1]
 held = { a = inf, b = 07:32:00 }
 
 [unknown.deep] # kept
