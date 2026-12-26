@@ -1,9 +1,11 @@
 //! `hosts.env.*`: a run's environments, for whoever is not attached to it.
 
+use std::sync::Arc;
+
 use serde_json::{Value, json};
 
 use crate::machine::Machine;
-use crate::running::going;
+use crate::running::{Doing, going, hosting};
 use crate::{MIB, TOOLS, bare, put};
 
 fn code(said: &Value) -> (i64, &str) {
@@ -302,6 +304,33 @@ async fn nothing_is_done_on_the_daemons_own_machine_instead() {
         untouched();
     }
     assert!(!gone.exists());
+}
+
+/// A flow holds its workspace from its start on: one that holds nothing has not started yet.
+#[tokio::test]
+async fn a_flow_that_is_still_starting_has_no_environment_open() {
+    let doing = Arc::new(Doing::default());
+    let client = hosting(doing.clone());
+    let said = json!({"flow": "ralph", "task": "fix it"});
+    assert_eq!(client.asked("start", said).await["ok"], true);
+    for (does, said) in [
+        ("list", json!({})),
+        ("read", json!({"env": "repo", "path": "a"})),
+        ("write", json!({"env": "repo", "path": "a", "text": ""})),
+        ("exec", json!({"env": "repo", "argv": ["true"]})),
+        ("grep", json!({"env": "repo", "pattern": "a"})),
+    ] {
+        let no = client.outside(does, said).await;
+        assert_eq!(
+            code(&no),
+            (409, "no flow is running, so no env is open"),
+            "{does}"
+        );
+    }
+    let root = tempfile::tempdir().unwrap();
+    doing.holds("repo", "", None, Machine::at(root.path()));
+    let listed = client.outside("list", json!({})).await;
+    assert_eq!(listed["envs"][0]["name"], "repo");
 }
 
 /// `text` is the whole file, whatever it happens to look like.

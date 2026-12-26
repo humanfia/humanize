@@ -67,7 +67,8 @@ impl Host {
             while going() && spoke.changed().await.is_ok() {}
         };
         let envs = outside::roots(held_by(&*run));
-        if envs.is_empty() && run.kind() == "chat" {
+        // Each holds its workspace from its start on.
+        if envs.is_empty() {
             return Err(No::with(409, outside::NO_FLOW));
         }
         outside::carried(envs, &said, over).await.map_err(No::from)
