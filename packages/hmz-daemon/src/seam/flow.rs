@@ -89,8 +89,8 @@ pub struct Admitted {
     pub concrete: Vec<(String, Vec<String>)>,
     /// Where else a role nobody gave an environment may go, in order, as `-e` spells it: tried
     /// where the one of [`Launch::envs`], or [`Launch::flow_env`] by that name, cannot be reached
-    /// or falls short of what the role asks for. A pool is on the first that holds what is acquired
-    /// of it.
+    /// or falls short of what the role asks for. Each environment acquired of a pool is on
+    /// the first that holds it.
     pub others: Vec<(String, Vec<String>)>,
     /// What [`Running::about`] says of it, but for `names`, which are the engine's to give.
     pub about: Map<String, Value>,
