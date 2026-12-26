@@ -32,7 +32,9 @@ pub(super) async fn is_taken(
     let model = held.map(|seat| seat.runs_at().0);
     let model = model.as_ref().unwrap_or(&at.model);
     let told = admits(who, at, (model, rung), &plainly(permission.clone())).await;
-    !told.is_err_and(|why| bars(&why))
+    // With nothing of a machine asked, `unheld` is the harness's own refusal of the permission,
+    // which holds wherever it is opened.
+    told.map_or_else(|why| !bars(&why), |told| told.unheld.is_empty())
 }
 
 impl Driver {

@@ -124,6 +124,33 @@ async fn an_effort_is_met_only_where_the_rest_of_the_turn_is() {
     assert_eq!(began(&bench, "double") + began(&bench, "plain"), 0);
 }
 
+/// A route whose harness refuses the permission wherever it runs takes no turn at any effort.
+#[tokio::test]
+async fn an_effort_is_met_only_under_the_permission_of_the_session() {
+    let steps = [take("double/m"), take("other/n")];
+    let bench = Bench::new().walked(book(&[("double/m", &steps)]));
+    bench.installs("other", |said| said);
+    let agent = bench.agent("double/m").await;
+    let mut asked = at(&bench, "high");
+    agent.reaches(&asked).await.unwrap();
+    assert!(bench.asked("other", "agent.check").is_empty());
+    asked.permission.preset = Preset::ReadOnly;
+    let refused = agent.reaches(&asked).await;
+    assert_eq!(said(refused), unmet("double/m", "high"));
+    assert_eq!(bench.asked("other", "agent.check").len(), 1);
+
+    let held = Bench::new().walked(book(&[("double/m", &steps)]));
+    held.installs("other", |said| said);
+    let driver = held.package("other").join("harness_driver.py");
+    let text = std::fs::read_to_string(&driver).unwrap();
+    let holds = text.replace("\"It was not asked.\" if asks else \"\"", "\"\"");
+    assert_ne!(holds, text);
+    std::fs::write(&driver, holds).unwrap();
+    let agent = held.agent("double/m").await;
+    agent.reaches(&asked).await.unwrap();
+    assert_eq!(began(&held, "double") + began(&held, "other"), 0);
+}
+
 /// It is asked of what the conversation goes on at: the model its session runs at now, and for a
 /// fork yet to be made, the route its parent went on to.
 #[tokio::test]
