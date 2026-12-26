@@ -261,7 +261,17 @@ fn the_local_environment_does_to_random_trees_what_the_python_one_did() {
     nix::sys::stat::umask(nix::sys::stat::Mode::from_bits_truncate(0o022));
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let mut differs = Vec::new();
-    for (number, line) in recorded.iter().flat_map(|one| one.lines()).enumerate() {
+    let cases = recorded.iter().flat_map(|one| one.lines().enumerate());
+    for (number, line) in cases {
+        if number == 0 {
+            // Each was recorded in a directory of its own, which a case may write beside itself in.
+            for one in fs::read_dir(base.parent().unwrap()).unwrap() {
+                let one = one.unwrap().path();
+                fs::remove_dir_all(&one)
+                    .or_else(|_| fs::remove_file(&one))
+                    .unwrap();
+            }
+        }
         let case: Value = serde_json::from_str(line).unwrap();
         fs::create_dir(&base).unwrap();
         let (told, left) = runtime.block_on(does(&base, &case));
