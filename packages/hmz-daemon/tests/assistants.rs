@@ -251,7 +251,7 @@ fn req_daemon_032_what_the_end_of_a_chat_leaves_in_its_record() {
     let same = json!({"permission": "workspace-write"});
     assert_eq!(chat.calls("chat.set", same)["result"], json!({}));
     // `/model` alone asks after it, and changes nothing.
-    assert_eq!(chat.answered("/model"), "now m");
+    assert_eq!(chat.answered("/model"), "runs m");
     let written = home.written(&chat.chat);
     assert_eq!(count(&written, "set"), count(&before, "set"), "{written:?}");
     chat.answered("echo two");
