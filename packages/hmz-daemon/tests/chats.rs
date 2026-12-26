@@ -177,7 +177,7 @@ fn req_daemon_032_a_conversation_opened_for_a_turn_that_is_stopped_is_closed() {
     });
     std::fs::remove_file(mute).unwrap();
     chat.say("echo three");
-    assert_eq!(chat.between(), format!("{NO_COPY}\n\nthree"));
+    assert_eq!(chat.between(), format!("{NOT_KEPT}\n\nthree"));
 }
 
 /// REQ-DAEMON-032: a stop that finds no turn is refused, also where a conversation lost is opened
