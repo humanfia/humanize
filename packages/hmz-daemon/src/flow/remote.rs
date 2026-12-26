@@ -374,7 +374,7 @@ impl Answers for Answering {
             biased;
             said = self.talk.answer(asked.line.as_bytes(), &speaker, &*self.dispatch) => said,
             () = asked.cancelled.cancelled() => {
-                self.talk.hung_up(&speaker);
+                self.talk.hung_up(&speaker).await;
                 None
             }
         };

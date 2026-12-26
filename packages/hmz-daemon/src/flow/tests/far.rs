@@ -110,7 +110,18 @@ async fn a_worker_on_another_machine_runs_as_one_here_does() {
         );
         assert_eq!(started["callbacks"], "b1");
         let argv = started["argv"].as_array().unwrap();
-        assert!(argv[0].as_str().unwrap().ends_with("/bin/python"));
+        let python = argv[0].as_str().unwrap();
+        let venv = python.strip_suffix("/bin/python").unwrap();
+        let named = venv.rsplit('/').next().unwrap();
+        assert!(
+            named.len() >= 16 && named.bytes().all(|one| one.is_ascii_hexdigit()),
+            "{python}"
+        );
+        // INV-DAEMON-006: nothing it is started with says where a daemon answers.
+        let told = started.to_string();
+        for never in ["HMZ_DAEMON", "DAEMON_SOCK", "daemon.sock", "ingress.sock"] {
+            assert!(!told.contains(never), "{never}: {told}");
+        }
         assert_eq!(argv[1..], [json!("-Pm"), json!("hmz.flows.worker")]);
         assert!(started["cwd"].as_str().unwrap().contains("/there/base-"));
         assert_eq!(

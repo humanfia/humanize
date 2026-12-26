@@ -101,6 +101,36 @@ fn a_nous_is_read_in_its_one_spelling() {
     }
 }
 
+/// A model is all that follows the harness, however many slashes and colons it holds.
+#[test]
+fn a_model_that_holds_a_slash_is_read_whole() {
+    let known = &HARNESSES.known;
+    let mut names = HARNESSES.profiles.known.keys();
+    let harness = names.next().unwrap();
+    for model in ["moonshot/kimi-k3", "ollama/qwen3:latest"] {
+        let said = format!("{harness}/{model}");
+        let read = reads(known, &said).unwrap();
+        assert!(read.starts_with(&said), "{said} is read as {read}");
+    }
+}
+
+/// A weight that is no number, or less than any, is one a nous is still picked by.
+#[test]
+fn a_weight_that_is_none_is_read_as_one() {
+    for (said, weight) in [
+        (json!(null), 1),
+        (json!("x"), 1),
+        (json!(0), 1),
+        (json!(-2), 1),
+        (json!(3), 3),
+    ] {
+        let node = json!({"balance": "random", "among": {"claude/m": said}});
+        let graph = json!({"start": "a", "nodes": {"a": node}});
+        let read = Graph::read(&graph).unwrap().unwrap();
+        assert_eq!(read.nodes[0].among, [("claude/m".into(), weight)], "{said}");
+    }
+}
+
 #[test]
 fn a_failure_is_owed_what_its_kind_is() {
     for said in rows("answers") {

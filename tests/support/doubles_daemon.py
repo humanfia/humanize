@@ -22,6 +22,7 @@ from hmz.sdk._internal import where
 from hmz.sdk._internal.reach import local
 from hmz.sdk._internal.rpc import PROTOCOL, Peer, hello
 from hmz.sdk._internal.rpc.pipe import SocketPipe
+from hmz.sdk._internal.trust.secrets import Secret
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -288,6 +289,17 @@ def serve_tcp(
         text=True,
         start_new_session=True,
     )
+
+
+def secret(data: Path, name: str = "laptop") -> str:
+    """Puts one new named secret in a data directory no daemon has yet, and answers its text."""
+    text = Secret(os.urandom(20)).text
+    data.mkdir(mode=0o700, parents=True, exist_ok=True)
+    entry = {"secret": text, "created": "2026-01-02T03:04:05Z", "used": None}
+    at = data / "secrets.json"
+    at.write_text(json.dumps({name: entry}))
+    at.chmod(0o600)
+    return text
 
 
 def written(workspace: Path, name: str, source: str) -> None:

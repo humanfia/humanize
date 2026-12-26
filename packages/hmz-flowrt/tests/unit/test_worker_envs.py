@@ -5,8 +5,11 @@ from __future__ import annotations
 import base64
 from typing import TYPE_CHECKING
 
+import pydantic
 import pytest
 
+from hmz.flows import OutworlderAway
+from hmz.flows._internal.answers import away_answer
 from tests.support.core.doubles_callback import (
     Ask,
     Daemon,
@@ -477,6 +480,17 @@ return sum(await asyncio.gather(*(one() for _ in range(100))))
 # ----------------------------------------------------------------------------- outworlders
 
 
+def test_nobody_answers_what_has_no_default() -> None:
+    """REQ-FLOW-028."""
+
+    class Review(pydantic.BaseModel):
+        ok: bool
+
+    says = "^nobody is there to answer a Review, and it has no default$"
+    with pytest.raises(OutworlderAway, match=says):
+        away_answer(Review)
+
+
 def test_a_person_is_asked_shown_and_away(tmp_path: Path) -> None:
     """REQ-FLOW-028."""
     at = flow(
@@ -667,15 +681,21 @@ class Envs(EnvCollection):
     work: Work
 @flow(env=Work)
 async def main(task, *, agents: AgentCollection, envs: Envs, params: FlowParams):
-    return [str(envs["work"].workdir), envs["work"].role, str(current_env().workdir)]
+    here = current_env()
+    held = envs["work"]
+    return [str(held.workdir), held.role, str(here.workdir), held.machine == here.machine]
 """,
     )
 
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
-        daemon.model.envs["far"] = {**handle("far"), "workdir": "/far"}
+        daemon.model.envs["far"] = {
+            **handle("far"),
+            "workdir": "/far",
+            "machine": "there",
+        }
         daemon.model.envs["e0"] = daemon.model.envs["far"]
         run = started(daemon, at, flow_env="far", default_env="far")
-        assert run.result() == {"value": ["/far", "work", "/far"]}
+        assert run.result() == {"value": ["/far", "work", "/far", True]}
         (begun,) = daemon.seen("call.begin")
         assert begun["flow_env"] == "far"
         assert begun["flow"]["flow_env"]["capabilities"]

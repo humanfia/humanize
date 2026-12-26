@@ -10,6 +10,7 @@ mod metering;
 mod orders;
 mod regained;
 mod sessions;
+mod stated;
 mod turns;
 mod walks;
 
@@ -304,8 +305,9 @@ impl Bench {
         let double = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/doubles/harness");
         let at = self.package(id);
         std::fs::create_dir_all(&at).unwrap();
-        let driver = "harness_driver.py";
-        std::fs::copy(double.join(driver), at.join(driver)).unwrap();
+        for one in ["harness_driver.py", "host.py"] {
+            std::fs::copy(double.join(one), at.join(one)).unwrap();
+        }
         let said = std::fs::read_to_string(double.join("hmz.toml")).unwrap();
         let said = said.replace("id = \"double\"", &format!("id = \"{id}\""));
         let said = said.replace("[\"dbl\"]", &format!("[\"{id}-alias\"]"));
@@ -348,7 +350,7 @@ impl Bench {
             tools: Vec::new(),
             fork_of: None,
             carry_on: None,
-            sessions: "/run/sessions".into(),
+            sessions: self.at("sessions").into(),
             memory: None,
             watch: self.heard.clone(),
             record: self.record.clone(),
@@ -472,6 +474,19 @@ impl Bench {
 
     fn spent(&self) -> Usage {
         *lock(&self.spent.0)
+    }
+}
+
+impl Drop for Bench {
+    fn drop(&mut self) {
+        let installed = Places::under(self.home.path()).harnessdrivers_dir();
+        for one in std::fs::read_dir(installed).into_iter().flatten() {
+            let id = one.unwrap().file_name();
+            let heard = self.messages(&id.to_string_lossy());
+            if !std::thread::panicking() {
+                heard.iter().for_each(stated::holds);
+            }
+        }
     }
 }
 

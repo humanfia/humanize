@@ -141,8 +141,12 @@ class Client(Session):
     #: What reached the daemon of a client made by :meth:`named`, closed with it.
     _remotes: Remotes | None = None
 
+    #: Why the `hmz` on the machine of a client made by :meth:`named` is not this one's, as it
+    #: was reached; "" where it is, and of every other client.
+    standing: str = ""
+
     @classmethod
-    def named(cls, name: str, *, kind: Kind = "sdk") -> Client:
+    def named(cls, name: str, *, kind: Kind = "sdk", replace: bool = True) -> Client:
         """A session with another machine's daemon, by the name the registry keeps it under.
 
         Reached over its routes as :class:`hmz.reach.daemons.Remotes` reaches it,
@@ -153,6 +157,8 @@ class Client(Session):
         Args:
           name: What the daemon is written down as.
           kind: What this client is: `sdk`, `cli`, `tui`.
+          replace: Whether an `hmz` of another version there is replaced with this one's,
+            where nothing runs under it. Where not, :attr:`standing` says which is there.
 
         Raises:
           LookupError: If no daemon is written down by that name.
@@ -170,7 +176,7 @@ class Client(Session):
         )
         from hmz.sdk._internal.rpc import Code
 
-        remotes = Daemons().remotes(kind=kind)
+        remotes = Daemons().remotes(kind=kind, replace=replace)
         try:
             while True:
                 try:
@@ -188,6 +194,7 @@ class Client(Session):
             remotes.close()
             raise
         made._remotes = remotes  # noqa: SLF001 -- this class's own, of one it had made
+        made.standing = remotes.state(name)["detail"]
         return made
 
     def close(self) -> None:
