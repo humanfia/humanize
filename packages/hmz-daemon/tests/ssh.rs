@@ -283,7 +283,10 @@ async fn environments(lab: &Lab) {
     );
     within(env.close()).await;
     let why = refused(&envs, "ssh@[-oProxyCommand=x]/work").await;
-    assert!(why.message.contains("ssh"), "{why}");
+    assert_eq!(why.kind, "Refused", "{why}");
+    let told = "is not an address ssh takes in brackets";
+    assert!(why.message.contains(told), "{why}");
+    assert!(!lab.logged().contains("ProxyCommand"), "{}", lab.logged());
     within(envs.close()).await;
 }
 
