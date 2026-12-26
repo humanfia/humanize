@@ -62,7 +62,7 @@
      {
       "pid": "<int>",
       "slot": "",
-      "started": "<time 1>",
+      "started": "<time>",
       "workspace": "<root>/project"
      }
     ]
