@@ -374,7 +374,7 @@ def refused(why: str) -> Callable[[Any], object]:
     return lambda said: why if said == no else None
 
 
-def checked_out(worker: str) -> Callable[[Any], object]:
+def checked_out(worker: str, holder: str) -> Callable[[Any], object]:
     """What a check of `one` with nothing but an agent, a limit and where it works answers."""
     declared = {
         "agents": [
@@ -424,7 +424,7 @@ def checked_out(worker: str) -> Callable[[Any], object]:
         "budget": {"cost": None, "duration": "PT1M", "graceful": True, "output_tokens": None},
         "declared": declared,
         "flow": "@local/one",
-        "holders": {"worker": [{"holder": "start", "route": route}]},
+        "holders": {"worker": [{"holder": holder, "route": route}]},
         "names": {"worker": worker},
         "ref": "one:main",
         "strict_cost_caps": {"accounted": False, "by": "default", "on": False},
@@ -441,8 +441,8 @@ def checked_out(worker: str) -> Callable[[Any], object]:
             NO_VALUES,
         ),
         r"/calls/1[36]/error": (ITS_ENV, lambda _: ABSENT),
-        r"/calls/13/result": (ITS_ENV, checked_out("<agent 7>")),
-        r"/calls/16/result": (ITS_ENV, checked_out("<agent 8>")),
+        r"/calls/13/result": (ITS_ENV, checked_out("<agent 7>", "start")),
+        r"/calls/16/result": (ITS_ENV, checked_out("<agent 8>", "placement")),
         r"/calls/14/error/message": (
             ITS_ENV,
             refused(
