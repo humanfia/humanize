@@ -8,7 +8,9 @@ use std::path::Path;
 use hmz_wire::pyjson::{self, Style, quoted};
 use serde_json::{Map, Value, json};
 
-use super::settings::{effective_machines, migrate_runtimes_to_machines, table, update_settings};
+use super::settings::{
+    effective_machines, migrate_runtimes_to_machines, restored, table, update_settings,
+};
 use crate::rpc::RpcError;
 
 /// Humanize's own env drivers but `local`, which has no machines.
@@ -236,7 +238,9 @@ pub async fn write(settings: &Path, one: Machine, replace: bool) -> Result<(), R
             return Err(RpcError::conflict(why));
         }
         let machines = migrate_runtimes_to_machines(held);
-        table(machines, &one.driver).insert(one.name.clone(), one.entry());
+        let kept = table(machines, &one.driver);
+        let was = kept.get(&one.name).cloned().unwrap_or_default();
+        kept.insert(one.name.clone(), restored(one.entry(), &was));
         Ok(())
     })
     .await

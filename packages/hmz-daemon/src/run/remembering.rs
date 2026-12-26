@@ -15,7 +15,7 @@ use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::seam::money::lasting;
 use crate::seam::reach::Nous;
-use crate::store::settings::{read_settings_json, update_settings};
+use crate::store::settings::{read_settings_json, restored, update_settings};
 use std::path::Path;
 
 /// A set-up that was checked, to be written down.
@@ -226,7 +226,7 @@ impl Setup {
             ] {
                 let one = given.or_else(|| was[name].as_object());
                 if let Some(one) = one.filter(|one| !one.is_empty()) {
-                    kept.insert(name.into(), json!(one));
+                    kept.insert(name.into(), restored(json!(one), &was[name]));
                 }
             }
             for (name, on) in ["profile_flow", "profile_environment"]

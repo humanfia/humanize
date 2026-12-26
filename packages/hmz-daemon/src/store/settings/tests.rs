@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use super::fixed::{closest, respelled};
-use super::{says, updates};
+use super::{restored, says, updates};
 
 /// What the Python daemon made of the same words.
 #[test]
@@ -75,6 +75,9 @@ fn every_change_is_settled_alike() {
         "big = 18446744073709551616 # kept\nchat = 1979-05-27\nends = inf\nsince = 1979-05-27\n";
     std::fs::write(&at, hand).unwrap();
     updates(&at, |held| {
+        let was = json!({ "big": held["big"], "ends": held["ends"] });
+        let sent = json!(["18446744073709551616", { "x": "Infinity" }, "NaN"]);
+        held["sent"] = restored(sent, &was);
         held["chat"]["prefer"] = json!("flow");
         held["ends"]["n"] = json!(u64::MAX);
         held["all"] = json!([null, "18446744073709551616", "Infinity", "NaN", {"no": null}]);
@@ -87,7 +90,8 @@ fn every_change_is_settled_alike() {
         "since = 1979-05-27\n",
         "prefer = \"flow\"",
         "n = 18446744073709551615",
-        "all = [18446744073709551616, inf, \"NaN\", {}]",
+        "sent = [18446744073709551616, {x = inf}, \"NaN\"]",
+        "all = [\"18446744073709551616\", \"Infinity\", \"NaN\", {}]",
     ] {
         assert!(kept.contains(said), "{said:?} is not in {kept}");
     }

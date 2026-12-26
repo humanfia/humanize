@@ -1417,10 +1417,19 @@ async fn a_set_up_keeps_what_no_answer_has_room_for() {
         json!({"flow": "@user/goal", "agents": {"coder": "double/m:high"},
             "budget": {"cost": 2}, "params": params})
     };
-    writes(&at, "big = 18446744073709551616\nworkspaces = 1979-05-27\n");
+    writes(&at, "workspaces = 1979-05-27\n");
+    served.sets(good(json!({"seed": 7}))).await.unwrap();
+    let kept = fs::read_to_string(&at).unwrap();
+    assert!(kept.contains("seed = 7\n"), "{kept}");
+    let target = "[[backup.targets]]\nname = \"far\"\nurl = \"u\"\nevery = 9223372036854775808\n";
+    let kept = kept.replace("seed = 7\n", "seed = 18446744073709551616\n");
+    writes(&at, &format!("{kept}\n{target}"));
     let params = json!({"seed": "18446744073709551616", "next": u64::MAX, "n": 1});
-    let said = served.sets(good(params.clone())).await.unwrap();
+    let mut sent = good(params.clone());
+    sent["backup"] = json!(["far"]);
+    let said = served.sets(sent).await.unwrap();
     assert_eq!(said["remembered"]["params"], params);
+    assert_eq!(said["remembered"]["backup"], json!(["far"]));
     let kept = fs::read_to_string(&at).unwrap();
     for line in [
         "seed = 18446744073709551616\n",

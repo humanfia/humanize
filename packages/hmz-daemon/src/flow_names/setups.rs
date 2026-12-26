@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use super::given::{kept_agent, respelled};
 use super::known::Known;
 use crate::rpc::RpcError;
-use crate::store::settings::{effective_machines, update_settings};
+use crate::store::settings::{effective_machines, restored, update_settings};
 
 /// How an environment is spelled now, as `spelling` of the settings says it.
 const SPELLING: i64 = 2;
@@ -142,7 +142,8 @@ pub async fn remember(
             ("budget", setup.budget),
         ] {
             if !one.is_empty() {
-                said.insert(name.to_owned(), Value::Object(one));
+                let one = restored(Value::Object(one), &was[name]);
+                said.insert(name.to_owned(), one);
             }
         }
         for (name, is_on) in [
@@ -191,7 +192,7 @@ pub fn targets(settings: &Value) -> Vec<String> {
             .is_none_or(|all| all.iter().all(is_policy));
         let every = one
             .get("every")
-            .is_none_or(|one| one.as_i64().is_some_and(|one| one > 0));
+            .is_none_or(|one| one.as_u64().is_some_and(|one| one > 0));
         (has_url && policies && every).then(|| name.to_owned())
     });
     named.collect()

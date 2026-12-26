@@ -80,14 +80,34 @@ pub fn plain(value: Value) -> Value {
     }
 }
 
-/// What a file is to hold of what a change made of `was`, whoever made it: nothing that is null,
-/// which TOML has none of, and every number as TOML says it. Text that is how a number of the file
-/// is shown is that number sent back, wherever it was put, but where that text already was. A date
-/// something was put beside is gone, as it was taken for a table.
-pub fn settled(said: Value, was: &Value) -> Value {
+/// What a file is to hold of what a change made, whoever made it: nothing that is null, which TOML
+/// has none of, and every number as TOML says it. A date something was put beside is gone, as it was
+/// taken for a table.
+pub fn settled(said: Value) -> Value {
+    if as_literal(&said).is_some() {
+        return said;
+    }
+    match said {
+        Value::Number(one) if one.is_u64() && !one.is_i64() => literal(one.to_string()),
+        Value::Array(all) => {
+            let all = all.into_iter().filter(|one| !one.is_null());
+            all.map(settled).collect()
+        }
+        Value::Object(all) => {
+            let all = all.into_iter();
+            let all = all.filter(|(name, one)| !one.is_null() && *name != *LITERAL);
+            Value::Object(all.map(|(name, one)| (name, settled(one))).collect())
+        }
+        other => other,
+    }
+}
+
+/// What a client sent in place of `was`. Text that is how a number of `was` is shown is that number
+/// sent back, wherever in it it was put; but text that was already there is text.
+pub fn restored(sent: Value, was: &Value) -> Value {
     let mut shown = HashMap::new();
     numbers(was, &mut shown);
-    settles(said, was, &shown)
+    restores(sent, was, &shown)
 }
 
 /// Every number of a document that is shown as text, by that text.
@@ -105,29 +125,33 @@ fn numbers<'a>(held: &'a Value, shown: &mut HashMap<String, &'a Value>) {
     }
 }
 
-fn settles(said: Value, was: &Value, shown: &HashMap<String, &Value>) -> Value {
-    if as_literal(&said).is_some() {
-        return said;
+fn restores(sent: Value, was: &Value, shown: &HashMap<String, &Value>) -> Value {
+    if as_literal(&sent).is_some() {
+        return sent;
     }
-    match said {
-        Value::Number(one) if one.is_u64() && !one.is_i64() => literal(one.to_string()),
+    match sent {
         Value::String(text) => match shown.get(&text) {
             Some(number) if was.as_str() != Some(&text) => (*number).clone(),
             _ => Value::String(text),
         },
         Value::Array(all) => {
-            let all = all.into_iter().enumerate();
-            let all = all.filter(|(_, one)| !one.is_null());
-            all.map(|(at, one)| settles(one, &was[at], shown)).collect()
+            let had = was.as_array().map(Vec::as_slice).unwrap_or_default();
+            let each = |(at, one): (usize, Value)| {
+                // Moved within its list, but for the number that is still where it was.
+                let is_text = one.is_string() && had.contains(&one);
+                if is_text && plain(was[at].clone()) != one {
+                    return one;
+                }
+                restores(one, &was[at], shown)
+            };
+            all.into_iter().enumerate().map(each).collect()
         }
         Value::Object(all) => {
-            let all = all.into_iter();
-            let all = all.filter(|(name, one)| !one.is_null() && *name != *LITERAL);
-            let all = all.map(|(name, one)| {
-                let one = settles(one, &was[&name], shown);
+            let each = |(name, one): (String, Value)| {
+                let one = restores(one, &was[&name], shown);
                 (name, one)
-            });
-            Value::Object(all.collect())
+            };
+            Value::Object(all.into_iter().map(each).collect())
         }
         other => other,
     }

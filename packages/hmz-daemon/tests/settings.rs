@@ -445,8 +445,9 @@ fn settings_turn_reports_on_and_off() {
     }
 }
 
-/// openrpc.json `InvalidParams`: a whole number past 64 bits is refused wherever it is sent, and
-/// nothing is written: there is no telling it from the float nearest to it.
+/// openrpc.json `settings.set`: "A bad value is 400 and nothing is written". So is a whole number
+/// past 64 bits, which there is no telling from the float nearest to it, wherever it is sent; a
+/// method that states no 400 has -32602 alone to refuse its params with.
 #[test]
 fn a_number_there_is_no_room_for_is_refused_everywhere() {
     let hand = "# mine\n";
@@ -457,19 +458,25 @@ fn a_number_there_is_no_room_for_is_refused_everywhere() {
         format!(r#""details":true,"workspace":{here:?},"flow":"./f.py","remembered":{set_up}"#)
     };
     let given = r#""flow":"f","agents":{},"params":{"n":-9223372036854775809}"#;
-    for (method, params) in [
-        ("settings.set", set("18446744073709551616")),
-        ("settings.set", set("-9223372036854775809")),
+    for (method, code, params) in [
+        ("settings.set", 400, set("18446744073709551616")),
+        ("settings.set", 400, set("-9223372036854775809")),
         (
             "settings.set",
+            400,
             set(r#"[1, {"deep": [18446744073709551616]}]"#),
         ),
         (
             "settings.set",
+            400,
             set(r#"{"\"": "\\", "n": -100000000000000000000000}"#),
         ),
-        ("flows.setup", format!(r#""workspace":{here:?},{given}"#)),
-        ("epic.start", format!(r#""sub":"s1",{given}"#)),
+        (
+            "flows.setup",
+            400,
+            format!(r#""workspace":{here:?},{given}"#),
+        ),
+        ("epic.start", -32602, format!(r#""sub":"s1",{given}"#)),
     ] {
         let sent =
             format!(r#"{{"jsonrpc":"2.0","id":77,"method":"{method}","params":{{{params}}}}}"#);
@@ -480,7 +487,7 @@ fn a_number_there_is_no_room_for_is_refused_everywhere() {
         );
         assert_eq!(
             said["error"],
-            json!({ "code": -32602, "message": why }),
+            json!({ "code": code, "message": why }),
             "{sent}"
         );
         assert_eq!(home.kept(), hand);
@@ -540,7 +547,7 @@ said = \"18446744073709551616\"
 }
 
 /// openrpc.json `settings.set`: a number no answer has room for is shown as text, and that text
-/// sent back is the number that is written, wherever it has been moved to.
+/// sent back is the number that is written, wherever in the set-up it has been moved to.
 #[test]
 fn settings_keep_a_number_sent_back_as_it_was_shown() {
     let hand = "\
@@ -570,16 +577,16 @@ n = 1
             &json!("-9223372036854775809")
         ]
     );
-    let mut sets = |flow: &str, params: Value| {
+    let mut sets = |params: Value| {
         let set_up = json!({ "agents": {}, "params": params });
-        let sent = json!({ "workspace": at["workspace"], "flow": flow, "remembered": set_up });
+        let sent = json!({ "workspace": at["workspace"], "flow": "./f.py", "remembered": set_up });
         let said = home.does("settings.set", sent);
         assert_eq!(said["remembered"]["params"], params);
         home.kept()
     };
     let mut params = shown.clone();
     params["n"] = json!(2);
-    let kept = sets("./f.py", params.clone());
+    let kept = sets(params.clone());
     // Text replaces a date, as any text sent does.
     for line in hand
         .lines()
@@ -592,14 +599,68 @@ n = 1
         kept.contains("n = 2\nborn = \"1979-05-27\"") || kept.contains("born = \"1979-05-27\""),
         "{kept}"
     );
-    // Set up under another key, renamed, and moved within a list.
+    // Renamed, and moved within a list.
     let moved = json!({
         "again": big, "seeds": ["-9223372036854775809", 0, 9_223_372_036_854_775_808_u64, big],
     });
-    let kept = sets("./g.py", moved);
+    let kept = sets(moved);
     assert!(kept.contains("again = 18446744073709551616\n"), "{kept}");
     let seeds = "seeds = [-9223372036854775809, 0, 9223372036854775808, 18446744073709551616]";
     assert!(kept.contains(seeds), "{kept}");
+}
+
+/// openrpc.json `settings.set`: what is sent is written: text that was text is no number, though
+/// it moves in its list or a number elsewhere in the file is shown so.
+#[test]
+fn settings_keep_text_that_reads_as_a_number() {
+    let hand = "\
+[workspaces.\"$HERE\".flows.\"./f.py\"]
+agents = {}
+
+[workspaces.\"$HERE\".flows.\"./f.py\".params]
+seed = 18446744073709551616
+ids = [ \"x\", \"18446744073709551616\" ]
+
+[workspaces.\"/another\".flows.\"./f.py\".params]
+most = inf
+";
+    let mut home = home(hand);
+    let big = "18446744073709551616";
+    let params = json!({ "seed": big, "ids": [big], "said": "Infinity" });
+    let set_up = json!({ "agents": {}, "params": params });
+    let sent = json!({ "workspace": home.here, "flow": "./f.py", "remembered": set_up });
+    let said = home.does("settings.set", sent);
+    assert_eq!(said["remembered"]["params"], params);
+    let kept = home.kept();
+    for line in [
+        "seed = 18446744073709551616\n",
+        "ids = [\"18446744073709551616\"]",
+        "said = \"Infinity\"",
+    ] {
+        assert!(kept.contains(line), "{line:?} is not in {kept}");
+    }
+}
+
+/// openrpc.json `Backup`: "a backup url equal to the credential-free one answered, keeps what is
+/// written", whatever number of minutes stands beside it.
+#[test]
+fn settings_take_a_target_back_as_it_was_shown() {
+    let mut home = home("");
+    let target = json!({
+        "name": "main", "url": "https://me:tok@git.example/x", "every": 9_223_372_036_854_775_808_u64,
+    });
+    let sent = json!({ "backup": { "targets": [target], "defaults": ["main"] } });
+    let shown = home.does("settings.set", sent)["backup"].clone();
+    assert_eq!(shown["targets"][0]["url"], "https://***@git.example/x");
+    let again = home.does("settings.set", json!({ "backup": shown }));
+    assert_eq!(again["backup"], shown);
+    let kept = home.kept();
+    for said in [
+        "https://me:tok@git.example/x",
+        "every = 9223372036854775808",
+    ] {
+        assert!(kept.contains(said), "{said} is not in {kept}");
+    }
 }
 
 /// openrpc.json `settings.set`: what is sent is written: a float is the one that was sent, to its

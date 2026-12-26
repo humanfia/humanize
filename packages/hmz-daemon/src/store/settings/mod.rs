@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value, json};
 
 use super::document::{self, Document};
+pub use super::document::{plain, restored};
 use crate::lifecycle::logs;
 use crate::places::{atomic_write, ensure_private_dir};
 use crate::rpc::RpcError;
@@ -75,8 +76,9 @@ pub fn source<'a>(held: &'a Value, keys: &[&str], otherwise: &'a str) -> &'a str
 
 /// Makes one change to what the file holds now, and to nothing else in it: every other part keeps
 /// its comments and its layout. Refused, and nothing written, where the file cannot be read or
-/// `change` refuses. A part made null is one taken out. Text that is how a number of the file is
-/// read is that number, wherever `change` puts it: it was shown so, and is sent back.
+/// `change` refuses. A part made null is one taken out. What JSON has no form for is there as an
+/// object `change` may move about, [`plain`] what it is shown as, and [`restored`] what a client
+/// sent in place of a part of it.
 ///
 /// It may wait for another writer, and does so beside whatever else the daemon does.
 pub async fn update_settings<F, R>(path: &Path, change: F) -> Result<R, RpcError>
@@ -107,8 +109,7 @@ where
     held.insert(fixed::SPELLED.to_owned(), json!(fixed::SPELLING));
     let mut held = Value::Object(held);
     let answer = change(&mut held)?;
-    let settled = document::settled(held, &Value::Object(was.clone()));
-    let Value::Object(held) = settled else {
+    let Value::Object(held) = document::settled(held) else {
         return Err(failed("holds a table".to_owned()));
     };
     let text = written(&kept, &was, &held).ok_or_else(|| {

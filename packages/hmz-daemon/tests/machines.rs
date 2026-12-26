@@ -234,6 +234,18 @@ next = 9223372036854775808 # so is this
     }
 }
 
+/// REQ-DAEMON-007: machines moved from `runtimes` by a write of another are as they were: text of one
+/// that is how a number elsewhere is shown is text.
+#[test]
+fn req_daemon_007_a_move_changes_no_value() {
+    let hand = "[runtimes.ssh.lab]\nhost = \"Infinity\"\n\n[other]\nmost = inf\n";
+    let mut lab = lab(hand);
+    let sent = json!({ "driver": "ssh", "name": "n", "config": { "host": "h" } });
+    lab.client.does("machines.set", sent);
+    let kept = lab.kept();
+    assert!(kept.contains("host = \"Infinity\""), "{kept}");
+}
+
 /// REQ-DAEMON-006: a whole number past 64 bits is refused, never saved as the float nearest to it.
 #[test]
 fn req_daemon_006_a_number_past_64_bits_is_refused() {
@@ -241,7 +253,7 @@ fn req_daemon_006_a_number_past_64_bits_is_refused() {
     let sent = r#"{"jsonrpc":"2.0","id":77,"method":"machines.set","params":{"driver":"ssh","name":"n","config":{"host":"h","options":{"n":18446744073709551616}}}}"#;
     lab.client.send_raw(sent);
     let said = lab.client.read_json();
-    assert_eq!(said["error"]["code"], json!(-32602), "{said}");
+    assert_eq!(said["error"]["code"], json!(400), "{said}");
     assert_eq!(
         std::fs::read_to_string(lab.env.settings_toml()).unwrap(),
         HAND
