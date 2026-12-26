@@ -43,3 +43,7 @@ mod resumed;
 mod spelled;
 #[cfg(test)]
 mod stage;
+#[cfg(test)]
+mod stopping;
+#[cfg(test)]
+mod unrecorded;
