@@ -118,8 +118,8 @@ impl Flowing {
             })
         });
         let used = launch.envs.iter().map(|(role, given)| {
-            let opened = up.envs.iter().find(|one| one.0 == *role);
-            let used = opened.map_or_else(|| given.clone(), |one| one.1.spelled());
+            let opened = up.used.iter().find(|one| one.0 == *role);
+            let used = opened.map_or(given, |one| &one.1);
             format!("{role}={used}")
         });
         let envs = launch.envs.iter();

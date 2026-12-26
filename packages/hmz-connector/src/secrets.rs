@@ -106,6 +106,12 @@ fn admitting(raw: &[u8]) -> BTreeMap<String, Secret> {
     entries.collect()
 }
 
+/// Whether a file was not opened for want of a descriptor, which says nothing of the file.
+pub(crate) fn is_spent(why: &std::io::Error) -> bool {
+    use nix::libc::{EMFILE, ENFILE};
+    matches!(why.raw_os_error(), Some(EMFILE | ENFILE))
+}
+
 #[derive(Clone, Debug)]
 pub struct SecretsStore {
     path: PathBuf,
@@ -128,17 +134,22 @@ impl SecretsStore {
 
     /// Reads the secrets that admit somebody afresh, by name: none where the file cannot be read.
     pub fn all(&self) -> BTreeMap<String, Secret> {
-        std::fs::read(&self.path).map_or_else(|_| BTreeMap::new(), |raw| admitting(&raw))
+        self.known().unwrap_or_default()
     }
 
-    /// Whether there is a secret that admits somebody, as far as can be told: with no descriptor
-    /// left to read by, which any peer may bring about, none is taken for gone.
-    pub fn has_any(&self) -> bool {
-        use nix::libc::{EMFILE, ENFILE};
+    /// The same as far as can be told: `None` with no descriptor left to read by, which any peer may
+    /// bring about, so that no secret is taken for gone.
+    pub fn known(&self) -> Option<BTreeMap<String, Secret>> {
         match std::fs::read(&self.path) {
-            Ok(raw) => !admitting(&raw).is_empty(),
-            Err(why) => matches!(why.raw_os_error(), Some(EMFILE | ENFILE)),
+            Ok(raw) => Some(admitting(&raw)),
+            Err(why) if is_spent(&why) => None,
+            Err(_) => Some(BTreeMap::new()),
         }
+    }
+
+    /// Whether there is a secret that admits somebody, or may be.
+    pub fn has_any(&self) -> bool {
+        self.known().is_none_or(|held| !held.is_empty())
     }
 
     /// Looks up a secret by its offered TLS-PSK identity in constant time.

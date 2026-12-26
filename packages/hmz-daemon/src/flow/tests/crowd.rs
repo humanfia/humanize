@@ -1,7 +1,7 @@
 //! Many calls at once, three deep, whose budget runs out among them: what Python made of the same
 //! flow is `tests/oracle/golden/crowd.json`, which `tests/oracle/crowd.py` writes.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -148,9 +148,10 @@ fn subs(epic: &Path) -> Value {
 async fn a_budget_that_runs_out_among_many_calls_is_counted_as_python_does() {
     let golden: Value = serde_json::from_str(GOLDEN).unwrap();
     let golden = &golden;
-    let cases = golden["cases"].as_object().unwrap();
+    let cases = golden["cases"].as_object().unwrap().iter();
+    let cases = cases.filter(|one| one.1["budget"]["graceful"] == true);
     // At once: each waits for its own worker most of the time.
-    let cases = cases.iter().map(|(name, case)| {
+    let cases = cases.map(|(name, case)| {
         limited(async move {
             let (bench, steps) = crowded(golden, &case["budget"], &case["each"]).await;
             let running = bench.loads().await.unwrap();
@@ -167,6 +168,82 @@ async fn a_budget_that_runs_out_among_many_calls_is_counted_as_python_does() {
         })
     });
     join_all(cases).await;
+}
+
+/// What a crowd comes to where the last of the turns let go reached a hard limit: that one, and
+/// every other that was held, is stopped.
+fn stopped(gone: &[String], why: &Value) -> (Value, Value) {
+    let (mut leaves, mut mids) = (HashMap::new(), HashMap::new());
+    let (mut cost, mut tokens) = (0.0, 0);
+    for one in gone {
+        let [mid, leaf, _] = parts(one);
+        leaves.insert((mid, leaf), costs(one));
+        let of: &mut (f64, u32) = mids.entry(mid).or_default();
+        (of.0, of.1) = (of.0 + costs(one), of.1 + 1);
+        (cost, tokens) = (cost + costs(one), tokens + 1);
+    }
+    let last = gone.last().unwrap();
+    let leaf = |mid: u32, leaf: u32| {
+        let turn = format!("{mid}.{leaf}.0");
+        match leaves.get(&(mid, leaf)) {
+            None => json!([why, [0.0, 0]]),
+            Some(cost) if turn == *last => json!([why, [cost, 1]]),
+            Some(cost) => json!([format!("did {turn}"), why, [cost, 1]]),
+        }
+    };
+    let mid = |one: u32| {
+        let spent = mids.get(&one).copied().unwrap_or_default();
+        json!([[leaf(one, 0), leaf(one, 1)], [spent.0, spent.1]])
+    };
+    let all: Vec<Value> = (0..50).map(mid).collect();
+    let usage = json!({"cost": cost, "output_tokens": tokens, "seconds": 0.0});
+    (json!([all, [cost, tokens]]), usage)
+}
+
+/// REQ-DAEMON-044: the turn that brings what all of them spent to a hard limit of a call around
+/// them is the last one: each other under way is stopped there. Python let each go on to what was
+/// left as it began, and spent two and a half times as much.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hard_limit_reached_by_many_turns_together_stops_them_all() {
+    let golden: Value = serde_json::from_str(GOLDEN).unwrap();
+    for (name, kind, what) in [
+        ("hard cost", "CostExceeded", "cost is"),
+        ("tokens", "OutputTokensExceeded", "output tokens are"),
+    ] {
+        let case = &golden["cases"][name];
+        let most = &case["budget"];
+        let (mut cost, mut turns) = (0.0, Vec::new());
+        for one in case["turns"].as_array().unwrap() {
+            let one = one.as_str().unwrap().to_owned();
+            cost += costs(&one);
+            turns.push(one);
+            let wrote = turns.len() as u64;
+            let is_over = most["cost"].as_f64().is_some_and(|most| cost >= most)
+                || most["output_tokens"]
+                    .as_u64()
+                    .is_some_and(|most| wrote >= most);
+            if is_over {
+                break;
+            }
+        }
+        assert!(turns.len() < WIDE, "{name}: some are still held");
+        limited(async {
+            let (bench, steps) = crowded(&golden, most, &case["each"]).await;
+            let running = bench.loads().await.unwrap();
+            let ran = tokio::spawn(running.clone().run(bench.told.clone()));
+            assert_eq!(lets_go(&bench, &steps, turns.len()).await, turns, "{name}");
+            let Outcome::Done(value) = ran.await.unwrap().unwrap() else {
+                panic!("{name}: it returned")
+            };
+            let why = format!("demo:leaf: its budget's {what} spent");
+            let (said, spent) = stopped(&turns, &json!([kind, false, why]));
+            assert_eq!(value, said, "{name}");
+            assert_eq!(usage(&*running), spent, "{name}");
+            assert_eq!(subs(&running.at().unwrap()), case["subs"], "{name}");
+            assert!(steps.is_closed(), "{name}");
+        })
+        .await;
+    }
 }
 
 /// REQ-DAEMON-044: what was spent by the time a crowd of turns is cut off is in its record, and

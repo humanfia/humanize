@@ -443,7 +443,7 @@ proptest! {
                         Some(blob) => {
                             String::from_utf8(holds(&talk, &speaker, blob).await).unwrap()
                         }
-                        None => entry.as_str().unwrap().to_owned(),
+                        None => entry.as_str().unwrap_or_else(|| panic!("{call}")).to_owned(),
                     });
                 }
             }
@@ -456,7 +456,8 @@ proptest! {
     /// those it was made with and named by, and a call that names another does nothing.
     #[test]
     fn a_blob_is_used_only_as_the_bytes_it_is_named_for(
-        text in "(?s).{1,300}",
+        // Of a place the contract states no shape of, one that is JSON of a list would be the list.
+        text in "(?s)a.{0,300}",
         wrong in 0usize..8,
         at in any::<proptest::sample::Index>(),
         bit in 0u32..8,
@@ -471,7 +472,7 @@ proptest! {
                 let said = talk.answer(line.to_string().as_bytes(), &speaker, &Nobody).await;
                 serde_json::from_slice::<Value>(&said.unwrap()).unwrap()
             };
-            let whole = serde_json::to_vec(&json!(text)).unwrap();
+            let whole = text.clone().into_bytes();
             let (size, sha256) = (whole.len(), hex::encode(Sha256::digest(&whole)));
             let other = hex::encode(Sha256::digest(b"other"));
             let mut written = whole.clone();

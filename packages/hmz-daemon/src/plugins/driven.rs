@@ -3,12 +3,13 @@
 use std::fmt;
 use std::sync::Arc;
 
-use hmz_wire::harness::{DriverInfo, ErrorKind};
+use hmz_wire::harness::{DriverInfo, ErrorKind, method};
+use serde_json::{Value, json};
 
-use super::Python;
-use super::drivers::Drivers;
+use super::drivers::{Drivers, PREPARING};
 use super::finding::{Driver, Found};
 use super::site::site;
+use super::{PluginManifest, Python};
 use crate::lifecycle::logs;
 use crate::places::Places;
 
@@ -23,6 +24,15 @@ pub enum Unusable {
     Dropped(String),
     /// It will not load, or is not what its package says.
     Refused(String),
+}
+
+/// What a driver is looked for for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wanted {
+    /// To know what it is: nothing is installed for it.
+    Known,
+    /// To drive an agent: what one depends on is installed before the next is looked at.
+    Driven,
 }
 
 impl Unusable {
@@ -52,20 +62,23 @@ impl Drivers {
     ) -> Option<(&'a Driver, Result<Arc<DriverInfo>, Unusable>)> {
         let nearest = found.find(name)?;
         let behind = found.behind(nearest);
-        Some(self.first(places, nearest, behind, python).await)
+        let one = self.first(places, nearest, behind, python, Wanted::Known);
+        Some(one.await)
     }
 
     /// The one of the packages of a harness it is driven by: the nearest, or, where that is
     /// refused, the first `behind` it that loads, or else the first there that only waits for its
-    /// dependencies, which is the one to drive once they are installed, as the nearest is.
+    /// dependencies, which is the one to drive once they are installed, as the nearest is. One
+    /// looked for to drive an agent has them installed when it is looked at.
     pub async fn first<'a>(
         &self,
         places: &Places,
         nearest: &'a Driver,
         behind: impl IntoIterator<Item = &'a Driver>,
         python: &Result<Python, String>,
+        wanted: Wanted,
     ) -> (&'a Driver, Result<Arc<DriverInfo>, Unusable>) {
-        let refused = match self.profiled(places, nearest, python).await {
+        let refused = match self.looked(places, nearest, python, wanted).await {
             Err(why @ (Unusable::Refused(_) | Unusable::Dropped(_))) => why,
             said => return (nearest, said),
         };
@@ -73,7 +86,7 @@ impl Drivers {
         let mut went = None;
         let mut loads = None;
         for one in behind {
-            match self.profiled(places, one, python).await {
+            match self.looked(places, one, python, wanted).await {
                 Ok(info) => {
                     loads = Some((one, Ok(info)));
                     break;
@@ -104,6 +117,23 @@ impl Drivers {
         (one, said)
     }
 
+    /// What a harness says it is, with what it depends on installed first where an agent is to be
+    /// driven, which none of its code is loaded for.
+    async fn looked(
+        &self,
+        places: &Places,
+        one: &Driver,
+        python: &Result<Python, String>,
+        wanted: Wanted,
+    ) -> Result<Arc<DriverInfo>, Unusable> {
+        if wanted == Wanted::Driven && is_unprepared(places, one, python) {
+            let (does, nothing) = (method::DRIVER_PREPARE, json!({}));
+            let done = self.call::<Value>(&one.plugin, does, &nothing, PREPARING);
+            done.await.map_err(|why| Unusable::Unready(why.message))?;
+        }
+        self.profiled(places, one, python).await
+    }
+
     /// What a harness says it is, once it is known to be the one its package says. One whose
     /// dependencies are not installed is not loaded, which would install them.
     ///
@@ -118,11 +148,7 @@ impl Drivers {
         if let (Err(why), "0") = (python, manifest.format.as_str()) {
             return Err(Unusable::Refused(why.clone()));
         }
-        let site = python
-            .as_ref()
-            .ok()
-            .and_then(|python| site(places, one, python));
-        if site.is_some_and(|at| !at.is_dir()) {
+        if is_unprepared(places, one, python) {
             let (id, wanted) = (&manifest.id, manifest.dependencies.join(", "));
             return Err(Unusable::Unready(format!(
                 "OSError: {id} depends on {wanted}, which are not installed: install it with hmz \
@@ -142,26 +168,36 @@ impl Drivers {
             let why = format!("the harness driver {id} is still getting ready to be used");
             return Err(Unusable::Pending(why));
         };
-        let refused = |why: String| {
-            Unusable::Refused(match manifest.object() {
-                "" => format!("The driver {}: {why}", manifest.id),
-                object => format!("{object}: {why}"),
-            })
-        };
-        let (named, id) = (&info.profile.name, &manifest.id);
-        if named != id {
-            return Err(refused(format!(
-                "its profile is called {named}, and the driver {id}"
-            )));
-        }
-        let mut names = manifest.names();
-        names.retain(|one| !info.profile.aliases.iter().any(|alias| alias == one));
-        if !names.is_empty() {
-            let left = names.join(", ");
-            return Err(refused(format!(
-                "its profile's aliases leave out {left}, which the driver is called"
-            )));
-        }
+        agrees(manifest, &info).map_err(Unusable::Refused)?;
         Ok(info)
     }
+}
+
+/// Whether what a driver depends on is still to be installed for the Python it would run on.
+fn is_unprepared(places: &Places, one: &Driver, python: &Result<Python, String>) -> bool {
+    let site = python.as_ref().ok().map(|python| site(places, one, python));
+    site.flatten().is_some_and(|at| !at.is_dir())
+}
+
+/// Refuses what a driver says it is where that is not what its package says.
+pub(super) fn agrees(manifest: &PluginManifest, info: &DriverInfo) -> Result<(), String> {
+    let refused = |why: String| match manifest.object() {
+        "" => format!("The driver {}: {why}", manifest.id),
+        object => format!("{object}: {why}"),
+    };
+    let (named, id) = (&info.profile.name, &manifest.id);
+    if named != id {
+        return Err(refused(format!(
+            "its profile is called {named}, and the driver {id}"
+        )));
+    }
+    let mut names = manifest.names();
+    names.retain(|one| !info.profile.aliases.iter().any(|alias| alias == one));
+    if !names.is_empty() {
+        let left = names.join(", ");
+        return Err(refused(format!(
+            "its profile's aliases leave out {left}, which the driver is called"
+        )));
+    }
+    Ok(())
 }

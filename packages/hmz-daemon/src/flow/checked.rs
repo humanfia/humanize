@@ -25,7 +25,16 @@ const LOOKED_AT: usize = 4096;
 #[derive(Debug, PartialEq, Eq)]
 pub struct Tree {
     at: PathBuf,
-    held: Vec<(PathBuf, [u64; 2], [i64; 4])>,
+    held: Vec<Entry>,
+}
+
+/// One file or directory of it, and what says that it changed.
+#[derive(Debug, PartialEq, Eq)]
+struct Entry {
+    at: PathBuf,
+    is_directory: bool,
+    is: [u64; 2],
+    times: [i64; 4],
 }
 
 impl Tree {
@@ -48,13 +57,28 @@ impl Tree {
                 said.ctime(),
                 said.ctime_nsec(),
             ];
-            held.push((one.into_path(), [said.ino(), said.size()], times));
+            held.push(Entry {
+                at: one.into_path(),
+                is_directory: said.is_dir(),
+                is: [said.ino(), said.size()],
+                times,
+            });
             if held.len() > LOOKED_AT {
                 return None;
             }
         }
         let at = at.to_owned();
         Some(Self { at, held })
+    }
+
+    /// Whether every file of it is there as it was. What was added is not looked at: loading a
+    /// flow may write beside it.
+    pub async fn stands(&self) -> bool {
+        let Some(now) = Self::of(&self.at).await else {
+            return false;
+        };
+        let mut files = self.held.iter().filter(|one| !one.is_directory);
+        files.all(|one| now.held.contains(one))
     }
 
     async fn is_as_it_was(&self) -> bool {
