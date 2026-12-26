@@ -7,29 +7,19 @@ question: it is run to its end, and whether a machine is gone is read off how it
 from __future__ import annotations
 
 import contextlib
-import ctypes
 import errno
 import os
 import signal
 import subprocess
-import sys
 import time
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Mapping, Sequence
+    from collections.abc import Generator, Mapping, Sequence
     from threading import Event
 
-__all__ = [
-    "GivenUpError",
-    "ends_with_us",
-    "giving_up",
-    "goes_on",
-    "removed",
-    "run",
-    "until",
-]
+__all__ = ["GivenUpError", "giving_up", "goes_on", "removed", "run", "until"]
 
 #: How often a question looks whether it was given up.
 _LOOKS = 0.05
@@ -39,9 +29,6 @@ _UNDOING = 10.0
 
 #: How long after undoing it once it is undone again.
 _AGAIN = 0.2
-
-#: What asks Linux for a signal as the parent dies, of `prctl(2)`.
-_SET_PDEATHSIG = 1
 
 #: What gives up the questions asked now, or None where nothing does.
 _given_up: ContextVar[Event | None] = ContextVar("given_up", default=None)
@@ -122,25 +109,6 @@ def run(
         ) from error
 
 
-def ends_with_us() -> Callable[[], None] | None:
-    """What :class:`subprocess.Popen` runs for a process to be killed as this one is.
-
-    Linux kills it as the thread that started it ends, so that one waits for it. What it
-    started itself is not killed.
-    """
-    if sys.platform != "linux":
-        return None
-    # Found here: between a fork and an exec there is no looking anything up.
-    prctl, parent = ctypes.CDLL(None).prctl, os.getpid()
-
-    def before() -> None:
-        prctl(_SET_PDEATHSIG, int(signal.SIGKILL))
-        if os.getppid() != parent:  # It died before that was asked for.
-            os._exit(1)
-
-    return before
-
-
 def _run(
     given_up: Event,
     argv: Sequence[str],
@@ -150,11 +118,7 @@ def _run(
 ) -> subprocess.CompletedProcess[str]:
     ends = None if seconds is None else time.monotonic() + seconds
     # So that its group is it and what it starts, such as an `ssh`, and no more.
-    how: dict[str, Any] = {
-        **more,
-        "start_new_session": True,
-        "preexec_fn": ends_with_us(),
-    }
+    how: dict[str, Any] = {**more, "start_new_session": True}
     with subprocess.Popen(
         argv,
         stdin=subprocess.DEVNULL,
