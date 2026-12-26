@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import datetime
 import gzip
 import io
 import json
@@ -347,3 +348,77 @@ def test_a_handle_is_refused_what_it_cannot_carry(client: Peer) -> None:
     assert length.code == -32602
     absent = _refused(client, "runs.bundle", {"name": "no-such-epic"})
     assert (absent.code, absent.message) == (404, "There is no epic no-such-epic.")
+
+
+def _worked(home: Path, workspace: Path, ident: str, tools: int) -> None:
+    """Writes a session as Claude Code logs one: one prompt, and `tools` commands run for it."""
+    began = datetime.datetime.now(datetime.UTC)
+
+    def row(kind: str, after: float, **said: Any) -> str:
+        at = began + datetime.timedelta(milliseconds=after)
+        return json.dumps({"type": kind, "timestamp": at.isoformat()} | said) + "\n"
+
+    folder = "".join(one if one.isalnum() else "-" for one in str(workspace))
+    log = home / "projects" / folder / f"{ident}.jsonl"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("w") as file:
+        file.write(
+            row(
+                "user",
+                0,
+                promptId="p",
+                cwd=str(workspace),
+                sessionId=ident,
+                message={"content": "work"},
+            )
+        )
+        for one in range(tools):
+            used = {
+                "type": "tool_use",
+                "id": f"t{one}",
+                "name": "Bash",
+                "input": {"command": f"ls {one}"},
+            }
+            message = {
+                "model": "claude-x",
+                "usage": {"input_tokens": 10, "output_tokens": 5},
+                "content": [used],
+            }
+            file.write(
+                row("assistant", 5 * one + 1, requestId=f"r{one}", message=message)
+            )
+            done = {"type": "tool_result", "tool_use_id": f"t{one}", "content": "ok"}
+            file.write(
+                row("user", 5 * one + 4, promptId="p", message={"content": [done]})
+            )
+
+
+@pytest.mark.timeout(180)
+def test_the_timeline_of_an_epic_of_fifty_thousand_commands_is_answered_whole(
+    client: Peer, project: Path, tmp_path: Path
+) -> None:
+    with Epic("ralph", "a long one", project) as epic:
+        for one in range(5):
+            epic.session(f"NeiKos{one}", "claude", "", f"sess-{one}")
+            _worked(tmp_path / "claude", project, f"sess-{one}", 10_000)
+
+    laid = client.call("runs.timeline", {"name": epic.path.name}, timeout=120)
+
+    strings = laid["strings"]
+    commands = [
+        [
+            strings[name]
+            for name in track["spans"]["name"]
+            if strings[name].startswith("Bash: ")
+        ]
+        for track in laid["tracks"]
+    ]
+    assert [one for one in commands if one] == [
+        [f"Bash: ls {one}" for one in range(10_000)]
+    ] * 5
+    assert laid["summary"]["spans"] == sum(one["count"] for one in laid["tracks"])
+    assert all(
+        len(column) == track["count"]
+        for track in laid["tracks"]
+        for column in track["spans"].values()
+    )

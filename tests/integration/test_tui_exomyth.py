@@ -182,6 +182,8 @@ async def test_an_epic_of_fifty_thousand_spans_is_drawn_and_zoomed_at_once(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     del workspace
+    # Handed to the screen, for it to be how it is drawn that is timed: one as large is asked
+    # of the daemon itself in `test_daemon_api_runs_rpc`.
     big = _synthetic(sessions=50, each=1000)
 
     answers = {"runs.timeline": big, "runs.span": dict[str, Any]()}
