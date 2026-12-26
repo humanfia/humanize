@@ -267,7 +267,9 @@ pub(crate) async fn lets_go(
     host.close().await;
     // One that is left has nobody to end it.
     workers.end().await;
-    // Side by side: a run may be waiting for a driver that hangs, and is let go of with it.
+    // Side by side: a chat may be waiting for a driver that hangs, and is let go of with it. An
+    // epic ends its worker only once its turns are over, and what a driver has yet to say of
+    // those is counted: no driver is closed before.
     tokio::join!(host.settles(), harnesses);
 }
 
