@@ -11,6 +11,7 @@ spends it.
 from __future__ import annotations
 
 import importlib.util
+import shutil
 import sys
 import time
 from typing import TYPE_CHECKING
@@ -103,6 +104,23 @@ def test_a_flow_a_script_loaded_runs_as_its_ref(
     monkeypatch.chdir(project)
     goal = load(ref)
     monkeypatch.chdir(tmp_path)
+
+    Hmz(project).run(goal, "win", agents={"worker": AGENT}, budget={"cost": 1}).run()
+
+    assert _said(tmp_path) == ["/goal win"]
+
+
+@pytest.mark.parametrize(
+    "name", ["c#/goal", "of:two/goal:1", "@at/goal@v1", "a b/goal "]
+)
+def test_a_flow_a_script_loaded_runs_whatever_its_directories_are_called(
+    tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """REQ-FLOW-035."""
+    at = tmp_path / name
+    shutil.copytree(project / ".hmz" / "flows" / "goal", at)
+    monkeypatch.chdir(at.parent)
+    goal = load(f"./{at.name}/")
 
     Hmz(project).run(goal, "win", agents={"worker": AGENT}, budget={"cost": 1}).run()
 

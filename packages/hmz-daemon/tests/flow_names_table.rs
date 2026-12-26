@@ -166,9 +166,21 @@ fn holds_to(
     );
 }
 
+/// What a ref is to be read as: Python took any `#` for a repository's and refused a path that has
+/// one, which `load` of `hmz.flows` says is the directory there.
+fn placed(row: &[Value], said: &Value) -> Value {
+    let asked = row[0].as_str().unwrap().trim();
+    if naming::is_path(asked) && asked.contains('#') {
+        let whole = asked.rsplit_once(':').is_none_or(|(_, key)| key.contains('/'));
+        assert!(whole, "{asked} names an entry point, which this does not read");
+        return json!({ "is": [null, null, asked, ""] });
+    }
+    protected(row, said)
+}
+
 #[test]
 fn refs_are_read_alike() {
-    holds_to("refs", protected, |row| {
+    holds_to("refs", placed, |row| {
         let read = refs::Ref::read(row[0].as_str().unwrap());
         vec![answered(
             read.map(|one| json!([one.url, one.rev, one.place, one.key])),

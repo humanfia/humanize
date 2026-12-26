@@ -258,8 +258,9 @@ class Loaded(Remote):
             at = Path(os.path.expanduser(said.where))  # noqa: PTH111
             at = at if at.is_absolute() else Path.cwd() / at
             said = said._replace(where=str(at))
-            # A colon in its last name would be read as an entry point's, but for the slash.
-            slash = "/" if ":" in at.name else ""
+            # But for the slash, a colon in its last name would be read as an entry point's, and
+            # a space at the end as none of it.
+            slash = "/" if ":" in at.name or at.name != at.name.rstrip() else ""
             ref = f"{at}:{said.sub}" if said.sub else f"{at}{slash}"
         super().__init__(ref, asking)
         self.asked_as = ref

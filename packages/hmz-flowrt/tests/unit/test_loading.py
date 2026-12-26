@@ -67,6 +67,9 @@ def loaded(ref: str, asking: Mapping[str, Any] | None = None) -> FlowImpl:
         ("./flows/x", None, None, "./flows/x", ""),
         ("/abs/x:sub", None, None, "/abs/x", "sub"),
         ("~/x/y/z", None, None, "~/x/y/z", ""),
+        ("/c#/x:sub", None, None, "/c#/x", "sub"),
+        ("./x#y", None, None, "./x#y", ""),
+        ("~/git+https://h/r#x", None, None, "~/git+https://h/r#x", ""),
         (
             "git+https://github.com/o/r@v0.1.0#humanize1:rlcr",
             "https://github.com/o/r",
@@ -109,6 +112,7 @@ def test_parse_reads_a_ref(
         "a/b",
         "@local/a/b",
         "https://github.com/o/r#x",
+        "x#y",
         "git+ftp://host/r",
         "git+https:///r",
         "git+https://host/",
