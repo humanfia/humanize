@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from hmz.coganchor import harnessed
 
-from . import accounts, adopting, params
+from . import params
 from .info import described
 
 if TYPE_CHECKING:
@@ -74,6 +74,8 @@ class Listing:
 
     def _models(self, asked: params.ModelsList, cancelled: Cancelled) -> dict[str, Any]:
         self._served.capable(harnessed.CanListModels, "list its models")
+        from . import accounts
+
         name = "" if asked.account is None else self._lent(asked.account).name
         found = accounts.models(
             self._served.profile(), name, kept=asked.kept, cancelled=cancelled
@@ -111,6 +113,8 @@ class Listing:
         self, asked: params.SessionsAdopt, cancelled: Cancelled
     ) -> dict[str, Any]:
         del cancelled
+        from . import adopting
+
         driver = self._served.capable(harnessed.CanAdopt, "list its own sessions")
         found = adopting.listed(
             self._served.id,
@@ -136,6 +140,8 @@ class Listing:
         return {"entries": [_entry(said, row) for row in asked.rows]}
 
     def _lent(self, account: params.Account) -> Any:
+        from . import accounts
+
         profile = self._served.profile()
         names = {*profile.aliases, *self._served.package().manifest.names}
         return accounts.lend(account, tuple(names), profile.name)
