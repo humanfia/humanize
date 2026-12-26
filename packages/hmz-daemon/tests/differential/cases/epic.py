@@ -332,4 +332,5 @@ def stopped_once_named(on: Side) -> None:
     client.until(lambda told: told["type"] == "run" and told["epic"])
     client.call("epic.stop", sub=sub)
     client.until(lambda told: told["type"] == "ended")
+    rests(client, sub)
     client.call("runs.list", workspace=where)
