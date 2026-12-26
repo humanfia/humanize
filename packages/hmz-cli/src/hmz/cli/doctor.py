@@ -20,9 +20,12 @@ if TYPE_CHECKING:
 
 __all__ = ["doctor"]
 
-#: How long, in seconds, a controller is given to answer one question: longer than the 30 it
-#: gives a driver of its own, which it answers without once they are over.
+#: How long, in seconds, a controller is given to answer what it knows by itself.
 _PATIENCE = 40.0
+
+#: How long it is given to say what its harnesses are: longer than the 60 it gives a harness
+#: driver that does not say, which it answers without once they are over.
+_DESCRIBING = 90.0
 
 
 class Check(NamedTuple):
@@ -205,6 +208,14 @@ def _check_coganchor() -> Check:
 
     if (binary := coganchor.found()) is not None:
         return Check("coganchor", "ok", f"found at {binary}")
+    if (binary := coganchor.of_the_daemon()) is not None:
+        return Check(
+            "coganchor",
+            "warn",
+            f"found on PATH alone, at {binary}: the daemon reaches other machines with it, "
+            "and agents on this machine cannot be fenced",
+            hint="name it in the setting `coganchor`, or install hmz again",
+        )
     return Check(
         "coganchor",
         "warn",
@@ -224,13 +235,19 @@ def _check_service() -> Check:
         return Check(
             "service", "warn", f"login service not supported on {sys.platform}"
         )
-    if at.exists():
-        return Check("service", "ok", f"installed at {at}")
-    return Check("service", "warn", "not installed")
+    try:
+        at.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return Check("service", "warn", "not installed")
+    except OSError as why:
+        return Check(
+            "service", "warn", f"cannot look for it at {at}: {why.strerror or why}"
+        )
+    return Check("service", "ok", f"installed at {at}")
 
 
 def _harnesses(client: Client) -> Check:
-    every = client.harnesses.skills(wait=_PATIENCE)
+    every = client.harnesses.skills(wait=_DESCRIBING)
     found = [one.name for one in every if one.installed]
     missing = [one.name for one in every if not one.installed]
     return Check(
@@ -252,10 +269,11 @@ def _env_drivers(client: Client) -> Check:
     return Check("env-drivers", "warn", f"{found}; left out: {left_out}")
 
 
-#: What the controller is asked once it is reached, by the check's name.
+#: What the controller is asked once it is reached, by the check's name. First what it answers
+#: without a word from a driver: silence about that is silence about everything.
 _ASKED: dict[str, Callable[[Client], Check]] = {
-    "harnesses": _harnesses,
     "env-drivers": _env_drivers,
+    "harnesses": _harnesses,
 }
 
 

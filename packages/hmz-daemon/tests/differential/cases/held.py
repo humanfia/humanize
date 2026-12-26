@@ -246,7 +246,15 @@ def once_gone(on: Side) -> None:
     client.until(lambda one: one["type"] == "gone")
 
 
-@case(drives=True)
+@case(
+    drives=True,
+    differs={
+        r"/files/data/hmz/epics/.*/host\.log/mode": (
+            "docs/reference/files.md: `host.log` is of mode 0600",
+            "0o600",
+        )
+    },
+)
 def runner_killed(on: Side) -> None:
     """An epic whose runner is killed under it: who was attached, and what is said of it since."""
     flow = flows(on)

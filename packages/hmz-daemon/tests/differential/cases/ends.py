@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
-from . import case
+from . import case, why_ended
 from .chat import AGENT, ended, had, looked, standin
 from .epic import attached, rests
 
@@ -113,7 +113,24 @@ def each(
         rests(client, sub)
 
 
-@case(drives=True)
+@case(
+    drives=True,
+    differs={
+        **why_ended(
+            1,
+            "failed: EnvCommandFailed: 'sh -c echo said; exit 3' exited with status 3",
+        ),
+        **why_ended(
+            2,
+            "failed: EnvFileNotFound: could not read <root>/project/nowhere.txt: "
+            "No such file or directory",
+        ),
+        **why_ended(3, "budget: ends:ends: its budget's duration is spent"),
+        **why_ended(4, "budget: ends:ends: its budget's output tokens are spent"),
+        **why_ended(5, "budget: ends:ends: its budget's output tokens are spent"),
+        **why_ended(6, "budget: the turn ran past its deadline"),
+    },
+)
 def failing(on: Side) -> None:
     """A command that failed, a file that is not there, and each limit but that on cost."""
     client, sub = started(on)
@@ -130,7 +147,9 @@ def failing(on: Side) -> None:
     client.call("runs.list", workspace=str(on.project))
 
 
-@case(drives=True)
+@case(
+    drives=True, differs=why_ended(2, "budget: ends:ends: its budget's cost is spent")
+)
 def at_a_price(on: Side) -> None:
     """Epics of a model whose price is known, and one that spends more than it may."""
     priced(on)
@@ -146,7 +165,11 @@ def at_a_price(on: Side) -> None:
         r"/told/0/records/\d+(/.*)?": (
             "REQ-DAEMON-044: a turn is cancelled as it reports what cannot be priced",
             r"(?s).*",
-        )
+        ),
+        **why_ended(
+            1,
+            "refused: worker: what its turn spent cannot be counted, so cost=5 cannot hold it",
+        ),
     },
 )
 def at_no_price(on: Side) -> None:

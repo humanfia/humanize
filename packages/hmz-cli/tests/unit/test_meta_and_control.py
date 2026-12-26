@@ -65,6 +65,25 @@ def controller(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> mock.MagicMoc
     return client
 
 
+@pytest.fixture
+def shut(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A directory nobody may look in, of which the oldest Python taken says so by raising.
+
+    Python 3.13's `Path` does: later ones say that nothing is there.
+    """
+    held = tmp_path / "shut"
+    for name in ("exists", "is_dir", "is_file"):
+        looks = getattr(Path, name)
+
+        def refuses(at: Path, *args: Any, looks: Any = looks, **kwargs: Any) -> bool:
+            if held in at.parents:
+                raise PermissionError(errno.EACCES, "Permission denied", str(at))
+            return looks(at, *args, **kwargs)
+
+        monkeypatch.setattr(Path, name, refuses)
+    return held
+
+
 def _checks(
     capsys: pytest.CaptureFixture[str], *argv: str, status: int = 0
 ) -> dict[str, dict[str, str]]:
@@ -174,10 +193,57 @@ def test_doctor_takes_a_program_of_a_user_there_is_none_of_for_none(
 
 
 @pytest.mark.usefixtures("controller")
+@pytest.mark.parametrize("key", ["connector", "coganchor"])
+def test_doctor_takes_a_program_nobody_may_look_for_for_none(
+    key: str, shut: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    at = tmp_path / "config" / "hmz" / "settings.toml"
+    at.parent.mkdir(parents=True)
+    at.write_text(f'{key} = "{shut / key}"\n')
+    said = _checks(capsys)
+    assert str(shut) not in said[f"{key}s" if key == "connector" else key]["summary"]
+
+
+@pytest.mark.usefixtures("controller")
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="of systemd")
+def test_doctor_says_why_it_cannot_look_for_the_login_service(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    looks = Path.stat
+
+    def refuses(at: Path, *args: Any, **kwargs: Any) -> os.stat_result:
+        if at.name == "hmz-daemon.service":
+            raise PermissionError(errno.EACCES, "Permission denied", str(at))
+        return looks(at, *args, **kwargs)
+
+    assert _checks(capsys)["service"]["summary"] == "not installed"
+    monkeypatch.setattr(Path, "stat", refuses)
+    said = _checks(capsys)["service"]
+    assert (said["status"], "Permission denied" in said["summary"]) == ("warn", True)
+
+
+def test_doctor_waits_for_a_harness_driver_as_long_as_the_controller_does(
+    controller: mock.MagicMock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The controller answers without a driver that says nothing for 60 seconds."""
+    controller.harnesses.skills.side_effect = TimeoutError("no answer")
+    said = _checks(capsys)
+    assert controller.harnesses.skills.call_args.kwargs["wait"] > 60
+    assert said["harnesses"]["status"] == "warn"
+    assert "did not say" in said["harnesses"]["summary"]
+    # That it is silent about one is no silence about the other.
+    assert said["env-drivers"] == {
+        "name": "env-drivers",
+        "status": "ok",
+        "summary": "available: local, ssh",
+    }
+
+
+@pytest.mark.usefixtures("controller")
 def test_doctor_finds_the_coganchor_that_agents_are_run_with(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The one the setting names, else the wheel's for this machine; never one on `PATH`."""
+    """The one the setting names, else the wheel's for this machine; not one on `PATH`."""
     import importlib.util
     import platform
 
@@ -200,9 +266,16 @@ def test_doctor_finds_the_coganchor_that_agents_are_run_with(
     monkeypatch.setenv("PATH", str(other.parent))
     missing = _checks(capsys)["coganchor"]
     assert missing["status"] == "warn"
-    assert "no coganchor is built for this machine" in missing["summary"]
+    # The daemon runs it, and no fence here does.
+    assert str(other) in missing["summary"]
+    assert "agents on this machine cannot be fenced" in missing["summary"]
+    assert "`coganchor`" in missing["hint"]
 
     monkeypatch.setenv("PATH", str(tmp_path / "nowhere"))
+    missing = _checks(capsys)["coganchor"]
+    assert missing["status"] == "warn"
+    assert "no coganchor is built for this machine" in missing["summary"]
+
     built = tmp_path / "wheel" / "bin" / "linux-aarch64" / "coganchor"
     built.parent.mkdir(parents=True)
     built.touch()

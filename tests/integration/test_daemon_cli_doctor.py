@@ -122,8 +122,8 @@ def test_a_controller_that_answers_nothing_is_reported_with_the_rest(
     for name in ("harnesses", "env-drivers"):
         assert said[name]["status"] == "warn"
         assert "did not say" in said[name]["summary"]
-    # The second question is not waited out as well.
-    assert mute.asked() == ["harnesses.skills"]
+    # The second question is not waited out as well. The first is the one no driver is asked for.
+    assert mute.asked() == ["envdrivers.list"]
 
 
 @pytest.mark.parametrize("options", [[], ["--json"]], ids=["text", "json"])

@@ -380,22 +380,22 @@ impl Catalog {
     /// it is logged.
     pub fn fetch_every(&self) {
         for one in self.flowverses() {
-            if one.fetched && one.kind() == "git" && !git::is_untouched(&one.at) {
-                logs(format_args!(
-                    "{} is not fetched as the daemon starts: something may have been added, \
-                     changed or committed in {}, which fetching it by hand may write over",
-                    one.name,
-                    one.at.display()
-                ));
-                continue;
-            }
             if one.source.is_some() {
                 let done = during(cancelled().child_token(), || {
                     let turn = Turn::unasked(&self.kept(&one.name))?;
                     self.takes(&one.name, turn, false)
                 });
-                if let Some(why) = done.err().filter(|why| git::is_theirs(why)) {
-                    logs(format_args!("{} was not fetched: {why}", one.name));
+                match done {
+                    Err(why) if why == git::EDITED => logs(format_args!(
+                        "{} is not fetched as the daemon starts: something may have been added, \
+                         changed or committed in {}, which fetching it by hand may write over",
+                        one.name,
+                        one.at.display()
+                    )),
+                    Err(why) if git::is_theirs(&why) => {
+                        logs(format_args!("{} was not fetched: {why}", one.name));
+                    }
+                    _ => {}
                 }
             }
         }

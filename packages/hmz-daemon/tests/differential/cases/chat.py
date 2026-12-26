@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from sides import REPO
 
-from . import case
+from . import case, why_ended
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -450,7 +450,14 @@ def stopped(on: Side) -> None:
     client.until(ended)
 
 
-@case(drives=True)
+@case(
+    drives=True,
+    differs=why_ended(
+        2,
+        "failed: HarnessUnrecoverable: Command 'claude' returned non-zero exit status 9.",
+        "chat",
+    ),
+)
 def crashed(on: Side) -> None:
     on.program("claude", talker())
     client = on.start()

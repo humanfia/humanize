@@ -159,10 +159,17 @@ def seen(on: Side, name: str, slot: str = "") -> None:
 @case(
     drives=True,
     differs={
-        r"/calls/\d+/result/calls/\d+/(done|total)": (
+        r"/(calls/\d+/result|told/\d+/stands/calls)/calls/\d+/(done|total)": (
             "JSON has one kind of number: a whole one is the same with a point",
             lambda mine: float(mine) if isinstance(mine, int) else None,
-        )
+        ),
+        r"/told/\d+/stands/sessions/open": (
+            (
+                "docs/reference/events.md: `open` is the keys still open, which that of a session "
+                "the flow has let go of is not"
+            ),
+            lambda mine: mine[1:] if mine[:1] == ["<agent 1>/1"] else None,
+        ),
     },
 )
 def attached_to(on: Side) -> None:

@@ -45,7 +45,8 @@ def chosen() -> Path | None:
     if not said:
         return None
     path = Path(os.path.expanduser(said))  # noqa: PTH111 -- a `~` of nobody stays as it is
-    return path if path.is_file() else None
+    # Not `Path.is_file`, which raises on Python 3.13 where nobody may look.
+    return path if os.path.isfile(path) else None  # noqa: PTH113
 
 
 def _target() -> Path:

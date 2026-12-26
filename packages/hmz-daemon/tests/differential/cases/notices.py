@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from . import case
+from . import case, why_ended
 from .chat import AGENT, ended, standin
 from .epic import attached, flows, goes, rests
 
@@ -36,6 +36,13 @@ NAMED = (
     differs={
         r"/calls/\d+/(result|params)/sub|/told/\d+/records/\d+/sub": NAMED,
         r"/calls/\d+/error/message": NAMED,
+        **why_ended(
+            3,
+            "crashed: Traceback (most recent call last):\n  <frames>\n"
+            '  File "<root>/project/works/__init__.py", line 40, in works\n'
+            '    raise ValueError("no such thing")\nValueError: no such thing',
+        ),
+        **why_ended(4, "failed: FlowNotFound: it could not"),
     },
 )
 def told(on: Side) -> None:
