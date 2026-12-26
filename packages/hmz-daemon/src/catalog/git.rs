@@ -697,6 +697,8 @@ pub mod tests {
             let ran = Command::new("git")
                 .args(["-c", "user.name=t", "-c", "user.email=t@t.test"])
                 .args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"])
+                // Nor is any left at work there, whose files come and go under who copies it.
+                .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
                 .args(all)
                 .current_dir(&self.0)
                 .env("GIT_CONFIG_GLOBAL", "/dev/null")
