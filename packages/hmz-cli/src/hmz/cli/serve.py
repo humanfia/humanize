@@ -113,7 +113,9 @@ def recorded() -> tuple[int, str] | None:
     from hmz.cli._internal import where
 
     pid = where.held(where.at()).get("pid")
-    began = None if pid is None else since(pid)
+    if not isinstance(pid, int):
+        return None
+    began = since(pid)
     return None if began is None else (pid, began)
 
 

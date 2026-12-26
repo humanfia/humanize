@@ -508,7 +508,11 @@ def test_a_controller_is_told_from_what_is_left_of_it(
     from hmz.cli.serve import recorded, since
 
     running = subprocess.Popen(["sleep", "600"])
-    monkeypatch.setattr(_hmz_where, "held", lambda _: {"pid": running.pid})
+
+    def held(_: object) -> dict[str, int]:
+        return {"pid": running.pid}
+
+    monkeypatch.setattr(_hmz_where, "held", held)
     first = recorded()
     assert first is not None
     assert first == recorded()
