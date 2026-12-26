@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use async_trait::async_trait;
-use hmz_wire::flow::Moment;
+use hmz_wire::flow::{Hook, Moment};
 use hmz_wire::harness::{self, Kept, NativeCommand};
 use serde_json::{Map, Value};
 use tokio::sync::Notify;
@@ -425,6 +425,9 @@ impl AgentSession for FakeSession {
             lock(&self.script.closed).push(self.ident.clone());
             if let Some(me) = self.me.upgrade() {
                 let me: Arc<dyn AgentSession> = me;
+                if let Some(hook) = self.opening.hooks.get(Hook::SessionEnd) {
+                    let _ = hook.fire(me.clone(), Moment::SessionEnd {}).await;
+                }
                 self.opening.watch.closed(&me);
             }
         }

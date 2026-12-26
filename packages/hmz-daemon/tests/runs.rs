@@ -22,7 +22,7 @@ const FIVE: &str = "20260106T000000.000Z-eeeeee";
 /// Shaped as no known credential is, so that only an account's values say it is one.
 const SECRET: &str = "correct horse battery";
 
-/// INV-DAEMON-002: the epics of a workspace, newest first, filtered, counted and paged.
+/// The epics of a workspace, newest first, filtered, counted and paged.
 #[test]
 fn epics_are_listed_filtered_and_paged() {
     let home = Home::new();
@@ -93,7 +93,7 @@ fn names(said: &Value) -> Vec<&str> {
     runs.map(|one| one["name"].as_str().unwrap()).collect()
 }
 
-/// INV-DAEMON-002: a record that cannot be read is said to be there, and never read as none.
+/// A record that cannot be read is said to be there, and never read as none.
 #[test]
 fn an_epic_that_cannot_be_read_is_said() {
     let home = Home::new();
@@ -121,7 +121,7 @@ fn an_epic_that_cannot_be_read_is_said() {
     }
 }
 
-/// INV-DAEMON-002: epics that cannot be listed are said to be so, and never read as none.
+/// Epics that cannot be listed are said to be so, and never read as none.
 #[test]
 fn epics_that_cannot_be_listed_are_said() {
     let home = Home::new();
@@ -147,7 +147,7 @@ fn epics_that_cannot_be_listed_are_said() {
     assert_eq!(refused["error"]["data"], json!({"unreadable": true}));
 }
 
-/// INV-DAEMON-002: one epic whole: what it was given, opened, called and kept.
+/// One epic whole: what it was given, opened, called and kept.
 #[test]
 fn an_epic_is_shown_whole() {
     let home = Home::new();
@@ -881,7 +881,7 @@ fn usage_sums_what_epics_spent() {
     assert_eq!(whole["whole"]["runs"], 1, "of a workspace since removed");
 }
 
-/// INV-DAEMON-002: a start is found by what its starter called it, or said to be nowhere.
+/// A start is found by what its starter called it, or said to be nowhere.
 #[test]
 fn a_start_is_found_by_its_name() {
     let home = Home::new();

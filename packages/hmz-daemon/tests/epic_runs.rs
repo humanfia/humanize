@@ -567,7 +567,7 @@ fn req_daemon_014_a_runner_that_goes_has_its_epic_recorded_to_its_end() {
     );
 }
 
-/// INV-DAEMON-002: a start is nowhere only where every host of the workspace has said so. While
+/// A start is nowhere only where every host of the workspace has said so. While
 /// one does not answer it is not known where the start is, or a client would make it again.
 #[test]
 fn inv_daemon_002_a_start_is_not_absent_while_a_host_is_silent() {

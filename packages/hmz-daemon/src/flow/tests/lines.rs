@@ -202,6 +202,49 @@ async fn a_line_too_long_closes_its_connection_and_a_blob_carries_what_no_line_d
     ran.await.unwrap();
 }
 
+/// REQ-FLOW-018: a blob not written to its end, or not the bytes it was said to be, is taken by no
+/// call: what names it is refused, and does nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_blob_that_is_not_whole_is_taken_by_no_call() {
+    use base64::Engine as _;
+    let bench = Bench::with(
+        json!({"agents": [agent("worker", json!(null))]}),
+        FakeAgent::new("Fake1", []),
+    );
+    let spec = bench.launch.spec.clone();
+    let agents = bench.agent.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        let worker = &call["agents"]["worker"]["agent"];
+        let session = wire.opens(worker).await?;
+        let whole = "x".repeat(100_000);
+        let sha256 = hex::encode(Sha256::digest(&whole));
+        // The second is as long as it says, and another text.
+        for (of, written) in [("x", 45_056), ("y", whole.len())] {
+            let made = json!({"size": whole.len(), "sha256": sha256});
+            let blob = wire.call("blob.create", made).await?["id"].clone();
+            let mut at = 0;
+            while at < written {
+                let some = (written - at).min(32_768);
+                let data = base64::engine::general_purpose::STANDARD.encode(of.repeat(some));
+                let piece = json!({"blob": blob, "offset": at, "data": data});
+                wire.call("blob.write", piece).await?;
+                at += some;
+            }
+            let prompt = json!({"$blob": {"id": blob, "size": whole.len(), "sha256": sha256}});
+            let turn = json!({
+                "agent": worker, "session": session, "prompt": prompt,
+                "default_env": call["default_env"]["env"],
+            });
+            let why = wire.call("agent.run", turn).await.unwrap_err();
+            assert_eq!((why.code, why.kind()), (409, "Conflict"), "{of}");
+            assert!(agents.asked().is_empty(), "{of}");
+        }
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+}
+
 /// REQ-FLOW-017: a call is given up once, whoever gives it up again: what a flow does to end
 /// would be given up too.
 #[tokio::test]

@@ -428,3 +428,33 @@ async fn a_turn_fails_with_the_very_exception_of_its_hook() {
     });
     ran.await.unwrap();
 }
+
+/// REQ-FLOW-030: what a flow hung on the end of a session is over before its call has ended.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_has_ended_once_what_hears_its_sessions_end_answered() {
+    let bench = Bench::with(
+        json!({"agents": [agent("worker", json!(null))]}),
+        FakeAgent::new("Fake1", []),
+    );
+    let spec = bench.launch.spec.clone();
+    let heard = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hears = heard.clone();
+    let wire = Wire::default().answers("hook.fire", move |said| {
+        assert_eq!(said["moment"]["hook"], "session_end");
+        std::thread::sleep(Duration::from_millis(500));
+        hears.store(true, std::sync::atomic::Ordering::SeqCst);
+        Ok(json!({"hook": "session_end"}))
+    });
+    let ran = bench.runs_with(wire, |wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        let worker = &call["agents"]["worker"]["agent"];
+        let hang = json!({"agent": worker, "hook": "session_end", "hung": true});
+        wire.call("agent.hook", hang).await?;
+        let session = wire.opens(worker).await?;
+        wire.turns(&call, (worker, &session), json!(null)).await?;
+        wire.ends(&call, true).await?;
+        assert!(heard.load(std::sync::atomic::Ordering::SeqCst));
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+}
