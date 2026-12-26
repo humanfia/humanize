@@ -243,7 +243,11 @@ def test_a_harness_that_takes_no_word_is_sent_none(
 ) -> None:
     lacking(package, "steering")
     put: list[str] = []
-    monkeypatch.setattr(Turn, "steered", lambda _turn, text: put.append(text))
+
+    def steered(_turn: Turn, text: str) -> None:
+        put.append(text)
+
+    monkeypatch.setattr(Turn, "steered", steered)
     with serving(package):
         owner = Owner(package)
         assert owner.start("session.open", **opening(tmp_path)).result() == {}
