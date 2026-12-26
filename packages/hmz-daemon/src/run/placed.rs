@@ -162,3 +162,30 @@ async fn a_flow_given_no_environment_goes_where_it_says() {
     let launch = starts(&[LAB], json!({}), json!({})).await;
     assert_eq!(place(launch.unwrap()), "");
 }
+
+/// REQ-DAEMON-013, REQ-FLOW-009: a `LocalEnv` role is where the flow runs, and is never gone from
+/// there to a machine opted in; one given is taken, and held to its driver, as any other role is.
+#[tokio::test]
+async fn a_role_of_the_flows_own_environment_is_moved_by_who_starts_it_alone() {
+    let own = |more: Value| {
+        let mut said = json!({"local": true});
+        let all = said.as_object_mut().unwrap();
+        all.extend(more.as_object().unwrap().clone());
+        json!({"envs": [env("repo", said), env("docs", json!({"local": true}))]})
+    };
+    let launch = starts(&[LAB, MORE], own(json!({})), json!({})).await;
+    assert_eq!(launch.unwrap().envs, []);
+    let given = |role: &str| json!({"envs": {role: "ssh@prod/x"}, "flow_env": "local/tmp"});
+    let launch = starts(&[PROD, LAB], own(json!({})), given("repo")).await;
+    let launch = launch.unwrap();
+    assert_eq!(launch.envs, [("repo".to_owned(), "ssh@prod/x".to_owned())]);
+    assert_eq!(launch.flow_env.as_deref(), Some("local/tmp"));
+    assert_eq!(others(&launch), []);
+    let bound = own(json!({"driver": "docker"}));
+    let why = starts(&[PROD, BOX], bound, given("repo")).await;
+    let refused = "put: 'repo' is typed as docker's own, and cannot be given a ssh environment";
+    assert_eq!(why.unwrap_err().message, refused);
+    let why = starts(&[PROD], own(json!({})), given("zed")).await;
+    let refused = "put has no environment role 'zed'; available roles are 'repo', 'docs'";
+    assert_eq!(why.unwrap_err().message, refused);
+}

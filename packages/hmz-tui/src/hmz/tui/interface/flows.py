@@ -1011,7 +1011,8 @@ class _Flows(_Chats):
             envs={
                 role: spec
                 for role, spec in self._envs.items()
-                if self._declared is None or role in self._declared.places
+                if self._declared is None
+                or role in (*self._declared.places, *self._declared.own)
             },
             params=self._params.model_dump(mode="json")
             if self._params is not None

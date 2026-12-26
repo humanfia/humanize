@@ -287,23 +287,13 @@ impl Binding<'_> {
         for (name, said) in given {
             let quoted = quoted(name);
             let Some(role) = declared(spec, name) else {
-                let open = spec
-                    .envs
-                    .iter()
-                    .filter(|one| !one.local)
-                    .map(|one| &one.name);
+                let open = spec.envs.iter().map(|one| &one.name);
                 let open = open.chain(spec.pools.iter().map(|one| &one.name));
                 return Err(refused(format!(
                     "{named} has no environment role {quoted}; available roles are {}",
                     roles(open.map(String::as_str))
                 )));
             };
-            if role.local {
-                return Err(refused(format!(
-                    "{named}: {quoted} is the workspace the run started in and cannot be set \
-                     with -e"
-                )));
-            }
             let Some(said) = said.as_str() else {
                 return Err(refused("envs is each role's spec, as text."));
             };
@@ -317,6 +307,7 @@ impl Binding<'_> {
             }
             held.push(read);
         }
+        // One of the flow's own environment is that where nobody gives it another.
         let asked = spec.envs.iter().filter(|one| one.required && !one.local);
         let pools = spec.pools.iter().filter(|one| one.required);
         let asked = asked.map(|one| (&one.name, one));
