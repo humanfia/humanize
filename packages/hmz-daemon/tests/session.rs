@@ -420,7 +420,8 @@ fn a_daemon_that_cannot_be_named_says_the_whole_of_why() {
     refused(&mut others[2], why);
 }
 
-/// The same where its name cannot be written down: it says what was being written.
+/// The same where its name cannot be written down: it says what was being written. On Linux alone
+/// one process sets how much another may write.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_daemon_whose_name_cannot_be_written_says_to_what() {

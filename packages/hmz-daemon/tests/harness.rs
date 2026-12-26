@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use common::drivers::Driver;
-use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
+use common::{DaemonGuard, IsolatedEnv, RpcClient, double, processes};
 
 /// One chat with the double, in a home of its own.
 struct Chat {
@@ -16,10 +16,6 @@ struct Chat {
     slot: Value,
     sub: Value,
     env: IsolatedEnv,
-    #[cfg_attr(
-        not(target_os = "linux"),
-        expect(dead_code, reason = "it is ended with this")
-    )]
     daemon: DaemonGuard,
 }
 
@@ -206,39 +202,42 @@ fn req_hrndrv_020_an_agent_no_harness_takes_opens_no_session() {
     assert!(!heard.contains("session.open"), "{heard}");
 }
 
+/// Every file a process has in its memory.
+#[cfg(target_os = "linux")]
+fn maps(pid: i32) -> String {
+    std::fs::read_to_string(format!("/proc/{pid}/maps")).unwrap()
+}
+
+#[cfg(target_os = "macos")]
+fn maps(pid: i32) -> String {
+    let mut asks = std::process::Command::new("/usr/sbin/lsof");
+    let asks = asks.args(["-a", "-d", "txt", "-Fn", "-p", &pid.to_string()]);
+    String::from_utf8(asks.output().unwrap().stdout).unwrap()
+}
+
 /// INV-DAEMON-007, REQ-DAEMON-016: a driver's code runs in a process of its own, told that the
 /// runner is its owner, and none of it is in the memory of the runner or the daemon.
-#[cfg(target_os = "linux")]
 #[test]
 fn inv_daemon_007_no_driver_runs_in_the_daemon() {
     let mut chat = Chat::start("wait");
     chat.hears("text");
     let held = chat.client.does("hosts.list", json!({}));
-    let runner = held["held"][0]["pid"].as_u64().unwrap();
+    let runner = held["held"][0]["pid"].as_i64().unwrap();
     let owner = &chat.heard("driver.hello")[0]["owner"];
-    assert_eq!(owner["pid"].as_u64(), Some(runner), "{owner}");
-    let daemon = chat.daemon.0.id().into();
+    assert_eq!(owner["pid"].as_i64(), Some(runner), "{owner}");
+    let runner = i32::try_from(runner).unwrap();
+    let daemon = i32::try_from(chat.daemon.0.id()).unwrap();
     assert_ne!(runner, daemon);
     for pid in [runner, daemon] {
-        let maps = std::fs::read_to_string(format!("/proc/{pid}/maps")).unwrap();
+        let maps = maps(pid);
+        assert!(maps.contains("hmz-daemon"), "{maps}");
         for code in ["python", "harnessdrivers", ".py"] {
             assert!(!maps.contains(code), "{pid} maps {code}");
         }
     }
-    let drives = |pid: &str| {
-        let at = std::path::Path::new("/proc").join(pid);
-        let ran = std::fs::read(at.join("cmdline")).unwrap_or_default();
-        let ran = String::from_utf8_lossy(&ran).contains("harness_driver.py");
-        let stat = std::fs::read_to_string(at.join("stat")).unwrap_or_default();
-        let parent = stat
-            .rsplit(") ")
-            .next()
-            .and_then(|one| one.split(' ').nth(1));
-        ran && parent == Some(&runner.to_string())
-    };
-    let all = std::fs::read_dir("/proc").unwrap().flatten();
-    let all = all.filter(|one| drives(&one.file_name().to_string_lossy()));
-    assert_eq!(all.count(), 1);
+    let all = processes::children(runner);
+    let drives = all.iter().filter(|one| one.1.contains("harness_driver.py"));
+    assert_eq!(drives.count(), 1, "{all:?}");
 }
 
 /// REQ-DAEMON-041, REQ-DAEMON-043: a nous set between two turns of a chat is what the next one

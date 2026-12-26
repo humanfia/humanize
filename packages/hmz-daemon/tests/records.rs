@@ -456,7 +456,8 @@ fn says(what: &str) {
     std::io::stdout().flush().unwrap();
 }
 
-/// What a process of a test's own runs, and no test by itself.
+/// What a process of a test's own runs, and no test by itself. A process is cut at one call of
+/// many, or has that one fail, by seccomp: no other system has the like.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 const RENAMES: &[i64] = &[libc::SYS_rename, libc::SYS_renameat, libc::SYS_renameat2];
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -904,7 +905,8 @@ fn a_pick_up_not_put_in_place_leaves_nothing() {
     machine.resumes(&epic).unwrap();
 }
 
-/// REQ-DAEMON-029: an epic made where nothing says which file its lock is has none, and says so;
+/// REQ-DAEMON-029: an epic made where nothing says which file its lock is, by the handle that
+/// Linux alone gives one, has none, and says so;
 /// one that would go on from another is refused, and that one is left to be picked up.
 #[cfg(target_os = "linux")]
 #[test]

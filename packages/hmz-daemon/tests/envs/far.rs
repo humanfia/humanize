@@ -72,7 +72,8 @@ impl There {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_reached_says_what_it_has_and_where_an_agent_is_anchored() {
     let there = there("b").await;
-    let cpus = there.runs("nproc").await.unwrap().1;
+    let asked = "nproc 2>/dev/null || getconf _NPROCESSORS_ONLN";
+    let cpus = there.runs(asked).await.unwrap().1;
 
     let open = &there.double.asked("anchors.open")[0];
     let whole = json!({"target": "ssh://box", "exports": [{"virtual": "/", "real": "/"}]});

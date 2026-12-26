@@ -253,7 +253,7 @@ fn req_daemon_042_a_failed_install_leaves_what_was_there() {
         assert_eq!(is(), "1");
         assert_eq!(at.parent().unwrap().read_dir().unwrap().count(), 1);
     };
-    symlink("/etc/hostname", from.join("link")).unwrap();
+    symlink("/etc/hosts", from.join("link")).unwrap();
     fails("driver contains a symbolic link: ");
     std::fs::remove_file(from.join("link")).unwrap();
     own(&from, "env", "one", "exec.setup = [\"false\"]");

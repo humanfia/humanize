@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use crate::machine::Machine;
 use crate::running::going;
-use crate::{MIB, b64, bytes, put, sha};
+use crate::{DIGESTS, MIB, b64, bytes, put, sha};
 
 #[tokio::test]
 async fn a_directory_is_listed_and_a_path_stated() {
@@ -156,7 +156,8 @@ async fn a_file_too_large_to_hold_is_read_where_it_is() {
         (bytes(&last["data"]), &last["eof"]),
         (b"\0end\xff".to_vec(), &json!(true))
     );
-    let etag = std::process::Command::new("sha256sum")
+    let etag = std::process::Command::new(DIGESTS[0])
+        .args(&DIGESTS[1..])
         .arg("--")
         .arg(&at)
         .output()

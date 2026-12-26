@@ -4,6 +4,7 @@
 pub mod contract;
 pub mod drivers;
 pub mod flows;
+pub mod processes;
 pub mod pythons;
 
 use std::collections::VecDeque;
@@ -233,7 +234,19 @@ impl DaemonGuard {
     }
 }
 
+/// What the system says a process does: where each of its threads is.
+#[cfg(target_os = "macos")]
+fn doing(pid: u32) -> String {
+    let mut asks = Command::new("/usr/bin/sample");
+    let asks = asks.args([&pid.to_string(), "1", "-file", "/dev/stdout"]);
+    asks.output().map_or_else(
+        |why| why.to_string(),
+        |said| String::from_utf8_lossy(&said.stdout).into_owned(),
+    )
+}
+
 /// What the system says a process does: the signals it heeds, and what each thread waits in.
+#[cfg(target_os = "linux")]
 fn doing(pid: u32) -> String {
     let at = PathBuf::from(format!("/proc/{pid}"));
     let status = std::fs::read_to_string(at.join("status")).unwrap_or_default();

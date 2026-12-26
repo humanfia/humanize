@@ -398,7 +398,7 @@ fn worker(bin: &Path) {
 fn ends(env: &IsolatedEnv, on_path: &Path, mut command: Command, runs: &str) -> Value {
     let path = format!("{}:/usr/local/bin:/usr/bin:/bin", on_path.display());
     // A shell that says nothing of the environment to take.
-    command.env("PATH", path).env("SHELL", "/bin/false");
+    command.env("PATH", path).env("SHELL", "/usr/bin/false");
     let _daemon = env.spawns(command);
     let mut client = RpcClient::connect(&env.sock());
     client.hello();

@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
 REPO = Path(__file__).resolve().parents[4]
 ORACLE = REPO / "target/oracle"
@@ -70,8 +70,31 @@ def listener(at: Path) -> int | None:
             reached.connect(str(at))
         except OSError:
             return None
+        if sys.platform == "darwin":
+            # `SOL_LOCAL` and `LOCAL_PEERPID`, which Python does not name.
+            return reached.getsockopt(0, 2)
         said = reached.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
         return struct.unpack("3i", said)[0]
+
+
+def environments() -> Iterator[tuple[int, bytes]]:
+    """What every process of whoever runs this was started with, by its pid.
+
+    A Mac tells it of no program of its own, and with the arguments before it.
+    """
+    if sys.platform == "darwin":
+        said = subprocess.run(
+            ["ps", "-AEww", "-o", "pid=", "-o", "command="],
+            check=True,
+            capture_output=True,
+        )
+        for line in said.stdout.splitlines():
+            pid, _, rest = line.strip().partition(b" ")
+            yield int(pid), rest
+        return
+    for one in Path("/proc").glob("[0-9]*/environ"):
+        with contextlib.suppress(OSError):
+            yield int(one.parent.name), one.read_bytes()
 
 
 class Elsewhere(Exception):  # noqa: N818 -- nothing failed
@@ -244,10 +267,10 @@ class Side:
         """The process groups of everything still running in this home."""
         mine = f"XDG_RUNTIME_DIR={self.runtime}".encode()
         found = set()
-        for one in Path("/proc").glob("[0-9]*/environ"):
-            with contextlib.suppress(OSError):
-                if mine in one.read_bytes().split(b"\0"):
-                    found.add(os.getpgid(int(one.parent.name)))
+        for pid, said in environments():
+            if mine in re.split(rb"[\0 ]", said):
+                with contextlib.suppress(OSError):
+                    found.add(os.getpgid(pid))
         return found - {os.getpgid(0)}
 
     # What a case sets up before it starts the daemon.

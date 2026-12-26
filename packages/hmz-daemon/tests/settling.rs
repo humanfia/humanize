@@ -257,15 +257,26 @@ fn req_daemon_026_what_cannot_be_settled_is_tried_again() {
     assert_eq!(opens(), next);
 }
 
+/// What takes nothing that is written to it, as a file of a full disk.
+#[cfg(target_os = "linux")]
+fn full() -> std::fs::File {
+    let full = std::fs::OpenOptions::new().write(true).open("/dev/full");
+    full.unwrap()
+}
+
+/// A Mac has no such file, and refuses what is written to a pipe nobody reads.
+#[cfg(target_os = "macos")]
+fn full() -> std::os::fd::OwnedFd {
+    nix::unistd::pipe().unwrap().1
+}
+
 /// REQ-DAEMON-026: a daemon whose log cannot be written, its disk being full, settles what died
 /// and starts the next all the same.
-#[cfg(target_os = "linux")]
 #[test]
 fn req_daemon_026_a_log_that_cannot_be_written_keeps_nobody_out() {
     let mut home = Home::new();
     home.daemon.take();
-    let full = std::fs::OpenOptions::new().write(true).open("/dev/full");
-    home.daemon = Some(home.env.spawn_logging(home.env.cmd(), full.unwrap().into()));
+    home.daemon = Some(home.env.spawn_logging(home.env.cmd(), full().into()));
     let mut client = home.client();
     let mut opens = || {
         let said = client.does("hosts.open", home.at(""));
@@ -281,19 +292,17 @@ fn req_daemon_026_a_log_that_cannot_be_written_keeps_nobody_out() {
 
 /// REQ-DAEMON-015: a runner that cannot hold its slot says why to whoever started it, though its
 /// log cannot be written.
-#[cfg(target_os = "linux")]
 #[test]
 fn req_daemon_015_a_runner_says_why_it_goes_with_no_log() {
     let home = Home::new();
     let said = home.client().does("hosts.open", home.at(""));
-    let full = std::fs::OpenOptions::new().write(true).open("/dev/full");
     // The descriptor it tells is one of its own, above the three every program has.
     let mut runner = std::process::Command::new("sh");
     let set = home.env.cmd();
     runner.envs(set.get_envs().filter_map(|(name, to)| Some((name, to?))));
     runner.args(["-c", r#"exec "$0" "$@" 3>&1"#, common::daemon_bin()]);
     runner.args(["runner", "--slot", "", "--ready-fd", "3", "--workspace"]);
-    let ran = runner.arg(home.workspace()).stderr(full.unwrap()).output();
+    let ran = runner.arg(home.workspace()).stderr(full()).output();
     let ran = ran.unwrap();
     let why = String::from_utf8(ran.stdout).unwrap();
     let held = format!(" is held by pid {}\n", said["pid"]);

@@ -11,6 +11,7 @@ use std::process::Command;
 use serde_json::{Value, json};
 
 use chatting::{Chat, Home, eventually, refused};
+use common::processes::is_there;
 
 fn events(written: &[Value]) -> Vec<&str> {
     let events = written.iter().map(|one| one["event"].as_str().unwrap());
@@ -116,8 +117,8 @@ fn req_daemon_032_a_conversation_lost_between_turns_takes_what_is_said() {
 fn left(home: &Home) {
     let pid = home.env.tmp.path().join(".talker/pid");
     let pid = eventually("its pid", || std::fs::read_to_string(&pid).ok());
-    let process = Path::new("/proc").join(pid);
-    eventually("gone", || (!process.exists()).then_some(()));
+    let pid = pid.trim().parse().unwrap();
+    eventually("gone", || (!is_there(pid)).then_some(()));
 }
 
 /// REQ-DAEMON-032: the person may stop what they said while another conversation is being opened

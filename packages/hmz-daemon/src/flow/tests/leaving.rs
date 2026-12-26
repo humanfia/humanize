@@ -27,6 +27,24 @@ sleep 600 & echo $! > child; echo $$ > pid; mv pid up
 wait
 ";
 
+/// A program run in a session of its own under the number it was started with, as `setsid` runs
+/// one, and one waited for by the leader of a group of its own, as `timeout` does: a Mac has
+/// neither.
+const IN_A_SESSION: &str = "import os, sys
+os.setsid()
+os.execvp(sys.argv[1], sys.argv[1:])";
+const IN_A_GROUP: &str = "import os, subprocess, sys
+os.setpgid(0, 0)
+sys.exit(subprocess.call(sys.argv[1:]))";
+
+/// A program that says its number in `away` once it is in a session of its own.
+const LEAVES: &str = "import os
+os.setsid()
+with open('leaves', 'w') as said:
+    print(os.getpid(), file=said)
+os.rename('leaves', 'away')
+os.execvp('sleep', ['sleep', '600'])";
+
 fn numbered(at: &std::path::Path) -> i32 {
     std::fs::read_to_string(at).unwrap().trim().parse().unwrap()
 }
@@ -92,13 +110,14 @@ async fn a_worker_goes_with_the_process_group_of_its_runner() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_that_is_killed_takes_what_it_started_with_it() {
     let mut bench = Bench::new(json!({}));
-    let blocks = format!("setsid sleep 600 & echo $! > away; {BLOCKS}");
+    let blocks = format!("python3 -c \"{LEAVES}\" & {BLOCKS}");
     bench.launch.flow.exec = Some(vec!["/bin/sh".into(), "-c".into(), blocks]);
     let at = bench.launch.flow.at.clone();
     let mut other = Command::new("/bin/sleep").arg("600").spawn().unwrap();
     let running = bench.loads().await.unwrap();
     let ran = tokio::spawn(running.clone().run(bench.told.clone()));
     until("the worker is up", || at.join("up").exists()).await;
+    until("what is to leave has left", || at.join("away").exists()).await;
     let (worker, child) = (numbered(&at.join("up")), numbered(&at.join("child")));
     let away = numbered(&at.join("away"));
     running.stop();
@@ -122,11 +141,12 @@ async fn a_worker_that_is_killed_takes_what_it_started_with_it() {
 /// started in a group of its own.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_in_a_group_of_its_own_is_killed() {
-    for leaves in [&["setsid"][..], &["timeout", "600"]] {
+    for leaves in [IN_A_SESSION, IN_A_GROUP] {
         let mut bench = Bench::new(json!({}));
-        let blocks = ["/bin/sh", "-c", BLOCKS];
-        let exec = leaves.iter().chain(&blocks).map(|one| (*one).to_owned());
-        bench.launch.flow.exec = Some(exec.collect());
+        // `python3` by itself is the daemon's own.
+        let runs_it = ["/usr/bin/env", "python3", "-c", leaves];
+        let exec = runs_it.into_iter().chain(["/bin/sh", "-c", BLOCKS]);
+        bench.launch.flow.exec = Some(exec.map(str::to_owned).collect());
         let at = bench.launch.flow.at.clone();
         let running = bench.loads().await.unwrap();
         let ran = tokio::spawn(running.clone().run(bench.told.clone()));
