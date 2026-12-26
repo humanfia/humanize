@@ -224,10 +224,8 @@ impl FakeSession {
             "stop" => {
                 // As the controller does, which knows no more of one it stopped.
                 let one = state.running.remove(name).filter(|one| !one.ended);
-                let one = one.ok_or_else(|| unknown(kind, name))?;
-                if let Some(to) = one.to {
-                    let _ = to.send(closed());
-                }
+                let mut one = one.ok_or_else(|| unknown(kind, name))?;
+                one.tells("exited", json!({ "signal": libc::SIGKILL }));
             }
             _ => {}
         }
