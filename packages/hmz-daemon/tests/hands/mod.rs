@@ -42,9 +42,11 @@ impl Lane {
         let settings = "prices = \"\"\nreleases = \"\"\n[chat]\ntitles = false\n";
         std::fs::write(env.settings_toml(), settings).unwrap();
         let harness = env.data.join("hmz/harnessdrivers/hands");
+        // The double it is over, and what that one goes by, but for the manifest.
+        copies(&double("harness"), &harness);
+        let base = harness.join("base.py");
+        std::fs::rename(harness.join("harness_driver.py"), base).unwrap();
         copies(&double("hands"), &harness);
-        let base = double("harness").join("harness_driver.py");
-        std::fs::copy(base, harness.join("base.py")).unwrap();
         copies(&double("hands").join("flow"), &env.workspace.join("hands"));
         let daemon = Some(env.spawn_foreground());
         Self {

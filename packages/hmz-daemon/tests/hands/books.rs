@@ -138,6 +138,20 @@ impl Books {
         told
     }
 
+    /// Whether a line is in the prompt of a turn nothing was ever heard of: its process went, or
+    /// it was stopped, as it was asked for, and whether an agent had it nobody can say.
+    fn is_unheard(&self, line: &str) -> bool {
+        let is_of = |one: &&Value, kind: &str| one["type"] == "event" && one["kind"] == kind;
+        let begins = |one: &Value| is_of(&one, "begins") && text(one, "text").contains(line);
+        let Some(at) = self.story.iter().rposition(begins) else {
+            return false;
+        };
+        let turn = self.story[at + 1..].iter();
+        let turn = turn.filter(|one| one["key"] == self.story[at]["key"]);
+        let mut turn = turn.take_while(|one| !is_of(one, "ends"));
+        !turn.any(|one| is_of(&one, "text"))
+    }
+
     /// Holds all of it to what is stated.
     pub fn balance(&self, hands: &[Hand]) {
         let done = || hands.iter().flat_map(|one| &one.done);
@@ -193,7 +207,7 @@ impl Books {
         assert_eq!(fates.len(), 1, "settled once: {}", why());
         assert!(told.len() <= 1, "told once at most: {}", why());
         let is_told = match fates[0] {
-            Fate::Said => Some(true),
+            Fate::Said => (!self.is_unheard(line)).then_some(true),
             // In a chat it is what its next turn is about.
             Fate::Next if is_chat => None,
             Fate::Next | Fate::Answer | Fate::Unsaid | Fate::Dropped => Some(false),
