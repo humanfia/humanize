@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
 
     import pytest
-    from playwright.sync_api import Locator, Page, WebSocketRoute
+    from playwright.sync_api import FloatRect, Locator, Page, WebSocketRoute
 
     from hmz.web.site import Site
     from tests.support.doubles_web import Session
@@ -282,6 +282,63 @@ def kept(page: Page, *entries: dict[str, Any]) -> None:
     again(page)
 
 
+def comes(page: Page, so: Callable[[], object]) -> None:
+    """Waits, half a minute at most, until something is so."""
+    until = time.monotonic() + 30
+    while not so():
+        assert time.monotonic() < until, "it never came to be so"
+        page.wait_for_timeout(50)
+
+
+@contextlib.contextmanager
+def toasted(page: Page, said: str = "") -> Generator[None]:
+    """Does what has the page say `said` in a toast, or anything where none, and waits until it has.
+
+    Every toast is written down from before it is done: one stands for a moment, which a test
+    that looks for it afterwards may come too late for.
+    """
+    page.evaluate(
+        """() => {
+          window.hmzToasted?.watcher.disconnect()
+          const seen = []
+          const watcher = new MutationObserver((changes) => {
+            for (const one of changes.flatMap((change) => [...change.addedNodes])) {
+              if (!(one instanceof Element)) continue
+              for (const toast of [one, ...one.querySelectorAll('*')]) {
+                if (toast.matches('.toast')) seen.push(toast.textContent)
+              }
+            }
+          })
+          watcher.observe(document.body, { childList: true, subtree: true })
+          window.hmzToasted = { seen, watcher }
+        }"""
+    )
+    yield
+    seen: list[str] = []
+
+    def is_said() -> bool:
+        seen[:] = page.evaluate("window.hmzToasted.seen")
+        return said in seen if said else bool(seen)
+
+    try:
+        comes(page, is_said)
+    except AssertionError as why:
+        raise AssertionError(f"no toast said {said!r}, but {seen!r}") from why
+
+
+def drawn(target: Locator) -> FloatRect:
+    """Where something is drawn, once it is: an element drawn anew as it is measured is nowhere."""
+    found: list[FloatRect | None] = [None]
+
+    def measured() -> bool:
+        found[0] = target.bounding_box()
+        return found[0] is not None
+
+    comes(target.page, measured)
+    assert found[0]
+    return found[0]
+
+
 def _lines(buffer: bytearray, message: str | bytes) -> Iterator[tuple[bytes, Any]]:
     """Each whole line of the bytes heard so far, and what it says, as `/rpc` carries them."""
     buffer.extend(message.encode() if isinstance(message, str) else message)
@@ -349,8 +406,7 @@ class Wire:
 
     def waits(self, page: Page) -> None:
         """Waits until a call held back is waiting."""
-        while not self.waiting:
-            page.wait_for_timeout(50)
+        comes(page, lambda: self.waiting)
 
     def lets_through(self) -> None:
         """Sends Local every call held back, and holds back no more."""
@@ -362,8 +418,7 @@ class Wire:
 
     def answer(self, page: Page, method: str, result: Any) -> None:
         """Answers the first call of `method` faked to be answered later, once one is made."""
-        while not any(one == method for one, _ in self._later):
-            page.wait_for_timeout(50)
+        comes(page, lambda: any(one == method for one, _ in self._later))
         at = next(i for i, (one, _) in enumerate(self._later) if one == method)
         _, ident = self._later.pop(at)
         assert self._page is not None
@@ -375,8 +430,7 @@ class Wire:
 
     def tell(self, page: Page, notice: dict[str, Any]) -> None:
         """Tells the page a notice of Local's, once it follows Local's notices."""
-        while not self.sub:
-            page.wait_for_timeout(50)
+        comes(page, lambda: self.sub)
         assert self._page is not None
         self._page.send(
             line(

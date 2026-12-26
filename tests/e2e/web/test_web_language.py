@@ -186,9 +186,11 @@ def test_what_every_view_shares_is_said_in_the_pages_language(
         # What index.html says in English before any script runs is said in the language.
         expect(page.locator("a.skip")).to_have_text(skip)
         expect(page.locator("#sidebar")).to_have_attribute("aria-label", sidebar)
-        # An effort is the page's own word; a harness and a model keep their vendor's name.
+        # An effort is the page's own word; a harness and a model keep their vendor's name, a
+        # harness's as the daemon says it, which one just started takes a while to.
         said = page.evaluate(
             """async () => {
+              await (await import('/pickers.js')).readHarnesses()
               const names = await import('/names.js')
               const places = await import('/places.js')
               return [names.effortName('xhigh'), names.harnessName('claude'),

@@ -265,18 +265,20 @@ def _between_turns(status: dict[str, Any]) -> bool:
 
 
 @pytest.fixture
-def folds_fast(_machine_temp: None, _humanize_home: None) -> Iterator[None]:
-    """Puts a chat nobody reads away within a second of its turn's end, not a minute.
+def folding(_machine_temp: None, _humanize_home: None) -> Iterator[threading.Event]:
+    """Puts a chat nobody reads away within a second of its turn's end, once this is set.
 
     A daemon folds one after a minute (REQ-DAEMON-032). Closing its host leaves the same
     behind it: a chat at rest, its record ended, which carries on when it is spoken to.
     """
     from hmz.sdk._internal.reach import local
 
-    over = threading.Event()
+    begun, over = threading.Event(), threading.Event()
 
     def folds() -> None:
         while not over.wait(0.3):
+            if not begun.is_set():
+                continue
             with contextlib.suppress(OSError):
                 for host in local.daemons():
                     if host.slot.startswith("chat:") and _between_turns(host.status()):
@@ -285,7 +287,13 @@ def folds_fast(_machine_temp: None, _humanize_home: None) -> Iterator[None]:
     thread = threading.Thread(target=folds, daemon=True, name="folds-fast")
     thread.start()
     try:
-        yield
+        yield begun
     finally:
         over.set()
         thread.join(_PATIENCE)
+
+
+@pytest.fixture
+def folds_fast(folding: threading.Event) -> None:
+    """Puts a chat nobody reads away within a second of its turn's end, all through the test."""
+    folding.set()

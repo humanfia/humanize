@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from playwright.sync_api import expect
 
-from tests.e2e.web.doubles_browser import ENGINES, Wire, go, line, opened
+from tests.e2e.web.doubles_browser import ENGINES, Wire, drawn, go, line, opened
 from tests.support.doubles_core import install
 from tests.support.doubles_web import served
 
@@ -155,9 +155,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Pa
 
 def _box(page: Page, selector: str) -> FloatRect:
     """Where an element is drawn, in CSS pixels."""
-    box = page.locator(selector).bounding_box()
-    assert box is not None, selector
-    return box
+    return drawn(page.locator(selector))
 
 
 class _ChatWire(Wire):

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import expect
 
-from tests.e2e.web.doubles_browser import ENGINES, another, kept, opened
+from tests.e2e.web.doubles_browser import ENGINES, another, kept, opened, toasted
 from tests.support.doubles_core import install
 from tests.support.doubles_web import served
 
@@ -93,9 +93,9 @@ def test_the_bar_names_the_daemon_and_its_picker_switches(
         expect(daemons.locator(".choice-label")).to_have_text(
             ["Local", "farm", "Connect", "lab", "Manage"]
         )
-        daemons.get_by_role("menuitem", name="Connect").click()
-        expect(picker).to_have_count(0)
-        expect(page.locator(".toast")).to_have_text("Connecting farm")
+        with toasted(page, "Connecting farm"):
+            daemons.get_by_role("menuitem", name="Connect").click()
+            expect(picker).to_have_count(0)
 
         # One popup at a time: the box's menu opened by the keyboard, with no press outside
         # the picker, shuts the picker and the menu open beside it.

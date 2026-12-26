@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.web.doubles_browser import ENGINES, Wire, go, opened
+from tests.e2e.web.doubles_browser import ENGINES, Wire, drawn, go, opened
 from tests.support.doubles_web import served
 
 pytestmark = pytest.mark.parametrize("engine", ENGINES)
@@ -125,8 +125,7 @@ def _faked() -> dict[str, Any]:
 
 def _box(page: Page, selector: str) -> tuple[int, int, int, int]:
     """Where the first element a selector finds is drawn, in whole pixels: x, y, width, height."""
-    box = page.locator(selector).first.bounding_box()
-    assert box is not None
+    box = drawn(page.locator(selector).first)
     return (
         round(box["x"]),
         round(box["y"]),
