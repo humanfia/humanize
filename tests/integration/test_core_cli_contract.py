@@ -484,7 +484,7 @@ def test_a_page_whose_controller_speaks_another_protocol_ends_with_1(
     ids=["another protocol", "refused", "not reached"],
 )
 def test_a_terminal_interface_tells_a_refusal_from_a_controller_not_reached(
-    tmp_path: Path, runs: Runs, method: str, code: int, message: str, status: int
+    machine: Machine, runs: Runs, method: str, code: int, message: str, status: int
 ) -> None:
     """hmz-tui(1), EXIT STATUS: 1 for a refusal, and for another protocol's controller."""
 
@@ -493,8 +493,11 @@ def test_a_terminal_interface_tells_a_refusal_from_a_controller_not_reached(
             return {"error": {"code": code, "message": message}}
         return {"result": {"protocol": PROTOCOL, "version": "0.0.0", "id": "d"}}
 
-    with _controls(tmp_path / "gone.sock", answers):
-        said = runs("tui", "-t", "gone", "-w", "/nosuch")
+    # Where a socket's path is short enough on any machine.
+    at = machine.run / "far.sock"
+    assert runs("remote", "add", "far", f"unix:{at}").status == 0
+    with _controls(at, answers):
+        said = runs("tui", "-t", "far", "-w", "/nosuch")
     reached = "" if status == 1 else "the controller cannot be reached: "
     assert (said.status, said.err) == (status, f"hmz tui: {reached}{message}\n")
     assert said.out == ""
@@ -583,7 +586,8 @@ def test_a_terminal_interface_opens_the_workspace_named_and_starts_nothing(
 
     # Pressed until it is taken: a terminal is not read yet as its interface attaches.
     def left() -> int | None:
-        os.write(terminal, b"\x11")
+        with contextlib.suppress(OSError):  # one whose other end has gone, on a Mac
+            os.write(terminal, b"\x11")
         with contextlib.suppress(subprocess.TimeoutExpired):
             return opened.wait(0.5)
         return None

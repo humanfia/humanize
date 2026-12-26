@@ -16,7 +16,7 @@ absent() {
   fi
 }
 # Of what $1, differences as `git diff-index` prints them, would have written back, the files whose
-# contents are not here: "a, b, c and 2 more", or nothing.
+# contents are not here: "a, b, c and 2 more", or nothing. They are of the index, or of the tree $2.
 #
 # A pattern of a `case` in a `$(...)` opens with its parenthesis: the bash 3.2 that is a Mac's sh
 # takes the one that closes it for the end of the `$(...)`.
@@ -29,9 +29,16 @@ lacking() {
   [ -n "$gone" ] || return 0
   names=$(printf '%s\n' "$gone" "$before" |
     awk 'NF == 1 { gone[$1]; next } $1 in gone { sub(/^[^ ]* /, ""); print }')
-  # What a sparse checkout leaves out is not written.
+  # What a sparse checkout leaves out is not written. A git before 2.41 does not say which names it
+  # keeps, but knows its patterns for those of files to ignore.
   if [ "$(g config --bool core.sparseCheckout)" = true ]; then
-    kept=$(printf '%s\n' "$names" | g sparse-checkout check-rules 2>/dev/null) && names=$kept
+    if kept=$(printf '%s\n' "$names" | g sparse-checkout check-rules 2>/dev/null); then
+      names=$kept
+    elif kept=$(g ls-files -c -i ${2:+"--with-tree=$2"} \
+      --exclude-from="$(g rev-parse --git-path info/sparse-checkout)" 2>/dev/null); then
+      names=$(printf '%s\n' "$kept" '' "$names" |
+        awk 'named { if ($0 in kept) print; next } $0 == "" { named = 1; next } { kept[$0] }')
+    fi
   fi
   printf '%s\n' "$names" | awk '
     NF && NR <= 3 { said = said (NR > 1 ? ", " : "") $0 }
