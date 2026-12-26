@@ -22,7 +22,7 @@ pub struct Spec {
 
 /// What follows the harness, split into its model and its effort, which a word after the last
 /// `:` alone is: a model may hold slashes and colons of its own.
-fn parted(said: &str) -> (&str, &str) {
+pub fn parted(said: &str) -> (&str, &str) {
     static EFFORT: LazyLock<Regex> =
         LazyLock::new(|| Regex::new("^[A-Za-z]+(?:[-_ ][A-Za-z]+)*$").expect("a pattern"));
     match said.rsplit_once(':') {
@@ -39,18 +39,10 @@ impl Spec {
     pub fn read(said: &str, known: &dyn Fn(&str) -> Result<bool, String>) -> Result<Self, String> {
         const SHAPE: &str = "expected [NAME=]CLI[@PROVIDER]/MODEL[:EFFORT]";
         // A comma inside brackets is a model's own: `gemini[context=1m,fast=false]`.
-        let mut within = false;
-        for one in said.chars() {
-            match one {
-                '[' => within = true,
-                ']' => within = false,
-                ',' if !within => {
-                    return Err(
-                        "expected one agent: a `,` separates several, each read on its own".into(),
-                    );
-                }
-                _ => {}
-            }
+        static BRACKETED: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"\[[^\]]*\]").expect("a pattern"));
+        if BRACKETED.replace_all(said, "").contains(',') {
+            return Err("expected one agent: a `,` separates several, each read on its own".into());
         }
         let (cli, rest) = said.split_once('/').unwrap_or((said, ""));
         let (model, effort) = parted(rest);
@@ -72,7 +64,7 @@ impl Spec {
             && !said.contains('/')
             && let Some((named, _)) = harness.split_once(':')
         {
-            found = known(named.trim())?;
+            found = known(named.trim()).unwrap_or(false);
         }
         if !found {
             let harness = hmz_wire::pyjson::quoted(harness);
@@ -146,6 +138,10 @@ mod tests {
             (
                 "claude@/x",
                 "expected an account after @, as in claude@deepseek/MODEL:EFFORT",
+            ),
+            (
+                "claude/m[a=1,",
+                "expected one agent: a `,` separates several, each read on its own",
             ),
             (
                 "a,claude/x",
