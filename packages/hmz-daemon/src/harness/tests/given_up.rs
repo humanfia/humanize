@@ -221,3 +221,142 @@ async fn a_turn_fails_with_what_its_hook_did() {
     assert_eq!(why(turn.await), ("ValueError".into(), "it broke".into()));
     assert!(bench.prompts("double").is_empty());
 }
+
+/// REQ-HRNDRV-016: a tool whose hook failed is refused as its turn is cut off, and what the hook
+/// failed with is whoever asked for the turn told, not the agent.
+#[tokio::test]
+async fn req_hrndrv_016_a_tool_is_not_refused_in_the_words_of_a_failure() {
+    let bench = Bench::new();
+    bench.serving("asks", r#"["permission-request-hook"]"#);
+    let fails = |_| {
+        Err(Failure::new(
+            "ValueError",
+            "no way to https://user:token@inside/",
+        ))
+    };
+    bench.hangs(HookKind::PreToolUse, fails);
+    bench.hangs(HookKind::PermissionRequest, fails);
+    let agent = bench.agent("asks/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    for gate in ["pre_tool_use", "permission_request"] {
+        let moment = json!({"hook": gate, "tool": "sh", "input": {}});
+        let failed = bench.turn(&session, &does(json!([{"hook": moment}]))).await;
+        assert_eq!(why(failed).0, "ValueError", "{gate}");
+    }
+    let all = bench.messages("asks").into_iter();
+    let answers = all.filter(|one| one.get("method").is_none());
+    let faults: Vec<_> = answers
+        .filter_map(|one| one.get("error").cloned())
+        .collect();
+    assert_eq!(faults.len(), 2);
+    for fault in faults {
+        assert_eq!(fault["message"], "the turn was cut off");
+        assert_eq!(fault["data"]["kind"], "InternalError");
+    }
+    assert_eq!(bench.said("notice"), ["turn cut off: interrupted"; 2]);
+}
+
+/// A hook that fails as its session starts keeps no other from its moment.
+#[tokio::test]
+async fn a_hook_that_fails_keeps_the_next_from_nothing() {
+    let bench = Bench::new();
+    bench.hangs(HookKind::SessionStart, |_| {
+        Err(Failure::new("ValueError", "it broke"))
+    });
+    let submitted = bench.hangs(HookKind::UserPromptSubmit, |_| {
+        Err(Failure::new("ValueError", "it broke too"))
+    });
+    let session = bench.session().await;
+    let failed = bench.turn(&session, "echo a").await;
+    assert_eq!(why(failed), ("ValueError".into(), "it broke".into()));
+    assert_eq!(lock(&submitted.asked).len(), 1);
+    assert!(bench.prompts("double").is_empty());
+}
+
+/// The end of its session is the last a hook is asked of, also of those that bracket a turn.
+#[tokio::test]
+async fn a_turn_held_past_the_end_of_its_session_asks_no_hook() {
+    let bench = Bench::new();
+    let started = bench.holds(HookKind::SessionStart, |_| {
+        Ok(Verdict::SessionStart {
+            context: String::new(),
+        })
+    });
+    let submitted = bench.hangs(HookKind::UserPromptSubmit, |_| {
+        Err(Failure::new("ValueError", "it was asked"))
+    });
+    let session = bench.session().await;
+    let turn = tokio::spawn({
+        let (session, sink) = (session.clone(), bench.spent.clone());
+        async move { session.turn(asks("echo a"), sink).await }
+    });
+    started.asked_of(1).await;
+    let closing = tokio::spawn({
+        let session = session.clone();
+        async move { session.close().await }
+    });
+    let closed = || !bench.asked("double", "session.close").is_empty();
+    waited("session being closed", closed).await;
+    started.opens();
+    assert_eq!(why(turn.await.unwrap()).1, "the turn was interrupted");
+    closing.await.unwrap();
+    assert!(lock(&submitted.asked).is_empty());
+}
+
+/// A turn that was answered fails no more, which whoever a hook of it fails for is told.
+#[test]
+fn a_turn_answered_takes_no_failure() {
+    let flight = turn::Flight::default();
+    let broke = |why: &str| Failure::new("ValueError", why);
+    assert!(flight.fails(broke("first")));
+    assert!(flight.fails(broke("second")));
+    assert_eq!(flight.answers().unwrap().message, "first");
+    assert!(!flight.fails(broke("late")));
+}
+
+/// REQ-HRNDRV-014: a session given up as it is opened is closed, whether or not it came to be.
+#[tokio::test]
+async fn req_hrndrv_014_a_session_given_up_as_it_opens_is_closed() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    assert!(bench.turn(&session, "die").await.is_err());
+    let held = bench.package("double").join("held");
+    std::fs::write(&held, "").unwrap();
+    let turn = tokio::spawn({
+        let (session, sink) = (session.clone(), bench.spent.clone());
+        async move { session.turn(asks("echo a"), sink).await }
+    });
+    let ids = |method: &str| {
+        let asked = bench.asked("double", method);
+        let ids = asked.iter().map(|one| one["session_id"].clone());
+        ids.collect::<Vec<_>>()
+    };
+    waited("session being opened", || ids("session.open").len() == 2).await;
+    session.interrupt();
+    assert_eq!(why(turn.await.unwrap()).1, "the turn was interrupted");
+    let closed = || ids("session.close") == ids("session.open")[1..];
+    waited("session closed", closed).await;
+    std::fs::remove_file(&held).unwrap();
+    assert_eq!(bench.turn(&session, "echo b").await, text("b"));
+    assert_eq!(ids("session.open").len(), 3);
+}
+
+/// REQ-DAEMON-016: a driver whose turn does not stop has its input ended, and is left to end what
+/// it runs, before it is killed.
+#[tokio::test]
+async fn req_daemon_016_a_driver_that_will_not_stop_ends_what_it_runs() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    let stuck = does(json!([{"say": "at it"}, {"stuck": 1}]));
+    let taken = bench.takes(&session, asks(&stuck), "text").await;
+    session.interrupt();
+    let cancelled = || !bench.asked("double", "rpc.cancel").is_empty();
+    waited("turn being cut off", cancelled).await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(61)).await;
+    tokio::time::resume();
+    assert_eq!(why(taken.await.unwrap()).1, "the turn was interrupted");
+    assert_eq!(bench.spent().counting, Counting::Unknown);
+    assert!(bench.package("double").join("ended").exists());
+    assert_eq!(bench.turn(&session, "echo on").await, text("on"));
+}

@@ -53,8 +53,6 @@ impl Driver {
         of: &Arc<dyn AgentSession>,
         placement: &Placement,
     ) -> Result<(Arc<Seat>, Picked), Failure> {
-        let harness = &self.who.own.harness;
-        let able = self.who.own.capabilities();
         let sessions = self.sessions();
         let same = |one: &&Arc<Talk>| std::ptr::addr_eq(Arc::as_ptr(one), Arc::as_ptr(of));
         let Some(of) = sessions.iter().find(same) else {
@@ -64,19 +62,25 @@ impl Driver {
         if of.is_closed() {
             return Err(session_error("the session to fork is closed"));
         }
-        if !self.who.own.forks() {
-            return Err(unserved(format!("{harness} cannot fork a session")));
+        // It is a copy its own harness makes, which may be another than the agent's by now.
+        let seat = of.current();
+        let harness = &seat.plan.harness;
+        for one in [&self.who.own, &seat.plan] {
+            if !one.forks() {
+                let why = format!("{} cannot fork a session", one.harness);
+                return Err(unserved(why));
+            }
         }
         let was = of.placement();
         if !beside(&was, placement) {
             let why = format!("{harness} cannot fork a session onto another machine");
             return Err(unserved(why));
         }
+        let able = seat.plan.capabilities();
         if !able.contains("fork") && was.wire.workdir != placement.wire.workdir {
             let why = format!("{harness} cannot fork a session into another workdir");
             return Err(unserved(why));
         }
-        let seat = of.current();
         if seat.ident().is_none() {
             let why = "the session to fork has taken no turn to carry on from";
             return Err(session_error(why));

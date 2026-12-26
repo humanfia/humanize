@@ -134,6 +134,16 @@ pub fn fault(why: &Failure) -> Fault {
     ErrorKind::InternalError.fault(why.message.clone())
 }
 
+/// The same of the hook of a moment. An agent is told what its tool is refused for, and what went
+/// wrong in a flow is not for it to read.
+pub fn failed(asked: &harness::Moment, why: &Failure) -> Fault {
+    use harness::Moment as At;
+    match asked {
+        At::PreToolUse { .. } | At::PermissionRequest { .. } => ErrorKind::InternalError.fault(CUT),
+        _ => fault(why),
+    }
+}
+
 /// Fires a moment that brackets a turn, where a hook is hung there.
 pub async fn fires(
     hooks: &HookTable,
