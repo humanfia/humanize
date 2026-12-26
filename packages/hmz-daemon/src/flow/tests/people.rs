@@ -121,6 +121,9 @@ async fn an_answer_the_flow_refuses_leaves_the_question_open() {
     );
     assert_eq!(lock(&person.faces)[0].html, "<p>");
     // A block is told of by its kind, which the worker says as its type too.
-    let told = [json!([{"kind": "text", "text": "look"}, {"type": "own"}])];
+    let told = [
+        json!({"kind": "text", "text": "look"}),
+        json!({"type": "own"}),
+    ];
     assert_eq!(*lock(&person.shown), told);
 }

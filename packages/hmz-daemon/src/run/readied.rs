@@ -124,13 +124,13 @@ mod tests {
 
     async fn refuses(why: &str) -> Admitted {
         tokio::task::yield_now().await;
-        (None, Err(Failure::new("Refused", why)))
+        (None, Arc::default(), Err(Failure::new("Refused", why)))
     }
 
     /// What a start took, by the message of its refusal.
     async fn taken(readied: &Readied, task: &str) -> Option<String> {
         let admitted = readied.takes(&said(task)).await?;
-        Some(admitted.1.err().unwrap().message)
+        Some(admitted.2.err().unwrap().message)
     }
 
     /// One admitted ahead is for the start that says the same, and for that alone.
