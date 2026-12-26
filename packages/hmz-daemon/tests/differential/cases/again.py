@@ -102,7 +102,8 @@ def paired(on: Side) -> None:
     phone.call("hosts.env.exec", **named, argv=["pwd"])
     phone.call("hosts.env.grep", **named, pattern="x")
     sub = phone.call("epic.attach", **at, replay=False)["sub"]
-    env = phone.until(lambda one: one["type"] == "envs")["envs"][-1]["id"]
+    held = phone.until(lambda one: one["type"] == "envs" and one["envs"])["envs"]
+    env = held[-1]["id"]
     phone.call("env.read", sub=sub, env=env, path="a")
     phone.call("env.term.open", sub=sub, env=env, cols=80, rows=24)
     phone.call("env.term.list", sub=sub, env=env)
