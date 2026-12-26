@@ -112,7 +112,7 @@ impl Talk {
             Self {
                 me: me.clone(),
                 picked,
-                meter: Meter::new(who.harnesses.means.clock.clone(), who.prices.clone()),
+                meter: Meter::new(who.harnesses.means.clock.clone(), who.prices()),
                 id: uuid::Uuid::new_v4().simple().to_string(),
                 turning: Arc::default(),
                 state: Mutex::new(State {
