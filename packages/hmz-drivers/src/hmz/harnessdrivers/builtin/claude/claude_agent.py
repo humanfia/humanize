@@ -396,6 +396,9 @@ class ClaudeCodeSession(Reading):
         #: The prompt a process was last asked, which is the one a failed try's conversation
         #: holds.
         self._prompted = ""
+        #: The lines that conversation held before that prompt, by uuid: an answer among them
+        #: is of an earlier turn, and says nothing of whether this one was begun.
+        self._before = frozenset[str]()
         #: What the process now up was started to think at, so that a flow moving the effort
         #: mid-session is answered by starting one that thinks at the new one.
         self._at: str | None = None
@@ -873,15 +876,38 @@ class ClaudeCodeSession(Reading):
             # answer is told apart from that of a turn Claude starts by itself.
             self._ticket = said["uuid"] = str(uuid.uuid4())
             self._answering = True
-            if self._picking_up and text == self._prompted and not self._anew:
+            if self._picking_up and self._begun(text):
                 # In a failed try's conversation, which holds the ask and what the model did
                 # about it: asked again, a step it took would be taken twice. A new turn that
                 # says the same words asks for those steps once more, and is asked as it is.
                 said["message"]["content"][0]["text"] = _PICKING_UP
+            else:
+                self._before = self._holds() if self._picking_up else frozenset()
             self._picking_up, self._prompted, self._anew = False, text, False
             if self._switch != "1":
                 self._background = Background(self._detached)
         return json.dumps(said) + "\n"
+
+    def _begun(self, text: str) -> bool:
+        """Whether the conversation gone on in holds this very ask and an answer to it.
+
+        Claude writes both down a moment after they happen: a process ended in that moment
+        leaves neither, and told to go on, the next would go on with the turn before.
+        """
+        if self._anew or text != self._prompted or self._resumed is None:
+            return False
+        written = self._written(self._resumed)
+        return written is not None and records.answered(written, self._before)
+
+    def _holds(self) -> frozenset[str]:
+        """The lines of the conversation gone on in, by uuid."""
+        written = None if self._resumed is None else self._written(self._resumed)
+        if written is None:
+            return frozenset()
+        try:
+            return frozenset(str(one.get("uuid")) for one in records.lines(written))
+        except OSError:
+            return frozenset()
 
     def _salvaged(self) -> None:
         """Counts what a process that failed saved it had spent beyond what was heard.
