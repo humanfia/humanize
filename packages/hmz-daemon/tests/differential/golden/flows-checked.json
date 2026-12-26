@@ -165,7 +165,7 @@
      ]
     },
     "names": {
-     "worker": "Doril816"
+     "worker": "<agent 1>"
     },
     "ref": "one:main",
     "strict_cost_caps": {
@@ -346,7 +346,7 @@
      ]
     },
     "names": {
-     "worker": "Ortho102"
+     "worker": "<agent 2>"
     },
     "ref": "one:main",
     "strict_cost_caps": {
