@@ -118,6 +118,39 @@ async fn a_chat_that_ended_is_written_of_no_more() {
     assert!(last.unwrap().contains("\"ended\""), "{last:?}");
 }
 
+/// REQ-DAEMON-039: a chat counts the turns it has ended, which a `!` command is none of, and the
+/// one it ends in.
+#[tokio::test]
+async fn req_daemon_039_a_chat_counts_its_turns_and_no_command() {
+    for (says, turns) in [
+        (&[][..], 1),
+        (&["!true"], 1),
+        (&["!true", "two", "!true"], 2),
+        (&["two", "three"], 3),
+    ] {
+        let agent = FakeAgent::new("Otter", []);
+        agent.lists(vec![NativeCommand {
+            sigil: Sigil::Bang,
+            name: String::new(),
+            about: String::new(),
+            how: How::Emulate,
+        }]);
+        let home = Home::new(&agent, settings());
+        let (chat, ..) = home.had(home.spec("one"), says).await;
+        assert_eq!(chat.turns(), turns, "{says:?}");
+    }
+    let home = Home::new(&FakeAgent::new("Otter", [Takes::Waits]), settings());
+    let chat = home.chat(home.spec("one"), &Arc::default());
+    let goes = tokio::spawn(chat.clone().run(Arc::new(Heard::default())));
+    while !lock(&chat.state).took {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(chat.turns(), 0);
+    chat.stop();
+    goes.await.unwrap().unwrap();
+    assert_eq!(chat.turns(), 1);
+}
+
 /// REQ-DAEMON-016: a chat lets go of its session, of its agent and of where it worked, once each,
 /// however it ends.
 #[tokio::test]

@@ -77,6 +77,11 @@ pub(super) struct State {
     /// What stops the turn going, where one is.
     pub turning: Option<CancellationToken>,
     pub between: bool,
+    /// Whether a turn was taken since it was last between turns: a line that starts none, as a `!`
+    /// command, is not one.
+    pub took: bool,
+    /// How many turns are over.
+    pub turns: u64,
     /// Whether the person stopped the turn going.
     pub interrupted: bool,
     /// The conversation a move opened, taken up ahead of the next turn.
@@ -148,6 +153,8 @@ impl Chat {
             taken: false,
             turning: None,
             between: spec.task.is_empty(),
+            took: false,
+            turns: 0,
             interrupted: false,
             moved: None,
             unsaid: HashSet::new(),
@@ -447,7 +454,12 @@ impl Running for Chat {
         if let Some(record) = &record {
             self.spent(record);
         }
-        lock(&self.state).ended = true;
+        {
+            let mut state = lock(&self.state);
+            // It may have ended in a turn, or as its first was being made ready.
+            state.turns += u64::from(state.took || !state.between);
+            state.ended = true;
+        }
         let how = match &ended {
             Ok(()) => Ending::Stopped,
             Err(_) => Ending::Failed(String::new()),

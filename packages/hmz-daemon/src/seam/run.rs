@@ -180,6 +180,8 @@ pub trait Chatting: Running {
     fn prefer(&self) -> Option<String>;
     /// Whether it is between turns.
     fn between(&self) -> bool;
+    /// How many turns of it are over, by when it is between turns again or has ended.
+    fn turns(&self) -> u64;
     /// Where the assistant works, as `-e` spells one, or "" for its workspace.
     fn env(&self) -> String;
     /// The lines its harness's own prompt takes, and whether the harness has said them yet.
