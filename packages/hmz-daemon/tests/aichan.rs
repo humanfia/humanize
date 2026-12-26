@@ -523,6 +523,16 @@ fn req_daemon_032_a_conversation_is_said_to_as_a_chat_is() {
     );
     let resting = "Ai-chan is not answering, so there is nothing to stop";
     refuses("chat.stop", json!({}), resting);
+    // REQ-DAEMON-042: she runs no flow, so that flows change while she answers.
+    chat.say("wait");
+    chat.hears("text");
+    let going = home.client().does("hosts.status", chat.slot());
+    assert_eq!(going["state"], "running", "{going}");
+    let none = json!({"flow": "none"});
+    let said = home.client().does("flowverses.uninstall", none);
+    assert_eq!(said["said"], "none was not installed");
+    chat.say("a word");
+    chat.between();
     let set = chat.calls("chat.set", json!({"prefer": "flow"}));
     assert_eq!(set["result"], json!({}), "{set}");
     // Briefed once, with the first message alone.
