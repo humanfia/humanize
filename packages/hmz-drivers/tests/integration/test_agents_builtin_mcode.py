@@ -23,6 +23,8 @@ from hmz.coganchor.agents import (
 )
 from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.accounts import Model
+from hmz.drivers.harnessdriving import fencing
+from hmz.flows import Permission
 from hmz.harnessdrivers.builtin.mcode.mcode_agent import (
     MiniMaxCodeAgent,
     MiniMaxCodeAgentConfig,
@@ -576,3 +578,29 @@ def test_an_agent_nobody_fenced_is_fenced_by_nothing(tmp_path: Path) -> None:
     agent = _mcode()
     agent.keeps = tmp_path
     assert agent.fenced() is None
+
+
+def test_the_fence_of_a_grant_that_only_reads_still_writes_nothing_of_the_work(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """What its driver adds is where MiniMax Code locks itself, and nothing beside that."""
+    monkeypatch.setattr(fence, "enforceable", fenceable)
+    work, keeps = tmp_path / "work", tmp_path / "sessions"
+    work.mkdir()
+    drawn = fencing.fenced(
+        Permission(preset="read-only", network=True),
+        workdir=str(work),
+        home=str(tmp_path / "home"),
+        profile=None,
+        environ={},
+    )
+    for kept in (None, keeps):
+        agent = _mcode(fence=drawn)
+        agent.keeps = kept
+        held = agent.fenced()
+        assert held is not None
+        assert any(work.is_relative_to(one) for one in held.read)
+        assert held.write
+        for one in held.write:
+            assert not work.is_relative_to(one), one
+            assert not Path(one).is_relative_to(work), one
