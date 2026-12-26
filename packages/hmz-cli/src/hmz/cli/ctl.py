@@ -183,7 +183,7 @@ def _stop(argv: list[str]) -> int:
     except ProcessLookupError:
         pass
     except OSError as why:
-        return fails(REFUSED, 500, str(why))
+        return fails(REFUSED, 0, str(why))
 
     deadline = time.monotonic() + 5.0
     while _is_there():

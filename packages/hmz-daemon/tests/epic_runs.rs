@@ -82,6 +82,100 @@ fn req_daemon_028_an_epic_ends_as_its_flow_does() {
     leaves(&env, &mut client);
 }
 
+/// `host.log` of hmz-daemon(1): an epic that neither returned nor was stopped says there why, all a
+/// client is told of it, by when it is told: its record has the class alone, and nobody may be
+/// attached. One refused before it has a record says so in `daemon.log`.
+#[test]
+fn why_an_epic_failed_is_in_its_log() {
+    let env = IsolatedEnv::new();
+    // What one kind of machine takes to be brought up.
+    let python = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.venv/bin/python");
+    let mut command = env.cmd();
+    command.env("HMZ_PYTHON", python);
+    let _daemon = env.spawns(command);
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let at = json!({"workspace": env.workspace, "slot": ""});
+    let runner = client.does("hosts.open", at.clone())["pid"].as_i64();
+    let runner = i32::try_from(runner.unwrap()).unwrap();
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    let (mut epic, mut wrong) = (String::new(), Vec::new());
+    for (what, how, why) in [
+        ("return", "done", ""),
+        ("raise", "crashed", "no such thing"),
+        ("fail", "failed", "FlowNotFound: it could not"),
+        ("absent", "failed", "double is not installed here"),
+        ("small", "refused", "100000"),
+        ("spent", "budget", "duration"),
+        ("dies", "failed", "ended with status 3 before"),
+        ("killed", "failed", "ended by signal 9 before"),
+        ("wait", "stopped", ""),
+    ] {
+        let _ = std::fs::remove_file(env.workspace.join("tasked/waiting"));
+        let waiting = ["spent", "killed", "wait"].contains(&what);
+        let mut start = tasked(&env, &sub, if waiting { "wait" } else { what });
+        match what {
+            "absent" => start["agents"] = json!({"worker": "double/absent"}),
+            "spent" => start["budget"] = json!({"duration": 4}),
+            "small" => {
+                let spec = env.workspace.join("tasked/spec.json");
+                let said = std::fs::read_to_string(&spec).unwrap();
+                let mut said: Value = serde_json::from_str(&said).unwrap();
+                said["envs"] = json!([{
+                    "name": "one", "required": true, "local": false, "capabilities": [],
+                    "amounts": {"cpu_count": 100_000},
+                }]);
+                std::fs::write(spec, said.to_string()).unwrap();
+                start["envs"] = json!({"one": format!("local{}", env.workspace.display())});
+            }
+            _ => {}
+        }
+        client.does("epic.start", start);
+        // Refused before it has a record, it says why where the runner of none does.
+        let is_kept = what != "small";
+        if is_kept {
+            epic = begun(&mut client, &epic);
+        }
+        if waiting {
+            waits(&env);
+        }
+        match what {
+            // SAFETY: the worker is of this test's own daemon.
+            "killed" => unsafe {
+                libc::kill(worker_of(&env, runner), libc::SIGKILL);
+            },
+            "wait" => {
+                client.does("epic.stop", json!({"sub": sub}));
+            }
+            _ => {}
+        }
+        let ended = hears(&mut client, "ended");
+        let told = ended["why"].as_str().unwrap_or("");
+        let at = match is_kept {
+            true => kept(&env, &epic).join("host.log"),
+            false => env.runtime().join("hmz/daemon.log"),
+        };
+        let line = format!("the epic ended {how}: {told}\n");
+        let until = Instant::now() + Duration::from_secs(if is_kept { 0 } else { 10 });
+        let log = loop {
+            let log = std::fs::read_to_string(&at).unwrap_or_default();
+            if log.contains(&line) || Instant::now() >= until {
+                break log;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let is_said = match why {
+            "" => !log.contains("the epic ended"),
+            why => told.contains(why) && log.matches(&line).count() == 1,
+        };
+        if ended["how"] != how || !is_said {
+            wrong.push(format!("{what}: {ended}, and its log: {log}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    leaves(&env, &mut client);
+}
+
 /// REQ-DAEMON-028: each client is told once how an epic ended: as one whose budget is used up, or
 /// as one that is done where its flow returns as it is stopped.
 #[test]

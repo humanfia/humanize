@@ -8,6 +8,7 @@ Discovery order matches :mod:`hmz.coganchor.binary`:
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -43,7 +44,7 @@ def chosen() -> Path | None:
     said = settings.text(VARIABLE)
     if not said:
         return None
-    path = Path(said).expanduser()
+    path = Path(os.path.expanduser(said))  # noqa: PTH111 -- a `~` of nobody stays as it is
     return path if path.is_file() else None
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import os
 import ssl
 import threading
 from typing import TYPE_CHECKING
@@ -10,13 +11,13 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.sdk._internal.trust import psk
-from hmz.sdk._internal.trust.secrets import Secret, generate
+from hmz.sdk._internal.trust.secrets import Secret
 from tests.support.core.doubles_trust import End, pipe
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-SECRET = generate()
+SECRET = Secret(os.urandom(20))
 
 
 def finder(**held: Secret) -> Callable[[str], tuple[str, Secret] | None]:
@@ -63,7 +64,9 @@ def test_both_ends_holding_one_secret_open_a_session() -> None:
 
 
 def test_a_wrong_secret_is_refused_with_the_name_and_nothing_is_sent() -> None:
-    dialed, answered, client_end, daemon_end = shake(generate(), finder(laptop=SECRET))
+    dialed, answered, client_end, daemon_end = shake(
+        Secret(os.urandom(20)), finder(laptop=SECRET)
+    )
     with pytest.raises(psk.RefusedError, match=r"^box did not accept this secret\.$"):
         dialed.result(10)
     with pytest.raises(psk.RefusedError):
@@ -73,7 +76,7 @@ def test_a_wrong_secret_is_refused_with_the_name_and_nothing_is_sent() -> None:
 
 
 def test_a_secret_of_another_name_opens_under_its_own_identity() -> None:
-    other = generate()
+    other = Secret(os.urandom(20))
     dialed, answered, _, _ = shake(other, finder(laptop=SECRET, phone=other))
     client, daemon = dialed.result(10), answered.result(10)
     assert daemon.identity == other.identity()

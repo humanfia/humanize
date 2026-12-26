@@ -45,6 +45,8 @@ def test_the_variable_naming_nothing_chooses_nothing(
 ) -> None:
     setting(binary.VARIABLE, value=str(tmp_path / "absent"))
     assert binary.chosen() is None
+    setting(binary.VARIABLE, value="~nosuchuser/coganchor")
+    assert binary.chosen() is None
     setting(binary.VARIABLE, value="  ")
     assert binary.chosen() is None
     setting(binary.VARIABLE, value="")
