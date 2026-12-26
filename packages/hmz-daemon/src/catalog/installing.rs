@@ -14,7 +14,7 @@ use super::Catalog;
 use super::index::{Index, Listed, prefix, versions};
 use super::manifest::{Manifest, read, reason};
 use super::names::{OFFICIAL, called, is_name, plain, quoted};
-use super::placing::{Holding, Links, Turn, copied, put};
+use super::placing::{Holding, Links, Turn, copied, keeps_private, put};
 use super::program::{run_whole, told};
 use super::source::{Source, key, name_of};
 use super::verses::{INSTALLED, away, directories};
@@ -202,6 +202,7 @@ impl Catalog {
             &[".git", "__pycache__", RECORD],
             Links::Kept,
         )?;
+        keeps_private(&held)?;
         if let Manifest::Package(flow) = read(&held)? {
             setup(&held, &flow)?;
         }

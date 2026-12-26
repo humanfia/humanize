@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::fs;
 use std::io;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, SystemTime};
@@ -176,6 +176,18 @@ fn exchanged(one: &Path, other: &Path) -> io::Result<()> {
         0 => Ok(()),
         _ => Err(io::Error::last_os_error()),
     }
+}
+
+/// Has nobody but its user look into a directory made here: how to sign in to a repository may be
+/// said by a URL in it.
+pub fn keeps_private(at: &Path) -> Result<(), String> {
+    fs::set_permissions(at, fs::Permissions::from_mode(0o700)).map_err(|why| {
+        format!(
+            "{} could not be made private: {}",
+            at.display(),
+            reason(&why)
+        )
+    })
 }
 
 /// What is done with a link in what is copied.
