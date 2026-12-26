@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use hmz_wire::flow::FlowSpec;
-use hmz_wire::harness::{Access, AgentCheckResult, Permission, Strictness};
+use hmz_wire::harness::{Access, AgentCheckResult, Permission};
 use hmz_wire::pyjson::quoted;
 use serde_json::{Map, Value, json};
 use tokio::sync::{Mutex, OnceCell};
