@@ -301,6 +301,59 @@ fn an_epic_whose_record_is_damaged_is_left_as_it_was() {
     }
 }
 
+/// REQ-DAEMON-029: an epic beside it that cannot be read may be going on from it.
+#[test]
+fn an_epic_beside_one_that_cannot_be_read_stops_its_pick_up() {
+    let machine = Machine::new();
+    let epic = machine.saved();
+    let torn = epic.with_file_name("20260101T000000.000Z-ffffff");
+    fs::create_dir(&torn).unwrap();
+    fs::write(torn.join("epic.jsonl"), "{\"event\": \"began\", \"picked_").unwrap();
+    let before = machine.files();
+    let why = refused(machine.resumes(&epic));
+    assert!(why.message.contains("cannot be told"), "{why:?}");
+    assert!(before == machine.files());
+}
+
+/// REQ-DAEMON-029: a claim cut short is somebody's, and never read as none.
+#[test]
+fn an_epic_is_unclaimed_only_where_no_claim_or_anothers_is_there() {
+    let machine = Machine::new();
+    let epic = machine.saved();
+    assert!(epic::unclaimed(&epic, "b"));
+    for (said, unclaimed) in [
+        ("a\n", true),
+        ("b\n", false),
+        ("b", false),
+        ("", false),
+        ("a\0\n", false),
+    ] {
+        fs::write(epic.join(".taken"), said).unwrap();
+        assert_eq!(epic::unclaimed(&epic, "b"), unclaimed, "{said:?}");
+    }
+}
+
+/// REQ-DAEMON-029: whoever reads the epics of a workspace may hold them still meanwhile.
+#[test]
+fn an_epic_is_read_still_while_another_would_pick_it_up() {
+    let machine = Machine::new();
+    let epic = machine.saved();
+    let still = epic::picking(epic.parent().unwrap()).unwrap();
+    std::thread::scope(|scope| {
+        let picks = scope.spawn(|| machine.resumes(&epic).map(|one| name(one.path())));
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!picks.is_finished());
+        assert!(!epic.join(".taken").exists());
+        assert!(epic::picks_up(&machine.places, &epic));
+        drop(still);
+        let made = picks.join().unwrap().unwrap();
+        assert_eq!(
+            fs::read_to_string(epic.join(".taken")).unwrap(),
+            format!("{made}\n")
+        );
+    });
+}
+
 // ------------------------------------------------------- in processes of their own
 
 /// What a process of a test's own is to do, and on which machine.
@@ -443,8 +496,8 @@ fn of_processes_racing_to_pick_an_epic_up_one_does() {
     for one in &mut racing {
         let said = one.stdout.take().unwrap();
         let all = std::io::read_to_string(said).unwrap();
-        let all = all.lines().filter_map(|one| one.split_once("said "));
-        came.push(all.last().unwrap().1.to_owned());
+        let mut all = all.lines().filter_map(|one| one.split_once("said "));
+        came.push(all.next_back().unwrap().1.to_owned());
         one.wait().unwrap();
     }
     let made = other(&machine, &[&epic]).unwrap();
@@ -751,6 +804,122 @@ fn a_session_adopted_is_copied_through_no_link() {
     let chat = adopts("p/y").unwrap();
     assert_eq!(fs::read(chat.join("sessions/claude/p/y")).unwrap(), b"y");
     assert_eq!(epic::chats(&machine.places, None), [chat]);
+}
+
+/// A holder that cannot be said is not written, since a `held` line says one.
+#[test]
+fn a_holder_not_known_is_not_written() {
+    let machine = Machine::new();
+    let epic = machine.epic(machine.begins()).unwrap();
+    let mut session = SessionLine {
+        agent: "ada".into(),
+        backend: "claude".into(),
+        ident: "s1".into(),
+        holder: Some(json!({"kind": "native", "limitations": []})),
+        ..SessionLine::default()
+    };
+    epic.session(&session).unwrap();
+    session.holder = None;
+    epic.held(&session).unwrap();
+    epic.end(Ending::Done).unwrap();
+    let own = recorded(epic.path());
+    assert!(own.iter().all(|one| one["event"] != "held"), "{own:?}");
+}
+
+/// A directory on the way that may be searched and not read stops nothing.
+#[test]
+fn a_session_is_reached_through_a_directory_that_cannot_be_read() {
+    let machine = Machine::new();
+    let passed = machine.root.join("passed");
+    let home = passed.join("cli");
+    fs::create_dir_all(&home).unwrap();
+    fs::write(home.join("x.jsonl"), "x").unwrap();
+    fs::set_permissions(&passed, fs::Permissions::from_mode(0o311)).unwrap();
+    let agent = epic::Agent {
+        backend: "claude".into(),
+        name: "ada".into(),
+        ..epic::Agent::default()
+    };
+    let files = [("x.jsonl".to_owned(), home.join("x.jsonl"))];
+    let (places, at) = (&machine.places, &machine.workspace);
+    let chat = epic::adopted(places, at, &agent, "s", &files, "t");
+    let seen = epic::reached(&home.join("x.jsonl"));
+    fs::set_permissions(&passed, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(seen);
+    let kept = chat.unwrap().join("sessions/claude/x.jsonl");
+    assert_eq!(fs::read(kept).unwrap(), b"x");
+}
+
+fn chats(machine: &Machine) -> Arc<dyn Record> {
+    let begins = ChatBegins {
+        task: "hello".into(),
+        workspace: machine.workspace.clone(),
+        agent: json!({"agent": "chat", "backend": "claude", "name": "ada"}),
+        ..ChatBegins::default()
+    };
+    Making(machine.places.clone()).chat(begins).unwrap()
+}
+
+/// A fork has sessions of its own, wherever the chat it is of keeps them.
+#[test]
+fn a_fork_shares_no_session_with_its_chat() {
+    let machine = Machine::new();
+    let chat = chats(&machine);
+    let session = SessionLine {
+        agent: "ada".into(),
+        backend: "claude".into(),
+        ident: "s1".into(),
+        ..SessionLine::default()
+    };
+    chat.session(&session).unwrap();
+    chat.end(Ending::Stopped).unwrap();
+    let moved = machine.root.join("moved");
+    fs::create_dir_all(moved.join("claude")).unwrap();
+    fs::write(moved.join("claude/s1.jsonl"), "one\n").unwrap();
+    let sessions = chat.path().join("sessions");
+    let _ = fs::remove_dir_all(&sessions);
+    symlink(&moved, &sessions).unwrap();
+
+    let fork = epic::forked(chat.path()).unwrap();
+    fs::write(fork.join("sessions/claude/s1.jsonl"), "two\n").unwrap();
+    assert_eq!(fs::read(moved.join("claude/s1.jsonl")).unwrap(), b"one\n");
+}
+
+/// Asking whether a chat goes, and adding to it from outside, keep nobody from going on in it.
+#[test]
+fn a_chat_being_read_is_carried_on() {
+    let machine = Machine::new();
+    let chat = chats(&machine);
+    chat.end(Ending::Stopped).unwrap();
+    let at = chat.path();
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let asked = std::sync::atomic::Ordering::Relaxed;
+    std::thread::scope(|scope| {
+        for _ in 0..2 {
+            scope.spawn(|| {
+                while !done.load(asked) {
+                    epic::liveness(at);
+                    std::thread::yield_now();
+                }
+            });
+        }
+        let goes: Vec<_> = (0..200)
+            .map(|_| {
+                let again = Making(machine.places.clone()).reopen(at, "more")?;
+                let other = Making(machine.places.clone()).reopen(at, "more");
+                let refused = other.is_err();
+                again.end(Ending::Stopped).unwrap();
+                Ok::<_, Failure>(refused)
+            })
+            .collect();
+        done.store(true, asked);
+        for one in goes {
+            assert!(
+                one.expect("a chat only read is carried on"),
+                "carried on twice"
+            );
+        }
+    });
 }
 
 proptest! {

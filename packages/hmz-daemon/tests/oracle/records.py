@@ -748,8 +748,13 @@ class Running(Making):
                     match self.one(
                         "session", "held", "spending", "usage", "called", "set", "end"
                     ):
-                        case "session" | "held" as event:
-                            ask(event, of=of, line=self.kept_session())
+                        case "session":
+                            ask("session", of=of, line=self.kept_session())
+                        case "held":
+                            # What nothing is known to hold is never said to be held anew.
+                            holder = {"kind": "native", "limitations": []}
+                            line = self.kept_session() | {"holder": holder}
+                            ask("held", of=of, line=line)
                         case "called":
                             ask(
                                 "called",
@@ -896,7 +901,7 @@ class Doing:
                             for key in ("agent", "backend", "provider", "ident")
                         )
                     ),
-                    holder=line["holder"],
+                    holder=dict(line["holder"]),
                 )
             case "write" if one["by"] == "note":
                 kept.note(self.at[one["of"]], one["event"], **one["said"])

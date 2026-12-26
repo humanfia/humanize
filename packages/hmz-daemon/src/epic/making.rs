@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Map, Value, json};
 
-use super::files::{Locked, appended, guard, hold, strerror, synced};
+use super::files::{Locked, appended, guard, hold, hold_from_readers, strerror, synced};
 use super::lineage::{ACCOUNTING, SPENT_BEFORE_ACCOUNTED};
 use super::reading::SPELLING;
 use super::replay::HEADER;
@@ -104,10 +104,14 @@ impl Record for Writing {
     }
 
     fn held(&self, one: &SessionLine) -> io::Result<()> {
+        // The line says a holder: one that cannot be said has none to write.
+        let Some(holder) = &one.holder else {
+            return Ok(());
+        };
         let name = called(&one.agent, &one.backend, &one.provider, &one.ident);
         let mut said = Map::new();
         said.insert("name".into(), json!(name));
-        said.insert("holder".into(), json!(one.holder));
+        said.insert("holder".into(), holder.clone());
         self.write("held", said)
     }
 
@@ -451,7 +455,7 @@ impl Records for Making {
 
     fn reopen(&self, chat: &Path, task: &str) -> Result<Arc<dyn Record>, Failure> {
         let name = name_of(chat);
-        let held = match hold(&chat.join(HELD), false) {
+        let held = match hold_from_readers(&chat.join(HELD)) {
             Ok(Some(held)) => held,
             // Carried on only by the one process that holds it.
             held => {

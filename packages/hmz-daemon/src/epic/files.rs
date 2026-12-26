@@ -6,9 +6,13 @@ use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use hmz_wire::pyjson::{self, Style, quoted};
 use serde_json::{Map, Value, json};
+
+/// How long one that would hold a record alone waits for those that only read it.
+const READING: Duration = Duration::from_secs(1);
 
 /// What the system calls an error, with no number after it.
 pub fn strerror(why: &io::Error) -> String {
@@ -161,6 +165,24 @@ pub(super) fn hold(at: &Path, made: bool) -> io::Result<Option<Locked>> {
             }
             Ok(None)
         }
+    }
+}
+
+/// Holds what says a run is going, as [`hold`] does, waiting a moment for whoever only asks of it
+/// or adds to its record from outside: they share it, where a run holds it alone.
+pub(super) fn hold_from_readers(at: &Path) -> io::Result<Option<Locked>> {
+    let until = Instant::now() + READING;
+    loop {
+        let why = match hold(at, false) {
+            Err(why) if why.kind() == ErrorKind::WouldBlock => why,
+            held => return held,
+        };
+        let shared = locked(File::open(at)?, libc::LOCK_SH | libc::LOCK_NB);
+        if shared.is_err() || Instant::now() >= until {
+            return Err(why);
+        }
+        drop(shared);
+        std::thread::sleep(Duration::from_millis(1));
     }
 }
 

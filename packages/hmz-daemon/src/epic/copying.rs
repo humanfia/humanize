@@ -84,7 +84,13 @@ pub fn forked(chat: &Path) -> Result<PathBuf, String> {
     }
     let at = chat.with_file_name(named_now());
     let made = std::fs::create_dir_all(&at)
-        .and_then(|()| copied(&chat.join(SESSIONS), &at.join(SESSIONS)))
+        // The directory itself, where a link stands for it: a copy shares nothing with its chat.
+        .and_then(|()| {
+            copied(
+                &chat.join(SESSIONS).join(".").canonicalize()?,
+                &at.join(SESSIONS),
+            )
+        })
         .and_then(|()| rests(&at, lines));
     or_none(&at, made).map_err(|why| {
         format!(
@@ -256,11 +262,19 @@ pub fn reached(at: &Path) -> bool {
     seen.unwrap_or(false)
 }
 
+/// How a directory on the way is opened: to be searched, which it may allow without being read.
+#[cfg(target_os = "linux")]
+const PASSING: OFlag = OFlag::O_PATH;
+#[cfg(target_vendor = "apple")]
+const PASSING: OFlag = OFlag::from_bits_retain(libc::O_SEARCH);
+#[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+const PASSING: OFlag = OFlag::O_RDONLY;
+
 /// The directory a path is in, entered from `/` a name at a time, none of them a link, and the
 /// name it has there.
 fn above(at: &Path) -> io::Result<(OwnedFd, &OsStr)> {
     let refused = || io::Error::from_raw_os_error(libc::EINVAL);
-    let how = OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+    let how = PASSING | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
     let mut names = at.components();
     if names.next() != Some(Component::RootDir) {
         return Err(refused());
