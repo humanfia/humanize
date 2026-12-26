@@ -296,7 +296,8 @@ async fn a_title_not_answered_in_time_is_given_up() {
     goes_on().await;
     assert!(!giving.is_finished() && !agent.is_closed());
     home.clock.passes(Duration::from_secs(1));
-    giving.await.unwrap();
+    let given_up = tokio::time::timeout(Duration::from_secs(10), giving).await;
+    given_up.expect("it is given up").unwrap();
     assert_eq!(agent.sessions().1, ["Title-1"]);
     assert!(agent.is_closed());
     assert_eq!(std::fs::read(at.join("chat.jsonl")).unwrap(), written);

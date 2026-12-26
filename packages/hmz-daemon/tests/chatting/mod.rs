@@ -180,9 +180,12 @@ impl Drop for Home {
     }
 }
 
+/// Every line written to a file so far, but for one still being written.
 pub fn lines(at: &Path) -> Vec<Value> {
     let said = std::fs::read_to_string(at).unwrap();
-    said.lines()
+    let whole = said.rfind('\n').map_or("", |end| &said[..end]);
+    whole
+        .lines()
         .map(|one| serde_json::from_str(one).unwrap())
         .collect()
 }
