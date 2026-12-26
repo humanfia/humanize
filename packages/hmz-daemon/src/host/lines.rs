@@ -148,9 +148,36 @@ impl State {
         is_for(&line.to, agent, key) && !(self.handed && line.to.is_empty())
     }
 
+    /// Whether a line is kept from a conversation for a turn that waits to begin: it was said
+    /// before the wait, or what is waited for held it back from that conversation too.
+    fn is_kept(&self, line: &Line, agent: &str, key: &str) -> bool {
+        let holds = |word: &Line| word.is_before(line) && is_for(&word.to, agent, key);
+        self.folding.iter().any(|one| {
+            self.is_wanted(line, &one.whose.0, &one.whose.1)
+                && (line.number <= one.said || one.words.iter().any(holds))
+        })
+    }
+
+    /// Takes down that a turn of a conversation waits to begin, and for which words.
+    fn waits(&mut self, whose: &Whose) {
+        let now = Instant::now();
+        let held = self.given.iter().filter(|one| {
+            one.holds.is_some_and(|until| now < until)
+                && self.is_wanted(&one.line, &whose.0, &whose.1)
+        });
+        let words = held.map(|one| one.line.clone()).collect();
+        match self.folding.iter_mut().find(|one| one.whose == *whose) {
+            Some(one) => one.words = words,
+            None => self.folding.push(Waiting {
+                whose: whose.clone(),
+                said: self.saying,
+                words,
+            }),
+        }
+    }
+
     /// The next line to put into a turn: the oldest for each target whose agent has none it has
-    /// yet to say it has, nor has been handed one this time round. One that a turn waiting to
-    /// begin may have is that turn's.
+    /// yet to say it has, nor has been handed one this time round, and that is no waiting turn's.
     fn picks(&mut self, handed: &mut Vec<String>) -> Option<(String, Arc<dyn AgentSession>)> {
         let run = self.going()?;
         let mut tried: Vec<&str> = Vec::new();
@@ -163,10 +190,7 @@ impl State {
             if let Some((agent, key, session)) = Self::target(run, &line.to)
                 && !handed.iter().any(|one| one == agent)
                 && !self.given.iter().any(|one| one.agent == agent)
-                && !self
-                    .folding
-                    .iter()
-                    .any(|(agent, key)| self.is_wanted(line, agent, key))
+                && !self.is_kept(line, agent, key)
                 && !self.is_held_back(Some(line), |one| is_for(&one.to, agent, key))
             {
                 picked = Some((at, agent.to_owned(), key.to_owned(), session));
@@ -344,23 +368,25 @@ impl State {
 }
 
 /// An agent, and one of its conversations.
-pub(super) type Whose = (String, String);
+type Whose = (String, String);
 
-/// A turn of a conversation that waits to begin, for as long as it does.
-struct Folding<'a>(&'a Arc<Host>, &'a Whose);
-
-impl<'a> Folding<'a> {
-    fn new(host: &'a Arc<Host>, whose: &'a Whose) -> Self {
-        lock(&host.state).folding.push(whose.clone());
-        Self(host, whose)
-    }
+/// A turn of a conversation that waits to begin.
+pub(super) struct Waiting {
+    whose: Whose,
+    /// How many lines had been said as it began to wait.
+    said: u64,
+    /// What it waits for: words still being written into turns that have ended.
+    words: Vec<Line>,
 }
+
+/// Has a turn waiting to begin forgotten once it is dropped.
+struct Folding<'a>(&'a Arc<Host>, &'a Whose);
 
 impl Drop for Folding<'_> {
     fn drop(&mut self) {
         {
             let mut state = lock(&self.0.state);
-            let at = state.folding.iter().position(|one| one == self.1);
+            let at = state.folding.iter().position(|one| one.whose == *self.1);
             at.map(|at| state.folding.swap_remove(at));
         }
         // What it was to have and did not take.
@@ -484,11 +510,14 @@ impl Host {
         };
         let mut waits = None;
         loop {
-            let folded = lock(&self.state).words_for(number, &whose);
-            if let Some(words) = folded {
-                return words;
+            {
+                let mut state = lock(&self.state);
+                if let Some(words) = state.words_for(number, &whose) {
+                    return words;
+                }
+                state.waits(&whose);
+                waits.get_or_insert_with(|| Folding(self, &whose));
             }
-            waits.get_or_insert_with(|| Folding::new(self, &whose));
             if spoke.changed().await.is_err() {
                 return Vec::new();
             }
