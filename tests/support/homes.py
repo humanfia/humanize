@@ -30,7 +30,6 @@ import signal
 import stat
 import sys
 import tempfile
-import unittest.mock
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -38,14 +37,12 @@ import pytest
 
 import hmz.coganchor.backends
 import hmz.coganchor.models
-import hmz.runtime.flowing.verses
-from hmz.daemon._internal import telemetry
 
 if TYPE_CHECKING:
+    import subprocess
     from collections.abc import Generator, Iterable, Iterator
 
-    from hmz.daemon._internal.model.accounts import Model
-    from hmz.daemon.private import Private
+    from hmz.coganchor._internal.model.accounts import Model
 
 #: Asking a backend what it runs, kept so that `asking` can give it back.
 _ASKS = hmz.coganchor.models.ask
@@ -440,7 +437,6 @@ def _humanize_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
     monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.{tmp_path / 'no-github'}/.insteadOf")
     monkeypatch.setenv("GIT_CONFIG_VALUE_0", "https://github.com/")
-    telemetry.again()
     for mod_name in ("hmz.sdk._internal.telemetry", "hmz.tui._internal.telemetry"):
         mod = sys.modules.get(mod_name)
         if mod is not None and hasattr(mod, "again"):
@@ -621,7 +617,7 @@ def _sockets(_temporary: Path) -> Iterator[Path]:
     A fence that writes `/tmp` is then refused by Landlock while a machine directory is in it,
     which `apart` reads as it does of the homes: `HMZ_TEST_HOMES` names a short place apart.
     """
-    from hmz.daemon._internal.reach.unix import LONGEST
+    from hmz.sdk._internal.reach.unix import LONGEST
 
     if len(os.fsencode(_temporary)) + _SOCKET_TAIL <= LONGEST:
         yield _temporary
@@ -842,18 +838,6 @@ def _leaves_the_signals_as_it_found_them() -> Iterator[None]:
         pytest.fail(f"left these signals handled otherwise than it found them: {names}")
 
 
-@pytest.fixture(autouse=True)
-def _nothing_running_yet() -> Iterator[None]:
-    """No flow running and no flow module held, before and after each test."""
-    from hmz.runtime.flowing import engine, loading
-
-    engine._RUNS.clear()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    loading.forget()
-    yield
-    engine._RUNS.clear()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    loading.forget()
-
-
 #: Sign-ins that refresh themselves: the variable moving the CLI's home, its default, the file.
 #: A copy that refreshes apart from the original gets the original revoked.
 _SIGN_INS = (
@@ -928,37 +912,6 @@ def _elsewhere(url: str) -> bool:
     return bool(found) and "/" not in before
 
 
-@pytest.fixture(autouse=True, scope="session")
-def _clones_nothing_elsewhere() -> Iterator[None]:
-    """Refuses, as a failed clone would, any clone of a repository not on this machine.
-
-    Patched for the whole session, not per test: a flowverse fetch runs on a thread that can
-    outlive the test that started it.
-    """
-    verses = hmz.runtime.flowing.verses
-    clones, tags = verses.clone, verses.tags
-
-    def only_from_here(url: str, at: Path, ref: str | None = None) -> None:
-        if _elsewhere(url):
-            raise OSError(f"the suite does not clone {url}")
-        clones(url, at, ref)
-
-    def tags_from_here(url: str) -> list[tuple[str, str]]:
-        if _elsewhere(url):
-            raise OSError(f"the suite does not ask {url} for its tags")
-        return tags(url)
-
-    def downloads_nothing(url: str, at: Path) -> None:
-        raise OSError(f"the suite does not download {url} to {at}")
-
-    with (
-        unittest.mock.patch.object(verses, "clone", only_from_here),
-        unittest.mock.patch.object(verses, "tags", tags_from_here),
-        unittest.mock.patch.object(verses, "download", downloads_nothing),
-    ):
-        yield
-
-
 @pytest.fixture(autouse=True)
 def _asks_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     """Never starts a real coding agent to ask what models it runs."""
@@ -976,40 +929,41 @@ def asking(_asks_nothing: None, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def daemon(_machine_temp: None, _humanize_home: None) -> Iterator[Private]:
-    """This machine's daemon, stood in for one test by a daemon of this process.
-
-    It listens on the test's own socket (`_machine_temp`) as this machine's daemon would, so
-    every frontend and `hmz run` the test starts finds it there; its hosts are held on
-    threads of this process, with the test's own home, so nothing forks and nothing outlives
-    the test.
-    """
+def daemon(
+    _machine_temp: None, _humanize_home: None
+) -> Iterator[subprocess.Popen[bytes]]:
+    """Spawns the standalone Rust `hmz-daemon` binary on the test's isolated socket."""
     import socket
+    import subprocess
+    import time
 
-    from hmz.daemon._internal import where
-    from hmz.daemon._internal.rpc import PROTOCOL
-    from hmz.daemon.private import Private
-    from hmz.runtime import Holding
+    from hmz.cli._internal import where
+    from hmz.cli._internal.reach import daemon as daemon_bin
 
-    at = where.at()
-    holding = where.holds(at)
-    listening = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    with where.reached(at) as reaching:
-        listening.bind(reaching)
-    listening.listen(64)
-    where.wrote(
-        at,
-        {
-            "pid": os.getpid(),
-            "started": where.now(),
-            "kind": "daemon",
-            "protocol": PROTOCOL,
-        },
+    binary = daemon_bin.here()
+    proc = subprocess.Popen(
+        [str(binary), "run"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
     )
-    held = Private(at, listening, Holding)
-    held.start()
+    sock_path = where.at() / where.SOCKET
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        if sock_path.exists():
+            try:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+                    probe.connect(str(sock_path))
+                break
+            except OSError:
+                pass
+        time.sleep(0.025)
     try:
-        yield held
+        yield proc
     finally:
-        held.close()
-        os.close(holding)
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()

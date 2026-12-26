@@ -1,8 +1,12 @@
+# The wheel `hmz-daemon` is installed from: the one program, put with the other programs of the
+# environment, beside the `python3` that has the flows and drivers it runs. There is no module in
+# it. `tools/daemon_wheel.py` builds the wheel of a platform around the program built for it; one
+# built from here alone has no program, and is what a checkout installs, whose own is in `target/`.
 [project]
 name = "hmz-daemon"
 version = "0.0.0"
-description = "Local Unix-socket control plane daemon, flow runtime, and built-in drivers for Humanize."
-readme = { text = "Local Unix-socket control plane daemon, flow runtime, and built-in drivers for Humanize.", content-type = "text/markdown" }
+description = "Local Unix-socket control plane daemon and per-host runner for Humanize."
+readme = { text = "Local Unix-socket control plane daemon and per-host runner for Humanize.", content-type = "text/markdown" }
 authors = [
     { name = "Zijian Zhang", email = "35801754+futrime@users.noreply.github.com" },
 ]
@@ -11,34 +15,15 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 dependencies = [
     "hmz-flowrt",
+    "hmz-drivers",
     "hmz-coganchor",
-    "cryptography>=49",
     "dateparser>=1.4.3",
-    "json5>=0.12",
-    "packaging>=26.2",
-    "psutil>=7.2.2",
-    "ptyprocess>=0.7.0",
-    "pydantic>=2.13.5",
-    "pyinstrument>=5.1.3",
-    "pyyaml>=6.0.3",
-    "semver>=3.0.4",
-    "sentry-sdk>=2.71.0",
-    "tomlkit>=0.15.1",
-    "typing-extensions>=4.13",
 ]
 
 [project.optional-dependencies]
-dsh = [
-    "deepseek-harness-sdk>=0.2.3a3,<0.2.4",
-    "python-dotenv>=1.2.3",
-]
-kimi = [
-    "websockets>=17.4,<18",
-]
-litellm = [
-    "litellm>=1.105",
-    "boto3>=1.43.1,<2",
-]
+dsh = ["hmz-drivers[dsh]"]
+kimi = ["hmz-drivers[kimi]"]
+litellm = ["hmz-drivers[litellm]"]
 
 [project.entry-points."hmz.commands"]
 ctl = "hmz.cli.ctl:ctl"
@@ -48,5 +33,4 @@ requires = ["uv_build>=0.13.10,<0.14.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-module-name = "hmz"
-namespace = true
+module-name = []

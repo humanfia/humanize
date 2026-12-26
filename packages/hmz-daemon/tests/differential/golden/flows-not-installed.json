@@ -1,0 +1,282 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "sized is not a flow on offer here -- not installed -- install it from /flow (flowverse team). The separate workspace flow is @local/sized."
+   },
+   "method": "flows.get",
+   "params": {
+    "name": "sized",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "sized is not a flow on offer here -- not installed -- install it from /flow (flowverse team). The separate workspace flow is @local/sized."
+   },
+   "method": "flows.setup",
+   "params": {
+    "flow": "sized",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "there is no flow called sized to copy"
+   },
+   "method": "flows.fork",
+   "params": {
+    "flow": "sized",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "many is not a flow on offer here -- The separate workspace flow is @local/many."
+   },
+   "method": "flows.get",
+   "params": {
+    "name": "many",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "many is not a flow on offer here -- The separate workspace flow is @local/many."
+   },
+   "method": "flows.setup",
+   "params": {
+    "flow": "many",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "there is no flow called many to copy"
+   },
+   "method": "flows.fork",
+   "params": {
+    "flow": "many",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "theirs/review is not a flow on offer here."
+   },
+   "method": "flows.get",
+   "params": {
+    "name": "theirs/review",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "theirs/review is not a flow on offer here."
+   },
+   "method": "flows.setup",
+   "params": {
+    "flow": "theirs/review",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "there is no flow called theirs/review to copy"
+   },
+   "method": "flows.fork",
+   "params": {
+    "flow": "theirs/review",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "@team/sized is not a flow on offer here -- not installed -- install it from /flow (flowverse team)"
+   },
+   "method": "flows.get",
+   "params": {
+    "name": "@team/sized",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "@team/sized is not a flow on offer here -- not installed -- install it from /flow (flowverse team)"
+   },
+   "method": "flows.setup",
+   "params": {
+    "flow": "@team/sized",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "there is no flow called @team/sized to copy"
+   },
+   "method": "flows.fork",
+   "params": {
+    "flow": "@team/sized",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "@team/no is not a flow on offer here."
+   },
+   "method": "flows.get",
+   "params": {
+    "name": "@team/no",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "@team/no is not a flow on offer here."
+   },
+   "method": "flows.setup",
+   "params": {
+    "flow": "@team/no",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "there is no flow called @team/no to copy"
+   },
+   "method": "flows.fork",
+   "params": {
+    "flow": "@team/no",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flows.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "flow": "",
+    "flows": [
+     {
+      "about": "all of review",
+      "name": "@theirs/review",
+      "whose": "theirs"
+     },
+     {
+      "about": "all of goal",
+      "name": "@local/goal",
+      "whose": "local"
+     },
+     {
+      "about": "does",
+      "name": "@local/many:do",
+      "whose": "local"
+     },
+     {
+      "about": "plans",
+      "name": "@local/many:plan",
+      "whose": "local"
+     },
+     {
+      "about": "here",
+      "name": "@local/sized",
+      "whose": "local"
+     },
+     {
+      "about": "the user's",
+      "name": "@user/goal",
+      "whose": "user"
+     }
+    ],
+    "running": [],
+    "skipped": [
+     {
+      "at": "<root>/project/.hmz/flows/bad",
+      "whose": "local",
+      "why": "hmz.toml (flow): name: Field required; id: 'Bad' is not a flow id: [a-z][a-z0-9_-]*; entries: Field required"
+     },
+     {
+      "at": "<root>/project/.hmz/flows/zz/again",
+      "whose": "local",
+      "why": "<root>/project/.hmz/flows/goal is a flow called goal already"
+     }
+    ]
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/flows/deep/er/goal/__init__.py": {
+   "mode": "0o644",
+   "text": "# never run here\n"
+  },
+  "data/hmz/flows/deep/er/goal/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"flow\"\nid = \"goal\"\nname = \"goal\"\ndescription = \"all of goal\"\n[entries.main]\nfunction = \"__init__:main\"\ndescription = \"the user's\"\n"
+  },
+  "data/hmz/flowverses/theirs/installed/review/__init__.py": {
+   "mode": "0o644",
+   "text": "# never run here\n"
+  },
+  "data/hmz/flowverses/theirs/installed/review/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"flow\"\nid = \"review\"\nname = \"review\"\ndescription = \"all of review\"\n[entries.main]\nfunction = \"__init__:main\"\ndescription = \"\"\n"
+  }
+ },
+ "told": []
+}

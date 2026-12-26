@@ -29,10 +29,10 @@ pytest_workers() {
 # controller) never causes in-place `cp` to fail with ETXTBSY ("Text file busy").
 restore_musl_debug_bins() {
   local stash="${RUNNER_TEMP:-/tmp}/musl-debug-bins"
-  if [[ "$(uname -s)" == Linux && -x "$stash/coganchor" && -x "$stash/hmz-connector" ]]; then
+  if [[ "$(uname -s)" == Linux && -x "$stash/coganchor" && -x "$stash/hmz-connector" && -x "$stash/hmz-daemon" ]]; then
     mkdir -p target/debug
     local bin tmp
-    for bin in coganchor hmz-connector; do
+    for bin in coganchor hmz-connector hmz-daemon; do
       tmp="$(mktemp "target/debug/.${bin}.XXXXXX")"
       install -m 0755 "$stash/$bin" "$tmp"
       mv -f "$tmp" "target/debug/$bin"
@@ -48,11 +48,9 @@ ensure_linux_userns_open() {
 
 task_static() {
   _STATIC_DIST_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/hmz-dist.XXXXXX")"
-  _STATIC_OPENRPC_DST="packages/hmz-daemon/src/hmz/daemon/_internal/rpc/openrpc.json"
   cleanup_static() {
     trap - RETURN
     rm -rf "${_STATIC_DIST_DIR:-}"
-    rm -f "${_STATIC_OPENRPC_DST:-}"
   }
   trap cleanup_static RETURN
 
@@ -73,10 +71,7 @@ task_static() {
     npx --yes "@asyncapi/cli@${ASYNCAPI_VERSION}" validate "$doc"
   done
 
-  # Stage the daemon OpenRPC document exactly as publish.yml does before building wheels.
-  cp protocol/daemon/openrpc.json "$_STATIC_OPENRPC_DST"
-
-  for pkg in hmz hmz-flowrt hmz-coganchor hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web; do
+  for pkg in hmz hmz-flowrt hmz-coganchor hmz-drivers hmz-cli hmz-tui hmz-sdk hmz-web; do
     uv build --package "$pkg" --no-sources --out-dir "$_STATIC_DIST_DIR"
   done
 
@@ -86,7 +81,7 @@ task_static() {
     grep -qx "hmz/web/static/$file" <<< "$listed"
   done
 
-  grep -qx "hmz/daemon/_internal/rpc/openrpc.json" < <(unzip -Z1 "$_STATIC_DIST_DIR"/hmz_daemon-*.whl)
+  grep -qx "hmz/harnessdrivers/builtin/claude/hmz.toml" < <(unzip -Z1 "$_STATIC_DIST_DIR"/hmz_drivers-*.whl)
 
   uvx twine@7.0.0 check --strict "$_STATIC_DIST_DIR"/*
 }
@@ -211,7 +206,7 @@ task_pkg_coganchor() {
   fi
 
   if [[ "$run_int" == true ]]; then
-    test -x target/debug/coganchor && test -x target/debug/hmz-connector
+    test -x target/debug/coganchor && test -x target/debug/hmz-connector && test -x target/debug/hmz-daemon
 
     # Landlock fences once while AppArmor still holds unprivileged user namespaces back.
     if [[ -n "${_COGANCHOR_ORIG_USERNS:-}" ]]; then
@@ -238,30 +233,55 @@ task_pkg_coganchor() {
 }
 
 task_pkg_coganchor_py() {
-  test -x target/debug/coganchor && test -x target/debug/hmz-connector
+  test -x target/debug/coganchor && test -x target/debug/hmz-connector && test -x target/debug/hmz-daemon
   task_pkg_python hmz-coganchor
 }
 
 task_pkg_daemon() {
+  trap restore_musl_debug_bins RETURN
+  cargo fmt --check -p hmz-wire -p hmz-daemon
+  cargo clippy --locked -p hmz-wire -p hmz-daemon --all-targets -- -D warnings
+  cargo test --locked --no-fail-fast -p hmz-wire -p hmz-daemon
+  if [[ "${GITHUB_ACTIONS:-}" == true && -x /usr/bin/rg ]]; then
+    searches_without_rg
+  fi
+}
+
+# Tests above need ripgrep, and the searches recorded without it are skipped where there is one: on
+# a runner it is put aside for as long as they take, and neither of them may be skipped.
+searches_without_rg() {
+  local said status=0
+  sudo mv /usr/bin/rg /usr/bin/rg.aside
+  said="$(python3 packages/hmz-daemon/tests/differential --left golden \
+    desk-searched-in-a-repository desk-searched-in-no-repository)" || status=$?
+  sudo mv /usr/bin/rg.aside /usr/bin/rg
+  echo "$said"
+  if ((status != 0)) || [[ "$(grep -c '^same ' <<<"$said")" != 2 ]]; then
+    echo "::error::the searches without ripgrep are not both the same as Python's" >&2
+    return 1
+  fi
+}
+
+task_pkg_drivers() {
   local run_unit="${RUN_UNIT:-true}"
   local run_int="${RUN_INT:-true}"
   export PYTEST_XDIST_AUTO_NUM_WORKERS
   PYTEST_XDIST_AUTO_NUM_WORKERS="$(pytest_workers)"
 
   if [[ "$run_unit" == true ]]; then
-    uv run --frozen --all-extras pytest packages/hmz-daemon/tests/unit --durations=10
+    uv run --frozen --all-extras pytest packages/hmz-drivers/tests/unit --durations=10
   fi
   if [[ "$run_int" == true ]]; then
-    test -x target/debug/coganchor && test -x target/debug/hmz-connector
+    test -x target/debug/coganchor && test -x target/debug/hmz-connector && test -x target/debug/hmz-daemon
     ensure_linux_userns_open
-    uv run --frozen --all-extras pytest packages/hmz-daemon/tests/integration \
+    uv run --frozen --all-extras pytest packages/hmz-drivers/tests/integration \
       --durations=25 --timeout-method=thread -o faulthandler_timeout=240
   fi
 }
 
 task_topic() {
   local suite="$1"
-  test -x target/debug/coganchor && test -x target/debug/hmz-connector
+  test -x target/debug/coganchor && test -x target/debug/hmz-connector && test -x target/debug/hmz-daemon
   ensure_linux_userns_open
   if ! compgen -G "tests/integration/test_${suite}_*.py" >/dev/null; then
     echo "::notice::topic $suite has no tests yet"
@@ -288,10 +308,10 @@ task_runtime_linux_landlock() {
 
 task_runtime_macos_rust() {
   export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
-  cargo build --locked -p coganchor -p hmz-connector
-  cargo fmt --check -p coganchor -p hmz-connector
-  cargo clippy --locked -p coganchor -p hmz-connector --all-targets -- -D warnings
-  cargo test --locked -p coganchor -p hmz-connector
+  cargo build --locked -p coganchor -p hmz-connector -p hmz-daemon
+  cargo fmt --check -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon
+  cargo clippy --locked -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon --all-targets -- -D warnings
+  cargo test --locked --no-fail-fast -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon
 }
 
 task_runtime_macos_desktop() {
@@ -349,6 +369,7 @@ dispatch_task() {
     hmz-coganchor) task_pkg_coganchor ;;
     hmz-coganchor-py) task_pkg_coganchor_py ;;
     hmz-daemon) task_pkg_daemon ;;
+    hmz-drivers) task_pkg_drivers ;;
     integration/*) task_topic "${task#integration/}" ;;
     runtime/linux-landlock) task_runtime_linux_landlock ;;
     runtime/macos-rust) task_runtime_macos_rust ;;

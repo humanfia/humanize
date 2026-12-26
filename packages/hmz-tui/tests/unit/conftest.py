@@ -18,7 +18,7 @@ from hmz.tui.views import chips
 _BUILTIN = (
     Path(__file__).resolve().parents[4]
     / "packages"
-    / "hmz-daemon"
+    / "hmz-drivers"
     / "src"
     / "hmz"
     / "harnessdrivers"

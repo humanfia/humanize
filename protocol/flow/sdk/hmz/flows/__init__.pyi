@@ -21,10 +21,11 @@ unless a docstring here quotes it.
 A flow engine does what this module cannot: defining or loading a flow, `current_env`,
 `Outworlder.new`, and looking a harness up in `REFLECTIVE_MODES`, or in `HARNESS_AGENTS` where
 it is not one of hmz's own (iterating either, and looking up hmz's own in `HARNESS_AGENTS`,
-need none). Where none is registered, the first of them imports hmz's own,
-`hmz.runtime.flowing.engine`, which the daemon of hmz ships and which registers itself; where it
-is not installed, or registers none, they raise `RuntimeError` saying so. A harness the engine
-knows no driver of is still a `KeyError`.
+need none). Where none is registered, the first of them registers hmz's own, which this package
+ships. What that engine must ask hmz's daemon -- a harness that is not one of hmz's own, an env
+driver, and every ref of `load` but `:KEY` -- it can ask only in a flow worker, a process hmz
+started to run a flow; elsewhere they raise `RuntimeError` saying so. A harness the daemon knows
+no driver of is still a `KeyError`.
 """
 
 import dataclasses
@@ -2289,9 +2290,10 @@ def load(ref: str) -> Flow:
       absent), or the archive `subdir` names, of the repository at `rev` (default branch
       where absent); URL scheme `https`, `http`, `ssh`, `file` or `git`.
 
-    A flow is a directory holding an `hmz.toml` (`format = "0"`, `type = "flow"`, an
+    A flow is a directory holding an `hmz.toml` (`format = "0"` or `"1"`, `type = "flow"`, an
     `id` matching `[a-z][a-z0-9_-]*`, and one `[entries.KEY]` table per entry point, each
-    with `function = "MODULE:ATTR"`), or an archive holding one at its root or in its one
+    with `function = "MODULE:ATTR"`, which an entry of format 1 may leave out and then cannot
+    be loaded), or an archive holding one at its root or in its one
     top-level directory. Within `local`, `user` and an installed flowverse, every such
     directory or archive at any depth is a flow, nothing below one is searched, and names
     starting with `.` or `_` are skipped. `KEY` names an entry point; without `:KEY` the

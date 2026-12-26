@@ -34,11 +34,10 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     import pytest
 
 #: The model every line here runs the stand-in as.
@@ -260,15 +259,30 @@ def install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return project
 
 
+_CLAUDE_BILLING_ENV = (
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_CUSTOM_HEADERS",
+    "ANTHROPIC_FOUNDRY_API_KEY",
+    "ANTHROPIC_FOUNDRY_BASE_URL",
+    "ANTHROPIC_FOUNDRY_RESOURCE",
+    "AWS_BEARER_TOKEN_BEDROCK",
+    "CLAUDE_CODE_API_KEY_HELPER_TTL_MS",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_FOUNDRY",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLOUD_ML_REGION",
+)
+
+
 def unbilled(monkeypatch: pytest.MonkeyPatch) -> None:
     """Unsets every variable that decides how a Claude Code process is billed.
 
     Whoever runs the suite may have a key, a gateway or a geography of their own set; a
     stand-in Claude is billed by what its test says, never by that.
     """
-    from hmz.harnessdrivers.builtin.claude.claude_billing import NAMES
-
-    for name in NAMES:
+    for name in _CLAUDE_BILLING_ENV:
         monkeypatch.delenv(name, raising=False)
 
 
@@ -281,9 +295,8 @@ def priced(*models: str) -> None:
     Args:
       models: The models, the stand-in's own where none is named.
     """
-    from hmz.coganchor import prices
-
-    kept = prices.where()
+    cache_home = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache")))
+    kept = cache_home / "hmz" / "prices.json"
     kept.parent.mkdir(parents=True, exist_ok=True)
     listed = {"provider": "anthropic", "name": "", "per_million": RATES}
     kept.write_text(

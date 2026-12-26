@@ -1,0 +1,1134 @@
+{
+  "openrpc": "1.3.2",
+  "info": {
+    "title": "Humanize EnvDriver Wire Protocol",
+    "version": "1.0.0",
+    "description": "JSON-RPC 2.0, one object per line, that hmz and an env-driver process speak over the process's standard input and output (transport: asyncapi.yaml). The owner -- the hmz process that opens environments of the driver: the daemon or a flow runner -- starts the process and is its only caller; a driver sends responses and `env.progress` notifications and no request. The process is the `[exec].command` of a format 1 package, or hmz's Python driver host for a format 0 package, and speaks this document alike in both cases. Every error is {code, message, data} with data.kind one of ErrorKind; a caller decides by kind, never by code or message.",
+    "license": {
+      "name": "Apache-2.0"
+    }
+  },
+  "methods": [
+    {
+      "name": "driver.hello",
+      "summary": "Open the conversation: say who owns this process and which package it serves.",
+      "description": "MUST be the first call and is sent once; any other call before it, and a second one, is refused InvalidRequest. A protocol other than `1` is refused ProtocolMismatch. Loads and installs nothing, so a package that cannot be loaded is refused by the first call that needs it, EnvUnavailable `the env driver <id> cannot be loaded: <why>`. A package is loaded once; one that would not load is tried again by a later call once its hmz.toml has changed.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "protocol",
+          "required": true,
+          "schema": {
+            "const": "1"
+          },
+          "description": "The wire this caller speaks, whichever format the package has."
+        },
+        {
+          "name": "owner",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Owner"
+          }
+        },
+        {
+          "name": "plugin",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Plugin"
+          }
+        }
+      ],
+      "result": {
+        "name": "hello",
+        "schema": {
+          "type": "object",
+          "required": [
+            "protocol"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "protocol": {
+              "const": "1"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/ProtocolMismatch"
+        }
+      ]
+    },
+    {
+      "name": "driver.prepare",
+      "summary": "Install what the package's `dependencies` name, where they are not installed yet.",
+      "description": "Called while a package is installed, before it is moved into place. Imports none of the driver's code. A package naming no dependencies answers at once. Refused EnvUnavailable, saying why, where `uv` is missing or cannot install them. Every method below but env.unfenced does the same on its own before it loads the driver. They are installed in `${XDG_CACHE_HOME}/hmz/envdrivers/<id>/<digest>/site`, the `site` of envdrivers.list, there whole or not at all. digest is the first 16 hex digits of the SHA-256 of one JSON object of the host's Python, spelled as `json.dumps` with sorted keys spells it: `{\"dependencies\": [\"e2b>=1.5\"], \"implementation\": \"cpython\", \"platform\": \"linux-x86_64\", \"python\": \"3.12\"}` -- the requirements as hmz.toml writes them, `sys.implementation.name`, `sys.platform` and `platform.machine()`, and the version without its patch number.",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "prepared",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/EnvUnavailable"
+        }
+      ]
+    },
+    {
+      "name": "driver.info",
+      "summary": "What the driver is: its config's form and what else it can do.",
+      "description": "Loads the driver. config_schema is the form a machine is edited in.",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "info",
+        "schema": {
+          "$ref": "#/components/schemas/DriverInfo"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/EnvError"
+        },
+        {
+          "$ref": "#/components/errors/EnvUnavailable"
+        }
+      ]
+    },
+    {
+      "name": "env.validate",
+      "summary": "Read a machine's settings as the driver's Config does, reaching nothing.",
+      "description": "Called before a machine is saved, for the checks a JSON Schema cannot state. Settings the Config refuses are EnvUnavailable `the runtime <name> cannot be read: <why>`, here and from every other method taking a config but env.unfenced, which answers null. The caller keeps the settings as it gave them.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "config",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Config"
+          }
+        }
+      ],
+      "result": {
+        "name": "valid",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/EnvError"
+        },
+        {
+          "$ref": "#/components/errors/EnvUnavailable"
+        }
+      ]
+    },
+    {
+      "name": "env.open",
+      "summary": "Bring up the machine of one role, or answer the one already up under request.name.",
+      "description": "Idempotent by request.name within one process. Runs as long as the platform takes, a job queue included, and reports lines by env.progress until it answers. Once it has read a cancel it answers no sandbox, but Cancelled once the machine is down, one the driver brings up regardless being closed; the same request.name may be asked for again after that answer.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "config",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Config"
+          }
+        },
+        {
+          "name": "request",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/OpenRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "sandbox",
+        "schema": {
+          "$ref": "#/components/schemas/Sandbox"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/EnvError"
+        },
+        {
+          "$ref": "#/components/errors/EnvUnavailable"
+        },
+        {
+          "$ref": "#/components/errors/EnvConnectionError"
+        },
+        {
+          "$ref": "#/components/errors/ResourceUnmet"
+        }
+      ]
+    },
+    {
+      "name": "env.close",
+      "summary": "Take a managed machine down; leave an unmanaged one running.",
+      "description": "Takes the sandbox exactly as env.open answered it, from this process of the driver or an earlier one. Idempotent: a machine already gone is closed. After an error or a cancel the machine may still be up, and may be closed again.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "sandbox",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Sandbox"
+          }
+        }
+      ],
+      "result": {
+        "name": "closed",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/EnvError"
+        },
+        {
+          "$ref": "#/components/errors/EnvUnavailable"
+        },
+        {
+          "$ref": "#/components/errors/EnvConnectionError"
+        },
+        {
+          "$ref": "#/components/errors/ResourceUnmet"
+        }
+      ]
+    },
+    {
+      "name": "env.check",
+      "summary": "Whether a machine is usable, and what it has.",
+      "description": "Brings no sandbox up. A machine that is not usable is ok false with a message, not an error.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "config",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Config"
+          }
+        }
+      ],
+      "result": {
+        "name": "check",
+        "schema": {
+          "$ref": "#/components/schemas/Check"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/EnvError"
+        },
+        {
+          "$ref": "#/components/errors/EnvUnavailable"
+        },
+        {
+          "$ref": "#/components/errors/EnvConnectionError"
+        },
+        {
+          "$ref": "#/components/errors/ResourceUnmet"
+        }
+      ]
+    },
+    {
+      "name": "env.sweep",
+      "summary": "Take down what dead runs of this user on this host left on a machine.",
+      "description": "Capability `sweep`; a driver without it answers {} and does nothing. An error refuses the environment being brought up, as one of env.open does.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "config",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Config"
+          }
+        }
+      ],
+      "result": {
+        "name": "swept",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/EnvError"
+        },
+        {
+          "$ref": "#/components/errors/EnvUnavailable"
+        },
+        {
+          "$ref": "#/components/errors/EnvConnectionError"
+        },
+        {
+          "$ref": "#/components/errors/ResourceUnmet"
+        }
+      ]
+    },
+    {
+      "name": "env.discover",
+      "summary": "The machines already set up here, each a config offered to be saved.",
+      "description": "Capability `discover`; a driver without it answers no machines. source is where to look, as the driver reads it (for ssh, an ssh config file), `` for its default.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "source",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "default": ""
+          }
+        }
+      ],
+      "result": {
+        "name": "found",
+        "schema": {
+          "type": "object",
+          "required": [
+            "machines"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "machines": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/Config"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/EnvError"
+        },
+        {
+          "$ref": "#/components/errors/EnvUnavailable"
+        },
+        {
+          "$ref": "#/components/errors/EnvConnectionError"
+        },
+        {
+          "$ref": "#/components/errors/ResourceUnmet"
+        }
+      ]
+    },
+    {
+      "name": "env.address",
+      "summary": "Read an unsaved machine, written in brackets after `-e <id>@`, as a config.",
+      "description": "Capability `address`. Answers a config whose name is ``, used as a saved one is. A text that is no address of the driver, and a driver without the capability, are EnvUnavailable.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "address",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "What stood between the brackets, matched whole by the manifest's [driver] address."
+        }
+      ],
+      "result": {
+        "name": "config",
+        "schema": {
+          "$ref": "#/components/schemas/Config"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/EnvError"
+        },
+        {
+          "$ref": "#/components/errors/EnvUnavailable"
+        },
+        {
+          "$ref": "#/components/errors/EnvConnectionError"
+        },
+        {
+          "$ref": "#/components/errors/ResourceUnmet"
+        }
+      ]
+    },
+    {
+      "name": "env.unfenced",
+      "summary": "Whether no machine of a config can fence what an agent runs there.",
+      "description": "Capability `unfenced`. True: none can. False: every one can. Null: not known, which is also the answer of a driver without the capability, one whose dependencies are not installed or that is still loading, one that cannot be loaded, one whose Config refuses the config, and one whose own answer fails or is no boolean. Installs nothing, reaches nothing and waits for no other call.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "config",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Config"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "unfenced"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "unfenced": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        }
+      ]
+    }
+  ],
+  "x-notifications": [
+    {
+      "name": "rpc.cancel",
+      "summary": "Caller to driver: give one call up.",
+      "description": "id is the id of a call not yet answered; any other is ignored. The callee stops the work and answers that id once: Cancelled, or its result where the work was done already.",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "env.progress",
+      "summary": "Driver to caller: one line about how an env.open goes.",
+      "description": "request_id is the id of the env.open; never sent once that id is answered.",
+      "params": [
+        {
+          "name": "request_id",
+          "required": true,
+          "schema": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          }
+        },
+        {
+          "name": "line",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    }
+  ],
+  "components": {
+    "schemas": {
+      "ErrorKind": {
+        "enum": [
+          "ParseError",
+          "InvalidRequest",
+          "MethodNotFound",
+          "InvalidParams",
+          "Cancelled",
+          "TooLarge",
+          "ProtocolMismatch",
+          "EnvError",
+          "EnvUnavailable",
+          "EnvConnectionError",
+          "ResourceUnmet"
+        ],
+        "description": "The last four are the hmz.envdrivers exception classes of those names, which a caller raises again with the error's message; an exception that is a subclass of one is the nearest of the four, and any other exception is EnvError `<type>: <message>`. The others are faults of the conversation itself, which a caller raises as EnvError, but for Cancelled, which answers only a call rpc.cancel named: a driver giving a call up of its own accord is EnvError."
+      },
+      "ErrorData": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ErrorKind"
+          }
+        }
+      },
+      "Nothing": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "Owner": {
+        "type": "object",
+        "required": [
+          "pid",
+          "started"
+        ],
+        "additionalProperties": false,
+        "description": "The process that started this one. Its death makes what it left behind sweepable. What sharing.labels marks a sandbox with is its pid.",
+        "properties": {
+          "pid": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "started": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When that process started, UTC to the second, as its host record says it."
+          },
+          "run": {
+            "type": "string",
+            "description": "The run it holds, where it holds one; for the driver's log."
+          }
+        }
+      },
+      "Plugin": {
+        "type": "object",
+        "required": [
+          "id",
+          "root",
+          "format"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "root": {
+            "type": "string",
+            "pattern": "^/",
+            "description": "The directory holding hmz.toml."
+          },
+          "format": {
+            "enum": [
+              "0",
+              "1"
+            ]
+          },
+          "object": {
+            "type": "string",
+            "description": "[driver] object, `<module>:<attr>`, as hmz.toml says it: a module under root, or for one of Humanize's own drivers a module of hmz named whole. Sent for format 0 alone."
+          }
+        },
+        "if": {
+          "required": [
+            "format"
+          ],
+          "properties": {
+            "format": {
+              "const": "0"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "object"
+          ]
+        }
+      },
+      "DriverInfo": {
+        "type": "object",
+        "required": [
+          "id",
+          "config_schema",
+          "capabilities"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "config_schema": {
+            "$ref": "#/components/schemas/ConfigSchema"
+          },
+          "capabilities": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "sweep",
+                "discover",
+                "address",
+                "unfenced",
+                "exec"
+              ]
+            }
+          }
+        }
+      },
+      "ConfigSchema": {
+        "type": "object",
+        "description": "The JSON Schema of the driver's Config, and the form a machine is edited in: each property may carry the Hints beside its own keywords.",
+        "required": [
+          "type",
+          "properties"
+        ],
+        "properties": {
+          "type": {
+            "const": "object"
+          },
+          "properties": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Hints"
+            }
+          }
+        }
+      },
+      "Hints": {
+        "type": "object",
+        "description": "How one field is drawn. Read beside any other JSON Schema keyword; a hint not given is absent.",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Shown instead of the field's name."
+          },
+          "order": {
+            "type": "integer",
+            "description": "Fields with one come first, ascending; the rest follow as declared."
+          },
+          "secret": {
+            "type": "boolean",
+            "description": "Masked, and never sent back to a reader of the settings."
+          },
+          "file": {
+            "type": "boolean",
+            "description": "A path on the reader's machine."
+          },
+          "textarea": {
+            "type": "boolean",
+            "description": "Text of many lines."
+          },
+          "advanced": {
+            "type": "boolean",
+            "description": "For rare needs: hidden until asked for or set."
+          },
+          "readOnly": {
+            "type": "boolean",
+            "description": "Set by hmz, not by the user: the field name."
+          }
+        }
+      },
+      "Config": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "description": "One machine's settings, machines.<driver>.<name> of settings.toml without workdir, fallback and auto, which are hmz's own. Its other fields are config_schema's, a TOML date or time as its RFC 3339 text.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The machine's name; `` for the driver's defaults."
+          }
+        }
+      },
+      "Resources": {
+        "type": "object",
+        "required": [
+          "cpu_count",
+          "memory",
+          "gpu_count",
+          "gpu_memory"
+        ],
+        "additionalProperties": false,
+        "description": "What a machine may hand out, all told.",
+        "properties": {
+          "cpu_count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Logical CPUs."
+          },
+          "memory": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Bytes."
+          },
+          "gpu_count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "GPUs."
+          },
+          "gpu_memory": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Bytes of the smallest of those GPUs; 0 with none."
+          }
+        }
+      },
+      "Given": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "What a sandbox was given. An amount left out, and each of them where Sandbox.resources is, is what hmz finds the machine to have once it is reached, GPUs by nvidia-smi among them; it is not 0.",
+        "properties": {
+          "cpu_count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Logical CPUs."
+          },
+          "memory": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Bytes."
+          },
+          "gpu_count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "GPUs."
+          },
+          "gpu_memory": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Bytes of the smallest of those GPUs; 0 with none."
+          }
+        }
+      },
+      "OpenRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "role",
+          "workdir"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "machine"
+            ]
+          },
+          {
+            "required": [
+              "runtime"
+            ]
+          }
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The sandbox's own name, unique to one role of one run: what env.open is idempotent by."
+          },
+          "machine": {
+            "type": "string",
+            "description": "The machine's name; `` for the driver's defaults and for one read by env.address."
+          },
+          "runtime": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Legacy spelling of machine: read where machine is absent, never written."
+          },
+          "role": {
+            "type": "string",
+            "description": "The flow's role, `` for the run's own workspace."
+          },
+          "workdir": {
+            "type": "string",
+            "description": "Absolute, or `~` or `~/...` on the machine."
+          },
+          "cpu_count": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "0 asks for none, which is no limit."
+          },
+          "memory": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "Bytes; 0 asks for none."
+          },
+          "gpu_count": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "0 asks for none."
+          },
+          "gpu_memory": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "Bytes each GPU must have; 0 asks for none."
+          },
+          "image": {
+            "type": "string",
+            "default": "",
+            "description": "`` for the machine's own."
+          },
+          "needs": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "ptrace"
+              ]
+            },
+            "default": [],
+            "description": "ptrace: the machine's processes may trace each other's."
+          },
+          "labels": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "description": "Marks to put on the machine, where the platform has marks."
+          }
+        }
+      },
+      "Sandbox": {
+        "type": "object",
+        "required": [
+          "handle",
+          "target",
+          "workdir"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "All env.close and exec-command need to find the machine, in any process of the driver."
+          },
+          "target": {
+            "type": "string",
+            "description": "How coganchor reaches the machine, in one of its target spellings; `local` is this machine, reached without coganchor. `exec` alone, from a format 1 driver only, stands for the manifest's exec-command."
+          },
+          "workdir": {
+            "type": "string",
+            "description": "Absolute, or `~` or `~/...` on the machine; an absolute one answering a `~/...` request says where `~` is."
+          },
+          "resources": {
+            "$ref": "#/components/schemas/Given"
+          },
+          "managed": {
+            "type": "boolean",
+            "default": true,
+            "description": "Whether env.close takes the machine down."
+          },
+          "mirrored": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether an agent on an unmanaged machine works in a mirror of its own all the same."
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(~|(/|~/)[^:\\n\\r\\u0000\"]*)$"
+            },
+            "default": [],
+            "description": "Directories put ahead of the target's PATH for native CLIs, in order."
+          }
+        }
+      },
+      "Check": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Whether a sandbox can be brought up now."
+          },
+          "message": {
+            "type": "string",
+            "default": ""
+          },
+          "resources": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Resources"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Null where unknown."
+          },
+          "details": {
+            "type": "object",
+            "default": {},
+            "description": "What else was found. The names below are read by machines.check; any other is ignored. The Python driver host writes a `version`, a `home` or a list's item of another type as its text, and leaves out one of these lists that is no list.",
+            "properties": {
+              "version": {
+                "type": "string",
+                "description": "The platform's own."
+              },
+              "short": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "What the machine is to hand out and has not got, a line each."
+              },
+              "gpus": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Every GPU listed, by id."
+              },
+              "usable": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Those of gpus that answer; null where nobody could ask."
+              },
+              "runtimes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "What a sandbox may be run under, the default first."
+              },
+              "nodes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The hosts that may take a sandbox."
+              },
+              "home": {
+                "type": "string",
+                "description": "The login's home."
+              }
+            }
+          }
+        }
+      }
+    },
+    "errors": {
+      "ParseError": {
+        "code": -32700,
+        "message": "Send JSON.",
+        "data": {
+          "kind": "ParseError"
+        }
+      },
+      "InvalidRequest": {
+        "code": -32600,
+        "message": "Not a JSON-RPC 2.0 request, a batch, or a call before driver.hello.",
+        "data": {
+          "kind": "InvalidRequest"
+        }
+      },
+      "MethodNotFound": {
+        "code": -32601,
+        "message": "There is no method <method>.",
+        "data": {
+          "kind": "MethodNotFound"
+        }
+      },
+      "InvalidParams": {
+        "code": -32602,
+        "message": "Parameters not as this document states.",
+        "data": {
+          "kind": "InvalidParams"
+        }
+      },
+      "Cancelled": {
+        "code": -32800,
+        "message": "The call was cancelled.",
+        "data": {
+          "kind": "Cancelled"
+        }
+      },
+      "TooLarge": {
+        "code": 413,
+        "message": "More than one line here may carry.",
+        "data": {
+          "kind": "TooLarge"
+        }
+      },
+      "ProtocolMismatch": {
+        "code": 426,
+        "message": "This driver speaks protocol 1, not <protocol>.",
+        "data": {
+          "kind": "ProtocolMismatch"
+        }
+      },
+      "EnvError": {
+        "code": 502,
+        "message": "<why>",
+        "data": {
+          "kind": "EnvError"
+        }
+      },
+      "EnvUnavailable": {
+        "code": 503,
+        "message": "<why>",
+        "data": {
+          "kind": "EnvUnavailable"
+        }
+      },
+      "EnvConnectionError": {
+        "code": 503,
+        "message": "<why>",
+        "data": {
+          "kind": "EnvConnectionError"
+        }
+      },
+      "ResourceUnmet": {
+        "code": 409,
+        "message": "<each amount short, and who holds it>",
+        "data": {
+          "kind": "ResourceUnmet"
+        }
+      }
+    }
+  }
+}

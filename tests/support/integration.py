@@ -43,10 +43,8 @@ def _is_integration_test(path: Path) -> bool:
 @pytest.fixture
 def loops(_humanize_home: None) -> None:
     """Puts the stand-in loops where the flows installed out of `official` are kept."""
-    from hmz.daemon._internal.model.verses import OFFICIAL
-    from hmz.runtime.flowing.index import kept
-
-    shutil.copytree(FLOWS, kept(OFFICIAL), ignore=shutil.ignore_patterns("__pycache__"))
+    data_home = Path(os.environ["XDG_DATA_HOME"]) / "hmz" / "flows" / "official"
+    shutil.copytree(FLOWS, data_home, ignore=shutil.ignore_patterns("__pycache__"))
 
 
 #: What a daemon, a host's runner and a controller write down when they cannot go on.
@@ -248,8 +246,8 @@ def unsupervised(_machine_temp: None) -> None:
 
 def let_go_of_drivers(under: Path) -> None:
     """Lets go of every env driver this process made, and forgets those a test wrote."""
-    hosting = sys.modules.get("hmz.runtime.envdriving.hosting")
-    loaded = sys.modules.get("hmz.runtime.envdriving.loaded")
+    hosting = sys.modules.get("hmz.drivers.envdriving.hosting")
+    loaded = sys.modules.get("hmz.drivers.envdriving.loaded")
     if hosting is not None:
         hosting.stop_all()
     if loaded is not None:

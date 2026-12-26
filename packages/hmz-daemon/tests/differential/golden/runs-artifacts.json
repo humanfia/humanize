@@ -1,0 +1,278 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.artifacts",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "result": {
+    "artifacts": [
+     {
+      "available": true,
+      "digest": "<hex 2>",
+      "name": "report.html",
+      "size": 3,
+      "status": "present",
+      "type": "application/octet-stream"
+     },
+     {
+      "available": true,
+      "digest": "<hex 3>",
+      "name": "a‮b\n.txt",
+      "size": 3,
+      "status": "present",
+      "type": "text/plain; charset=utf-8"
+     },
+     {
+      "available": true,
+      "digest": "<hex 2>",
+      "name": "again.html",
+      "size": 3,
+      "status": "present",
+      "type": "application/octet-stream"
+     },
+     {
+      "available": false,
+      "digest": "<hex 4>",
+      "name": "longer.bin",
+      "reason": "size mismatch",
+      "size": 5,
+      "status": "damaged",
+      "type": "application/octet-stream"
+     },
+     {
+      "available": false,
+      "digest": "<hex 5>",
+      "name": "other.json",
+      "reason": "digest mismatch",
+      "size": 2,
+      "status": "damaged",
+      "type": "text/plain; charset=utf-8"
+     },
+     {
+      "available": false,
+      "digest": "<hex 6>",
+      "name": "gone.png",
+      "size": 3,
+      "status": "missing",
+      "type": "image/png"
+     },
+     {
+      "available": false,
+      "digest": "<hex 7>",
+      "name": "link",
+      "reason": "outside artifacts directory",
+      "size": 6,
+      "status": "damaged",
+      "type": "application/octet-stream"
+     },
+     {
+      "available": true,
+      "digest": "<hex 8>",
+      "name": "inner.csv",
+      "size": 3,
+      "status": "present",
+      "type": "text/plain; charset=utf-8"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no epic none."
+   },
+   "method": "runs.artifacts",
+   "params": {
+    "name": "none"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.artifact",
+   "params": {
+    "digest": "<hex 2>",
+    "name": "<stamp 1>"
+   },
+   "result": {
+    "digest": "<hex 2>",
+    "handle": "<handle 1>",
+    "name": "report.html",
+    "names": [
+     "report.html",
+     "again.html"
+    ],
+    "size": 3,
+    "type": "application/octet-stream"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "artifact <hex 4> failed verification (size mismatch)"
+   },
+   "method": "runs.artifact",
+   "params": {
+    "digest": "<hex 4>",
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "artifact <hex 5> failed verification (digest mismatch)"
+   },
+   "method": "runs.artifact",
+   "params": {
+    "digest": "<hex 5>",
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "artifact <hex 6> bytes are not present in <stamp 1>"
+   },
+   "method": "runs.artifact",
+   "params": {
+    "digest": "<hex 6>",
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "artifact <hex 7> failed verification (outside artifacts directory)"
+   },
+   "method": "runs.artifact",
+   "params": {
+    "digest": "<hex 7>",
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "artifact <hex 9> is not registered in <stamp 1>"
+   },
+   "method": "runs.artifact",
+   "params": {
+    "digest": "<hex 9>",
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "an artifact digest must be 64 lowercase hex characters"
+   },
+   "method": "runs.artifact",
+   "params": {
+    "digest": "no",
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "an artifact digest must be 64 lowercase hex characters"
+   },
+   "method": "runs.artifact",
+   "params": {
+    "digest": "33F2799467177287A29260780A107AC98EA63DD6165F67FCC0D74767D0A82090",
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "an artifact digest must be 64 lowercase hex characters"
+   },
+   "method": "runs.artifact",
+   "params": {
+    "digest": "../x",
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no epic none."
+   },
+   "method": "runs.artifact",
+   "params": {
+    "digest": "<hex 2>",
+    "name": "none"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/artifacts/<hex 2>": {
+   "mode": "0o644",
+   "text": "<p>"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/artifacts/<hex 3>": {
+   "mode": "0o644",
+   "text": "odd"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/artifacts/<hex 4>": {
+   "mode": "0o644",
+   "text": "123456"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/artifacts/<hex 5>": {
+   "mode": "0o644",
+   "text": "[]"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/artifacts/<hex 7>": {
+   "link": "<root>/home"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/artifacts/<hex 8>": {
+   "mode": "0o644",
+   "text": "1,2"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/epic.inner.1.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"artifact\", \"name\": \"inner.csv\", \"size\": 3, \"digest\": \"<hex 8>\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"artifact\", \"name\": \"report.html\", \"size\": 3, \"digest\": \"<hex 2>\"}\n{\"event\": \"artifact\", \"name\": \"a\\u202eb\\n.txt\", \"size\": 3, \"digest\": \"<hex 3>\"}\n{\"event\": \"artifact\", \"name\": \"again.html\", \"size\": 3, \"digest\": \"<hex 2>\"}\n{\"event\": \"artifact\", \"name\": \"longer.bin\", \"size\": 5, \"digest\": \"<hex 4>\"}\n{\"event\": \"artifact\", \"name\": \"other.json\", \"size\": 2, \"digest\": \"<hex 5>\"}\n{\"event\": \"artifact\", \"name\": \"gone.png\", \"size\": 3, \"digest\": \"<hex 6>\"}\n{\"event\": \"artifact\", \"name\": \"link\", \"size\": 6, \"digest\": \"<hex 7>\"}\n"
+  }
+ },
+ "told": []
+}

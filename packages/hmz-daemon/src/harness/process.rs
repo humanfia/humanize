@@ -1,0 +1,427 @@
+//! What a harness-driver process and this one say to each other, as
+//! `protocol/harnessdriver/openrpc.json` states it.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use hmz_wire::blob::{Blobs, names};
+use hmz_wire::harness::{
+    BlobCloseParams, BlobCreateParams, BlobCreateResult, BlobReadParams, BlobReadResult,
+    BlobWriteParams, Charge, DriverHelloParams, DriverHelloResult, DriverInfo, ErrorData,
+    ErrorKind, Event, HookInvokeParams, Owner, Protocol, SessionRecordParams, ToolInvokeParams,
+    ToolInvokeResult, Verdict, method,
+};
+use hmz_wire::line::{self, longest};
+use hmz_wire::peer::{CallError, Pending};
+use hmz_wire::shape::Contract;
+use hmz_wire::{Call, Fault, Serve};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value, json};
+
+use crate::lifecycle::logs;
+use crate::plugins::{DiscoveredPlugin, Process};
+use crate::seam::Failure;
+use crate::session::lock;
+
+/// The most bytes the blobs of one process may come to at once.
+const KEPT: u64 = 1 << 30;
+/// What a message holds beside its params, at most.
+const AROUND: usize = 1024;
+/// How long a process is given to say hello.
+const HELLO: Duration = Duration::from_secs(60);
+/// How long one whose input ended may take to end the programs it runs, which outlive it where it is
+/// killed: each is in a session of its own.
+const ENDING: Duration = Duration::from_secs(12);
+
+/// One session, as what its driver says and asks of it reaches it. Told in the order the driver
+/// says things; what the driver waits for an answer to may take its time.
+#[async_trait]
+pub trait Route: Send + Sync {
+    fn said(&self, event: Event);
+    fn charged(&self, charge: Charge);
+    fn recorded(&self, record: SessionRecordParams) -> Result<(), Fault>;
+    async fn hook(&self, asked: HookInvokeParams) -> Result<Verdict, Fault>;
+    async fn tool(&self, asked: ToolInvokeParams) -> Result<ToolInvokeResult, Fault>;
+}
+
+type Routes = Mutex<HashMap<String, Weak<dyn Route>>>;
+
+/// This end of the conversation: what the driver calls, carried out.
+struct Owning {
+    blobs: Arc<Blobs>,
+    routes: Arc<Routes>,
+}
+
+fn dumps(value: &Value) -> String {
+    value.to_string()
+}
+
+fn read<T: DeserializeOwned>(params: Map<String, Value>) -> Result<T, Fault> {
+    let read = serde_json::from_value(Value::Object(params));
+    read.map_err(|why| ErrorKind::InvalidParams.fault(why.to_string()))
+}
+
+/// As [`read`], for what goes into the log where it does not fit: that says where, and nothing of
+/// what is there, which may be a person's own words or an agent's.
+fn fitting<T: DeserializeOwned>(params: Map<String, Value>) -> Result<T, Fault> {
+    let params = Value::Object(params);
+    T::deserialize(&params).map_err(|_| {
+        let again = serde_json::from_str::<T>(&params.to_string());
+        let column = again.err().map_or(0, |why| why.column());
+        ErrorKind::InvalidParams.fault(format!("it does not fit its shape at column {column}"))
+    })
+}
+
+impl Owning {
+    fn route(&self, params: &Map<String, Value>) -> Result<Arc<dyn Route>, Fault> {
+        let id = params.get("session_id").and_then(Value::as_str);
+        let id = id.unwrap_or("");
+        let found = lock(&self.routes).get(id).and_then(Weak::upgrade);
+        found.ok_or_else(|| ErrorKind::NotFound.fault(format!("There is no session {id}.")))
+    }
+
+    fn blob(&self, does: &str, params: Map<String, Value>) -> Result<Value, Fault> {
+        match does {
+            method::BLOB_CREATE => {
+                let asked: BlobCreateParams = read(params)?;
+                let id = self.blobs.create(asked.size, &asked.sha256)?;
+                Ok(json!(BlobCreateResult { id }))
+            }
+            method::BLOB_WRITE => {
+                let asked: BlobWriteParams = read(params)?;
+                self.blobs.write(&asked.blob, asked.offset, &asked.data)?;
+                Ok(json!({}))
+            }
+            method::BLOB_READ => {
+                let asked: BlobReadParams = read(params)?;
+                let data = self.blobs.read(&asked.blob, asked.offset, asked.length)?;
+                Ok(json!(BlobReadResult { data }))
+            }
+            _ => {
+                let asked: BlobCloseParams = read(params)?;
+                self.blobs.close(&asked.blob);
+                Ok(json!({}))
+            }
+        }
+    }
+
+    /// Reads what a message holds, putting back the blobs it names, which are gone from then on.
+    fn restored(&self, call: &mut Call) -> Result<(), Fault> {
+        let mut params = Value::Object(std::mem::take(&mut call.params));
+        let named = names(&params);
+        let shape = Contract::harness().params(&call.method);
+        let read = self.blobs.restore(&mut params, shape);
+        for id in named {
+            self.blobs.close(&id);
+        }
+        if let Value::Object(params) = params {
+            call.params = params;
+        }
+        read
+    }
+
+    /// Takes a notification, which nothing answers: one that is wrong is written down.
+    fn told(&self, mut call: Call) {
+        let taken = self.restored(&mut call).and_then(|()| {
+            let route = self.route(&call.params)?;
+            let params = std::mem::take(&mut call.params);
+            match call.method.as_str() {
+                method::TURN_EVENT => route.said(fitting(params)?),
+                method::TURN_USAGE => route.charged(fitting(params)?),
+                _ => return Err(ErrorKind::MethodNotFound.fault("There is no such notification.")),
+            }
+            Ok(())
+        });
+        if let Err(why) = taken {
+            logs(format_args!(
+                "a driver's {} was dropped: {why}",
+                call.method
+            ));
+        }
+    }
+
+    fn asked(&self, mut call: Call) {
+        let route = match self
+            .restored(&mut call)
+            .and_then(|()| self.route(&call.params))
+        {
+            Ok(route) => route,
+            Err(why) => return call.fail(why),
+        };
+        let params = std::mem::take(&mut call.params);
+        if call.method == method::SESSION_RECORD {
+            let done = read(params).and_then(|record| route.recorded(record));
+            return call.settled(done.map(|()| json!({})));
+        }
+        let blobs = self.blobs.clone();
+        tokio::spawn(async move {
+            let hook = call.method == method::HOOK_INVOKE;
+            let answering = async {
+                let answer = if hook {
+                    json!(route.hook(read(params)?).await?)
+                } else {
+                    json!(route.tool(read(params)?).await?)
+                };
+                Ok(answer)
+            };
+            let answer = tokio::select! {
+                answer = answering => answer,
+                () = call.cancelled.cancelled() => Err(Fault::cancelled()),
+            };
+            call.settled(answer.map(|mut answer| {
+                // Let go of by its reader, which closes what an answer names.
+                let shape = Contract::harness().result(call_named(hook));
+                blobs.fit(&mut answer, shape, longest::DRIVER - AROUND, dumps);
+                answer
+            }));
+        });
+    }
+}
+
+fn call_named(hook: bool) -> &'static str {
+    if hook {
+        method::HOOK_INVOKE
+    } else {
+        method::TOOL_INVOKE
+    }
+}
+
+impl Serve for Owning {
+    fn serve(&self, mut call: Call) {
+        if call.id.is_none() {
+            return self.told(call);
+        }
+        match call.method.as_str() {
+            does @ (method::BLOB_CREATE
+            | method::BLOB_WRITE
+            | method::BLOB_READ
+            | method::BLOB_CLOSE) => {
+                let params = std::mem::take(&mut call.params);
+                let done = self.blob(does, params);
+                call.settled(done);
+            }
+            method::HOOK_INVOKE | method::TOOL_INVOKE | method::SESSION_RECORD => self.asked(call),
+            does => {
+                let why = format!("There is no method {does}.");
+                call.fail(ErrorKind::MethodNotFound.fault(why));
+            }
+        }
+    }
+}
+
+/// The blobs a call names, let go of once it is answered or given up.
+struct Named(Arc<Blobs>, Vec<String>);
+
+impl Drop for Named {
+    fn drop(&mut self) {
+        for id in &self.1 {
+            self.0.close(id);
+        }
+    }
+}
+
+/// A call of this end's, waiting.
+pub struct Asked {
+    pending: Pending,
+    method: &'static str,
+    _named: Named,
+}
+
+/// One harness-driver process, serving every session this one opens of its package.
+pub struct Driving {
+    process: Process,
+    blobs: Arc<Blobs>,
+    routes: Arc<Routes>,
+    info: tokio::sync::OnceCell<DriverInfo>,
+    /// Whether it said hello.
+    greeted: AtomicBool,
+}
+
+impl Drop for Driving {
+    /// Ends the process with the last who used it: nobody else closes its standard input. One that
+    /// said no hello has nothing to end, and nobody left to see that it goes.
+    fn drop(&mut self) {
+        if !self.greeted.load(Ordering::SeqCst) {
+            self.process.kill();
+        }
+        self.process.peer.close();
+    }
+}
+
+impl Driving {
+    /// Starts the process of a driver, and says hello to it.
+    pub async fn start(plugin: &DiscoveredPlugin, owner: &Owner) -> Result<Self, Failure> {
+        let blobs = Arc::new(Blobs::new(KEPT));
+        let routes = Arc::<Routes>::default();
+        let owning = Owning {
+            blobs: blobs.clone(),
+            routes: routes.clone(),
+        };
+        let process = Process::start(plugin, Arc::new(owning))
+            .map_err(|why| Failure::new(ErrorKind::HarnessUnrecoverable.as_str(), why))?;
+        let driving = Self {
+            process,
+            blobs,
+            routes,
+            info: tokio::sync::OnceCell::new(),
+            greeted: AtomicBool::new(false),
+        };
+        let plugin = serde_json::from_value(Process::plugin(plugin));
+        let hello = DriverHelloParams {
+            protocol: Protocol::One,
+            owner: owner.clone(),
+            plugin: plugin.map_err(|why| broken(method::DRIVER_HELLO, &why))?,
+        };
+        let hello = driving.call::<DriverHelloResult>(method::DRIVER_HELLO, &hello);
+        match tokio::time::timeout(HELLO, hello).await {
+            Ok(said) => said.map(|_| {
+                driving.greeted.store(true, Ordering::SeqCst);
+                driving
+            }),
+            Err(_) => {
+                let why = format!("The driver {} did not say hello.", driving.process.id);
+                Err(Failure::new(ErrorKind::HarnessDropped.as_str(), why))
+            }
+        }
+    }
+
+    /// What the driver says it is, asked once.
+    pub async fn info(&self) -> Result<&DriverInfo, Failure> {
+        let asks = async || self.call(method::DRIVER_INFO, &json!({})).await;
+        self.info.get_or_try_init(asks).await
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.process.peer.is_closed()
+    }
+
+    pub async fn close(&self) {
+        self.process.close().await;
+    }
+
+    /// Ends a process that does not do as it is asked: nothing more is asked of it, and it is killed
+    /// where the end of its input does not end it.
+    pub async fn ends(&self) {
+        self.process.peer.close();
+        self.process.close_within(ENDING).await;
+    }
+
+    /// Has what the driver says of a session reach it, for as long as there is anybody to.
+    pub fn routes(&self, session: &str, to: Weak<dyn Route>) {
+        lock(&self.routes).insert(session.to_owned(), to);
+    }
+
+    pub fn unroutes(&self, session: &str) {
+        lock(&self.routes).remove(session);
+    }
+
+    /// Makes a call, whose answer is waited for by [`Driving::answer`].
+    pub async fn ask(
+        &self,
+        method: &'static str,
+        params: &impl Serialize,
+    ) -> Result<Asked, Failure> {
+        let mut params = serde_json::to_value(params).map_err(|why| broken(method, &why))?;
+        let shape = Contract::harness().params(method);
+        let made = self
+            .blobs
+            .fit(&mut params, shape, longest::DRIVER - AROUND, dumps);
+        let mut named = Named(self.blobs.clone(), made);
+        // The one member the contract has go as a blob whatever its size.
+        if method == method::SESSION_OPEN && names(&params["prices"]).is_empty() {
+            params["prices"] = self.blobs.keep(dumps(&params["prices"]).into_bytes());
+            named.1.extend(names(&params["prices"]));
+        }
+        debug_assert!(line::size(&params) < longest::DRIVER);
+        let asked = self.process.peer.request(method, params);
+        match asked {
+            Ok(pending) => Ok(Asked {
+                pending,
+                method,
+                _named: named,
+            }),
+            Err(why) => Err(self.fails(why).await),
+        }
+    }
+
+    /// Waits for the answer of a call. Dropped before it, the wait may be taken up again.
+    pub async fn answer<T: DeserializeOwned>(&self, asked: &mut Asked) -> Result<T, Failure> {
+        let mut said = match asked.pending.wait().await {
+            Ok(said) => said,
+            Err(why) => return Err(self.fails(why).await),
+        };
+        let named = Named(self.blobs.clone(), names(&said));
+        let shape = Contract::harness().result(asked.method);
+        self.blobs
+            .restore(&mut said, shape)
+            .map_err(|why| broken(asked.method, &why))?;
+        drop(named);
+        serde_json::from_value(said).map_err(|why| broken(asked.method, &why))
+    }
+
+    /// Makes a call and waits for its answer. Dropped before it, the call is given up.
+    pub async fn call<T: DeserializeOwned>(
+        &self,
+        method: &'static str,
+        params: &impl Serialize,
+    ) -> Result<T, Failure> {
+        let mut asked = self.ask(method, params).await?;
+        self.answer(&mut asked).await
+    }
+
+    /// What a call that has no result failed with.
+    async fn fails(&self, why: CallError) -> Failure {
+        let mut fault = match self.process.lost(why).await {
+            Err(fault) => fault,
+            Ok(why) => return Failure::new(ErrorKind::HarnessDropped.as_str(), why),
+        };
+        if let Some(data) = &mut fault.data {
+            let named = Named(self.blobs.clone(), names(data));
+            let shape = Contract::harness().error();
+            if let Err(why) = self.blobs.restore(data, shape) {
+                return broken("an error", &why);
+            }
+            drop(named);
+        }
+        match ErrorData::try_from(&fault) {
+            Ok(_) => fault.into(),
+            Err(why) => broken("an error", &format!("{why}: {fault}")),
+        }
+    }
+}
+
+impl Asked {
+    /// Gives the call up. It is still answered.
+    pub fn cancel(&self) {
+        self.pending.cancel();
+    }
+}
+
+fn broken(of: &str, why: &dyn std::fmt::Display) -> Failure {
+    let why = format!("The driver's {of} is not as its contract states: {why}.");
+    Failure::new(ErrorKind::HarnessUnrecoverable.as_str(), why)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a driver tells is a person's own words and an agent's: where it does not fit, what
+    /// is wrong with it is said by its place, and none of it.
+    #[test]
+    fn what_does_not_fit_is_not_said() {
+        let said = json!({"session_id": "s", "seq": "the secret prompt"});
+        let Value::Object(said) = said else {
+            unreachable!()
+        };
+        let Err(why) = fitting::<Charge>(said) else {
+            panic!("it fits");
+        };
+        let why = why.to_string();
+        assert!(!why.contains("secret") && why.contains("column"), "{why}");
+    }
+}

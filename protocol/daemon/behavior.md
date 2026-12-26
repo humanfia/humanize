@@ -194,24 +194,728 @@ WHEN a caller supplies an explicit `flow_env`, `-e`, or `-a` override, the daemo
 - **WHEN** `epic.start` validates placement
 - **THEN** the daemon refuses placement with `ResourceUnmet` or `CapabilityMissing` without falling back to auto-selection
 
-### Requirement: REQ-DAEMON-014 Automatic remote flow_env worker bootstrap
+### Requirement: REQ-DAEMON-014 Flow worker execution
 
-WHEN a flow resolves to a remote `flow_env`, the daemon SHALL provision an isolated Python virtual environment containing `hmz-flowrt`, `hmz.flows`, and flow dependencies under `~/.cache/hmz/flow-workers/` on the target machine and launch the worker via `coganchor node --cap flow` with zero direct connection back to `hmz daemon`.
+WHEN an epic starts, or a call needs what only a flow's code says, the daemon SHALL run the flow in a worker process, the `[exec].command` of a format 1 flow or the `hmz-flowrt` worker for a format 0 flow, on the resolved `flow_env` for an epic and on this machine otherwise, and exchange every message of `protocol/flow/openrpc.json` with it over the socket and token `HMZ_FLOW_CALLBACK` names.
 
-#### Scenario: Provisioning and launching a remote flow worker
+#### Scenario: Running a format 0 flow on this machine
+- **GIVEN** an installed flow whose `hmz.toml` says `format = "0"` and has no `[exec]`, and a local `flow_env`
+- **WHEN** the epic starts
+- **THEN** the runner starts `hmz.flows.worker` on the interpreter of REQ-DAEMON-018 with `HMZ_FLOW_CALLBACK=<token>:<socket>`
+- **AND** the epic runs to its end as one of a format 1 flow does
+
+#### Scenario: Running a format 1 flow on this machine
+- **GIVEN** an installed flow whose `hmz.toml` says `format = "1"`, and a local `flow_env`
+- **WHEN** the epic starts
+- **THEN** the runner starts its `[exec].command` with `HMZ_FLOW_CALLBACK=<token>:<socket>`
+
+#### Scenario: Asking what a flow declares
+- **GIVEN** an installed flow and no epic going
+- **WHEN** a client calls `flows.get`
+- **THEN** a worker on this machine answers `flow.describe` for the entry asked for, the call is answered from it, and that worker is ended
+
+#### Scenario: Running a flow on another machine
 - **GIVEN** a flow whose resolved `flow_env` is a reachable remote machine
 - **WHEN** the epic starts
-- **THEN** the daemon ensures an isolated Python virtual environment with `hmz-flowrt`, `hmz.flows`, and the flow's dependencies under `~/.cache/hmz/flow-workers/` on the target machine and launches the worker through `coganchor node --cap flow`
+- **THEN** the flow's files are put on that machine, in the directory `flow.resolve` answers there
+- **AND** the worker is started through `coganchor node --cap flow` and its calls reach the runner through `flows.callback` of the coganchor controller alone
 
-#### Scenario: Reusing a cached remote flow worker virtual environment
-- **GIVEN** a remote target machine already holding a valid cached worker virtual environment matching the lock digest under `~/.cache/hmz/flow-workers/`
-- **WHEN** a subsequent epic starts with the same dependency digest on that machine
-- **THEN** the daemon reuses the cached virtual environment without reinstalling packages
-
-#### Scenario: Failing cleanly when remote worker bootstrap fails
-- **GIVEN** a remote target machine where Python environment provisioning or dependency installation fails
+#### Scenario: Worker startup fails
+- **GIVEN** a flow whose worker cannot be started or exits before its first call
 - **WHEN** the epic starts
-- **THEN** the daemon aborts the epic start with a structured error without leaving an orphaned running flow worker
+- **THEN** the start is aborted with a structured error saying why, and no worker is left running
+
+#### Scenario: Ending a worker
+- **GIVEN** a worker waiting in `worker.take`
+- **WHEN** its epic has ended or its runner closes
+- **THEN** that `worker.take` is answered `stop` true once no call handed out is unanswered, and a worker still there 20 seconds after that answer is killed
+
+#### Scenario: Closing during a flow
+- **GIVEN** a flow under way
+- **WHEN** its runner closes
+- **THEN** `worker.take` hands out `rpc.cancel` for its `flow.run`, and `stop` once that is answered
+- **AND** the time `hosts.stop` allows the runner (REQ-DAEMON-026) goes on meanwhile
+
+### Requirement: REQ-DAEMON-015 Standalone hmz-daemon CLI contract
+
+WHEN `hmz-daemon` is invoked with `run`, `daemon`, `runner`, or `--version`, the executable SHALL conform to `protocol/daemon/hmz-daemon.1.scd` for flags, readiness signaling, socket ownership, and exit codes.
+
+#### Scenario: Running foreground daemon with hmz-daemon run
+- **GIVEN** an isolated machine directory with no running daemon
+- **WHEN** `hmz-daemon run` starts in the foreground
+- **THEN** it binds mode-0600 `daemon.sock` and `ingress.sock`, writes `daemon.json`, and serves `session.hello` and `rpc.discover`
+
+#### Scenario: Starting detached daemon with readiness descriptor
+- **GIVEN** a caller opens a readiness pipe write descriptor `N`
+- **WHEN** `hmz-daemon daemon --ready-fd N` starts
+- **THEN** the daemon detaches into a new session, writes a `listening` line to descriptor `N` once sockets accept connections, and exits `0` in the parent process
+
+#### Scenario: Rejecting unknown CLI flags
+- **GIVEN** an invalid flag passed to `hmz-daemon`
+- **WHEN** `hmz-daemon --unknown-flag` executes
+- **THEN** the process exits with status `2` without creating sockets or writing `daemon.json`
+
+### Requirement: REQ-DAEMON-016 Out-of-process driver execution
+
+WHEN the daemon uses an env driver or a harness driver, the daemon SHALL reach it through a child process speaking `protocol/envdriver/openrpc.json` or `protocol/harnessdriver/openrpc.json`, which is the `[exec].command` of a format 1 package and the `hmz-drivers` Python host for a format 0 or built-in package.
+
+#### Scenario: Using a format 0 driver
+- **GIVEN** an installed driver whose `hmz.toml` says `format = "0"` and names a `[driver] object`
+- **WHEN** an environment or a session of that driver is opened
+- **THEN** a Python host is started for it and told `format` `0`, its directory and its `object` in `driver.hello`
+- **AND** the driver behaves as it did when it was imported
+
+#### Scenario: Using a format 1 driver
+- **GIVEN** an installed driver whose `hmz.toml` says `format = "1"`
+- **WHEN** an environment or a session of that driver is opened
+- **THEN** its `[exec].command` is started and spoken to over its standard input and output
+
+#### Scenario: Naming the owner
+- **GIVEN** a runner holding an epic
+- **WHEN** it starts a driver process
+- **THEN** `driver.hello` names the pid and the start of that runner as `owner`, not of the driver process
+
+#### Scenario: Drivers found in a workspace
+- **GIVEN** a driver in a workspace's `.hmz/envdrivers/` that is not installed
+- **WHEN** a client calls `envdrivers.list` with that workspace
+- **THEN** it is among `skipped`, with the command that installs it, and no process is started for it
+
+#### Scenario: Listing harness drivers
+- **GIVEN** an installed harness driver whose code raises as it is loaded
+- **WHEN** a client calls `harnessdrivers.list`
+- **THEN** a driver process tries to load it, and it is listed with `loads` false and why in `error`
+- **AND** every other driver is listed all the same
+
+#### Scenario: Listing a format 1 driver
+- **GIVEN** an installed format 1 driver
+- **WHEN** a client calls `envdrivers.list` or `harnessdrivers.list`
+- **THEN** its `object`, `requires_python` and `site` are empty, its `dependencies` hold nothing and `ready` is true
+
+#### Scenario: A driver that does not answer
+- **GIVEN** an env driver that has not answered `driver.info` for 30 seconds
+- **WHEN** `machines.drivers` waits for it
+- **THEN** that call is cancelled, and the driver is listed with `schema` null and why in `error`
+
+#### Scenario: A driver process dies
+- **GIVEN** a driver process with a call waiting
+- **WHEN** that process ends unasked
+- **THEN** the waiting call fails with an error naming the driver, of kind `EnvUnavailable` for an env driver and `HarnessDropped` for a harness driver
+- **AND** the daemon and the runner keep serving, and the next call starts a new process
+
+#### Scenario: Ending a driver process
+- **GIVEN** a driver process holding an open environment
+- **WHEN** its runner closes
+- **THEN** its standard input is closed, and the runner waits for it to take down what it opened and exit, within the time `hosts.stop` allows (REQ-DAEMON-026)
+
+#### Scenario: Opening races closing
+- **GIVEN** an `env.open` a driver process has not answered
+- **WHEN** its epic is stopped
+- **THEN** the call is cancelled, and a sandbox it had opened already is closed
+
+### Requirement: REQ-DAEMON-017 Remote worker environment provisioning
+
+WHEN a format 0 flow resolves to a remote `flow_env`, the daemon SHALL run its worker in a Python virtual environment kept on that machine under `~/.cache/hmz/flow-workers/<digest>/`, holding `hmz-flowrt` of the daemon's release, where `<digest>` is derived from the Python version and that release.
+
+#### Scenario: First use of a machine
+- **GIVEN** a reachable remote `flow_env` with no such environment
+- **WHEN** the epic starts
+- **THEN** the environment is made there with `uv`, or with `python3 -m venv` where that machine has no `uv`, and the worker runs in it
+
+#### Scenario: Reusing an environment
+- **GIVEN** a complete environment of the same digest on that machine
+- **WHEN** another epic starts there
+- **THEN** the worker runs in it and nothing is installed
+
+#### Scenario: Two epics at once
+- **GIVEN** a machine with no environment of a digest
+- **WHEN** two epics of that digest start there at the same time
+- **THEN** each worker runs in a complete environment, and neither install damages the other's
+
+#### Scenario: Provisioning fails
+- **GIVEN** a machine on which `hmz-flowrt` cannot be installed
+- **WHEN** the epic starts
+- **THEN** the start is aborted with a structured error saying why, no worker is left running, and the incomplete environment is not taken for a complete one later
+
+### Requirement: REQ-DAEMON-018 Python interpreter for flows and drivers
+
+The daemon SHALL run every Python flow worker and driver host of this machine on the interpreter `HMZ_PYTHON` names or, where it is unset, on the first having `hmz-flowrt` and `hmz-drivers` installed out of the one beside the `hmz-daemon` executable and the one beside the `hmz` found on `PATH`, symbolic links followed.
+
+#### Scenario: Installed as a uv tool
+- **GIVEN** `HMZ_PYTHON` unset and an `hmz` on `PATH` that is a link into the environment `hmz` is installed in
+- **WHEN** a built-in driver is used
+- **THEN** its host runs on the interpreter of that environment
+
+#### Scenario: Named by whoever starts the daemon
+- **GIVEN** `HMZ_PYTHON` names an interpreter with both packages
+- **WHEN** the daemon starts a runner
+- **THEN** that runner's flow workers and driver hosts run on it
+
+#### Scenario: No usable interpreter
+- **GIVEN** no interpreter with both packages is found
+- **WHEN** a client completes `session.hello` and calls `machines.drivers`
+- **THEN** both are answered, each format 0 or built-in driver with `schema` null and an `error` saying which interpreters were tried
+- **AND** `machines.discover` for one of them is refused `503`
+
+#### Scenario: A driver for another Python
+- **GIVEN** a format 0 driver whose `requires-python` excludes the interpreter found
+- **WHEN** a client calls `envdrivers.list`
+- **THEN** it is among `skipped` with why
+
+### Requirement: REQ-DAEMON-019 Attach order and replay
+
+WHEN a client calls `epic.attach`, the daemon SHALL answer it with `sub` first and then send, in this order, the welcome, the kept records asked for, every snapshot, `live`, and each later message in the order it happened.
+
+#### Scenario: Attaching for the first time
+- **GIVEN** a running epic with kept records
+- **WHEN** a client attaches without `since`
+- **THEN** every kept record arrives before `live` and none arrives twice
+
+#### Scenario: Attaching again after a cut
+- **GIVEN** a client that saw records up to `seq` of an epoch
+- **WHEN** it attaches with `since` naming both
+- **THEN** only records after `seq` are replayed
+
+#### Scenario: The place asked for is gone
+- **GIVEN** `since` names another epoch, or records no longer kept
+- **WHEN** the client attaches
+- **THEN** every kept record is replayed
+
+#### Scenario: Asking for no history
+- **GIVEN** a running epic with kept records
+- **WHEN** a client attaches with `replay` false
+- **THEN** it gets the welcome, the snapshots and `live`, and no earlier record
+
+### Requirement: REQ-DAEMON-020 Session fallen behind
+
+IF more than 64 MiB wait to be sent to one session, THEN the daemon SHALL drop its waiting notifications, keep every response, and end each of its subscriptions with a message saying that it fell too far behind.
+
+#### Scenario: A client that stops reading
+- **GIVEN** two clients attached to one epic, one of which reads nothing
+- **WHEN** more than 64 MiB wait for that one
+- **THEN** its subscription ends `gone` with `too far behind; attach again`, and its responses still arrive once it reads
+- **AND** the other client misses no message
+
+### Requirement: REQ-DAEMON-021 Session opening
+
+WHILE no `session.hello` has arrived on a session, the daemon SHALL refuse every other call on it with error `-32600`.
+
+#### Scenario: Calling before hello
+- **GIVEN** a new connection to `daemon.sock`
+- **WHEN** its first call is not `session.hello`
+- **THEN** the daemon answers `-32600` and carries out nothing
+
+#### Scenario: Not waiting for the answer
+- **GIVEN** a new connection
+- **WHEN** a client sends `session.hello` and another call right behind it
+- **THEN** both are answered
+
+#### Scenario: A protocol the daemon does not speak
+- **GIVEN** a client of another major version, or of a later minor one
+- **WHEN** it calls `session.hello`
+- **THEN** the daemon answers `426` with its own version in `data.protocol`
+
+#### Scenario: A second hello
+- **GIVEN** a session that completed `session.hello`
+- **WHEN** it calls it again
+- **THEN** the daemon answers `-32600` and the session stays as it was
+
+### Requirement: REQ-DAEMON-022 Cancelling a call
+
+WHEN a client sends `session.cancel` for a call still running, the daemon SHALL answer that call exactly once, with error `-32800` where it was given up and with its own answer where it was carried on or had finished.
+
+#### Scenario: Cancelling a call that runs
+- **GIVEN** a call not yet answered
+- **WHEN** the client sends `session.cancel` with its id
+- **THEN** that id is answered once, `-32800` or its own result, and the notification itself gets no answer
+
+#### Scenario: Cancelling too late
+- **GIVEN** a call already answered, or an id never used
+- **WHEN** the client sends `session.cancel` with that id
+- **THEN** nothing is sent
+
+#### Scenario: Closing the connection
+- **GIVEN** a session with calls running
+- **WHEN** its connection closes
+- **THEN** those calls are cancelled
+
+### Requirement: REQ-DAEMON-023 Ingress admission by a held secret
+
+WHEN a connection to `ingress.sock` opens with its preamble, the daemon SHALL serve it only while the `device` it names is a secret the daemon holds, as an untrusted session of that device.
+
+#### Scenario: A device unknown
+- **GIVEN** a preamble naming no held secret, or naming `local`
+- **WHEN** the connection opens
+- **THEN** it is closed and nothing is written to it
+
+#### Scenario: Revoking a secret in use
+- **GIVEN** a session admitted by a secret
+- **WHEN** `secrets.revoke` or `secrets.rotate` names that secret
+- **THEN** that session is closed before the call is answered
+
+#### Scenario: Managing secrets from an untrusted session
+- **GIVEN** a session admitted through `ingress.sock`
+- **WHEN** it calls a method of `secrets.*`
+- **THEN** the daemon answers `403`
+
+### Requirement: REQ-DAEMON-024 Unreadable settings and secrets kept
+
+IF `settings.toml` or `secrets.json` is there but cannot be read or parsed, THEN the daemon SHALL refuse with an error every call that would write that file and leave its bytes unchanged.
+
+#### Scenario: Broken settings
+- **GIVEN** a `settings.toml` that is not TOML
+- **WHEN** a client calls a method that changes settings
+- **THEN** the call fails with an error naming the file, and the file is byte for byte what it was
+
+#### Scenario: Broken secrets
+- **GIVEN** a `secrets.json` that is not JSON
+- **WHEN** a client calls `secrets.generate`
+- **THEN** the call fails, the file is byte for byte what it was, and no device is admitted through `ingress.sock`
+
+### Requirement: REQ-DAEMON-025 Runners outlive the daemon
+
+WHEN the daemon ends while runners are running, the daemon SHALL leave them and what they hold running for the next daemon of this machine to take over.
+
+#### Scenario: Restarting the daemon during an epic
+- **GIVEN** an epic with a turn open
+- **WHEN** the daemon ends and another starts
+- **THEN** `hosts.list` shows the same host with the same pid, and the turn goes on
+- **AND** a client attaching with `since` of the same epoch gets only what it missed
+
+#### Scenario: A second runner for one host
+- **GIVEN** a runner holding a workspace's host
+- **WHEN** another runner says `runners.hello` for it
+- **THEN** the daemon answers `409` and the first keeps it
+
+#### Scenario: A runner of an earlier release
+- **GIVEN** a runner started by an earlier release
+- **WHEN** a client attaches to its epic, and then asks for a new epic on that host
+- **THEN** the attach works and the `epic.start` is refused `409`
+
+### Requirement: REQ-DAEMON-026 Dead runner settled
+
+IF a runner ends without having closed what it held, THEN the daemon SHALL kill what is left of its process group, then write each epic and chat it left without an end as ended `failed`, with a line saying so in that one's `host.log`, and then remove the runner's record.
+
+#### Scenario: A runner is killed
+- **GIVEN** a runner with an epic running
+- **WHEN** it is killed
+- **THEN** the epic is listed as ended `failed` and its clients are told
+- **AND** `epic.start` with `resume` can carry it on where it saved progress
+
+#### Scenario: What a killed runner had started
+- **GIVEN** a runner with a flow worker, and a driver process holding a container
+- **WHEN** the runner is killed
+- **THEN** the flow worker is gone before the epic is listed as ended
+- **AND** the driver process, in a session of its own, is not killed: it takes the container down as its standard input ends
+
+#### Scenario: It died while no daemon ran
+- **GIVEN** a runner killed after the daemon ended
+- **WHEN** the next daemon starts
+- **THEN** it settles that runner's epics in the same way
+
+#### Scenario: A runner that does not close
+- **GIVEN** `hosts.stop` was called on a runner that is still there 20 seconds later
+- **WHEN** that time is over
+- **THEN** its process group is sent `SIGTERM`, and `SIGKILL` 20 seconds after that
+
+### Requirement: REQ-DAEMON-027 Idle exit
+
+WHILE a detached daemon has no session and no runner, the daemon SHALL exit 2 seconds after the last of them went, or 60 seconds after it started where none ever came.
+
+#### Scenario: The last client leaves
+- **GIVEN** a daemon started by `hmz-daemon daemon`, with no runner
+- **WHEN** its last session closes and 2 seconds pass
+- **THEN** it exits with status `0` and removes its sockets and `daemon.json`
+
+#### Scenario: Run in the foreground
+- **GIVEN** a daemon started by `hmz-daemon run`
+- **WHEN** it has no session and no runner
+- **THEN** it keeps running
+
+#### Scenario: A later release was installed
+- **GIVEN** a detached daemon with runners, none of an `ai:` slot, and no session for 2 seconds
+- **WHEN** a later release than its own is installed
+- **THEN** it exits and leaves its runners running
+
+### Requirement: REQ-DAEMON-028 Epic endings
+
+WHEN an epic ends, the daemon SHALL send each attached client one `ended` message whose `how` is `done`, `stopped`, `budget`, `refused`, `failed` or `crashed`, and write in the epic's record `done` for `done`, `stopped` for `stopped` and `budget`, and `failed` for the others.
+
+#### Scenario: The flow returns
+- **GIVEN** a running epic
+- **WHEN** its flow returns
+- **THEN** each client gets `ended` with `how` `done`
+
+#### Scenario: Stopping
+- **GIVEN** a running epic with a turn open
+- **WHEN** a client calls `epic.stop`
+- **THEN** the turn is interrupted, clients are told the epic is stopping, and `ended` with `how` `stopped` follows once its flow has unwound
+
+#### Scenario: Forcing
+- **GIVEN** an epic that is stopping with a turn still open
+- **WHEN** a client calls `epic.force`
+- **THEN** the sessions with a turn open are closed and the answer says how many in `closed`
+
+#### Scenario: The budget is used up
+- **GIVEN** an epic with a budget
+- **WHEN** its use reaches it
+- **THEN** each client gets `ended` with `how` `budget`
+
+#### Scenario: The flow raises an error
+- **GIVEN** a running epic
+- **WHEN** its flow raises an error of `hmz.flows`
+- **THEN** each client gets `ended` with `how` `failed` and the class of the error
+
+#### Scenario: The flow raises any other error
+- **GIVEN** a running epic
+- **WHEN** its flow raises an error that is not of `hmz.flows`
+- **THEN** each client gets `ended` with `how` `crashed`, and the record says `failed`
+
+#### Scenario: Returning as it is stopped
+- **GIVEN** an epic that is stopping
+- **WHEN** its flow catches the interruption and returns
+- **THEN** each client gets one `ended`, with `how` `done`
+
+### Requirement: REQ-DAEMON-029 Resuming an epic once
+
+WHEN clients call `epic.start` with `resume` naming one ended epic, the daemon SHALL let exactly one of them carry it on, whatever number ask and in whatever order.
+
+#### Scenario: Two clients at once
+- **GIVEN** an ended epic with saved progress
+- **WHEN** two clients resume it at the same time
+- **THEN** one epic goes on from it, and the other start is refused `409` or its epic ends with `how` `refused`
+
+#### Scenario: Nothing was saved
+- **GIVEN** an ended epic that saved no progress
+- **WHEN** a client resumes it
+- **THEN** the daemon answers `409` with `data.unsaved` true and the epic is left as it was
+
+#### Scenario: Its record cannot be read
+- **GIVEN** an epic whose journal is damaged
+- **WHEN** a client resumes it
+- **THEN** the daemon answers `503` with `data.unreadable` true and the files are left as they were
+
+### Requirement: REQ-DAEMON-030 Line queue and steering
+
+WHEN a client sends a line with `epic.say`, the daemon SHALL give it to one waiting `listen` question or to one turn of its addressee, holding it until there is one, and record once what became of it: `answered`, `said`, `unheld`, `unsaid` or `dropped`.
+
+#### Scenario: Steering an open turn
+- **GIVEN** a turn whose harness takes lines while it runs
+- **WHEN** a client says a line to that agent
+- **THEN** the turn gets it and `said` is recorded
+
+#### Scenario: Nobody is working
+- **GIVEN** an addressee with no turn open
+- **WHEN** a client says a line to it
+- **THEN** every client sees it queued until its next turn takes it
+
+#### Scenario: Taking a line back
+- **GIVEN** a line still queued
+- **WHEN** a client calls `epic.unsay` with its id
+- **THEN** its text is answered, `unsaid` is recorded and no turn gets it
+- **AND** the same call for a line a turn already took is refused `409`
+
+#### Scenario: The turn ends as a line is handed over
+- **GIVEN** a line taken from the queue for an open turn
+- **WHEN** the turn ends before anything of the line was written
+- **THEN** the line is first in the queue again, for the next turn
+- **AND** one that was written, and that the turn had not taken as it ended, is recorded `unheld` and given to no other turn
+
+#### Scenario: A harness that refuses a line
+- **GIVEN** an open turn whose harness has nowhere to put a line
+- **WHEN** a client says a line to that agent
+- **THEN** `refused` is recorded with why, and the line is first in the queue again
+
+#### Scenario: The epic ends first
+- **GIVEN** a line still queued
+- **WHEN** the epic stops or ends
+- **THEN** it is recorded `dropped`
+
+### Requirement: REQ-DAEMON-031 Answering a question
+
+WHEN clients answer a question of an epic, the daemon SHALL accept the first answer that fits the question's form and refuse every later one with `409`.
+
+#### Scenario: An answer that does not fit
+- **GIVEN** an open question with a form
+- **WHEN** a client answers with a value the form does not allow
+- **THEN** the daemon answers `400` with `data.errors` and the question stays open
+
+#### Scenario: A role somebody else has claimed
+- **GIVEN** a question to a role one client has claimed
+- **WHEN** another client answers it
+- **THEN** the daemon answers `409` and the question stays open
+
+#### Scenario: The person is away
+- **GIVEN** an open question to a role
+- **WHEN** `epic.afk` sets that role away
+- **THEN** the question is `withdrawn` with the reason `away`
+
+#### Scenario: A secret field
+- **GIVEN** a question whose form has a secret field
+- **WHEN** a client answers it
+- **THEN** the flow gets the value, and the `answered` message every client gets shows `***` in its place
+
+### Requirement: REQ-DAEMON-032 Chats folding away
+
+WHEN a chat has been between turns with no client attached for 60 seconds, the daemon SHALL fold it away and keep its record and its harness session, so that it can be carried on.
+
+#### Scenario: Carrying on
+- **GIVEN** a folded chat
+- **WHEN** a client calls `chat.start` with `resume` naming it
+- **THEN** the chat goes on with what was said before
+
+#### Scenario: Speaking to a folded chat
+- **GIVEN** a chat this daemon saw fold away
+- **WHEN** a client calls `chat.say` on it
+- **THEN** the daemon answers `409` saying to carry it on with `chat.start`
+
+#### Scenario: Speaking during a turn
+- **GIVEN** a chat with a turn open
+- **WHEN** a client says a line
+- **THEN** the turn gets it where its harness takes lines while it runs, and the next turn gets it otherwise
+
+### Requirement: REQ-DAEMON-033 Terminals outlive their viewers
+
+WHEN the last client looking at a terminal leaves, the daemon SHALL keep its program running and the last 256 KiB of its output for the next client to open it, until nobody has looked at it for 600 seconds or its environment or host closes.
+
+#### Scenario: Coming back
+- **GIVEN** a terminal whose client left while its program was printing
+- **WHEN** a client calls `env.term.open` with its `term`
+- **THEN** it gets the output kept and then the new output
+
+#### Scenario: Nobody comes back
+- **GIVEN** a terminal whose last client left
+- **WHEN** 600 seconds pass
+- **THEN** its program is ended, and `env.term.open` with its `term` is refused
+
+#### Scenario: A client that reads slowly
+- **GIVEN** a client that acknowledges no output
+- **WHEN** 1 MiB has been sent to it
+- **THEN** it is sent no more until it acknowledges some
+
+#### Scenario: A paired device
+- **GIVEN** a session admitted by a secret, and the setting `envs.paired_terminals` not true
+- **WHEN** it calls `env.term.open`
+- **THEN** the daemon answers `409` and starts nothing
+
+### Requirement: REQ-DAEMON-034 Git rewind guard
+
+WHILE a session working in an environment has a turn open, the daemon SHALL refuse `env.git.rewind` there with `409` and leave its commit, index and files unchanged.
+
+#### Scenario: Rewinding under a working agent
+- **GIVEN** an agent with a turn open in a workspace
+- **WHEN** a client calls `env.git.rewind` there
+- **THEN** the daemon answers `409` and nothing there has changed
+
+#### Scenario: Rewinding when nobody works
+- **GIVEN** no turn open there, and an ignored file and a `.hmz/` directory
+- **WHEN** a client calls `env.git.rewind`
+- **THEN** its commit, index and files are those of the snapshot, and the ignored file and `.hmz/` are untouched
+
+### Requirement: REQ-DAEMON-035 File handles
+
+The daemon SHALL let only the session that opened a file handle use it, and end the handle with that session, with `files.close`, after 600 seconds unused, or once a method has taken its file.
+
+#### Scenario: A handle of another session
+- **GIVEN** a handle one session opened
+- **WHEN** another session reads or writes it
+- **THEN** the daemon answers `404`
+
+#### Scenario: Writing out of order
+- **GIVEN** a handle opened to write with a declared size
+- **WHEN** the client writes at another offset than the end
+- **THEN** the daemon answers `409` naming the offset to write at
+- **AND** a write past the declared size is refused `413`
+
+### Requirement: REQ-DAEMON-036 Bundles without credentials
+
+WHEN the daemon writes a `.hmzepic` bundle, the daemon SHALL replace with `[redacted]`, in every file of it but the artifacts, each text shaped as a known credential and each account value of 8 or more characters that is not the name of the flow, harness, model, effort or account that ran.
+
+#### Scenario: A key in an agent's log
+- **GIVEN** an epic whose session log holds the API key of its account
+- **WHEN** a client calls `runs.bundle` for it
+- **THEN** no file of the bundle holds that key, its manifest included
+
+#### Scenario: Asking for artifacts
+- **GIVEN** an epic with published artifacts
+- **WHEN** a client calls `runs.bundle` with `artifacts` true
+- **THEN** the artifacts are carried byte for byte
+
+#### Scenario: Importing a damaged bundle
+- **GIVEN** a file that is no bundle, or a damaged one
+- **WHEN** a client calls `runs.import` with it
+- **THEN** the daemon answers `400` and has written nothing
+
+#### Scenario: Importing an epic already here
+- **GIVEN** a bundle of an epic this machine has
+- **WHEN** a client calls `runs.import` with it
+- **THEN** the daemon answers `409` with its name in `data.name` and leaves the epic as it was
+
+### Requirement: REQ-DAEMON-037 Backups
+
+WHEN a backup of an epic is due, by the policy of a target or by a call of `runs.backup`, the daemon SHALL queue a push of the files its bundle would hold, never an artifact's bytes, to each target, under `<machine>/<workspace>/<epic>/`, and record for each target whether it worked.
+
+#### Scenario: A target that cannot be reached
+- **GIVEN** an epic with two targets to back up to at its end, one unreachable
+- **WHEN** it ends
+- **THEN** its own ending is unaffected, one `backed` record says `ok` and the other says `error`
+
+#### Scenario: Backing up by hand
+- **GIVEN** an ended epic and a target
+- **WHEN** a client calls `runs.backup`
+- **THEN** it is answered without waiting for the push
+
+#### Scenario: No target
+- **GIVEN** no backup target is set
+- **WHEN** a client calls `runs.backup`
+- **THEN** the daemon answers `409`
+
+### Requirement: REQ-DAEMON-038 Traces
+
+WHEN a client calls `runs.traced`, the daemon SHALL answer a file handle to the trace of the time asked for, and write that trace under `traces/` of the epic only where `keep` is true.
+
+#### Scenario: Looking without keeping
+- **GIVEN** an epic with turns
+- **WHEN** a client calls `runs.traced` with `keep` false
+- **THEN** the handle reads the trace, `at` is empty, and the epic's directory is unchanged
+
+#### Scenario: Keeping one
+- **GIVEN** the same epic
+- **WHEN** a client calls `runs.traced` with `keep` true
+- **THEN** the trace is also in `traces/`, and `at` says where
+
+#### Scenario: A time that cannot be read
+- **GIVEN** the same epic
+- **WHEN** a client asks for the time `sometime`
+- **THEN** the daemon answers `400` with `Cannot parse time: sometime.`
+
+### Requirement: REQ-DAEMON-039 Notices
+
+WHEN an epic or a turn of a chat ends, or a question starts waiting for a person, the daemon SHALL send every `notices.subscribe` client a notice with an id higher than every earlier one, restarts of the daemon included, and keep the latest 200.
+
+#### Scenario: Coming back
+- **GIVEN** a client that saw notices up to an id
+- **WHEN** it subscribes with `after` naming that id
+- **THEN** it gets the kept notices after it first, and then new ones
+
+#### Scenario: Starting a daemon
+- **GIVEN** a question that was open before the daemon started
+- **WHEN** the daemon starts
+- **THEN** no notice is made of it
+
+### Requirement: REQ-DAEMON-040 Accounts kept
+
+WHEN `accounts.login` or `accounts.create` succeeds, the daemon SHALL keep the account under its data directory in a directory of mode `0700`, for this and every later daemon of the machine.
+
+#### Scenario: Restarting
+- **GIVEN** an account just made
+- **WHEN** the daemon ends and another starts
+- **THEN** `accounts.list` lists it and a turn can use it
+
+#### Scenario: Listing accounts
+- **GIVEN** an account with an API key
+- **WHEN** a client calls `accounts.list`
+- **THEN** the answer names the key's variable and not its value, as every answer but that of `accounts.login` does
+
+#### Scenario: A name that is taken
+- **GIVEN** an account of a CLI
+- **WHEN** a client calls `accounts.create` with that CLI and name, or `accounts.login` with them and another way in
+- **THEN** the daemon answers `409` and the first is unchanged
+
+### Requirement: REQ-DAEMON-041 Virtual nous kept
+
+WHEN `nous.set` is called with a valid virtual nous, the daemon SHALL write it whole to `settings.toml`, for this and every later daemon of the machine.
+
+#### Scenario: An invalid one
+- **GIVEN** a virtual nous naming one that does not exist, or leading back to itself
+- **WHEN** a client calls `nous.set` with it
+- **THEN** the daemon answers `400` and `settings.toml` is unchanged
+
+#### Scenario: Clearing one in use
+- **GIVEN** a virtual nous another one names
+- **WHEN** a client calls `nous.clear` for it
+- **THEN** the daemon answers `400` and `settings.toml` is unchanged
+
+### Requirement: REQ-DAEMON-042 Installing flows and drivers
+
+WHEN a flow or a driver is installed or updated, the daemon SHALL put it in place by one rename, after its files are complete and a driver's dependencies are installed, so that a failed install leaves what was there before.
+
+#### Scenario: Updating fails
+- **GIVEN** an installed driver of one version
+- **WHEN** an update to another fails to install its dependencies
+- **THEN** the call fails saying why, and the first version is still installed and usable
+
+#### Scenario: An epic is going
+- **GIVEN** an epic going on this machine
+- **WHEN** a client installs, updates or removes a flow or a driver
+- **THEN** the daemon answers `409` and changes nothing
+
+#### Scenario: No version is named
+- **GIVEN** a flowverse offering a flow whose repository has the tags `v1.2.0`, `v1.10.0` and `v2.0.0-rc.1`
+- **WHEN** a client calls `flowverses.install` with `version` empty
+- **THEN** `v1.10.0` is installed
+
+#### Scenario: Installing a format 0 driver
+- **GIVEN** a driver package whose `hmz.toml` says `format = "0"`
+- **WHEN** a client installs it
+- **THEN** it is installed and listed, and the daemon has loaded none of its code
+
+#### Scenario: A driver holding symbolic links
+- **GIVEN** a driver package with a symbolic link in it
+- **WHEN** a client installs it
+- **THEN** the daemon answers `400` and installs nothing
+
+### Requirement: REQ-DAEMON-043 Failed attempts of a turn
+
+WHEN an attempt of a turn fails, the daemon SHALL take the turn again as the nous of its agent says for the `data.fault` of that failure, at the same route or in a session at the next one, and fail the turn with the last failure once that nous has nowhere left.
+
+#### Scenario: Trying again
+- **GIVEN** an agent whose nous has `tries` 2, and a flow awaiting `agent.run`
+- **WHEN** its `turn.start` fails with fault `throttled`
+- **THEN** after a wait another `turn.start` goes to the same session, and clients are told of the wait and why
+- **AND** `agent.run` is answered once, with what the second attempt said
+
+#### Scenario: Going on elsewhere
+- **GIVEN** a virtual nous whose edge for `refused` leads to another account
+- **WHEN** the first account's attempt fails with fault `refused`
+- **THEN** the turn is taken in a new conversation of that account
+
+#### Scenario: Another attempt cannot help
+- **WHEN** an attempt fails with `data.final` true
+- **THEN** the turn fails with that failure, and no other attempt is made
+
+#### Scenario: Cut off
+- **GIVEN** a turn waiting to be tried again
+- **WHEN** its epic is stopped or a limit over it stops it
+- **THEN** no other attempt is made
+
+### Requirement: REQ-DAEMON-044 Spending counted and limited
+
+WHEN a harness driver sends `turn.usage`, the daemon SHALL price it by the epic's price list, count it in place of the attempt's last one on the turn, its flow call and every call around it, and cancel the turn at once where a limit that is not graceful is reached.
+
+#### Scenario: A limit reached in a turn
+- **GIVEN** a flow call with a `cost` limit that is not graceful
+- **WHEN** a `turn.usage` brings what it spent to that limit
+- **THEN** the turn's `turn.start` is cancelled and `agent.run` is answered with `data.kind` `CostExceeded`
+
+#### Scenario: A graceful limit
+- **GIVEN** the same limit, graceful
+- **WHEN** it is reached during a turn
+- **THEN** that turn ends as it would have, and the next `agent.run` under the limit is answered with `CostExceeded` before anything is sent to a harness
+
+#### Scenario: Strict cost caps
+- **GIVEN** the setting `strict_cost_caps` on, and a turn under a finite `cost` limit
+- **WHEN** a `turn.usage` holds spending that cannot be counted or priced as that setting takes it
+- **THEN** the turn's `turn.start` is cancelled and `agent.run` is answered with `CostUnknown`, graceful or not
+
+#### Scenario: A report after the turn
+- **GIVEN** a turn already answered
+- **WHEN** a `turn.usage` under its `turn_id` arrives
+- **THEN** it counts on that turn and the calls it was taken under
+
+#### Scenario: Spending nobody can tell
+- **GIVEN** a turn whose driver process died
+- **WHEN** the flow reads the usage of its session
+- **THEN** `cost_complete` is false
 
 ## Invariants
 
@@ -250,3 +954,9 @@ The daemon SHALL never auto-select any machine whose `auto` field is `false` or 
 - **Verification:** `contract`
 
 The daemon SHALL accept remote `flow_env` worker control callbacks exclusively through `coganchor controller` and reject any direct connection from a remote flow worker.
+
+### Invariant: INV-DAEMON-007 Zero in-process plugin code execution
+- **Category:** `security`
+- **Verification:** `contract`
+
+The `hmz-daemon` executable SHALL never load or execute the code of a flow or a driver, whatever `format` its manifest says, in the address space of the daemon or a runner.

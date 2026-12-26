@@ -73,12 +73,13 @@ jobs:
               - tests/support/integration.py
               - tests/support/flows/**
             kernel: &kernel
-              - packages/hmz-daemon/src/hmz/runtime/**
-              - packages/hmz-daemon/src/hmz/daemon/**
+              - packages/hmz-daemon/src/**
+              - packages/hmz-drivers/src/hmz/drivers/**
+              - packages/hmz-drivers/src/hmz/envdrivers/**
               - packages/hmz-flowrt/src/hmz/flows/**
               - packages/hmz-coganchor/src/hmz/coganchor/**
               - packages/hmz-coganchor/src/hmz/harnessdrivers/**
-              - packages/hmz-daemon/src/hmz/harnessdrivers/**
+              - packages/hmz-drivers/src/hmz/harnessdrivers/**
             unit: &unit
               - *shared
               - tests/support/unit.py
@@ -98,17 +99,23 @@ jobs:
               - *unit
               - packages/hmz-flowrt/src/hmz/**
               - packages/hmz-flowrt/tests/unit/**
+              - tests/support/core/doubles_callback.py
+              - tests/support/core/doubles_drivers.py
               - tests/support/core/doubles_flows.py
-            unit-hmz-daemon:
+              - protocol/flow/**
+              - docs/**/*.md
+            unit-hmz-drivers:
               - *unit
-              - packages/hmz-daemon/src/hmz/**
+              - packages/hmz-drivers/src/hmz/**
               - packages/hmz-flowrt/src/hmz/**
               - packages/hmz-coganchor/src/hmz/**
-              - packages/hmz-daemon/tests/unit/**
+              - packages/hmz-drivers/tests/unit/**
+              - protocol/harnessdriver/openrpc.json
+              - tests/support/harness_owner.py
+              - tests/support/harness_talk.py
+              - tests/support/harnessdrivers/**
               - tests/support/daemon/**
               - tests/support/coganchor/**
-              - tests/support/core/**
-              - protocol/daemon/openrpc.json
             unit-hmz-sdk-python:
               - *unit
               - packages/hmz-sdk-python/src/hmz/sdk/**
@@ -135,60 +142,35 @@ jobs:
               - Cargo.lock
               - protocol/coganchor/openrpc.json
               - tests/support/doubles_anchor.py
-            pkg-hmz-daemon:
+            pkg-hmz-drivers:
               - *shared
-              - *kernel
-              - packages/hmz-daemon/src/hmz/**
-              - packages/hmz-daemon/tests/integration/**
-              - packages/hmz-connector/**
+              - packages/hmz-daemon/**
+              - packages/hmz-wire/**
+              - packages/hmz-drivers/src/hmz/**
+              - packages/hmz-drivers/tests/integration/**
+              - packages/hmz-cli/src/hmz/cli/**
+              - packages/hmz-flowrt/src/hmz/**
               - packages/hmz-coganchor/**
               - Cargo.toml
               - Cargo.lock
-              - protocol/daemon/openrpc.json
+              - protocol/harnessdriver/openrpc.json
+              - tests/support/harness_owner.py
+              - tests/support/harness_talk.py
+              - tests/support/harnessdrivers/**
+              - tests/support/doubles_core.py
               - tests/support/standing.py
               - tests/support/coganchor/**
               - tests/support/daemon/**
               - tests/support/doubles_agents.py
               - tests/support/doubles_anchor.py
-            integration-agents:
-              - *shared
-              - *kernel
-              - packages/hmz-cli/src/hmz/cli/**
-              - packages/hmz-daemon/src/hmz/envdrivers/**
-              - packages/hmz-sdk-python/src/hmz/sdk/**
-              - tests/integration/*_agents*.py
+              - tests/support/envdriver_process.py
+              - protocol/envdriver/openrpc.json
               - tests/e2e/harnessdrivers/**
               - docs/builder/harness-drivers.md
-              - tests/support/doubles_agents.py
-            integration-daemon:
-              - *shared
-              - *kernel
-              - packages/hmz-cli/src/hmz/cli/**
-              - packages/hmz-connector/**
-              - packages/hmz-daemon/src/hmz/daemon/**
-              - packages/hmz-sdk-python/src/hmz/sdk/**
-              - packages/hmz-web/src/hmz/web/**
-              - protocol/daemon/openrpc.json
-              - protocol/daemon/schemas/epic-record.schema.json
-              - tests/integration/*_daemon*.py
-              - tests/support/doubles_core.py
-              - tests/support/doubles_daemon.py
-              - tests/support/doubles_ssh.py
-            integration-tui:
-              - *shared
-              - *kernel
-              - packages/hmz-cli/src/hmz/cli/**
-              - packages/hmz-daemon/src/hmz/daemon/**
-              - packages/hmz-tui/src/hmz/tui/**
-              - packages/hmz-web/src/hmz/web/static/presets.js
-              - protocol/daemon/openrpc.json
-              - tests/integration/*_tui*.py
-              - tests/support/doubles_core.py
-              - tests/support/doubles_daemon.py
-              - tests/support/doubles_ssh.py
-              - tests/support/doubles_tui.py
             integration-core:
               - *shared
+              - packages/hmz-daemon/**
+              - packages/hmz-wire/**
               - packages/hmz*/src/hmz/**
               - packages/hmz-sdk-javascript/**
               - tests/support/fakes.py
@@ -209,7 +191,9 @@ jobs:
               - packages/hmz-connector/src/**
               - packages/hmz-desktop/src-tauri/src/**
               - tools/cli_reference.py
+              - tools/daemon_wheel.py
               - tools/protocol_versions.py
+              - tools/wire_shapes.py
               - protocol/daemon/asyncapi.yaml
               - protocol/connector/asyncapi.yaml
               - protocol/web/openapi.yaml
@@ -220,11 +204,14 @@ jobs:
               - docs/reference/cli.md
               - .github/workflows/pr-check.yml
               - .github/workflows/full-check.yml
+              - .github/workflows/publish.yml
               - .github/scripts/release-line.sh
               - .github/scripts/ci-run-task.sh
               - .github/scripts/full-check-analyze.py
             integration-anchor:
               - *shared
+              - packages/hmz-daemon/**
+              - packages/hmz-wire/**
               - packages/hmz*/src/hmz/**
               - packages/hmz-coganchor/**
               - Cargo.toml
@@ -235,6 +222,8 @@ jobs:
               - tests/support/doubles_core.py
             integration-web:
               - *shared
+              - packages/hmz-daemon/**
+              - packages/hmz-wire/**
               - packages/hmz*/src/hmz/**
               - packages/hmz-sdk-javascript/**
               - tests/integration/*_web*.py
@@ -244,17 +233,6 @@ jobs:
               - tests/support/doubles_daemon.py
               - tests/support/doubles_ssh.py
               - tests/support/doubles_web.py
-            integration-reach:
-              - *shared
-              - *kernel
-              - packages/hmz-cli/src/hmz/cli/**
-              - packages/hmz-daemon/src/hmz/daemon/**
-              - packages/hmz-connector/**
-              - protocol/daemon/openrpc.json
-              - tests/integration/*_reach*.py
-              - tests/support/doubles_core.py
-              - tests/support/doubles_daemon.py
-              - tests/support/doubles_ssh.py
             js-hmz-web:
               - packages/hmz-web/src/hmz/web/static/**
               - packages/hmz-web/tests/*.mjs
@@ -275,7 +253,17 @@ jobs:
               - Cargo.toml
               - Cargo.lock
               - protocol/coganchor/node.proto
-              - packages/hmz-daemon/src/hmz/daemon/_internal/trust/**
+              - packages/hmz-sdk-python/src/hmz/sdk/_internal/trust/**
+            rust-hmz-daemon:
+              - packages/hmz-daemon/**
+              - packages/hmz-flowrt/src/**
+              - packages/hmz-wire/**
+              - protocol/envdriver/**
+              - protocol/flow/**
+              - protocol/harnessdriver/**
+              - Cargo.toml
+              - Cargo.lock
+              - protocol/daemon/**
             rust-hmz-connector:
               - packages/hmz-connector/**
               - Cargo.toml
@@ -318,14 +306,11 @@ jobs:
               - hmz-connector
               - hmz-coganchor
               - hmz-daemon
+              - hmz-drivers
             topics:
               - core
-              - daemon
-              - tui
               - web
               - anchor
-              - agents
-              - reach
         run: |
           set -euo pipefail
           here=.github/workflows/pr-check.yml
@@ -427,10 +412,17 @@ jobs:
                       run_rust: $rs, run_unit: $u, run_int: $i
                     })]
                   else [] end)
-              + ( (hit("unit-hmz-daemon")) as $u
-                | (hit("debug-bins") or hit("pkg-hmz-daemon")) as $i
+              + (if hit("rust-hmz-daemon") then
+                   [item("hmz-daemon"; "hmz-daemon"; {
+                     timeout: 30, needs_uv: true, needs_rust: true,
+                     rust_cache_key: "daemon-native",
+                     needs_debug_bins: true, needs_bwrap: true
+                   })]
+                 else [] end)
+              + ( (hit("unit-hmz-drivers")) as $u
+                | (hit("debug-bins") or hit("pkg-hmz-drivers")) as $i
                 | if ($u or $i) then
-                    [item("hmz-daemon"; "hmz-daemon"; {
+                    [item("hmz-drivers"; "hmz-drivers"; {
                       timeout: 20, needs_uv: true,
                       needs_debug_bins: $i, needs_bwrap: $i,
                       run_unit: $u, run_int: $i
@@ -456,7 +448,8 @@ jobs:
           path: |
             target/debug/coganchor
             target/debug/hmz-connector
-          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**') }}
+            target/debug/hmz-daemon
+          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/src/**', 'packages/hmz-wire/Cargo.toml', 'packages/hmz-wire/src/**', 'protocol/*/openrpc.json') }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ steps.plan.outputs.debug_bins == 'true' && steps.coganchor-built.outputs.cache-hit != 'true' }}
@@ -541,7 +534,8 @@ jobs:
           path: |
             target/debug/coganchor
             target/debug/hmz-connector
-          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**') }}
+            target/debug/hmz-daemon
+          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/src/**', 'packages/hmz-wire/Cargo.toml', 'packages/hmz-wire/src/**', 'protocol/*/openrpc.json') }}
 
       - name: Build static musl debug binaries (fallback)
         if: ${{ matrix.needs_debug_bins && steps.coganchor-built.outputs.cache-hit != 'true' }}
@@ -553,12 +547,19 @@ jobs:
           mkdir -p "$RUNNER_TEMP/musl-debug-bins"
           cp target/debug/coganchor "$RUNNER_TEMP/musl-debug-bins/coganchor"
           cp target/debug/hmz-connector "$RUNNER_TEMP/musl-debug-bins/hmz-connector"
+          cp target/debug/hmz-daemon "$RUNNER_TEMP/musl-debug-bins/hmz-daemon"
 
       - name: Install bubblewrap and account shells
         if: ${{ matrix.needs_bwrap }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends bubblewrap tcsh zsh
+
+      - name: Install ripgrep
+        if: ${{ matrix.task == 'hmz-daemon' }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ripgrep
 
       - name: Run check
         env:

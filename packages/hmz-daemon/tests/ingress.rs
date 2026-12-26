@@ -1,0 +1,510 @@
+//! Black-box tests of the secrets other machines come in under, and of what `ingress.sock` lets
+//! in. Derived from `protocol/daemon/{behavior.md,asyncapi.yaml,openrpc.json,schemas}`.
+
+mod common;
+
+use std::io::{BufRead, Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use proptest::prelude::*;
+use proptest::test_runner::TestRunner;
+use serde_json::{Value, json};
+
+use common::{DaemonGuard, IsolatedEnv, RpcClient};
+
+fn local(env: &IsolatedEnv) -> RpcClient {
+    let mut client = RpcClient::connect(&env.sock());
+    assert!(client.hello().get("result").is_some());
+    client
+}
+
+fn file(env: &IsolatedEnv) -> PathBuf {
+    env.data.join("hmz").join("secrets.json")
+}
+
+fn put(env: &IsolatedEnv, text: &str) {
+    std::fs::create_dir_all(file(env).parent().unwrap()).unwrap();
+    std::fs::write(file(env), text).unwrap();
+}
+
+/// A connection to `ingress.sock` that began with `line`, whatever it is.
+fn preamble(env: &IsolatedEnv, line: &str) -> RpcClient {
+    let mut client = RpcClient::connect(&env.ingress_sock());
+    client.send_unless_closed(line);
+    client
+}
+
+fn device(env: &IsolatedEnv, name: &str) -> RpcClient {
+    preamble(env, &json!({"trusted": false, "device": name}).to_string())
+}
+
+fn device_says_hello(env: &IsolatedEnv, name: &str) -> bool {
+    device(env, name).hello().get("result").is_some()
+}
+
+fn closed(client: &mut RpcClient) -> bool {
+    client.is_closed_unanswered()
+}
+
+/// A daemon in the foreground, and all it has logged.
+fn logging(env: &IsolatedEnv) -> (DaemonGuard, Arc<Mutex<String>>) {
+    let mut command = env.cmd();
+    command.arg("run").stdout(Stdio::null());
+    let mut daemon = DaemonGuard(command.stderr(Stdio::piped()).spawn().unwrap());
+    let log = Arc::new(Mutex::new(String::new()));
+    let (mut from, to) = (daemon.0.stderr.take().unwrap(), log.clone());
+    std::thread::spawn(move || {
+        let mut some = [0; 4096];
+        while let Ok(read @ 1..) = from.read(&mut some) {
+            to.lock()
+                .unwrap()
+                .push_str(&String::from_utf8_lossy(&some[..read]));
+        }
+    });
+    let until = Instant::now() + Duration::from_secs(10);
+    while !daemon.listens(&env.sock()) {
+        assert!(Instant::now() < until, "{}", log.lock().unwrap());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    (daemon, log)
+}
+
+fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
+    let until = Instant::now() + Duration::from_secs(5);
+    while !holds() {
+        assert!(Instant::now() < until, "never: {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// openrpc.json `secrets.*`: what each answers and how each refuses, and the file each leaves,
+/// as secrets.schema.json has it (INV-DAEMON-002).
+#[test]
+fn inv_daemon_002_secrets_are_made_replaced_and_removed() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = local(&env);
+    let refused = |code: i64, message: &str| json!({"code": code, "message": message});
+    assert_eq!(client.does("secrets.list", json!({})), json!([]));
+    for bad in ["", "local", "Bad Name", "-x", "é", &"x".repeat(33)] {
+        for method in ["secrets.generate", "secrets.rotate", "secrets.revoke"] {
+            let said = client.call(method, json!({"name": bad}));
+            let why = format!("{bad} is not a secret name.");
+            assert_eq!(said["error"], refused(400, &why), "{method}");
+        }
+    }
+    let first = client.does("secrets.generate", json!({"name": "phone"}));
+    let value = first["secret"].as_str().unwrap().to_owned();
+    assert_eq!(first, json!({"name": "phone", "secret": value}));
+    let shape = regex::Regex::new("^[a-z2-7]{4}(-[a-z2-7]{4}){7}$").unwrap();
+    assert!(shape.is_match(&value), "{value}");
+
+    let taken = client.call("secrets.generate", json!({"name": "phone"}));
+    let why = "There is already a secret phone; rotate it instead.";
+    assert_eq!(taken["error"], refused(409, why));
+    for method in ["secrets.rotate", "secrets.revoke"] {
+        let said = client.call(method, json!({"name": "other"}));
+        assert_eq!(
+            said["error"],
+            refused(404, "There is no secret other."),
+            "{method}"
+        );
+    }
+
+    client.does("secrets.generate", json!({"name": "a-tablet"}));
+    let second = client.does("secrets.rotate", json!({"name": "phone"}));
+    assert_ne!(second["secret"], first["secret"]);
+    let listed = client.does("secrets.list", json!({}));
+    let names: Vec<_> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|one| &one["name"])
+        .collect();
+    assert_eq!(names, ["a-tablet", "phone"]);
+    assert!(
+        !listed
+            .to_string()
+            .contains(second["secret"].as_str().unwrap())
+    );
+
+    let text = std::fs::read_to_string(file(&env)).unwrap();
+    let held: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(held["phone"]["secret"], second["secret"]);
+    let schema = include_str!("../../../protocol/daemon/schemas/secrets.schema.json");
+    let schema: Value = serde_json::from_str(schema).unwrap();
+    assert!(
+        jsonschema::validator_for(&schema).unwrap().is_valid(&held),
+        "{text}"
+    );
+    assert_eq!(text, serde_json::to_string_pretty(&held).unwrap() + "\n");
+    let mode = std::fs::metadata(file(&env)).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+
+    assert_eq!(
+        client.does("secrets.revoke", json!({"name": "phone"})),
+        json!({})
+    );
+    client.does("secrets.revoke", json!({"name": "a-tablet"}));
+    assert_eq!(std::fs::read_to_string(file(&env)).unwrap(), "{}\n");
+}
+
+/// REQ-DAEMON-024: a secrets file that cannot be parsed is left byte for byte as it is by every
+/// call that would write it, admits no device, and lists none.
+#[test]
+fn req_daemon_024_a_broken_secrets_file_is_kept_and_admits_nobody() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = local(&env);
+    client.does("secrets.generate", json!({"name": "phone"}));
+    let good = std::fs::read_to_string(file(&env)).unwrap();
+    let entry = good.trim().trim_start_matches('{').trim_end_matches('}');
+    let deep = format!("{{\"x\": {}{}}}", "[".repeat(100_000), "]".repeat(100_000));
+    for broken in [
+        good.trim_end().trim_end_matches('}').to_owned(),
+        format!("{{{entry},{entry}}}"),
+        format!("{{{entry}, \"x\": NaN}}"),
+        format!("{{{entry}, \"x\": 1e999}}"),
+        format!("[{good}]"),
+        deep,
+        String::new(),
+    ] {
+        put(&env, &broken);
+        let shown: String = broken.chars().take(80).collect();
+        for (method, name) in [
+            ("secrets.generate", "tablet"),
+            ("secrets.rotate", "phone"),
+            ("secrets.revoke", "phone"),
+        ] {
+            let said = client.call(method, json!({"name": name}));
+            let why = said["error"]["message"].as_str().unwrap_or_default();
+            assert!(why.contains("could not be written"), "{method}: {said}");
+            assert!(why.contains("secrets.json"), "{method}: {said}");
+            assert_eq!(std::fs::read_to_string(file(&env)).unwrap(), broken);
+        }
+        assert_eq!(client.does("secrets.list", json!({})), json!([]), "{shown}");
+        assert!(closed(&mut device(&env, "phone")), "admitted by {shown}");
+    }
+}
+
+/// INV-DAEMON-002, REQ-DAEMON-023: an entry that is no secret admits nobody and is listed
+/// nowhere, and a write of another keeps it as it was and where it was.
+#[test]
+fn req_daemon_023_an_odd_entry_is_kept_and_admits_nobody() {
+    let text = "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567";
+    let twice = "bbbb-efgh-ijkl-mnop-qrst-uvwx-yz23-4567";
+    let env = IsolatedEnv::new();
+    let good = json!({"secret": text, "created": "2026-01-02T03:04:05Z", "used": null});
+    let said = |change: fn(&mut Value)| {
+        let mut one = good.clone();
+        change(&mut one);
+        one
+    };
+    let held = json!({
+        "zebra": said(|one| one["created"] = json!("2026-02-30T03:04:05Z")),
+        "extra": said(|one| one["more"] = json!(1.0)),
+        "Upper": said(|_| ()),
+        "one": said(|one| one["secret"] = json!("bbbb-efgh-ijkl-mnop-qrst-uvwx-yz23-4567")),
+        "two": said(|one| one["secret"] = json!("BBBB efgh ijkl mnop qrst uvwx yz23 4567")),
+        "text": twice,
+        "null": null,
+    });
+    put(&env, &held.to_string());
+    let _daemon = env.spawn_foreground();
+    let mut client = local(&env);
+    assert_eq!(client.does("secrets.list", json!({})), json!([]));
+    for name in [
+        "zebra", "extra", "Upper", "one", "two", "text", "null", "local",
+    ] {
+        assert!(closed(&mut device(&env, name)), "{name} was admitted");
+    }
+    let made = client.does("secrets.generate", json!({"name": "fresh"}));
+    let mut then: Value =
+        serde_json::from_str(&std::fs::read_to_string(file(&env)).unwrap()).unwrap();
+    let mut kept = held.clone();
+    assert_eq!(then["fresh"]["secret"], made["secret"]);
+    kept["fresh"] = then["fresh"].take();
+    then["fresh"] = kept["fresh"].clone();
+    assert_eq!(then.to_string(), kept.to_string());
+    // Taken all the same: the name is somebody's entry.
+    let taken = client.call("secrets.generate", json!({"name": "zebra"}));
+    assert_eq!(taken["error"]["code"], 409, "{taken}");
+    client.does("secrets.rotate", json!({"name": "zebra"}));
+    assert!(device(&env, "zebra").hello().get("result").is_some());
+}
+
+/// REQ-DAEMON-023, REQ-DAEMON-004: a held secret's device is served as that device and as no
+/// trusted one, and when it was let in is written down.
+#[test]
+fn req_daemon_023_a_held_secret_is_served_as_its_device() {
+    let env = IsolatedEnv::new();
+    let (_daemon, log) = logging(&env);
+    let mut client = local(&env);
+    client.does("secrets.generate", json!({"name": "phone"}));
+    client.does("secrets.generate", json!({"name": "tablet"}));
+    let mut phone = device(&env, "phone");
+    let hello = phone.hello();
+    assert_eq!(hello["result"]["device"], "phone", "{hello}");
+    for (method, params) in [
+        ("secrets.list", json!({})),
+        ("secrets.generate", json!({"name": "mine"})),
+        ("secrets.rotate", json!({"name": "phone"})),
+        ("secrets.revoke", json!({"name": "tablet"})),
+    ] {
+        let said = phone.call(method, params);
+        let why = "Secrets are managed over a trusted route.";
+        assert_eq!(said["error"], json!({"code": 403, "message": why}));
+    }
+    phone.does("hosts.list", json!({}));
+    let used = || {
+        let listed = local(&env).does("secrets.list", json!({}));
+        (listed[0]["used"].clone(), listed[1]["used"].clone())
+    };
+    eventually("the phone's use is written down", || used().0.is_string());
+    assert!(used().1.is_null(), "a secret nobody used is written used");
+    eventually("the admission is logged", || {
+        let log = log.lock().unwrap();
+        log.contains("phone was admitted over ingress.sock")
+    });
+}
+
+/// REQ-DAEMON-023: rotating or revoking a secret closes its sessions before it answers, and
+/// leaves every other session open.
+#[test]
+fn req_daemon_023_a_secret_changed_closes_its_sessions() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = local(&env);
+    client.does("secrets.generate", json!({"name": "tablet"}));
+    let mut tablet = device(&env, "tablet");
+    tablet.hello();
+    client.does("secrets.generate", json!({"name": "phone"}));
+    for method in ["secrets.rotate", "secrets.revoke"] {
+        let mut held: Vec<_> = (0..3).map(|_| device(&env, "phone")).collect();
+        for one in &mut held {
+            assert!(one.hello().get("result").is_some());
+        }
+        client.does(method, json!({"name": "phone"}));
+        for one in &mut held {
+            assert!(closed(one), "{method} left a session open");
+        }
+        tablet.does("hosts.list", json!({}));
+    }
+    assert!(closed(&mut device(&env, "phone")));
+}
+
+/// How long a secret's revoking is answered in, whose device has had an answer begun that it
+/// does not read. The device is closed, and served no more.
+fn revoked_unread(env: &IsolatedEnv, client: &mut RpcClient) -> Duration {
+    client.does("secrets.generate", json!({"name": "phone"}));
+    let mut phone = device(env, "phone");
+    phone.hello();
+    for id in 0..20 {
+        let call = json!({"jsonrpc": "2.0", "id": id, "method": "rpc.discover"});
+        phone.send_raw(&call.to_string());
+    }
+    // An answer is longer than what a connection holds: one begun is one it waits in.
+    eventually("it is being answered", || {
+        let mut unread = 0;
+        // SAFETY: the descriptor is this connection's, and `unread` is there for the call.
+        let asked = unsafe {
+            let of = phone.reader.get_ref().as_raw_fd();
+            libc::ioctl(of, libc::FIONREAD, &raw mut unread)
+        };
+        assert_eq!(asked, 0);
+        unread > 0
+    });
+    let began = Instant::now();
+    client.does("secrets.revoke", json!({"name": "phone"}));
+    let took = began.elapsed();
+    let mut left = Vec::new();
+    let _ = phone.reader.read_to_end(&mut left);
+    let answers = left.iter().filter(|one| **one == b'\n').count();
+    assert!(answers < 20, "it was served to its end");
+    took
+}
+
+/// openrpc.json `secrets.revoke`: the answer waits for no connection to end, one whose client
+/// reads nothing included.
+#[test]
+fn req_daemon_023_a_client_that_reads_nothing_is_closed_too() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = local(&env);
+    // Its answer waits for the disk, which now and then is busy for longer. A wait for the
+    // connection would be there every time.
+    let quick = (0..10).any(|_| revoked_unread(&env, &mut client) < Duration::from_secs(1));
+    assert!(quick, "it waited for the connection to end");
+}
+
+/// REQ-DAEMON-023, INV-DAEMON-002: of many who make, replace and remove secrets at once, while
+/// devices come in under them, none undoes what another did, and nothing removed comes back.
+#[test]
+fn req_daemon_023_many_changes_at_once_are_all_kept() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    local(&env).does("secrets.generate", json!({"name": "shared"}));
+    let changes = |nth: usize| {
+        let mut client = local(&env);
+        let mut kept = Vec::new();
+        for one in 0..12 {
+            let name = json!({"name": format!("s{nth}-{one}")});
+            let mut made = client.does("secrets.generate", name.clone());
+            // Its being used is written down as well.
+            let device = name["name"].as_str().unwrap();
+            assert!(device_says_hello(&env, device), "{device}");
+            if one % 2 == 0 {
+                made = client.does("secrets.rotate", name.clone());
+            }
+            if one % 3 == 0 {
+                client.does("secrets.revoke", name);
+            } else {
+                kept.push((device.to_owned(), made["secret"].clone()));
+            }
+            // Until it is removed, whoever does that.
+            let shared = client.call("secrets.rotate", json!({"name": "shared"}));
+            assert!(shared["error"].is_null() || shared["error"]["code"] == 404);
+            if (nth, one) == (0, 6) {
+                client.does("secrets.revoke", json!({"name": "shared"}));
+            }
+        }
+        kept
+    };
+    let mut wanted: Vec<_> = std::thread::scope(|scope| {
+        let changes = &changes;
+        let all: Vec<_> = (0..8)
+            .map(|nth| scope.spawn(move || changes(nth)))
+            .collect();
+        all.into_iter()
+            .flat_map(|one| one.join().unwrap())
+            .collect()
+    });
+    wanted.sort_by(|one, other| one.0.cmp(&other.0));
+    let held = std::fs::read_to_string(file(&env)).unwrap();
+    let held: Value = serde_json::from_str(&held).unwrap();
+    let held = held.as_object().unwrap();
+    let mut held: Vec<_> = held
+        .iter()
+        .map(|(name, one)| (name.clone(), one["secret"].clone()))
+        .collect();
+    held.sort_by(|one, other| one.0.cmp(&other.0));
+    assert_eq!(held, wanted);
+}
+
+/// REQ-DAEMON-004: a first line that is not the preamble as a line is closed with nothing
+/// written, whatever it is; and why is logged.
+#[test]
+fn req_daemon_004_only_the_preamble_as_a_line_admits() {
+    let env = IsolatedEnv::new();
+    let (_daemon, log) = logging(&env);
+    local(&env).does("secrets.generate", json!({"name": "phone"}));
+    for line in [
+        "",
+        "null",
+        r#"{"trusted": false, "device": "phone"}"#,
+        r#"{"trusted":false,"device":"phone"} "#,
+        r#"{"trusted":false,"device":"phone","device":"phone"}"#,
+        r#"{"trusted":false,"device":"ph\u006fne"}"#,
+        r#"{"trusted":0,"device":"phone"}"#,
+        r#"{"trusted":false,"device":["phone"]}"#,
+        r#"[false,"phone"]"#,
+    ] {
+        assert!(closed(&mut preamble(&env, line)), "admitted by {line}");
+    }
+    let said = |what: &str| log.lock().unwrap().contains(what);
+    eventually("what is no preamble is logged", || {
+        said("its first line is not a downgrade preamble (ingress.sock)")
+    });
+    let long = format!(r#"{{"trusted":false,"device":"{}"}}"#, "x".repeat(1024));
+    let mut client = RpcClient::connect(&env.ingress_sock());
+    client.send_unless_closed(&long);
+    assert!(closed(&mut client));
+    eventually("a line too long is logged", || {
+        said("its first line is longer than a downgrade preamble (ingress.sock)")
+    });
+    drop(UnixStream::connect(env.ingress_sock()).unwrap());
+    eventually("one that ends is logged", || {
+        said("it ended before its downgrade preamble (ingress.sock)")
+    });
+    assert!(closed(&mut device(&env, "stranger")));
+    eventually("a name nobody holds is logged", || {
+        said("unknown or revoked secret stranger (ingress.sock)")
+    });
+    let order = r#"{"device":"phone","trusted":false}"#;
+    assert!(preamble(&env, order).hello().get("result").is_some());
+}
+
+/// asyncapi.yaml, server `ingress`: with 64 awaiting admission another is closed at once, and
+/// the refusals are logged at most one line a second, saying how many.
+#[test]
+fn req_daemon_004_a_crowd_awaiting_admission_is_turned_away() {
+    let env = IsolatedEnv::new();
+    let (_daemon, log) = logging(&env);
+    local(&env).does("secrets.generate", json!({"name": "phone"}));
+    let waiting: Vec<_> = (0..64)
+        .map(|_| {
+            let mut one = UnixStream::connect(env.ingress_sock()).unwrap();
+            one.write_all(b"{").unwrap();
+            one
+        })
+        .collect();
+    let mut refused = 0;
+    eventually("one more is turned away", || {
+        let mut one = UnixStream::connect(env.ingress_sock()).unwrap();
+        let quick = Some(Duration::from_millis(300));
+        one.set_read_timeout(quick).unwrap();
+        let gone = matches!(one.read(&mut [0; 8]), Ok(0));
+        refused += u32::from(gone);
+        refused == 40
+    });
+    // The daemon's own socket is nobody's to crowd.
+    local(&env).does("hosts.list", json!({}));
+    drop(waiting);
+    eventually("a place is free again", || {
+        let mut phone = device(&env, "phone");
+        let hello = r#"{"jsonrpc":"2.0","id":1,"method":"hosts.list","params":{}}"#;
+        phone.send_unless_closed(hello);
+        !closed(&mut phone)
+    });
+    eventually("how many is logged", || {
+        let log = log.lock().unwrap();
+        log.contains("clients of untrusted carriers were refused, the last: ")
+    });
+    let log = log.lock().unwrap();
+    let lines = log.lines().filter(|one| one.contains("refused")).count();
+    assert!(lines < 20, "{log}");
+    assert!(
+        log.contains("64 clients are awaiting admission already") || log.contains("it ended"),
+        "{log}"
+    );
+}
+
+/// REQ-DAEMON-004: no first line but the preamble of a held secret is ever answered.
+#[test]
+fn req_daemon_004_no_other_line_admits() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    local(&env).does("secrets.generate", json!({"name": "a-long-name"}));
+    let preamble = "\\{\"trusted\":(false|true|null),\"device\":\"[a-z-]{0,6}\"\\}";
+    let lines = prop_oneof!["[^\n]{0,80}", preamble];
+    let mut runner = TestRunner::new(ProptestConfig {
+        cases: 128,
+        failure_persistence: None,
+        ..ProptestConfig::default()
+    });
+    let held = runner.run(&lines, |line| {
+        let mut client = RpcClient::connect(&env.ingress_sock());
+        client.send_raw(&line);
+        let mut said = String::new();
+        let read = client.reader.read_line(&mut said).unwrap_or(0);
+        prop_assert_eq!(read, 0, "{} was answered {}", line, said);
+        Ok(())
+    });
+    held.unwrap();
+}

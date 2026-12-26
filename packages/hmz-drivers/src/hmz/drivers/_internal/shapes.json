@@ -1,0 +1,852 @@
+{
+ "error": {
+  "members": {
+   "fault": "text",
+   "fix": "text",
+   "kind": "text",
+   "refusal": "text",
+   "said": "text"
+  }
+ },
+ "methods": {
+  "account.check": {
+   "params": {
+    "members": {
+     "account": {
+      "members": {
+       "args": {
+        "item": "text"
+       },
+       "cli": "text",
+       "directory": "text",
+       "env": {
+        "rest": "text"
+       },
+       "made": "text",
+       "name": "text",
+       "way": "text"
+      }
+     }
+    }
+   },
+   "result": {
+    "members": {}
+   }
+  },
+  "agent.check": {
+   "params": {
+    "members": {
+     "agent": {
+      "members": {
+       "account": {
+        "members": {
+         "args": {
+          "item": "text"
+         },
+         "cli": "text",
+         "directory": "text",
+         "env": {
+          "rest": "text"
+         },
+         "made": "text",
+         "name": "text",
+         "way": "text"
+        }
+       },
+       "command": {
+        "item": "text"
+       },
+       "effort": "text",
+       "fence_backend": "text",
+       "harness": "text",
+       "memory_dir": "text",
+       "model": "text",
+       "name": "text",
+       "offered": {
+        "item": {
+         "members": {
+          "efforts": {
+           "item": "text"
+          },
+          "name": "text"
+         }
+        }
+       },
+       "service_tier": "text",
+       "strictness": "text"
+      }
+     },
+     "dirs": {
+      "item": "text"
+     },
+     "permission": {
+      "members": {
+       "granular": {
+        "item": {
+         "members": {
+          "access": "text",
+          "path": "text"
+         }
+        }
+       },
+       "preset": "text"
+      }
+     }
+    }
+   },
+   "result": {
+    "members": {
+     "counting": "text",
+     "prediction": {
+      "members": {
+       "holder": "text",
+       "why": "text"
+      }
+     },
+     "uncounted": "text",
+     "unheld": "text"
+    }
+   }
+  },
+  "blob.close": {
+   "params": {
+    "members": {
+     "blob": "text"
+    }
+   }
+  },
+  "blob.create": {
+   "params": {
+    "members": {
+     "sha256": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "id": "text"
+    }
+   }
+  },
+  "blob.read": {
+   "params": {
+    "members": {
+     "blob": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "data": "bytes"
+    }
+   }
+  },
+  "blob.write": {
+   "params": {
+    "members": {
+     "blob": "text",
+     "data": "bytes"
+    }
+   }
+  },
+  "driver.hello": {
+   "params": {
+    "members": {
+     "owner": {
+      "members": {
+       "run": "text",
+       "started": "text"
+      }
+     },
+     "plugin": {
+      "members": {
+       "format": "text",
+       "id": "text",
+       "object": "text",
+       "root": "text"
+      }
+     },
+     "protocol": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "protocol": "text"
+    }
+   }
+  },
+  "driver.info": {
+   "result": {
+    "members": {
+     "accounts": {
+      "members": {
+       "local": "text",
+       "unaccounted": "text",
+       "ways": "text"
+      }
+     },
+     "adoption": {
+      "members": {
+       "package": "text"
+      }
+     },
+     "install": {
+      "members": {
+       "requirement": "text"
+      }
+     },
+     "mirror": {
+      "members": {
+       "launched": {
+        "item": "text"
+       },
+       "state_paths": {
+        "item": "text"
+       }
+      }
+     },
+     "models": {
+      "members": {
+       "advisory": {
+        "item": "text"
+       }
+      }
+     },
+     "profile": {
+      "members": {
+       "aliases": {
+        "item": "text"
+       },
+       "ambient": {
+        "item": "text"
+       },
+       "beyond": {
+        "item": "text"
+       },
+       "bundles": {
+        "item": {
+         "members": {
+          "digest": "text",
+          "path": "text",
+          "says": "text"
+         }
+        }
+       },
+       "config": {
+        "item": "text"
+       },
+       "creds": {
+        "item": "text"
+       },
+       "efforts": {
+        "item": "text"
+       },
+       "endpoint": "text",
+       "home_dir": "text",
+       "home_flag": "text",
+       "home_in": "text",
+       "home_var": "text",
+       "hooks": {
+        "members": {
+         "name": "text",
+         "seam": "text"
+        }
+       },
+       "hosts": {
+        "item": "text"
+       },
+       "installs": "text",
+       "journal": {
+        "item": "text"
+       },
+       "launchers": {
+        "item": {
+         "members": {
+          "keys": {
+           "item": "text"
+          },
+          "path": "text"
+         }
+        }
+       },
+       "lodges": "text",
+       "logs": {
+        "item": "text"
+       },
+       "name": "text",
+       "outside": {
+        "item": {
+         "item": "text"
+        }
+       },
+       "preloads": "text",
+       "records": {
+        "item": {
+         "item": "text"
+        }
+       },
+       "rewrites": {
+        "item": "text"
+       },
+       "secures": "text",
+       "sessions": {
+        "item": "text"
+       },
+       "shared": {
+        "item": "text"
+       },
+       "signs": {
+        "item": {
+         "members": {
+          "fault": "text",
+          "says": "text"
+         }
+        }
+       },
+       "skills": {
+        "item": "text"
+       },
+       "ways": {
+        "item": {
+         "members": {
+          "about": "text",
+          "args": {
+           "item": "text"
+          },
+          "argv": {
+           "item": "text"
+          },
+          "asks": {
+           "item": {
+            "members": {
+             "about": "text",
+             "env": "text",
+             "fixed": "text"
+            }
+           }
+          },
+          "name": "text",
+          "sets": {
+           "item": {
+            "item": "text"
+           }
+          },
+          "stdin": "text"
+         }
+        }
+       },
+       "works": {
+        "item": "text"
+       }
+      }
+     },
+     "tally": {
+      "members": {
+       "kinds": {
+        "item": {
+         "item": "text"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "driver.prepare": {},
+  "hook.invoke": {
+   "params": {
+    "members": {
+     "moment": {
+      "members": {
+       "hook": "text",
+       "message": "text",
+       "options": {
+        "item": "text"
+       },
+       "question": "text",
+       "said": "text",
+       "subagent": "text",
+       "task": "text",
+       "tool": "text"
+      }
+     },
+     "session_id": "text",
+     "turn_id": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "answer": "text",
+     "context": "text",
+     "hook": "text",
+     "reason": "text"
+    }
+   }
+  },
+  "install.check": {
+   "params": {
+    "members": {
+     "workspace": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "missing": "text"
+    }
+   }
+  },
+  "mirror.programs": {
+   "params": {
+    "members": {
+     "program": "text",
+     "shebang": {
+      "item": "text"
+     }
+    }
+   },
+   "result": {
+    "members": {
+     "programs": {
+      "item": "text"
+     }
+    }
+   }
+  },
+  "models.list": {
+   "params": {
+    "members": {
+     "account": {
+      "members": {
+       "args": {
+        "item": "text"
+       },
+       "cli": "text",
+       "directory": "text",
+       "env": {
+        "rest": "text"
+       },
+       "made": "text",
+       "name": "text",
+       "way": "text"
+      }
+     }
+    }
+   },
+   "result": {
+    "members": {
+     "models": {
+      "item": {
+       "members": {
+        "efforts": {
+         "item": "text"
+        },
+        "name": "text"
+       }
+      }
+     }
+    }
+   }
+  },
+  "rpc.cancel": {
+   "params": {
+    "members": {
+     "id": "text"
+    }
+   }
+  },
+  "session.close": {
+   "params": {
+    "members": {
+     "session_id": "text"
+    }
+   }
+  },
+  "session.fence": {
+   "params": {
+    "members": {
+     "session_id": "text"
+    }
+   },
+   "result": {
+    "members": {}
+   }
+  },
+  "session.keep": {
+   "params": {
+    "members": {
+     "session_id": "text",
+     "sessions": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "at": "text",
+     "harness": "text",
+     "id": "text"
+    }
+   }
+  },
+  "session.move": {
+   "params": {
+    "members": {
+     "placement": {
+      "as": "Placement"
+     },
+     "session_id": "text"
+    }
+   },
+   "result": {
+    "members": {}
+   }
+  },
+  "session.natives": {
+   "params": {
+    "members": {
+     "session_id": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "commands": {
+      "item": {
+       "members": {
+        "about": "text",
+        "how": "text",
+        "name": "text",
+        "sigil": "text"
+       }
+      }
+     }
+    }
+   }
+  },
+  "session.open": {
+   "params": {
+    "members": {
+     "agent": {
+      "members": {
+       "account": {
+        "members": {
+         "args": {
+          "item": "text"
+         },
+         "cli": "text",
+         "directory": "text",
+         "env": {
+          "rest": "text"
+         },
+         "made": "text",
+         "name": "text",
+         "way": "text"
+        }
+       },
+       "command": {
+        "item": "text"
+       },
+       "effort": "text",
+       "fence_backend": "text",
+       "harness": "text",
+       "memory_dir": "text",
+       "model": "text",
+       "name": "text",
+       "offered": {
+        "item": {
+         "members": {
+          "efforts": {
+           "item": "text"
+          },
+          "name": "text"
+         }
+        }
+       },
+       "service_tier": "text",
+       "strictness": "text"
+      }
+     },
+     "carry_on": {
+      "members": {
+       "at": "text",
+       "harness": "text",
+       "id": "text"
+      }
+     },
+     "clis": {
+      "item": "text"
+     },
+     "fork_of": "text",
+     "hooks": {
+      "item": "text"
+     },
+     "permission": {
+      "members": {
+       "granular": {
+        "item": {
+         "members": {
+          "access": "text",
+          "path": "text"
+         }
+        }
+       },
+       "preset": "text"
+      }
+     },
+     "placement": {
+      "as": "Placement"
+     },
+     "session_id": "text",
+     "sessions": "text",
+     "skills": {
+      "item": {
+       "members": {
+        "at": "text",
+        "name": "text"
+       }
+      }
+     },
+     "tools": {
+      "item": {
+       "members": {
+        "about": "text",
+        "name": "text"
+       }
+      }
+     }
+    }
+   }
+  },
+  "session.record": {
+   "params": {
+    "members": {
+     "conversation": "text",
+     "holder": {
+      "members": {
+       "backend": "text",
+       "kind": "text",
+       "limitations": {
+        "item": {
+         "members": {
+          "code": "text",
+          "where": "text"
+         }
+        }
+       },
+       "there": {
+        "item": "text"
+       }
+      }
+     },
+     "session_id": "text"
+    }
+   }
+  },
+  "sessions.adopt.list": {
+   "params": {
+    "members": {
+     "home": "text",
+     "workspace": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "sessions": {
+      "item": {
+       "members": {
+        "cwd": "text",
+        "ident": "text",
+        "log": "text",
+        "model": "text",
+        "title": "text"
+       }
+      }
+     }
+    }
+   }
+  },
+  "skills.list": {
+   "params": {
+    "members": {
+     "workspace": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "skills": {
+      "item": {
+       "members": {
+        "about": "text",
+        "name": "text",
+        "whose": "text"
+       }
+      }
+     }
+    }
+   }
+  },
+  "tally.parse": {
+   "params": {
+    "members": {}
+   },
+   "result": {
+    "members": {
+     "entries": {
+      "item": {
+       "members": {
+        "model": "text",
+        "request": "text",
+        "tier": "text"
+       }
+      }
+     }
+    }
+   }
+  },
+  "tool.invoke": {
+   "params": {
+    "members": {
+     "call": {
+      "members": {
+       "argv": {
+        "item": "text"
+       },
+       "mode": "text",
+       "tool": "text"
+      }
+     },
+     "session_id": "text",
+     "turn_id": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "err": "text",
+     "out": "text",
+     "text": "text"
+    }
+   }
+  },
+  "traces.collect": {
+   "params": {
+    "members": {
+     "home": "text",
+     "sessions": {
+      "item": "text"
+     },
+     "workspace": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "sessions": {
+      "item": {
+       "members": {
+        "actions": {
+         "item": {
+          "members": {
+           "category": "text",
+           "name": "text",
+           "spawn": "text"
+          }
+         }
+        },
+        "agent": "text",
+        "backend": "text",
+        "ident": "text",
+        "key": "text",
+        "label": "text",
+        "parent": "text",
+        "title": "text"
+       }
+      }
+     }
+    }
+   }
+  },
+  "turn.event": {
+   "params": {
+    "members": {
+     "kind": "text",
+     "session_id": "text",
+     "text": "text",
+     "turn_id": "text",
+     "whose": "text"
+    }
+   }
+  },
+  "turn.start": {
+   "params": {
+    "members": {
+     "effort": "text",
+     "hooks": {
+      "item": "text"
+     },
+     "prompt": "text",
+     "session_id": "text",
+     "turn_id": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "cut": "text",
+     "effort": "text",
+     "model": "text",
+     "text": "text"
+    }
+   }
+  },
+  "turn.steer": {
+   "params": {
+    "members": {
+     "session_id": "text",
+     "text": "text",
+     "turn_id": "text"
+    }
+   }
+  },
+  "turn.usage": {
+   "params": {
+    "members": {
+     "billing": "text",
+     "counting": "text",
+     "models": {
+      "rest": {
+       "members": {}
+      }
+     },
+     "session_id": "text",
+     "turn_id": "text"
+    }
+   }
+  }
+ },
+ "shapes": {
+  "Placement": {
+   "members": {
+    "anchor": {
+     "members": {
+      "remote_path": "text",
+      "shadow": "text",
+      "target": "text",
+      "target_paths": {
+       "item": "text"
+      },
+      "workspace": "text"
+     }
+    },
+    "driver": "text",
+    "env": "text",
+    "harness": {
+     "members": {
+      "env_vars": {
+       "rest": "text"
+      },
+      "kind": "text",
+      "on": {
+       "as": "Placement"
+      }
+     }
+    },
+    "machine_id": "text",
+    "provider": "text",
+    "workdir": "text"
+   }
+  }
+ }
+}

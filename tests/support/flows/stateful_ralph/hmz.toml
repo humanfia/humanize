@@ -1,9 +1,12 @@
-format = "0"
+format = "1"
 type = "flow"
 id = "stateful_ralph"
 name = "Stateful Ralph loop"
 description = "The Ralph loop with memory: the task again and again in one session that remembers every round."
 url = "git+https://github.com/humanfia/flows#stateful_ralph"
+
+[exec]
+command = ["hmz-flowrt-worker", "--package", "."]
 
 [entries.stateful_ralph]
 function = "__init__:stateful_ralph"

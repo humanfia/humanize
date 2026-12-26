@@ -1,0 +1,109 @@
+//! Whether the release of Humanize that is installed is later than the one this daemon is.
+
+use std::path::Path;
+use std::process::Stdio;
+use std::str::FromStr;
+use std::time::Duration;
+
+use pep440_rs::Version;
+use tokio::process::Command;
+
+use crate::plugins;
+
+/// Asked of an interpreter started for it: what is installed changes under one that runs.
+const ASKS: &str = "from importlib.metadata import version; print(version('hmz'))";
+/// The version of the release installed from an index, and nothing for one from anywhere else, which
+/// says where in a `direct_url.json` (PEP 610).
+const ASKS_INDEX: &str = "\
+from importlib.metadata import distribution
+hmz = distribution('hmz')
+if hmz.read_text('direct_url.json') is None:
+    print(hmz.version)";
+/// How long it is given to say.
+const ANSWERING: Duration = Duration::from_secs(10);
+
+/// Whether the release installed is later than this one; not where nothing says which it is.
+pub async fn later_installed() -> bool {
+    let python = tokio::task::spawn_blocking(plugins::python).await;
+    let Ok(Ok(python)) = python else {
+        return false;
+    };
+    let said = asks(&python.program, ASKS).await;
+    said.is_some_and(|said| is_later(&said))
+}
+
+/// The version of the `hmz` a Python has from an index, or None for one from anywhere else.
+pub async fn of_an_index(python: &Path) -> Option<String> {
+    let said = asks(python, ASKS_INDEX).await?;
+    Some(said.trim().to_owned()).filter(|said| !said.is_empty())
+}
+
+/// What an interpreter prints, or None where it is not to be had in time.
+async fn asks(python: &Path, what: &str) -> Option<String> {
+    let mut command = Command::new(python);
+    command.args(["-Pc", what]).kill_on_drop(true);
+    command.stdin(Stdio::null()).stderr(Stdio::null());
+    let said = tokio::time::timeout(ANSWERING, command.output()).await;
+    let said = said.ok()?.ok()?;
+    Some(String::from_utf8_lossy(&said.stdout).into_owned())
+}
+
+fn is_later(installed: &str) -> bool {
+    later(installed, env!("CARGO_PKG_VERSION"))
+}
+
+/// Whether one release is later than another, by PEP 440; not where either is no version.
+pub fn later(one: &str, other: &str) -> bool {
+    let version = |said: &str| Version::from_str(said.trim()).ok();
+    version(one)
+        .zip(version(other))
+        .is_some_and(|(one, other)| one > other)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    /// A release says no `direct_url.json`, and another package of Humanize's is not the release.
+    #[tokio::test]
+    async fn a_release_is_of_an_index_where_it_says_no_other_place() {
+        let root = tempfile::tempdir().unwrap();
+        let (python, site) = (root.path().join("python3"), root.path().join("site"));
+        let text = format!(
+            "#!/bin/sh\nPYTHONPATH='{}' exec python3 -S \"$@\"\n",
+            site.display()
+        );
+        fs::write(&python, text).unwrap();
+        fs::set_permissions(&python, fs::Permissions::from_mode(0o755)).unwrap();
+        let installs = |name: &str| {
+            let at = site.join(format!("{name}-1.2.3.dist-info"));
+            fs::create_dir_all(&at).unwrap();
+            let said = format!("Metadata-Version: 2.1\nName: {name}\nVersion: 1.2.3\n");
+            fs::write(at.join("METADATA"), said).unwrap();
+            at
+        };
+        installs("hmz_drivers");
+        assert_eq!(of_an_index(&python).await, None);
+        let at = installs("hmz");
+        assert_eq!(of_an_index(&python).await.as_deref(), Some("1.2.3"));
+        fs::write(at.join("direct_url.json"), "{}").unwrap();
+        assert_eq!(of_an_index(&python).await, None);
+    }
+
+    #[test]
+    fn releases_are_ordered_as_python_orders_them() {
+        for (one, other) in [
+            ("1.2.0", "1.2.0rc1"),
+            ("1.10.0", "1.9.0"),
+            ("1.2.0-rc.2", "1.2.0rc1"),
+        ] {
+            assert!(later(one, other) && !later(other, one), "{one} {other}");
+        }
+        for one in ["", "none", "1.2.0"] {
+            assert!(!later(one, "1.2.0") && !later("1.2.0", "one"));
+        }
+    }
+}

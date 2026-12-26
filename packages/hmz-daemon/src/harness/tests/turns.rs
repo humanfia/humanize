@@ -1,0 +1,501 @@
+//! What brackets a turn, what goes into one, and what stops it.
+
+use hmz_wire::harness::ErrorKind;
+
+use super::*;
+use crate::seam::agent::{Opened, Said, ToolAnswer, ToolCall, Watch};
+
+/// A tool that says what it was asked, and fails where it is asked to.
+pub(super) struct Says;
+
+#[async_trait]
+impl ToolCall for Says {
+    async fn call(
+        &self,
+        asked: serde_json::Map<String, serde_json::Value>,
+    ) -> Result<ToolAnswer, Failure> {
+        if asked.contains_key("fail") {
+            return Err(Failure::new("ValueError", "as asked"));
+        }
+        Ok(ToolAnswer {
+            out: serde_json::to_string(&asked).unwrap(),
+            err: "noted".into(),
+            status: 0,
+        })
+    }
+}
+
+fn stop(reason: &str) -> Verdict {
+    Verdict::Stop {
+        block: true,
+        reason: reason.into(),
+    }
+}
+
+/// The hooks a turn is bracketed by, in order, each with its word on it.
+#[tokio::test]
+async fn a_turn_is_bracketed_by_its_hooks() {
+    let bench = Bench::new();
+    let started = bench.hangs(HookKind::SessionStart, |_| {
+        Ok(Verdict::SessionStart {
+            context: "before".into(),
+        })
+    });
+    let submitted = bench.hangs(HookKind::UserPromptSubmit, |_| {
+        Ok(Verdict::UserPromptSubmit {
+            block: false,
+            reason: String::new(),
+            context: "after".into(),
+        })
+    });
+    let stopped = bench.hangs(HookKind::Stop, |moment| {
+        let Moment::Stop { again, .. } = moment else {
+            panic!("{moment:?}")
+        };
+        Ok(if again < 2 {
+            stop(&format!("more {again}"))
+        } else {
+            stop("")
+        })
+    });
+    let ended = bench.hangs(HookKind::SessionEnd, |_| Ok(Verdict::SessionEnd {}));
+    let session = bench.session().await;
+    assert!(lock(&started.asked).is_empty());
+    assert_eq!(bench.turn(&session, "go").await, text("more 1"));
+    assert_eq!(
+        bench.prompts("double"),
+        ["before\n\ngo\n\nafter", "more 0", "more 1"]
+    );
+    let said: Vec<_> = ["before\n\ngo\n\nafter", "more 0", "more 1"]
+        .into_iter()
+        .enumerate()
+        .map(|(again, said)| Moment::Stop {
+            said: said.into(),
+            again: again as _,
+        })
+        .collect();
+    assert_eq!(*lock(&stopped.asked), said);
+    let first = Moment::UserPromptSubmit {
+        prompt: "go".into(),
+    };
+    assert_eq!(*lock(&submitted.asked), [first]);
+    let onward = bench.asked("double", "turn.start");
+    let onward: Vec<_> = onward.iter().map(|one| one["onward"].clone()).collect();
+    assert_eq!(onward, [false, true, true]);
+    assert_eq!(bench.count("begins"), 3);
+    assert_eq!(bench.count("ends"), 3);
+
+    bench.hooks.set(HookKind::Stop, None);
+    assert_eq!(bench.turn(&session, "on").await, text("on\n\nafter"));
+    assert_eq!(lock(&started.asked).len(), 1);
+    session.close().await;
+    session.close().await;
+    assert_eq!(lock(&ended.asked).len(), 1);
+    assert_eq!(bench.heard.all().last().unwrap().0, "closed");
+}
+
+/// A session that took no turn has none to bracket.
+#[tokio::test]
+async fn a_session_never_begun_ends_without_a_word() {
+    let bench = Bench::new();
+    let ended = bench.hangs(HookKind::SessionEnd, |_| Ok(Verdict::SessionEnd {}));
+    bench.session().await.close().await;
+    assert!(lock(&ended.asked).is_empty());
+    assert_eq!(bench.asked("double", "session.close").len(), 1);
+}
+
+/// A prompt a hook refuses is given to nobody.
+#[tokio::test]
+async fn a_hook_refuses_a_prompt() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    for (reason, said) in [("not now", "not now"), ("", "a hook refused the prompt")] {
+        bench.hangs(HookKind::UserPromptSubmit, move |_| {
+            Ok(Verdict::UserPromptSubmit {
+                block: true,
+                reason: reason.into(),
+                context: "x".into(),
+            })
+        });
+        let refused = why(bench.turn(&session, "go").await);
+        assert_eq!(refused, ("SessionError".into(), said.into()));
+    }
+    assert!(bench.prompts("double").is_empty());
+    assert_eq!(bench.count("begins"), 0);
+}
+
+/// REQ-HRNDRV-016: a moment of the harness is put to the hook hung on it, and one that fails is
+/// what the turn fails with.
+#[tokio::test]
+async fn req_hrndrv_016_a_moment_waits_for_its_verdict() {
+    let bench = Bench::new();
+    bench.hangs(HookKind::PreToolUse, |_| {
+        Ok(Verdict::PreToolUse {
+            block: true,
+            reason: String::new(),
+        })
+    });
+    bench.hangs(HookKind::PermissionRequest, |_| {
+        Err(Failure::new("ValueError", "never asked"))
+    });
+    let session = bench.session().await;
+    let call = |hook: &str| json!({"hook": {"hook": hook, "tool": "sh", "input": {}}});
+    let asked = does(json!([call("pre_tool_use"), call("permission_request")]));
+    let Ok(Answer::Text(said)) = bench.turn(&session, &asked).await else {
+        panic!("it failed");
+    };
+    let said: Vec<serde_json::Value> = said
+        .lines()
+        .map(|one| serde_json::from_str(one).unwrap())
+        .collect();
+    let refused = json!({
+        "hook": "pre_tool_use", "block": true, "reason": "refused by a hook",
+    });
+    // The double serves no hook for permissions, which are given.
+    let given = json!({"hook": "permission_request", "allow": true, "reason": ""});
+    assert_eq!(said, [refused, given]);
+    let hung = &bench.asked("double", "turn.start")[0]["hooks"];
+    assert_eq!(*hung, json!(["pre_tool_use"]));
+
+    bench.hangs(HookKind::PreToolUse, |_| {
+        Err(Failure::new("ValueError", "it broke"))
+    });
+    let asked = does(json!([call("pre_tool_use"), {"wait": 1}]));
+    let failed = why(bench.turn(&session, &asked).await);
+    assert_eq!(failed, ("ValueError".into(), "it broke".into()));
+}
+
+/// A tool answers over MCP or as a program, and one that fails is the agent's to read.
+#[tokio::test]
+async fn a_tool_is_called() {
+    let bench = Bench::new();
+    let agent = bench.agent("double/m").await;
+    let tool = |name: &str, cli| Tool {
+        name: name.into(),
+        description: "Looks.".into(),
+        parameters: json!({"type": "object"}),
+        cli,
+        call: Arc::new(Says),
+    };
+    let opening = Opening {
+        tools: vec![tool("look", false), tool("see", true)],
+        ..bench.opening()
+    };
+    let session = agent.open(opening).await.unwrap();
+    let opened = &bench.asked("double", "session.open")[0];
+    let look = json!([{"name": "look", "about": "Looks.", "takes": {"type": "object"}}]);
+    assert_eq!(
+        (&opened["tools"], &opened["clis"]),
+        (&look, &json!(["see"]))
+    );
+    let mcp =
+        |name: &str, given| json!({"tool": {"mode": "mcp", "tool": name, "arguments": given}});
+    let steps = json!([
+        mcp("look", json!({"a": 1})),
+        mcp("look", json!({"fail": 1})),
+        mcp("see", json!({})),
+        {"tool": {"mode": "cli", "tool": "see", "argv": ["-x"]}},
+        {"tool": {"mode": "cli", "tool": "look", "argv": []}},
+    ]);
+    let said = bench.turn(&session, &does(steps)).await;
+    let said = said.unwrap().text();
+    let said: Vec<serde_json::Value> = said
+        .lines()
+        .map(|one| serde_json::from_str(one).unwrap())
+        .collect();
+    let whole = [
+        json!({"text": "{\"a\":1}", "failed": false}),
+        json!({"text": "ValueError: as asked", "failed": true}),
+        json!({"text": "there is no tool called 'see'", "failed": true}),
+        json!({"code": 0, "out": "{\"argv\":[\"-x\"]}", "err": "noted"}),
+        json!({"code": 127, "out": "", "err": "look: command not found\n"}),
+    ];
+    assert_eq!(said, whole);
+}
+
+/// REQ-HRNDRV-015: a word goes into the turn, or cuts off what it is doing and goes on from it.
+#[tokio::test]
+async fn req_hrndrv_015_a_turn_is_steered() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    let refused = session.steer("early", false).await.unwrap_err();
+    assert_eq!(refused.fields["refusal"], "no-turn");
+
+    let waits = does(json!([{"say": "at it"}, {"wait": 1}]));
+    let taken = bench.takes(&session, asks(&waits), "text").await;
+    session.steer("a word", true).await.unwrap();
+    assert_eq!(taken.await.unwrap(), text("at it"));
+    assert_eq!(bench.said("took"), ["a word"]);
+    assert_eq!(bench.count("begins"), 1);
+
+    let taken = bench.takes(&session, asks(&waits), "text").await;
+    session.steer("echo turned", false).await.unwrap();
+    assert_eq!(taken.await.unwrap(), text("turned"));
+    assert_eq!(bench.prompts("double").last().unwrap(), "echo turned");
+    assert_eq!(bench.said("notice"), ["turn cut off: steered"]);
+    // What it said before is what that round came to.
+    assert_eq!(bench.said("result"), ["at it", "at it", "turned"]);
+}
+
+/// REQ-HRNDRV-015: a word the CLI takes none of just then is what the turn goes on with, or stays
+/// with whoever said it.
+#[tokio::test]
+async fn req_hrndrv_015_a_word_that_does_not_go_in_is_not_lost() {
+    let bench = Bench::new();
+    let stopped = bench.hangs(HookKind::Stop, |_| Ok(stop("")));
+    let session = bench.session().await;
+    let deaf = does(json!([{"say": "busy"}, {"deaf": 1}]));
+    let taken = bench.takes(&session, asks(&deaf), "text").await;
+    let kept = session.interject("a word").await.unwrap_err();
+    assert_eq!(kept.fields["refusal"], "between-turns");
+    session.steer("echo later", true).await.unwrap();
+    session.steer("echo now", false).await.unwrap();
+    // Both go on in one round, in the order they were said.
+    assert_eq!(taken.await.unwrap(), text("later\n\necho now"));
+    // No hook is asked of a round that was steered on.
+    assert_eq!(lock(&stopped.asked).len(), 1);
+}
+
+/// REQ-HRNDRV-021: a harness that serves no steering is asked for none.
+#[tokio::test]
+async fn req_hrndrv_021_what_a_harness_cannot_do_is_refused() {
+    let bench = Bench::new();
+    bench.serving("plain", "[]");
+    let agent = bench.agent("plain/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    let waits = does(json!([{"say": "at it"}, {"wait": 1}]));
+    let taken = bench.takes(&session, asks(&waits), "text").await;
+    for refused in [session.steer("a", true).await, session.interject("a").await] {
+        let refused = refused.unwrap_err();
+        assert_eq!(refused.kind, "UnsupportedOperation");
+        assert_eq!(refused.message, "plain cannot be steered");
+    }
+    assert!(bench.asked("plain", "turn.steer").is_empty());
+    session.interrupt();
+    assert!(taken.await.unwrap().is_err());
+
+    let fork = Opening {
+        fork_of: Some(session),
+        ..bench.opening()
+    };
+    let refused = agent.open(fork).await.err().unwrap();
+    assert_eq!(refused.message, "plain cannot fork a session");
+    let remembers = Opening {
+        memory: Some("/memory".into()),
+        ..bench.opening()
+    };
+    let refused = agent.open(remembers).await.err().unwrap();
+    let said = "plain does not support scoped memory (MemoryAgentMixin)";
+    assert_eq!(refused.message, said);
+    assert_eq!(refused.kind, "UnsupportedOperation");
+}
+
+/// REQ-HRNDRV-014: an interrupted turn fails, and the session takes the next.
+#[tokio::test]
+async fn req_hrndrv_014_a_turn_is_interrupted() {
+    let bench = Bench::new();
+    let stopped = bench.hangs(HookKind::Stop, |_| Ok(stop("go on")));
+    let session = bench.session().await;
+    session.interrupt();
+    let waits = does(json!([{"say": "half"}, {"wait": 1}]));
+    let taken = bench.takes(&session, asks(&waits), "text").await;
+    session.interrupt();
+    let failed = why(taken.await.unwrap());
+    let kind = ErrorKind::Cancelled.as_str().to_owned();
+    assert_eq!(failed, (kind, "the turn was interrupted".into()));
+    assert_eq!(bench.said("result"), ["half"]);
+    assert!(lock(&stopped.asked).is_empty());
+    bench.hooks.set(HookKind::Stop, None);
+    assert_eq!(bench.turn(&session, "echo on").await, text("on"));
+    let opened = bench.asked("double", "session.open");
+    assert_eq!(opened.len(), 1);
+
+    // Its hook is waited for no longer than whoever asked for the turn is.
+    bench.hangs(HookKind::Stop, |_| Ok(stop("")));
+    let taken = bench.takes(&session, asks(&waits), "text").await;
+    session.close().await;
+    assert!(taken.await.unwrap().is_err());
+    let failed = why(bench.turn(&session, "late").await);
+    assert_eq!(failed.1, "the session is closed");
+    let all = bench.heard.all();
+    assert_eq!(all.last().unwrap().0, "closed");
+}
+
+/// Who holds back what a turn is told besides its prompt until it is let go.
+#[derive(Default)]
+struct Holds {
+    asked: tokio::sync::Notify,
+    goes: tokio::sync::Notify,
+    took: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait]
+impl Watch for Holds {
+    fn opened(&self, _: &Arc<dyn AgentSession>, _: &Opened) {}
+    fn said(&self, _: &Arc<dyn AgentSession>, _: &Said) {}
+    fn closed(&self, _: &Arc<dyn AgentSession>) {}
+    async fn waiting(&self, _: &Arc<dyn AgentSession>) -> Vec<String> {
+        self.asked.notify_one();
+        self.goes.notified().await;
+        self.took.store(true, std::sync::atomic::Ordering::SeqCst);
+        vec!["a line".into()]
+    }
+}
+
+/// REQ-HRNDRV-014, REQ-DAEMON-030: a turn given up while it waits for a line takes none, which
+/// no agent would be told.
+#[tokio::test]
+async fn req_hrndrv_014_a_turn_given_up_takes_no_line() {
+    let bench = Bench::new();
+    let watch = Arc::new(Holds::default());
+    let opening = Opening {
+        watch: watch.clone(),
+        ..bench.opening()
+    };
+    let session = bench.agent("double/m:high").await.open(opening).await;
+    let session = session.unwrap();
+    let (of, sink) = (session.clone(), bench.spent.clone());
+    let taken = tokio::spawn(async move { of.turn(asks("echo on"), sink).await });
+    watch.asked.notified().await;
+    session.interrupt();
+    assert!(taken.await.unwrap().is_err());
+    watch.goes.notify_one();
+    assert_eq!(bench.asked("double", "turn.start").len(), 0);
+    let took = watch.took.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(!took, "it took a line no agent is told");
+}
+
+/// Two turns of one session are one after the other.
+#[tokio::test]
+async fn a_session_takes_one_turn_at_a_time() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    let waits = does(json!([{"say": "one"}, {"wait": 1}]));
+    let first = bench.takes(&session, asks(&waits), "text").await;
+    let second = tokio::spawn({
+        let (session, sink) = (session.clone(), bench.spent.clone());
+        async move { session.turn(asks("echo two"), sink).await }
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(bench.prompts("double").len(), 1);
+    session.steer("on", true).await.unwrap();
+    assert_eq!(first.await.unwrap(), text("one"));
+    assert_eq!(second.await.unwrap(), text("two"));
+    assert_eq!(bench.count("ends"), 2);
+}
+
+/// REQ-HRNDRV-024: a goal is told as one, and only where the harness has a command for it.
+#[tokio::test]
+async fn req_hrndrv_024_a_goal_is_told_as_one() {
+    let bench = Bench::new();
+    bench.serving("goes", r#"["goal-command"]"#);
+    bench.hangs(HookKind::Stop, |moment| {
+        let again = matches!(moment, Moment::Stop { again: 0, .. });
+        Ok(stop(if again { "and on" } else { "" }))
+    });
+    let agent = bench.agent("goes/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    let asked = TurnRequest {
+        native: true,
+        ..asks("/goal all is well")
+    };
+    let answer = session.turn(asked, bench.spent.clone()).await;
+    assert_eq!(answer, text("and on"));
+    let said = |id: &str| {
+        let asked = bench.asked(id, "turn.start");
+        let each = asked.into_iter().map(|one| {
+            let [prompt, goal, native] = ["prompt", "goal", "native"].map(|key| one[key].clone());
+            json!([prompt, goal, native])
+        });
+        each.collect::<Vec<_>>()
+    };
+    let goal = json!(["all is well", true, false]);
+    assert_eq!(said("goes"), [goal, json!(["and on", false, false])]);
+
+    let session = bench.session().await;
+    bench.hooks.set(HookKind::Stop, None);
+    let answer = bench.turn(&session, "/goal none").await;
+    assert_eq!(answer, text("/goal none"));
+    assert_eq!(said("double"), [json!(["/goal none", false, false])]);
+}
+
+/// REQ-HRNDRV-019: a native line is told as one, and the model it chose is the session's.
+#[tokio::test]
+async fn req_hrndrv_019_a_native_line_changes_what_runs() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    let script = json!([{"answer": "at k", "model": "k", "effort": "max"}]);
+    let asked = TurnRequest {
+        native: true,
+        ..asks(&does(script))
+    };
+    let answer = session.turn(asked, bench.spent.clone()).await;
+    assert_eq!(answer, text("at k"));
+    assert_eq!(bench.asked("double", "turn.start")[0]["native"], true);
+    assert_eq!(session.runs_at(), ("k".into(), "max".into()));
+    assert_eq!(session.natives().await[0].name, "echo");
+}
+
+/// An answer to a schema is the value it says, and otherwise its words.
+#[tokio::test]
+async fn an_answer_to_a_schema_is_a_value() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    let asked = |prompt: &str| TurnRequest {
+        output_schema: Some(json!({"type": "object"})),
+        ..asks(prompt)
+    };
+    let answer = session.turn(asked("echo {\"a\": 1}"), bench.spent.clone());
+    assert_eq!(answer.await, Ok(Answer::Value(json!({"a": 1}))));
+    let answer = session.turn(asked("echo not so"), bench.spent.clone());
+    assert_eq!(answer.await, text("not so"));
+    let told = &bench.asked("double", "turn.start")[0]["output_schema"];
+    assert_eq!(*told, json!({"type": "object"}));
+}
+
+/// What people said meanwhile goes after the prompt of the round about to begin.
+#[tokio::test]
+async fn what_waits_for_a_turn_is_told_in_it() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    lock(&bench.heard.lines).extend(["one".into(), "two".into()]);
+    let whole = "go\n\none\n\ntwo";
+    assert_eq!(bench.turn(&session, "go").await, text(whole));
+    assert_eq!(bench.said("begins"), [whole]);
+}
+
+/// A CLI that cut its own turn off is told of, and what it said stands.
+#[tokio::test]
+async fn a_turn_the_harness_cut_off_is_told_of() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    let cut = does(json!([{"answer": "so far ", "cut": "too long"}]));
+    assert_eq!(bench.turn(&session, &cut).await, text("so far"));
+    assert_eq!(bench.said("notice"), ["turn cut off: too long"]);
+    assert_eq!(bench.said("result"), ["so far "]);
+}
+
+/// A turn steered before any agent had its prompt goes on with both.
+#[tokio::test]
+async fn a_prompt_nobody_was_given_is_not_lost() {
+    let here = "double/m:high";
+    let roots = HashMap::from([(here, vec![wait(60), take(here)])]);
+    let book = Book {
+        roots,
+        ..Book::default()
+    };
+    let bench = Bench::new().walked(book).still();
+    let session = bench.session().await;
+    let taken = bench.takes(&session, asks("the task"), "begins").await;
+    session.steer("and this", false).await.unwrap();
+    bench.until("begins", 2).await;
+    let passes = async {
+        while !taken.is_finished() {
+            bench.clock.passes(Duration::from_secs(60));
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    passes.await;
+    assert_eq!(taken.await.unwrap(), text("the task\n\nand this"));
+    assert_eq!(bench.prompts("double"), ["the task\n\nand this"]);
+}

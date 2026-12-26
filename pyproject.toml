@@ -1,4 +1,4 @@
-# The root of the repository, as a uv workspace: the 8 Python packages live flat under
+# The root of the repository, as a uv workspace: the 9 Python packages live flat under
 # `packages/`, each with its own pyproject.toml, and this file holds what every check of the
 # repository shares -- the tools the development environment has, and how each of them reads the
 # tree. Not a package itself: `uv sync` here installs the members, and `uv.lock` beside this file
@@ -9,6 +9,7 @@ members = [
     "packages/hmz-flowrt",
     "packages/hmz-coganchor",
     "packages/hmz-daemon",
+    "packages/hmz-drivers",
     "packages/hmz-cli",
     "packages/hmz-tui",
     "packages/hmz-sdk-python",
@@ -20,6 +21,7 @@ hmz = { workspace = true }
 hmz-flowrt = { workspace = true }
 hmz-coganchor = { workspace = true }
 hmz-daemon = { workspace = true }
+hmz-drivers = { workspace = true }
 hmz-cli = { workspace = true }
 hmz-tui = { workspace = true }
 hmz-sdk = { workspace = true }
@@ -65,8 +67,8 @@ testpaths = [
     "packages/hmz-flowrt/tests/unit",
     "packages/hmz-coganchor/tests/unit",
     "packages/hmz-coganchor/tests/integration",
-    "packages/hmz-daemon/tests/unit",
-    "packages/hmz-daemon/tests/integration",
+    "packages/hmz-drivers/tests/unit",
+    "packages/hmz-drivers/tests/integration",
     "packages/hmz-cli/tests/unit",
     "packages/hmz-cli/tests/integration",
     "packages/hmz-tui/tests/unit",
@@ -103,7 +105,7 @@ src = [
     "packages/hmz/src",
     "packages/hmz-flowrt/src",
     "packages/hmz-coganchor/src",
-    "packages/hmz-daemon/src",
+    "packages/hmz-drivers/src",
     "packages/hmz-cli/src",
     "packages/hmz-tui/src",
     "packages/hmz-sdk-python/src",
@@ -165,15 +167,18 @@ ignore = [
 "packages/hmz-coganchor/src/hmz/harnessdrivers/profile.py" = ["INP001"]
 # A script is a file run by its path, and says what it did on the terminal it was run in.
 "tools/*.py" = ["INP001", "T201"]
+"packages/hmz-daemon/tests/differential/*.py" = ["INP001", "T201"]
+# What the old daemon's own functions say, the private ones too, of random input that is no secret.
+"packages/hmz-daemon/tests/catalogue/oracle.py" = ["INP001", "S311", "SLF001", "T201"]
 # Humanize's own env drivers are packages of their own, each loaded from its directory by the
 # backend's host as any other backend is: a module there is top-level, never one of `hmz`'s.
-"packages/hmz-daemon/src/hmz/envdrivers/builtin/**/*.py" = ["INP001"]
+"packages/hmz-drivers/src/hmz/envdrivers/builtin/**/*.py" = ["INP001"]
 # The wire's domain type is the string path: a path is what a traced process named and what
 # crosses to the target, so `pathlib` would only convert them twice. Named rather than the
 # whole of `coganchor`, which also holds the drivers and the facts about the CLIs they drive
 # -- and those write a path the way everything else here does.
 "packages/hmz-coganchor/src/hmz/coganchor/{anchor,argv,policy,proto,remote,statepaths,transport}.py" = ["PTH"]
-"packages/hmz-daemon/src/hmz/harnessdrivers/builtin/codex/runtime.py" = ["PTH"]
+"packages/hmz-drivers/src/hmz/harnessdrivers/builtin/codex/runtime.py" = ["PTH"]
 # A handle and the client it came off, a session and its agent: each pair is two
 # halves of one object, declared in one file or, for an agent and its sessions, in one
 # package, and the underscore keeps the halves out of the package's public surface
@@ -182,36 +187,24 @@ ignore = [
 "packages/hmz-coganchor/src/hmz/coganchor/agents/base.py" = ["SLF001"]
 "packages/hmz-coganchor/src/hmz/coganchor/agents/session.py" = ["SLF001"]
 "packages/hmz-coganchor/src/hmz/coganchor/agents/session_process.py" = ["SLF001"]
-"packages/hmz-daemon/src/hmz/harnessdrivers/builtin/codex/{agent,server}.py" = ["SLF001"]
-"packages/hmz-daemon/src/hmz/harnessdrivers/builtin/kimi/kimi_agent.py" = ["SLF001"]
-"packages/hmz-daemon/src/hmz/harnessdrivers/builtin/litellm/litellm_agent.py" = ["SLF001"]
+"packages/hmz-drivers/src/hmz/harnessdrivers/builtin/codex/{agent,server}.py" = ["SLF001"]
+"packages/hmz-drivers/src/hmz/harnessdrivers/builtin/kimi/kimi_agent.py" = ["SLF001"]
+"packages/hmz-drivers/src/hmz/harnessdrivers/builtin/litellm/litellm_agent.py" = ["SLF001"]
 # And a watchdog and the session it is watching: it reads what the turn is riding and puts
 # that transport down, which is the session's own inside rather than anybody else's.
 "packages/hmz-coganchor/src/hmz/coganchor/agents/watchdog.py" = ["SLF001"]
-"packages/hmz-daemon/src/hmz/harnessdrivers/builtin/dsh/agent.py" = ["SLF001"]
-# And a flow call and the views it hands a flow: the engine's half and the half a flow sees,
-# each reaching into the other's slots, which the underscore keeps from flows.
-"packages/hmz-daemon/src/hmz/runtime/flowing/{engine,viewing}.py" = ["SLF001"]
+"packages/hmz-drivers/src/hmz/harnessdrivers/builtin/dsh/agent.py" = ["SLF001"]
 # And the one module that changes Textual's parser from outside it: the ceiling and the two
 # patterns it reads a sequence with are that parser's own, and changing them is the whole of
 # what the module is for.
 "packages/hmz-tui/src/hmz/tui/keyboard.py" = ["SLF001"]
-# Looking for a flow is allowed to find nothing. `os.path` answers False for a
-# directory it cannot read, and for a `~` with no home behind it, where `Path` raises;
-# both modules say so where they reach for one -- `find` in one, `_own` in the other.
-"packages/hmz-daemon/src/hmz/runtime/flowing/finding.py" = ["PTH"]
-"packages/hmz-daemon/src/hmz/runtime/flowing/verses.py" = ["PTH"]
 # The exceptions a flow catches are named for what happened -- `FlowNotFound`,
 # `BudgetExceeded`, `TempCloneBusy` -- as the flow API's spec names them, rather than each
 # given an `Error` suffix that would say only that they are exceptions.
 "packages/hmz-flowrt/src/hmz/flows/errors.py" = ["N818"]
 "packages/hmz-sdk-python/src/hmz/sdk/_internal/errors.py" = ["N818"]
-# The docstring every unit adding a family of daemon methods writes, word for word, as one line.
-"packages/hmz-daemon/src/hmz/daemon/api/__init__.py" = ["E501"]
 # What a command line writes, it prints.
 "packages/hmz-cli/src/hmz/cli/**" = ["T201"]
-# And so does the daemon process `hmz ctl run` hands its line to.
-"packages/hmz-daemon/src/hmz/daemon/serving.py" = ["T201"]
 # And so does a flow: what it prints is what its run shows whoever is watching. The stand-in
 # loops are written the way anybody's flow is, against what the flow API hands every one of
 # them: the params and context a flow is called with whether or not it reads them, and a
@@ -243,12 +236,12 @@ include = [
     "conftest.py",
     "packages/hmz/src",
     "packages/hmz-flowrt/src",
-    "packages/hmz-flowrt/tests",
     "packages/hmz-coganchor/src",
+    "packages/hmz-drivers/src",
+    "packages/hmz-flowrt/tests",
     "packages/hmz-coganchor/tests/unit",
     "packages/hmz-coganchor/tests/integration",
-    "packages/hmz-daemon/src",
-    "packages/hmz-daemon/tests",
+    "packages/hmz-drivers/tests",
     "packages/hmz-cli/src",
     "packages/hmz-cli/tests",
     "packages/hmz-tui/src",
@@ -271,7 +264,7 @@ extraPaths = [
     "packages/hmz/src",
     "packages/hmz-flowrt/src",
     "packages/hmz-coganchor/src",
-    "packages/hmz-daemon/src",
+    "packages/hmz-drivers/src",
     "packages/hmz-cli/src",
     "packages/hmz-tui/src",
     "packages/hmz-sdk-python/src",
@@ -292,7 +285,7 @@ extraPaths = [
     "packages/hmz/src",
     "packages/hmz-flowrt/src",
     "packages/hmz-coganchor/src",
-    "packages/hmz-daemon/src",
+    "packages/hmz-drivers/src",
     "packages/hmz-cli/src",
     "packages/hmz-tui/src",
     "packages/hmz-sdk-python/src",
@@ -315,12 +308,12 @@ reportPrivateUsage = "error"
 reportUnusedFunction = "none"
 
 [[tool.pyright.executionEnvironments]]
-root = "packages/hmz-daemon/tests"
+root = "packages/hmz-drivers/tests"
 extraPaths = [
     ".",
     "packages/hmz-flowrt/src",
     "packages/hmz-coganchor/src",
-    "packages/hmz-daemon/src",
+    "packages/hmz-drivers/src",
 ]
 reportPrivateUsage = "error"
 reportUnusedFunction = "none"

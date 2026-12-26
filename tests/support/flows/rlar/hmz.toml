@@ -1,9 +1,12 @@
-format = "0"
+format = "1"
 type = "flow"
 id = "rlar"
 name = "RLAR"
 description = "RLAR: an actor works in one session until a fresh reviewer, reading the repository each round, says the task is done."
 url = "git+https://github.com/humanfia/flows#rlar"
+
+[exec]
+command = ["hmz-flowrt-worker", "--package", "."]
 
 [entries.rlar]
 function = "__init__:rlar"

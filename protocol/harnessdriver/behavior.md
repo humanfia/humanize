@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Provide the `hmz.harnessdrivers` Python API (`protocol/harnessdriver/sdk/hmz/harnessdrivers/**/*.pyi`) and manifest schema (`protocol/harnessdriver/schemas/harness-driver.schema.json`) for declaring, loading, and executing agent harness drivers and profiles.
+Provide the `hmz.toml` manifest schema, the bidirectional stdio JSON-RPC 2.0 wire protocol of harness-driver processes, and, for Python drivers, the `hmz.harnessdrivers` API (`protocol/harnessdriver/sdk/hmz/harnessdrivers/**/*.pyi`).
 
 ## Out of Scope
 
-- `OOS-001`: Exposing undocumented public symbols in `hmz.harnessdrivers` absent from `protocol/harnessdriver/sdk/hmz/harnessdrivers/`.
-- `OOS-002`: Importing untrusted workspace harness drivers automatically during discovery without explicit installation.
+- `OOS-001`: Serving JSON-RPC methods or fields absent from `protocol/harnessdriver/openrpc.json`, or exposing public symbols in `hmz.harnessdrivers` absent from `protocol/harnessdriver/sdk/hmz/harnessdrivers/`.
+- `OOS-002`: Spawning or executing untrusted workspace harness drivers automatically during discovery without explicit installation.
 - `OOS-003`: Performing outbound side effects outside `protocol/harnessdriver/effects.yaml`.
 
 ## Requirements
@@ -23,12 +23,17 @@ The `hmz.harnessdrivers` package SHALL match every public symbol, class, and fun
 
 ### Requirement: REQ-HRNDRV-002 Harness driver manifest schema validation
 
-IF a harness driver `hmz.toml` manifest fails validation against `protocol/harnessdriver/schemas/harness-driver.schema.json`, THEN the driver loader SHALL reject the manifest before importing driver code.
+IF a harness driver `hmz.toml` manifest fails validation against `protocol/harnessdriver/schemas/harness-driver.schema.json`, THEN the driver loader SHALL reject the manifest before starting a process for it or importing its code.
 
-#### Scenario: Rejecting malformed harness driver manifest
-- **GIVEN** a harness driver directory containing a `hmz.toml` that omits required fields from `harness-driver.schema.json`
+#### Scenario: Rejecting a malformed manifest
+- **GIVEN** a `hmz.toml` with `format = "0"` and no `[driver] object`, or with `format = "1"` and no `[exec].command`
 - **WHEN** the manifest is validated
-- **THEN** validation fails with a schema error and zero driver code is imported
+- **THEN** validation fails with a schema error, no process is started and no driver code is imported
+
+#### Scenario: Accepting a format 0 manifest
+- **GIVEN** a `hmz.toml` with `format = "0"`, a `[driver] object` and no `[exec]`
+- **WHEN** the manifest is validated
+- **THEN** it is accepted, and hmz's Python driver host runs the driver
 
 ### Requirement: REQ-HRNDRV-003 Managed MiniMax Code registration
 
@@ -115,10 +120,358 @@ WHEN an OpenCode family session is resumed, forked or read back, the driver SHAL
 - **WHEN** a turn asks to continue a session that does not exist
 - **THEN** the driver reports the missing session without submitting the prompt or starting a new conversation
 
+### Requirement: REQ-HRNDRV-008 Bidirectional stdio NDJSON JSON-RPC wire protocol compliance
+
+WHEN the owner starts a harness-driver process, the driver SHALL serve every `owner-to-driver` method of `protocol/harnessdriver/openrpc.json` over standard input and output as `protocol/harnessdriver/asyncapi.yaml` states.
+
+#### Scenario: Describing the driver
+- **GIVEN** a process that answered `driver.hello`
+- **WHEN** the owner sends `driver.info`
+- **THEN** it answers a `Profile` whose `name` is the package's id and whose `aliases` hold that id and every alias of the manifest
+
+#### Scenario: One turn with a hook and a tool
+- **GIVEN** an open session with a hook hung and a tool offered
+- **WHEN** the owner sends `turn.start` and the agent reaches for the tool
+- **THEN** the driver starts the CLI through coganchor, sends `hook.invoke` and `tool.invoke`, streams `turn.event` and `turn.usage`, and answers a `TurnResult`
+
+#### Scenario: Rejecting undeclared methods or invalid parameters
+- **WHEN** the owner sends an unknown method or parameters the document does not allow
+- **THEN** the driver answers error `-32601` or `-32602`, and its sessions stay open
+
+#### Scenario: Two sessions at once
+- **GIVEN** two sessions of one process, each with a turn in flight
+- **WHEN** the second turn ends first
+- **THEN** it is answered first, and the first goes on undisturbed
+
+### Requirement: REQ-HRNDRV-009 Opening the conversation
+
+IF a call arrives before `driver.hello` was answered, THEN the harness driver SHALL refuse it with kind `InvalidRequest` and keep serving.
+
+#### Scenario: A call before hello
+- **GIVEN** a driver process just started
+- **WHEN** the owner sends `driver.info`
+- **THEN** it is refused `InvalidRequest`
+- **AND** a `driver.hello` sent next is answered `{"protocol": "1"}`
+
+#### Scenario: Another protocol
+- **WHEN** the owner sends `driver.hello` with a `protocol` other than `1`
+- **THEN** it is refused `ProtocolMismatch`
+
+### Requirement: REQ-HRNDRV-010 Classified turn failures
+
+IF an attempt of a turn fails, THEN the harness driver SHALL answer its `turn.start` with the `data.kind` of the `hmz.flows` exception class the failure is, and with `data.fault` where its profile's signs, the exit status or the CLI's journal tell one.
+
+#### Scenario: A rate limit
+- **GIVEN** a CLI that prints a line matching a sign whose fault is `throttled`
+- **WHEN** it exits with status 1
+- **THEN** the error holds `kind` `HarnessThrottled`, `fault` `throttled` and `returncode` 1
+
+#### Scenario: A failure no sign matches
+- **WHEN** the CLI fails in a way neither the profile, the exit status nor the journal tells
+- **THEN** the error holds `kind` `HarnessUnrecoverable` and no `fault`
+
+#### Scenario: An effort for one turn that the model does not take
+- **WHEN** `turn.start` names an `effort` its model does not take
+- **THEN** it is refused `HarnessMissing` with `fault` `missing`, and no prompt is sent
+
+### Requirement: REQ-HRNDRV-011 One attempt per turn.start
+
+WHEN the owner sends `turn.start`, the harness driver SHALL submit the prompt at most once, at the harness, account, model and effort of the session, and answer without trying again elsewhere or later.
+
+#### Scenario: The owner tries again
+- **GIVEN** a `turn.start` that failed with fault `throttled`
+- **WHEN** the owner sends another with a new `turn_id` and `onward` true
+- **THEN** it is taken in the same conversation, in which the earlier turns are still present
+
+#### Scenario: Trying again after the CLI died
+- **GIVEN** a `turn.start` that failed with fault `dropped` or `killed`
+- **WHEN** the owner sends another with a new `turn_id`
+- **THEN** a new process of the CLI resumes the same conversation
+
+#### Scenario: Going on to another account
+- **GIVEN** a failure the run's nous answers with another account
+- **WHEN** the owner goes on there
+- **THEN** it opens another session, and the first driver has sent nothing to that account
+
+### Requirement: REQ-HRNDRV-012 Attempt-scoped usage
+
+WHEN what an attempt has spent changes, the harness driver SHALL send `turn.usage` with the whole charge of that attempt by model, including cache reads, cache writes, one-hour cache writes and tokens a dearer price applies to, under the `turn_id` that spent it.
+
+#### Scenario: A correction downward
+- **GIVEN** a `turn.usage` charging 1000 output tokens to one model
+- **WHEN** the CLI's own total says a cheaper model wrote 400 of them
+- **THEN** the next `turn.usage` charges 600 and 400, and replaces the first
+
+#### Scenario: A late report
+- **GIVEN** a turn already answered
+- **WHEN** its CLI reports a further request of that turn while the next one runs
+- **THEN** a `turn.usage` under the earlier `turn_id` includes it, and none under the later one does
+
+#### Scenario: Subscription sign-in
+- **GIVEN** a session verified to be served under a subscription
+- **WHEN** it spends
+- **THEN** `billing` is `subscribed` and the tokens are reported in full
+
+### Requirement: REQ-HRNDRV-013 Strict cost caps
+
+IF `turn.start` has `strictly_capped` true and what the turn spends cannot be counted as well as the agent's `strictness` demands, THEN the harness driver SHALL refuse it with kind `HarnessUnrecoverable` before the prompt reaches the CLI.
+
+#### Scenario: Accounted spending under an exact cap
+- **GIVEN** an agent with `strictness` `exact` whose session is counted `accounted`
+- **WHEN** a turn is started with `strictly_capped` true
+- **THEN** it is refused, and nothing was spent
+
+### Requirement: REQ-HRNDRV-014 Interrupting a turn
+
+WHEN the owner cancels a `turn.start` whose turn is not over, the harness driver SHALL stop the turn, answer the call once with kind `Cancelled`, and leave the conversation open to the next turn with what the agent did in it.
+
+#### Scenario: Interrupting and going on
+- **GIVEN** a turn in flight
+- **WHEN** the owner sends `rpc.cancel` with its id and then another `turn.start` with `onward` true
+- **THEN** the first is answered `Cancelled`, and the second is taken in the same conversation
+
+#### Scenario: A CLI that may go on spending
+- **GIVEN** a CLI that does not confirm it stopped
+- **WHEN** the turn is answered `Cancelled`
+- **THEN** a `turn.usage` of that turn with `counting` `unknown` came before the answer
+
+#### Scenario: Cancelling a session being opened
+- **WHEN** the owner cancels a `session.open`
+- **THEN** no process and no session of it is left
+
+### Requirement: REQ-HRNDRV-015 Steering a turn
+
+IF the turn `turn.steer` names cannot take its word, THEN the harness driver SHALL refuse it with kind `SessionError` and `data.refusal` `no-turn`, `between-turns` or `refused`, and leave every other turn without the word.
+
+#### Scenario: A word taken
+- **GIVEN** a turn in flight on a harness that can be steered
+- **WHEN** the owner sends `turn.steer` with that turn's id
+- **THEN** it is answered once the CLI accepted the word, and a `took` event carries that word once the model has it
+
+#### Scenario: Too late
+- **GIVEN** a turn in flight whose CLI has ended its answer
+- **WHEN** the owner sends `turn.steer` for it
+- **THEN** it is refused `between-turns`, and the word is not in the conversation
+
+#### Scenario: The next turn has begun
+- **GIVEN** a turn answered while a word for it was on its way, and another turn in flight
+- **WHEN** the driver reads that `turn.steer`
+- **THEN** it is refused `no-turn`, and the turn in flight never sees the word
+
+#### Scenario: The CLI refuses the word
+- **WHEN** the CLI answers that it will not take the word, or a strict cost cap could not count it
+- **THEN** it is refused `refused`, the message saying why
+
+#### Scenario: A harness that cannot be steered
+- **WHEN** the owner sends `turn.steer` to a driver of such a harness
+- **THEN** it is refused `UnsupportedOperation`
+
+### Requirement: REQ-HRNDRV-016 Blocking verdicts
+
+WHILE a `hook.invoke` or a `tool.invoke` is unanswered, the harness driver SHALL hold the CLI at that moment and act only on the answer, except that a hook other than `ask_user` unanswered for 900 seconds counts as not hung.
+
+#### Scenario: A tool refused
+- **GIVEN** a session with `pre_tool_use` hung on a harness that serves blocking hooks
+- **WHEN** the owner answers `block` true with a reason
+- **THEN** the tool does not run, and the agent is told the reason
+
+#### Scenario: A tool that raises
+- **WHEN** the owner answers a `tool.invoke` with `failed` true
+- **THEN** the agent reads the text as a failed tool, and the turn goes on
+
+#### Scenario: A hook hung in the middle of a turn
+- **GIVEN** a turn started with `hooks` empty
+- **WHEN** the agent starts a subagent
+- **THEN** `hook.invoke` is sent for `subagent_start`, and the owner answers for a hook hung since, or with a verdict that changes nothing
+
+#### Scenario: Cancelled while a tool waits
+- **GIVEN** a `pre_tool_use` hook unanswered
+- **WHEN** the owner cancels the turn
+- **THEN** the driver sends `rpc.cancel` for that `hook.invoke` before it answers the turn, and the tool does not run
+
+### Requirement: REQ-HRNDRV-017 Forked and carried conversations
+
+WHEN `session.open` names `fork_of` or `carry_on`, the harness driver SHALL continue from a copy of that conversation, leaving the original as it was.
+
+#### Scenario: A fork in another directory
+- **GIVEN** a driver whose `agent-mixins` name `fork`, and an open session
+- **WHEN** a session is opened with `fork_of` it and a placement in another directory
+- **THEN** its first turn knows what the original said and works in that directory
+- **AND** a later turn of the original knows nothing the fork said
+
+#### Scenario: A fork elsewhere on a harness that forks only in place
+- **GIVEN** a driver whose `agent-mixins` name `fork-in-place` and not `fork`
+- **WHEN** the placement is another directory
+- **THEN** `session.open` is refused `UnsupportedOperation`
+
+#### Scenario: A fork onto another machine
+- **WHEN** the placement of a fork is on another machine than its original's
+- **THEN** `session.open` is refused `UnsupportedOperation`
+
+#### Scenario: The original went on first
+- **GIVEN** a session opened with `fork_of` another, which has taken a turn since
+- **WHEN** the first `turn.start` of the fork is sent
+- **THEN** it is refused `SessionError`, and no prompt is sent
+
+#### Scenario: Nothing to fork
+- **WHEN** `fork_of` names a session that has landed no turn
+- **THEN** `session.open` is refused `SessionError`
+
+#### Scenario: A kept conversation in a later run
+- **GIVEN** what `session.keep` answered in an earlier run
+- **WHEN** a session is opened with it as `carry_on`
+- **THEN** its first turn knows what was said before
+
+### Requirement: REQ-HRNDRV-018 Recording the conversation
+
+WHEN the CLI names a conversation or what holds it to its permission changes, the harness driver SHALL send `session.record`, go on once it is answered, and land no turn of a conversation whose name was not recorded.
+
+#### Scenario: The name cannot be written
+- **GIVEN** a `session.record` of a new name answered with an error
+- **WHEN** the turn is about to land
+- **THEN** the driver sends it again, and where that is an error too the turn fails with kind `HarnessUnrecoverable`
+
+#### Scenario: The holder cannot be written
+- **GIVEN** a conversation whose name is recorded
+- **WHEN** a `session.record` of a new holder is answered with an error
+- **THEN** the turn goes on, and the driver sends it again as the next attempt ends
+
+### Requirement: REQ-HRNDRV-019 Native input
+
+WHERE `turn.start` has `native` true, the harness driver SHALL read the prompt as the harness's own prompt reads a line a person typed, and answer with the model and effort the conversation runs at afterwards.
+
+#### Scenario: Changing the model
+- **GIVEN** a harness whose `session.natives` lists `/model` as `pass` or `call`
+- **WHEN** a turn is started with `native` true and a prompt of `/model` and another model
+- **THEN** the answer names that model, and the next turn runs at it
+
+#### Scenario: The same text from a flow
+- **WHEN** a turn is started with `native` false and the same prompt
+- **THEN** the model stays as it was
+
+### Requirement: REQ-HRNDRV-020 Admission without spending
+
+WHEN the owner sends `agent.check`, the harness driver SHALL answer how well the agent's spending can be counted and whether its permission could be held, without starting a session and without sending the harness a prompt.
+
+#### Scenario: A grant nothing can hold
+- **GIVEN** a machine that can put up no fence and a CLI with no sandbox of its own
+- **WHEN** a `workspace-write` permission is checked with `probe` true
+- **THEN** `unheld` says why
+
+#### Scenario: An effort the harness has no word for
+- **WHEN** the agent names an effort its harness has no word for, or one the row of its model in `offered` does not hold
+- **THEN** the call is refused `HarnessUnrecoverable`
+
+#### Scenario: A model nobody has listed
+- **WHEN** `offered` is null and the agent names an effort the harness has a word for
+- **THEN** the call is answered
+
+### Requirement: REQ-HRNDRV-021 Absent capabilities
+
+IF a method belongs to a capability that `driver.info` says the driver lacks, THEN the harness driver SHALL refuse it with kind `UnsupportedOperation`.
+
+#### Scenario: A harness whose logs no trace reads
+- **GIVEN** a driver whose `driver.info` answers `traces` false
+- **WHEN** the owner sends `traces.collect`
+- **THEN** it is refused `UnsupportedOperation`
+
+### Requirement: REQ-HRNDRV-022 End of input
+
+WHEN its standard input ends, the harness driver SHALL interrupt its turns, end every CLI it started and exit with status 0.
+
+#### Scenario: The owner dies in a turn
+- **GIVEN** a turn in flight
+- **WHEN** the owner is killed
+- **THEN** the driver process and its CLI are gone, and the conversation's files are still there to resume from
+
+### Requirement: REQ-HRNDRV-023 Values larger than a line
+
+IF a string or JSON value would make a line longer than 16777216 bytes, THEN the harness driver SHALL send it as a blob and put `{"$blob": {id, size, sha256}}` in its place.
+
+#### Scenario: A long trace
+- **GIVEN** sessions whose trace is 40 MiB of JSON
+- **WHEN** the owner sends `traces.collect`
+- **THEN** the answer is one line within the limit, and the blob it names reads back as those sessions
+
+### Requirement: REQ-HRNDRV-024 Goal turns
+
+WHERE `turn.start` has `goal` true, the harness driver SHALL hand the prompt to the harness's own goal command as its objective and answer once the goal is over.
+
+#### Scenario: A goal of several steps
+- **GIVEN** a driver whose `agent-mixins` name `goal-command`
+- **WHEN** a turn is started with `goal` true and the agent stops several times before the goal is met
+- **THEN** the call is answered once, with the last answer, and every step is charged to its `turn_id`
+
+#### Scenario: A harness without goals
+- **WHEN** the same is sent to a driver whose `agent-mixins` do not name `goal-command`
+- **THEN** it is refused `UnsupportedOperation` and no prompt is sent
+
+### Requirement: REQ-HRNDRV-025 Moving a session
+
+WHEN the owner sends `session.move`, the harness driver SHALL have the next turn work at the new placement in the same conversation, or refuse with kind `UnsupportedOperation` and leave the session where it was.
+
+#### Scenario: Another directory
+- **GIVEN** a session whose harness can carry its conversation there
+- **WHEN** it is moved to another directory and a turn is started
+- **THEN** the turn works in that directory and knows what was said before
+- **AND** where `renamed` was true, a `session.record` names the conversation's new id
+
+#### Scenario: Another machine
+- **GIVEN** a session that has landed a turn
+- **WHEN** it is moved to another machine
+- **THEN** it is refused `UnsupportedOperation`, and its next turn works where it did
+
+### Requirement: REQ-HRNDRV-026 Models of an account
+
+WHEN the owner sends `models.list`, the harness driver SHALL answer the models the endpoint of the account serves, or those its CLI names where the account sets no endpoint or that endpoint gives no list.
+
+#### Scenario: An account on a gateway
+- **GIVEN** an account that sets the variable `profile.endpoint` names
+- **WHEN** that endpoint lists its models
+- **THEN** the answer holds those, each at every rung of the profile, and the CLI is not asked
+
+#### Scenario: The gateway is down
+- **GIVEN** the same account, whose endpoint does not answer
+- **WHEN** `models.list` is sent with `kept` true
+- **THEN** `models` is null, and the owner keeps the catalogue it has
+
+### Requirement: REQ-HRNDRV-027 Driver process lost
+
+IF a harness-driver process exits with calls unanswered, THEN its owner SHALL fail each of them with kind `HarnessDropped`, count what its open turns spent as unknown, and start a new process for its next call.
+
+#### Scenario: Crash during a turn
+- **GIVEN** a turn in flight whose conversation `session.record` has named
+- **WHEN** the driver process crashes
+- **THEN** the turn fails as `HarnessDropped`
+- **AND** the owner takes the next attempt in a new process, in a session opened with `carry_on` that conversation
+
+#### Scenario: Program that is missing
+- **GIVEN** a format 1 package whose `[exec].command` names no program
+- **WHEN** a session is opened on it
+- **THEN** it fails as `HarnessUnrecoverable` with a message naming the driver
+
 ## Invariants
 
 ### Invariant: INV-HRNDRV-001 Manifest-only discovery safety
 - **Category:** `security`
 - **Verification:** `contract`
 
-The harness driver discovery process SHALL read `hmz.toml` manifests alone without importing or executing untrusted workspace driver code.
+The harness driver discovery process SHALL read `hmz.toml` manifests alone without starting a process for, importing or executing the code of a driver nobody installed.
+
+### Invariant: INV-HRNDRV-002 Monotonic attempt counting degradation
+- **Category:** `ordering`
+- **Verification:** `pbt`
+
+The harness driver usage accounting protocol SHALL ensure that within any single attempt, `Counting` quality (`exact` > `accounted` > `unknown`) never increases once downgraded.
+
+### Invariant: INV-HRNDRV-003 Events precede the answer
+- **Category:** `ordering`
+- **Verification:** `pbt`
+
+The harness driver SHALL send every `turn.event` of a turn, in the order the agent said them, before the answer of its `turn.start` and none after it.
+
+### Invariant: INV-HRNDRV-004 One answer per call
+- **Category:** `integrity`
+- **Verification:** `pbt`
+
+The harness driver SHALL answer every call exactly once, whatever order calls, cancellations and callbacks interleave in.

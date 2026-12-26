@@ -1,0 +1,153 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "answer": {
+    "error": {
+     "code": -32700,
+     "message": "Send JSON."
+    },
+    "id": null,
+    "jsonrpc": "2.0"
+   },
+   "line": "no json",
+   "session": "rough"
+  },
+  {
+   "answer": {
+    "error": {
+     "code": -32600,
+     "message": "Send one request a line."
+    },
+    "id": null,
+    "jsonrpc": "2.0"
+   },
+   "line": "[]",
+   "session": "rough"
+  },
+  {
+   "answer": {
+    "error": {
+     "code": -32600,
+     "message": "A client says session.hello first."
+    },
+    "id": 1,
+    "jsonrpc": "2.0"
+   },
+   "line": "{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"hosts.list\", \"params\": {}}",
+   "session": "rough"
+  },
+  {
+   "error": {
+    "code": 426,
+    "data": {
+     "protocol": "4.16.0"
+    },
+    "message": "held for frontends by a newer Humanize; `hmz` of it reads it"
+   },
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "x"
+    },
+    "protocol": "1.0.0"
+   },
+   "session": "rough"
+  },
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32601,
+    "message": "There is no method no.such.method."
+   },
+   "method": "no.such.method",
+   "params": {},
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "hosts.list takes no unexpected."
+   },
+   "method": "hosts.list",
+   "params": {
+    "unexpected": 1
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "hosts.open needs workspace."
+   },
+   "method": "hosts.open",
+   "params": {},
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 410,
+    "message": "There is no subscription none."
+   },
+   "method": "epic.status",
+   "params": {
+    "sub": "none"
+   },
+   "session": "test"
+  },
+  {
+   "method": "hosts.list",
+   "params": {},
+   "result": {
+    "held": []
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

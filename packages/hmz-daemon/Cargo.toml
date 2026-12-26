@@ -1,0 +1,63 @@
+[package]
+name = "hmz-daemon"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "hmz_daemon"
+path = "src/lib.rs"
+
+[[bin]]
+name = "hmz-daemon"
+path = "src/main.rs"
+
+[features]
+# The doubles of `seam::fake`, for the tests of other crates.
+fakes = []
+
+[dependencies]
+anyhow = "1"
+async-trait = "0.1"
+base64 = "0.23"
+bzip2 = "0.6"
+clap = { version = "4", features = ["derive"] }
+flate2 = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+hex = "0.4"
+hmac = "0.13"
+hmz-wire = { path = "../hmz-wire" }
+jiff = "0.2"
+libc = "0.2"
+lzma-rs = "0.3"
+nix = { version = "0.32", features = ["dir", "fs", "hostname", "ioctl", "net", "process", "signal", "socket", "term", "user"] }
+pep440_rs = "0.7"
+percent-encoding = "2"
+rand = "0.10"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "stream"] }
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+serde_yaml_ng = "0.10"
+sha2 = "0.11"
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+tar = "0.4"
+time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "io-std", "fs", "process", "macros", "sync", "time", "signal"] }
+tokio-util = "0.7"
+toml = "0.8"
+toml_edit = "0.22"
+unicode-general-category = "1"
+unicode-normalization = "0.1"
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+walkdir = "2"
+zip = { version = "4", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+jsonschema = { version = "0.48", default-features = false }
+proptest = { version = "1", default-features = false, features = ["std"] }
+tempfile = "3"
+tokio = { version = "1", features = ["test-util"] }

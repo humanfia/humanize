@@ -110,7 +110,7 @@ Any other parameter must have a default value. The function's return value becom
 | `agents`, `envs`, `params`, `pools` | Optional. The collections and params model, as described above. |
 | `name` | The name the flow is shown under when its entry point in `hmz.toml` gives none. Defaults to the function name. Allows letters, digits, `_`, `.`, and `-`, and cannot start with `.` or `-`. |
 | `description` | The summary shown in flow pickers when the entry point in `hmz.toml` gives none. Defaults to the first line of the function docstring. |
-| `hidden` | `True` marks a helper flow: a module you import yourself, outside any flow's directory, never stands for it (see [Test a flow](testing.md#what-run-fake-takes)). Pickers list only the entry points `hmz.toml` declares, whatever this says. Defaults to `False`. |
+| `hidden` | `True` marks a helper flow: a module you import yourself, outside any flow's directory, never stands for it. Pickers list only the entry points `hmz.toml` declares, whatever this says. Defaults to `False`. |
 | `resumable` | `True` allows resuming a stopped run and gives the flow persistent state. Defaults to `False`. See [Resumable flows](resumable.md). |
 
 The decorator returns a `Flow` object exposing `description`, `expected_agents`, `expected_envs`, `expected_params`, `expected_pools`, and `resumable`. Other flows can call this object directly; see [Call another flow](calling-flows.md).
@@ -146,7 +146,7 @@ A flow can declare any number of entry points, in any of its modules. Append `:<
 
 ## Reference a flow by name
 
-Use `@local/<id>` or a path for flows under `.hmz/flows/`. After upgrading, update commands, SDK calls, `run_fake` tests and CI scripts that used the bare id. A bare name skips the project even if it contains the only match. A project flow can still call a sibling by bare name with `load`.
+Use `@local/<id>` or a path for flows under `.hmz/flows/`. After upgrading, update commands, SDK calls, tests and CI scripts that used the bare id. A bare name skips the project even if it contains the only match. A project flow can still call a sibling by bare name with `load`.
 
 ![A bare name searches user flows, official installs and other installs. A project flow needs @local/ or a path.](/diagrams/builder-flow-2.svg)
 
@@ -198,26 +198,47 @@ Pass `-a` for each agent role, `-e` for each environment role, and `-p` for para
 
 ### From Python
 
-Test your flow against scripted responses without running a real agent or spending tokens. Run the test from the project folder:
+Start the flow from a program with `hmz.sdk`. Run it from the project folder:
 
 ```python
-from hmz.sdk import fakes
+from hmz.sdk import Hmz
 
-
-async def test_tidy_reads_it_over() -> None:
-    coder = fakes.FakeAgentDriver(reply=["did it", "fixed one thing"])
-    said = await fakes.run_fake(
-        "./.hmz/flows/tidy:main", "add a coupon", agents={"coder": coder}
-    )
-    assert said == "fixed one thing"
-    assert len(coder.prompts) == 2
+run = Hmz().run(
+    "@local/tidy:main",
+    "Add a discount code to checkout",
+    agents={"coder": "claude/claude-haiku-4-5"},
+    budget={"duration": 600},
+)
+print(run.run())
 ```
 
-See [Test a flow](testing.md) for testing details, or [The Python SDK](sdk.md) to start real runs from Python.
+`run.run()` returns what the flow returned. See [The Python SDK](sdk.md) for the rest, and [Test a flow](testing.md) to test one from pytest.
+
+## Write a flow in another language
+
+A flow runs in a process of its own, a *flow worker*. For a flow in Python, as on this page, that is Humanize's own worker, which imports the flow. With `format = "1"`, `hmz.toml` names a program of yours instead, in any language:
+
+```toml
+format = "1"
+type = "flow"
+id = "tidy"
+name = "Tidy"
+
+[exec]
+command = ["./bin/tidy"]
+setup = ["make", "build"]
+
+[entries.main]
+description = "Do the task, then read it over and fix it."
+```
+
+Humanize runs `setup` once, as the flow is installed, and starts `command` in the flow's directory. The program connects to the Unix socket that `HMZ_FLOW_CALLBACK=<token>:<socket>` names and speaks JSON-RPC 2.0 over it, one JSON object a line. It asks for work with `worker.take`: `flow.describe`, to say which roles and params an entry takes, and `flow.run`, to run it. While it runs, it opens sessions, runs agents and works in environments with calls such as `session.open`, `agent.run` and `env.exec`, and answers each piece of work with `worker.done`. Every call is in [`protocol/flow/openrpc.json`](https://github.com/humanfia/humanize/blob/main/protocol/flow/openrpc.json).
+
+Everything a flow gets from Humanize -- budgets, agents, environments, the record of the run -- is the same whichever way it is written.
 
 ## Validation rules
 
-Humanize validates the flow definition before starting a run and raises `FlowDefinitionError` if any rule is broken.
+Humanize validates a Python flow's definition before starting a run and raises `FlowDefinitionError` if any rule is broken.
 
 ![hmz run refuses @local/tidy:main because the function cannot take a positional task](/shots/builder-flow-wrong.svg)
 
@@ -236,6 +257,6 @@ A valid flow meets these requirements:
 - To customize an installed flow, copy it into your project and edit the copy (see [Publish and version a flow](publishing.md)).
 - Importing `hmz.flows` is cheap: it loads pydantic and none of Humanize's runtime, which is imported when `@flow` first decorates a function.
 - A flow and its role classes can be declared inside a function: the role annotations are resolved when the flow is first used.
-- Listing flows reads only their `hmz.toml` files. Showing, checking, setting up or running a flow imports it. The terminal also loads flows to read saved setups.
+- Listing flows reads only their `hmz.toml` files. Showing, checking, setting up or running a flow imports it, in its worker. The terminal also loads flows to read saved setups.
 - Humanize puts the flow directory on `sys.path` only during package import. Afterwards, plain names work for sibling `.py` files and packages with `__init__.py` that were present at load time and have Python identifier names. For other siblings, use relative imports. Loading two flows with the same id, or the same top-level module name (two flows that each keep a `prompts.py`), in a single run raises `FlowLoadConflict`.
 - Legacy name formats like `local/tidy` or paths missing a leading `./` are rejected with a message showing the updated syntax. A flow without an `hmz.toml` is not found.

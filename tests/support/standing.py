@@ -13,8 +13,9 @@ import io
 import subprocess
 from typing import TYPE_CHECKING, Any
 
+from hmz.cli._internal.reach import ssh as cli_ssh
 from hmz.coganchor import binary, controller, fence
-from hmz.daemon._internal.reach import ssh
+from hmz.coganchor._internal.reach import ssh
 from tests.support.homes import setting
 
 if TYPE_CHECKING:
@@ -121,8 +122,8 @@ def drivers_are_not_loaded(monkeypatch: pytest.MonkeyPatch) -> None:
     driver does -- this machine, in the directory asked, nothing brought up -- and a test
     about another driver says for itself what its host answers.
     """
+    from hmz.drivers.envdriving import hosting
     from hmz.envdrivers import Check, Sandbox
-    from hmz.runtime.envdriving import hosting
 
     class Here:
         def __init__(self, driver: Any) -> None:
@@ -270,6 +271,7 @@ def offline(stand_in: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         return f"hostname {argv[-1]}\ncontrolmaster false\n".encode()
 
     monkeypatch.setattr(ssh, "check_output", ssh_config)
+    monkeypatch.setattr(cli_ssh, "check_output", ssh_config)
     coganchor(stand_in)
     fences_hold(monkeypatch)
     turns_are_processes(monkeypatch)

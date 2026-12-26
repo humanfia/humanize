@@ -1,0 +1,212 @@
+//! The repository an environment's working directory is in, as its panel reads and changes it.
+//!
+//! Every path is one from the root of the repository, which is what `git status` says.
+
+use serde_json::{Map, Value, json};
+
+use super::repository::{self, Side};
+use super::{Answered, Desk, Env, PATIENCE, SNIFFED, encoded, flag, int, members, no, path};
+use crate::seam::Failure;
+use crate::session::lock;
+
+/// How large a side of a diff may be, in bytes, before it is said to be binary and not sent.
+const DIFFED: usize = 8 << 20;
+/// How much of what git said when it refused is said on, in characters.
+const SAID: usize = 2000;
+
+const GIT: &str = include_str!("git.sh");
+const SIDES: &str = include_str!("sides.sh");
+
+const ROOT: &str = "g rev-parse --show-toplevel";
+const STATUS: &str = "g status --porcelain=v2 -z --branch --untracked-files=all";
+/// A signature is looked at by a program the repository may name, so none is.
+const LOG: &str = "if g rev-parse -q --verify HEAD >/dev/null; then
+  g log --no-show-signature -z -n \"$1\" --format=%H%x1f%P%x1f%an%x1f%aI%x1f%s
+fi";
+/// Before the first commit nothing is renamed.
+const RENAMES: &str = "if g rev-parse -q --verify HEAD >/dev/null; then
+  g diff --no-ext-diff --no-textconv --cached -M -z --name-status
+fi";
+const COMMIT: &str = "g commit -q \"$@\" && g rev-parse HEAD";
+
+/// Changed, new and deleted alike.
+pub(super) const STAGE: &str = "g add -A -- \"$@\"";
+/// Back as `HEAD` has them, or before the first commit out of the index.
+pub(super) const UNSTAGE: &str = "if g rev-parse -q --verify HEAD >/dev/null; then
+  g restore --staged -- \"$@\"
+else
+  g rm --cached -r -q --ignore-unmatch -- \"$@\"
+fi";
+/// What is tracked put back as the index has it, and what is not removed: both, of a directory
+/// that holds both.
+pub(super) const DISCARD: &str = "for p in \"$@\"; do
+  if [ -n \"$(g ls-files -- \"$p\" | head -n 1)\" ]; then
+    g restore --worktree -- \"$p\" || exit
+  fi
+  g clean -f -d -q -- \"$p\" || exit
+done";
+
+impl Env {
+    /// Runs one script in the repository at `top`, and answers what it printed; or what git said
+    /// where it would not.
+    async fn gits(&self, top: &str, script: &str, args: &[&str]) -> Result<String, Failure> {
+        let args: Vec<&str> = [top].into_iter().chain(args.iter().copied()).collect();
+        let ran = self.runs(&format!("{GIT}{script}"), &args).await?;
+        if ran.status == 0 {
+            return Ok(ran.stdout);
+        }
+        let said = [ran.stderr.trim(), ran.stdout.trim()];
+        let said = said.into_iter().find(|one| !one.is_empty());
+        let said = said.map_or(format!("git exited {}", ran.status), str::to_owned);
+        Err(Failure::new(
+            "GitError",
+            said.chars().take(SAID).collect::<String>(),
+        ))
+    }
+
+    /// The root of its repository. One in no repository has no git, as one without git has none.
+    async fn top(&self) -> Result<String, Failure> {
+        self.needs(if self.has("git_worktree") {
+            "git_worktree"
+        } else {
+            "git"
+        })?;
+        if let Some(top) = lock(&self.top).clone() {
+            return Ok(top);
+        }
+        match self.gits(".", ROOT, &[]).await {
+            Ok(top) => Ok(lock(&self.top)
+                .insert(top.trim_end_matches('\n').to_owned())
+                .clone()),
+            Err(why) if why.kind == "GitError" => Err(self.lacks("git")),
+            Err(why) => Err(why),
+        }
+    }
+
+    fn rewinds(&self) -> Result<(), Failure> {
+        if self.has("rewind") {
+            return Ok(());
+        }
+        Err(self.lacks("git"))
+    }
+}
+
+/// The paths said, of which there is one at least.
+fn paths(said: &Map<String, Value>) -> Result<Vec<&str>, Failure> {
+    let paths = said.get("paths").and_then(Value::as_array);
+    let paths = paths.filter(|some| !some.is_empty());
+    paths
+        .and_then(|some| {
+            let some = some
+                .iter()
+                .map(|one| one.as_str().filter(|one| !one.is_empty()));
+            some.collect()
+        })
+        .ok_or_else(|| no("paths are a list of paths"))
+}
+
+impl Desk {
+    pub(super) async fn git_status(&self, said: &Map<String, Value>) -> Answered {
+        let env = self.env(said)?;
+        let top = env.top().await?;
+        Ok(repository::status(
+            &env.gits(&top, STATUS, &[]).await?,
+            &top,
+        ))
+    }
+
+    pub(super) async fn git_diff(&self, said: &Map<String, Value>) -> Answered {
+        let env = self.env(said)?;
+        let top = env.top().await?;
+        let path = path(said)?;
+        let index = format!("={path}");
+        let (old, new) = if flag(said, "staged") {
+            let printed = env.gits(&top, RENAMES, &[]).await?;
+            let from = repository::renamed(&printed, path).unwrap_or(path);
+            (format!("HEAD:{from}"), index)
+        } else {
+            (index, format!("@{path}"))
+        };
+        let most = DIFFED.to_string();
+        let sides = repository::sides(&env.gits(&top, SIDES, &[&most, &old, &new]).await?);
+        let is_binary = |one: &Side| match one {
+            Side::Nothing => false,
+            Side::TooLarge => true,
+            Side::Holds(data) => data[..data.len().min(SNIFFED)].contains(&0),
+        };
+        let binary = sides.iter().any(is_binary);
+        let [old, new] = sides.map(|one| match one {
+            Side::Holds(data) => Some(encoded(data)),
+            _ => None,
+        });
+        Ok(members(json!({"old": old, "new": new, "binary": binary})))
+    }
+
+    pub(super) async fn git_log(&self, said: &Map<String, Value>) -> Answered {
+        let env = self.env(said)?;
+        let top = env.top().await?;
+        let limit = int(said, "limit", 50)?.clamp(1, 1000).to_string();
+        let commits = repository::log(&env.gits(&top, LOG, &[&limit]).await?);
+        Ok(members(json!({ "commits": commits })))
+    }
+
+    /// Stages, unstages or discards paths, as `script` does.
+    pub(super) async fn git_changes(
+        &self,
+        by: &str,
+        said: &Map<String, Value>,
+        script: &str,
+        what: &str,
+    ) -> Answered {
+        let env = self.env(said)?;
+        let top = env.top().await?;
+        let paths = paths(said)?;
+        env.gits(&top, script, &paths).await?;
+        let one = (paths.len() == 1).then(|| paths[0]);
+        self.used(&env, by, what, one);
+        Ok(Map::new())
+    }
+
+    /// Commits what is staged, or amends `HEAD` with it.
+    pub(super) async fn git_commit(&self, by: &str, said: &Map<String, Value>) -> Answered {
+        let env = self.env(said)?;
+        let top = env.top().await?;
+        let message = match said.get("message") {
+            None | Some(Value::Null) => "",
+            Some(Value::String(message)) => message,
+            Some(_) => return Err(no("the message is text")),
+        };
+        if message.trim().is_empty() {
+            return Err(no("a commit needs a message"));
+        }
+        let args = ["--amend", "-m", message];
+        let args = &args[usize::from(!flag(said, "amend"))..];
+        let printed = env.gits(&top, COMMIT, args).await?;
+        let head = printed.trim().lines().last().unwrap_or("");
+        self.used(&env, by, "committed", None);
+        Ok(members(json!({ "head": head })))
+    }
+
+    pub(super) async fn git_snapshots(&self, said: &Map<String, Value>) -> Answered {
+        let env = self.env(said)?;
+        env.rewinds()?;
+        let kept = env.on(env.driver.snapshots(), PATIENCE).await?;
+        Ok(members(json!({ "snapshots": kept })))
+    }
+
+    pub(super) async fn git_rewind(&self, by: &str, said: &Map<String, Value>) -> Answered {
+        let env = self.env(said)?;
+        env.rewinds()?;
+        let to = said.get("ref").and_then(Value::as_str).unwrap_or("");
+        if to.is_empty() {
+            return Err(no("what to rewind to is said"));
+        }
+        let tells = self.tells.upgrade();
+        if let Some(role) = tells.and_then(|one| one.working_at(env.run, &*env.driver)) {
+            return Err(no(format!("{role} is working here; stop it first")));
+        }
+        env.on(env.driver.rewind(to), PATIENCE).await?;
+        self.used(&env, by, "rewound", None);
+        Ok(Map::new())
+    }
+}

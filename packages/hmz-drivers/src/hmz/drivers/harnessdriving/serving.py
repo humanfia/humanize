@@ -1,0 +1,460 @@
+"""What the process of a harness driver serves: `protocol/harnessdriver/openrpc.json`.
+
+What a call names -- a session, a turn -- is claimed on the thread that reads, in the order the
+calls came, and carried out on a thread of its own.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import shutil
+import threading
+from importlib.resources import files
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from hmz.coganchor.providers import lent
+from hmz.drivers._internal.peer import Cancelled
+from hmz.flows.wire import METHOD_NOT_FOUND, Fault, Shapes, named
+
+from . import params
+from .asking import Machines
+from .checking import checked
+from .faults import conflict, raised, session_error, unknown, unsupported
+from .listing import Listing
+from .opening import opened
+from .placing import placed
+from .served import Served
+from .turn import Turn
+from .waiting import Turnstile, waited
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from hmz.drivers._internal.hello import Hello
+    from hmz.drivers._internal.peer import Call, Peer
+
+    from .session import Session
+
+__all__ = ["ENDING_SECONDS", "Harness"]
+
+#: How many seconds the sessions still open as the input ends are given to end their CLIs,
+#: which are killed after: well short of what the owner waits before it kills this process.
+ENDING_SECONDS: float = 12.0
+
+
+@dataclasses.dataclass(eq=False, slots=True)
+class _Held:
+    """A session by the id the owner gave it, from the call that opens it on.
+
+    Attributes:
+      gone: Set as it is closed, which gives up what is being done to it.
+      session: It, once it is open.
+      busy: What is being done to it that nothing else may be done beside, or "".
+      idle: Set while nothing is.
+      turn: The turn in flight.
+      last: The one begun last, whether or not it is over.
+      steers: The order its words are put in, which is the one they came in.
+    """
+
+    gone: Cancelled = dataclasses.field(default_factory=Cancelled)
+    session: Session | None = None
+    busy: str = ""
+    idle: threading.Event = dataclasses.field(default_factory=threading.Event)
+    turn: Turn | None = None
+    last: Turn | None = None
+    steers: Turnstile = dataclasses.field(default_factory=Turnstile)
+
+    def begins(self, doing: str) -> None:
+        """Claims it for something, which nothing else is done beside."""
+        self.busy = doing
+        self.idle.clear()
+
+    def ends(self) -> None:
+        """Lets go of it."""
+        self.turn, self.busy = None, ""
+        self.idle.set()
+
+
+class Harness:
+    """One harness driver's package, served to the process that started this one."""
+
+    def __init__(self, peer: Peer, hello: Hello) -> None:
+        self._peer = peer
+        shapes = files("hmz.drivers._internal").joinpath("shapes.json")
+        self._shapes = peer.shapes = Shapes(shapes)
+        self._served = Served(hello.plugin)
+        self._served.registers()
+        # What the owner sends is all this process knows of accounts and catalogues.
+        lent.lends(on=True)
+        self._machines = Machines()
+        self._listing = Listing(self._served)
+        self._lock = threading.Lock()
+        self._sessions: dict[str, _Held] = {}
+        #: Every id a session that opened or a turn ever had here.
+        self._used: set[tuple[str, str]] = set()
+        self._working = 0
+        self._closing: set[_Held] = set()
+        self._idle = threading.Condition(self._lock)
+        self._claims: dict[str, Callable[[Call], None]] = {
+            "driver.prepare": self._prepares,
+            "session.open": self._opens,
+            "session.move": self._moves,
+            "session.keep": self._keeps,
+            "session.natives": self._natives,
+            "session.fence": self._fence,
+            "session.close": self._closes,
+            "turn.start": self._starts,
+            "turn.steer": self._steers,
+            "agent.check": self._checks,
+        }
+
+    # ----------------------------------------------------------------------- serving
+
+    def serve(self, call: Call) -> None:
+        """Takes a call, on the thread that reads."""
+        if (claims := self._claims.get(call.method)) is not None:
+            claims(call)
+            return
+        listed = self._listing.methods.get(call.method)
+        if listed is None:
+            said = f"There is no method {call.method}."
+            raise Fault(METHOD_NOT_FOUND, "MethodNotFound", said)
+        shape, does = listed
+
+        def answered(asked: Any) -> dict[str, Any]:
+            self._served.readies(call.cancelled)
+            return waited(lambda: dict(does(asked, call.cancelled)), call.cancelled)
+
+        self._runs(call, shape, answered)
+
+    def _fails(self, error: BaseException, cancelled: Cancelled) -> Exception:
+        """What a call is answered with that raised something, given up on or not."""
+        if isinstance(error, Fault) and error.kind == "Cancelled":
+            return error
+        if cancelled:
+            # Whatever it failed with is what giving it up did to it.
+            return Fault.cancelled()
+        return error if isinstance(error, Exception) else raised(error, self._served.id)
+
+    def fault(self, error: Exception) -> Fault:
+        """What a call that raised this is answered with."""
+        return raised(error, self._served.id)
+
+    def _runs[T: params.Said](
+        self,
+        call: Call,
+        shape: type[T],
+        does: Callable[[T], dict[str, Any]],
+        *,
+        lets_go: Callable[[], None] = lambda: None,
+        answered: Callable[[], None] = lambda: None,
+    ) -> None:
+        """Has a call carried out on a thread of its own, its parameters checked first.
+
+        Args:
+          call: The call.
+          shape: What its parameters are.
+          does: What answers it.
+          lets_go: What gives back what it claimed, before it is answered: once it is, the
+            owner may ask for the same again.
+          answered: What is told that it is.
+
+        Raises:
+          Fault: InvalidParams, where they can be checked now.
+        """
+        whole = self._shapes.params(call.method)
+        ready: T | None = None
+        if not named(call.params, whole):
+            try:
+                ready = params.read(shape, call.params)
+            except Fault:
+                lets_go()
+                answered()
+                raise
+        with self._lock:
+            self._working += 1
+
+        def run() -> None:
+            try:
+                try:
+                    asked = ready
+                    if asked is None:
+                        self._peer.restores(call.params, whole)
+                        asked = params.read(shape, call.params)
+                    result = does(asked)
+                finally:
+                    lets_go()
+            except BaseException as error:  # noqa: BLE001 -- whatever it is, the call is answered
+                call.fails(self._fails(error, call.cancelled))
+            else:
+                call.answers(result)
+            finally:
+                answered()
+                with self._idle:
+                    self._working -= 1
+                    self._idle.notify_all()
+
+        threading.Thread(target=run, name=f"call-{call.method}", daemon=True).start()
+
+    def _prepares(self, call: Call) -> None:
+        def does(asked: params.Nothing) -> dict[str, Any]:
+            del asked
+            self._served.prepares(call.cancelled)
+            return {}
+
+        self._runs(call, params.Nothing, does)
+
+    # ---------------------------------------------------------------------- sessions
+
+    def _opens(self, call: Call) -> None:
+        id_ = _id(call, "session_id")
+        held = _Held(busy="being opened")
+        with self._lock:
+            if id_ in self._sessions or ("session", id_) in self._used:
+                raise conflict(f"There was a session {id_} before.")
+            self._sessions[id_] = held
+        forked = call.params.get("fork_of")
+        original = self._sessions.get(forked) if isinstance(forked, str) else None
+        # As it stands now: a turn it is sent after this is no part of the copy.
+        origin = (
+            None
+            if original is None or original.session is None
+            else original.session.origin()
+        )
+        # Closed meanwhile, its opening is given up as if the owner had cancelled it.
+        given_up = _either(call.cancelled, held.gone)
+
+        def does(asked: params.SessionOpen) -> dict[str, Any]:
+            made = opened(
+                self._served, asked, self._peer, self._machines, given_up, origin
+            )
+            with self._lock:
+                late = bool(given_up)
+                if not late:
+                    held.session = made
+                    self._used.add(("session", id_))
+            if late:
+                made.closes()
+                raise Fault.cancelled()
+            return {}
+
+        def lets_go() -> None:
+            with self._lock:
+                if held.session is None and self._sessions.get(id_) is held:
+                    del self._sessions[id_]
+            held.ends()
+
+        self._runs(call, params.SessionOpen, does, lets_go=lets_go)
+
+    def _held(self, id_: str) -> _Held:
+        """The session the owner calls this, open.
+
+        Raises:
+          Fault: NotFound.
+        """
+        held = self._sessions.get(id_)
+        if held is None or held.session is None:
+            raise unknown("session", id_)
+        return held
+
+    def _claimed(self, id_: str, doing: str) -> _Held:
+        """The same, with nothing else done to it until it is let go of.
+
+        Raises:
+          Fault: NotFound, or Conflict where something is.
+        """
+        with self._lock:
+            held = self._held(id_)
+            if held.busy:
+                raise conflict(f"The session {id_} is {held.busy}.")
+            held.begins(doing)
+            return held
+
+    def _changes[T: params.SessionOf | params.SessionMove | params.SessionKeep](
+        self,
+        call: Call,
+        shape: type[T],
+        doing: str,
+        does: Callable[[Session, T, Cancelled], dict[str, Any]],
+    ) -> None:
+        """Runs a call nothing else may be done to its session beside."""
+        held = self._claimed(_id(call, "session_id"), doing)
+        given_up = _either(call.cancelled, held.gone)
+
+        def run(asked: T) -> dict[str, Any]:
+            return does(_open(held), asked, given_up)
+
+        self._runs(call, shape, run, lets_go=held.ends)
+
+    def _moves(self, call: Call) -> None:
+        def does(
+            session: Session, asked: params.SessionMove, given_up: Cancelled
+        ) -> dict[str, Any]:
+            return {"renamed": session.moves(placed(asked.placement), given_up)}
+
+        self._changes(call, params.SessionMove, "being moved", does)
+
+    def _keeps(self, call: Call) -> None:
+        def does(
+            session: Session, asked: params.SessionKeep, given_up: Cancelled
+        ) -> dict[str, Any]:
+            return waited(
+                lambda: session.keeps(Path(asked.sessions)),
+                given_up,
+                undo=lambda kept: shutil.rmtree(kept["at"], ignore_errors=True),
+            )
+
+        self._changes(call, params.SessionKeep, "being kept", does)
+
+    def _natives(self, call: Call) -> None:
+        self._reads(call, lambda session: {"commands": session.natives()})
+
+    def _fence(self, call: Call) -> None:
+        self._reads(call, lambda session: {"fence": session.fence()})
+
+    def _reads(self, call: Call, does: Callable[[Session], dict[str, Any]]) -> None:
+        """Runs a call that changes nothing of its session."""
+        session = _open(self._held(_id(call, "session_id")))
+        self._runs(
+            call,
+            params.SessionOf,
+            lambda _asked: waited(lambda: does(session), call.cancelled),
+        )
+
+    def _closes(self, call: Call) -> None:
+        id_ = _id(call, "session_id")
+        params.read(params.SessionClose, call.params)
+        with self._lock:
+            held = self._sessions.pop(id_, None)
+            if held is not None:
+                self._closing.add(held)
+        if held is None:
+            call.answers({})
+            return
+
+        def does(asked: params.SessionClose) -> dict[str, Any]:
+            del asked
+            # Closed to its end, whoever still waits for that.
+            waited(lambda: self._closed(held), call.cancelled)
+            return {}
+
+        self._runs(call, params.SessionClose, does)
+
+    def _ends(self, held: _Held) -> None:
+        """Ends a session and all it runs, its turn in flight answered first."""
+        held.gone.set()
+        if (turn := held.turn) is not None:
+            turn.interrupts()
+        else:
+            held.idle.wait()
+        if held.session is not None:
+            held.session.closes()
+        if held.last is not None:
+            held.last.answered.wait()
+
+    # ------------------------------------------------------------------------- turns
+
+    def _starts(self, call: Call) -> None:
+        turn_id = _id(call, "turn_id")
+        id_ = _id(call, "session_id")
+        held = self._claimed(id_, "taking a turn")
+        with self._lock:
+            again = ("turn", turn_id) in self._used
+            self._used.add(("turn", turn_id))
+        if again:
+            held.ends()
+            raise conflict(f"There was a turn {turn_id} before.")
+        turn = held.turn = held.last = Turn(_open(held), turn_id, call.cancelled)
+        self._runs(
+            call,
+            params.TurnStart,
+            turn.taken,
+            lets_go=held.ends,
+            answered=turn.answered.set,
+        )
+
+    def _steers(self, call: Call) -> None:
+        if "steering" not in self._served.mixins:
+            raise unsupported(f"{self._served.id} cannot be steered")
+        turn_id = _id(call, "turn_id")
+        held = self._held(_id(call, "session_id"))
+        turn = held.turn
+        if turn is None or turn.id != turn_id:
+            raise session_error(
+                f"There is no turn {turn_id} in flight.", refusal="no-turn"
+            )
+        passes = held.steers.ticket()
+
+        def does(asked: params.TurnSteer) -> dict[str, Any]:
+            with passes:
+                turn.steered(asked.text)
+            return {}
+
+        self._runs(call, params.TurnSteer, does, lets_go=passes.lets_go)
+
+    def _checks(self, call: Call) -> None:
+        self._runs(
+            call,
+            params.AgentCheck,
+            lambda asked: checked(self._served, asked, call.cancelled),
+        )
+
+    # ------------------------------------------------------------------------ ending
+
+    def ends(self) -> None:
+        """Ends everything this process started."""
+        with self._lock:
+            open_, self._sessions = list(self._sessions.values()), {}
+            self._closing.update(open_)
+        for one in open_:
+            threading.Thread(
+                target=self._closed, args=(one,), name="ends", daemon=True
+            ).start()
+        with self._idle:
+            self._idle.wait_for(
+                lambda: self._working == 0 and not self._closing,
+                timeout=ENDING_SECONDS,
+            )
+        # What a call given up on had started may be there still, whether or not all ended.
+        _kills()
+
+    def _closed(self, held: _Held) -> None:
+        try:
+            self._ends(held)
+        finally:
+            with self._idle:
+                self._closing.discard(held)
+                self._idle.notify_all()
+
+
+def _kills() -> None:
+    """Kills every program this process started and left running, and what those did."""
+    import psutil
+
+    for one in psutil.Process().children(recursive=True):
+        with contextlib.suppress(psutil.Error):
+            one.kill()
+
+
+def _open(held: _Held) -> Session:
+    if held.session is None:
+        raise session_error("The session is not open.")
+    return held.session
+
+
+def _either(one: Cancelled, other: Cancelled) -> Cancelled:
+    """What is given up as either of two is."""
+    both = Cancelled()
+    one.then(both.set)
+    other.then(both.set)
+    return both
+
+
+def _id(call: Call, name: str) -> str:
+    """An id a call names, which is read before the rest of it is."""
+    said = call.params.get(name)
+    if not isinstance(said, str) or not said:
+        raise params.unread(name)
+    return said

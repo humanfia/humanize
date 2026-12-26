@@ -1,34 +1,108 @@
-"""Remote `flow_env` worker entry point (`python -m hmz.flows.worker --flow <ref>`)."""
+"""The process a flow runs in: `python -Pm hmz.flows.worker`.
+
+It is started by the daemon, which hands it its work and answers its calls over the socket
+`HMZ_FLOW_CALLBACK` names. Its standard output and error are the flow's log.
+"""
 
 from __future__ import annotations
 
 import argparse
+import asyncio
+import contextlib
+import os
 import sys
-from typing import TYPE_CHECKING
+import threading
+import time
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
+    import io
     from collections.abc import Sequence
 
+__all__ = ["main"]
 
-def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
-    """Parse CLI arguments for the remote flow worker."""
-    parser = argparse.ArgumentParser(
-        prog="python -m hmz.flows.worker",
-        description="Remote flow worker launched via coganchor node --cap flow.",
-    )
-    parser.add_argument(
-        "--flow",
-        required=True,
-        help="Flow reference to execute in this remote worker.",
-    )
-    return parser.parse_args(list(argv) if argv is not None else None)
+#: How long what a flow left running is waited for once its work is answered, in seconds.
+_THREADS = 5.0
+#: How long this process may live on once its daemon is gone, in seconds: longer than ending a flow
+#: and the wait above take, so that it cuts short only what is stuck, as in a module's import.
+_ALONE = 16.0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Entry point for `python -m hmz.flows.worker`."""
-    parse_args(argv)
-    return 0
+    """Serves the daemon that started this process until it has no more for it to do.
+
+    Args:
+      argv: The command line, or None for this process's own.
+
+    Returns:
+      What to exit with: 0 once the daemon says so, anything else where it went first.
+    """
+    parser = argparse.ArgumentParser(
+        prog="hmz-flowrt-worker",
+        description="Runs one flow for the Humanize daemon that starts it.",
+    )
+    parser.add_argument(
+        "--package",
+        metavar="DIR",
+        help="the flow's directory, which the daemon says again with each call",
+    )
+    parser.parse_args(argv)
+    callback = os.environ.get("HMZ_FLOW_CALLBACK", "")
+    if not callback:
+        parser.error("HMZ_FLOW_CALLBACK is not set: the daemon starts this process")
+    # A flow's directory is the daemon's copy of it, which nothing here writes to.
+    sys.dont_write_bytecode = True
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(AttributeError, ValueError):
+            cast("io.TextIOWrapper", stream).reconfigure(
+                line_buffering=True, errors="backslashreplace"
+            )
+    from ._internal import engine, link
+    from ._internal.client import Daemon
+    from ._internal.serving import Worker
+
+    del engine
+    try:
+        daemon = Daemon(callback, _alone)
+    except ValueError as error:
+        parser.error(str(error))
+    link.joined(daemon)
+
+    async def serves() -> int:
+        code = 1
+        try:
+            code = await Worker(daemon).serves()
+        finally:
+            # Before the loop is closed, which waits for the flow's tasks and threads to end.
+            _watched(code)
+        return code
+
+    try:
+        return asyncio.run(serves())
+    finally:
+        daemon.close()
+
+
+def _alone() -> None:
+    """Ends the process if it has not ended by itself a while after its daemon."""
+    time.sleep(_ALONE)
+    # Nothing is flushed: whatever is stuck may hold the stream, whose lines are out already.
+    os._exit(1)
+
+
+def _watched(code: int) -> None:
+    """Ends the process soon, though a task or a thread of the flow's never does."""
+
+    def ends() -> None:
+        for stream in (sys.stdout, sys.stderr):
+            with contextlib.suppress(Exception):
+                stream.flush()
+        os._exit(code)
+
+    watch = threading.Timer(_THREADS, ends)
+    watch.daemon = True
+    watch.start()
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    sys.exit(main())

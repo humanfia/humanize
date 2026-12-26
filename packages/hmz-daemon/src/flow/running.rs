@@ -1,0 +1,498 @@
+//! One epic as a host drives it: its flow run once it has begun, and all it made let go of.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use async_trait::async_trait;
+use futures_util::future::join_all;
+use hmz_wire::Fault;
+use hmz_wire::flow::{ErrorKind, FlowRunResult, WorkerCall, method};
+use serde_json::{Map, Value, json};
+use tokio_util::sync::CancellationToken;
+
+use super::calls::REAP;
+use super::declares::reads;
+use super::epic::Epic;
+use super::failing::{answered, failure};
+use super::loading::refused;
+use super::starting::labeled;
+use super::steps::Steps;
+use super::tree::Call;
+use super::worker::Worker;
+use super::workers::Workers;
+use crate::lifecycle::logs;
+use crate::run::ending::ending;
+use crate::seam::Failure;
+use crate::seam::money::{Counting, Usage};
+use crate::seam::reach::Controller;
+use crate::seam::record::Ending;
+use crate::seam::run::{Derived, HeldEnv, LiveCall, Outcome, Running, Told};
+use crate::session::lock;
+
+/// One epic, loaded.
+pub struct Flowing {
+    pub(super) epic: Arc<Epic>,
+    pub(super) controller: Option<Arc<dyn Controller>>,
+    pub(super) workers: Arc<Workers>,
+    /// Set once nothing of it is waited for.
+    forced: CancellationToken,
+    begun: AtomicBool,
+}
+
+impl Flowing {
+    pub fn new(
+        epic: Arc<Epic>,
+        controller: Option<Arc<dyn Controller>>,
+        workers: Arc<Workers>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            epic,
+            controller,
+            workers,
+            forced: CancellationToken::new(),
+            begun: AtomicBool::new(false),
+        })
+    }
+
+    /// Runs the flow, once it is loaded and its record is in place, until it answers or is not
+    /// waited for any more.
+    async fn flows(&self, at: String) -> Result<Outcome, Failure> {
+        let epic = &self.epic;
+        let run = epic
+            .talk()
+            .starts(WorkerCall::FlowRun(Box::new(self.hands(at))));
+        let id = run.id.clone();
+        epic.arms(epic.root.get().expect("begun"));
+        let answer = epic.talk().waits(run);
+        tokio::pin!(answer);
+        let mut told = false;
+        let said: Result<Value, Fault> = loop {
+            tokio::select! {
+                biased;
+                said = &mut answer => break said,
+                () = self.forced.cancelled() => break Err(Fault::cancelled()),
+                () = epic.stopping.cancelled(), if !told => {
+                    told = true;
+                    epic.talk().cancels(&id);
+                }
+            }
+        };
+        match said {
+            Ok(said) => {
+                let said: FlowRunResult = reads(method::FLOW_RUN, said)?;
+                Ok(Outcome::Done(said.value))
+            }
+            Err(why) => {
+                let why = answered(why);
+                if why.is_cancelled() {
+                    return Ok(Outcome::Stopped);
+                }
+                Err(why)
+            }
+        }
+    }
+
+    /// Ends every call still going, and waits for what they made to be let go of.
+    async fn settles(&self) {
+        let epic = &self.epic;
+        let root = epic.root.get().expect("begun");
+        lock(&root.live).ended = true;
+        root.moved.notify_waiters();
+        epic.ending.cancel();
+        for call in epic.going() {
+            if epic.ended(&call) {
+                epic.closes_out(&call, false);
+                let me = epic.clone();
+                epic.reaps(async move { me.over(&call).await });
+            }
+        }
+        epic.changed();
+        let reaped = async {
+            loop {
+                let reaped = epic.reaped.notified();
+                tokio::pin!(reaped);
+                reaped.as_mut().enable();
+                if *lock(&epic.reaping) == 0 {
+                    return;
+                }
+                reaped.await;
+            }
+        };
+        tokio::select! {
+            () = reaped => {}
+            () = epic.parts.clock.sleep(REAP) => {
+                logs("cleaning up after a run took longer than 30 s");
+            }
+        }
+    }
+
+    /// Closes what was opened through the epic, and then its journal.
+    async fn closes_made(&self) {
+        let epic = &self.epic;
+        let derived = std::mem::take(&mut *lock(&epic.derived));
+        let clock = epic.parts.clock.clone();
+        let closes = async move {
+            for one in derived.into_iter().rev() {
+                // One that hangs is let hang, and keeps none after it open.
+                let closing = tokio::spawn(async move { one.close().await });
+                tokio::select! {
+                    _ = closing => {}
+                    () = clock.sleep(REAP) => {}
+                }
+            }
+        };
+        self.waits(closes, "closing what a run made").await;
+        if let Some(journal) = epic.journal.get().cloned() {
+            let _ = tokio::task::spawn_blocking(move || journal.close()).await;
+        }
+    }
+
+    /// What ends the epic where its own finite cost could not count what was spent, whatever
+    /// the flow made of that.
+    fn uncounted(&self) -> Option<Failure> {
+        let epic = &self.epic;
+        let cost = epic
+            .launch
+            .may_spend()
+            .cost
+            .filter(|one| one.most.is_finite())?;
+        if epic.strict == Counting::Unknown || epic.usage().counting >= epic.strict {
+            return None;
+        }
+        let kept = lock(&epic.uncounted).clone();
+        Some(kept.unwrap_or_else(|| {
+            let why = format!(
+                "{}: what the run spent cannot be counted, so cost={} cannot hold it",
+                epic.canonical(),
+                super::budget::general(cost.most)
+            );
+            failure(ErrorKind::CostUnknown, why)
+        }))
+    }
+
+    /// Marks what refused the epic: what its flow was never called for, or what Humanize would
+    /// not let it go on spending for.
+    fn judged(&self, why: Failure) -> Failure {
+        let called = self.epic.is_called();
+        let kind = why.kind.as_str();
+        let unmet = matches!(
+            kind,
+            "RequirementError"
+                | "MissingRole"
+                | "CapabilityMissing"
+                | "PermissionTooNarrow"
+                | "ResourceUnmet"
+                | "HarnessMismatch"
+                | "ParamsError"
+                | "FlowDefinitionError"
+        );
+        if (unmet && !called) || kind == "CostUnknown" {
+            return refused(why);
+        }
+        why
+    }
+
+    /// Closes the agents the epic was given and the environments that came up for it. One that
+    /// takes longer than what a call made may is closed all the same, and not waited for.
+    async fn closes_given(&self) {
+        let epic = self.epic.clone();
+        let closes = async move {
+            // At once: one that hangs keeps no other open.
+            let agents = epic.loaded.agents.iter().flat_map(|one| &one.1);
+            join_all(agents.map(|one| one.close())).await;
+            let brought = std::mem::take(&mut *lock(&epic.brought));
+            join_all(brought.iter().rev().map(|one| one.close())).await;
+        };
+        self.waits(closes, "closing what a run was given").await;
+    }
+
+    /// Carries something out to its end, and waits for that no longer than for what a call made.
+    async fn waits(&self, work: impl Future<Output = ()> + Send + 'static, what: &str) {
+        tokio::select! {
+            _ = tokio::spawn(work) => {}
+            () = self.epic.parts.clock.sleep(REAP) => {
+                logs(format_args!("{what} took longer than 30 s; it goes on"));
+            }
+        }
+    }
+
+    /// Runs the flow until it is over, and leaves the worker it runs in for whoever ends it.
+    async fn runs(
+        &self,
+        told: Arc<dyn Told>,
+        started: &mut Option<Worker>,
+    ) -> Result<Outcome, Failure> {
+        let epic = &self.epic;
+        let _ = epic.told.set(told.clone());
+        let opened = tokio::select! {
+            biased;
+            () = epic.stopping.cancelled() => return Ok(Outcome::Stopped),
+            opened = epic.brings_all_up() => opened.map_err(refused)?,
+        };
+        let _ = epic.opened.set(opened);
+        // Stopped as it starts, it is let start and ended: dropped halfway, what it had started
+        // would be left behind.
+        let ready = match self.starts().await {
+            Ok((worker, at)) => {
+                let worker = started.insert(worker);
+                let ready = async {
+                    worker.takes().await?;
+                    Ok((self.params(&at).await?, at))
+                };
+                tokio::select! {
+                    biased;
+                    () = epic.stopping.cancelled() => None,
+                    ready = ready => Some(ready),
+                }
+            }
+            // What was being put on another machine for it was cut short.
+            Err(_) if epic.stopping.is_cancelled() => None,
+            Err(why) => return Err(why),
+        };
+        // Made to its end, a stop come meanwhile or not: one let go of halfway is nobody's to end.
+        let made = match ready {
+            Some(Ok((params, at))) => self.records(params).await.map(|()| Some(at)),
+            Some(Err(why)) => Err(why),
+            // Stopped before its worker was ready, it is there as one that was stopped.
+            None => {
+                let params = epic.launch.admitted.params.clone();
+                self.records(params).await.map(|()| None)
+            }
+        };
+        // Of one whose journal could not be made too: it is there, and ends as any other.
+        if let Some(record) = epic.record.get() {
+            told.began(record.path());
+        }
+        let at = made?;
+        match (at, &epic.up().lacks) {
+            (None, _) => Ok(Outcome::Stopped),
+            (Some(_), Some(why)) => Err(why.clone()),
+            (Some(at), None) => match self.flows(at).await {
+                // Told to stop, it went without a word, or was signalled with this process's group.
+                Err(_) if epic.stopping.is_cancelled() && epic.talk().is_lost() => {
+                    Ok(Outcome::Stopped)
+                }
+                ran => ran,
+            },
+        }
+    }
+
+    /// Lets go of all a run made, and has its record say how it ended.
+    async fn ends(
+        &self,
+        ran: Option<Result<Outcome, Failure>>,
+        worker: Option<Worker>,
+        steps: &mut Steps,
+    ) -> Result<Outcome, Failure> {
+        let epic = &self.epic;
+        let crashed = || Err(failure(ErrorKind::InternalError, "It panicked."));
+        let mut ran = ran.unwrap_or_else(crashed);
+        let has_begun = epic.root.get().is_some();
+        if has_begun {
+            steps.takes(self.settles()).await;
+        }
+        if let Some(worker) = worker {
+            steps.takes(worker.ends()).await;
+        }
+        if has_begun {
+            self.closes_made().await;
+            let accounted = steps.takes(async { self.accounts(ran) }).await;
+            ran = accounted.unwrap_or_else(crashed);
+        }
+        if steps.has_panicked() {
+            // As whoever watches it is told, whatever it came to before.
+            ran = crashed();
+        }
+        if let Some(record) = epic.record.get()
+            && let Err(why) = record.end(recorded(&ran))
+        {
+            logs(format_args!(
+                "how the run ended could not be written down: {why}"
+            ));
+        }
+        if has_begun {
+            ran.map_err(|why| self.judged(why))
+        } else {
+            ran
+        }
+    }
+
+    /// Says what the run spent, and what it came to in the light of that.
+    fn accounts(&self, ran: Result<Outcome, Failure>) -> Result<Outcome, Failure> {
+        let epic = &self.epic;
+        let ran = match ran {
+            Ok(Outcome::Stopped) => Ok(Outcome::Stopped),
+            ran => match self.uncounted() {
+                Some(why) => Err(why),
+                None => ran,
+            },
+        };
+        let settled = *lock(&epic.turning) == 0;
+        epic.says_spent("usage", settled);
+        epic.accounted_for.store(true, Ordering::Relaxed);
+        ran
+    }
+}
+
+/// How a record says a run ended: as whoever watches it is told, by the same reading.
+fn recorded(ran: &Result<Outcome, Failure>) -> Ending {
+    let end = ending(ran.clone());
+    match end.how {
+        "done" => Ending::Done,
+        "stopped" => Ending::Stopped,
+        // Stopped by what it was allowed to spend, and not by any fault of its own.
+        "budget" => Ending::Exceeded(end.error),
+        _ => Ending::Failed(end.error),
+    }
+}
+
+/// Has an epic end once nobody waits for it. One that is over already is not changed by it.
+struct Abandoned(Arc<Flowing>);
+
+impl Drop for Abandoned {
+    fn drop(&mut self) {
+        self.0.force();
+    }
+}
+
+fn live(call: &Call) -> Option<LiveCall> {
+    let flow = call.flow.as_ref()?;
+    let above = call.parent.as_ref().filter(|one| one.flow.is_some());
+    let live = lock(&call.live);
+    Some(LiveCall {
+        number: call.number,
+        id: call.journaled,
+        parent: above.map(|one| one.number),
+        canonical: flow.canonical.clone(),
+        name: flow.name.clone(),
+        depth: call.depth,
+        since: call.began,
+        done: live.done,
+        total: live.total,
+    })
+}
+
+#[async_trait]
+impl Running for Flowing {
+    fn kind(&self) -> &'static str {
+        "flow"
+    }
+
+    fn flow(&self) -> &str {
+        &self.epic.launch.flow.named
+    }
+
+    /// Of what a run says of itself, what only its agents, once they are open, say: `names`.
+    /// All else is what it was admitted with, which whoever had it loaded holds.
+    fn about(&self) -> Map<String, Value> {
+        let names = self.epic.loaded.agents.iter().flat_map(|(role, drivers)| {
+            let many = self.is_many(role);
+            let drivers = drivers.iter().enumerate();
+            drivers.map(move |(at, one)| (labeled(role, at, many), json!(one.name())))
+        });
+        let names: Map<String, Value> = names.collect();
+        Map::from_iter([("names".to_owned(), Value::Object(names))])
+    }
+
+    fn budget(&self) -> Option<Value> {
+        Some(self.epic.launch.told())
+    }
+
+    fn usage(&self) -> Usage {
+        self.epic.usage()
+    }
+
+    fn at(&self) -> Option<PathBuf> {
+        self.epic.record.get().map(|one| one.path().to_owned())
+    }
+
+    fn envs(&self) -> Vec<HeldEnv> {
+        let held = lock(&self.epic.held);
+        let mut ids: Vec<String> = Vec::new();
+        let all = held.iter().map(|one| {
+            let mut id = one.chain.clone();
+            let mut count = 1;
+            while ids.contains(&id) {
+                count += 1;
+                id = format!("{}~{count}", one.chain);
+            }
+            ids.push(id.clone());
+            HeldEnv {
+                id,
+                role: one.role.clone(),
+                driver: one.place.driver.clone(),
+                derived: Derived {
+                    chain: one.chain.clone(),
+                    parent: one.parent.clone(),
+                    declared: (*one.declared).clone(),
+                },
+            }
+        });
+        all.collect()
+    }
+
+    fn calls(&self) -> Vec<LiveCall> {
+        self.epic
+            .going()
+            .iter()
+            .filter_map(|one| live(one))
+            .collect()
+    }
+
+    async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
+        self.begun.store(true, Ordering::Relaxed);
+        let abandoned = Abandoned(self.clone());
+        // A task of its own: whoever waits may go, and the worker is still ended, and what the
+        // calls made still let go of.
+        let ran = tokio::spawn(async move {
+            // One that panics lets go of all it made and was given too.
+            let (mut steps, mut worker) = (Steps::default(), None);
+            let ran = if self.epic.stopping.is_cancelled() {
+                Some(Ok(Outcome::Stopped))
+            } else {
+                steps.takes(self.runs(told, &mut worker)).await
+            };
+            let ran = self.ends(ran, worker, &mut steps).await;
+            if let Some(ready) = &self.epic.launch.admitted.ready {
+                ready.lets_go();
+            }
+            self.closes_given().await;
+            steps.goes_on();
+            ran
+        });
+        let ran = ran.await;
+        drop(abandoned);
+        ran.unwrap_or_else(|why| Err(failure(ErrorKind::InternalError, why.to_string())))
+    }
+
+    fn stop(&self) {
+        self.epic.stopping.cancel();
+    }
+
+    fn force(&self) {
+        self.epic.stopping.cancel();
+        self.forced.cancel();
+        self.epic.ending.cancel();
+    }
+}
+
+impl Drop for Flowing {
+    /// Closes what one never run was given.
+    fn drop(&mut self) {
+        if self.begun.load(Ordering::Relaxed) {
+            return;
+        }
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let never = Self {
+            epic: self.epic.clone(),
+            controller: None,
+            workers: self.workers.clone(),
+            forced: CancellationToken::new(),
+            begun: AtomicBool::new(true),
+        };
+        runtime.spawn(async move { never.closes_given().await });
+    }
+}

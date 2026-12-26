@@ -7,7 +7,7 @@
 # It first plans, with release-line.sh, the one owner of the release rules: the version is `X.Y.Z`
 # or `X.Y.0-beta.N`, the run is on `release/X.Y`, and neither the tag nor PyPI has it yet. Then it
 # runs every check full-check.yml holds on that commit (with `post_issue: false`), builds the package, carrying
-# coganchor built for each platform, and the desktop app -- the macOS disk image, the Windows
+# the daemon and coganchor built for each platform, and the desktop app -- the macOS disk image, the Windows
 # installer, and the signed updates the installed apps fetch through the release's `latest.json` --
 # assembles the release's files, publishes the package to PyPI (environment `pypi`), and then makes
 # the tag and publishes the GitHub release, titled with the tag's name, its notes generated
@@ -235,8 +235,93 @@ jobs:
           path: ${{ runner.temp }}/connector-dist/
           if-no-files-found: error
 
+  # hmz-daemon, the daemon and its runner as one program, built for each platform a daemon runs
+  # on: what each of its wheels carries, and a tarball of the GitHub release beside
+  # hmz-connector's. Linux's are static against musl, so one wheel is for every distribution of
+  # an architecture; macOS's run from macOS 11, as the desktop app does.
+  daemon:
+    name: hmz-daemon (${{ matrix.platform }})
+    needs: [plan, suite]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    strategy:
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+          - platform: linux-aarch64
+            runner: ubuntu-latest
+            target: aarch64-unknown-linux-musl
+          - platform: darwin-x86_64
+            runner: hmz-macos
+            target: x86_64-apple-darwin
+          - platform: darwin-aarch64
+            runner: hmz-macos
+            target: aarch64-apple-darwin
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: runner.os == 'Linux'
+        with:
+          # Nothing restored from a cache another run wrote goes into what is published.
+          enable-cache: false
+
+      - name: Install the toolchain
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          rustup target add "$TARGET"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends perl make
+            uv venv "$RUNNER_TEMP/zig"
+            uv pip install --python "$RUNNER_TEMP/zig" cargo-zigbuild==0.24.1 ziglang==0.16.0
+            echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Build
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          TARGET: ${{ matrix.target }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          version="$VERSION"
+          perl -0pi -e 's/^version = "0\.0\.0"$/version = "'"$version"'"/m' packages/hmz-daemon/Cargo.toml
+          perl -0pi -e 's/(\nname = "hmz-daemon"\nversion = )"0\.0\.0"/$1"'"$version"'"/' Cargo.lock
+          grep -qx "version = \"$version\"" packages/hmz-daemon/Cargo.toml
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            cargo zigbuild --locked --release -p hmz-daemon --target "$TARGET"
+            grep -Eq 'static(ally|-pie) linked' < <(file "target/$TARGET/release/hmz-daemon")
+          else
+            cargo build --locked --release -p hmz-daemon --target "$TARGET"
+          fi
+          mkdir -p "$RUNNER_TEMP/daemon-dist"
+          tar -C "target/$TARGET/release" -czf \
+            "$RUNNER_TEMP/daemon-dist/hmz-daemon-$version-$PLATFORM.tar.gz" \
+            hmz-daemon
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/daemon-dist/hmz-daemon-*
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: daemon-${{ matrix.platform }}
+          path: ${{ runner.temp }}/daemon-dist/
+          if-no-files-found: error
+
   build:
-    needs: [plan, coganchor]
+    needs: [plan, coganchor, daemon]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -265,14 +350,19 @@ jobs:
             chmod 755 "packages/hmz-coganchor/src/hmz/coganchor/bin/$platform/coganchor"
           done
 
-      # Where hmz-daemon's RPC layer reads the daemon's methods in an install, beside it as `openrpc.json`.
-      - name: Stage the daemon's OpenRPC document
-        run: cp protocol/daemon/openrpc.json packages/hmz-daemon/src/hmz/daemon/_internal/rpc/openrpc.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: daemon-*
+          merge-multiple: true
+          path: daemons/
 
-      # Stamp lockstep versions across all 8 Python packages and pin first-party subpackage
-      # dependencies to `==<PEP440>`, then build every wheel and sdist.
+      # Stamp lockstep versions across all 9 Python packages and pin first-party subpackage
+      # dependencies to `==<PEP440>`, then build every wheel and sdist. hmz-daemon is a wheel for
+      # each platform, of the program its tarball holds, and has no sdist: what an install built
+      # from one would have no program in it.
       - name: Build the wheels and the sdists
         env:
+          VERSION: ${{ needs.plan.outputs.version }}
           PEP440: ${{ needs.plan.outputs.pep440 }}
         run: |
           python3 - <<'PY'
@@ -283,6 +373,7 @@ jobs:
           first_party = {
               "hmz-flowrt",
               "hmz-coganchor",
+              "hmz-drivers",
               "hmz-daemon",
               "hmz-cli",
               "hmz-tui",
@@ -311,8 +402,13 @@ jobs:
                   lines.append(line)
               toml.write_text("".join(lines))
           PY
-          for pkg in hmz hmz-flowrt hmz-coganchor hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web; do
+          for pkg in hmz hmz-flowrt hmz-coganchor hmz-drivers hmz-cli hmz-tui hmz-sdk hmz-web; do
             uv build --package "$pkg" --no-sources --out-dir dist
+          done
+          for platform in linux-x86_64 linux-aarch64 darwin-x86_64 darwin-aarch64; do
+            mkdir "daemons/$platform"
+            tar -C "daemons/$platform" -xzf "daemons/hmz-daemon-$VERSION-$platform.tar.gz"
+            python3 tools/daemon_wheel.py --out-dir dist "daemons/$platform/hmz-daemon"
           done
 
       - name: PyPI will render the description
@@ -326,8 +422,18 @@ jobs:
           done
           for whl in dist/*.whl; do
             [[ "$whl" == dist/hmz_coganchor-*.whl ]] && continue
-            if unzip -Z1 "$whl" | grep -q '^hmz/coganchor/bin/'; then exit 1; fi
+            if grep -q '^hmz/coganchor/bin/' < <(unzip -Z1 "$whl"); then exit 1; fi
           done
+
+      - name: An install has the daemon of this release, and drivers its Python finds
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          PEP440: ${{ needs.plan.outputs.pep440 }}
+        run: |
+          uv venv --python 3.13 "$RUNNER_TEMP/installed"
+          uv pip install --python "$RUNNER_TEMP/installed" --find-links dist "hmz==$PEP440"
+          [[ "$("$RUNNER_TEMP/installed/bin/hmz-daemon" --version)" == "hmz-daemon $VERSION "* ]]
+          "$RUNNER_TEMP/installed/bin/python3" -c 'import hmz.flows, hmz.harnessdrivers, hmz.envdrivers'
 
       - name: The web wheel carries the page, and no other wheel does
         run: |
@@ -337,11 +443,8 @@ jobs:
           done
           for whl in dist/*.whl; do
             [[ "$whl" == dist/hmz_web-*.whl ]] && continue
-            if unzip -Z1 "$whl" | grep -q '^hmz/web/static/'; then exit 1; fi
+            if grep -q '^hmz/web/static/' < <(unzip -Z1 "$whl"); then exit 1; fi
           done
-
-      - name: The daemon wheel carries the daemon's OpenRPC document
-        run: grep -qx "hmz/daemon/_internal/rpc/openrpc.json" < <(unzip -Z1 dist/hmz_daemon-*.whl)
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -553,7 +656,7 @@ jobs:
   # version, and the sha256 of these and of the wheel and the sdist, which the jobs that publish
   # hold what they upload to.
   assemble:
-    needs: [plan, build, connector, desktop, desktop-windows]
+    needs: [plan, build, connector, daemon, desktop, desktop-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -572,32 +675,53 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: daemon-*
+          merge-multiple: true
+          path: release/
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
           name: dist
           path: dist/
 
-      # Exactly the files a release of this version is: the 8 Python packages' wheels and sdists;
-      # the 4 standalone `hmz-connector` tarballs; the disk image and the installer; and the
-      # updates, all of them or none (none where the updater's key is not held). The Windows
-      # update goes beside the macOS one in `latest.json`, which offers only this version, from
-      # this release's own files.
+      # Exactly the files a release of this version is: the 9 Python packages' wheels and sdists,
+      # `hmz-daemon` being a wheel for each platform and no sdist; the standalone `hmz-connector`
+      # and `hmz-daemon` tarballs, 4 of each; the disk image and the installer; and the updates,
+      # all of them or none (none where the updater's key is not held). The Windows update goes
+      # beside the macOS one in `latest.json`, which offers only this version, from this
+      # release's own files.
       - name: The release's files
         env:
           VERSION: ${{ needs.plan.outputs.version }}
           PEP440: ${{ needs.plan.outputs.pep440 }}
         run: |
           tag="v$VERSION" setup="humanize-$VERSION-windows-x64-setup.exe"
-          connectors="hmz-connector-$VERSION-linux-x86_64.tar.gz hmz-connector-$VERSION-linux-aarch64.tar.gz hmz-connector-$VERSION-darwin-x86_64.tar.gz hmz-connector-$VERSION-darwin-aarch64.tar.gz"
-          files="humanize-$VERSION-macos-universal.dmg $setup $connectors"
+          rust_bins=""
+          for bin in hmz-connector hmz-daemon; do
+            for platform in linux-x86_64 linux-aarch64 darwin-x86_64 darwin-aarch64; do
+              rust_bins="$rust_bins $bin-$VERSION-$platform.tar.gz"
+            done
+          done
+          files="humanize-$VERSION-macos-universal.dmg $setup $rust_bins"
           updates="humanize-$VERSION-macos-universal.app.tar.gz $setup.sig latest.json"
           names() { find "$1" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | xargs; }
           held="$(names release)" built="$(names dist)"
           expected="$(
-            for pkg in hmz hmz_flowrt hmz_coganchor hmz_daemon hmz_cli hmz_tui hmz_sdk hmz_web; do
-              printf '%s\n' "$pkg-$PEP440-py3-none-any.whl" "$pkg-$PEP440.tar.gz"
-            done | sort | xargs
+            {
+              for pkg in hmz hmz_flowrt hmz_coganchor hmz_drivers hmz_cli hmz_tui hmz_sdk hmz_web; do
+                printf '%s\n' "$pkg-$PEP440-py3-none-any.whl" "$pkg-$PEP440.tar.gz"
+              done
+              for arch in x86_64 aarch64; do
+                linux="manylinux_2_17_$arch.manylinux2014_$arch.musllinux_1_1_$arch"
+                echo "hmz_daemon-$PEP440-py3-none-$linux.whl"
+              done
+              for arch in x86_64 arm64; do
+                echo "hmz_daemon-$PEP440-py3-none-macosx_11_0_$arch.whl"
+              done
+            } | sort | xargs
           )"
           if [[ "$built" != "$expected" ]]; then
-            echo "::error::The Python distributions are not exactly the 8 packages at $PEP440: $built"
+            echo "::error::The Python distributions are not exactly the 9 packages at $PEP440: $built"
             exit 1
           fi
           if [[ "$held" != "$(tr ' ' '\n' <<< "$files" | sort | xargs)" \
@@ -631,11 +755,29 @@ jobs:
             release.sha256
           if-no-files-found: error
 
-  # The package on PyPI, once every file of the release exists. The point of no return: PyPI takes a
-  # version's files once.
+  # The packages on PyPI, once every file of the release exists. The point of no return: PyPI takes
+  # a version's files once.
+  #
+  # One upload after another, each package after all it depends on and `hmz` last, so that whoever
+  # installs one while the run goes on, or after it failed half-way, finds what it needs. An upload
+  # is a job because pypi-publish does not support being run twice in one; within one it goes by
+  # file name, `hmz` first.
   publish:
-    name: publish to PyPI
+    name: publish to PyPI (${{ matrix.packages }})
     needs: [plan, assemble]
+    strategy:
+      max-parallel: 1
+      fail-fast: true
+      matrix:
+        include:
+          - packages: hmz-flowrt hmz-coganchor hmz-sdk hmz-tui hmz-web
+            after: ""
+          - packages: hmz-drivers hmz-cli
+            after: hmz-flowrt hmz-coganchor hmz-sdk hmz-tui hmz-web
+          - packages: hmz-daemon
+            after: hmz-flowrt hmz-coganchor hmz-sdk hmz-tui hmz-web hmz-drivers hmz-cli
+          - packages: hmz
+            after: hmz-flowrt hmz-coganchor hmz-sdk hmz-tui hmz-web hmz-drivers hmz-cli hmz-daemon
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
@@ -675,8 +817,9 @@ jobs:
             exit 1
           fi
           (cd dist && sha256sum --check --strict ../assembled/dist.sha256)
+          packages="$(.github/scripts/release-line.sh packages)"
           held="$(
-            for pkg in hmz hmz-flowrt hmz-coganchor hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web; do
+            for pkg in $packages; do
               .github/scripts/release-line.sh pypi "$VERSION" "$pkg"
             done | sed '/^$/d' | sort
           )"
@@ -687,25 +830,54 @@ jobs:
             exit 1
           fi
 
+      # The uploads run in the order they are listed in; this is what holds them to it.
+      - name: What these packages need is there
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          AFTER: ${{ matrix.after }}
+        run: |
+          for pkg in $AFTER; do
+            want="$(grep -E "^[0-9a-f]+  ${pkg//-/_}-" assembled/dist.sha256 | sort)"
+            held="$(.github/scripts/release-line.sh pypi "$VERSION" "$pkg" | sort)"
+            if [[ "$held" != "$want" ]]; then
+              echo "::error::PyPI does not hold all of $pkg $VERSION yet, which goes before this upload."
+              exit 1
+            fi
+          done
+
+      - name: The files of this upload
+        env:
+          PACKAGES: ${{ matrix.packages }}
+        run: |
+          mkdir upload
+          for pkg in $PACKAGES; do
+            cp dist/"${pkg//-/_}"-* upload/
+          done
+
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
+          packages-dir: upload/
           attestations: true
           skip-existing: true
 
-      # Every file of this run, and only those, as PyPI lists them once its index has caught up.
+      # Every file of these packages, and only this run's, as PyPI lists them once its index has
+      # caught up.
       - name: PyPI holds this run's files
         env:
           VERSION: ${{ needs.plan.outputs.version }}
+          PACKAGES: ${{ matrix.packages }}
         run: |
-          want="$(sort assembled/dist.sha256)"
+          want="$(for pkg in $PACKAGES; do
+            grep -E "^[0-9a-f]+  ${pkg//-/_}-" assembled/dist.sha256
+          done | sort)"
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
             held="$(
-              for pkg in hmz hmz-flowrt hmz-coganchor hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web; do
+              for pkg in $PACKAGES; do
                 .github/scripts/release-line.sh pypi "$VERSION" "$pkg"
               done | sed '/^$/d' | sort
             )"
             if [[ "$held" == "$want" ]]; then
-              echo "PyPI holds exactly this run's files of $VERSION."
+              echo "PyPI holds exactly this run's files of $PACKAGES $VERSION."
               exit 0
             fi
             echo "Attempt $attempt: PyPI lists other files of $VERSION than this run's; looking again in 30 s."

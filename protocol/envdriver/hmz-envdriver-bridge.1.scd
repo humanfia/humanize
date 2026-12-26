@@ -12,9 +12,9 @@ _PYTHON_ *-Pm hmz.envdrivers.bridge* [*--site* _DIR_] _PACKAGE_ _RUNTIME_ _HANDL
 
 The prefix of the *exec://* target of a machine of an env driver that runs
 commands itself (a *CanExec*): what coganchor puts in front of every command
-it runs there. hmz spells that target, with _PYTHON_ the absolute path of its
-own interpreter, when the driver's *open* answers a sandbox whose target is
-*exec*.
+it runs there. hmz's Python driver host spells that target, with _PYTHON_ the
+absolute path of the interpreter the host runs on, when the driver's *open*
+answers a sandbox whose target is *exec*.
 
 _DIR_, then whatever its *.pth* files add, and then _PACKAGE_ are put last on
 the module path, after hmz's own, as in every process an env driver is

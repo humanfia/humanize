@@ -1,0 +1,319 @@
+//! The link between the daemon and a runner, at the runner's end.
+//!
+//! A runner dials `daemon.sock`, says `session.hello` with kind `runner` and then
+//! `runners.hello`. From then on the connection is no client's session: the daemon calls down it
+//! and the runner notifies up it, JSON-RPC 2.0, one message to a line, as everywhere on that
+//! socket. No client may send or is sent any of this.
+//!
+//! The daemon calls:
+//!
+//! - `attach` `{tag, name, kind, replay, since}`: attaches a frontend. `since` is
+//!   `{epoch, seq}` or null; `replay` is whether the kept records are told at all where it is
+//!   null. Answered `{client}`, after everything the frontend is told first.
+//! - `ask` `{client, said}`: what that frontend asks, `said.do` naming it: the method of `epic.*`
+//!   or `env.*` without its `epic.`, beside its parameters but `sub` and `idem`. A `start` says
+//!   `attempt` too, where one was reserved.
+//! - `chat` `{said}`: what `chat.*` asks, `said.do` naming it without its `chat.`, and `said.by`
+//!   who asks.
+//! - `env` `{said}`: a `hosts.env.*`, `said.do` naming it.
+//! - `detach` `{client}`: lets that frontend go. Answered `{}`.
+//! - `status` `{}`: answered the runner's `pid`, `workspace`, `slot`, `started`, `kind` and
+//!   `protocol`, and the host's `Status`.
+//! - `detach_all` `{}`: lets every frontend go. Answered `{let_go}`, how many there were.
+//!
+//! `ask`, `chat` and `env` are answered `{ok: true, ...}` with the result, or
+//! `{ok: false, why, code?, data?}` with what the call is refused with, 409 where no code is said.
+//! An error of the link itself says the host has closed. The daemon notifies `close` `{}`: the
+//! host closes, and the runner ends.
+//!
+//! The runner notifies:
+//!
+//! - `told` `{tag, message}`: a message for the frontend attached with that tag, in order. `gone`
+//!   is its last.
+//! - `went`, how it stands as it goes, as `status` says it: the last thing said, before the link
+//!   closes.
+//!
+//! A link that closes otherwise lets go of every frontend attached down it and leaves the runs
+//! going. The runner dials again until a daemon takes it, and what it says then is said afresh:
+//! nothing is kept of a link but the records a frontend asks for with `since`. A runner outlives
+//! daemons, so that either end may be of another release: a member neither knows is passed over,
+//! and what the daemon asks for no older runner carries out is refused by the daemon first, by
+//! the `protocol` and `version` of `runners.hello`.
+
+mod told;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use hmz_wire::peer::CallError;
+use hmz_wire::{Call, Fault, Peer, PeerConfig, Serve};
+use serde_json::{Map, Value, json};
+use tokio::net::UnixStream;
+
+use crate::host::{Host, answered};
+use crate::hosts::CLOSED;
+use crate::lifecycle::logs;
+use crate::places::reached;
+use crate::rpc::PROTOCOL_VERSION;
+use told::told;
+
+/// How long the daemon is given to take this runner on.
+const DIALING: Duration = Duration::from_secs(10);
+/// How long it first waits to dial again a daemon that is not there, and at most.
+const REDIALING: Duration = Duration::from_millis(100);
+const REDIAL: Duration = Duration::from_secs(1);
+/// How long it waits to dial again one that refused it.
+const REFUSED: Duration = Duration::from_secs(10);
+
+/// This end of the link: what the daemon asks of the host, carried out.
+pub struct Carrier {
+    host: Arc<Host>,
+    /// What the runner says of itself.
+    own: Value,
+    /// Whether a frontend has ever attached.
+    ever: AtomicBool,
+}
+
+impl Carrier {
+    pub fn new(host: Arc<Host>, own: Value) -> Arc<Self> {
+        Arc::new(Self {
+            host,
+            own,
+            ever: AtomicBool::new(false),
+        })
+    }
+
+    /// Whether a frontend has ever attached.
+    pub fn was_reached(&self) -> bool {
+        self.ever.load(Ordering::Relaxed)
+    }
+
+    /// How the runner and its host stand.
+    pub fn status(&self) -> Value {
+        let mut said = self.own.clone();
+        if let Value::Object(said) = &mut said {
+            said.extend(self.host.status());
+        }
+        said
+    }
+
+    fn attach(&self, link: &Peer, said: &Map<String, Value>) -> Result<Value, Fault> {
+        let text = |name: &str| said.get(name).and_then(Value::as_str).unwrap_or("");
+        let since = said.get("since").filter(|one| one.is_object()).map(|one| {
+            let epoch = one["epoch"].as_str().unwrap_or("");
+            (epoch.to_owned(), one["seq"].as_u64().unwrap_or(0))
+        });
+        let kind = Some(text("kind"))
+            .filter(|one| !one.is_empty())
+            .unwrap_or("sdk");
+        let replay = said.get("replay") != Some(&json!(false));
+        let (heard, client) = told(link, &self.host, text("tag"));
+        let attached = self.host.attach(text("name"), kind, heard, replay, since);
+        let attached = attached.ok_or_else(|| Fault::new(409, CLOSED))?;
+        let _ = client.set(attached.clone());
+        // A link that closed meanwhile has let go already of all it knew of.
+        if link.is_closed() {
+            self.host.detach(&attached);
+            return Err(Fault::new(409, CLOSED));
+        }
+        self.ever.store(true, Ordering::Relaxed);
+        Ok(json!({ "client": attached }))
+    }
+
+    async fn answers(&self, call: &mut Call) -> Result<Value, Fault> {
+        let mut said = std::mem::take(&mut call.params);
+        let client = said
+            .get("client")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let asked = match said.shift_remove("said") {
+            Some(Value::Object(asked)) => asked,
+            _ => Map::new(),
+        };
+        Ok(match call.method.as_str() {
+            "attach" => self.attach(&call.peer, &said)?,
+            // Whoever asked it has gone with the link.
+            "ask" if call.peer.is_closed() => {
+                json!({"ok": false, "why": "this frontend is not attached"})
+            }
+            "ask" => answered(self.host.asked(&client, asked).await),
+            "chat" => answered(self.host.chatted(asked).await),
+            "env" => answered(self.host.env(asked).await),
+            "detach" => {
+                self.host.detach(&client);
+                json!({})
+            }
+            "status" => {
+                let mut stands = self.status();
+                if said.get("asked") == Some(&json!(true)) {
+                    self.host.when_asked(&mut stands["pending"]);
+                }
+                stands
+            }
+            "detach_all" => json!({"let_go": self.host.detach_all()}),
+            does => {
+                let why = format!("There is no method {does}.");
+                return Err(Fault::new(hmz_wire::fault::code::METHOD_NOT_FOUND, why));
+            }
+        })
+    }
+}
+
+/// A [`Carrier`] on one link.
+struct Carried(Arc<Carrier>);
+
+impl Serve for Carried {
+    fn serve(&self, mut call: Call) {
+        let carrier = self.0.clone();
+        tokio::spawn(async move {
+            if call.method == "close" {
+                return carrier.host.close().await;
+            }
+            let answer = carrier.answers(&mut call).await;
+            call.settled(answer);
+        });
+    }
+}
+
+/// The runner's dialling of the daemon, again and again, a while apart.
+pub struct Link {
+    sock: PathBuf,
+    peer: Option<Peer>,
+    next: Instant,
+    pause: Duration,
+    /// Whether the last dial was refused, which is written down once.
+    refused: bool,
+}
+
+/// Closed however the runner ends: one that a panic is ending answers nobody.
+impl Drop for Link {
+    fn drop(&mut self) {
+        if let Some(peer) = &self.peer {
+            peer.close();
+        }
+    }
+}
+
+impl Link {
+    pub fn new(sock: PathBuf) -> Self {
+        Self {
+            sock,
+            peer: None,
+            next: Instant::now(),
+            pause: REDIALING,
+            refused: false,
+        }
+    }
+
+    /// The link there is, taken from this for what is said last.
+    pub fn taken(mut self) -> Option<Peer> {
+        self.peer.take()
+    }
+
+    /// Dials where there is no link, and waits for the one there is to close. Dropped while it
+    /// dials, it gives that dial up.
+    pub async fn moves(&mut self, carrier: &Arc<Carrier>) {
+        if let Some(peer) = &self.peer {
+            peer.closed().await;
+            // That daemon has gone: what it attached goes with it.
+            self.peer = None;
+            carrier.host.detach_all();
+        }
+        tokio::time::sleep_until(self.next.into()).await;
+        let dialled = tokio::time::timeout(DIALING, self.dials(carrier)).await;
+        match dialled.unwrap_or(Err(None)) {
+            Ok(peer) => {
+                self.peer = Some(peer);
+                self.pause = REDIALING;
+                self.refused = false;
+            }
+            // Nobody is there, or none that answers: the runs wait for the next daemon.
+            Err(None) => {
+                self.next = Instant::now() + self.pause;
+                self.pause = (self.pause * 2).min(REDIAL);
+            }
+            Err(Some(why)) => {
+                if !std::mem::replace(&mut self.refused, true) {
+                    logs(why);
+                }
+                self.next = Instant::now() + REFUSED;
+            }
+        }
+    }
+
+    /// Dials once: refused with what to write down, or None where no daemon answered.
+    async fn dials(&self, carrier: &Arc<Carrier>) -> Result<Peer, Option<String>> {
+        let sock = reached(&self.sock).map_err(|_| None)?;
+        let stream = UnixStream::connect(&sock.at).await.map_err(|_| None)?;
+        let own = nix::unistd::getuid().as_raw();
+        if !stream.peer_cred().is_ok_and(|one| one.uid() == own) {
+            return Err(Some(
+                "the daemon's socket is refused: it is another user's".into(),
+            ));
+        }
+        let (from, to) = stream.into_split();
+        let carried = Arc::new(Carried(carrier.clone()));
+        let dialled = Dialled(
+            Peer::new(from, to, PeerConfig::SESSION, carried),
+            carrier,
+            false,
+        );
+        let hello = json!({
+            "protocol": PROTOCOL_VERSION,
+            "client": {"name": format!("runner {}", std::process::id()), "kind": "runner"},
+        });
+        let mut said = Map::new();
+        for key in ["workspace", "slot", "pid", "started", "protocol"] {
+            said.insert(key.to_owned(), carrier.own[key].clone());
+        }
+        said.insert("version".to_owned(), json!(env!("CARGO_PKG_VERSION")));
+        for (method, params) in [("session.hello", hello), ("runners.hello", json!(said))] {
+            dialled
+                .0
+                .call(method, params)
+                .await
+                .map_err(|why| match why {
+                    CallError::Refused(why) => Some(refusal(&why)),
+                    CallError::Unsent | CallError::Closed => None,
+                })?;
+        }
+        Ok(dialled.takes())
+    }
+}
+
+/// A link not taken on yet, closed where it is not, with whatever was attached by it.
+struct Dialled<'a>(Peer, &'a Carrier, bool);
+
+impl Dialled<'_> {
+    fn takes(mut self) -> Peer {
+        self.2 = true;
+        self.0.clone()
+    }
+}
+
+impl Drop for Dialled<'_> {
+    fn drop(&mut self) {
+        if !self.2 {
+            self.0.close();
+            self.1.host.detach_all();
+        }
+    }
+}
+
+fn refusal(why: &Fault) -> String {
+    let theirs = why.member("protocol");
+    let older = |theirs: &str| {
+        let theirs = semver::Version::parse(theirs).ok()?;
+        Some(theirs < semver::Version::parse(PROTOCOL_VERSION).ok()?)
+    };
+    if why.code == hmz_wire::fault::code::PROTOCOL_MISMATCH && older(theirs) == Some(true) {
+        return format!(
+            "The daemon runs an earlier release of hmz (protocol {theirs}) and must be restarted \
+             to accept this runner."
+        );
+    }
+    format!("the daemon refused this runner: {why}")
+}

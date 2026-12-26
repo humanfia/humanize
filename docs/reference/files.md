@@ -16,7 +16,7 @@ Every file and directory Humanize writes: the home, the machine directory, a wor
 | Config directory | `${XDG_CONFIG_HOME:-~/.config}/hmz/` | Settings. |
 | Data directory | `${XDG_DATA_HOME:-~/.local/share}/hmz/` | Accounts, flowverses and installed flows and env drivers, your own flows, env drivers and harness drivers, epics, chats, the secrets this machine's daemon accepts, Ai-chan. |
 | State directory | `${XDG_STATE_HOME:-~/.local/state}/hmz/` | Prompt history, the last web port, directories derived from a working directory, folderless workspaces, mirror records, LiteLLM sessions, sessions a flow stored for an epic with no resume journal, and the sessions of side questions. |
-| Cache directory | `${XDG_CACHE_HOME:-~/.cache}/hmz/` | What can be made again: flows and env drivers that came as archives, unpacked, what env drivers and harness drivers depend on, archives and traces on their way to or from a client, the homes of private daemons, copies of files open in your editor, and the faces the terminal interface opened in your browser. See [The cache directory](#the-cache-directory). |
+| Cache directory | `${XDG_CACHE_HOME:-~/.cache}/hmz/` | What can be made again: flows and env drivers that came as archives, unpacked, what env drivers and harness drivers depend on, archives and traces on their way to or from a client, copies of files open in your editor, and the faces the terminal interface opened in your browser. See [The cache directory](#the-cache-directory). |
 | Workspace directory | `<workspace>/.hmz/` | Flows of the flowverse `local`. |
 | Machine directory | `$XDG_RUNTIME_DIR/hmz/`, else `<tmp>/hmz-<uid>/` | The daemon's socket and log, caches, locks. `$XDG_RUNTIME_DIR` counts only when it names an absolute path to a directory you own. `<tmp>` is the temporary directory: the first of `$TMPDIR`, `$TEMP`, `$TMP` that exists and is writable, else the first of `/tmp`, `/var/tmp` and `/usr/tmp` that is. `<uid>` is your numeric user id. |
 
@@ -318,13 +318,12 @@ Humanize creates `<mdir>`, and `homes/` and `reported/` in it, with mode `0700`.
 | `homes/hmz.<random>/staged/hmz.<pid>-<16 hex digits>-<8 hex digits>/` | Linux only. Copies of an account's credential files staged for one sandboxed CLI process of the agent whose directory it is in. Mode `0700`. That agent's sandbox may write it, and no other agent's reaches it. | When that process ends; with the agent's directory |
 | `staged/hmz.<pid>-<16 hex digits>-<8 hex digits>/` | Linux only. Copies of an account's credential files staged for one CLI process that no sandbox holds, or for a sign-in. Mode `0700`. | When that process ends, or as a later one finds the process that made it gone |
 | `homes/hmz.<random>/unpacked/` | What a dsh runtime of one agent's unpacks to load: its native modules. Mode `0700`. That agent's sandbox may write it, and no other agent's reaches it. | With the agent's directory |
-| `sdk/hmz.<random>/` | The machine directory of the private daemons of one Python process. Its home is in [the cache directory](#the-cache-directory). Mode `0700`. | When the last of them closes |
 | `told/hmz.<random>/` | A file for each running turn of one agent that runs the target's own CLI, naming where that turn put the CLI's home on the target. Mode `0700`. | Each file when its turn ends; the directory with its agent |
 | `reported/hmz.<random>` | What the turn of a process another program spawns for an agent (a dsh runtime) said of its fence, a JSON line each: the backend of the turn's start, then each fence put up for it on another machine. Made for that process before it starts and read through the file held open where it was made; the process opens it by its name only where that is still the file made, never through a link. Mode `0600`. | As that process opens it; one no process opened, when the session it was made for lets go of it, or, where Humanize was killed before that, when the temporary directory is cleaned |
 | `.<kind>.<runtime>.lock` | A lock for one runtime. `<kind>` is `docker`, `swarm`, `slurm` or `apple-container`. | Never |
 | `web-<port>.html` | A page that redirects to `hmz web`, with its key. Mode `0600`. | When `hmz web` stops |
 
-Virtual homes, and everything a CLI writes into its own, take up space in the machine directory, those of the agents of a private daemon in its machine directory in `sdk/` among them, and on a machine whose own CLI a turn runs natively, the directory that turn carries there. Where that is in `$XDG_RUNTIME_DIR`, it is often a file system held in memory: small, and shared with the daemon's sockets and records, so large homes can fill it. `hmz` logs a warning when it makes an agent's directory under `homes/` where less than 256 MiB, and less than 10% of that file system, is free; `coganchor` makes the home of a turn supervised on a harness machine without that check.
+Virtual homes, and everything a CLI writes into its own, take up space in the machine directory, and on a machine whose own CLI a turn runs natively, the directory that turn carries there. Where that is in `$XDG_RUNTIME_DIR`, it is often a file system held in memory: small, and shared with the daemon's sockets and records, so large homes can fill it. `hmz` logs a warning when it makes an agent's directory under `homes/` where less than 256 MiB, and less than 10% of that file system, is free; `coganchor` makes the home of a turn supervised on a harness machine without that check.
 
 Never delete `daemon.sock`, `ingress.sock`, `daemon.json`, or `daemon.lock` while the daemon runs, nor `hosts/` while a host runs, nor `coganchor.*` while the controller runs, nor `anchor.*` while the anchor runs. Stop all `hmz` processes and the daemon before deleting other files in `<mdir>`, except `daemon.log`, which you can delete at any time.
 
@@ -337,7 +336,6 @@ Every directory Humanize makes for one process alone in the temporary directory 
 | Holds | Removed |
 | --- | --- |
 | The temporary directory of one sandboxed agent process. | When the agent ends |
-| The temporary directory of the private daemons of one Python process. | When the last of them closes |
 | The container id and a mirror for one container, service or job of an environment. | With the container, service or job |
 
 | Path | Holds | Removed |
@@ -383,7 +381,6 @@ Releases up to 0.3.0 kept these under `~/.cache/humanize/`. Run `hmz migrate` to
 | `<cache>/envdrivers/.downloads/<hash>/` | An env driver archive `hmz driver env install` downloaded from an `https://` URL. | When the next one of that URL is downloaded |
 | `<cache>/harnessdrivers/<id>/<digest>/site/` | The Python packages a harness driver's `dependencies` name, installed as an env driver's are. | Never; you can delete it, and it is installed again when next needed |
 | `<cache>/harnessdrivers/<id>/.<digest>.<hex32>/` | Dependencies being installed, renamed to `<digest>/` when done. | When the install ends |
-| `<cache>/sdk/hmz.<random>/` | The home of the private daemons of one Python process: their config, data, state and cache directories, with a copy of `settings.toml` and a link to your own flows. Mode `0700`. | When the last of them closes |
 | `<cache>/files/hmz.<random>/` | A file carried over a client's session: an archive being imported or exported, or a trace being sent to a client. Mode `0700`. | When the client closes its handle, when the handle has gone unused for 600 seconds and Humanize next makes or looks up a handle, or when the client's session ends; for an archive sent to be imported, once the import has taken it |
 | `<cache>/edits/hmz.<random>/` | A copy of a file of an environment while your editor has it open from the terminal interface. Mode `0700`. | When the editor closes |
 | `<cache>/faces/hmz.<random>/<hash>.html` | A face the terminal interface opened in your browser. Each terminal interface writes its faces in a directory of its own, mode `0700`. | Never; you can delete it once the page is closed |
@@ -426,6 +423,7 @@ Humanize creates only the following files on remote machines running an environm
 | --- | --- | --- |
 | `${XDG_STATE_HOME:-$HOME/.local/state}/hmz/envs/` | As [Environment state](#environment-state), for environments on that machine. A relative `XDG_STATE_HOME` is ignored. | As there |
 | `${XDG_CACHE_HOME:-$HOME/.cache}/hmz/coganchor-<digest16>` | The `coganchor` binary for that machine. Mode `0700`, written first to `coganchor-<digest16>.hmz-<random>` beside it. `/tmp/hmz/coganchor-<digest16>` in a container, `/tmp/hmz-<user>/coganchor-<digest16>` in a Docker container run as a named user; there Humanize makes a new directory with mode `0700`, installs only into one that the user it runs as owns and nobody else may write, and refuses any other. Replace a cache another user could write at some time with an empty directory owned by the user Humanize runs as, mode `0700`, before other users get access. | By a later install, once unused for 14 days |
+| `~/.cache/hmz/flow-workers/<digest>/` | The Python environment a Python flow runs in, when its flow environment is that machine: one for each release of Humanize and version of Python there. | Never |
 | `${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors/<sha16>/` | A CLI's mirror of the workspace, when the CLI runs on another machine than the environment. `/tmp/hmz-mirrors/<sha16>/` in a container, `/tmp/hmz-mirrors-<user>/<sha16>/` in a Docker container run as a named user. | Never |
 | `/tmp/hmz-slurm-<job id>.out` | Output of a Slurm job reached over TCP, on its node. | Never |
 | `${TMPDIR:-/tmp}/hmz.<random>/` | An account's credential files for one turn of a CLI running there. Mode `0700`, files `0600`. | When the turn ends |
@@ -448,4 +446,4 @@ Humanize never prunes these paths; delete them manually when you no longer need 
 
 Humanize reads `~/.ssh/config` and its included files, and never writes to them.
 
-`hmz daemon install` writes one file outside these places: `~/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist` on macOS, or `$XDG_CONFIG_HOME/systemd/user/hmz-daemon.service` on Linux, with the `XDG_CONFIG_HOME` of your systemd user manager (`~/.config/systemd/user/hmz-daemon.service` when it is unset or relative). `hmz daemon uninstall` removes it. See [Daemon and wire](daemon.md).
+`hmz service install` writes one file outside these places: `~/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist` on macOS, or `$XDG_CONFIG_HOME/systemd/user/hmz-daemon.service` on Linux, with the `XDG_CONFIG_HOME` of your systemd user manager (`~/.config/systemd/user/hmz-daemon.service` when it is unset or relative). `hmz service uninstall` removes it. See [Daemon and wire](daemon.md).

@@ -2,31 +2,31 @@
 # {source:name} is a value known only at run time: {arg:driver} and {arg:runtime} what a
 # driver passes `sharing.held`, {label:pid} the `humanize.pid` label of a machine it passes
 # `sharing.stale`, {arg:package} the directory holding a driver's hmz.toml and {arg:site} the
-# directory what it depends on is installed into -- as the process importing it finds them,
-# and as the bridge is started with them (PACKAGE, --site DIR) -- {rpc:source} the `source`
+# directory what it depends on is installed into -- PACKAGE and --site DIR of the bridge,
+# plugin.root of driver.hello and the site its host derives from it -- {uv:index} a package
+# index uv's own configuration (uv.toml, UV_INDEX_URL) names, {rpc:source} the `source`
 # a driver's `discover` is given, {settings:runtimes} a runtime's endpoint, as settings.toml
 # keeps it, and {rpc:runtime} one `runtimes.check` is given unsaved.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
-# These are the effects of hmz.envdrivers itself and of what a driver calls of it, run in
-# whichever process imports a driver: each process of hmz's that opens environments of it --
-# the daemon and its flow runners, whose manifest protocol/daemon/effects.yaml declares every one
-# of these as its own -- and the bridge (`python -Pm hmz.envdrivers.bridge`,
-# hmz-envdriver-bridge(1)), an exec:// target's {target:argv} in protocol/coganchor/effects.yaml.
-# A driver has no process of its own. What a driver installed from elsewhere (user,
-# flowverse) does -- the commands it runs, the hosts it reaches -- is that driver's, and is in
-# no manifest of hmz's; what Humanize's own drivers do is declared here (below). The bridge's
-# standard input and output carry those of its command: an inbound interface, not
-# observability.
-# Humanize's own drivers (hmz/src/hmz/envdrivers/builtin/<id>/) are imported the same way, so
-# what each of them does is declared here too, each line annotated with the driver using it.
+# These are the effects of hmz.envdrivers itself and of what a driver calls of it, run in the
+# processes that import a driver: hmz's Python driver host, one process per package for each
+# process of hmz's that opens environments of it (openrpc.json, driver.hello), and the bridge
+# (`python -Pm hmz.envdrivers.bridge`, hmz-envdriver-bridge(1)), an exec:// target's
+# {target:argv} in protocol/coganchor/effects.yaml. What a driver installed from elsewhere
+# (user, flowverse) does -- the commands it runs, the hosts it reaches -- is that driver's, and
+# is in no manifest of hmz's; what Humanize's own drivers do is declared here (below), each
+# line annotated with the driver using it. The standard input and output of the host carry
+# its protocol, and those of the bridge its command's: inbound interfaces, not observability.
 version: 1
 unit: envdriver
 
 filesystem:
   read:
-    - "{arg:package}/hmz.toml"  # the process importing the driver and the bridge, for [driver] object
+    - "{arg:package}/hmz.toml"  # the host and the bridge: [driver] object, and dependencies
     - "{arg:package}/**"  # the driver's modules, imported
     - "{arg:site}/**"  # what it depends on, imported, and the .pth files there
+    - ${XDG_CONFIG_HOME}/uv/uv.toml  # by `uv`, installing a driver's dependencies
+    - ${XDG_CACHE_HOME}/uv/**  # by `uv`
     - ${HOME}/.ssh/config  # used by hmz's built-in ssh driver: discover, and the files it includes; never an identity file
     - "{rpc:source}"  # used by hmz's built-in ssh driver: the ssh config discover is given, and the files it includes
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # used by hmz's built-in ssh driver: ssh_reuse, whether check's ssh shares a connection; used by hmz's built-in swarm driver: the saved ssh runtimes a manager or a node is reached by; used by hmz's built-in docker driver: the ssh runtime an ssh:<name> endpoint names, and the setting coganchor
@@ -35,12 +35,16 @@ filesystem:
     - ${TMPDIR}/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: the same
     - /tmp/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: the same
   write:
+    - ${XDG_CACHE_HOME}/hmz/envdrivers/**  # a driver's dependencies, by `uv`
+    - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache
     - ${XDG_RUNTIME_DIR}/hmz/.{arg:driver}.{arg:runtime}.lock  # sharing.held: opened to append, nothing written, flock'd
     - ${TMPDIR}/hmz-{uid}/.{arg:driver}.{arg:runtime}.lock
     - ${TMPDIR}/hmz.*/**  # used by hmz's built-in docker driver: a container's private mirror and the --cidfile docker writes
     - ${XDG_RUNTIME_DIR}/hmz/**  # used by hmz's built-in docker driver: the coganchor controller it asks a new container of, started where none runs
     - ${TMPDIR}/hmz-{uid}/**
   create:
+    - ${XDG_CACHE_HOME}/hmz/envdrivers/**  # a driver's dependencies, by `uv`, renamed into place whole
+    - ${XDG_CACHE_HOME}/uv/**  # by `uv`
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: check's ssh ControlPath directory, mode 0700
     - ${TMPDIR}/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: the same, where XDG_RUNTIME_DIR is not set
     - /tmp/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: the same, where XDG_RUNTIME_DIR leaves too short a socket path
@@ -52,6 +56,8 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/**  # used by hmz's built-in docker driver: the coganchor controller it asks a new container of, started where none runs
     - ${TMPDIR}/hmz-{uid}/**
   delete:
+    - ${XDG_CACHE_HOME}/hmz/envdrivers/*/.*/**  # a driver's dependencies half installed
+    - ${XDG_CACHE_HOME}/uv/**  # by `uv`, pruning its own cache
     - ${TMPDIR}/hmz.*/**  # used by hmz's built-in docker driver: a container's private mirror, with the container; used by hmz's built-in slurm driver: that directory, as its job is cancelled
     - ${XDG_STATE_HOME}/hmz/envs/mirrors/**  # used by hmz's built-in slurm driver: the mirrors of a job a dead run left, on sweep
     - ~/.local/state/hmz/envs/mirrors/**  # used by hmz's built-in slurm driver, where XDG_STATE_HOME names no absolute path
@@ -59,6 +65,9 @@ filesystem:
 
 network:
   outbound:
+    - https://pypi.org:443/simple/**  # by `uv`, for a driver's dependencies
+    - https://files.pythonhosted.org:443/**  # by `uv`
+    - "https://{uv:index}"  # by `uv`: an index its own configuration names
     - "docker://{settings:runtimes}"  # used by hmz's built-in swarm driver, by `docker`: a swarm's manager, and its nodes' daemons; used by hmz's built-in docker driver: a runtime's daemon, tcp://, ssh://, a context or a Unix socket
     - ssh://{settings:runtimes}:*  # used by hmz's built-in ssh driver: check, over ssh to a saved runtime's host
     - ssh://{rpc:runtime}:*  # used by hmz's built-in ssh driver: the same, for one runtimes.check is given unsaved
@@ -66,6 +75,8 @@ network:
 
 env:
   read:
+    - XDG_CACHE_HOME  # where a driver's dependencies are installed
+    - UV_INDEX_URL  # by `uv`
     - XDG_RUNTIME_DIR  # sharing.held, for the machine directory
     - TMPDIR  # where XDG_RUNTIME_DIR names none, as Python's temporary directory is found
     - TEMP
@@ -82,9 +93,12 @@ env:
     - DOCKER_TLS
     - DOCKER_TLS_VERIFY
     - DOCKER_CERT_PATH
+    - HOME  # used by hmz's built-in docker, swarm and apple-container drivers: /tmp, in the container alone
+    - NVIDIA_VISIBLE_DEVICES  # used by hmz's built-in docker and swarm drivers: "void", in a container given its GPUs by name
 
 subprocess:
   exec:
+    - uv  # `uv pip install --target`, for a driver's dependencies
     - docker  # used by hmz's built-in swarm driver: info, node ls/inspect, service create/ls/inspect/ps/rm, inspect --type task, and run --rm to ask whose a remote workspace is; used by hmz's built-in docker driver: info, ps, inspect, run, rm, and run --entrypoint nvidia-smi asking which GPUs answer
     - env  # used by hmz's built-in docker driver: `env -u DOCKER_HOST ... docker`, for a daemon other than the default
     - coganchor  # used by hmz's built-in docker driver: the controller, started where none runs, which checks a container it brought up
@@ -102,10 +116,10 @@ subprocess:
 
 system:
   clock: true  # used by hmz's built-in swarm driver: how long a manager has taken to answer; used by hmz's built-in docker driver: how long a daemon has taken to answer a check; used by hmz's built-in slurm driver: how long a job has waited, against max_wait
-  random: true  # used by hmz's built-in swarm driver: 8 hex digits of a service's name; used by hmz's built-in docker driver: 8 hex digits of a container's name, where no request names it; used by hmz's built-in slurm driver: the 8 hex characters a job's name ends in
+  random: true  # the name dependencies are installed under until whole; used by hmz's built-in swarm driver: 8 hex digits of a service's name; used by hmz's built-in docker driver: 8 hex digits of a container's name, where no request names it; used by hmz's built-in slurm driver: the 8 hex characters a job's name ends in
   hardware: []
 
 observability:
   stdout: false
-  stderr: true  # the bridge: why it could not run a command, and whatever the driver prints
+  stderr: true  # the bridge: why it could not run a command; the host: its log; both: whatever the driver prints
   endpoints: []

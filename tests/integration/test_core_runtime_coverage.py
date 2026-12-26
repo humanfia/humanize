@@ -27,14 +27,21 @@ PROT = ROOT / "protocol"
 #: with the units of `protocol/` that program is.
 PROGRAMS = {
     ROOT / "packages" / "hmz-flowrt" / "src" / "hmz": ("flow",),
-    ROOT / "packages" / "hmz-daemon" / "src" / "hmz": (
+    ROOT / "packages" / "hmz-daemon" / "src": (
         "daemon",
         "connector",
         "envdriver",
         "harnessdriver",
         "sdk",
     ),
-    ROOT / "packages" / "hmz-coganchor" / "src" / "hmz": ("coganchor", "daemon"),
+    # The library and the driver host still hold code that only the daemon ran, such as
+    # fetching the price list, which its manifest states.
+    ROOT / "packages" / "hmz-drivers" / "src": (
+        "daemon",
+        "envdriver",
+        "harnessdriver",
+        "coganchor",
+    ),
     ROOT / "packages" / "hmz-connector" / "src": ("connector",),
     ROOT / "packages" / "hmz-cli" / "src" / "hmz": ("cli", "daemon", "connector"),
     ROOT / "packages" / "hmz-tui" / "src" / "hmz": (
@@ -49,7 +56,11 @@ PROGRAMS = {
         "connector",
     ),
     ROOT / "packages" / "hmz-web" / "src" / "hmz": ("web", "daemon", "connector"),
-    ROOT / "packages" / "hmz-coganchor" / "src": ("coganchor",),
+    ROOT / "packages" / "hmz-coganchor" / "src": (
+        "coganchor",
+        "daemon",
+        "harnessdriver",
+    ),
     ROOT / "packages" / "hmz-desktop" / "src-tauri" / "src": ("desktop",),
 }
 SOURCES = tuple(PROGRAMS)
@@ -107,6 +118,8 @@ NOT_CONNECTED = {
     "cli.devin.ai": "the install command of `devin`, shown to the user",
     # A link to the docs shown to the user or copied with diagnostics, which hmz never fetches.
     "humanfia.ai": "the documentation link shown to the user in daemon failure diagnostics",
+    # What pydantic ends its words with, which a refused budget is answered in.
+    "errors.pydantic.dev": "the help an error of validation names, shown to the user",
 }
 
 
@@ -231,7 +244,10 @@ def test_every_host_the_code_connects_to_is_listed() -> None:
             found.lower().rstrip(".")
             for found in HOST.findall(path.read_text(errors="replace"))
         }
-        if host not in NOT_CONNECTED and host not in listed[_program(path)]
+        # No name under `.test` leads anywhere (RFC 2606): the tests within a source file use them.
+        if not host.endswith(".test")
+        and host not in NOT_CONNECTED
+        and host not in listed[_program(path)]
     }
 
     assert not missing, (

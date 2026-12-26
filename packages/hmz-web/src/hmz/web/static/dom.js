@@ -246,7 +246,7 @@ export function moment(stamp) {
 /**
  * How long something has been going, as a box on the monitor says it: seconds under a minute,
  * minutes and seconds under an hour, hours and minutes above. The same rule as the terminal
- * interface's (`hmz.runtime.watching.monitor.lasting`), for clocks the page moves itself.
+ * interface's, for clocks the page moves itself.
  */
 export function lasting(seconds) {
   const s = Math.max(0, seconds)

@@ -4,9 +4,7 @@ A frontend -- an interface or a program -- reaches the runs of a workspace throu
 machine's daemon: a JSON-RPC session over its socket, saying `session.hello` and
 then `epic.attach`, whose `epic.event` notifications are the messages and whose calls to the
 epic are the requests. What is said to a chat is said by `chat.*`
-of the workspace and slot attached to, rather than to the epic. A
-frontend still holding runs in its own process (:func:`hmz.daemon.linked`) is handed the
-same :class:`Link`, so that it is written once.
+of the workspace and slot attached to, rather than to the epic.
 
 What it is told arrives in order, on a thread that is not the caller's: handed to a listener
 once one is set, and read by iterating the link until then. What it asks is answered on the
@@ -119,8 +117,7 @@ class Link:
     ) -> None:
         """Holds the two halves of how this frontend reaches the runs.
 
-        Made by :func:`reached`, :func:`remote` and :func:`hmz.daemon.linked`, which are what
-        a frontend asks for one.
+        Made by :func:`reached` and :func:`remote`, which are what a frontend asks for one.
 
         Args:
           asks: What carries one request and brings back its answer.

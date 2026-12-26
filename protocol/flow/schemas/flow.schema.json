@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://humanfia.ai/hmz/flow/flow.schema.json",
+  "title": "hmz.toml of a flow",
+  "description": "The hmz.toml at the root of a flow's directory, or of the one top-level directory of its archive, read as TOML. Keys not stated here are ignored, so that a file written for a later hmz of the same format reads in this one. Format 0 names Python functions hmz's own Python worker runs; format 1 names an executable. Both speak protocol/flow/openrpc.json.",
+  "type": "object",
+  "required": [
+    "format",
+    "type",
+    "id"
+  ],
+  "properties": {
+    "format": {
+      "enum": [
+        "0",
+        "1"
+      ],
+      "description": "The format, as a string: 0 for a Python flow, 1 for a standalone worker."
+    },
+    "type": {
+      "const": "flow"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]*$",
+      "description": "The flow: what -f <id>[:<KEY>] and hmz.flows.load name."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What it is shown as."
+    },
+    "description": {
+      "type": "string",
+      "default": "",
+      "description": "One line about it."
+    },
+    "url": {
+      "type": "string",
+      "description": "Where it is published: git+<scheme>://<repository>[@<ref>][#<directory>], or an https:// URL of an archive."
+    },
+    "entries": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/entry"
+      },
+      "description": "Its entry points, by KEY."
+    }
+  },
+  "if": {
+    "required": [
+      "format"
+    ],
+    "properties": {
+      "format": {
+        "const": "0"
+      }
+    }
+  },
+  "then": {
+    "$ref": "#/$defs/format0"
+  },
+  "else": {
+    "$ref": "#/$defs/format1"
+  },
+  "$defs": {
+    "entry": {
+      "type": "object",
+      "properties": {
+        "function": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*:[A-Za-z_][A-Za-z0-9_]*$",
+          "description": "<module>:<attr>, the module a dotted path from the flow's directory, __init__ its own __init__.py: a function decorated with hmz.flows.flow. Format 1 needs it only where another flow calls the entry with hmz.flows.load."
+        },
+        "name": {
+          "type": "string",
+          "default": "",
+          "description": "What it is shown as."
+        },
+        "description": {
+          "type": "string",
+          "default": "",
+          "description": "One line about it."
+        }
+      }
+    },
+    "format0": {
+      "required": [
+        "name",
+        "entries"
+      ],
+      "properties": {
+        "entries": {
+          "minProperties": 1,
+          "additionalProperties": {
+            "required": [
+              "function"
+            ]
+          }
+        }
+      }
+    },
+    "format1": {
+      "required": [
+        "exec"
+      ],
+      "properties": {
+        "exec": {
+          "type": "object",
+          "required": [
+            "command"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "Argv of the worker, started in the flow's directory."
+            },
+            "setup": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "A command run once in the flow's directory when it is installed."
+            }
+          }
+        }
+      }
+    }
+  }
+}

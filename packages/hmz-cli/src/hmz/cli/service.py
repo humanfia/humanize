@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import importlib
 import json
 import os
 import re
@@ -11,31 +10,16 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-from .tree import DONE, REFUSED, UNREAD, missing_plugin
+from hmz.cli._internal.reach import daemon as daemon_bin
 
-if TYPE_CHECKING:
-    from types import ModuleType
+from .ctl import missing_daemon
+from .tree import DONE, REFUSED, UNREAD
 
 __all__ = ["LABEL", "service"]
 
-#: The daemon's own process, handed off to by name: it ships with `hmz-daemon`.
-_SERVING = "hmz.daemon.serving"
-
 #: The launchd agent's label, and so its file's name.
 LABEL = "ai.humanfia.hmz.daemon"
-
-
-def _serving() -> ModuleType | None:
-    try:
-        return importlib.import_module(_SERVING)
-    except ModuleNotFoundError as missing:
-        from hmz.sdk.running import absent
-
-        if not absent(missing, _SERVING):
-            raise
-        return None
 
 
 def _hmz() -> Path:
@@ -52,6 +36,21 @@ def _hmz() -> Path:
         missing = "no hmz is on PATH" if ran.endswith(".py") else f"{ran} cannot be run"
         raise ValueError(f"no hmz command for the service to run: {missing}")
     return Path(found).absolute()
+
+
+def _recorded() -> dict[str, str | None]:
+    """What the service is given of its installer's environment, None for what it left unset.
+
+    A service manager's own `PATH` has none of a user's directories, where `hmz-connector` is
+    put. The entries that are not whole paths are left out, as every start leaves them out.
+    """
+    from hmz.cli._internal.places import location_environment
+
+    recorded = location_environment()
+    entries = os.environ.get("PATH", "").split(os.pathsep)
+    if path := os.pathsep.join(one for one in entries if Path(one).is_absolute()):
+        recorded["PATH"] = path
+    return recorded
 
 
 def _service_argv(hmz: Path, unset: tuple[str, ...] = ()) -> list[str]:
@@ -85,7 +84,12 @@ def _plist(hmz: Path, locations: dict[str, str | None]) -> bytes:
 
 
 def _unit(hmz: Path, locations: dict[str, str | None]) -> bytes:
-    """The systemd user unit running `hmz serve`."""
+    """The systemd user unit running `hmz serve`.
+
+    Only that process is systemd's to end: it ends the connectors and the daemon it started, and
+    the runners go on for the next daemon. Where it is ended by force, the connectors end with it,
+    and the next one looks after the daemon.
+    """
 
     def word(value: str) -> str:
         return json.dumps(value.replace("%", "%%"), ensure_ascii=False)
@@ -108,6 +112,8 @@ Description=hmz service
 {environment}
 ExecStart={start}
 Restart=always
+RestartSec=5
+KillMode=process
 
 [Install]
 WantedBy=default.target
@@ -167,10 +173,8 @@ def _manage(*, install: bool, as_json: bool) -> int:
         return REFUSED
 
     if install:
-        from hmz.cli._internal.places import location_environment
-
         try:
-            definition = render(_hmz(), location_environment())
+            definition = render(_hmz(), _recorded())
             at.parent.mkdir(parents=True, exist_ok=True)
             at.write_bytes(definition)
         except (OSError, ValueError) as why:
@@ -282,10 +286,8 @@ def service(argv: list[str]) -> int:
 
     args = parser.parse_args(argv)
     if args.doing == "install":
-        if _serving() is None:
-            return missing_plugin(
-                "service install", "hmz-daemon", "daemon", as_json=args.json
-            )
+        if daemon_bin.found() is None:
+            return missing_daemon("service install", as_json=args.json)
         return _manage(install=True, as_json=args.json)
     if args.doing == "uninstall":
         return _manage(install=False, as_json=args.json)

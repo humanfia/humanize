@@ -315,7 +315,7 @@ class SessionRead(Sheet[None]):
 
         Args:
           named: The session, as `<agent>/<n>`.
-          actions: What it did, as :meth:`hmz.runtime.Epics.transcripts` says it.
+          actions: What it did, as the daemon says it.
         """
         super().__init__()
         self._named = named

@@ -1,0 +1,184 @@
+asyncapi: 3.0.0
+info:
+  title: Humanize HarnessDriver Stdio Transport
+  version: 1.0.0
+  description: |
+    JSON-RPC 2.0 between the hmz process that drives agents of a harness, called the owner, and
+    one harness-driver process it started, over the driver's standard input and output. Both
+    sides send requests and notifications. Methods, results and error kinds are openrpc.json's.
+
+    Framing: one compact UTF-8 JSON object per line, ended by LF, at most 16777216 bytes with
+    the LF. A value that would make a line longer goes by reference (blob.create of openrpc.json).
+    A longer line is read past and answered error 413 with id null; an answer that would be
+    longer is replaced by error 413 for its id. A line that is no JSON is answered -32700 with id
+    null, and a batch -32600. None of these ends the conversation. Standard error is a log and
+    carries nothing of the protocol.
+
+    Concurrency: neither side waits for earlier calls before it sends another, and answers come
+    in any order. Each side numbers its own requests, so one id may stand for a call of each;
+    an id is unused until its last call was answered. While a call waits, its callee goes on
+    reading: the answers to its own calls come on the same pipe. Either side logs and drops a
+    line that is no message of this document or answers no call of its own; a result that is not
+    as openrpc.json states fails its call as HarnessUnrecoverable.
+
+    Lifetime: driver.hello comes first. One process serves every session its owner opens of one
+    package, for as many runs as the owner holds. End of standard input tells it to interrupt
+    every turn, end every CLI it runs, and exit 0.
+
+    Starting: the process has its owner's environment, and runs in a session of its own, so that
+    an interrupt or a signal to the owner's process group does not cut that ending short. No
+    other process is handed the owner's ends of the two pipes, which would keep the end of input
+    from coming.
+  license:
+    name: Apache-2.0
+
+defaultContentType: application/json
+
+servers:
+  stdio:
+    host: localhost
+    protocol: stdio
+    description: |
+      Inherited pipes of the driver process: for a format 1 package `[exec].command`, started in
+      the package's directory; for a format 0 package, and for each of Humanize's own drivers,
+      `<python> -Pm hmz.drivers`, <python> being the interpreter hmz-drivers is installed for,
+      started in its owner's working directory. That host keeps the two pipes to itself: what a
+      driver, or a command it starts, reads as its standard input is empty, and what it writes to
+      its standard output goes to standard error.
+
+channels:
+  rpc:
+    address: null
+    description: The two pipes.
+    messages:
+      call:
+        $ref: '#/components/messages/Call'
+      response:
+        $ref: '#/components/messages/Response'
+      cancel:
+        $ref: '#/components/messages/Cancel'
+      turnEvent:
+        $ref: '#/components/messages/TurnEvent'
+      turnUsage:
+        $ref: '#/components/messages/TurnUsage'
+
+operations:
+  serveCall:
+    action: receive
+    summary: A method of openrpc.json whose x-direction is owner-to-driver.
+    channel:
+      $ref: '#/channels/rpc'
+    messages:
+      - $ref: '#/channels/rpc/messages/call'
+    reply:
+      channel:
+        $ref: '#/channels/rpc'
+      messages:
+        - $ref: '#/channels/rpc/messages/response'
+  callOwner:
+    action: send
+    summary: A method of openrpc.json whose x-direction is driver-to-owner.
+    channel:
+      $ref: '#/channels/rpc'
+    messages:
+      - $ref: '#/channels/rpc/messages/call'
+    reply:
+      channel:
+        $ref: '#/channels/rpc'
+      messages:
+        - $ref: '#/channels/rpc/messages/response'
+  receiveCancel:
+    action: receive
+    channel:
+      $ref: '#/channels/rpc'
+    messages:
+      - $ref: '#/channels/rpc/messages/cancel'
+  sendCancel:
+    action: send
+    channel:
+      $ref: '#/channels/rpc'
+    messages:
+      - $ref: '#/channels/rpc/messages/cancel'
+  sendTurnNotification:
+    action: send
+    channel:
+      $ref: '#/channels/rpc'
+    messages:
+      - $ref: '#/channels/rpc/messages/turnEvent'
+      - $ref: '#/channels/rpc/messages/turnUsage'
+
+components:
+  messages:
+    Call:
+      name: call
+      payload:
+        type: object
+        required: [jsonrpc, id, method]
+        additionalProperties: false
+        properties:
+          jsonrpc: { const: '2.0' }
+          id: { type: [string, integer] }
+          method: { type: string }
+          params: { type: object }
+    Response:
+      name: response
+      payload:
+        type: object
+        required: [jsonrpc, id]
+        additionalProperties: false
+        properties:
+          jsonrpc: { const: '2.0' }
+          id: { type: [string, integer, 'null'] }
+          result: { type: object }
+          error:
+            type: object
+            required: [code, message, data]
+            additionalProperties: false
+            properties:
+              code: { type: integer }
+              message: { type: string }
+              data:
+                $ref: './openrpc.json#/components/schemas/ErrorData'
+        oneOf:
+          - required: [result]
+          - required: [error]
+    Cancel:
+      name: rpc.cancel
+      summary: A caller gives its call up; that id is still answered once, as openrpc.json states.
+      payload:
+        type: object
+        required: [jsonrpc, method, params]
+        additionalProperties: false
+        properties:
+          jsonrpc: { const: '2.0' }
+          method: { const: rpc.cancel }
+          params:
+            type: object
+            required: [id]
+            additionalProperties: false
+            properties:
+              id: { type: [string, integer] }
+    TurnEvent:
+      name: turn.event
+      summary: One thing the agent said, in order; none follows its turn's response.
+      payload:
+        type: object
+        required: [jsonrpc, method, params]
+        additionalProperties: false
+        properties:
+          jsonrpc: { const: '2.0' }
+          method: { const: turn.event }
+          params:
+            $ref: './openrpc.json#/components/schemas/Event'
+    TurnUsage:
+      name: turn.usage
+      summary: All one attempt has spent so far; one may follow its turn's response.
+      payload:
+        type: object
+        required: [jsonrpc, method, params]
+        additionalProperties: false
+        properties:
+          jsonrpc: { const: '2.0' }
+          method: { const: turn.usage }
+          params:
+            $ref: './openrpc.json#/components/schemas/Charge'

@@ -52,141 +52,33 @@ ALLOWED: dict[str, set[str]] = {
     # CogAnchor: self-contained; owns its own `_internal` helpers.
     "hmz.coganchor": set(),
     # What is true of one coding agent CLI: re-exported from coganchor for harness drivers.
-    "hmz.harnessdrivers.profile": {"hmz.coganchor", "hmz.daemon._internal"},
+    "hmz.harnessdrivers.profile": {"hmz.coganchor", "hmz.drivers._internal"},
     # The harness driver interface, declared in coganchor and handed out here with the engine
     # a driver is written with, and the session readers a trace is made of.
     "hmz.harnessdrivers": {
         "hmz.coganchor",
-        "hmz.daemon._internal",
-        "hmz.runtime.tracing",
+        "hmz.drivers._internal",
+        "hmz.drivers.tracing",
     },
     # Humanize's own harness drivers, each found and loaded as any other is: the interface
-    # and the engine, and daemon's internal helpers.
-    "hmz.harnessdrivers.builtin": {"hmz.daemon._internal", "hmz.harnessdrivers"},
-    # Which harness drivers there are, read off their `hmz.toml`, and loading one: registered
-    # with coganchor's seam, its dependencies installed as an env driver's are.
-    "hmz.runtime.harnessdriving": {
-        "hmz.coganchor",
-        "hmz.daemon._internal",
-        "hmz.runtime.envdriving",
-        "hmz.runtime.flowing.manifest",
-    },
-    # An env driver, imported and called here: the driver API's models, and the flow API's
-    # errors a driver raises, raised again here.
-    "hmz.runtime": {"hmz.daemon._internal", "hmz.envdrivers", "hmz.flows"},
-    "hmz.runtime.kept": {"hmz.coganchor.backends", "hmz.daemon._internal"},
-    "hmz.runtime.settings": {"hmz.daemon._internal", "hmz.runtime.kept"},
-    "hmz.runtime.epic": {
-        "hmz.coganchor",
-        "hmz.daemon._internal",
-        "hmz.runtime.tracing",
-    },
-    # The files a flow produced: the bytes kept beside the record, and the record of each.
-    "hmz.runtime.artifacts": {
-        "hmz.coganchor",
-        "hmz.daemon._internal",
-        "hmz.runtime.epic",
-    },
-    "hmz.runtime.tracing": {"hmz.coganchor", "hmz.daemon._internal"},
-    # A run read as it happens, which every frontend draws: the same figures in each of them.
-    "hmz.runtime.watching": {"hmz.coganchor", "hmz.daemon._internal"},
-    "hmz.runtime.exporting": {
-        "hmz.coganchor",
-        "hmz.daemon._internal",
-        "hmz.runtime.artifacts",
-        "hmz.runtime.epic",
-        "hmz.runtime.tracing",
-    },
-    # An epic backed up to git repositories as a bundle lays it out, behind everything else.
-    "hmz.runtime.backing": {
-        "hmz.daemon._internal",
-        "hmz.runtime.epic",
-        "hmz.runtime.exporting",
-        "hmz.runtime.settings",
-    },
-    "hmz.runtime.runner": {
-        "hmz.coganchor",
-        "hmz.daemon._internal",
-        "hmz.flows",
-        "hmz.runtime.backing",
-        "hmz.runtime.epic",
-        "hmz.runtime.flowing",
-        "hmz.runtime.kept",
-        "hmz.runtime.settings",
-    },
-    "hmz.runtime.flowing": {
-        "hmz.coganchor",
-        "hmz.daemon._internal",
-        # The env driver API's models, which a driver is called with.
-        "hmz.envdrivers",
-        "hmz.flows",
-        # Which env drivers there are, and what each serves: their packages' `hmz.toml`;
-        # and each imported into this process, which opens an `-e`'s environment.
-        "hmz.runtime.artifacts",
-        "hmz.runtime.envdriving",
-        "hmz.runtime.epic",
-    },
-    # A chat: one agent and one conversation, run on the same plumbing an epic is.
-    "hmz.runtime.chatting": {
-        "hmz.coganchor",
-        "hmz.daemon._internal",
-        "hmz.flows",
-        "hmz.runtime.backing",
-        "hmz.runtime.epic",
-        "hmz.runtime.flowing",
-        "hmz.runtime.kept",
-        "hmz.runtime.runner",
-        "hmz.runtime.settings",
-    },
-    # What a flow imports (`hmz-flowrt`): nothing outside `hmz.flows` -- the engine registers
-    # itself with the flow API.
-    "hmz.flows": set(),
-    # What an env driver imports: the interface, daemon's internal helpers, and the flow API's
-    # errors it raises as its own.
-    "hmz.envdrivers": {"hmz.daemon._internal", "hmz.flows"},
+    # and the engine, and the drivers' internal helpers.
+    "hmz.harnessdrivers.builtin": {"hmz.drivers._internal", "hmz.harnessdrivers"},
+    # What an env driver imports: the interface, the drivers' internal helpers, and the flow
+    # API's errors it raises as its own.
+    "hmz.envdrivers": {"hmz.drivers._internal", "hmz.flows"},
     # Humanize's own env drivers, each a package found and run as any other is: the
     # interface, and coganchor's machines, targets and roads each reaches its machines through.
     "hmz.envdrivers.builtin": {
         "hmz.coganchor",
-        "hmz.daemon._internal",
+        "hmz.drivers._internal",
         "hmz.envdrivers",
         "hmz.flows",
     },
-    "hmz.runtime.doing": {
-        "hmz.coganchor",
-        "hmz.daemon._internal",
-        "hmz.envdrivers",
-        "hmz.flows",
-        "hmz.runtime.artifacts",
-        "hmz.runtime.backing",
-        "hmz.runtime.chatting",
-        "hmz.runtime.envdriving",
-        "hmz.runtime.epic",
-        "hmz.runtime.exporting",
-        "hmz.runtime.flowing",
-        "hmz.runtime.kept",
-        "hmz.runtime.runner",
-        "hmz.runtime.settings",
-        "hmz.runtime.tracing",
-    },
-    # Daemon's private internal layers (`atomic`, `memory`, `migration`, `model`, `places`,
-    # `reach`, `rpc`, `settings`, `telemetry`, `trust`, `where`, `words`), plus public
-    # boundary type re-exports from `hmz.flows` and `hmz.coganchor.types`.
-    "hmz.daemon._internal": {"hmz.coganchor.types", "hmz.flows"},
-    # One endpoint per machine: NDJSON and JSON-RPC, the secrets it accepts, the carriers it
-    # listens on, and the settings that name them; the runs themselves are the runtime's.
-    "hmz.daemon": {
-        "hmz.coganchor",
-        "hmz.daemon._internal",
-        "hmz.runtime",
-    },
-    # The methods a daemon serves beyond epics and sessions, each family through what keeps it.
-    "hmz.daemon.api": {
-        "hmz.coganchor",
-        "hmz.daemon",
-        "hmz.daemon._internal",
-        "hmz.runtime",
-    },
+    # The process drivers run in: finding, loading and calling them.
+    "hmz.drivers": {"hmz.coganchor", "hmz.envdrivers", "hmz.flows"},
+    "hmz.drivers._internal": {"hmz.coganchor.types", "hmz.flows"},
+    # What a flow imports (`hmz-flowrt`): nothing outside `hmz.flows`.
+    "hmz.flows": set(),
     # Standalone TUI: owns its own `_internal` helpers and imports nothing from any other package.
     "hmz.tui": set(),
     # The command line: a client of the daemon through the public `hmz.sdk` API, plus its own
@@ -204,12 +96,11 @@ ALLOWED: dict[str, set[str]] = {
 SPLIT: dict[str, tuple[str, ...]] = {
     "flowrt": ("hmz.flows",),
     "coganchor": ("hmz.coganchor",),
-    "daemon": (
-        "hmz.daemon",
+    "drivers": (
+        "hmz.drivers",
         "hmz.envdrivers",
         "hmz.harnessdrivers",
         "hmz.harnessdrivers.profile",
-        "hmz.runtime",
     ),
     "sdk": ("hmz.sdk",),
     "cli": ("hmz.cli",),
@@ -219,29 +110,20 @@ SPLIT: dict[str, tuple[str, ...]] = {
 
 #: Direct distribution dependencies permitted between packages in `SPLIT`.
 DEPENDS: dict[str, frozenset[str]] = {
-    "daemon": frozenset({"flowrt", "coganchor"}),
+    "drivers": frozenset({"flowrt", "coganchor"}),
     "cli": frozenset({"sdk"}),
 }
 
 #: The hand-offs across the split: each the module that makes it and the module it reaches, by
-#: `import_module` of a name written out, the first time what it reaches is needed -- an
-#: optional distribution above, which a program that never needs it may not have, and which says
-#: what to install where it is not there. Exactly these: a module of the same layer, another
-#: module of the same distribution, `__import__`, and an import statement of the same module, are
-#: none, and one no longer made comes off.
+#: `import_module` of a name written out, the first time what it reaches is needed.
 HANDOFFS: frozenset[tuple[str, str]] = frozenset(
     {
-        # A flow defined or loaded before any engine registered itself: Humanize's own.
-        ("hmz.flows.engine", "hmz.runtime.flowing.engine"),
         # Harness driver registry lazily loaded by coganchor when needed.
-        ("hmz.coganchor.harnessed", "hmz.runtime.harnessdriving"),
+        ("hmz.coganchor.harnessed", "hmz.drivers.harnessdriving"),
         # `hmz tui` opening the terminal interface.
         ("hmz.cli.tui", "hmz.tui"),
         # `hmz web`: the page's server, and the origins it answers.
         ("hmz.cli.web", "hmz.web"),
-        # `hmz ctl run` and `hmz service install`: the local Unix-socket daemon process.
-        ("hmz.cli.ctl", "hmz.daemon.serving"),
-        ("hmz.cli.service", "hmz.daemon.serving"),
     }
 )
 
@@ -725,13 +607,15 @@ def _imports() -> dict[str, frozenset[str]]:
 
 def test_the_tree_is_read_at_all() -> None:
     """A moved test reading an empty tree would pass every rule below."""
-    assert "hmz.runtime.flowing.engine" in _imports()
+    assert "hmz.flows.engine" in _imports()
     assert not (ROOT / "packages" / "hmz-core").exists()
+    assert (ROOT / "packages" / "hmz-daemon" / "Cargo.toml").is_file()
+    assert (ROOT / "packages" / "hmz-coganchor" / "Cargo.toml").is_file()
     for marker in (
         "packages/hmz-flowrt/src/hmz/flows/py.typed",
         "packages/hmz-sdk-python/src/hmz/sdk/py.typed",
-        "packages/hmz-daemon/src/hmz/daemon/py.typed",
         "packages/hmz-coganchor/src/hmz/coganchor/py.typed",
+        "packages/hmz-drivers/src/hmz/drivers/py.typed",
         "packages/hmz-cli/src/hmz/cli/py.typed",
         "packages/hmz-tui/src/hmz/tui/py.typed",
         "packages/hmz-web/src/hmz/web/py.typed",
@@ -865,7 +749,7 @@ def test_every_hand_off_across_the_split_is_one_handoffs_lists() -> None:
     assert made == HANDOFFS
 
 
-_ENGINE = "hmz.runtime.flowing.engine"
+_HANDOFF_TARGET = "hmz.tui"
 
 
 @pytest.mark.parametrize(
@@ -873,46 +757,34 @@ _ENGINE = "hmz.runtime.flowing.engine"
     [
         # The hand-off `HANDOFFS` lists, which is all it excuses.
         (
-            "hmz.flows.engine",
-            f"import importlib\nimportlib.import_module('{_ENGINE}')",
+            "hmz.cli.tui",
+            f"import importlib\nimportlib.import_module('{_HANDOFF_TARGET}')",
             set[str](),
         ),
         # An import statement of the same module beside it.
         (
-            "hmz.flows.engine",
-            f"import importlib\nimport {_ENGINE}\nimportlib.import_module('{_ENGINE}')",
-            {_ENGINE},
+            "hmz.cli.tui",
+            (
+                f"import importlib\nimport {_HANDOFF_TARGET}\n"
+                f"importlib.import_module('{_HANDOFF_TARGET}')"
+            ),
+            {_HANDOFF_TARGET},
         ),
         # `__import__`, which is no hand-off, alone and beside one.
-        ("hmz.flows.engine", f"__import__('{_ENGINE}')", {_ENGINE}),
+        ("hmz.cli.tui", f"__import__('{_HANDOFF_TARGET}')", {_HANDOFF_TARGET}),
         (
-            "hmz.flows.engine",
-            f"import importlib\nimportlib.import_module('{_ENGINE}')\n__import__('{_ENGINE}')",
-            {_ENGINE},
-        ),
-        # A key looked up in a table, beside a hand-off of what it holds.
-        (
-            "hmz.flows.engine",
+            "hmz.cli.tui",
             (
-                f"from importlib import import_module\n_WRITTEN = {{'e': '{_ENGINE}'}}\n"
-                f"import_module('{_ENGINE}')\n"
-                "def __getattr__(name):\n"
-                "    where_ = _WRITTEN.get(name)\n"
-                "    return import_module(where_)\n"
+                f"import importlib\nimportlib.import_module('{_HANDOFF_TARGET}')\n"
+                f"__import__('{_HANDOFF_TARGET}')"
             ),
-            {_ENGINE},
+            {_HANDOFF_TARGET},
         ),
         # Another module of the same layer.
         (
-            "hmz.flows.agents",
-            f"import importlib\nimportlib.import_module('{_ENGINE}')",
-            {_ENGINE},
-        ),
-        # Another module beside the one it reaches.
-        (
-            "hmz.flows.engine",
-            "import importlib\nimportlib.import_module('hmz.runtime.flowing.loading')",
-            {"hmz.runtime.flowing.loading"},
+            "hmz.cli.ctl",
+            f"import importlib\nimportlib.import_module('{_HANDOFF_TARGET}')",
+            {_HANDOFF_TARGET},
         ),
     ],
 )
@@ -1116,7 +988,7 @@ def test_what_a_package_imports_beneath_it_is_imported_through_it() -> None:
         for source in _all_sources("__init__.py")
         if (beneath := _beneath(package := _module(source)))
     }
-    assert "hmz.runtime.epic.lines" in imports["hmz.runtime.epic"], imports
+    assert imports, "expected at least one package with internal re-exports"
     bypassed: dict[str, set[str]] = {}
     for source in _all_sources():
         module, package = _module(source), _package(source)
@@ -1161,36 +1033,22 @@ def test_the_flow_api_names_nothing_outside_it() -> None:
 
 
 def test_the_flow_api_imports_by_name_only_its_default_engine() -> None:
-    """The one reach above it: Humanize's engine, for a program that never imported it."""
+    """Its own engine, for a program that defines a flow, and the modules of flows it loads."""
     dynamic: dict[str, set[str]] = {}
     flows_dir = ROOT / "packages" / "hmz-flowrt" / "src" / "hmz" / "flows"
     for source in sorted(flows_dir.rglob("*.py")):
         for node in ast.walk(ast.parse(source.read_text())):
             if isinstance(node, ast.Call) and _loader(node.func):
                 dynamic.setdefault(source.name, set()).add(ast.unparse(node))
-    assert dynamic == {"engine.py": {"importlib.import_module(DEFAULT)"}}, dynamic
-    assert DEFAULT == "hmz.runtime.flowing.engine"
-
-
-def test_the_engine_registers_itself_with_the_flow_api() -> None:
-    """What `flow`, `load`, `current_env` and `Outworlder.new` hand to, once it is imported."""
-    loaded = _loaded(
-        "import hmz.runtime.flowing.engine",
-        "from hmz.flows.engine import register",
-        "assert register(None) is not None",
-    )
-    assert "hmz.runtime.flowing.engine" in loaded
-
-
-def test_a_flow_defined_before_the_engine_is_imported_imports_it() -> None:
-    """A script handing `hmz.sdk` a flow of its own defines it with no engine imported yet."""
-    loaded = _loaded(
-        "from hmz.flows import flow",
-        "assert 'hmz.runtime.flowing.engine' not in sys.modules",
-        "async def fn(task): ...",
-        "flow(fn)",
-    )
-    assert "hmz.runtime.flowing.engine" in loaded
+    assert dynamic == {
+        "engine.py": {"importlib.import_module(DEFAULT)"},
+        # Each named by what a flow's package is imported as, which is never `hmz`.
+        "modules.py": {
+            "importlib.import_module(f'{held.name}.{dotted}')",
+            "importlib.import_module(f'{held.name}.{fullname}')",
+        },
+    }, dynamic
+    assert DEFAULT == "hmz.flows._internal.engine"
 
 
 def _loaded(*statements: str) -> set[str]:
@@ -1216,9 +1074,7 @@ def _loaded(*statements: str) -> set[str]:
     "front",
     [
         "hmz.flows",
-        "hmz.runtime",
         "hmz.coganchor",
-        "hmz.daemon",
         "hmz.sdk",
         "hmz.cli",
         "hmz.web",
@@ -1228,12 +1084,7 @@ def test_importing_a_layer_loads_no_other_layer(front: str) -> None:
     """Every cross-layer import is made inside the call that needs it, not at import."""
     loaded = _loaded(f"import {front}")
     assert front in loaded, "the probe imported nothing, so this checks nothing"
-    allowed_prefix = (
-        (front, "hmz.daemon._internal") if front == "hmz.runtime" else (front,)
-    )
-    assert loaded <= {"hmz"} | {
-        one for one in loaded if any(_covers(prefix, one) for prefix in allowed_prefix)
-    }, loaded
+    assert loaded <= {"hmz"} | {one for one in loaded if _covers(front, one)}, loaded
 
 
 def test_reading_a_run_line_loads_neither_the_interface_nor_the_daemon() -> None:

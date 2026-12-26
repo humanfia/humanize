@@ -1,0 +1,180 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "there is already a flow of your own called goal, at <root>/project/.hmz/flows/goal"
+   },
+   "method": "flows.fork",
+   "params": {
+    "flow": "@local/goal",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "there is already a flow of your own called many, at <root>/project/.hmz/flows/many"
+   },
+   "method": "flows.fork",
+   "params": {
+    "flow": "@local/many",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "there is no flow called many to copy"
+   },
+   "method": "flows.fork",
+   "params": {
+    "flow": "many",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "there is already a flow of your own called goal, at <root>/project/.hmz/flows/goal"
+   },
+   "method": "flows.fork",
+   "params": {
+    "flow": "@user/goal",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "there is no flow called @local/none to copy"
+   },
+   "method": "flows.fork",
+   "params": {
+    "flow": "@local/none",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "there is no flow called  to copy"
+   },
+   "method": "flows.fork",
+   "params": {
+    "flow": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "there is already a flow of your own called many, at <root>/project/.hmz/flows/many"
+   },
+   "method": "flows.fork",
+   "params": {
+    "flow": "<root>/project/.hmz/flows/many",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no directory <root>/gone."
+   },
+   "method": "flows.fork",
+   "params": {
+    "flow": "@local/many",
+    "workspace": "<root>/gone"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flows.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "flow": "",
+    "flows": [
+     {
+      "about": "all of goal",
+      "name": "@local/goal",
+      "whose": "local"
+     },
+     {
+      "about": "does",
+      "name": "@local/many:do",
+      "whose": "local"
+     },
+     {
+      "about": "plans",
+      "name": "@local/many:plan",
+      "whose": "local"
+     },
+     {
+      "about": "the user's",
+      "name": "@user/goal",
+      "whose": "user"
+     }
+    ],
+    "running": [],
+    "skipped": [
+     {
+      "at": "<root>/project/.hmz/flows/bad",
+      "whose": "local",
+      "why": "hmz.toml (flow): name: Field required; id: 'Bad' is not a flow id: [a-z][a-z0-9_-]*; entries: Field required"
+     },
+     {
+      "at": "<root>/project/.hmz/flows/zz/again",
+      "whose": "local",
+      "why": "<root>/project/.hmz/flows/goal is a flow called goal already"
+     }
+    ]
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/flows/deep/er/goal/__init__.py": {
+   "mode": "0o644",
+   "text": "# never run here\n"
+  },
+  "data/hmz/flows/deep/er/goal/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"flow\"\nid = \"goal\"\nname = \"goal\"\ndescription = \"all of goal\"\n[entries.main]\nfunction = \"__init__:main\"\ndescription = \"the user's\"\n"
+  }
+ },
+ "told": []
+}

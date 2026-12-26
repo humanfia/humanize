@@ -5,16 +5,17 @@
 # {flowverse:url} the url of a flowverse's hmz.toml or of a ref to a flowverse; {ref:url} the url of a ref
 # (`type = "ref"`) to a flow, an env driver or a harness driver; {env-driver:source} the source `envdrivers.install` names;
 # {harness-driver:source} the source `harnessdrivers.install` names;
-# {uv:index} a package index uv's own configuration (uv.toml, UV_INDEX_URL) names;
-# {rpc:machine} a machine `machines.check` (or deprecated `runtimes.check`) is given unsaved.
+# {uv:index} a package index uv's own configuration (uv.toml, UV_INDEX_URL) names.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 # {route:tmpdir} is TMPDIR or /tmp on the destination of the ssh or WSL stdio carrier
 # in asyncapi.yaml. Its csh login file is unlinked before any exports are written.
-# Only user, flowverse and built-in drivers are imported. Discovery in a workspace's
-# .hmz/{envdrivers,harnessdrivers}/ reads manifests only. Install copies the source.
-# Env drivers are imported into this process and its flow runners, each process opening
-# environments of a driver importing it: what protocol/envdriver/effects.yaml declares of
-# hmz.envdrivers and of Humanize's own drivers is declared here too, as this unit's own.
+# {python} is the Python interpreter of hmz-daemon(1), "FINDING PYTHON", and {python:site} the
+# directory its packages are in; {env:argv} a command a flow or a person runs in a `local` env.
+# This process and its runners load no driver and no flow. Those run in processes of their own,
+# whose effects are in the manifests of their units: protocol/envdriver/effects.yaml,
+# protocol/harnessdriver/effects.yaml and protocol/flow/effects.yaml. What reaches another
+# machine goes through coganchor (protocol/coganchor/effects.yaml). A workspace's
+# .hmz/{envdrivers,harnessdrivers}/ is read for its manifests only; installing copies the source.
 version: 1
 unit: daemon
 
@@ -44,10 +45,8 @@ filesystem:
     - ${TMPDIR}/hmz.*/**
     - ${HUMANIZE_HOME}/**  # read when checking for earlier homes
     - ${HOME}/.hmz/**
-    - ${HOME}/.ssh/config  # and the files it includes; never an identity file
-    - "{rpc:source}"  # an ssh config runtimes.discover names as its source, and the files it includes
-    - "{harness:home}/**"  # each harness's real home, where its driver's profile says (protocol/harnessdriver/effects.yaml names each built-in one's) or its variable moves it: copied into a virtual home, a session forked or carried on
-    - "{harness:runtime}"  # each harness's program, the tree it was installed in and what its driver names of its runtime besides, such as the versions its installer keeps: whether each is there and where its links lead, for the fence its agent is held to, which keeps them to reading
+    - "{harness:home}/**"  # each harness's real home: the session logs an epic's directory links to, read for a bundle or a backup
+    - "{harness:runtime}"  # each harness's program: whether it is there, and where its links lead
     - "{workspace}/**"
     - "{flow:dir}/**"
     - "{env:path}"  # a file named whole to a local env, links followed: by a flow's absolute or ~ path, or by any path a person opens in its panels, out of the workspace too
@@ -55,15 +54,14 @@ filesystem:
     - "{ref:url}/**"  # a flow, an env driver or a harness driver, or an archive of one, a ref names by its path
     - "{import:archive}"  # a .hmzepic a client uploads
     - bin/*/coganchor  # the builds beside the package hmz.coganchor
-    - envdrivers/builtin/**  # the env drivers shipped in the package hmz
-    - harnessdrivers/builtin/**  # the harness drivers shipped in the package hmz
-    - ${XDG_CONFIG_HOME}/uv/uv.toml  # by `uv`, installing an env driver's dependencies
+    - "{python:site}/hmz/{envdrivers,harnessdrivers}/builtin/*/hmz.toml"  # the manifests of Humanize's own drivers, in the package hmz-drivers
+    - /etc/machine-id  # which machine this is: the name of its directory under ${XDG_DATA_HOME}/hmz/ai/
+    - /dev/tty  # whether `run` has a terminal; opened, never read
+    - ${XDG_CONFIG_HOME}/uv/uv.toml  # by `uv`, making the environment of a remote flow worker: there, through coganchor
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`
+    - ${XDG_DATA_HOME}/uv/python/**  # by `uv`: a Python it downloads for a remote flow worker, there
     - "{env-driver:source}/**"  # a directory or archive `envdrivers.install` names by its path
     - "{harness-driver:source}/**"  # a directory or archive `harnessdrivers.install` names by its path
-    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the ssh control directory: whether it is this user's alone, before a control socket goes in it
-    - ${TMPDIR}/hmz-ssh-{uid}/  # the same
-    - /tmp/hmz-ssh-{uid}/  # the same
   write:
     - "{route:tmpdir}/hmz-login.*"
     - ${XDG_CONFIG_HOME}/hmz/settings.toml
@@ -77,13 +75,11 @@ filesystem:
     - "{env:path:parent}/.*.hmz-tmp"  # what it is written as first, beside it, then renamed over it
     - "{env:path}.part.gone.*/**"  # the directories of a tree a person removes in its panels, made writable where one is in the way
     - ${XDG_CACHE_HOME}/hmz/archives/**  # a flow archive unpacked, by its SHA-256
-    - ${XDG_CACHE_HOME}/hmz/envdrivers/**  # an env driver's dependencies, by `uv`, and an archive downloaded
-    - ${XDG_CACHE_HOME}/hmz/harnessdrivers/**  # a harness driver's dependencies, by `uv`
-    - ${XDG_CACHE_HOME}/hmz/flow-workers/**  # cached isolated Python flow worker virtual environments
+    - ${XDG_CACHE_HOME}/hmz/envdrivers/.downloads/**  # an archive of a driver downloaded
+    - ${XDG_CACHE_HOME}/hmz/flow-workers/**  # the environment of a remote flow worker and the files of its flow, on its machine, through coganchor
     - ${XDG_CACHE_HOME}/hmz/files/hmz.*/*  # a file carried over a session: an archive bundled, a trace gathered, the bytes a client writes
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache, and the builds of sdists it makes there
-    - "{harness:home}/{harness:kept-paths}/**"  # a session forked or carried on, not kept in an epic
-    - "{harness:home}/{harness:kept-paths}/**/.*.new"  # what each of its files is written as first, beside it
+    - ${XDG_DATA_HOME}/uv/python/**  # by `uv`: a Python it downloads for a remote flow worker, there
   create:
     - "{route:tmpdir}/hmz-login.*"
     - ${XDG_CONFIG_HOME}/hmz/**
@@ -91,21 +87,15 @@ filesystem:
     - ${XDG_STATE_HOME}/hmz/**
     - ${XDG_CACHE_HOME}/hmz/**
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`
+    - ${XDG_DATA_HOME}/uv/python/**  # by `uv`: a Python it downloads for a remote flow worker, there
     - ${XDG_RUNTIME_DIR}/hmz/**
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
-    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
-    - ${TMPDIR}/hmz-ssh-{uid}/
-    - /tmp/hmz-ssh-{uid}/  # the ssh env driver's ControlPath directory, where XDG_RUNTIME_DIR leaves too short a socket path
     - "{workspace}/**"
     - "{env:path}"  # that file, where it is new; a directory a person makes, or a path one moves something to, in its panels
     - "{env:path}.part.gone.*"  # a directory a person removes in its panels, moved aside first
     - "{env:path:ancestor}/"  # each directory missing above it, made by mkdir -p
     - "{env:path:parent}/.*.hmz-tmp"  # the temporary beside it
-    - "{harness:state}/"  # each directory a harness keeps its state in that is not there yet, made before a fenced turn of it so that the fence grants it
-    - "{harness:runtime}/"  # a store of a harness's own program that its driver names and the CLI fills on its first run, not there yet, directly in its state: made empty before a fenced turn on this machine, so that the fence keeps it to reading
-    - "{harness:home}/{harness:kept-paths}/**"  # a session forked or carried on, not kept in an epic: each of its files not there yet, and each directory missing on the way to one
-    - "{harness:home}/{harness:kept-paths}/**/.*.new"  # what each is written as first, beside it, then linked or renamed into place
   delete:
     - "{route:tmpdir}/hmz-login.*"
     - "{env:path:parent}/.*.hmz-tmp"  # that temporary, where it could not be renamed over the file
@@ -113,19 +103,15 @@ filesystem:
     - "{env:path}.part.gone.*/**"  # that directory moved aside, removed whole
     - ${XDG_DATA_HOME}/hmz/**
     - ${XDG_CACHE_HOME}/hmz/archives/.*/**  # a flow archive half unpacked
-    - ${XDG_CACHE_HOME}/hmz/envdrivers/*/.*/**  # an env driver's dependencies half installed
-    - ${XDG_CACHE_HOME}/hmz/harnessdrivers/*/.*/**  # a harness driver's dependencies half installed
     - ${XDG_CACHE_HOME}/hmz/envdrivers/.downloads/**  # an archive half downloaded
-    - ${XDG_CACHE_HOME}/hmz/flow-workers/**  # cached isolated Python flow worker virtual environments
+    - ${XDG_CACHE_HOME}/hmz/flow-workers/**  # the environment of a remote flow worker and the files of its flow, on its machine, through coganchor
     - ${XDG_CACHE_HOME}/hmz/files/hmz.*/  # a file carried over a session, with its directory, once its handle ends or the method it was given to has taken it
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`, pruning its own cache
     - ${XDG_STATE_HOME}/hmz/**
-    - ~/.local/state/hmz/envs/mirrors/**  # the slurm env driver's sweep, where XDG_STATE_HOME names no absolute path
     - ${XDG_RUNTIME_DIR}/hmz/**
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
     - "{workspace}/**"  # through a local env
-    - "{harness:home}/{harness:kept-paths}/**/.*.new"  # that temporary, once linked into place, or where it could not be put there
   tmpdir: true
 
 network:
@@ -146,20 +132,21 @@ network:
     - "https://{env-driver:source}"
     - "git+https://{harness-driver:source}"  # the same, for `harnessdrivers.install`
     - "https://{harness-driver:source}"
-    - https://pypi.org:443/simple/**  # by `uv`, for an env driver's dependencies
-    - https://files.pythonhosted.org:443/**  # by `uv`
+    - https://pypi.org:443/simple/**  # by `uv` or `pip`, for the environment of a remote flow worker
+    - https://files.pythonhosted.org:443/**  # the same
+    - https://github.com:443/astral-sh/python-build-standalone/releases/download/**  # by `uv venv --python`, where the machine of a remote flow worker lacks that Python
     - "https://{uv:index}"  # by `uv`: an index its own configuration names
     - "git+https://{settings:backup}"  # each backup target
-    - ssh://{settings:machines}:*  # ssh machines and targets, docker ssh endpoints, swarm nodes
-    - ssh://{rpc:machine}:*  # an ssh machine machines.check is given unsaved, by the ssh env driver's check
-    - "docker://{settings:machines}"  # tcp://{host}:{port}, ssh://..., a context, a Unix socket
+    - "git+ssh://{settings:backup}"  # the same, where its url is an ssh one
   listen:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/ai-*.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/ingress.sock  # local 0600 socket for untrusted connectors (`connector-tcp`, `connector-p2p`) after connector-side TLS-PSK termination and downgrade preamble (asyncapi.yaml `ingress`)
-    - unix://${TMPDIR}/hmz-{uid}/daemon.sock  # the same three, where the machine directory is there
+    - unix://${XDG_RUNTIME_DIR}/hmz/flow-*.sock  # 0600: the callback socket of a flow worker on this machine, a runner's for an epic or this process's to ask what a flow declares
+    - unix://${TMPDIR}/hmz-{uid}/daemon.sock  # the same four, where the machine directory is there
     - unix://${TMPDIR}/hmz-{uid}/ai-*.sock
     - unix://${TMPDIR}/hmz-{uid}/ingress.sock
+    - unix://${TMPDIR}/hmz-{uid}/flow-*.sock
 
 env:
   read:
@@ -179,10 +166,9 @@ env:
     - UV_TOOL_BIN_DIR
     - CUDA_VISIBLE_DEVICES
     - WSL_DISTRO_NAME
-    - DOCKER_HOST
     - GIT_SSH_COMMAND
     - GIT_SSH
-    - HMZ_FLOW_CALLBACK  # remote flow worker callback socket and token
+    - HMZ_PYTHON  # the interpreter flows and drivers run on
     - NO_PROXY
     - USER
     - LOGNAME
@@ -200,8 +186,8 @@ env:
     - TMPDIR  # the caller's effective temporary directory when the machine directory uses it
     - PATH  # the login shell's under serve; and its own as the daemon and each flow runner start, its empty and relative entries dropped, the system's standard search path where it is unset or none is left
     - HUMANIZE_AICHAN_LINK
-    # dynamic env var pattern: {account:variables} # set from the account; every other of its kind removed
-    # dynamic env var pattern: {harness:home-var} # each harness's home variable, as its driver's profile names it, pointed at a virtual home
+    - HMZ_PYTHON  # the interpreter this daemon found, handed to its runners
+    - HMZ_FLOW_CALLBACK  # `<token>:<socket>`, handed to a flow worker
     - GIT_TERMINAL_PROMPT
     - GIT_SSH_COMMAND
     - GIT_OPTIONAL_LOCKS
@@ -213,14 +199,6 @@ env:
     - GIT_COMMITTER_EMAIL
     - GIT_ALLOW_PROTOCOL  # empty, for git looking at the workspace of a run imported here: no transport allowed
     - GIT_NO_LAZY_FETCH  # the same: nothing a partial clone left out fetched
-    - DOCKER_HOST  # removed, for an endpoint other than the default
-    - DOCKER_CONTEXT
-    - DOCKER_TLS
-    - DOCKER_TLS_VERIFY
-    - DOCKER_CERT_PATH
-    - HOME  # /tmp, in an env's container
-    - NVIDIA_VISIBLE_DEVICES
-    - SSH_ASKPASS_REQUIRE
 
 subprocess:
   exec:
@@ -230,32 +208,30 @@ subprocess:
     - mktemp  # the private file for the csh/tcsh stdio carrier
     - rm  # unlink that file on its destination
     - getconf  # its PATH query supplies the standard search path on a csh/tcsh stdio destination
-    - "{python}"  # the installed version check (`-Pc`), the daemon itself (`hmz ctl`) and its detached flow runners (`-Pm hmz.daemon.detached runner`, each in a session of its own, which writes and locks ${XDG_RUNTIME_DIR}/hmz/hosts/<key>.json)
-    - coganchor
-    - "{harness:program}"  # each harness's CLI, as its driver's profile names it (protocol/harnessdriver/effects.yaml names each built-in one's): started for a turn by the engine, and asked its version
+    - hmz-daemon  # itself: the detached daemon, and each `runner`, in a session of its own
+    - "{python}"  # `-Pm hmz.drivers`, the host of a format 0 or built-in driver; `-Pm hmz.flows.worker`, of a format 0 flow, for an epic or to ask what it declares; and `-Pc`, asking which release is installed now, and the version, implementation and platform `requires-python` and a driver's `site` go by
+    - "{plugin:exec}"  # the [exec].command of a format 1 env driver, harness driver or flow
+    - "{env:argv}"  # in a `local` env: what a flow or a person runs there
+    - coganchor  # the controller, for every other machine and every fence
+    - "{harness:program}"  # `--version` alone, for a bundle's manifest; its driver's host starts it for a turn
     - env  # serve reads NUL-delimited exports, and a csh/tcsh stdio carrier starts a clean shell
-    - ssh
-    - docker
-    - container
-    - sbatch
-    - srun
-    - squeue
-    - sinfo  # the slurm env driver's check
-    - "{target:argv}"  # the first word of an exec:// target's argv, a command run on it
-    - scancel
     - git
+    - ssh  # by `git`, for a repository or backup target reached over ssh
+    - uv  # `uv venv` and `uv pip install`, for a remote flow worker: there, through coganchor
+    - python3  # `-m venv` and its pip, the same where that machine has no uv
     - nvidia-smi  # this machine's GPUs, where an environment here is asked for them
-    - uv  # `uv pip install --target`, for an env driver's dependencies
-    - wslpath
+    - wslpath  # a Windows path given to runs.import inside WSL
+    - /usr/sbin/ioreg  # a Mac's IOPlatformUUID, as /etc/machine-id is on Linux
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock  # a flow runner dials it, says `runners.hello`, and redials once the daemon has gone
-    - "pipe://{python}"  # a flow runner says on a pipe that it runs, or why it could not
-    - signal://0  # an env driver's sharing.stale, to a machine's humanize.pid label: whether that process still exists, nothing sent
-    - signal://SIGTERM  # to a flow runner's process group, not gone 20 s after it was closed
-    - signal://SIGKILL  # to a flow runner's process group, not gone 20 s after that; to the ssh env driver's check's ssh, where it outlives its time or is cancelled
+    - "pipe://hmz-daemon"  # readiness pipe for detached daemon and runner startup
+    - "pipe://{python}"  # the standard input and output of a driver host
+    - "pipe://plugin"  # the same, of a format 1 package's process
+    - signal://0  # to a runner's recorded pid: whether it still runs, nothing sent
+    - signal://SIGTERM  # to a runner's process group, not gone 20 s after it was closed
+    - signal://SIGKILL  # to the same, not gone 20 s after that; to what is left of the group of a runner that died; to a flow worker still there 20 s after it was told to stop; to a command given up in a `local` env
     - signal://SIGHUP  # ignored
-    - pipe://ssh  # the ssh env driver's check's output, read; and `ssh -G`'s, which connection sharing reads
 
 system:
   clock: true
