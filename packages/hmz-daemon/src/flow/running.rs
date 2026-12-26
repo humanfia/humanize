@@ -1,8 +1,8 @@
 //! One epic as a host drives it: its flow run once it has begun, and all it made let go of.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
 use futures_util::future::join_all;
@@ -16,6 +16,7 @@ use super::declares::reads;
 use super::epic::Epic;
 use super::failing::{answered, failure};
 use super::loading::refused;
+use super::ready::Reloads;
 use super::starting::labeled;
 use super::steps::Steps;
 use super::tree::Call;
@@ -42,6 +43,8 @@ pub struct Flowing {
     /// Set once nothing of it is waited for.
     forced: CancellationToken,
     begun: AtomicBool,
+    /// What becomes of what its worker prints until it has loaded the flow, where that was told.
+    pub(super) reloads: OnceLock<Arc<Reloads>>,
 }
 
 impl Flowing {
@@ -56,6 +59,7 @@ impl Flowing {
             workers,
             forced: CancellationToken::new(),
             begun: AtomicBool::new(false),
+            reloads: OnceLock::new(),
         })
     }
 
@@ -215,7 +219,7 @@ impl Flowing {
         // Stopped as it starts, it is let start and ended: dropped halfway, what it had started
         // would be left behind.
         let ready = match self.starts().await {
-            Ok((worker, at, reloads)) => {
+            Ok((worker, at)) => {
                 let worker = started.insert(worker);
                 let ready = async {
                     let params = async {
@@ -223,7 +227,7 @@ impl Flowing {
                         self.params(&at).await
                     };
                     let params = params.await;
-                    if let Some(reloads) = reloads {
+                    if let Some(reloads) = self.reloads.get() {
                         let clock = &*epic.parts.clock;
                         reloads.ends(worker, clock, params.is_ok()).await;
                     }
@@ -496,6 +500,7 @@ impl Drop for Flowing {
             workers: self.workers.clone(),
             forced: CancellationToken::new(),
             begun: AtomicBool::new(true),
+            reloads: OnceLock::new(),
         };
         runtime.spawn(async move { never.closes_given().await });
     }

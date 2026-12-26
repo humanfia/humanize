@@ -3,13 +3,14 @@
 use std::io;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::pin::pin;
+use std::pin::{Pin, pin};
 use std::process::{ExitStatus, Stdio};
 use std::sync::Arc;
+use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
 use hmz_wire::line::{Read, longest, next};
-use tokio::io::{AsyncRead, BufReader};
+use tokio::io::{AsyncRead, BufReader, ReadBuf};
 use tokio::process::{Child, Command};
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -159,7 +160,10 @@ impl Worker {
         let pid = child.id().and_then(|one| i32::try_from(one).ok());
         let pid = pid.ok_or_else(|| unstarted("The worker of the flow ended as it started."))?;
         let (catches, asked) = mpsc::unbounded_channel();
-        let printing = tokio::spawn(passes(child.stdout.take(), prints, asked));
+        // One that went by itself was cut off in it: it may be what says why.
+        let fate = talk.fate();
+        let is_told = move || !matches!(*fate.borrow(), Fate::Stopped);
+        let printing = tokio::spawn(passes(child.stdout.take(), is_told, prints, asked));
         let (tells, ended) = watch::channel(false);
         tokio::spawn(attended((child, own), printing, talk.clone(), tells));
         Ok(Self {
@@ -277,15 +281,45 @@ impl Worker {
     }
 }
 
-/// Passes on what a worker prints, which is its standard output, a line at a time. Whoever `asked`
-/// is told once there is no more of it to be read just then.
+/// What a worker prints, with a last line that had no end given one where it `is_told`.
+struct Ending<R, F> {
+    from: R,
+    is_told: F,
+    is_open: bool,
+}
+
+impl<R: AsyncRead + Unpin, F: Fn() -> bool + Unpin> AsyncRead for Ending<R, F> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        into: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let held = into.filled().len();
+        ready!(Pin::new(&mut self.from).poll_read(cx, into))?;
+        if let Some(last) = into.filled()[held..].last() {
+            self.is_open = *last != b'\n';
+        } else if into.remaining() > 0 && std::mem::take(&mut self.is_open) && (self.is_told)() {
+            into.put_slice(b"\n");
+        }
+        Poll::Ready(Ok(()))
+    }
+}
+
+/// Passes on what a worker prints, which is its standard output, a line at a time, and what it
+/// printed last with no end to it where that `is_told`. Whoever `asked` is told once there is no more
+/// of it to be read just then.
 pub async fn passes(
     from: Option<impl AsyncRead + Unpin>,
+    is_told: impl Fn() -> bool + Unpin,
     prints: Prints,
     mut asked: mpsc::UnboundedReceiver<oneshot::Sender<()>>,
 ) {
     let Some(from) = from else { return };
-    let mut from = BufReader::new(from);
+    let mut from = BufReader::new(Ending {
+        from,
+        is_told,
+        is_open: false,
+    });
     loop {
         let mut line = pin!(next(&mut from, PRINTED, true));
         let line = loop {

@@ -77,8 +77,12 @@ pub async fn followed(
 ) {
     // Read as what a worker here prints is.
     let (mut printing, from) = tokio::io::duplex(1 << 16);
-    let printed = tokio::spawn(passes(Some(from), prints, mpsc::unbounded_channel().1));
-    let mut ends = true;
+    let printed = tokio::spawn(passes(
+        Some(from),
+        || true,
+        prints,
+        mpsc::unbounded_channel().1,
+    ));
     let mut how = "as its machine was lost".to_owned();
     while let Some((method, said)) = heard.recv().await {
         match method.as_str() {
@@ -89,9 +93,6 @@ pub async fn followed(
                     // Into the log of this process, as that of a worker here goes.
                     let _ = std::io::stderr().write_all(&data);
                     continue;
-                }
-                if let Some(last) = data.last() {
-                    ends = *last == b'\n';
                 }
                 let _ = printing.write_all(&data).await;
             }
@@ -106,9 +107,6 @@ pub async fn followed(
             "closed" => break,
             _ => {}
         }
-    }
-    if !ends {
-        let _ = printing.write_all(b"\n").await;
     }
     drop(printing);
     let _ = tokio::time::timeout(DRAINING, printed).await;
