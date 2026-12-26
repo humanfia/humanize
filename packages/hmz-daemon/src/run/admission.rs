@@ -187,7 +187,7 @@ impl Admission {
                 at: turn(agent),
                 strictness: strict.level,
                 permission: permission(&role.permission),
-                reach: reach.clone(),
+                reach: reach.of(&agent.harness),
                 probe: false,
             };
             own.push(grounds.checks.agent(check).await.map_err(turned_down)?);
@@ -237,7 +237,7 @@ impl Admission {
                     at: Turn::default(),
                     strictness: self.strict.level,
                     permission: permission(&role.permission),
-                    reach: self.reach.clone(),
+                    reach: self.reach.of(&agent.harness),
                     probe: false,
                 };
                 let checks = &*self.grounds.checks;
@@ -289,7 +289,7 @@ impl Admission {
                 at: turn(agent),
                 strictness: self.strict.level,
                 permission: permission(&role.permission),
-                reach: self.reach.clone(),
+                reach: self.reach.of(&agent.harness),
                 probe: true,
             };
             let told = self.grounds.checks.agent(check).await;

@@ -89,6 +89,32 @@ async fn req_hrndrv_020_every_route_is_asked() {
     assert!(bench.asked("double", "session.open").is_empty());
 }
 
+/// REQ-HRNDRV-020: an agent whose own harness works nowhere has no turn of it work on another
+/// machine, and one whose harness does has them all.
+#[tokio::test]
+async fn a_route_is_asked_where_the_agent_works() {
+    let mut roots = HashMap::new();
+    for (own, other) in [
+        ("double/m:high", "called/m:high"),
+        ("called/m:high", "double/m:high"),
+    ] {
+        roots.insert(own, vec![take(own), take(other)]);
+    }
+    let bench = Bench::new().walked(Book {
+        roots,
+        ..Book::default()
+    });
+    bench.installs("called", |said| said + "environment = false\n");
+    for (own, elsewhere) in [("double/m:high", true), ("called/m:high", false)] {
+        let agent = bench.agent(own).await;
+        agent.check(&admission()).await.unwrap();
+        for harness in ["double", "called"] {
+            let asked = bench.asked(harness, "agent.check").pop().unwrap();
+            assert_eq!(asked["elsewhere"], elsewhere, "{own} at {harness}");
+        }
+    }
+}
+
 /// A harness somebody added is run by the driver of its protocol, with the command they gave.
 #[tokio::test]
 async fn an_added_harness_is_driven_by_its_protocol() {
