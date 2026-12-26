@@ -26,7 +26,7 @@
 //! - [`checked`], [`picks_up`], [`foreign`], [`resumed`], [`attempted`]: what a run can pick up.
 //! - [`state`], [`replayable`]: what a resumable flow kept.
 
-mod copying;
+pub(crate) mod copying;
 mod files;
 mod going;
 mod json;

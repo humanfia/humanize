@@ -139,6 +139,7 @@ fn req_daemon_006_to_009_and_inv_daemon_004_machines_and_runtimes() {
         "[runtimes.ssh.lab]\nhost = \"lab.example\"\n",
     )
     .unwrap();
+    env.env_driver("ssh");
 
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
@@ -191,6 +192,7 @@ fn req_daemon_006_to_009_and_inv_daemon_004_machines_and_runtimes() {
 #[test]
 fn req_daemon_010_016_flow_env_and_manifests() {
     let env = IsolatedEnv::new();
+    env.env_driver("ssh");
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
     assert!(client.hello().get("result").is_some());
