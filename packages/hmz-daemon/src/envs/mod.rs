@@ -209,7 +209,7 @@ impl Envs for Environments {
         &self,
         spec: &str,
         need: &Need,
-        moved: &(dyn Fn(String) + Send + Sync),
+        moved: &(dyn Fn(String, String) + Send + Sync),
     ) -> Result<Arc<dyn EnvDriver>, Failure> {
         let (spec, mut onward) = spec::read(&self.places, &need.role, spec)?;
         if let Some(driver) = &need.driver {
@@ -222,7 +222,11 @@ impl Envs for Environments {
             match self.holds(&one, need).await {
                 Ok(env) => {
                     if !refused.is_empty() {
-                        moved(format!("{}; using {}", refused.join("; "), machine(&one)));
+                        let line = format!("{}; using {}", refused.join("; "), machine(&one));
+                        moved(
+                            line,
+                            driver::spelled(&one.driver, &one.provider, &one.workdir),
+                        );
                     }
                     return Ok(env);
                 }

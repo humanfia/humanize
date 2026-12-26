@@ -304,10 +304,6 @@ def ready(on: Side) -> dict[str, Any]:
     }  # fmt: skip
 
 
-#: What is the engine's to end and to write down, whatever is done in an environment.
-RECORDED = "what is recorded of how a run began, and the tokens told of"
-
-
 def over(on: Side, client: Session, sub: str) -> None:
     """Waits until a run has ended, for as long again after whatever a turn of it says."""
     while (
@@ -319,7 +315,7 @@ def over(on: Side, client: Session, sub: str) -> None:
     on.kept[:] = [one for one in on.kept if one.get("told", {}).get("type") != "calls"]
 
 
-@case(drives=True, due=RECORDED)
+@case(drives=True)
 def derives(on: Side) -> None:
     given = ready(on)
     client = on.start()
@@ -334,7 +330,7 @@ def derives(on: Side) -> None:
     client.call("runs.list", workspace=str(on.project))
 
 
-@case(drives=True, due=RECORDED)
+@case(drives=True)
 def gives_up(on: Side) -> None:
     given = ready(on)
     client = on.start()
@@ -343,7 +339,7 @@ def gives_up(on: Side) -> None:
     over(on, client, sub)
 
 
-@case(drives=True, due=RECORDED)
+@case(drives=True)
 def fenced(on: Side) -> None:
     """Of no golden: what a machine can hold a fence with is its own, and is told."""
     given = ready(on)
@@ -355,7 +351,7 @@ def fenced(on: Side) -> None:
     over(on, client, sub)
 
 
-@case(drives=True, due=RECORDED)
+@case(drives=True)
 def terminals(on: Side) -> None:
     given = ready(on)
     client = on.start()

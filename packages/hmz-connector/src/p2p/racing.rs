@@ -80,7 +80,8 @@ pub async fn dial(
     let mut errors = Vec::new();
     let answered = tokio::time::timeout(timeout, async {
         let mut set = JoinSet::new();
-        for medium in media {
+        for medium in &media {
+            let medium = Arc::clone(medium);
             let blob_c = blob.clone();
             let seed_c = seed.clone();
             let opens_c = opens.clone();
@@ -103,12 +104,16 @@ pub async fn dial(
         None
     })
     .await;
-    let why = errors.join("; ");
     let answer_blob = match answered {
         Ok(Some(reply)) => reply,
-        Ok(None) => bail!("No signaling medium answered ({why})"),
+        Ok(None) => bail!("No signaling medium answered ({})", errors.join("; ")),
         Err(_) => {
             let after = timeout.as_secs();
+            for medium in &media {
+                let trouble = medium.trouble().into_iter();
+                errors.extend(trouble.map(|why| format!("{}: {why}", medium.name())));
+            }
+            let why = errors.join("; ");
             let why = if why.is_empty() {
                 why
             } else {

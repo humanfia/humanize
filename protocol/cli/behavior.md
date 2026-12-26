@@ -165,6 +165,15 @@ WHERE the system is Linux, the connectors that `hmz serve` started SHALL end whe
 - **WHEN** `hmz serve` is sent `SIGKILL`
 - **THEN** the connector ends, and another `hmz serve` can listen on that port
 
+### Requirement: REQ-CLI-013 Routes of kind p2p through the connector
+
+WHEN a route of kind `p2p` is dialled, the CLI SHALL leave finding the daemon and the connection to it to `hmz-connector`, and open no connection of its own for it.
+
+#### Scenario: What the program itself connects to
+- **GIVEN** a daemon that is reached by `p2p` alone
+- **WHEN** a command is run on it
+- **THEN** the daemon answers, and every connection that leads off this machine is one of `hmz-connector`'s
+
 ## Invariants
 
 ### Invariant: INV-CLI-001 Stdout data purity

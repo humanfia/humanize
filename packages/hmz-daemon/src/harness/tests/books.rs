@@ -32,6 +32,18 @@ fn written(settings: &str) -> Bench {
     bench
 }
 
+/// REQ-HRNDRV-020: an agent given a nous is refused under that name, wherever it was to go first.
+#[tokio::test]
+async fn a_refusal_names_the_nous_an_agent_was_given() {
+    let bench = written(
+        "[nous.held.graph]\nstart = \"a\"\n[nous.held.graph.nodes.a]\n\
+         balance = \"usage\"\namong = { \"double/unfenced\" = 1 }\n",
+    );
+    let agent = bench.agent("held").await;
+    let why = agent.open(bench.opening()).await.err().unwrap();
+    assert_eq!(why.message, "worker=held: cannot put the fence up here");
+}
+
 fn rewrites(bench: &Bench, settings: &str) {
     let places = Places::under(bench.home.path());
     std::fs::write(places.settings_toml(), settings).unwrap();

@@ -6,12 +6,19 @@
 # beyond it is that flow's, and is in no manifest of hmz's. What a flow's envs, agents and
 # sessions do is done by the daemon and is in protocol/daemon/effects.yaml, as are starting the
 # worker, placing the files and installing what the worker needs.
+# What is marked `script` is done by no worker, but by a program of the user's that asks what a
+# flow it loaded declares; {workspace} is then its working directory, and {flowverse:url} the
+# directory a ref to a flowverse names by its path.
 version: 1
 unit: flow
 
 filesystem:
   read:
     - "{flow:dir}/**"  # its hmz.toml, its modules, imported, and `Face.file`, a relative path from the flow's own directory
+    - "{workspace}/.hmz/flows/**"  # script: the project's flows
+    - ${XDG_DATA_HOME}/hmz/flows/**  # script: the user's own flows, and refs to flowverses
+    - ${XDG_DATA_HOME}/hmz/flowverses/**  # script: installed flows
+    - "{flowverse:url}/**"  # script: a flowverse read in place
   write: []
   create: []
   delete: []
@@ -24,6 +31,8 @@ network:
 env:
   read:
     - HMZ_FLOW_CALLBACK  # the token and socket the worker reaches the daemon by
+    - XDG_DATA_HOME  # script: where those are
+    - HOME  # the same, and for a path that begins with `~`
   write: []
 
 subprocess:
