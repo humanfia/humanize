@@ -297,6 +297,7 @@ mod tests {
             name: "m".to_owned(),
             writes: false,
             reach_scope: "any".to_owned(),
+            refuses: false,
             params: vec![param_spec(&doc, &named)],
         };
         let checked = |params: Value| {
