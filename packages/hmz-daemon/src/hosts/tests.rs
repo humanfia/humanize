@@ -490,6 +490,28 @@ async fn req_daemon_026_the_next_daemon_settles_and_kills_nobody() {
     assert!(record.exists(), "the one that has the slot is let be");
 }
 
+/// REQ-DAEMON-025: a runner whose record is replaced while a daemon lists them is found all the
+/// same, by its lock.
+#[test]
+fn req_daemon_025_a_record_replaced_as_it_is_listed_is_found() {
+    let root = tempfile::tempdir().unwrap();
+    let at = |name: &str| root.path().join(name);
+    for one in [
+        "a.json",
+        "a.json.lock",
+        "b.json",
+        "gone.json.lock",
+        "a.sock",
+    ] {
+        fs::write(at(one), "").unwrap();
+    }
+    let listed = ["a.json.lock", "b.json", "gone.json.lock", "a.sock"];
+    let found = starting::records(listed.into_iter().map(at));
+    assert_eq!(found, [at("a.json"), at("b.json")].into());
+    let whole = fs::read_dir(root.path()).unwrap().flatten();
+    assert_eq!(starting::records(whole.map(|one| one.path())), found);
+}
+
 /// REQ-DAEMON-049, schemas/runner-record.schema.json: the record of a dead runner says that its
 /// group was killed for as long as its runs are not settled, and nothing is sent to the group of
 /// one that says so, whose runs are settled all the same.

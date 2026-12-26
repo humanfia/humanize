@@ -35,7 +35,10 @@ fn harness(root: &Path, says: &str) -> DiscoveredPlugin {
 /// Has the process of a command go on once its input ended, and says where it writes its number.
 fn lasting(root: &Path, command: &mut Vec<String>) -> PathBuf {
     let (pid, program) = (root.join("pid"), command.join(" "));
-    let script = format!("echo $$ > {}; {program}; sleep 60", pid.display());
+    let script = format!(
+        "echo $$ > {0}.new; mv {0}.new {0}; {program}; sleep 60",
+        pid.display()
+    );
     *command = vec!["sh".into(), "-c".into(), script];
     pid
 }

@@ -1,14 +1,88 @@
-"""The parser every command of `hmz` reads its line with."""
+"""The parser every command of `hmz` reads its line with, and the options before its name."""
 
 from __future__ import annotations
 
 import argparse
+import re
 import sys
-from typing import Any
+from typing import TYPE_CHECKING, Any, Final
 
 from .output import colours
 
-__all__ = ["Parser"]
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+__all__ = ["Parser", "leading", "targets"]
+
+#: The options hmz(1) lists that take a value, and those that take none.
+_VALUED: Final = ("-t", "--target", "-w", "--workspace")
+_SWITCHES: Final = (
+    "--json",
+    "-y",
+    "--yes",
+    "--no-color",
+    "-q",
+    "--quiet",
+    "-v",
+    "--verbose",
+)
+
+#: The length of an option of one letter, after which a word goes on with its value or the next.
+_SHORT: Final = 2
+
+
+def _value(word: str) -> bool:
+    """Whether a word is the value of the option before it, as `argparse` tells."""
+    return (
+        not word.startswith("-")
+        or word == "-"
+        or " " in word
+        or re.fullmatch(r"-\d+|-\d*\.\d+", word) is not None
+    )
+
+
+def leading(words: Sequence[str]) -> tuple[list[str], list[str]]:
+    """The options every command takes that a line begins with, as typed, and what is left.
+
+    Args:
+      words: The words after `hmz`, or after the name of a command.
+
+    Returns:
+      The two parts. The second begins with the first word that is no such option, but for
+      letters written as one word: each letter is a word of its own.
+
+    Raises:
+      ValueError: If one that takes a value has none.
+    """
+    given: list[str] = []
+    left = list(words)
+    while left:
+        word = left[0]
+        name = word.partition("=")[0] if word.startswith("--") else word[:_SHORT]
+        if word in _SWITCHES or (name in _VALUED and word != name):
+            given.append(left.pop(0))
+        elif name in _VALUED:
+            if len(left) == 1 or not _value(left[1]):
+                both = next(
+                    f"{short}/{full}"
+                    for short, full in zip(_VALUED[::2], _VALUED[1::2], strict=True)
+                    if name in (short, full)
+                )
+                raise ValueError(f"argument {both}: expected one argument")
+            given += [left.pop(0), left.pop(0)]
+        elif name in _SWITCHES and not word.startswith("--"):
+            given.append(name)
+            left[0] = f"-{word[_SHORT:]}"
+        else:
+            break
+    return given, left
+
+
+def targets(given: Sequence[str]) -> int:
+    """How many targets are named by what :func:`leading` split off."""
+    reads = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    reads.add_argument("-t", "--target", action="append", default=[])
+    return len(reads.parse_known_args(list(given))[0].target)
 
 
 class Parser(argparse.ArgumentParser):

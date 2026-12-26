@@ -553,6 +553,7 @@ async fn nothing_else_is_waited_for() {
     assert!(!is_gone(pid));
     soon(env.close()).await;
     assert!(soon(wanted).await.unwrap().is_err());
+    soon(double.is_quiet()).await;
 }
 
 #[tokio::test]
