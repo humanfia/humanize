@@ -634,3 +634,82 @@ fn req_daemon_047_a_repository_sent_on_to_plain_http_is_not_fetched() {
     assert_eq!(said["error"]["code"], 400, "{said}");
     assert!(!host.heard().contains(&"http".to_owned()));
 }
+
+/// `effects.yaml`, `subprocess`, and INV-DAEMON-001: git runs no hook for what is fetched, though
+/// the user's git looks for hooks among the files of the repository it is in.
+#[test]
+fn inv_daemon_001_no_hook_a_fetched_repository_holds_is_run() {
+    let home = Home::new();
+    let ran = home.at("ran");
+    let hooks = [
+        "post-checkout",
+        "post-index-change",
+        "reference-transaction",
+        "post-merge",
+        "fsmonitor",
+    ];
+    let holds = |at: &Path| {
+        for name in hooks {
+            let says = format!("#!/bin/sh\necho {name} >> '{}'\n", ran.display());
+            runnable(&at.join(".hooks").join(name), &says);
+        }
+        commits(at);
+    };
+    let (verse, pinned) = (home.at("verse"), home.at("y"));
+    put(&verse.join("hmz.toml"), VERSE);
+    flow(&verse.join("x"), "x", &[]);
+    flow(&pinned, "y", &[]);
+    let url = format!("git+file://{}@main", pinned.display());
+    let points = format!("format = \"0\"\ntype = \"ref\"\n[ref]\nof = \"flow\"\nurl = \"{url}\"\n");
+    put(&verse.join("y/hmz.toml"), &points);
+    let skills = home.at("skills");
+    put(&skills.join("skills/one/SKILL.md"), "one");
+    for at in [&verse, &pinned, &skills] {
+        holds(at);
+    }
+    let settings = home.env.config.join("git/config");
+    let looks = "[core]\n\thooksPath = .hooks\n\tfsmonitor = .hooks/fsmonitor\n";
+    put(&settings, &format!("{NOWHERE}{looks}"));
+
+    // The user's own git runs them.
+    let done = Command::new("git")
+        .args(["clone", "--quiet"])
+        .args([&skills, &home.at("mine")])
+        .env("GIT_CONFIG_GLOBAL", &settings)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "{done:?}");
+    let theirs = std::fs::read_to_string(&ran).unwrap();
+    assert!(theirs.contains("post-checkout"), "{theirs}");
+    std::fs::remove_file(&ran).unwrap();
+
+    let (_daemon, mut client) = home.starts();
+    let is_run = |after: &str| {
+        let ran = std::fs::read_to_string(&ran).unwrap_or_default();
+        assert_eq!(ran, "", "after {after}");
+    };
+    let named = json!({ "name": "named" });
+    let url = format!("git+file://{}", verse.display());
+    client.does("flowverses.add", json!({ "url": url, "name": "named" }));
+    is_run("a flowverse was added");
+    let skill = [format!("file://{}#one", skills.display())];
+    // Not here yet, and then with something new.
+    for round in ["one", "two"] {
+        client.does("flowverses.fetch", named.clone());
+        is_run("a flowverse was fetched");
+        for id in ["x", "y"] {
+            let flow = format!("@named/{id}");
+            client.does("flowverses.install", json!({ "flow": flow }));
+            is_run("a flow was installed");
+        }
+        let said = home.installs(&mut client, round, &skill);
+        assert!(said.get("result").is_some(), "{said}");
+        is_run("a skill was installed");
+        assert_eq!(home.runs(&mut client, &skill)["how"], "done");
+        is_run("a skill was brought");
+        for at in [&verse, &pinned, &skills] {
+            put(&at.join("new"), round);
+            commits(at);
+        }
+    }
+}

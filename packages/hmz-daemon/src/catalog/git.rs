@@ -24,6 +24,16 @@ const CHECKING_OUT: Duration = Duration::from_secs(120);
 /// What a repository is fetched over, also where its host sends git on to elsewhere.
 const ROADS: &str = "https:ssh:file";
 
+/// What a git at work in a repository that was fetched is told first. Where the user's settings have
+/// it look for hooks among a repository's own files, whoever may push there would run what they
+/// like here; and it leaves none to watch the files.
+const OWN: [&str; 4] = [
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "core.fsmonitor=false",
+];
+
 /// What every git is told of this process's environment: where it and what it runs are, where its
 /// settings are, and how it reaches a host: by which ssh, with the keys of which agent, through
 /// which proxy, and trusting whom; and what leads it, and the helpers its user set up for it, to a
@@ -146,7 +156,7 @@ fn said(by: By<'_>, patience: Duration, words: &[&OsStr]) -> Result<String, Stri
     let named = words.get(if words[0] == "-C" { 2 } else { 0 });
     let named = named.and_then(|one| one.to_str()).unwrap_or("");
     let mut command = by.git();
-    let command = command.args(words).env("GIT_ALLOW_PROTOCOL", ROADS);
+    let command = command.args(OWN).args(words).env("GIT_ALLOW_PROTOCOL", ROADS);
     let ran = run(command, patience).map_err(|why| match why.kind() {
         ErrorKind::NotFound => "git is not installed here, and this is a git repository".to_owned(),
         _ => format!("git could not be run: {}", reason(&why)),
