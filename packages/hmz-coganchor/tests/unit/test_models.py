@@ -590,7 +590,13 @@ def test_listed_writes_nothing_down_and_says_where_what_is_kept_stands(
 
 
 def test_a_process_lent_a_catalogue_offers_that_one() -> None:
-    _kept("claude", {"asked": "2026-01-01T00:00:00Z", "models": [{"name": "kept"}]})
+    _kept(
+        "claude",
+        {
+            "asked": "2026-01-01T00:00:00Z",
+            "models": [{"name": "kept", "efforts": ["low"]}],
+        },
+    )
     lent.lends(on=True)
     try:
         assert models.offered("claude") == ()

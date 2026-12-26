@@ -1264,7 +1264,7 @@ def test_published_prices_as_a_refresh_of_the_same_list_does(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _source(tmp_path, monkeypatch, _listing())
-    prices.refresh()
+    assert prices.refresh(wait=True)
     kept, sent = prices.read(), prices.published(_listing())
     for model in ("claude-sonnet-5", "claude-haiku-4-5", "gpt-5.6-sol", "nobody"):
         assert sent.price(model) == kept.price(model)

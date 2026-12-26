@@ -7,7 +7,6 @@ by :class:`~tests.support.harness_owner.Owner`.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import shutil
 import threading
@@ -819,9 +818,14 @@ def test_the_end_of_its_input_kills_a_cli_that_does_not_end(work: Path) -> None:
     owner.waits(lambda: owner.events("s1-t1"))
     program = psutil.Process(int(owner.events("s1-t1")[0][1]))
     assert owner.ends(timeout=10) == 0
-    with contextlib.suppress(psutil.NoSuchProcess):
-        program.wait(5)
-    assert not program.is_running()
+
+    def gone() -> bool:
+        try:
+            return program.status() == psutil.STATUS_ZOMBIE
+        except psutil.NoSuchProcess:
+            return True
+
+    owner.waits(gone, timeout=5)
 
 
 def test_a_value_longer_than_a_line_goes_as_a_blob(owner: Owner, work: Path) -> None:
