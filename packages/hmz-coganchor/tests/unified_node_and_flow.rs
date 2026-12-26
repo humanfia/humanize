@@ -531,3 +531,88 @@ fn req_coganchor_012_a_flow_exits_once_however_it_ends() {
     }
     client.ok("callbacks.close", json!({"callbacks": callbacks}));
 }
+
+/// What a worker that says `echo "$HMZ_FLOW_CALLBACK"` first was given: its token and its socket.
+fn given(client: &mut RpcClient, sub: &str) -> (String, PathBuf) {
+    use base64::Engine as _;
+    let mut said = Vec::new();
+    while !said.contains(&b'\n') {
+        said.clear();
+        for one in client.told_until(sub, "flows.output") {
+            if one["method"] == "flows.output" && one["params"]["stream"] == 1 {
+                let data = one["params"]["data"].as_str().unwrap();
+                let engine = base64::engine::general_purpose::STANDARD;
+                said.extend(engine.decode(data).unwrap());
+            }
+        }
+        if !said.contains(&b'\n') {
+            let heard = client.hear();
+            client.told.push(heard);
+        }
+    }
+    let said = String::from_utf8(said).unwrap();
+    let (token, socket) = said.lines().next().unwrap().split_once(':').unwrap();
+    (token.to_owned(), PathBuf::from(socket))
+}
+
+// REQ-COGANCHOR-011, REQ-COGANCHOR-013: a flow's socket stays for as long as its worker runs,
+// also past the age at which what a killed process left behind is taken away.
+#[test]
+fn req_coganchor_011_013_a_flow_keeps_its_socket_however_long_it_runs() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let flow = client.ok(
+        "flows.start",
+        json!({
+            "target": "local",
+            "argv": ["/bin/sh", "-c", "echo \"$HMZ_FLOW_CALLBACK\"; exec sleep 600"],
+            "fence": {"rules": [], "online": true},
+            "callbacks": callbacks,
+        }),
+    );
+    let sub = flow["sub"].as_str().unwrap().to_owned();
+    let (token, socket) = given(&mut client, &sub);
+
+    // As it is an hour on.
+    let dir = std::fs::File::open(socket.parent().unwrap()).unwrap();
+    let before = std::time::SystemTime::now() - Duration::from_secs(3600);
+    dir.set_modified(before).unwrap();
+    drop(dir);
+    // A turn with callbacks looks for what was left behind.
+    let turn = client.ok(
+        "turns.start",
+        json!({"argv": ["/bin/true"], "callbacks": callbacks}),
+    );
+    client.told_until(turn["sub"].as_str().unwrap(), "turns.exited");
+
+    let mut worker = UnixStream::connect(&socket).expect("the flow's socket is still there");
+    let timeout = Some(Duration::from_secs(15));
+    worker.set_read_timeout(timeout).unwrap();
+    let hello = json!({"jsonrpc": "2.0", "method": "callback.hello", "params": {"token": token}});
+    worker
+        .write_all(format!("{hello}\nasked\n").as_bytes())
+        .unwrap();
+    let asked = loop {
+        let said = client.hear();
+        if said["method"] == "flows.callback" {
+            break said;
+        }
+    };
+    assert_eq!(asked["params"]["line"], "asked", "{asked}");
+    let answer = json!({"jsonrpc": "2.0", "id": asked["id"], "result": {"line": "answered"}});
+    client
+        .writer
+        .write_all(format!("{answer}\n").as_bytes())
+        .unwrap();
+    let mut said = String::new();
+    BufReader::new(worker).read_line(&mut said).unwrap();
+    assert_eq!(said, "answered\n");
+
+    client.ok("flows.stop", json!({"flow": flow["flow"]}));
+    assert!(!socket.parent().unwrap().exists(), "it goes with the flow");
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}

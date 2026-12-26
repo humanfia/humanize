@@ -114,8 +114,8 @@ impl Given {
     }
 }
 
-/// A turn's directory, held locked while it is in use and taken away, with everything in it,
-/// as it is dropped.
+/// The directory of a turn or a flow, held locked while it is in use and taken away, with
+/// everything in it, as it is dropped.
 pub struct Dir {
     path: PathBuf,
     /// The directory, opened and locked: what tells a sweep ([`swept`]) it is in use, and what

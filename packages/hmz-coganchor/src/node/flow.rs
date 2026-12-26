@@ -15,8 +15,8 @@
 //! gRPC (`coganchor.v1`) + S3 data edge.
 
 use std::collections::HashMap;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use rand::RngExt;
@@ -27,6 +27,7 @@ use tokio::process::Command;
 
 use crate::anchor::{ExportTable, server as anchor_server};
 use crate::cli::{NodeArgs, parse_capabilities};
+use crate::cog::callbacks::Dir;
 use crate::exit;
 use crate::node::control::{Context, Many, Notify, Ops, Refusal, Start, refuse};
 use crate::node::daemon::{Daemon, Hosted, idle_of, socket_of};
@@ -49,7 +50,9 @@ pub struct ScopeGrant {
 
 struct RunningFlow {
     pid: i32,
-    dir: PathBuf,
+    /// Held for as long as the worker runs: a sweep of what killed processes left behind takes
+    /// away a directory that nothing holds.
+    dir: Dir,
     grants: HashMap<String, ScopeGrant>,
     stop_tx: Option<tokio::sync::oneshot::Sender<()>>,
 }
@@ -133,24 +136,12 @@ impl FlowOps {
             return Err(refuse(409, format!("There is a flow {flow} already.")));
         }
 
-        // Allocate mode 0700 per-flow directory under <machine>/tmp/<6-char-id> holding socket `s`.
-        let machine = crate::transport::road::machine()
-            .map_err(|e| refuse(-32603, format!("cannot locate machine directory: {e}")))?;
-        let tmp_root = machine.join("tmp");
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&tmp_root)
-            .map_err(|e| refuse(-32603, format!("cannot create flow tmp directory: {e}")))?;
-
-        let suffix = random_hex(3);
-        let flow_dir = tmp_root.join(format!("fl{suffix}"));
-        std::fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&flow_dir)
+        // Allocate mode 0700 per-flow directory under <machine>/tmp/<6-char-id> holding socket `s`,
+        // taken away again wherever the worker is not started.
+        let dir = Dir::made()
             .map_err(|e| refuse(-32603, format!("cannot create per-flow fence dir: {e}")))?;
 
-        let sock_path = flow_dir.join("s");
+        let sock_path = dir.path().join("s");
         let listener = UnixListener::bind(&sock_path)
             .map_err(|e| refuse(-32603, format!("cannot bind flow callback socket: {e}")))?;
         let _ = std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600));
@@ -193,7 +184,7 @@ impl FlowOps {
         let use_fence = !fence_rules_empty || !online;
 
         let mut cmd = if use_fence {
-            let policy_json = compile_flow_fence(&fence, &flow_dir, cwd.as_deref())?;
+            let policy_json = compile_flow_fence(&fence, dir.path(), cwd.as_deref())?;
             let exe = crate::transport::ship::myself()
                 .map_err(|e| refuse(-32603, format!("cannot locate coganchor binary: {e}")))?;
             let mut c = Command::new(exe);
@@ -206,8 +197,8 @@ impl FlowOps {
             c
         };
 
-        if let Some(dir) = cwd {
-            cmd.current_dir(dir);
+        if let Some(cwd) = cwd {
+            cmd.current_dir(cwd);
         }
         if let Some(env) = env_map {
             cmd.env_clear();
@@ -254,7 +245,7 @@ impl FlowOps {
                 flow.clone(),
                 RunningFlow {
                     pid,
-                    dir: flow_dir.clone(),
+                    dir,
                     grants: HashMap::new(),
                     stop_tx: Some(stop_tx),
                 },
@@ -310,15 +301,15 @@ impl FlowOps {
             );
 
             // Clean up flow registration and per-flow socket directory.
-            if let Some(mut entry) = flows_ref
+            let ended = flows_ref
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .remove(&flow_id)
-            {
+                .remove(&flow_id);
+            if let Some(mut entry) = ended {
                 if let Some(tx) = entry.stop_tx.take() {
                     let _ = tx.send(());
                 }
-                let _ = std::fs::remove_dir_all(&entry.dir);
+                taken_away(entry.dir).await;
             }
 
             let mut exited = json!({"flow": flow_id});
@@ -343,7 +334,7 @@ impl FlowOps {
         }))
     }
 
-    fn stop_flow(&self, params: &Map<String, Value>) -> Result<Value, Refusal> {
+    async fn stop_flow(&self, params: Map<String, Value>) -> Result<Value, Refusal> {
         let flow = params
             .get("flow")
             .and_then(Value::as_str)
@@ -363,7 +354,7 @@ impl FlowOps {
                 nix::sys::signal::Signal::SIGKILL,
             );
         }
-        let _ = std::fs::remove_dir_all(&entry.dir);
+        taken_away(entry.dir).await;
         Ok(json!({}))
     }
 
@@ -430,8 +421,8 @@ impl Ops for FlowOps {
                 })
             }
             "flow.stop" => {
-                let res = self.stop_flow(&params);
-                Box::pin(async move { res })
+                let flows = Arc::clone(&self.flows);
+                Box::pin(async move { FlowOps { flows }.stop_flow(params).await })
             }
             "flow.grant_scope" => {
                 let res = self.grant_scope(&params);
@@ -457,7 +448,7 @@ impl Ops for FlowOps {
                     nix::sys::signal::Signal::SIGKILL,
                 );
             }
-            let _ = std::fs::remove_dir_all(&entry.dir);
+            drop(entry.dir);
         }
     }
 }
@@ -558,6 +549,11 @@ async fn serve_flow_callback(
             Err(_) => break,
         }
     }
+}
+
+/// Takes away a flow's directory, which waits where it must for what ends with the flow.
+async fn taken_away(dir: Dir) {
+    let _ = tokio::task::spawn_blocking(move || drop(dir)).await;
 }
 
 fn random_hex(bytes: usize) -> String {
