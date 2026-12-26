@@ -1,7 +1,7 @@
 //! How a run and a chat end whose record cannot be made, or that panic, told from one that is
 //! refused.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime};
@@ -41,11 +41,12 @@ impl Machine {
         std::fs::create_dir_all(&places.config).unwrap();
         // Else a chat has one more conversation, for its title.
         std::fs::write(places.settings_toml(), "[chat]\ntitles = false\n").unwrap();
-        // Known by its manifest alone: none of it is started.
         let known = places.harnessdrivers_dir().join("double");
         std::fs::create_dir_all(&known).unwrap();
-        let manifest = include_str!("../../tests/doubles/harness/hmz.toml");
-        std::fs::write(known.join("hmz.toml"), manifest).unwrap();
+        let double = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/doubles/harness");
+        for one in ["hmz.toml", "harness_driver.py"] {
+            std::fs::copy(double.join(one), known.join(one)).unwrap();
+        }
         Self {
             _root: root,
             places,
@@ -177,7 +178,7 @@ pub(crate) async fn panics() -> Value {
     };
     let agents = Harnesses::new(machine.places.clone(), owner, means);
     let (started, ended) = machine.chats(Arc::new(agents)).await;
-    assert!(started.is_ok(), "it had begun");
+    started.unwrap_or_else(|no| panic!("it did not begin: {}", no.why));
     ended
 }
 
