@@ -9,8 +9,6 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use walkdir::WalkDir;
-
 use crate::places::Places;
 use crate::store::backups::Target;
 use crate::store::bundle::plain;
@@ -162,12 +160,8 @@ impl Clone {
 /// Takes away the locks a process that died amid a command left in a repository: nothing else
 /// holds the clone now.
 fn unlocks(git: &Path) {
-    let within = WalkDir::new(git).into_iter();
-    let within = within.filter_entry(|one| one.file_name() != "objects");
-    for one in within.flatten() {
-        if one.file_type().is_file() && one.path().extension().is_some_and(|one| one == "lock") {
-            let _ = std::fs::remove_file(one.path());
-        }
+    for one in crate::catalog::git::locks(git) {
+        let _ = std::fs::remove_file(one);
     }
 }
 

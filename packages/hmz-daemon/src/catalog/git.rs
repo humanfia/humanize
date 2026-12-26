@@ -3,10 +3,14 @@
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
+
+use walkdir::WalkDir;
 
 use super::digest::blake2b;
 use super::manifest::reason;
@@ -90,8 +94,9 @@ const SETTING: [&str; 2] = ["GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"];
 #[derive(Clone, Copy)]
 enum By<'a> {
     User,
-    /// The author of a flow, for its skills, by this URL.
-    Flow(&'a str),
+    /// The author of a flow, for its skills, by this URL; and what says that a git is at work in
+    /// the clone of it.
+    Flow(&'a str, Option<BorrowedFd<'a>>),
 }
 
 impl By<'_> {
@@ -100,18 +105,35 @@ impl By<'_> {
         let mut names = TOLD.to_vec();
         match self {
             Self::User => names.extend(GITHUB.iter().chain(&ANSWERS)),
-            Self::Flow(url) if is_github(url) => names.extend(GITHUB),
-            Self::Flow(_) => {}
+            Self::Flow(url, _) if is_github(url) => names.extend(GITHUB),
+            Self::Flow(..) => {}
         }
         // Never a prompt for a password nobody is there to type.
         told(&mut command, &names).env("GIT_TERMINAL_PROMPT", "0");
         match self {
             Self::User => command.envs(settings()),
             // A program to ask that the user's settings name answers whatever host asks as well.
-            Self::Flow(_) => command.args(["-c", "core.askPass="]),
+            Self::Flow(..) => command.args(["-c", "core.askPass="]),
         };
+        if let Self::Flow(_, Some(works)) = self {
+            holds(&mut command, works);
+        }
         command
     }
+}
+
+/// Has a program hold what this process has open for as long as it is there.
+fn holds(command: &mut Command, open: BorrowedFd<'_>) {
+    let open = open.as_raw_fd();
+    let keeps = move || {
+        // SAFETY: a plain system call, which may be made between a fork and an exec.
+        match unsafe { libc::fcntl(open, libc::F_SETFD, 0) } {
+            0 => Ok(()),
+            _ => Err(io::Error::last_os_error()),
+        }
+    };
+    // SAFETY: what is run there allocates nothing and takes no lock.
+    unsafe { command.pre_exec(keeps) };
 }
 
 /// The settings given by variables: of so many as there are said to be, and how many that is.
@@ -156,7 +178,10 @@ fn said(by: By<'_>, patience: Duration, words: &[&OsStr]) -> Result<String, Stri
     let named = words.get(if words[0] == "-C" { 2 } else { 0 });
     let named = named.and_then(|one| one.to_str()).unwrap_or("");
     let mut command = by.git();
-    let command = command.args(OWN).args(words).env("GIT_ALLOW_PROTOCOL", ROADS);
+    let command = command
+        .args(OWN)
+        .args(words)
+        .env("GIT_ALLOW_PROTOCOL", ROADS);
     let ran = run(command, patience).map_err(|why| match why.kind() {
         ErrorKind::NotFound => "git is not installed here, and this is a git repository".to_owned(),
         _ => format!("git could not be run: {}", reason(&why)),
@@ -256,11 +281,40 @@ pub fn clone(url: &str, to: &Path, of: Option<&str>) -> Result<(), String> {
 /// now where it can be reached.
 pub fn skills(url: &str, to: &Path) -> Result<(), String> {
     if is_clone(to) {
+        let works = at_work(to);
+        let by = By::Flow(url, works.as_ref().map(AsFd::as_fd));
         // One here already is what a flow works by where the repository cannot be reached.
-        let _ = refreshed(By::Flow(url), to, "origin", None);
+        let _ = refreshed(by, to, "origin", None);
         return Ok(());
     }
-    cloned(By::Flow(url), url, to, None)
+    cloned(By::Flow(url, None), url, to, None)
+}
+
+/// Says that a git is at work in a clone, to every process here, for as long as what is answered is
+/// held. Where none is, what one that was killed left locked is let go of first: one that is not
+/// old may be of a git that does not say so.
+fn at_work(clone: &Path) -> Option<fs::File> {
+    let git = clone.join(".git");
+    let works = fs::File::open(&git).ok()?;
+    if works.try_lock().is_ok() {
+        let since = SystemTime::now().checked_sub(PATIENCE * 2);
+        for one in locks(&git) {
+            let made = one.metadata().and_then(|of| of.modified());
+            if made.is_ok_and(|made| since.is_some_and(|since| made < since)) {
+                let _ = fs::remove_file(one);
+            }
+        }
+    }
+    works.lock_shared().ok().map(|()| works)
+}
+
+/// Every lock there is in the directory git keeps a repository in.
+pub fn locks(git: &Path) -> impl Iterator<Item = PathBuf> {
+    let within = WalkDir::new(git).into_iter();
+    let within = within.filter_entry(|one| one.file_name() != "objects");
+    let files = within.flatten().filter(|one| one.file_type().is_file());
+    let files = files.map(walkdir::DirEntry::into_path);
+    files.filter(|one| one.extension().is_some_and(|one| one == "lock"))
 }
 
 fn cloned(by: By<'_>, url: &str, to: &Path, of: Option<&str>) -> Result<(), String> {
@@ -387,6 +441,7 @@ fn stands_at(patience: Duration, url: &str, of: Option<&str>) -> Result<Option<S
 
 #[cfg(test)]
 pub mod tests {
+    use super::super::program::during;
     use super::*;
 
     /// A repository of a test's own, which nothing outside this machine is asked for.
@@ -515,6 +570,111 @@ pub mod tests {
         assert!(!is_untouched(&to), "a commit that is there still");
         refresh(&to, &theirs.url(), None).unwrap();
         assert!(is_untouched(&to), "taken to what is fetched");
+    }
+
+    /// A repository of skills, and the clone of it that a flow which names it works by.
+    fn of_skills(root: &Path) -> (Repository, PathBuf) {
+        let theirs = Repository::new(&root.join("theirs"));
+        theirs.write("a", "1");
+        theirs.commit();
+        let to = root.join("kept");
+        skills(&theirs.url(), &to).unwrap();
+        (theirs, to)
+    }
+
+    /// `effects.yaml`, `signal://SIGTERM`: a git given up amid a fetch is told to end first, and
+    /// takes its locks with it, so that the next one goes on.
+    #[test]
+    fn a_fetch_given_up_leaves_no_lock() {
+        let root = tempfile::tempdir().unwrap();
+        let (theirs, to) = of_skills(root.path());
+        // More than a pipe holds, of which nothing can be packed.
+        let much: String = (0..60_000_u32)
+            .map(|one| blake2b(&one.to_le_bytes(), 8))
+            .collect();
+        theirs.write("much", &much);
+        let commit = theirs.commit();
+        // What git asks says the beginning, and then nothing more.
+        let slow = root.path().join("slow");
+        let says =
+            "#!/bin/sh\ngit-upload-pack \"$@\" | { dd bs=4096 count=20 2>/dev/null; sleep 60; }\n";
+        fs::write(&slow, says).unwrap();
+        let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        fs::set_permissions(&slow, runs).unwrap();
+        let mine = Repository(to.clone());
+        mine.git(&["config", "remote.origin.uploadpack", slow.to_str().unwrap()]);
+        let call = tokio_util::sync::CancellationToken::new();
+        let (url, at, given_up) = (theirs.url(), to.clone(), call.clone());
+        let fetches = std::thread::spawn(move || during(given_up, || skills(&url, &at)));
+        let locked = to.join(".git/shallow.lock");
+        let until = std::time::Instant::now() + Duration::from_secs(30);
+        while !locked.exists() {
+            assert!(std::time::Instant::now() < until, "nothing is locked");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        call.cancel();
+        fetches.join().unwrap().unwrap();
+        assert!(!locked.exists(), "a lock is left");
+        mine.git(&["config", "--unset", "remote.origin.uploadpack"]);
+        skills(&theirs.url(), &to).unwrap();
+        assert_eq!(standing(&to), commit);
+    }
+
+    /// `effects.yaml`, `{role:skill}` fetched: what a git that was killed left locked is got over
+    /// once no git can hold it, and is left alone while one may.
+    #[test]
+    fn a_lock_is_taken_away_once_no_git_holds_it() {
+        let root = tempfile::tempdir().unwrap();
+        let (theirs, to) = of_skills(root.path());
+        let brings = || {
+            skills(&theirs.url(), &to).unwrap();
+            standing(&to)
+        };
+        for name in ["shallow.lock", "index.lock", "refs/heads/main.lock"] {
+            let before = standing(&to);
+            theirs.write("a", name);
+            let after = theirs.commit();
+            let at = to.join(".git").join(name);
+            let lock = fs::File::create(&at).unwrap();
+            assert_eq!(brings(), before, "{name}: just made");
+            assert!(at.exists(), "{name}: just made");
+
+            let old = std::time::SystemTime::now() - PATIENCE * 3;
+            lock.set_modified(old).unwrap();
+            let works = fs::File::open(to.join(".git")).unwrap();
+            works.lock_shared().unwrap();
+            assert_eq!(brings(), before, "{name}: of one at work");
+            assert!(at.exists(), "{name}: of one at work");
+
+            drop(works);
+            assert_eq!(brings(), after, "{name}: of one that is gone");
+            assert!(!at.exists(), "{name}: of one that is gone");
+        }
+    }
+
+    /// The same: a git is at work for as long as it is there, also once whoever started it is not.
+    #[test]
+    fn a_git_says_itself_that_it_is_at_work() {
+        let root = tempfile::tempdir().unwrap();
+        let (theirs, to) = of_skills(root.path());
+        let (url, here) = (theirs.url(), at_work(&to).unwrap());
+        let mut git = By::Flow(&url, Some(here.as_fd())).git();
+        git.args(["-c", "alias.waits=!exec sleep 60", "waits"]);
+        let mut git = git.process_group(0).spawn().unwrap();
+        drop(here);
+        let looks = fs::File::open(to.join(".git")).unwrap();
+        assert!(looks.try_lock().is_err(), "nothing says it is at work");
+        // SAFETY: a plain system call, on what this test started and has not waited for.
+        unsafe { libc::killpg(git.id() as i32, libc::SIGKILL) };
+        git.wait().unwrap();
+        let until = std::time::Instant::now() + Duration::from_secs(20);
+        while looks.try_lock().is_err() {
+            assert!(
+                std::time::Instant::now() < until,
+                "said by one that is gone"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     #[test]
