@@ -74,6 +74,9 @@ def settled(on: Side) -> None:
     """
     for one in on.kept:
         told = one.get("told", {})
+        if told.get("type") == "usage":
+            # Whether the last turn is priced yet is a matter of time.
+            told["cost_complete"] = told["cost_accounted"] = "<in time>"
         match told.get("text", "").partition(": "):
             case ("failed", _, why):
                 told["text"] = f"failed: {_failure(why)}"
@@ -182,6 +185,8 @@ def follows(on: Side, client: Session, slot: str, workspace: Path) -> None:
     """
     told = len(on.kept)
     sub = stands(client, workspace=str(workspace), slot=slot)
+    client.call("chat.say", workspace=str(workspace), slot=slot, text="")
+    client.until(ended, sub)
     client.call("hosts.stop", workspace=str(workspace), slot=slot)
     client.until(lambda one: one["type"] == "gone")
     name = next(
