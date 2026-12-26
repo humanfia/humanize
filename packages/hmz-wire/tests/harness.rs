@@ -385,6 +385,7 @@ fn driver_info() -> Value {
         "install": {"requirement": "acme>=1", "programless": true},
         "traces": true,
         "skills": false,
+        "counts": ["input", "output"],
     })
 }
 
@@ -654,6 +655,23 @@ fn samples() -> Vec<Sample> {
                 "sessions": null,
                 "prices": {},
                 "carry_on": kept(),
+            }),
+        ),
+        sample::<SessionOpenParams>(
+            Params(method::SESSION_OPEN),
+            json!({
+                "session_id": "s",
+                "agent": bare_agent(),
+                "placement": bare_placement(),
+                "permission": bare_permission(),
+                "skills": [],
+                "hooks": [],
+                "tools": [],
+                "clis": [],
+                "sessions": null,
+                "prices": {},
+                "carry_on": kept(),
+                "regain": true,
             }),
         ),
         sample::<SessionOpenParams>(

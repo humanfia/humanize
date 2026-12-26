@@ -40,6 +40,7 @@ impl Logs for Rows {
             install: None,
             traces: false,
             skills: false,
+            counts: None,
         };
         ["all", "one", "mute"].contains(&harness).then_some(info)
     }

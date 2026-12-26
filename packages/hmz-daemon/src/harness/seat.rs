@@ -336,6 +336,7 @@ impl Seat {
             },
             fork_of,
             carry_on,
+            regain: None,
         };
         // Before it is asked for: what the driver says of it may come ahead of the answer.
         let route: Weak<dyn Route> = self.me.clone();
