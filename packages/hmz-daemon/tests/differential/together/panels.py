@@ -150,15 +150,16 @@ class Repository:
             )
             return done.returncode == 0
         named = request.get("named", paths)
-        tracked = [one for one in paths if self.git("ls-files", "--", one).stdout]
         # Git loses what stands in the way of a file it puts back, which nobody may have named.
-        if any(self.is_in_the_way(one, named) for one in tracked):
+        if any(self.is_in_the_way(one, named) for one in paths):
             return False
         for path in paths:
-            asked = [["checkout", "-q", "--", path]] * (path in tracked)
-            for one in [*asked, ["clean", "-fdq", "--", path]]:
-                if self.git(*one, check=False).returncode:
+            if self.git("ls-files", "--", path).stdout:
+                back = self.git("checkout", "-q", "--", path, check=False)
+                if back.returncode:
                     return False
+            if self.git("clean", "-fdq", "--", path, check=False).returncode:
+                return False
         return True
 
     def is_in_the_way(self, path: str, named: list[str]) -> bool:

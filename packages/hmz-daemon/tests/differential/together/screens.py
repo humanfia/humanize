@@ -81,10 +81,11 @@ class Term:
 
     def notes(self) -> list[dict[str, Any]]:
         try:
-            said = (self._logs / str(self.pid)).read_text()
+            said = (self._logs / str(self.pid)).read_bytes()
         except FileNotFoundError:
             return []
-        return [json.loads(line) for line in said.splitlines()]
+        # But for one it is still writing.
+        return [json.loads(line) for line in said.split(b"\n")[:-1]]
 
 
 class View:
@@ -122,6 +123,13 @@ class View:
                 self.before.hears(message)
             return
         replay = base64.b64decode(said["replay"])
+        if term.closing:
+            # What it printed last may have been dropped, but its end is told this look as well.
+            self.at = self.start = term.most
+            ends = [one for one in self.between if one["type"] == "term_exit"]
+            for message in ends[-1:]:
+                self.hears(message)
+            return
         if term.pid:
             whole = len(replay) < KEPT
             self.at = len(replay) if whole else term.place(replay)
