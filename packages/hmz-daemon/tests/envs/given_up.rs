@@ -205,53 +205,248 @@ async fn closing_waits_for_no_answer_of_a_machine_that_gives_none() {
     }
 }
 
+/// Waits until a machine is asked something once more than it was.
+async fn asks(double: &Double, method: &str, was: usize) {
+    soon(async {
+        while double.asked(method).len() <= was {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+}
+
+/// Loses the machine, late to be reached again; answers what waits until it is being reached.
+async fn goes(env: &Arc<dyn EnvDriver>, double: &Double) -> impl Future<Output = i32> {
+    double.breaks();
+    let lost = soon(env.read("/etc/hostname")).await.unwrap_err();
+    assert_eq!(lost.kind, "EnvConnectionError");
+    double.is_late("anchors.open", LATE);
+    let opened = double.asked("anchors.open").len();
+    async move {
+        asks(double, "anchors.open", opened).await;
+        0
+    }
+}
+
+/// Gives up what is asked for, or closes its environment, as the machine is being reached; and
+/// waits until it is long back.
+async fn leaves(
+    env: &Arc<dyn EnvDriver>,
+    closes: bool,
+    asking: impl Future<Output = ()> + Send + 'static,
+    again: impl Future<Output = i32>,
+) {
+    if closes {
+        let asking = tokio::spawn(asking);
+        soon(again).await;
+        soon(env.close()).await;
+        soon(asking).await.unwrap();
+    } else {
+        gives_up(asking, again).await;
+    }
+    tokio::time::sleep(LATE * 3).await;
+}
+
 /// What a machine that is reached again is not asked for: what was given up, or whose environment
 /// was closed, while it was not reached.
 #[tokio::test]
 async fn nothing_given_up_is_done_once_the_machine_is_back() {
     for closes in [false, true] {
-        for what in ["exec", "pty", "remove"] {
+        for what in ["exec", "pty"] {
             let (home, env, double) = there().await;
             let made = home.work().join("made");
-            fs::write(home.work().join("file"), "held").unwrap();
-            double.breaks();
-            let lost = soon(env.read("/etc/hostname")).await.unwrap_err();
-            assert_eq!(lost.kind, "EnvConnectionError");
-            double.is_late("anchors.open", LATE);
-            let opened = double.asked("anchors.open").len();
-            let again = async {
-                while double.asked("anchors.open").len() == opened {
-                    tokio::time::sleep(Duration::from_millis(5)).await;
-                }
-                0
-            };
+            let again = goes(&env, &double).await;
             let said = "echo x >made";
             let argv = ["sh", "-c", said].map(str::to_owned).to_vec();
             let asked = env.clone();
             let asking = async move {
                 match what {
                     "exec" => drop(asked.exec(Command::Argv(argv), None, &[]).await),
-                    "pty" => drop(asked.pty(Some(argv), 80, 24).await),
-                    _ => drop(asked.remove("file").await),
+                    _ => drop(asked.pty(Some(argv), 80, 24).await),
                 }
             };
-            if closes {
-                let asking = tokio::spawn(asking);
-                soon(again).await;
-                soon(env.close()).await;
-                soon(asking).await.unwrap();
-            } else {
-                gives_up(asking, again).await;
-            }
-            tokio::time::sleep(LATE * 3).await;
+            leaves(&env, closes, asking, again).await;
 
             assert!(!made.exists(), "{what}, {closes}");
-            assert!(home.work().join("file").exists(), "{what}, {closes}");
             let started = double.asked("exec.start");
             let ours = |one: &&serde_json::Value| one["argv"].to_string().contains(said);
             assert_eq!(started.iter().filter(ours).count(), 0, "{what}, {closes}");
         }
     }
+}
+
+/// It is looked at twice before it is removed, and the machine goes at either.
+#[tokio::test]
+async fn nothing_given_up_is_removed_once_the_machine_is_back() {
+    for closes in [false, true] {
+        for looks in [0, 1] {
+            let (home, env, double) = there().await;
+            fs::write(home.work().join("file"), "held").unwrap();
+            double.is_late("fs.stat", LATE);
+            let was = double.asked("fs.stat").len();
+            let asked = env.clone();
+            let mut asking = Box::pin(async move { drop(asked.remove("file").await) });
+            tokio::select! {
+                () = &mut asking => panic!("it was over before it was given up"),
+                () = asks(&double, "fs.stat", was + looks) => {}
+            }
+            let again = goes(&env, &double).await;
+
+            leaves(&env, closes, asking, again).await;
+
+            assert!(home.work().join("file").exists(), "{looks}, {closes}");
+            assert!(double.asked("fs.unlink").is_empty(), "{looks}, {closes}");
+        }
+    }
+}
+
+/// The machine goes while it waits for another to be done with the directory.
+#[tokio::test]
+async fn no_scratch_directory_given_up_is_made_once_the_machine_is_back() {
+    for closes in [false, true] {
+        let (_home, env, double) = there().await;
+        double.is_late("fs.mkdir", LATE);
+        let was = double.asked("fs.mkdir").len();
+        let first = tokio::spawn({
+            let env = env.clone();
+            async move { env.scratch("id").await.map(drop) }
+        });
+        asks(&double, "fs.mkdir", was).await;
+        let asked = env.clone();
+        let mut asking = Box::pin(async move { drop(asked.scratch("id").await) });
+        assert!(poll_fn(|cx| Poll::Ready(asking.as_mut().poll(cx).is_pending())).await);
+        let again = goes(&env, &double).await;
+
+        leaves(&env, closes, asking, again).await;
+
+        soon(first).await.unwrap().unwrap();
+        assert_eq!(double.asked("fs.mkdir").len(), was + 1, "{closes}");
+    }
+}
+
+/// Killed once its start is answered, for which closing waits a while: the road there stays open
+/// where the environment is a derived one.
+#[tokio::test]
+async fn what_was_being_started_there_is_dead_as_closing_is_over() {
+    for derived in [false, true] {
+        for what in ["exec", "pty"] {
+            let (home, env, double) = there().await;
+            let closes = match derived {
+                true => soon(env.subdir(".")).await.unwrap(),
+                false => env.clone(),
+            };
+            double.is_late("exec.start", LATE);
+            let asked = closes.clone();
+            let waiting = tokio::spawn(async move {
+                let argv = ["sh", "-c", "echo $$ >pid; sleep 60"];
+                let argv = argv.map(str::to_owned).to_vec();
+                match what {
+                    "exec" => asked.exec(lasting(), None, &[]).await.map(drop),
+                    _ => asked.pty(Some(argv), 80, 24).await.map(drop),
+                }
+            });
+            let pid = home.pid("pid").await;
+
+            soon(closes.close()).await;
+
+            assert!(is_gone(pid), "{what}, {derived}");
+            assert!(soon(waiting).await.unwrap().is_err(), "{what}, {derived}");
+        }
+    }
+}
+
+/// As for whoever gives it up and goes on where giving up is waiting for the end.
+#[tokio::test]
+async fn a_command_given_up_is_dead_before_anything_else_is_done() {
+    for what in ["exec", "rewind", "write", "read", "remove", "worktree"] {
+        let (home, env, _double) = there().await;
+        let work = home.work();
+        git(&work, &["init", "-q"]);
+        fs::write(work.join("file"), "held").unwrap();
+        git(&work, &["add", "."]);
+        git(&work, &["commit", "-qm", "one"]);
+        let sub = soon(env.subdir(".")).await.unwrap();
+        let pid = gives_up(env.exec(lasting(), None, &[]), home.pid("pid")).await;
+
+        // Here, or in one that is derived from it.
+        let env = if what == "write" { sub } else { env };
+        let done = async {
+            match what {
+                "exec" => env
+                    .exec(Command::Script(":".into()), None, &[])
+                    .await
+                    .map(drop),
+                "rewind" => env.rewind("HEAD").await,
+                "write" => env.write("other", b"held").await,
+                "read" => env.read("file").await.map(drop),
+                "remove" => env.remove("file").await,
+                _ => env.worktree(None, None).await.map(drop),
+            }
+        };
+        soon(done).await.unwrap();
+
+        assert!(is_gone(pid), "{what}");
+    }
+}
+
+/// It is dead, but not known to be until what it left running lets go of what it wrote to: that
+/// holds up the environment it was given up in, and no other of the machine.
+#[tokio::test]
+async fn a_command_given_up_holds_up_no_other_environment() {
+    let (home, env, _double) = there().await;
+    let (one, other) = (
+        soon(env.subdir("one")).await,
+        soon(env.subdir("other")).await,
+    );
+    let (one, other) = (one.unwrap(), other.unwrap());
+    let said = "setsid sh -c 'echo $$ >pid; exec sleep 60' & wait";
+    let left = gives_up(
+        one.exec(Command::Script(said.to_owned()), None, &[]),
+        home.pid("one/pid"),
+    );
+    let left = left.await;
+    let mut held = one.read("pid");
+    assert!(poll_fn(|cx| Poll::Ready(held.as_mut().poll(cx).is_pending())).await);
+
+    let began = std::time::Instant::now();
+    for free in [&other, &env] {
+        soon(free.write("file", b"held")).await.unwrap();
+        let ran = soon(free.exec(Command::Script(":".into()), None, &[])).await;
+        assert_eq!(ran.unwrap().status, 0);
+    }
+    let took = began.elapsed();
+    let waits = poll_fn(|cx| Poll::Ready(held.as_mut().poll(cx).is_pending())).await;
+
+    let left = nix::unistd::Pid::from_raw(left);
+    nix::sys::signal::kill(left, nix::sys::signal::Signal::SIGKILL).unwrap();
+    assert!(took < Duration::from_secs(3), "{took:?}");
+    assert!(waits);
+    soon(held).await.unwrap();
+}
+
+/// Neither a command that is still wanted, nor one that was given up as it was being started and
+/// that no answer came for.
+#[tokio::test]
+async fn nothing_else_is_waited_for() {
+    let (home, env, double) = there().await;
+    let asked = env.clone();
+    let wanted = tokio::spawn(async move { asked.exec(lasting(), None, &[]).await.map(drop) });
+    let pid = home.pid("pid").await;
+    double.is_late("exec.start", Duration::from_secs(600));
+    let was = double.asked("exec.start").len();
+    let again = async {
+        asks(&double, "exec.start", was).await;
+        0
+    };
+    gives_up(env.exec(lasting(), None, &[]), again).await;
+
+    let began = std::time::Instant::now();
+    soon(env.write("other", b"held")).await.unwrap();
+
+    assert!(began.elapsed() < Duration::from_secs(1));
+    assert!(!is_gone(pid));
+    soon(env.close()).await;
+    assert!(soon(wanted).await.unwrap().is_err());
 }
 
 #[tokio::test]

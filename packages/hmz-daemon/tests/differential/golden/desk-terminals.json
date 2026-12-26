@@ -1,0 +1,357 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.start",
+   "params": {
+    "agent": "claude/claude-haiku-4-5",
+    "task": "one",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "chat": "<stamp 1>",
+    "slot": "chat:<hex 2>"
+   },
+   "session": "test"
+  },
+  {
+   "case": "envs",
+   "found": [
+    {
+     "available": true,
+     "caps": [
+      "files",
+      "shell",
+      "bash",
+      "git",
+      "git_worktree",
+      "rewind",
+      "scratch",
+      "temp_clone"
+     ],
+     "chain": "workspace",
+     "declared": [],
+     "driver": "local",
+     "facts": [
+      "cpu",
+      "gpu_count",
+      "gpu_memory",
+      "memory"
+     ],
+     "id": "1:local@<root>/project",
+     "open": true,
+     "parent": null,
+     "provider": "",
+     "role": "workspace",
+     "run": 1,
+     "workdir": "<root>/project"
+    }
+   ]
+  },
+  {
+   "case": "1 env.term.open [('cols', 0), ('rows', 24)]",
+   "found": {
+    "replay": "",
+    "shell": null,
+    "term": "t1"
+   }
+  },
+  {
+   "case": "2 env.term.open [('cols', 80)]",
+   "found": {
+    "error": {
+     "code": -32602,
+     "message": "env.term.open needs rows."
+    }
+   }
+  },
+  {
+   "case": "3 env.term.open [('cols', 'a'), ('rows', 2)]",
+   "found": {
+    "error": {
+     "code": -32602,
+     "message": "env.term.open takes cols as integer."
+    }
+   }
+  },
+  {
+   "case": "4 env.term.open [('cols', 80), ('rows', 24), ('term', 't9')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "There is no terminal t9."
+    }
+   }
+  },
+  {
+   "case": "5 env.term.open [('cols', 81), ('rows', 25)]",
+   "found": {
+    "replay": "",
+    "shell": null,
+    "term": "t2"
+   }
+  },
+  {
+   "case": "6 env.term.list []",
+   "found": {
+    "terms": [
+     {
+      "alive": true,
+      "cols": 1,
+      "env": "1:local@<root>/project",
+      "rows": 24,
+      "term": "t1",
+      "title": "shell"
+     },
+     {
+      "alive": true,
+      "cols": 81,
+      "env": "1:local@<root>/project",
+      "rows": 25,
+      "term": "t2",
+      "title": "shell"
+     }
+    ]
+   }
+  },
+  {
+   "case": "size",
+   "found": "\r\n25 81\r\n"
+  },
+  {
+   "case": "tty",
+   "found": "\r\nyes\r\n<root>/project\r\nxterm-256color\r\n"
+  },
+  {
+   "case": "1 env.term.resize [('cols', 132), ('rows', 50), ('term', 't2')]",
+   "found": {}
+  },
+  {
+   "case": "resized",
+   "found": "\r\n50 132\r\n"
+  },
+  {
+   "case": "much",
+   "found": 2400002
+  },
+  {
+   "case": "bytes",
+   "found": "\r\né �\u001b[1m"
+  },
+  {
+   "case": "7 env.term.list []",
+   "found": {
+    "terms": [
+     {
+      "alive": true,
+      "cols": 1,
+      "env": "1:local@<root>/project",
+      "rows": 24,
+      "term": "t1",
+      "title": "shell"
+     },
+     {
+      "alive": true,
+      "cols": 132,
+      "env": "1:local@<root>/project",
+      "rows": 50,
+      "term": "t2",
+      "title": "shell"
+     }
+    ]
+   }
+  },
+  {
+   "case": "joined",
+   "found": {
+    "replayed": [
+     262144,
+     "456789\r\n<hex 3>\r\nb>\r\n<a\r\né \\xff\u001b[1mb>\r\n"
+    ],
+    "shell": null,
+    "term": "t2"
+   }
+  },
+  {
+   "case": "both",
+   "found": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "2 env.term.input [('data', 'not base64!'), ('term', 't2')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "data is base64"
+    }
+   }
+  },
+  {
+   "case": "3 env.term.input [('data', 'eA=='), ('term', 't99')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "There is no terminal t99."
+    }
+   }
+  },
+  {
+   "case": "4 env.term.resize [('cols', 1), ('rows', 1), ('term', 't99')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "There is no terminal t99."
+    }
+   }
+  },
+  {
+   "case": "5 env.term.ack [('bytes', 1), ('term', 't99')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "There is no terminal t99."
+    }
+   }
+  },
+  {
+   "case": "6 env.term.close [('term', 't99')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "There is no terminal t99."
+    }
+   }
+  },
+  {
+   "case": "7 env.term.resize [('cols', 0), ('rows', 0), ('term', 't2')]",
+   "found": {}
+  },
+  {
+   "case": "8 env.term.ack [('bytes', -1), ('term', 't2')]",
+   "found": {}
+  },
+  {
+   "case": "ended",
+   "found": {
+    "status": 7,
+    "term": "t2",
+    "type": "term_exit"
+   }
+  },
+  {
+   "case": "8 env.term.list []",
+   "found": {
+    "terms": [
+     {
+      "alive": true,
+      "cols": 1,
+      "env": "1:local@<root>/project",
+      "rows": 24,
+      "term": "t1",
+      "title": "shell"
+     },
+     {
+      "alive": false,
+      "cols": 1,
+      "env": "1:local@<root>/project",
+      "rows": 1,
+      "term": "t2",
+      "title": "shell"
+     }
+    ]
+   }
+  },
+  {
+   "case": "9 env.term.input [('data', 'eA=='), ('term', 't2')]",
+   "found": {}
+  },
+  {
+   "case": "9 env.term.open [('cols', 80), ('rows', 24)]",
+   "found": {
+    "replay": "",
+    "shell": null,
+    "term": "t3"
+   }
+  },
+  {
+   "case": "10 env.term.close [('term', 't3')]",
+   "found": {}
+  },
+  {
+   "case": "closed",
+   "found": {
+    "status": 137,
+    "term": "t3",
+    "type": "term_exit"
+   }
+  },
+  {
+   "case": "10 env.term.list []",
+   "found": {
+    "terms": [
+     {
+      "alive": true,
+      "cols": 1,
+      "env": "1:local@<root>/project",
+      "rows": 24,
+      "term": "t1",
+      "title": "shell"
+     },
+     {
+      "alive": false,
+      "cols": 1,
+      "env": "1:local@<root>/project",
+      "rows": 1,
+      "term": "t2",
+      "title": "shell"
+     }
+    ]
+   }
+  },
+  {
+   "case": "11 env.term.open [('cols', 80), ('rows', 24)]",
+   "found": {
+    "replay": "",
+    "shell": null,
+    "term": "t4"
+   }
+  },
+  {
+   "case": "12 env.term.list []",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "That environment has closed."
+    }
+   }
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

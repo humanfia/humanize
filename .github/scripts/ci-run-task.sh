@@ -241,7 +241,25 @@ task_pkg_daemon() {
   trap restore_musl_debug_bins RETURN
   cargo fmt --check -p hmz-wire -p hmz-daemon
   cargo clippy --locked -p hmz-wire -p hmz-daemon --all-targets -- -D warnings
-  cargo test --locked -p hmz-wire -p hmz-daemon
+  cargo test --locked --no-fail-fast -p hmz-wire -p hmz-daemon
+  if [[ "${GITHUB_ACTIONS:-}" == true && -x /usr/bin/rg ]]; then
+    searches_without_rg
+  fi
+}
+
+# Tests above need ripgrep, and the searches recorded without it are skipped where there is one: on
+# a runner it is put aside for as long as they take, and neither of them may be skipped.
+searches_without_rg() {
+  local said status=0
+  sudo mv /usr/bin/rg /usr/bin/rg.aside
+  said="$(python3 packages/hmz-daemon/tests/differential --left golden \
+    desk-searched-in-a-repository desk-searched-in-no-repository)" || status=$?
+  sudo mv /usr/bin/rg.aside /usr/bin/rg
+  echo "$said"
+  if ((status != 0)) || [[ "$(grep -c '^same ' <<<"$said")" != 2 ]]; then
+    echo "::error::the searches without ripgrep are not both the same as Python's" >&2
+    return 1
+  fi
 }
 
 task_pkg_drivers() {
@@ -295,7 +313,7 @@ task_runtime_macos_rust() {
   cargo build --locked -p coganchor -p hmz-connector -p hmz-daemon
   cargo fmt --check -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon
   cargo clippy --locked -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon --all-targets -- -D warnings
-  cargo test --locked -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon
+  cargo test --locked --no-fail-fast -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon
 }
 
 task_runtime_macos_desktop() {

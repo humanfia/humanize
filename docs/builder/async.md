@@ -172,25 +172,50 @@ hmz run -f @local/review_parts -a reviewer=claude/claude-haiku-4-5 \
 
 ## Test that turns overlap
 
-Check `peak` on `FakeAgentDriver` to verify the maximum number of sessions open at once. Add a short sleep to the fake reply so the turns overlap.
+Move the fan-out out of the flow, into a function that takes the agent:
+
+```python
+async def review_all(task: str, reviewer: Agent) -> list[str]:
+    async def review(part: str) -> str:
+        return await reviewer.run(
+            f"{task}\n\nLook only at shop/{part}.py.", session=await reviewer.spawn()
+        )
+
+    return await asyncio.gather(*(review(part) for part in PARTS))
+```
+
+Then call it with a stand-in that counts the turns under way. Add a short sleep to its turn so that they overlap.
 
 ```python
 import asyncio
 
-from hmz.sdk import fakes
+from review_parts import review_all
+
+
+class Reviewer:
+    """Stands in for the agent, and counts the turns under way at once."""
+
+    def __init__(self) -> None:
+        self.now = self.peak = 0
+
+    async def spawn(self) -> object:
+        return object()
+
+    async def run(self, prompt: str, *, session: object) -> str:
+        self.now += 1
+        self.peak = max(self.peak, self.now)
+        await asyncio.sleep(0.01)  # long enough for the turns to overlap
+        self.now -= 1
+        return "fine"
 
 
 def test_three_reviews_run_at_once() -> None:
-    async def reply(prompt: str, **_: object) -> str:
-        await asyncio.sleep(0.01)  # long enough for the turns to overlap
-        return "fine"
-
-    reviewer = fakes.FakeAgentDriver(reply=reply)
-    asyncio.run(fakes.run_fake("@local/review_parts", "Review", agents={"reviewer": reviewer}))
+    reviewer = Reviewer()
+    asyncio.run(review_all("Review", reviewer))
     assert reviewer.peak == 3
 ```
 
-See [Test a flow](testing.md) for more on fakes.
+See [Test a flow](testing.md) for how pytest finds the flow, and for running the whole of it.
 
 ## Good to know
 

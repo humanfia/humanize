@@ -1,33 +1,40 @@
-//! The chat itself, as the host that holds it runs it: its turns, from the first message to the
-//! empty one.
+//! The chat itself, as the host that holds it runs it: how it begins or is carried on, and how it
+//! ends.
 
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
 
 use async_trait::async_trait;
-use hmz_wire::flow::{Hook as HookKind, Moment, Verdict};
 use hmz_wire::harness::{NativeCommand, Permission};
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::{ASSISTANT, Kind, PERMISSION, assistant, preferred, preset, resolve};
-use crate::epic::{Agent, note};
+use super::keeping::{recorded, unwritten};
+use super::placing::absolute;
+use super::shelf::unreadable;
+use super::turns::Conversation;
+use super::{ASSISTANT, PERMISSION, Place, assigned, migrated, preset, runs};
+use crate::api::workspace::resolved;
+use crate::backup::{Backups, Keeping};
+use crate::epic::{Agent, Had, Liveness, historical, liveness, read_chat};
+use crate::flow_names::given::place;
 use crate::places::Places;
 use crate::seam::Failure;
-use crate::seam::agent::{AgentDriver, AgentSession, Hook, HookTable, Opening, TurnRequest};
+use crate::seam::agent::{Admission, AgentDriver, AgentSession};
 use crate::seam::env::EnvDriver;
-use crate::seam::money::{Counting, Usage, UsageSink};
-use crate::seam::reach::{Driving, Parts};
-use crate::seam::record::{ChatBegins, Ending, Record};
-use crate::seam::run::{ChatChange, ChatSpec, Chatting, HeldEnv, Outcome, Person, Running, Told};
+use crate::seam::money::{Usage, UsageSink};
+use crate::seam::reach::{Controller, Driving, Parts};
+use crate::seam::record::{Ending, Record};
+use crate::seam::run::{ChatSpec, Chatting, Derived, HeldEnv, Outcome, Person, Running, Told};
 use crate::session::lock;
 
-/// What a turn stopped by the person is answered with, the conversation going on.
-const STOPPED: &str = "That turn was stopped.";
+/// How many times over a chat's lock is tried for again, held by somebody only looking at it.
+const LOOKED_AT: u32 = 10;
 
 /// What a chat has spent, added up as its turns spend it.
 #[derive(Default)]
-struct Spending(Mutex<Usage>);
+pub(super) struct Spending(Mutex<Usage>);
 
 impl UsageSink for Spending {
     fn add(&self, more: Usage) {
@@ -36,57 +43,70 @@ impl UsageSink for Spending {
 }
 
 /// How a chat stands.
-struct State {
-    prefer: Option<String>,
-    permission: String,
-    /// The assistant, as the record says it now.
-    agent: Agent,
-    record: Option<Arc<dyn Record>>,
-    ended: bool,
-    local: Option<Arc<dyn EnvDriver>>,
-    session: Option<Arc<dyn AgentSession>>,
-    natives: Vec<NativeCommand>,
+pub(super) struct State {
+    pub prefer: Option<String>,
+    pub permission: String,
+    /// The assistant as it is to be from the next turn on, and as the conversation open runs.
+    pub agent: Agent,
+    pub runs: Agent,
+    /// Its record, from when the chat is written down or carried on in it.
+    pub record: Option<Arc<dyn Record>>,
+    /// What backs it up while it is had.
+    pub keeping: Option<Keeping>,
+    /// Whether it is carried on with nothing said yet, its record not open.
+    pub standing: bool,
+    pub ended: bool,
+    pub told: Option<Arc<dyn Told>>,
+    pub driver: Option<Arc<dyn AgentDriver>>,
+    pub local: Option<Arc<dyn EnvDriver>>,
+    /// Every environment opened for it, let go of as it ends.
+    pub owned: Vec<Arc<dyn EnvDriver>>,
+    /// Where it works, as `-e` spells one, or "" for where its record says.
+    pub env: String,
+    pub session: Option<Arc<dyn AgentSession>>,
+    /// The permission the conversation open was opened under.
+    pub held_to: String,
+    pub natives: Vec<NativeCommand>,
     /// Whether a turn has been taken, by when the harness has listed all it takes.
-    taken: bool,
-    turning: bool,
-    between: bool,
+    pub taken: bool,
+    /// What stops the turn going, where one is.
+    pub turning: Option<CancellationToken>,
+    pub between: bool,
     /// Whether the person stopped the turn going.
-    interrupted: bool,
+    pub interrupted: bool,
+    /// The conversation a move opened, taken up ahead of the next turn.
+    pub moved: Option<Conversation>,
 }
 
 pub struct Chat {
-    places: Places,
-    parts: Parts,
-    spec: ChatSpec,
-    person: Arc<dyn Person>,
-    spending: Arc<Spending>,
-    ends: CancellationToken,
-    state: Mutex<State>,
+    pub(super) me: Weak<Self>,
+    pub(super) places: Places,
+    pub(super) parts: Parts,
+    pub(super) backups: Arc<Backups>,
+    /// What holds a command of the person's to the assistant's fence.
+    pub(super) controller: Option<Arc<dyn Controller>>,
+    pub(super) spec: ChatSpec,
+    pub(super) person: Arc<dyn Person>,
+    pub(super) spending: Arc<Spending>,
+    pub(super) ends: CancellationToken,
+    /// Held from each message to the answer shown for it, and while the chat is moved: no turn
+    /// opens under a move, and nothing moves under a turn.
+    pub(super) busy: tokio::sync::Mutex<()>,
+    pub(super) state: Mutex<State>,
 }
 
-/// Puts what the assistant asks mid-turn to the person.
-struct Asks(Arc<dyn Person>);
-
-#[async_trait]
-impl Hook for Asks {
-    async fn fire(&self, _: Arc<dyn AgentSession>, moment: Moment) -> Result<Verdict, Failure> {
-        let Moment::AskUser { question, options } = moment else {
-            return Err(Failure::new("InternalError", "nothing hangs there"));
-        };
-        let answer = self.0.ask(&question, &options).await;
-        let answer = answer.filter(|one| !one.is_empty());
-        Ok(Verdict::AskUser { answer })
-    }
-}
-
-fn unfinished(what: &str) -> Failure {
-    Failure::refused(-32603, format!("{what} is not implemented yet."))
-}
-
-/// A failure before anything is written down, which the start is refused with.
+/// A failure before anything is written down, which the start is refused with. What went wrong
+/// here turned nothing down, and is given no code: the chat crashed.
 fn refused(mut why: Failure) -> Failure {
-    why.code.get_or_insert(400);
+    if why.kind != "InternalError" {
+        why.code.get_or_insert(400);
+    }
     why
+}
+
+/// Where an environment is, as `-e` spells it.
+pub(super) fn spelt(local: &Arc<dyn EnvDriver>) -> String {
+    place(local.driver(), local.provider(), local.workdir())
 }
 
 impl Chat {
@@ -94,191 +114,309 @@ impl Chat {
     pub fn new(
         places: Places,
         parts: Parts,
+        backups: Arc<Backups>,
+        controller: Option<Arc<dyn Controller>>,
         spec: ChatSpec,
         person: Arc<dyn Person>,
     ) -> Result<Arc<Self>, Failure> {
         let bad = |why: String| Failure::refused(400, why);
-        for (asked, what) in [
-            (spec.resume.is_some(), "Carrying a chat on"),
-            (spec.worktree, "A chat in a new worktree"),
-            (!spec.env.is_empty(), "A chat in an environment"),
-            (spec.role.is_some(), "Ai-chan"),
-        ] {
-            if asked {
-                return Err(unfinished(what));
-            }
-        }
-        let agent = assistant(&places, &spec.agent).map_err(bad)?;
+        let agent = assigned(&places, &spec.agent).map_err(bad)?;
+        let agent = agent.recorded(ASSISTANT, "");
         let permission = spec.permission.as_deref().unwrap_or(PERMISSION);
         let state = State {
             prefer: spec.prefer.clone(),
             permission: permission.to_owned(),
-            agent: agent.recorded(ASSISTANT, ""),
+            runs: agent.clone(),
+            agent,
             record: None,
+            keeping: None,
+            standing: false,
             ended: false,
+            told: None,
+            driver: None,
             local: None,
+            owned: Vec::new(),
+            env: String::new(),
             session: None,
+            held_to: String::new(),
             natives: Vec::new(),
             taken: false,
-            turning: false,
+            turning: None,
             between: spec.task.is_empty(),
             interrupted: false,
+            moved: None,
         };
-        Ok(Arc::new(Self {
+        Ok(Arc::new_cyclic(|me| Self {
+            me: me.clone(),
             places,
             parts,
+            backups,
+            controller,
             spec,
             person,
             spending: Arc::default(),
             ends: CancellationToken::new(),
+            busy: tokio::sync::Mutex::default(),
             state: Mutex::new(state),
         }))
     }
 
-    /// Writes what the chat is set to now, where it goes on.
-    fn sets(&self, state: &State, said: Map<String, Value>) {
-        // Not once it has ended, whose record says so last.
-        if state.ended || said.is_empty() {
-            return;
+    /// What the assistant may touch now.
+    pub(super) fn granted(&self) -> Permission {
+        self.grants(&lock(&self.state).permission)
+    }
+
+    /// What it may touch under a permission: its role's, whatever that is.
+    pub(super) fn grants(&self, permission: &str) -> Permission {
+        match &self.spec.role {
+            Some(role) => role.permission.clone(),
+            None => under(permission),
         }
-        let written = match (&state.record, &self.spec.resume) {
-            (Some(record), _) => record.write("set", said),
-            (None, Some(at)) => note(at, "set", said),
-            (None, None) => return,
+    }
+
+    /// Opens the assistant by the words the chat was given: at a virtual nous, its turns walk that
+    /// one, and not only the agent it starts at.
+    async fn drives_first(&self, agent: &Agent) -> Result<Arc<dyn AgentDriver>, Failure> {
+        self.drives_at(agent, &self.spec.agent).await
+    }
+
+    pub(super) async fn drives(&self, agent: &Agent) -> Result<Arc<dyn AgentDriver>, Failure> {
+        self.drives_at(agent, &agent.spec()).await
+    }
+
+    async fn drives_at(&self, agent: &Agent, at: &str) -> Result<Arc<dyn AgentDriver>, Failure> {
+        let role = self.spec.role.as_ref();
+        let how = Driving {
+            name: agent.name.clone(),
+            fence: role.map_or(String::new(), |one| one.fence.clone()),
+            ..Driving::default()
         };
-        if let Err(why) = written {
-            eprintln!("hmz-daemon: a chat's record cannot be written: {why}");
-        }
+        self.parts.agents.open(at, how).await
     }
 
-    fn granted(&self) -> Permission {
-        let permission = lock(&self.state).permission.clone();
-        Permission {
-            preset: preset(&json!(permission)).expect("checked as it was set"),
-            network: true,
-            granular: None,
+    /// The chat carried on, as its record says it now: refused where it cannot be here.
+    fn carried(&self) -> Result<Option<Had>, Failure> {
+        let Some(at) = &self.spec.resume else {
+            return Ok(None);
+        };
+        let name = at.file_name().unwrap_or_default().to_string_lossy();
+        let story = read_chat(at).map_err(|why| unreadable(&name, &why))?;
+        let bad = |why: String| Err(Failure::refused(400, why));
+        let Some(story) = story else {
+            return bad(format!(
+                "{name} is not a chat, so there is no chat to carry on"
+            ));
+        };
+        if historical(at) {
+            return bad(migrated(&name));
         }
+        if resolved(Path::new(&story.workspace)) != resolved(&self.spec.workspace) {
+            let of = &story.workspace;
+            return bad(format!(
+                "{name}: the chat cannot be continued here: it is of {of}"
+            ));
+        }
+        if liveness(at) == Liveness::Running {
+            let why = format!("{name} goes on in another process already");
+            return Err(Failure::refused(409, why));
+        }
+        Ok(Some(story))
     }
 
-    async fn opens(
+    /// Refuses an assistant nothing could hold to a permission where it is to work: `env`, or
+    /// `here` where that is "", or a worktree `made` of either.
+    pub(super) async fn held(
         &self,
         driver: &Arc<dyn AgentDriver>,
-        local: &Arc<dyn EnvDriver>,
-        record: &Arc<dyn Record>,
-        told: &Arc<dyn Told>,
-    ) -> Result<Arc<dyn AgentSession>, Failure> {
-        let hooks = Arc::new(HookTable::default());
-        if driver.capabilities().contains("ask-user-hook") {
-            let asks = Arc::new(Asks(self.person.clone()));
-            hooks.set(HookKind::AskUser, Some(asks));
-        }
-        let opening = Opening {
-            role: ASSISTANT.to_owned(),
-            placement: local.placement(),
-            permission: self.granted(),
-            skills: Vec::new(),
-            hooks,
-            tools: Vec::new(),
-            fork_of: None,
-            carry_on: None,
-            sessions: record.path().join(crate::epic::SESSIONS),
-            memory: None,
-            watch: told.clone(),
-            record: record.clone(),
+        permission: &Permission,
+        env: &str,
+        here: &Path,
+        made: bool,
+    ) -> Result<(), Failure> {
+        let mut asked = Admission {
+            permission: permission.clone(),
+            dirs: Vec::new(),
+            elsewhere: false,
+            fenceless: false,
+            probe: true,
         };
-        let session = driver.open(opening).await?;
-        let natives = session.natives().await;
-        let mut state = lock(&self.state);
-        state.session = Some(session.clone());
-        state.natives = natives;
-        Ok(session)
+        let at = if env.is_empty() {
+            Some(here.to_owned())
+        } else {
+            let Ok(place) = Place::read(&self.places, env) else {
+                // Refused as it is opened, in the words that refuse it.
+                return Ok(());
+            };
+            let at = place.here();
+            asked.elsewhere = at.is_none();
+            if at.is_none() && place.rooted(&self.places) {
+                asked.dirs.push("/".into());
+            }
+            at
+        };
+        if let Some(at) = at.filter(|_| !made) {
+            asked.dirs.push(absolute(&at));
+        }
+        let own = match driver.check(&asked).await {
+            Ok(routes) => routes.into_iter().next(),
+            // Only opening a session of it says.
+            Err(why) if why.kind == "UnsupportedOperation" => None,
+            Err(why) => return Err(why),
+        };
+        match own.map(|one| one.said).transpose()? {
+            Some(said) if !said.unheld.is_empty() => Err(Failure::refused(400, said.unheld)),
+            _ => Ok(()),
+        }
     }
 
-    async fn turn(
-        &self,
-        session: &Arc<dyn AgentSession>,
-        prompt: &str,
-        native: bool,
-    ) -> Result<String, Failure> {
+    /// Opens where it works: its role's directory, the environment said now or as its record
+    /// last gave it, or a directory of this machine, in a new worktree of it where asked.
+    async fn placed(&self, env: String, here: &Path) -> Result<String, Failure> {
+        let envs = &self.parts.envs;
+        let owns = |local: Arc<dyn EnvDriver>| {
+            let mut state = lock(&self.state);
+            state.owned.push(local.clone());
+            state.local = Some(local.clone());
+            local
+        };
+        let mut local = owns(if env.is_empty() {
+            envs.local(here).await?
+        } else {
+            let bad = |why| Failure::refused(400, why);
+            let place = Place::read(&self.places, &env).map_err(bad)?;
+            place.open(envs.as_ref()).await?
+        });
+        let mut workdir = String::new();
+        if self.spec.worktree && self.spec.resume.is_none() {
+            // Last, once nothing else refuses the chat: a worktree made is never removed.
+            local = owns(local.worktree(None, None).await?);
+            local.workdir().clone_into(&mut workdir);
+        }
+        if !env.is_empty() {
+            lock(&self.state).env = spelt(&local);
+            workdir.clear();
+        }
+        Ok(workdir)
+    }
+
+    /// Has the whole chat, from what it is given to the empty message that ends it.
+    async fn had(&self, told: &Arc<dyn Told>) -> Result<(), Failure> {
+        let mut before = self.carried()?;
+        let role = self.spec.role.clone();
+        let mut agent = {
+            let mut state = lock(&self.state);
+            state.told = Some(told.clone());
+            if let Some(before) = &before {
+                // The one assistant still: its sessions go on being written down under its name.
+                let named = before.agents.last().map(|one| one.name.clone());
+                state.agent.name = named.unwrap_or_default();
+                if self.spec.permission.is_none() {
+                    recorded(before).clone_into(&mut state.permission);
+                }
+            }
+            state.agent.clone()
+        };
+        let driver = self.drives_first(&agent).await.map_err(refused)?;
         {
             let mut state = lock(&self.state);
-            // One that landed as the last turn ended stopped nothing, and stops nothing now.
-            state.interrupted = false;
-            state.turning = true;
-            state.between = false;
+            state.agent.name = driver.name().to_owned();
+            state.driver = Some(driver.clone());
+            agent = state.agent.clone();
+            state.runs = agent.clone();
         }
-        let request = TurnRequest {
-            prompt: prompt.to_owned(),
-            native,
-            ..TurnRequest::default()
+        let worked = before
+            .as_ref()
+            .map(|one| (one.workdir.clone(), one.env.clone()));
+        let (workdir, env) = worked.unwrap_or_default();
+        let env = match &role {
+            Some(_) => String::new(),
+            None if self.spec.env.is_empty() => env,
+            None => self.spec.env.clone(),
         };
-        let answered = session.turn(request, self.spending.clone()).await;
-        let mut state = lock(&self.state);
-        state.turning = false;
-        state.between = true;
-        answered.map(|one| one.text())
+        let here = match &role {
+            Some(role) => role.workdir.clone(),
+            None if workdir.is_empty() => self.spec.workspace.clone(),
+            None => workdir.into(),
+        };
+        let mut task = self.spec.task.clone();
+        let stands = before.is_some() && task.is_empty() && role.is_none();
+        if !stands {
+            // Before anything is opened for it, where that is known by now.
+            let made = self.spec.worktree && before.is_none();
+            let granted = self.granted();
+            let held = self.held(&driver, &granted, &env, &here, made);
+            held.await.map_err(refused)?;
+        }
+        let workdir = self.placed(env, &here).await.map_err(refused)?;
+        if stands {
+            // Nothing of it is opened or written down, but what it is set to, until something is
+            // said, which carries it on: with what it has by then, and where it then is.
+            lock(&self.state).standing = true;
+            told.began(self.spec.resume.as_deref().unwrap_or(Path::new("")));
+            task = self.person.next("").await;
+            if task.is_empty() {
+                return Ok(());
+            }
+            lock(&self.state).between = false;
+        }
+        // From here to the answer to it, so that nothing moves the chat as its turn opens.
+        let busy = self.busy.lock().await;
+        if stands {
+            let permission = lock(&self.state).permission.clone();
+            self.admits(&permission).await.map_err(refused)?;
+            // It may have been written in, or carried on elsewhere, since.
+            before = self.carried()?;
+            let wanted = lock(&self.state).agent.clone();
+            if runs(&wanted) != runs(&agent) {
+                driver.close().await;
+                let driver = self.drives(&wanted).await.map_err(refused)?;
+                let mut state = lock(&self.state);
+                state.driver = Some(driver);
+                state.runs = wanted;
+            }
+        }
+        let mut tries = LOOKED_AT;
+        let record = loop {
+            match self.written(&task, workdir.clone(), before.as_ref()) {
+                // Whoever looks at whether it goes on holds its lock for that moment.
+                Err(why) if why.code == Some(409) && tries > 0 => tries -= 1,
+                written => break written.map_err(refused)?,
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        told.began(record.path());
+        self.talks(task, before, busy).await
     }
 
-    /// Has every turn of the conversation, from the first message to the empty one.
-    async fn had(
-        &self,
-        driver: &Arc<dyn AgentDriver>,
-        local: &Arc<dyn EnvDriver>,
-        record: &Arc<dyn Record>,
-        told: &Arc<dyn Told>,
-    ) -> Result<(), Failure> {
-        let session = self.opens(driver, local, record, told).await?;
-        let mut opening = true;
-        let mut message = self.spec.task.clone();
-        while !message.is_empty() {
-            let line = message.trim().to_owned();
-            let (natives, listed) = self.natives();
-            let prefer = self.prefer().unwrap_or_else(|| preferred(&self.places));
-            let read = resolve(&line, &natives, &[], &prefer, listed);
-            let native = match read.kind {
-                Kind::Refused(why) => {
-                    message = self.person.next(&why).await;
-                    continue;
-                }
-                Kind::Native(entry) if entry.how == hmz_wire::harness::How::Emulate => {
-                    let why = format!("{line}: this is not implemented yet.");
-                    message = self.person.next(&why).await;
-                    continue;
-                }
-                Kind::Native(_) => true,
-                Kind::Reserved | Kind::Flow | Kind::Prose => false,
-            };
-            let answered = match self.turn(&session, &line, native).await {
-                Ok(answered) => {
-                    lock(&self.state).taken = true;
-                    let natives = session.natives().await;
-                    lock(&self.state).natives = natives;
-                    answered
-                }
-                Err(_) if std::mem::take(&mut lock(&self.state).interrupted) => STOPPED.to_owned(),
-                Err(why) if opening => return Err(why),
-                Err(why) => format!("That turn could not be taken: {why}"),
-            };
-            opening = false;
-            message = self.person.next(&answered).await;
+    /// Lets go of everything it runs, whatever it was in the middle of.
+    async fn lets_go(&self) {
+        // A move going gives up, and none begins after it.
+        self.ends.cancel();
+        let _busy = self.busy.lock().await;
+        let (session, driver, owned) = {
+            let mut state = lock(&self.state);
+            state.moved = None;
+            let owned = std::mem::take(&mut state.owned);
+            (state.session.take(), state.driver.clone(), owned)
+        };
+        if let Some(session) = session {
+            self.closes(&session).await;
         }
-        Ok(())
+        if let Some(driver) = driver {
+            driver.close().await;
+        }
+        for local in owned {
+            local.close().await;
+        }
     }
+}
 
-    /// Writes what this opening of the chat spent, which lasts a crash of the machine.
-    fn spent(&self, record: &Arc<dyn Record>) {
-        let usage = self.usage();
-        let mut said = Map::new();
-        if usage.counting > Counting::Unknown && usage.cost.is_finite() && usage.cost >= 0.0 {
-            let exact = usage.counting == Counting::Exact;
-            let name = if exact { "cost" } else { "accounted_cost" };
-            said.insert(name.into(), json!(usage.cost));
-        }
-        said.insert("output_tokens".into(), json!(usage.output_tokens));
-        said.insert("seconds".into(), json!(usage.duration));
-        if let Err(why) = record.keep("usage", said) {
-            eprintln!("hmz-daemon: what a chat spent cannot be written: {why}");
-        }
+/// A preset and the web, which is all a chat's assistant is ever given.
+pub(super) fn under(permission: &str) -> Permission {
+    Permission {
+        preset: preset(&json!(permission)).expect("checked as it was set"),
+        network: true,
+        granular: None,
     }
 }
 
@@ -299,141 +437,49 @@ impl Running for Chat {
     fn at(&self) -> Option<PathBuf> {
         let state = lock(&self.state);
         let record = state.record.as_ref().map(|one| one.path().to_owned());
-        record.or_else(|| self.spec.resume.clone())
+        record.or_else(|| self.spec.resume.clone().filter(|_| state.standing))
     }
 
     fn envs(&self) -> Vec<HeldEnv> {
         let state = lock(&self.state);
-        let local = state.local.iter().filter(|_| !state.ended);
+        let going = !state.ended && (state.standing || state.record.is_some());
+        let local = state.local.iter().filter(|_| going);
         let held = local.map(|driver| HeldEnv {
             id: "workspace".to_owned(),
             role: "workspace".to_owned(),
             driver: driver.clone(),
+            derived: Derived::default(),
         });
         held.collect()
     }
 
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
-        let driver = self.parts.agents.open(&self.spec.agent, Driving::default());
-        let driver = driver.await.map_err(refused)?;
-        let local = match self.parts.envs.local(&self.spec.workspace).await {
-            Ok(local) => local,
-            Err(why) => {
-                driver.close().await;
-                return Err(refused(why));
-            }
-        };
-        let made = {
-            let mut state = lock(&self.state);
-            state.agent.name = driver.name().to_owned();
-            state.local = Some(local.clone());
-            let begins = ChatBegins {
-                task: self.spec.task.clone(),
-                workspace: self.spec.workspace.clone(),
-                agent: state.agent.to_json(),
-                prefer: state.prefer.clone(),
-                permission: Some(state.permission.clone()).filter(|one| one != PERMISSION),
-                ..ChatBegins::default()
-            };
-            let made = self.parts.records.chat(begins);
-            made.inspect(|one| state.record = Some(one.clone()))
-        };
-        let record = match made {
-            Ok(record) => record,
-            Err(why) => {
-                local.close().await;
-                driver.close().await;
-                return Err(refused(why));
-            }
-        };
-        told.began(record.path());
         let ended = tokio::select! {
-            had = self.had(&driver, &local, &record, &told) => had,
+            had = self.had(&told) => had,
             () = self.ends.cancelled() => Ok(()),
         };
         // What it runs is let go of before its record says it is over.
-        let session = lock(&self.state).session.take();
-        if let Some(session) = session {
-            session.close().await;
+        self.lets_go().await;
+        let record = lock(&self.state).record.clone();
+        if let Some(record) = &record {
+            self.spent(record);
         }
-        driver.close().await;
-        local.close().await;
-        self.spent(&record);
         lock(&self.state).ended = true;
         let how = match &ended {
             Ok(()) => Ending::Stopped,
             Err(_) => Ending::Failed(String::new()),
         };
-        if let Err(why) = record.end(how) {
-            eprintln!("hmz-daemon: a chat's end cannot be written: {why}");
+        if let Some(Err(why)) = record.map(|one| one.end(how)) {
+            unwritten(&why);
+        }
+        // Once its record says so, which is what goes.
+        if let Some(keeping) = lock(&self.state).keeping.take() {
+            keeping.ended();
         }
         ended.map(|()| Outcome::Stopped)
     }
 
     fn stop(&self) {
         self.ends.cancel();
-    }
-}
-
-#[async_trait]
-impl Chatting for Chat {
-    fn agent(&self) -> String {
-        lock(&self.state).agent.spec()
-    }
-
-    fn permission(&self) -> Option<String> {
-        Some(lock(&self.state).permission.clone())
-    }
-
-    fn prefer(&self) -> Option<String> {
-        lock(&self.state).prefer.clone()
-    }
-
-    fn between(&self) -> bool {
-        lock(&self.state).between
-    }
-
-    fn env(&self) -> String {
-        String::new()
-    }
-
-    fn natives(&self) -> (Vec<NativeCommand>, bool) {
-        let state = lock(&self.state);
-        (state.natives.clone(), state.taken)
-    }
-
-    async fn admits(&self, _: &str) -> Result<(), Failure> {
-        Err(unfinished("Carrying a chat on"))
-    }
-
-    async fn change(&self, change: ChatChange) -> Result<(), Failure> {
-        let mut state = lock(&self.state);
-        if change.agent.is_some() {
-            return Err(unfinished("Another model or effort for a chat"));
-        }
-        if change.permission.is_some_and(|one| one != state.permission) {
-            return Err(unfinished("Another permission for a chat"));
-        }
-        let mut said = Map::new();
-        if let Some(prefer) = change.prefer {
-            said.insert("prefer".into(), json!(prefer));
-            state.prefer = Some(prefer);
-        }
-        self.sets(&state, said);
-        Ok(())
-    }
-
-    async fn relocate(&self, _: &str, _: Option<&str>) -> Result<String, Failure> {
-        Err(unfinished("Moving a chat"))
-    }
-
-    fn interrupt(&self) -> bool {
-        let session = {
-            let mut state = lock(&self.state);
-            let going = state.session.clone().filter(|_| state.turning);
-            state.interrupted |= going.is_some();
-            going
-        };
-        session.inspect(|one| one.interrupt()).is_some()
     }
 }

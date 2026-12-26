@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import contextlib
+import errno
 import importlib.metadata
 import json
 import os
 import plistlib
 import signal
+import socket
 import subprocess
 import sys
+import threading
+import time
 import types
+from pathlib import Path
 from typing import Any
 from unittest import mock
 
@@ -363,6 +369,51 @@ def test_serve_ends_with_the_controller_it_started(
     assert "ctl exited with 3" in capfd.readouterr().err
 
 
+@pytest.mark.parametrize("quiet", [False, True])
+@pytest.mark.parametrize(
+    ("mode", "why"),
+    [(0o644, errno.EACCES), (0o755, errno.ENOEXEC)],
+    ids=["not executable", "of another platform"],
+)
+def test_serve_ends_where_its_connector_cannot_be_run(
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    tmp_path: Any,
+    mode: int,
+    why: int,
+    quiet: bool,
+) -> None:
+    """hmz-serve(1): refused, exit 1: it says why, and stops the controller it started."""
+    ended = tmp_path / "ended"
+    _serve_beside(
+        tmp_path,
+        monkeypatch,
+        daemon=f"trap 'echo x > {ended}; exit 0' TERM; while :; do sleep 0.05; done",
+        connector="exit 0",
+    )
+    connector = tmp_path / "hmz-connector"
+    connector.write_bytes(b"\x7fELF of no machine there is")
+    connector.chmod(mode)
+    # Long enough for the controller to be one that is told to stop.
+    popen = subprocess.Popen
+
+    def starts(argv: list[str], **how: Any) -> Any:
+        started = popen(argv, **how)
+        if argv[-1] == "run":
+            time.sleep(0.5)
+        return started
+
+    monkeypatch.setattr(subprocess, "Popen", starts)
+
+    asked = ["serve", "--listen", "tcp://127.0.0.1:7777", *(["-q"] if quiet else [])]
+    assert main(asked) == 1
+
+    said = capfd.readouterr().err
+    reason = f"[Errno {why}] {os.strerror(why)}: '{connector}'"
+    assert said == f"hmz serve: failed to start connector-tcp: {reason}\n"
+    assert ended.is_file()
+
+
 def test_serve_goes_on_through_a_hangup(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
@@ -400,6 +451,8 @@ def test_serve_says_how_a_service_finds_the_connector_it_skips_a_listener_for(
     said = capfd.readouterr().err
     assert "skipping configured listener 'p2p'" in said
     assert "run `hmz service uninstall` and `hmz service install`" in said
+    # Which ends the epics of a service that its control group ends with.
+    assert "On Linux, let running epics finish first" in said
 
 
 def test_serve_goes_on_beside_a_controller_that_came_before_its_own(
@@ -410,8 +463,9 @@ def test_serve_goes_on_beside_a_controller_that_came_before_its_own(
 
     # None is there, then a client starts one, and the one started here is refused.
     controllers = iter([None, None])
-    monkeypatch.setattr(serve, "_controller", lambda: next(controllers, os.getpid()))
-    monkeypatch.setattr(serve, "_recorded", os.getpid)
+    theirs = (os.getpid(), "")
+    monkeypatch.setattr(serve, "_controller", lambda: next(controllers, theirs))
+    monkeypatch.setattr(serve, "recorded", lambda: theirs)
     _serve_beside(
         tmp_path,
         monkeypatch,
@@ -419,6 +473,114 @@ def test_serve_goes_on_beside_a_controller_that_came_before_its_own(
         connector="exit 0",
     )
     assert main(["serve"]) == 0
+
+
+@pytest.mark.parametrize("comes", [True, False])
+def test_serve_looks_a_while_for_the_controller_that_came_first(
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    tmp_path: Any,
+    comes: bool,
+) -> None:
+    """hmz-serve(1): one that holds this machine is let be, though it does not answer yet."""
+    from hmz.cli import serve
+
+    # The record of another that has the lock is written later than the one here is refused.
+    came = tmp_path / "came"
+    monkeypatch.setattr(serve, "_GRACE", 1.5)
+    monkeypatch.setattr(
+        serve, "_controller", lambda: (os.getpid(), "") if came.exists() else None
+    )
+    monkeypatch.setattr(serve, "recorded", lambda: (os.getpid(), ""))
+    late = f"(sleep 0.8; echo > {came}; sleep 1.5; kill -TERM $PPID) & exit 1"
+    _serve_beside(
+        tmp_path,
+        monkeypatch,
+        daemon=late if comes else "exit 1",
+        connector="exit 0",
+    )
+
+    assert main(["serve"]) == (0 if comes else 1)
+    assert ("ctl exited with 1" in capfd.readouterr().err) is not comes
+
+
+def test_a_controller_is_told_by_its_pid_and_when_it_started(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """hmz-serve(1): one given the pid of the controller before it is another one."""
+    from hmz.cli.serve import recorded
+
+    monkeypatch.setattr(_hmz_where, "at", lambda: tmp_path)
+    assert recorded() is None
+    pid = os.getpid()
+    for started in ("2026-01-01T00:00:00Z", "2026-01-01T00:00:09Z"):
+        said = {"pid": pid, "started": started, "kind": "daemon", "protocol": 1}
+        (tmp_path / "daemon.json").write_text(json.dumps(said))
+        assert recorded() == (pid, started)
+
+
+@pytest.mark.parametrize(
+    "gone",
+    [
+        pytest.param(True, id="gone"),
+        pytest.param(
+            False,
+            id="busy",
+            marks=pytest.mark.skipif(
+                sys.platform == "darwin", reason="a full socket there refuses too"
+            ),
+        ),
+    ],
+)
+def test_serve_tells_a_controller_that_is_gone_from_one_that_is_busy(
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    tmp_path: Any,
+    gone: bool,
+) -> None:
+    """hmz-serve(1): one that ended unreaped keeps its pid and record, and listens no more."""
+    from hmz.cli import serve
+
+    monkeypatch.setattr(serve, "_LOOKS", 0.3)
+    _serve_beside(
+        tmp_path,
+        monkeypatch,
+        daemon="trap 'exit 0' TERM; kill -TERM $PPID; while :; do sleep 0.05; done",
+        connector="exit 0",
+    )
+    # Short enough for a socket's name.
+    home = Path(os.environ["XDG_RUNTIME_DIR"])
+    monkeypatch.setattr(_hmz_where, "at", lambda: home)
+    left = subprocess.Popen(["true"])
+    os.waitid(os.P_PID, left.pid, os.WEXITED | os.WNOWAIT)
+    said = {"pid": left.pid, "started": "2026-01-01T00:00:00Z"}
+    (home / "daemon.json").write_text(json.dumps(said))
+    listens = socket.socket(socket.AF_UNIX)
+    listens.bind(str(home / "daemon.sock"))
+    listens.listen(0)
+    waiting: list[socket.socket] = []
+
+    def later() -> None:
+        if gone:
+            listens.close()
+            return
+        # As many as it has room for: the next is told to try again.
+        with contextlib.suppress(BlockingIOError):
+            while True:
+                waiting.append(socket.socket(socket.AF_UNIX))
+                waiting[-1].setblocking(False)
+                waiting[-1].connect(str(home / "daemon.sock"))
+        threading.Timer(1.5, os.kill, (os.getpid(), signal.SIGTERM)).start()
+
+    threading.Timer(0.5, later).start()
+    try:
+        assert main(["serve"]) == 0
+    finally:
+        for one in (listens, *waiting):
+            one.close()
+        left.wait()
+    ended = f"the controller (pid {left.pid}) ended; starting one"
+    assert (ended in capfd.readouterr().err) is gone
 
 
 def test_service_install_missing_daemon_exits_4(

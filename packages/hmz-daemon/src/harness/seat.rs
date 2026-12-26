@@ -51,6 +51,20 @@ pub(super) struct Live {
     pub driving: Arc<Driving>,
 }
 
+impl Live {
+    /// Closes it, and lets go of what its driver says of it only then.
+    async fn closes(&self) {
+        if !self.driving.is_closed() {
+            let asked = SessionCloseParams {
+                session_id: self.id.clone(),
+            };
+            let closed = self.driving.call::<Nothing>(method::SESSION_CLOSE, &asked);
+            let _ = tokio::time::timeout(CLOSING, closed).await;
+        }
+        self.driving.unroutes(&self.id);
+    }
+}
+
 struct State {
     live: Option<Live>,
     from: From,
@@ -75,13 +89,17 @@ pub(super) struct Seat {
     state: Mutex<State>,
 }
 
-/// Lets go of what a session was being opened in, where it did not come to be.
-struct Opens<'a>(&'a Driving, Option<&'a str>);
+/// A session being opened. Given up before it is answered, it may have come to be all the same, so
+/// it is closed.
+struct Opens(Option<Live>);
 
-impl Drop for Opens<'_> {
+impl Drop for Opens {
     fn drop(&mut self) {
-        if let Some(id) = self.1 {
-            self.0.unroutes(id);
+        if let Some(live) = self.0.take() {
+            // With the runtime gone, so is the driver.
+            if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+                runtime.spawn(async move { live.closes().await });
+            }
         }
     }
 }
@@ -220,8 +238,8 @@ impl Seat {
             hooks: hooks::hung(&opening.hooks, &self.plan.capabilities()),
             tools,
             clis,
-            sessions: Some(said(talk.sessions())),
-            prices: match who.prices.as_ref().map(|one| one.sheet()) {
+            sessions: super::kept(talk.sessions()).map(said),
+            prices: match who.prices().map(|one| one.sheet()) {
                 Some(Value::Object(sheet)) => sheet,
                 _ => Map::new(),
             },
@@ -231,15 +249,17 @@ impl Seat {
         // Before it is asked for: what the driver says of it may come ahead of the answer.
         let route: Weak<dyn Route> = self.me.clone();
         driving.routes(&id, route);
-        let mut opens = Opens(&driving, Some(&id));
-        driving
-            .call::<Nothing>(method::SESSION_OPEN, &asked)
-            .await?;
-        opens.1 = None;
         let live = Live {
-            id: id.clone(),
+            id,
             driving: driving.clone(),
         };
+        let mut opens = Opens(Some(live.clone()));
+        let opened = driving.call::<Nothing>(method::SESSION_OPEN, &asked).await;
+        opens.0 = None;
+        if let Err(why) = opened {
+            driving.unroutes(&live.id);
+            return Err(why);
+        }
         {
             let mut state = lock(&self.state);
             state.live = Some(live.clone());
@@ -294,7 +314,7 @@ impl Seat {
                     Ok(answered) => answered,
                     Err(_) => {
                         // Nothing else of its process can be trusted to answer either.
-                        driving.kill();
+                        driving.ends().await;
                         talk.meter.unknown(turn_id);
                         let why = "The turn did not stop, and its driver was killed.";
                         Err(Failure::new(ErrorKind::HarnessKilled.as_str(), why))
@@ -354,15 +374,9 @@ impl Seat {
     /// Ends its session. The conversation can still be gone on from.
     pub async fn close(&self) {
         let live = lock(&self.state).live.take();
-        let Some(live) = live else { return };
-        if !live.driving.is_closed() {
-            let asked = SessionCloseParams {
-                session_id: live.id.clone(),
-            };
-            let closed = live.driving.call::<Nothing>(method::SESSION_CLOSE, &asked);
-            let _ = tokio::time::timeout(CLOSING, closed).await;
+        if let Some(live) = live {
+            live.closes().await;
         }
-        live.driving.unroutes(&live.id);
     }
 }
 
@@ -426,11 +440,20 @@ impl Route for Seat {
         let cut = || talk.is_closed() || flight.as_ref().is_some_and(|one| one.is_cut());
         let hung = &talk.opening.hooks;
         let able = self.plan.capabilities();
-        let answered = hooks::answers(hung, &able, talk.clone(), &asked.moment, &cut).await;
+        let answered = hooks::answers(
+            hung,
+            &able,
+            talk.clone(),
+            &asked.moment,
+            &cut,
+            talk.has_ended(),
+        )
+        .await;
         answered.map_err(|why| {
-            let fault = hooks::fault(&why);
-            if let Some(flight) = &flight {
-                flight.fails(why);
+            let fault = hooks::failed(&asked.moment, &why);
+            let taken = flight.is_some_and(|one| one.fails(why.clone()));
+            if !taken {
+                hooks::astray(&why);
             }
             fault
         })

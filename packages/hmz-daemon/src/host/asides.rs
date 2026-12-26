@@ -1,1 +1,479 @@
-//! Side questions of a run, asked of a fork of its agent (`btw`).
+//! Side questions: conversations a frontend opens beside a run, which the run never sees.
+//!
+//! One is about a session of the last run -- a fork of it, or a new session of its agent -- or
+//! is of an agent named outright, carrying on what an earlier run kept. It writes nothing
+//! where it works, and what of it is the host's to keep is in a directory of its own.
+
+use std::collections::VecDeque;
+use std::fs::DirBuilder;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use hmz_wire::harness::Access;
+use hmz_wire::harness::{Grant, Kept, Permission, Preset};
+use serde_json::{Map, Value, json};
+use tokio::sync::watch;
+
+use super::{By, Done, Host, No, State, members};
+use crate::epic::Agent;
+use crate::lifecycle::logs;
+use crate::places::ensure_private_dir;
+use crate::rpc::RpcError;
+use crate::seam::Failure;
+use crate::seam::agent::{
+    AgentDriver, AgentSession, HookTable, Opened, Opening, TurnRequest, Unwatched,
+};
+use crate::seam::env::{EnvDriver, Placement};
+use crate::seam::money::{Usage, UsageSink};
+use crate::seam::reach::{Driving, Parts};
+use crate::seam::record::{Ending, Record, SessionLine};
+use crate::session::lock;
+
+#[cfg(test)]
+mod tests;
+
+/// How many of a run's conversations one can be opened about, the newest kept.
+const KNOWN: usize = 256;
+/// How long closing one is waited for by whoever asked, before it goes on by itself.
+const CLOSING: Duration = Duration::from_secs(2);
+/// The code a part not finished yet is refused with.
+const UNFINISHED: i64 = -32603;
+
+/// One conversation of the last run, open or not.
+struct Known {
+    key: String,
+    session: Arc<dyn AgentSession>,
+    about: Opened,
+}
+
+/// One side conversation of a frontend.
+struct Side {
+    id: String,
+    client: String,
+    talk: Arc<Beside>,
+    busy: bool,
+}
+
+/// The side conversations open here, and what one can be opened about.
+#[derive(Default)]
+pub(super) struct Asides {
+    known: VecDeque<Known>,
+    sides: Vec<Side>,
+    opened: u64,
+    /// How many are closing.
+    closing: Arc<watch::Sender<usize>>,
+}
+
+impl Asides {
+    /// Takes on a conversation of the last run.
+    pub fn knows(&mut self, key: &str, session: &Arc<dyn AgentSession>, about: &Opened) {
+        self.known.push_back(Known {
+            key: key.to_owned(),
+            session: session.clone(),
+            about: about.clone(),
+        });
+        if self.known.len() > KNOWN {
+            self.known.pop_front();
+        }
+    }
+
+    /// Closes the side conversations of one client, or all, with what they could be about.
+    pub fn lets_go(&mut self, client: Option<&str>) {
+        if client.is_none() {
+            self.known.clear();
+        }
+        let going = |one: &mut Side| client.is_none_or(|client| one.client == client);
+        let going: Vec<_> = self.sides.extract_if(.., going).collect();
+        for one in going {
+            self.closes(one);
+        }
+    }
+
+    /// Closes one apart from whoever asked, and answers what waits for that.
+    fn closes(&self, one: Side) -> tokio::task::JoinHandle<()> {
+        let closing = self.closing.clone();
+        closing.send_modify(|count| *count += 1);
+        tokio::spawn(async move {
+            one.talk.close().await;
+            closing.send_modify(|count| *count -= 1);
+        })
+    }
+
+    /// Waits until none is closing.
+    pub fn closed(&self) -> impl Future<Output = ()> + use<> {
+        let mut closing = self.closing.subscribe();
+        async move {
+            let _ = closing.wait_for(|count| *count == 0).await;
+        }
+    }
+
+    fn of(&mut self, client: &str, side: &str) -> Result<usize, No> {
+        let mut sides = self.sides.iter();
+        let at = sides.position(|one| one.id == side && one.client == client);
+        at.ok_or_else(|| No::new(format!("no aside {side} is open")))
+    }
+}
+
+/// A conversation beside a run, and everything opened for it.
+struct Beside {
+    session: Arc<dyn AgentSession>,
+    driver: Arc<dyn AgentDriver>,
+    /// The environment opened for it, where it is not one the run holds.
+    env: Option<Arc<dyn EnvDriver>>,
+    scratch: Scratch,
+}
+
+impl Beside {
+    async fn close(&self) {
+        self.session.close().await;
+        self.driver.close().await;
+        if let Some(env) = &self.env {
+            env.close().await;
+        }
+        self.scratch.removes();
+    }
+}
+
+/// A directory of one side conversation's own, removed with it.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn makes(state: &Path) -> anyhow::Result<Self> {
+        let under = state.join("asides");
+        ensure_private_dir(&under)?;
+        let at = under.join(format!("hmz.{}", hex::encode(rand::random::<[u8; 8]>())));
+        DirBuilder::new().mode(0o700).create(&at)?;
+        Ok(Self(at))
+    }
+
+    fn removes(&self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        self.removes();
+    }
+}
+
+/// What a side conversation's turns say of themselves: nothing, to nobody.
+struct Unrecorded(PathBuf);
+
+impl Record for Unrecorded {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+    fn write(&self, _event: &str, _said: Map<String, Value>) -> std::io::Result<()> {
+        Ok(())
+    }
+    fn keep(&self, _event: &str, _said: Map<String, Value>) -> std::io::Result<()> {
+        Ok(())
+    }
+    fn session(&self, _line: &SessionLine) -> std::io::Result<()> {
+        Ok(())
+    }
+    fn held(&self, _line: &SessionLine) -> std::io::Result<()> {
+        Ok(())
+    }
+    fn called(&self, _: &str, _: &str, _: bool) -> std::io::Result<Arc<dyn Record>> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+    fn end(&self, _how: Ending) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+struct Uncounted;
+
+impl UsageSink for Uncounted {
+    fn add(&self, _more: Usage) {}
+}
+
+/// What an agent may touch with everything it may write made something it may read. One whose
+/// permission is not known reads the whole machine.
+fn reading(permission: Option<&Permission>) -> Permission {
+    let granular = permission.and_then(|one| one.granular.as_ref());
+    let reads = |one: &Grant| Grant {
+        path: one.path.clone(),
+        access: match one.access {
+            Access::Write => Access::Read,
+            access => access,
+        },
+    };
+    Permission {
+        preset: Preset::ReadOnly,
+        network: permission.is_none_or(|one| one.network),
+        granular: granular.map(|some| some.iter().map(reads).collect()),
+    }
+}
+
+/// How a side conversation goes on from one there is, the best way first.
+enum From {
+    /// A fork of an open session, kept beside it.
+    Open(Arc<dyn AgentSession>, PathBuf),
+    /// A copy of a conversation nothing has open.
+    Kept(Kept),
+}
+
+/// What a side conversation is opened with.
+struct Asked {
+    spec: String,
+    name: String,
+    /// Where it works, or None for `cwd` of this machine.
+    placement: Option<Placement>,
+    cwd: PathBuf,
+    permission: Permission,
+    from: Option<From>,
+}
+
+/// Opens a side conversation, and says whether it carries the history of what it is about.
+async fn opens(parts: &Parts, state: &Path, asked: Asked) -> Result<(Beside, bool), No> {
+    let made = Scratch::makes(state);
+    let scratch = made.map_err(|why| No::new(format!("{why:#}")))?;
+    let name = asked.name.clone();
+    let driving = Driving {
+        name: asked.name,
+        copies: true,
+        ..Driving::default()
+    };
+    let driver = parts.agents.open(&asked.spec, driving).await;
+    let driver = driver.map_err(|why| match (why.code, asked.placement.is_some()) {
+        (Some(UNFINISHED), _) | (_, true) => refused(why),
+        _ => No::new(format!(
+            "{} is not an agent that can be made here",
+            asked.spec
+        )),
+    })?;
+    let (placement, env) = match asked.placement {
+        Some(placement) => (placement, None),
+        None => {
+            let env = parts.envs.local(&asked.cwd).await.map_err(refused)?;
+            (env.placement(), Some(env))
+        }
+    };
+    let opening = |fork_of, carry_on, sessions| Opening {
+        role: "btw".to_owned(),
+        placement: placement.clone(),
+        permission: asked.permission.clone(),
+        skills: Vec::new(),
+        hooks: Arc::new(HookTable::default()),
+        tools: Vec::new(),
+        fork_of,
+        carry_on,
+        sessions,
+        memory: None,
+        watch: Arc::new(Unwatched),
+        record: Arc::new(Unrecorded(scratch.0.clone())),
+    };
+    let forked = match asked.from {
+        None => None,
+        Some(From::Open(of, sessions)) => {
+            Some(driver.open(opening(Some(of), None, sessions)).await)
+        }
+        Some(From::Kept(kept)) => {
+            let sessions = scratch.0.clone();
+            Some(driver.open(opening(None, Some(kept), sessions)).await)
+        }
+    };
+    // One that cannot be forked is asked about from what was seen of it, which `forked` says.
+    let forked = forked.and_then(|forked| {
+        let why = forked.as_ref().err().map(|why| &why.message);
+        if let Some(why) = why {
+            logs(format_args!("{name} is no fork of what it is about: {why}"));
+        }
+        forked.ok()
+    });
+    let (session, forked) = match forked {
+        Some(session) => (session, true),
+        None => match driver.open(opening(None, None, scratch.0.clone())).await {
+            Ok(session) => (session, false),
+            Err(why) => {
+                if let Some(env) = env {
+                    env.close().await;
+                }
+                return Err(refused(why));
+            }
+        },
+    };
+    let beside = Beside {
+        session,
+        driver,
+        env,
+        scratch,
+    };
+    Ok((beside, forked))
+}
+
+/// Why a side question fails: what the harness said of it, and an unfinished part as one.
+fn refused(why: Failure) -> No {
+    if why.code == Some(UNFINISHED) {
+        return why.into();
+    }
+    No::new(why.message)
+}
+
+impl State {
+    /// What a side question of a session of the last run is opened with.
+    fn beside(&self, key: &str, fork: bool) -> Option<Asked> {
+        let mut known = self.asides.known.iter();
+        let Known { session, about, .. } = known.find(|one| one.key == key)?;
+        let run = self.held.get(&self.last?)?;
+        let (model, effort) = session.runs_at();
+        let agent = Agent {
+            backend: about.cli.clone(),
+            model: Some(model)
+                .filter(|one| !one.is_empty())
+                .unwrap_or_else(|| about.model.clone()),
+            effort,
+            provider: about.provider.clone(),
+            ..Agent::default()
+        };
+        // A chat moves between its turns, and its sessions with it.
+        let moved = run.driven.chat().and_then(|chat| {
+            let envs = chat.envs();
+            Some(envs.first()?.driver.placement())
+        });
+        let is_open = run
+            .seats
+            .iter()
+            .any(|one| Arc::ptr_eq(&one.session, session));
+        let sessions = Path::new(&about.kept).parent();
+        let from = match (sessions, session.id()) {
+            _ if !fork || !about.forks => None,
+            (Some(sessions), _) if is_open => {
+                Some(From::Open(session.clone(), sessions.to_owned()))
+            }
+            (Some(_), Some(id)) => Some(From::Kept(Kept {
+                harness: about.cli.clone(),
+                id,
+                at: about.kept.clone(),
+            })),
+            _ => None,
+        };
+        Some(Asked {
+            spec: agent.spec(),
+            name: format!("btw-{key}"),
+            placement: moved.or_else(|| about.placement.clone()),
+            cwd: PathBuf::from(&self.workspace),
+            permission: reading(about.permission.as_ref()),
+            from,
+        })
+    }
+}
+
+impl Host {
+    /// Opens a side conversation of a frontend, or takes one turn of one it opened.
+    pub(super) async fn aside(&self, by: &By, said: &Map<String, Value>) -> Done {
+        let text = |name: &str| said.get(name).and_then(Value::as_str).unwrap_or("");
+        let (side, key, runs) = (text("side"), text("key"), text("runs"));
+        if !side.is_empty() {
+            return self.asks(by, side, text("prompt")).await;
+        }
+        let fork = said.get("fork") == Some(&json!(true));
+        let (asked, about) = if !key.is_empty() {
+            let state = lock(&self.state);
+            let asked = state.beside(key, fork);
+            let none = || No::new(format!("{key} has no conversation to ask"));
+            (asked.ok_or_else(none)?, state.last)
+        } else if !runs.is_empty() {
+            let (recall, kept, cwd) = (text("recall"), text("kept"), text("cwd"));
+            let kept = (fork && !kept.is_empty() && !recall.is_empty()).then(|| Kept {
+                // As a spec names one: `<cli>[@<account>]/...`.
+                harness: runs.split(['/', '@']).next().unwrap_or("").to_owned(),
+                id: recall.to_owned(),
+                at: kept.to_owned(),
+            });
+            let asked = Asked {
+                spec: runs.to_owned(),
+                name: format!("btw-{}", recall.chars().take(8).collect::<String>()),
+                placement: None,
+                cwd: match cwd {
+                    "" => PathBuf::from(&lock(&self.state).workspace),
+                    cwd => PathBuf::from(cwd),
+                },
+                permission: reading(None),
+                from: kept.map(From::Kept),
+            };
+            (asked, None)
+        } else {
+            return Err(No::new(
+                "an aside is about a conversation, or asks an agent",
+            ));
+        };
+        let Some(parts) = self.runs.parts() else {
+            return Err(RpcError::unfinished("epic.aside").into());
+        };
+        let (opened, forked) = opens(&parts, &self.places.state, asked).await?;
+        let opened = Arc::new(opened);
+        let refused = {
+            let mut state = lock(&self.state);
+            if !state.frontends.contains_key(&by.id) {
+                "this frontend has gone".to_owned()
+            } else if about.is_some() && about != state.last {
+                format!("{key} has no conversation to ask")
+            } else {
+                state.asides.opened += 1;
+                let id = format!("s{}", state.asides.opened);
+                state.asides.sides.push(Side {
+                    id: id.clone(),
+                    client: by.client.clone(),
+                    talk: opened,
+                    busy: false,
+                });
+                return Ok(members(json!({"side": id, "forked": forked})));
+            }
+        };
+        opened.close().await;
+        Err(No::new(refused))
+    }
+
+    async fn asks(&self, by: &By, side: &str, prompt: &str) -> Done {
+        let talk = {
+            let mut state = lock(&self.state);
+            let at = state.asides.of(&by.client, side)?;
+            let one = &mut state.asides.sides[at];
+            if one.busy {
+                return Err(No::new("the aside is still answering the last question"));
+            }
+            one.busy = true;
+            one.talk.clone()
+        };
+        let _busy = Busy(self, by, side);
+        let turn = TurnRequest {
+            prompt: prompt.to_owned(),
+            ..TurnRequest::default()
+        };
+        let answer = talk.session.turn(turn, Arc::new(Uncounted)).await;
+        let answer = answer.map_err(refused)?.text();
+        Ok(members(json!({"answer": answer.trim()})))
+    }
+
+    /// Closes a side conversation of a frontend.
+    pub(super) async fn unaside(&self, by: &By, said: &Map<String, Value>) -> Done {
+        let side = said.get("side").and_then(Value::as_str).unwrap_or("");
+        let closes = {
+            let mut state = lock(&self.state);
+            let at = state.asides.of(&by.client, side)?;
+            let gone = state.asides.sides.remove(at);
+            state.asides.closes(gone)
+        };
+        // One that is slow to go holds up nothing else its frontend asks.
+        let _ = tokio::time::timeout(CLOSING, closes).await;
+        Ok(Map::new())
+    }
+}
+
+/// A side conversation answering, until this is dropped.
+struct Busy<'a>(&'a Host, &'a By, &'a str);
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        let mut state = lock(&self.0.state);
+        if let Ok(at) = state.asides.of(&self.1.client, self.2) {
+            state.asides.sides[at].busy = false;
+        }
+    }
+}

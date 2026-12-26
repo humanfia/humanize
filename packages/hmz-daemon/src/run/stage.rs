@@ -32,6 +32,8 @@ pub struct Acting {
     at: Mutex<Option<PathBuf>>,
     /// `run`, `stop` and `force`, as each was asked of it.
     pub asked: Mutex<Vec<&'static str>>,
+    /// The environments it holds.
+    pub held: Mutex<Vec<HeldEnv>>,
 }
 
 impl Acting {
@@ -70,7 +72,7 @@ impl Running for Acting {
             .clone()
     }
     fn budget(&self) -> Option<Value> {
-        Some(self.launch.admitted.budgets[1].clone())
+        Some(self.launch.told())
     }
     fn usage(&self) -> Usage {
         Usage::default()
@@ -79,7 +81,7 @@ impl Running for Acting {
         lock(&self.at).clone()
     }
     fn envs(&self) -> Vec<HeldEnv> {
-        Vec::new()
+        lock(&self.held).clone()
     }
 
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
@@ -125,6 +127,7 @@ impl Engine for Stage {
             told: Mutex::default(),
             at: Mutex::default(),
             asked: Mutex::default(),
+            held: Mutex::default(),
         });
         lock(&self.loaded).push(run.clone());
         Ok(run)
@@ -203,7 +206,7 @@ impl Client {
 
 /// A workspace, its host, and the engine behind it.
 pub struct House {
-    _root: tempfile::TempDir,
+    root: tempfile::TempDir,
     pub bench: Arc<Bench>,
     pub stage: Arc<Stage>,
     pub host: Arc<Host>,
@@ -233,11 +236,17 @@ impl House {
         let workspace = workspace.to_string_lossy();
         let host = Host::new(places, &workspace, slot, Arc::new(runs));
         Self {
-            _root: root,
+            root,
             bench,
             stage,
             host,
         }
+    }
+
+    /// The workspace, and where the files of its machine are.
+    pub fn places(&self) -> (PathBuf, Places) {
+        let root = self.root.path().canonicalize().unwrap();
+        (root.clone(), Places::under(&root))
     }
 
     pub fn attaches(&self) -> Client {

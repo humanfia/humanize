@@ -909,6 +909,10 @@ fn req_daemon_019_a_start_is_handed_to_its_host() {
     let key: String = key.iter().take(8).map(|one| format!("{one:02x}")).collect();
     let hosts = home.env.runtime().join("hmz/hosts");
     std::fs::create_dir_all(&hosts).unwrap();
+    // Locked before it is there, as a runner's is for as long as it runs: one that nobody holds is
+    // a dead runner's, which the daemon removes as it starts.
+    let held = std::fs::File::create(hosts.join(format!("{key}.json.lock"))).unwrap();
+    held.lock().unwrap();
     let record = json!({"data": home.env.data.join("hmz"), "workspace": workspace, "slot": slot});
     std::fs::write(hosts.join(format!("{key}.json")), record.to_string()).unwrap();
 

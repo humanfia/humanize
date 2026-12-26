@@ -7,19 +7,32 @@ question: it is run to its end, and whether a machine is gone is read off how it
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import errno
 import os
 import signal
 import subprocess
+import sys
 import time
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping, Sequence
+    from collections.abc import Callable, Generator, Mapping, Sequence
     from threading import Event
 
-__all__ = ["GivenUpError", "giving_up", "goes_on", "removed", "run", "until"]
+__all__ = [
+    "GivenUpError",
+    "ends_with_us",
+    "giving_up",
+    "goes_on",
+    "removed",
+    "run",
+    "until",
+]
+
+#: `PR_SET_PDEATHSIG`, by which a process asks Linux for a signal as its parent dies.
+_SET_PDEATHSIG = 1
 
 #: How often a question looks whether it was given up.
 _LOOKS = 0.05
@@ -36,6 +49,27 @@ _given_up: ContextVar[Event | None] = ContextVar("given_up", default=None)
 
 class GivenUpError(OSError):
     """Whoever waited for an answer waits no longer."""
+
+
+def ends_with_us() -> Callable[[], None] | None:
+    """What has a process started with it as its `preexec_fn` killed as its parent dies.
+
+    However it dies. Its parent is the thread that starts it: one that ends takes the process
+    with it, so that only a thread that outlives the process may start it so.
+
+    Returns:
+      It, all it needs found before the fork; or None where the system has no such thing.
+    """
+    if sys.platform != "linux":
+        return None
+    prctl, parent = ctypes.CDLL(None, use_errno=True).prctl, os.getpid()
+
+    def before() -> None:
+        prctl(_SET_PDEATHSIG, int(signal.SIGKILL))
+        if os.getppid() != parent:  # It died before that was asked for.
+            os._exit(1)
+
+    return before
 
 
 @contextlib.contextmanager
@@ -117,14 +151,15 @@ def _run(
     more: Mapping[str, Any],
 ) -> subprocess.CompletedProcess[str]:
     ends = None if seconds is None else time.monotonic() + seconds
+    # So that its group is it and what it starts, such as an `ssh`, and no more.
+    how: dict[str, Any] = {**more, "start_new_session": True}
     with subprocess.Popen(
         argv,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
-        # So that its group is it and what it starts, such as an `ssh`, and no more.
-        **{**more, "start_new_session": True},
+        **how,
     ) as process:
         try:
             while not given_up.is_set():

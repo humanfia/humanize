@@ -22,19 +22,22 @@ mod status;
 pub(crate) mod tests;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
+use crate::desk::Desk;
 use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
 use crate::seam::run::Runs;
 use crate::session::lock;
 
+use asides::Asides;
+pub use board::{Board, Whose};
 use bus::Frontend;
 pub use bus::{Heard, Since};
 use lines::{Given, Line};
@@ -137,6 +140,7 @@ pub struct Host {
     pub places: Places,
     runs: Arc<dyn Runs>,
     state: Mutex<State>,
+    desk: Desk,
 }
 
 struct State {
@@ -188,6 +192,10 @@ struct State {
     claimed_lines: HashSet<String>,
     /// Whether the turn about to start is a line's own, and takes none said to the run at large.
     handed: bool,
+    /// How many turns wait to begin for a line that may be given back yet.
+    folding: usize,
+
+    asides: Asides,
 
     /// Since when a chat has been between turns with nobody attached.
     alone: Option<Instant>,
@@ -242,6 +250,8 @@ impl Host {
             saying: 0,
             claimed_lines: HashSet::new(),
             handed: false,
+            folding: 0,
+            asides: Asides::default(),
             alone: None,
             folded: false,
             closed: false,
@@ -259,10 +269,11 @@ impl Host {
         state.snap_usage(0, None, Value::Null);
         state.snap("board", json!({"items": null}));
         state.snap("envs", json!({"envs": []}));
-        let host = Arc::new(Self {
+        let host = Arc::new_cyclic(|host: &Weak<Self>| Self {
             places,
             runs,
             state: Mutex::new(state),
+            desk: Desk::new(host.clone()),
         });
         let looks = Arc::downgrade(&host);
         tokio::spawn(async move {
@@ -323,16 +334,16 @@ impl Host {
             "start" => self.start(&by, said).await,
             "say" => self.say(&by, &said),
             "unsay" => self.unsay(&by, &said),
-            "answer" => self.answer(&by, &said),
+            "answer" => self.answer(&by, &said).await,
             "face" => self.face(&said),
             "stop" => self.stop(&by),
             "force" => self.force(&by),
             "afk" => self.afk(&by, &said),
             "claim" => self.claim(&by, &said),
             "release" => self.release(&by, &said),
-            "board" | "aside" | "unaside" => {
-                Err(RpcError::unfinished(&format!("epic.{does}")).into())
-            }
+            "board" => self.board(&by, &said),
+            "aside" => self.aside(&by, &said).await,
+            "unaside" => self.unaside(&by, &said).await,
             "status" => Ok(self.status()),
             "detach" => {
                 self.detach(client);
@@ -363,7 +374,7 @@ impl Host {
     /// Closes every run here and lets every frontend go, telling each why, and waits a while
     /// for the runs to let go of what they made.
     pub async fn close(self: &Arc<Self>) {
-        let (runs, until, mut spoke) = {
+        let (runs, until, sides, mut spoke) = {
             let mut state = lock(&self.state);
             let going: Vec<u64> = state.current.into_iter().chain(state.stopping).collect();
             let runs: Vec<_> = going
@@ -386,10 +397,11 @@ impl Host {
                 state.closed = true;
                 state.wakes();
             }
+            state.asides.lets_go(None);
             let until = *state
                 .letting_go
                 .get_or_insert_with(|| Instant::now() + LETTING_GO);
-            (runs, until, state.spoke.subscribe())
+            (runs, until, state.asides.closed(), state.spoke.subscribe())
         };
         for one in runs {
             one.force();
@@ -401,7 +413,9 @@ impl Host {
                 }
             }
         };
-        let _ = tokio::time::timeout_at(until, ends).await;
+        let ends = futures_util::future::join(ends, sides);
+        let ends = tokio::time::timeout_at(until, ends);
+        let _ = tokio::join!(self.desk.closes(), ends);
     }
 
     /// Says what is open, what is running and what it spent, as it changes.
@@ -413,9 +427,11 @@ impl Host {
         state.snap_spending();
         // The record is named a moment after its run starts, and nothing announces it.
         state.snap_run();
+        state.snap_board();
         state.folds();
         drop(state);
         self.lists_envs();
+        self.desk.ticks();
     }
 }
 

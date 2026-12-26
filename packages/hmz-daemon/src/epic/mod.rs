@@ -26,6 +26,7 @@
 //! - [`checked`], [`picks_up`], [`foreign`], [`resumed`], [`attempted`]: what a run can pick up.
 //! - [`state`], [`replayable`]: what a resumable flow kept.
 
+mod capping;
 pub(crate) mod copying;
 mod files;
 mod going;
@@ -50,17 +51,18 @@ use time::macros::format_description;
 use crate::session::lock;
 
 pub use copying::{adopted, forked, logs, opened, reached};
-pub use files::{appended, creates, synced};
-pub use going::{Alone, Liveness, alone, going, liveness, note, settled, settles};
+pub use files::{appended, creates, strerror, synced};
+pub use going::{Alone, Liveness, alone, going, lasting, liveness, note, settled, settles};
+pub use json::{DEEPEST, loads, text};
 pub use lineage::{ACCOUNTING, certified, first, line, outlay, predecessor};
 pub use listing::{
     ENDINGS, RUNNING, UNFINISHED, attempted, chats, chatted, ending, epics, every, find_chat,
-    found, looked_up, newest, resumed,
+    folded, found, looked_up, newest, resumed,
 };
 pub use making::Making;
 pub use reading::{
-    Agent, Called, Event, Had, Kept, events, first_line, historical, read, read_chat, read_some,
-    recorded, records, session, sessions, tree, where_kept,
+    Agent, Called, Event, Had, Kept, events, first_line, historical, read, read_chat,
+    read_chat_some, read_some, recorded, records, session, sessions, tree, where_kept,
 };
 pub use replay::{
     Call, HEADER, LOST, Past, State, framed, replayable, replayed, state, state_some,
@@ -116,7 +118,7 @@ fn named_now() -> String {
 }
 
 /// What an epic or a chat is called, which is its directory's name.
-fn name_of(at: &Path) -> String {
+pub(crate) fn name_of(at: &Path) -> String {
     at.file_name()
         .unwrap_or_default()
         .to_string_lossy()

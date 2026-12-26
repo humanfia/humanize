@@ -236,8 +236,10 @@ class Host:
 
         def stopping() -> None:
             for task, gives_up in list(self._carrying.items()):
-                gives_up.set()
-                task.cancel()
+                # Not those of the loop that took its place, which may have begun already.
+                if task.get_loop() is loop:
+                    gives_up.set()
+                    task.cancel()
             loop.stop()
 
         with contextlib.suppress(RuntimeError):  # its thread has ended already

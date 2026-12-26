@@ -126,8 +126,7 @@ class Worker:
         if self._run is None:
             self._expired.append((said["call"], said["message"]))
         else:
-            await self._run.lands(said["call"])
-            self._run.expires(said["call"], said["message"])
+            await self._run.times_out(said["call"], said["message"])
 
     async def _answers(self, id_: str | int, method: str, call: dict[str, Any]) -> None:
         """Does what one call asks for, and answers it."""

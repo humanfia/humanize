@@ -102,9 +102,9 @@ impl State {
         for run in self.held.values().filter(|run| run.going) {
             let calls = run.driven.running().calls();
             let before = said.len();
-            let at = |id: &String| calls.iter().position(|one| one.id == *id);
+            let at = |number: u64| calls.iter().position(|one| one.number == number);
             said.extend(calls.iter().map(|one| {
-                let parent = one.parent.as_ref().and_then(at);
+                let parent = one.parent.and_then(at);
                 call(one, parent.map(|at| before + at), now)
             }));
         }
@@ -133,6 +133,20 @@ impl State {
 }
 
 impl Host {
+    /// Says of each question that waits when it was asked, in epoch seconds, as `at`.
+    pub fn when_asked(&self, pending: &mut Value) {
+        let state = lock(&self.state);
+        for said in pending.as_array_mut().into_iter().flatten() {
+            let one = state
+                .questions
+                .iter()
+                .find(|one| said["question"] == one.id);
+            if let Some(one) = one {
+                said["at"] = json!(one.at);
+            }
+        }
+    }
+
     /// What there is to say about the runs here, for somebody asking from outside them.
     pub fn status(&self) -> Map<String, Value> {
         let state = lock(&self.state);

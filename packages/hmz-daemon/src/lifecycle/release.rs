@@ -1,18 +1,24 @@
-//! Whether there is a later release of Humanize than the one this daemon is: installed, or out.
+//! Whether the release of Humanize that is installed is later than the one this daemon is.
 
+use std::path::Path;
 use std::process::Stdio;
 use std::str::FromStr;
 use std::time::Duration;
 
 use pep440_rs::Version;
-use serde_json::Value;
 use tokio::process::Command;
 
-use crate::places::Places;
 use crate::plugins;
 
 /// Asked of an interpreter started for it: what is installed changes under one that runs.
 const ASKS: &str = "from importlib.metadata import version; print(version('hmz'))";
+/// The version of the release installed from an index, and nothing for one from anywhere else, which
+/// says where in a `direct_url.json` (PEP 610).
+const ASKS_INDEX: &str = "\
+from importlib.metadata import distribution
+hmz = distribution('hmz')
+if hmz.read_text('direct_url.json') is None:
+    print(hmz.version)";
 /// How long it is given to say.
 const ANSWERING: Duration = Duration::from_secs(10);
 
@@ -22,13 +28,24 @@ pub async fn later_installed() -> bool {
     let Ok(Ok(python)) = python else {
         return false;
     };
-    let mut command = Command::new(python.program);
-    command.args(["-Pc", ASKS]).kill_on_drop(true);
+    let said = asks(&python.program, ASKS).await;
+    said.is_some_and(|said| is_later(&said))
+}
+
+/// The version of the `hmz` a Python has from an index, or None for one from anywhere else.
+pub async fn of_an_index(python: &Path) -> Option<String> {
+    let said = asks(python, ASKS_INDEX).await?;
+    Some(said.trim().to_owned()).filter(|said| !said.is_empty())
+}
+
+/// What an interpreter prints, or None where it is not to be had in time.
+async fn asks(python: &Path, what: &str) -> Option<String> {
+    let mut command = Command::new(python);
+    command.args(["-Pc", what]).kill_on_drop(true);
     command.stdin(Stdio::null()).stderr(Stdio::null());
-    match tokio::time::timeout(ANSWERING, command.output()).await {
-        Ok(Ok(said)) => is_later(&String::from_utf8_lossy(&said.stdout)),
-        _ => false,
-    }
+    let said = tokio::time::timeout(ANSWERING, command.output()).await;
+    let said = said.ok()?.ok()?;
+    Some(String::from_utf8_lossy(&said.stdout).into_owned())
 }
 
 fn is_later(installed: &str) -> bool {
@@ -36,32 +53,45 @@ fn is_later(installed: &str) -> bool {
 }
 
 /// Whether one release is later than another, by PEP 440; not where either is no version.
-fn later(one: &str, other: &str) -> bool {
+pub fn later(one: &str, other: &str) -> bool {
     let version = |said: &str| Version::from_str(said.trim()).ok();
     version(one)
         .zip(version(other))
         .is_some_and(|(one, other)| one > other)
 }
 
-/// The newest release this machine has heard of, where it is later than this daemon's, else "".
-/// What is built from the sources, which says it is 0.0.0, is behind none.
-pub fn newer(places: &Places) -> String {
-    let said = std::fs::read_to_string(places.releases_json()).unwrap_or_default();
-    newer_than(env!("CARGO_PKG_VERSION"), &said)
-}
-
-fn newer_than(own: &str, releases: &str) -> String {
-    let said: Value = serde_json::from_str(releases).unwrap_or_default();
-    let latest = said["latest"].as_str().unwrap_or_default();
-    if own != "0.0.0" && later(latest, own) {
-        return latest.to_owned();
-    }
-    String::new()
-}
-
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
+
+    /// A release says no `direct_url.json`, and another package of Humanize's is not the release.
+    #[tokio::test]
+    async fn a_release_is_of_an_index_where_it_says_no_other_place() {
+        let root = tempfile::tempdir().unwrap();
+        let (python, site) = (root.path().join("python3"), root.path().join("site"));
+        let text = format!(
+            "#!/bin/sh\nPYTHONPATH='{}' exec python3 -S \"$@\"\n",
+            site.display()
+        );
+        fs::write(&python, text).unwrap();
+        fs::set_permissions(&python, fs::Permissions::from_mode(0o755)).unwrap();
+        let installs = |name: &str| {
+            let at = site.join(format!("{name}-1.2.3.dist-info"));
+            fs::create_dir_all(&at).unwrap();
+            let said = format!("Metadata-Version: 2.1\nName: {name}\nVersion: 1.2.3\n");
+            fs::write(at.join("METADATA"), said).unwrap();
+            at
+        };
+        installs("hmz_drivers");
+        assert_eq!(of_an_index(&python).await, None);
+        let at = installs("hmz");
+        assert_eq!(of_an_index(&python).await.as_deref(), Some("1.2.3"));
+        fs::write(at.join("direct_url.json"), "{}").unwrap();
+        assert_eq!(of_an_index(&python).await, None);
+    }
 
     #[test]
     fn releases_are_ordered_as_python_orders_them() {
@@ -74,21 +104,6 @@ mod tests {
         }
         for one in ["", "none", "1.2.0"] {
             assert!(!later(one, "1.2.0") && !later("1.2.0", "one"));
-        }
-    }
-
-    /// openrpc.json `session.hello`, `newer`; releases.schema.json.
-    #[test]
-    fn a_newer_release_is_the_one_kept_where_it_is_later() {
-        let kept = r#"{"latest": "1.3.0"}"#;
-        assert_eq!(newer_than("1.2.0", kept), "1.3.0");
-        for (own, kept) in [
-            ("1.3.0", kept),
-            ("0.0.0", kept),
-            ("1.2.0", ""),
-            ("1.2.0", "[]"),
-        ] {
-            assert_eq!(newer_than(own, kept), "");
         }
     }
 }

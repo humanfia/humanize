@@ -1,0 +1,210 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "a url is empty"
+   },
+   "method": "envdrivers.install",
+   "params": {
+    "source": "",
+    "version": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'ftp://x.test/x' is not git+<url>[@<ref>][#<dir>], an https:// archive, or a path"
+   },
+   "method": "envdrivers.install",
+   "params": {
+    "source": "ftp://x.test/x",
+    "version": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'@x' is not @<flowverse>/<driver>"
+   },
+   "method": "envdrivers.install",
+   "params": {
+    "source": "@x",
+    "version": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "no flowverse called 'none'"
+   },
+   "method": "envdrivers.install",
+   "params": {
+    "source": "@none/x",
+    "version": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "local is a directory of your own flows, not a flowverse"
+   },
+   "method": "envdrivers.install",
+   "params": {
+    "source": "@local/x",
+    "version": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "official has not been fetched yet; fetch it first"
+   },
+   "method": "envdrivers.install",
+   "params": {
+    "source": "@official/x",
+    "version": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "a version is named only for a driver a flowverse lists; put a ref in a git URL instead"
+   },
+   "method": "envdrivers.install",
+   "params": {
+    "source": "<root>/one",
+    "version": "v1"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "<root>/harness holds no env driver: its hmz.toml is a harness-driver"
+   },
+   "method": "envdrivers.install",
+   "params": {
+    "source": "<root>/harness",
+    "version": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "<root>/wrong holds no env driver: hmz.toml (env-driver): name: Field required; id: Field required; driver: Field required"
+   },
+   "method": "envdrivers.install",
+   "params": {
+    "source": "<root>/wrong",
+    "version": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "<root>/to-flow holds no env driver: its hmz.toml is a ref to a flow"
+   },
+   "method": "envdrivers.install",
+   "params": {
+    "source": "<root>/to-flow",
+    "version": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "<root>/to-ref: ./other is a ref to a env-driver itself; a ref is followed once, never on to another"
+   },
+   "method": "envdrivers.install",
+   "params": {
+    "source": "<root>/to-ref",
+    "version": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "later runs on Python <3, and Humanize runs on <version>"
+   },
+   "method": "envdrivers.install",
+   "params": {
+    "source": "<root>/later",
+    "version": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "<root>/nowhere is neither a directory nor an archive: .zip, .tar, .tar.gz, .tgz, .tar.xz"
+   },
+   "method": "envdrivers.install",
+   "params": {
+    "source": "<root>/nowhere",
+    "version": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'https://x.test/x.rar' is not an archive: .zip, .tar, .tar.gz, .tgz, .tar.xz"
+   },
+   "method": "envdrivers.install",
+   "params": {
+    "source": "https://x.test/x.rar",
+    "version": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no env driver none."
+   },
+   "method": "envdrivers.get",
+   "params": {
+    "id": "none"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

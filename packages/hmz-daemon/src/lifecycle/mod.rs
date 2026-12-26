@@ -1,9 +1,11 @@
-//! The daemon's own life: the signals it answers, when it goes, what it logs and keeps.
+//! The daemon's own life: the signals it answers, when it goes, what it logs and keeps,
+//! and what it reports of a crash.
 
 mod idle;
 mod log;
 mod release;
 pub mod signals;
+pub mod telemetry;
 
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -16,8 +18,8 @@ use nix::sys::stat::{UtimensatFlags, utimensat};
 use nix::sys::time::TimeSpec;
 
 pub use idle::Idle;
-pub use log::Log;
-pub use release::{later_installed, newer};
+pub use log::{Log, logs};
+pub use release::{later, later_installed, of_an_index};
 
 use crate::places::Places;
 

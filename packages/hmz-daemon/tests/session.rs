@@ -3,10 +3,11 @@
 
 mod common;
 
+use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -14,19 +15,18 @@ use serde_json::{Value, json};
 
 use common::{DaemonGuard, IsolatedEnv, RpcClient};
 
-/// How long the interpreter of [`slow`] keeps whoever asks for it waiting.
-const SLOW: Duration = Duration::from_millis(1500);
-
 fn local(env: &IsolatedEnv) -> RpcClient {
     let mut client = RpcClient::connect(&env.sock());
     assert!(client.hello().get("result").is_some());
     client
 }
 
-/// A daemon whose Python takes [`SLOW`] to say it is none: so `machines.drivers` takes as long.
-fn slow(env: &IsolatedEnv) -> DaemonGuard {
-    let python: PathBuf = env.tmp.path().join("python3");
-    let text = format!("#!/bin/sh\nsleep {}\nexit 1\n", SLOW.as_secs_f64());
+/// A daemon whose Python says it is none once the pipe given with it is let go of, and so
+/// `machines.drivers` is answered no sooner. It is started as often as it is looked for.
+fn slow(env: &IsolatedEnv) -> (DaemonGuard, PathBuf) {
+    let (python, waits) = (env.tmp.path().join("python3"), env.tmp.path().join("waits"));
+    nix::unistd::mkfifo(&waits, nix::sys::stat::Mode::S_IRWXU).unwrap();
+    let text = format!("#!/bin/sh\nread -r _ < '{}'\nexit 1\n", waits.display());
     std::fs::write(&python, text).unwrap();
     std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
     let child: Command = {
@@ -35,16 +35,34 @@ fn slow(env: &IsolatedEnv) -> DaemonGuard {
         command.stdout(Stdio::null()).stderr(Stdio::null());
         command
     };
-    started(env, child)
+    (started(env, child), waits)
+}
+
+/// Opens a pipe once somebody reads it, who waits until it is written to and closed.
+fn read_by_now(pipe: &Path) -> File {
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        let opened = File::options()
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(pipe);
+        match opened {
+            Ok(pipe) => return pipe,
+            Err(why) => assert!(Instant::now() < until, "nobody reads it: {why}"),
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Lets whoever reads a pipe a line at a time go on, those too who open it later, for as long as
+/// it is kept open here.
+fn lets_go(pipe: &mut File) {
+    pipe.write_all(&[b'\n'; 1024]).unwrap();
 }
 
 fn started(env: &IsolatedEnv, mut command: Command) -> DaemonGuard {
-    let daemon = DaemonGuard(command.spawn().unwrap());
-    let until = Instant::now() + Duration::from_secs(10);
-    while UnixStream::connect(env.sock()).is_err() {
-        assert!(Instant::now() < until, "the daemon did not come up");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let mut daemon = DaemonGuard(command.spawn().unwrap());
+    daemon.comes_up(&env.sock());
     daemon
 }
 
@@ -289,9 +307,8 @@ fn a_line_too_long_closes_its_session_alone() {
 #[test]
 fn req_daemon_022_a_slow_call_delays_no_other() {
     let env = IsolatedEnv::new();
-    let _daemon = slow(&env);
+    let (_daemon, waits) = slow(&env);
     let mut client = local(&env);
-    let began = Instant::now();
     client.send_raw(&request("slow", "machines.drivers", json!({})));
     client.send_raw(&request("slow", "hosts.list", json!({})));
     client.send_raw(&request("quick", "hosts.list", json!({})));
@@ -301,7 +318,9 @@ fn req_daemon_022_a_slow_call_delays_no_other() {
     assert_eq!(taken["error"], json!({"code": -32600, "message": why}));
     let quick = client.read_json();
     assert_eq!(quick["id"], "quick", "{quick}");
-    assert!(began.elapsed() < SLOW, "it waited for the slow one");
+    // Which goes on until now.
+    let mut waits = read_by_now(&waits);
+    lets_go(&mut waits);
     let slow = client.read_json();
     assert_eq!(slow["id"], "slow", "{slow}");
     // Answered, its id is free again.
@@ -314,10 +333,12 @@ fn req_daemon_022_a_slow_call_delays_no_other() {
 #[test]
 fn req_daemon_022_a_cancelled_call_is_answered_once() {
     let env = IsolatedEnv::new();
-    let _daemon = slow(&env);
+    let (_daemon, waits) = slow(&env);
     let mut client = local(&env);
     client.send_raw(&request("slow", "machines.drivers", json!({})));
+    let mut waits = read_by_now(&waits);
     client.send_raw(&cancel("slow"));
+    lets_go(&mut waits);
     let said = client.read_json();
     assert_eq!(said["id"], "slow", "{said}");
     let given_up = json!({"code": -32800, "message": "The call was cancelled."});
@@ -348,14 +369,16 @@ fn req_daemon_003_a_repeat_waits_for_the_first_and_can_be_given_up() {
     let mut third = local(&env);
     let made = json!({"name": "phone", "idem": "once"});
     first.send_raw(&request("made", "secrets.generate", made.clone()));
-    std::thread::sleep(Duration::from_millis(200));
+    // It is being carried out once it reads them.
+    let mut secrets = read_by_now(&at);
     second.send_raw(&request("again", "secrets.generate", made.clone()));
     third.send_raw(&request("again", "secrets.generate", made));
     third.send_raw(&cancel("again"));
     let given_up = third.read_json();
     let why = "The call was cancelled.";
     assert_eq!(given_up["error"], json!({"code": -32800, "message": why}));
-    std::fs::write(&at, "{}").unwrap();
+    secrets.write_all(b"{}").unwrap();
+    drop(secrets);
     let (first, second) = (first.read_json(), second.read_json());
     let secret = &first["result"]["secret"];
     assert!(secret.is_string(), "{first}");
@@ -372,7 +395,7 @@ fn a_daemon_that_cannot_be_named_says_the_whole_of_why() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut greeted = local(&env);
-    let mut others = [(); 2].map(|()| RpcClient::connect(&env.sock()));
+    let mut others = [(); 3].map(|()| RpcClient::connect(&env.sock()));
     let machine = env.runtime().join("hmz");
     let mut refused = |other: &mut RpcClient, why: &str| {
         let why = format!("Something went wrong here: {}{why}", machine.display());
@@ -385,9 +408,55 @@ fn a_daemon_that_cannot_be_named_says_the_whole_of_why() {
     std::fs::rename(env.runtime(), &away).unwrap();
     refused(&mut others[0], ": No such file or directory (os error 2)");
     std::fs::rename(&away, env.runtime()).unwrap();
+    let name = machine.join("name");
+    std::fs::remove_file(&name).unwrap();
+    std::fs::create_dir(&name).unwrap();
+    refused(&mut others[1], "/name: Is a directory (os error 21)");
     std::fs::set_permissions(&machine, std::fs::Permissions::from_mode(0o777)).unwrap();
     let why = " is not a directory only this user can write; remove it";
-    refused(&mut others[1], why);
+    refused(&mut others[2], why);
+}
+
+/// The same where its name cannot be written down: it says what was being written.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_daemon_whose_name_cannot_be_written_says_to_what() {
+    use std::os::unix::process::CommandExt;
+    let env = IsolatedEnv::new();
+    let mut command = env.cmd();
+    command
+        .arg("run")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // SAFETY: one async-signal-safe call between the fork and the exec.
+    unsafe {
+        command.pre_exec(|| {
+            libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
+            Ok(())
+        });
+    }
+    let daemon = started(&env, command);
+    let mut client = RpcClient::connect(&env.sock());
+    // It answers, so what it writes as it starts is written.
+    assert_eq!(
+        client.call("hosts.list", json!({}))["error"]["code"],
+        -32600
+    );
+    // As a disk that is full: no file grows past a few bytes from now on.
+    let few = libc::rlimit {
+        rlim_cur: 8,
+        rlim_max: 8,
+    };
+    let pid = i32::try_from(daemon.0.id()).unwrap();
+    // SAFETY: a plain system call on a process of this test's.
+    let set = unsafe { libc::prlimit(pid, libc::RLIMIT_FSIZE, &few, std::ptr::null_mut()) };
+    assert_eq!(set, 0);
+    let refused = client.hello();
+    let why = refused["error"]["message"].as_str().unwrap();
+    let machine = env.runtime().join("hmz");
+    let begins = format!("Something went wrong here: {}/.name.", machine.display());
+    assert!(why.starts_with(&begins), "{why}");
+    assert!(why.ends_with(".new: File too large (os error 27)"), "{why}");
 }
 
 /// REQ-DAEMON-003: a refusal is replayed as an answer is, another device's key is its own, and a

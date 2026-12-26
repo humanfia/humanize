@@ -1,26 +1,25 @@
 //! Which epic a run picks up and what its line spent, against what the Python daemon said of the
-//! same directories; and that one epic is picked up once. A path from the workspace is said whole
-//! here, which Python said as it was given.
+//! same directories. A path from the workspace is said whole here, which Python said as it was
+//! given.
 
-use std::path::{Path, PathBuf};
-use std::sync::Barrier;
+use std::path::Path;
 
 use hmz_wire::harness::Strictness;
 use serde_json::{Value, json};
 
-use super::lines::{TAKEN, line, newest, resumed};
-use super::live::{Liveness, liveness};
-use super::record::{JOURNAL, RESUME, name};
-use super::resuming::{Cap, left, picks};
-use super::spent::{certified, outlay};
-use super::taking::{Bars, By, taking};
-use crate::epic::{HELD, under};
-use crate::places::FileLock;
-use crate::seam::Failure;
-use crate::seam::money::{Budget, Counting, Limit};
+use super::ending::ending;
+use super::resuming::{By, left, picks};
+use super::stage::House;
+use crate::epic::{
+    HEADER, HELD, Liveness, Making, RESUME, certified, line, liveness, name_of, newest, outlay,
+    resumed, under,
+};
+use crate::places::{FileLock, Places};
+use crate::seam::money::{Budget, Cap, Counting, Limit};
+use crate::seam::record::{Ending, EpicBegins, Records};
+use crate::seam::run::Running;
 
 const REF: &str = "team/many:F";
-const FLOWS: [&str; 2] = [REF, "many"];
 
 fn counted(one: Counting) -> &'static str {
     match one {
@@ -74,13 +73,16 @@ fn an_epic_is_picked_up_or_refused_as_it_was() {
     let at = root.path().canonicalize().unwrap();
     let work = at.join("work");
     std::fs::create_dir(&work).unwrap();
-    let epics = at.join("data/epics");
+    let places = Places {
+        data: at.join("data"),
+        ..Places::under(&at)
+    };
+    let epics = places.epics_dir();
     let kept = under(&epics, &work);
-    let here = work.to_string_lossy();
     let by = By {
-        epics: &epics,
+        places: &places,
         workspace: &work,
-        flows: FLOWS,
+        flows: &[REF, "many"].map(str::to_owned),
     };
     let mut wrong = Vec::new();
     for (number, case) in golden(&at, &work).as_array().unwrap().iter().enumerate() {
@@ -99,20 +101,20 @@ fn an_epic_is_picked_up_or_refused_as_it_was() {
             Value::String(_) => Some(f64::INFINITY),
             said => said.as_f64(),
         };
-        let cap = Cap {
-            budget: Budget {
+        let cap = Cap::new(
+            Budget {
                 cost: most.map(|most| Limit {
                     most,
                     graceful: true,
                 }),
                 ..Budget::default()
             },
-            level: match case["level"].as_str().unwrap() {
+            match case["level"].as_str().unwrap() {
                 "off" => Strictness::Off,
                 "accounted" => Strictness::Accounted,
                 _ => Strictness::Exact,
             },
-        };
+        );
         let mut meets = |what: &str, got: Value, was: &Value| {
             if got != *was {
                 wrong.push(format!("{number} {what}\n  was {was}\n  is  {got}"));
@@ -125,135 +127,80 @@ fn an_epic_is_picked_up_or_refused_as_it_was() {
             let epic = kept.join(one);
             let spent = outlay(&epic).map(|one| json!([one.cost, counted(one.counting)]));
             let got = json!({
-                "line": line(&epic).iter().map(|one| name(one)).collect::<Vec<_>>(),
+                "line": line(&epic).iter().map(|one| name_of(one)).collect::<Vec<_>>(),
                 "spent": spent,
                 "certified": certified(&epic),
                 "live": liveliness(liveness(&epic)),
             });
             meets(one, got, was);
         }
-        let all = newest(REF, &kept, &here);
-        let all: Vec<String> = all.iter().map(|one| name(one)).collect();
+        let all = newest(&places, REF, &work).map(|one| name_of(&one));
+        let all: Vec<String> = all.collect();
         meets("newest", json!(all), &case["newest"]);
-        let next = resumed(REF, &kept, &here).map(|one| name(&one));
+        let next = resumed(&places, REF, &work).map(|one| name_of(&one));
         meets("resumed", json!(next), &case["resumed"]);
     }
     let shown = &wrong[..wrong.len().min(8)];
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), shown.join("\n"));
 }
 
-/// One epic that stopped having saved its progress and spent 1.25, in a workspace of its own.
-fn stopped(root: &Path) -> (PathBuf, PathBuf, PathBuf) {
-    let (epics, work) = (root.join("epics"), root.join("work"));
-    let epic = under(&epics, &work).join("one");
-    std::fs::create_dir_all(&epic).unwrap();
-    std::fs::create_dir_all(&work).unwrap();
-    let began = json!({
-        "event": "began", "flow": "many", "ref": REF, "workspace": work, "resumable": true,
-        "cost_accounting": 4, "picked_up": "",
+/// REQ-DAEMON-029: what a run was admitted with is what its cost is held to as its epic is made:
+/// by what the line it goes on from has spent by then.
+#[tokio::test]
+async fn a_run_is_held_to_its_cost_again_as_its_epic_is_made() {
+    let house = House::new("", "strict_cost_caps = true\n", true);
+    let (workspace, places) = house.places();
+    let making = Making(places);
+    let begins = || EpicBegins {
+        flow: "many".to_owned(),
+        git_ref: REF.to_owned(),
+        workspace: workspace.clone(),
+        resumable: true,
+        ..EpicBegins::default()
+    };
+    let before = making.epic(begins()).unwrap();
+    let call = json!({"t": "call", "id": 1, "parent": 0, "digest": "d", "seq": 0});
+    let saved = [HEADER, format!("{call}\n").as_bytes()].concat();
+    std::fs::write(before.path().join(RESUME), saved).unwrap();
+    let spends = |cost: f64| {
+        let said = json!({"cost": cost}).as_object().unwrap().clone();
+        before.write("usage", said).unwrap();
+    };
+    spends(1.0);
+    before.end(Ending::Stopped).unwrap();
+    let one = house.attaches();
+    let agents = json!({"lead": "claude/opus:high", "crew": ["claude/opus:high"]});
+    let given = json!({
+        "flow": "many", "agents": agents, "resume": true, "budget": {"cost": 4},
     });
-    let record = [
-        began,
-        json!({"event": "usage", "cost": 1.25}),
-        json!({"event": "ended", "how": "stopped"}),
-    ];
-    let saved = [
-        json!({"t": "journal", "v": 1}),
-        json!({"t": "call", "id": 1, "parent": 0, "digest": "d", "seq": 0}),
-    ];
-    let lines = |all: &[Value]| all.iter().map(|one| format!("{one}\n")).collect::<String>();
-    std::fs::write(epic.join(JOURNAL), lines(&record)).unwrap();
-    std::fs::write(epic.join(RESUME), lines(&saved)).unwrap();
-    (epics, work, epic)
-}
-
-/// REQ-DAEMON-029: of several starts picking up one epic at once, one does.
-#[test]
-fn an_epic_is_picked_up_by_one_start_alone() {
-    let root = tempfile::tempdir().unwrap();
-    let at = root.path().canonicalize().unwrap();
-    let (epics, work, epic) = stopped(&at);
-    let by = By {
-        epics: &epics,
-        workspace: &work,
-        flows: FLOWS,
-    };
-    let (ready, epic) = (&Barrier::new(16), &epic);
-    let took: Vec<Result<String, Failure>> = std::thread::scope(|all| {
-        let each: Vec<_> = (0..16)
-            .map(|one| {
-                all.spawn(move || {
-                    let mine = format!("next-{one}");
-                    ready.wait();
-                    let taking = taking(epic, by)?;
-                    let began = taking.began();
-                    assert_eq!(began["picked_up"], json!("one"));
-                    assert_eq!(began["spent_before"], json!(1.25));
-                    // In place before it claims the one it goes on from.
-                    let next = epic.with_file_name(&mine);
-                    std::fs::create_dir(&next).unwrap();
-                    let mut said = json!({"event": "began", "workspace": work_of(epic)});
-                    said.as_object_mut().unwrap().extend(began);
-                    std::fs::write(next.join(JOURNAL), format!("{said}\n")).unwrap();
-                    taking.claim(&mine)?;
-                    assert!(!taking.unclaimed(&mine) && taking.unclaimed("another"));
-                    Ok(mine)
-                })
-            })
-            .collect();
-        let each = each.into_iter().map(|one| one.join().unwrap());
-        each.collect()
-    });
-    let won: Vec<&String> = took.iter().filter_map(|one| one.as_ref().ok()).collect();
-    let [won] = won[..] else {
-        panic!("{} picked it up", won.len());
-    };
-    let claim = std::fs::read_to_string(epic.join(TAKEN)).unwrap();
-    assert_eq!(claim, format!("{won}\n"));
-    for why in took.iter().filter_map(|one| one.as_ref().err()) {
-        let said = format!(
-            "one cannot be resumed: it was picked up already by {won}; the newest epic of its \
-             line is {won}"
-        );
-        assert_eq!((why.code, why.message.as_str()), (Some(409), said.as_str()));
-    }
-    // Nothing is left behind of the claims that were not made.
-    let left = std::fs::read_dir(epic).unwrap().flatten();
-    assert!(left.count() == 3);
-}
-
-fn work_of(epic: &Path) -> Value {
-    super::record::first(epic).unwrap().unwrap()["workspace"].clone()
-}
-
-/// REQ-DAEMON-029: what cannot be read now is told from what saved nothing.
-#[test]
-fn what_stands_in_the_way_is_told_apart() {
-    let root = tempfile::tempdir().unwrap();
-    let at = root.path().canonicalize().unwrap();
-    let (epics, work, epic) = stopped(&at);
-    let by = By {
-        epics: &epics,
-        workspace: &work,
-        flows: FLOWS,
-    };
-    let bars = || match taking(&epic, by) {
-        Ok(_) => panic!("it was picked up"),
-        Err(bars) => (bars.clone(), Failure::from(bars)),
-    };
-    std::fs::write(epic.join(RESUME), "{\"t\":\"journal\",\"v\":1}\n").unwrap();
-    let (bar, why) = bars();
-    assert!(matches!(bar, Bars::Unsaved(_)));
+    one.starts(given).await.unwrap();
+    let launch = &house.run(0).launch;
+    let most = || launch.may_spend().cost.unwrap().most;
     assert_eq!(
-        (why.code, &why.fields["unsaved"]),
-        (Some(409), &json!(true))
+        (most(), launch.resume.as_deref()),
+        (3.0, Some(before.path()))
     );
-    std::fs::write(epic.join(JOURNAL), "torn").unwrap();
-    std::fs::write(epic.join(JOURNAL), "{\"event\": \n").unwrap();
-    let (bar, why) = bars();
-    assert!(matches!(bar, Bars::Unreadable(_)));
+    let next = || EpicBegins {
+        resumes: launch.resume.clone(),
+        cap: launch.admitted.cap.clone(),
+        ..begins()
+    };
+    spends(4.0);
+    let why = making.epic(next()).err().expect("its line spent it all");
+    let own = name_of(before.path());
+    let said = format!(
+        "{own} cannot be resumed: its line has spent $4.00 of cost=4 already; raise budget.cost \
+         to go on"
+    );
     assert_eq!(
-        (why.code, &why.fields["unreadable"]),
-        (Some(503), &json!(true))
+        (&why.message, ending(Err(why.clone())).how),
+        (&said, "refused")
     );
+    let told = || house.run(0).budget().unwrap()["cost"].clone();
+    assert_eq!((most(), told()), (3.0, json!(3.0)));
+    // What the line spent between the two looks holds the run, and is what clients are told.
+    spends(2.0);
+    making.epic(next()).unwrap();
+    assert_eq!((most(), told()), (2.0, json!(2.0)));
+    assert_eq!(launch.budget.cost.unwrap().most, 3.0);
 }

@@ -9,6 +9,9 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use super::naming::is_verse;
+use crate::accounts::known::Known as Harnesses;
+use crate::nous::book::Book;
+use crate::nous::routes::entry;
 use crate::places::Places;
 use crate::plugins::{Kind, discover_plugins, load_manifest};
 use crate::store::settings::{effective_machines, read_settings_json};
@@ -65,12 +68,6 @@ impl Here {
         }
     }
 
-    /// Whether a virtual nous is written under a name, wherever it starts.
-    pub fn is_nous(&self, name: &str) -> bool {
-        let all = self.settings.get("nous");
-        all.is_some_and(|all| all.get(name).is_some())
-    }
-
     fn added(&self, name: &str) -> Option<Result<(), String>> {
         let entry = self.settings.get("clis")?.get(name)?;
         let at = self.places.settings_toml();
@@ -99,13 +96,8 @@ impl Known for Here {
     }
 
     fn nous(&self, name: &str) -> Result<String, String> {
-        let is_written = self.is_nous(name);
-        let name = quoted(name);
-        Err(if is_written {
-            format!("{name} is a virtual nous, which cannot be walked here yet")
-        } else {
-            format!("{name} is no nous written down")
-        })
+        let known = Harnesses::read(&self.places);
+        entry(&Book::read(&self.settings, &known), &known, name)
     }
 
     fn drivers(&self) -> BTreeMap<String, Driver> {
@@ -163,7 +155,7 @@ pub fn taken(address: &str) -> Regex {
 }
 
 /// A word as a shell takes it.
-fn shell(word: &str) -> String {
+pub fn shell(word: &str) -> String {
     let plain = |one: char| one.is_ascii_alphanumeric() || "@%+=:,./-_".contains(one);
     if !word.is_empty() && word.chars().all(plain) {
         return word.to_owned();

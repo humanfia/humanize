@@ -2,6 +2,9 @@
 
 mod common;
 
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+
 use common::{IsolatedEnv, RpcClient};
 use serde_json::{Value, json};
 
@@ -174,14 +177,8 @@ fn paths_list_one_directory() {
     }
 }
 
-/// openrpc.json `paths.list` with `env`: of the machine it names, which its driver brings up and
-/// is told to close.
-#[test]
-fn paths_list_a_directory_of_a_machine() {
-    let env = IsolatedEnv::new();
-    let there = env.tmp.path().join("there");
-    std::fs::create_dir_all(there.join("sub")).unwrap();
-    std::fs::write(there.join("file"), "").unwrap();
+/// The double driver, answering to `ssh`.
+fn ssh(env: &IsolatedEnv) -> PathBuf {
     let driver = env.env_driver("ssh");
     for one in std::fs::read_dir(common::double("env")).unwrap() {
         let one = one.unwrap();
@@ -190,6 +187,18 @@ fn paths_list_a_directory_of_a_machine() {
     let manifest = driver.join("hmz.toml");
     let said = std::fs::read_to_string(&manifest).unwrap();
     std::fs::write(&manifest, said.replace("\"double\"", "\"ssh\"")).unwrap();
+    driver
+}
+
+/// openrpc.json `paths.list` with `env`: of the machine it names, which its driver brings up and
+/// is told to close.
+#[test]
+fn paths_list_a_directory_of_a_machine() {
+    let env = IsolatedEnv::new();
+    let there = env.tmp.path().join("there");
+    std::fs::create_dir_all(there.join("sub")).unwrap();
+    std::fs::write(there.join("file"), "").unwrap();
+    let driver = ssh(&env);
     std::fs::create_dir_all(env.settings_toml().parent().unwrap()).unwrap();
     std::fs::write(env.settings_toml(), "[machines.ssh.box]\n").unwrap();
     let _daemon = env.spawn_foreground();
@@ -206,4 +215,25 @@ fn paths_list_a_directory_of_a_machine() {
     let missing = json!({ "at": format!("{at}/none"), "env": "ssh@box" });
     let refused = client.call("paths.list", missing);
     assert_eq!(refused["error"]["code"], 404, "{refused}");
+}
+
+/// openrpc.json `paths.list` with `env`: a machine that is not this one is reached through the
+/// coganchor controller, and what keeps it from being reached is said.
+#[test]
+fn paths_list_reaches_another_machine_through_the_controller() {
+    let env = IsolatedEnv::new();
+    ssh(&env);
+    let program = env.tmp.path().join("coganchor");
+    std::fs::write(&program, "#!/bin/sh\necho 'coganchor: no way out' >&2\n").unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let settings = format!(
+        "coganchor = {program:?}\n[machines.ssh.box]\nsandbox = {{ target = \"ssh://box\" }}\n"
+    );
+    std::fs::write(env.settings_toml(), settings).unwrap();
+    let _daemon = env.spawn_foreground();
+    let asked = json!({ "at": "/", "env": "ssh@box" });
+    let refused = client(&env).call("paths.list", asked);
+    assert_eq!(refused["error"]["code"], 404, "{refused}");
+    let why = refused["error"]["message"].as_str().unwrap();
+    assert!(why.contains("no way out"), "{why}");
 }

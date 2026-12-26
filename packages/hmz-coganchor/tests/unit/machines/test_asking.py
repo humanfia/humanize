@@ -135,3 +135,38 @@ def test_a_question_takes_what_a_command_takes(
     asking.run(["docker"], 3, env={"A": "b"})
 
     assert (asked[0]["env"], asked[0]["timeout"]) == ({"A": "b"}, 3)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux says a parent died")
+@pytest.mark.parametrize("held", [True, False])
+def test_a_plain_launch_ends_with_the_process_that_started_it_and_with_no_thread_of_it(
+    tmp_path: Path, held: bool
+) -> None:
+    says = tmp_path / "pid"
+    owner = f"""
+import sys, threading, time
+from hmz.coganchor.launch import popen
+def starts():
+    never = popen(["/bin/sh", "-c", "read _; sleep 3600"], stdin=-1, start_new_session=True)
+    open({str(says)!r}, "w").write(str(never.pid) + chr(10))
+thread = threading.Thread(target=starts)
+thread.start()
+thread.join()
+time.sleep(1)
+print("up", flush=True)
+time.sleep(3600 if {held} else 0)
+"""
+    with subprocess.Popen(
+        [sys.executable, "-c", owner], stdout=subprocess.PIPE, text=True
+    ) as process:
+        assert process.stdout is not None
+        assert process.stdout.readline() == "up\n"
+        pid = int(says.read_text())
+        if held:
+            # The thread that asked for it is long gone.
+            assert _lives(pid)
+            process.kill()
+    until = time.monotonic() + 10
+    while _lives(pid) and time.monotonic() < until:
+        time.sleep(0.05)
+    assert not _lives(pid)

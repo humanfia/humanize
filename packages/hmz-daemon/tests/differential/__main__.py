@@ -17,6 +17,7 @@ names or that of this repository's `.venv`. A case is a function of `cases/`, gi
 config and data directories is compared, once ids, times and paths are replaced by which one they
 are; nothing is left out. What is meant to differ is named by the case, with why.
 
+A case that needs what this machine has not is said to be skipped, and is not recorded there.
 A case still `due` passes however it goes, until it is the same: it then has to say so no more.
 
 Exit status: 0 where nothing differs, 1 where something does, 2 where a side could not be run.
@@ -28,6 +29,7 @@ import argparse
 import concurrent.futures
 import difflib
 import json
+import os
 import sys
 import traceback
 from pathlib import Path
@@ -36,7 +38,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import cases
 from settling import settled
-from sides import HAS_PYTHON, SIDES, Side
+from sides import HAS_PYTHON, SIDES, UMASK, Elsewhere, Side
 
 GOLDEN = Path(__file__).with_name("golden")
 
@@ -78,6 +80,8 @@ def run(case: cases.Case, left: str, right: str) -> tuple[str, str]:
     try:
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
             one, other = pool.map(lambda side: told(case, side), (left, right))
+    except Elsewhere as why:
+        return "skipped", f"  {why}"
     except Exception:  # noqa: BLE001 -- whatever broke is said, and the other cases go on
         return "broke", traceback.format_exc()
     differs, said = "same", []
@@ -102,6 +106,8 @@ def main() -> int:
     parser.add_argument("--record", action="store_true", help="record what Python does")
     parser.add_argument("--jobs", type=int, default=4)
     asked = parser.parse_args()
+    # What a case writes itself has the modes of the daemons' files on every machine.
+    os.umask(UMASK)
     chosen = [
         one
         for one in cases.every()
@@ -111,17 +117,27 @@ def main() -> int:
         parser.error("no such case")
     if asked.record:
         for one in chosen:
-            said = json.dumps(
-                told(one, "python"), indent=1, ensure_ascii=False, sort_keys=True
-            )
+            if one.unrecorded:
+                print(f"skipped {one.name}: {one.unrecorded}")
+                continue
+            try:
+                does = told(one, "python")
+            except Elsewhere as why:
+                print(f"skipped {one.name}: {why}")
+                continue
+            said = json.dumps(does, indent=1, ensure_ascii=False, sort_keys=True)
             (GOLDEN / f"{one.name}.json").write_text(said + "\n")
             print(f"recorded {one.name}")
         return 0
+    unrecorded = []
     if asked.left == "golden":
-        chosen = [one for one in chosen if (GOLDEN / f"{one.name}.json").exists()]
+        unrecorded = [
+            one.name for one in chosen if not (GOLDEN / f"{one.name}.json").exists()
+        ]
+        chosen = [one for one in chosen if one.name not in unrecorded]
     skipped = [one.name for one in chosen if one.drives and not HAS_PYTHON]
     chosen = [one for one in chosen if one.name not in skipped]
-    status = {"same": 0, "DIFFERS": 1, "broke": 2}
+    status = {"same": 0, "skipped": 0, "DIFFERS": 1, "broke": 2}
     worst = 0
     with concurrent.futures.ThreadPoolExecutor(asked.jobs) as pool:
         went = pool.map(lambda one: run(one, asked.left, asked.right), chosen)
@@ -138,6 +154,8 @@ def main() -> int:
                 print(said)
     for name in skipped:
         print(f"skipped {name}: no Python with hmz-drivers")
+    for name in unrecorded:
+        print(f"skipped {name}: it is not recorded")
     return worst
 
 

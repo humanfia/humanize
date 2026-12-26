@@ -1,0 +1,212 @@
+"""The double beside this one, put here as `base.py`, with conversations that last.
+
+Every prompt of a conversation is kept in a file of the run's own, which carrying it on reads back.
+What its prompts say beside what the double's do:
+
+- `recall` answers every prompt of the conversation so far.
+- `where` answers the directory it works in.
+- `tool <name> <argument>...` calls a tool of its PATH, and answers what it printed.
+- `title ...` or a prompt for a title is answered with a title.
+
+It takes `/model` and `/effort` itself, unless its model is `fixed`, waiting to be told a word or
+stopped before it is moved to the model `slow`; refuses to be opened at the
+model `none`, or while there is a file `~/.talker/shut`; at the model `loose` holds nothing to
+`read-only`; and at the model `gone` takes no turn, as one that was retired. While there is a file
+`~/.talker/slow` it opens no conversation, and while there is one `~/.talker/mute` it lists no
+commands, until that is gone.
+"""
+
+import json
+import shlex
+import time
+from pathlib import Path
+from typing import Any
+
+import base
+
+HOME = Path.home() / ".talker"
+
+
+def waits(name: str) -> None:
+    """Waits for as long as a file is there."""
+    while (HOME / name).exists():
+        time.sleep(0.02)
+
+
+def keeps(session: dict[str, Any], prompts: list[str]) -> None:
+    """Writes prompts down, where the session is one to be kept."""
+    if session["sessions"] is None:
+        return
+    log = Path(session["sessions"], "talker", "logs", f"{session['named']}.jsonl")
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("a") as kept:
+        kept.writelines(f"{json.dumps({'prompt': one})}\n" for one in prompts)
+
+
+def natives() -> dict[str, Any]:
+    def entry(sigil: str, name: str, how: str) -> dict[str, str]:
+        return {"sigil": sigil, "name": name, "about": f"It is to {how}.", "how": how}
+
+    return {
+        "commands": [
+            entry("/", "echo", "pass"),
+            entry("/", "model", "call"),
+            entry("/", "effort", "call"),
+            entry("/", "login", "refuse"),
+            entry("$", "skill", "pass"),
+            entry("!", "", "emulate"),
+        ]
+    }
+
+
+def info() -> dict[str, Any]:
+    profile = {
+        "name": "talker",
+        "aliases": ["talker", "tlk"],
+        "home_var": "TALKER_HOME",
+        "home_dir": ".talker",
+        "logs": ["logs/*.jsonl"],
+        "sessions": ["logs/*"],
+        "efforts": ["high", "low"],
+        "forks": True,
+    }
+    return {
+        "profile": profile,
+        "models": None,
+        "accounts": None,
+        "mirror": None,
+        "adoption": {"carried": True, "package": ""},
+        "tally": None,
+        "install": {"requirement": "", "programless": True},
+        "traces": False,
+        "skills": False,
+    }
+
+
+def adoptable(home: Path, workspace: str) -> list[dict[str, Any]]:
+    found = []
+    for log in sorted(home.glob("logs/*.jsonl")):
+        first = json.loads(log.read_text().splitlines()[0])
+        if first.get("cwd") != workspace:
+            continue
+        said = {"title": "", "model": "", **first, "ident": log.stem, "log": str(log)}
+        found.append({"began": 1.5, "updated": log.stat().st_mtime, **said})
+    return found
+
+
+def unheld(params: dict[str, Any]) -> str:
+    """Why nothing holds an agent to its permission, or ""."""
+    held = params["permission"]["preset"] != "read-only"
+    loose = params["agent"]["model"] == "loose"
+    return "Nothing holds it to read-only." if loose and not held else ""
+
+
+def opened(params: dict[str, Any]) -> dict[str, Any]:
+    agent = params["agent"]
+    if agent["model"] == "none":
+        raise base.RefusedError("HarnessUnrecoverable", "There is no such model.")
+    if (HOME / "shut").exists():
+        raise base.RefusedError("HarnessUnrecoverable", "It is shut.")
+    if why := unheld(params):
+        raise base.RefusedError("HarnessUnrecoverable", why)
+    session = {
+        "agent": dict(agent),
+        "turns": 0,
+        "sessions": params["sessions"],
+        "placement": params["placement"],
+        "named": f"conversation-{params['session_id'][:8]}",
+        "said": [],
+    }
+    if (kept := params.get("carry_on")) is not None:
+        log = Path(kept["at"], "logs", f"{kept['id']}.jsonl")
+        if not log.is_file():
+            raise base.RefusedError("SessionError", "nothing of it is kept")
+        lines = [json.loads(one) for one in log.read_text().splitlines()]
+        session["said"] = [one["prompt"] for one in lines if "prompt" in one]
+    base.sessions[params["session_id"]] = session
+    return {}
+
+
+def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]:
+    match method:
+        case "driver.info":
+            return info()
+        case "install.check":
+            return {"installed": True, "missing": "", "ready": True}
+        case "sessions.adopt.list":
+            return {"sessions": adoptable(Path(params["home"]), params["workspace"])}
+        case "agent.check":
+            counted = {"counting": "exact", "uncounted": "", "prediction": None}
+            return {**counted, "unheld": unheld(params)}
+        case "session.open":
+            waits("slow")
+            return opened(params)
+        case "session.move":
+            session = base.sessions[params["session_id"]]
+            if params["placement"]["workdir"].endswith("refused"):
+                raise base.RefusedError("UnsupportedOperation", "It works not there.")
+            session["placement"] = params["placement"]
+            return {"renamed": False}
+        case "session.natives":
+            waits("mute")
+            return natives()
+        case "session.fence":
+            return {"fence": None}
+    return served(number, method, params)
+
+
+def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> object:
+    if session["agent"]["model"] == "gone":
+        raise base.RefusedError("ModelUnavailable", "It was retired.")
+    does, _, rest = prompt.partition(" ")
+    if does in ("/model", "/effort"):
+        if session["agent"]["model"] == "fixed":
+            raise base.RefusedError("HarnessRefused", "It keeps its model.")
+        if rest == "slow":
+            base.turned(*whose, "wait", base.going[whose])
+        session["agent"][does[1:]] = rest
+        return f"now {rest}"
+    if does == "recall":
+        return "\n".join(session["said"])
+    if does == "where":
+        return session["placement"]["workdir"]
+    if does == "tool":
+        name, *argv = shlex.split(rest)
+        call = {"mode": "cli", "tool": name, "argv": argv}
+        ids = {"session_id": whose[0], "turn_id": whose[1]}
+        said = base.ask("tool.invoke", **ids, call=call)
+        return f"{said['code']} {said['out']}{said['err']}"
+    if prompt.startswith("Title this conversation"):
+        return 'Title: "A Generated Title."'
+    return base.turned(*whose, prompt, base.going[whose])
+
+
+def start(number: object, params: dict[str, Any]) -> dict[str, Any]:
+    session = base.sessions[params["session_id"]]
+    whose = (params["session_id"], params["turn_id"])
+    session["turns"] += 1
+    try:
+        if session["turns"] == 1:
+            keeps(session, session["said"])
+            holder = {"kind": "none", "limitations": []}
+            named = {"conversation": session["named"], "holder": holder}
+            base.ask("session.record", session_id=whose[0], **named)
+        text = turned(session, whose, params["prompt"])
+        session["said"].append(params["prompt"])
+        keeps(session, [params["prompt"]])
+        model, effort = session["agent"]["model"], session["agent"]["effort"]
+        spent = {"kinds": {"input": 10, "output": 3}}
+        charge = {"models": {model: spent}, "counting": "exact", "billing": "metered"}
+        ids = {"session_id": whose[0], "turn_id": whose[1]}
+        base.tell({"method": "turn.usage", "params": {**ids, **charge}})
+        return {"text": text, "model": model, "effort": effort}
+    finally:
+        base.going.pop(whose, None)
+        base.turns.pop(number, None)
+
+
+served, base.serve, base.start = base.serve, serve, start
+base.CODES |= {"UnsupportedOperation": 409}
+
+if __name__ == "__main__":
+    base.main()

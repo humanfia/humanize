@@ -204,9 +204,10 @@ fn inv_daemon_002_workspaces_are_kept_as_the_schema_has_them() {
     assert!(held.contains("/srv/one") && !held.contains(&ws), "{held}");
 }
 
-/// openrpc.json `hosts.env.write`: `text` is the whole file, whatever it happens to look like.
+/// openrpc.json `hosts.env.write`: with no epic going there is nowhere to write, and nothing is
+/// written. What is written where there is one, `tests/desk/outsiders.rs` holds.
 #[test]
-fn hosts_env_write_writes_the_text_it_was_given() {
+fn hosts_env_write_writes_nothing_with_no_epic_going() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = local(&env);
@@ -220,15 +221,12 @@ fn hosts_env_write_writes_the_text_it_was_given() {
                 "text": text,
             }),
         );
-        assert_eq!(said["result"], json!({ "size": text.len() }), "{said}");
-        assert_eq!(
-            std::fs::read_to_string(env.workspace.join("sub/file.txt")).unwrap(),
-            text
-        );
+        assert_eq!(said["error"]["code"], 409, "{said}");
+        assert!(!env.workspace.join("sub").exists());
     }
 }
 
-/// REQ-DAEMON-001: a declared method this daemon does not carry out says so, and never answers
+/// REQ-DAEMON-001: what a declared method does not carry out yet it says so of, and never answers
 /// as though it had. Each leaves this list with the change that implements it.
 #[test]
 fn req_daemon_001_an_unfinished_method_is_refused() {
@@ -236,11 +234,11 @@ fn req_daemon_001_an_unfinished_method_is_refused() {
     let _daemon = env.spawn_foreground();
     let mut client = local(&env);
     for (method, params) in [
-        ("chat.list", json!({})),
-        ("runs.list", json!({})),
-        ("accounts.list", json!({})),
-        ("nous.list", json!({})),
-        ("notices.subscribe", json!({})),
+        ("chat.get", json!({"chat": "none", "trace": true})),
+        (
+            "chat.harness.get",
+            json!({"workspace": env.workspace, "harness": "claude", "session": "s", "trace": true}),
+        ),
     ] {
         let said = client.call(method, params);
         assert_eq!(said["error"]["code"], json!(-32603), "{method}: {said}");

@@ -1,0 +1,456 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "result": {
+    "queued": [
+     "own"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 1>",
+    "to": [
+     "own",
+     "own"
+    ]
+   },
+   "result": {
+    "queued": [
+     "own"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "There is no backup target: add one in Settings."
+   },
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 1>",
+    "to": []
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "No backup target is named no, none."
+   },
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 1>",
+    "to": [
+     "no",
+     "own",
+     "none"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "runs.backup takes to as array of strings."
+   },
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 1>",
+    "to": [
+     1
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no epic <stamp 2>."
+   },
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 2>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no epic none."
+   },
+   "method": "runs.backup",
+   "params": {
+    "name": "none"
+   },
+   "session": "test"
+  },
+  {
+   "case": "commits",
+   "found": [
+    "Back up epic <stamp 1> (manual) hmz"
+   ]
+  },
+  {
+   "case": "files",
+   "found": {
+    "<host>/<root>-project/<stamp 1>/epic.jsonl": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"at https://[redacted]@host/x\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2, \"backup\": [\"own\"]}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"artifact\", \"name\": \"out.txt\", \"size\": 4, \"digest\": \"<hex 2>\"}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n",
+    "<host>/<root>-project/<stamp 1>/manifest.json": {
+     "agents": [
+      {
+       "agent": "builder",
+       "backend": "claude",
+       "effort": "high",
+       "model": "m",
+       "name": "NeiKos496",
+       "provider": "work",
+       "runs": "claude@work/m:high"
+      }
+     ],
+     "artifacts": {
+      "carried": [],
+      "omitted": [],
+      "records": [
+       {
+        "digest": "<hex 2>",
+        "name": "out.txt",
+        "size": 4
+       }
+      ]
+     },
+     "backends": {
+      "claude": {
+       "command": "claude",
+       "executable": "",
+       "logs": true,
+       "sha256": "",
+       "version": ""
+      }
+     },
+     "called": [],
+     "envs": [
+      "box=local/x"
+     ],
+     "epic": "<stamp 1>",
+     "held": [
+      "epic.jsonl",
+      "manifest.json"
+     ],
+     "humanize": "0.0.0",
+     "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+     "made": "<time>",
+     "python": "<version>",
+     "redacted": [
+      "every account's own variables, by value, less what the run says it ran",
+      "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+      "whatever is signed into a URL, as a user, a password or a query",
+      "anything a log named as a token, a secret, a key or a password"
+     ],
+     "run": {
+      "began": "<time>",
+      "ended": "<time>",
+      "flow": "ralph",
+      "how": "done",
+      "resumable": false,
+      "task": "at https://[redacted]@host/x"
+     },
+     "sessions": [],
+     "used": [
+      "box=local/x"
+     ],
+     "workspace": {
+      "at": "<root>/project",
+      "head": ""
+     }
+    }
+   }
+  },
+  {
+   "method": "backups.epics",
+   "params": {
+    "target": "own"
+   },
+   "result": {
+    "epics": [
+     {
+      "began": "<time>",
+      "chat": false,
+      "ended": "<time>",
+      "epic": "<stamp 1>",
+      "flow": "ralph",
+      "head": "",
+      "here": true,
+      "how": "done",
+      "key": "<host>/<root>-project/<stamp 1>",
+      "machine": "<host>",
+      "task": "at https://[redacted]@host/x",
+      "workspace": "<root>/project"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "No backup target is named no."
+   },
+   "method": "backups.epics",
+   "params": {
+    "target": "no"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "<stamp 1> is already here, at <root>/data/hmz/epics/<root>-project/<stamp 1>."
+   },
+   "method": "backups.pull",
+   "params": {
+    "key": "<host>/<root>-project/<stamp 1>",
+    "target": "own"
+   },
+   "session": "test"
+  },
+  {
+   "method": "backups.epics",
+   "params": {
+    "target": "own"
+   },
+   "result": {
+    "epics": [
+     {
+      "began": "<time>",
+      "chat": false,
+      "ended": "<time>",
+      "epic": "<stamp 1>",
+      "flow": "ralph",
+      "head": "",
+      "here": false,
+      "how": "done",
+      "key": "<host>/<root>-project/<stamp 1>",
+      "machine": "<host>",
+      "task": "at https://[redacted]@host/x",
+      "workspace": "<root>/project"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "A/b is not <machine>/<workspace>/<epic>."
+   },
+   "method": "backups.pull",
+   "params": {
+    "key": "a/b",
+    "target": "own"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "A/b/c/d is not <machine>/<workspace>/<epic>."
+   },
+   "method": "backups.pull",
+   "params": {
+    "key": "a/b/c/d",
+    "target": "own"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "A//c is not <machine>/<workspace>/<epic>."
+   },
+   "method": "backups.pull",
+   "params": {
+    "key": "a//c",
+    "target": "own"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "A/../c is not <machine>/<workspace>/<epic>."
+   },
+   "method": "backups.pull",
+   "params": {
+    "key": "a/../c",
+    "target": "own"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "A/.b/c is not <machine>/<workspace>/<epic>."
+   },
+   "method": "backups.pull",
+   "params": {
+    "key": "a/.b/c",
+    "target": "own"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Own holds no epic at a/b/c."
+   },
+   "method": "backups.pull",
+   "params": {
+    "key": "a/b/c",
+    "target": "own"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Own holds no epic at <host>/<root>-project/<stamp 1>x."
+   },
+   "method": "backups.pull",
+   "params": {
+    "key": "<host>/<root>-project/<stamp 1>x",
+    "target": "own"
+   },
+   "session": "test"
+  },
+  {
+   "method": "backups.pull",
+   "params": {
+    "key": "<host>/<root>-project/<stamp 1>",
+    "target": "own"
+   },
+   "result": {
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 1>",
+    "backed": {},
+    "backup": [],
+    "barred": "",
+    "began": "<time>",
+    "budget": null,
+    "calls": [],
+    "ended": "<time>",
+    "envs": [
+     "box=local/x"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "done",
+    "kind": "flow",
+    "line": [
+     "<stamp 1>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 1>",
+    "params": {},
+    "picked_up": "",
+    "picks_up": false,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "",
+    "resumable": false,
+    "sessions": [],
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "spent_before": 0.0,
+    "state": {},
+    "task": "at https://[redacted]@host/x",
+    "unread": "",
+    "used": [
+     "box=local/x"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n[[backup.targets]]\nname = \"own\"\nurl = \"<root>/own.git\"\n[[backup.targets]]\nname = \"gone\"\nurl = \"<root>/gone.git\"\n[[backup.targets]]\nname = \"own\"\nurl = \"/other\"\n"
+  },
+  "data/hmz/chats/<root>-project/<stamp 2>/chat.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"chat\", \"flow\": \"\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+  },
+  "data/hmz/epics/<root>-project/.picking": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"at https://[redacted]@host/x\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2, \"backup\": [\"own\"]}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"artifact\", \"name\": \"out.txt\", \"size\": 4, \"digest\": \"<hex 2>\"}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"<host>/<root>-project/<stamp 1> on own (<root>/own.git)\", \"head\": \"\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"<version>\",\n  \"machine\": \"Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43\",\n  \"epic\": \"<stamp 1>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"at https://[redacted]@host/x\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": false\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    }\n  ],\n  \"envs\": [\n    \"box=local/x\"\n  ],\n  \"used\": [\n    \"box=local/x\"\n  ],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"\",\n      \"version\": \"\",\n      \"sha256\": \"\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [\n      {\n        \"name\": \"out.txt\",\n        \"size\": 4,\n        \"digest\": \"<hex 2>\"\n      }\n    ],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+  }
+ },
+ "told": []
+}

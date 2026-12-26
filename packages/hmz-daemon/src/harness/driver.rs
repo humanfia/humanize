@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, Weak};
 
 use async_trait::async_trait;
-use hmz_wire::harness::ErrorKind;
+use hmz_wire::harness::{DriverInfo, ErrorKind, Nothing, method};
 
 use super::plan::Who;
 use super::seat::{Seat, absent, session_error};
@@ -13,6 +13,7 @@ use super::walk::admits;
 use crate::seam::Failure;
 use crate::seam::agent::{Admission, Admitted, AgentDriver, AgentSession, Opened, Opening};
 use crate::seam::env::Placement;
+use crate::seam::reach::Picked;
 use crate::session::lock;
 
 pub(super) struct Driver {
@@ -40,10 +41,13 @@ fn beside(one: &Placement, other: &Placement) -> bool {
 }
 
 impl Driver {
+    /// The sessions it may fork: its own, and for a copy those of whichever it is a copy of.
     fn sessions(&self) -> Vec<Arc<Talk>> {
-        let open = lock(&self.open);
-        let open = open.iter().flatten().filter_map(Weak::upgrade);
-        open.collect()
+        let all = |open: &Vec<Weak<Talk>>| open.iter().filter_map(Weak::upgrade).collect();
+        if self.who.how.copies {
+            return all(&lock(&self.who.harnesses.open));
+        }
+        lock(&self.open).as_ref().map(all).unwrap_or_default()
     }
 
     /// The conversation a fork of a session goes on from, where there can be one there.
@@ -51,9 +55,7 @@ impl Driver {
         &self,
         of: &Arc<dyn AgentSession>,
         placement: &Placement,
-    ) -> Result<Arc<Seat>, Failure> {
-        let harness = &self.who.own.harness;
-        let able = self.who.own.capabilities();
+    ) -> Result<(Arc<Seat>, Picked), Failure> {
         let sessions = self.sessions();
         let same = |one: &&Arc<Talk>| std::ptr::addr_eq(Arc::as_ptr(one), Arc::as_ptr(of));
         let Some(of) = sessions.iter().find(same) else {
@@ -63,24 +65,30 @@ impl Driver {
         if of.is_closed() {
             return Err(session_error("the session to fork is closed"));
         }
-        if !self.who.own.forks() {
-            return Err(unserved(format!("{harness} cannot fork a session")));
+        // It is a copy its own harness makes, which may be another than the agent's by now.
+        let seat = of.current();
+        let harness = &seat.plan.harness;
+        for one in [&self.who.own, &seat.plan] {
+            if !one.forks() {
+                let why = format!("{} cannot fork a session", one.harness);
+                return Err(unserved(why));
+            }
         }
         let was = of.placement();
         if !beside(&was, placement) {
             let why = format!("{harness} cannot fork a session onto another machine");
             return Err(unserved(why));
         }
+        let able = seat.plan.capabilities();
         if !able.contains("fork") && was.wire.workdir != placement.wire.workdir {
             let why = format!("{harness} cannot fork a session into another workdir");
             return Err(unserved(why));
         }
-        let seat = of.current();
         if seat.ident().is_none() {
             let why = "the session to fork has taken no turn to carry on from";
             return Err(session_error(why));
         }
-        Ok(seat)
+        Ok((seat, of.picked.clone()))
     }
 }
 
@@ -118,9 +126,16 @@ impl AgentDriver for Driver {
         self.who.own.needs_environment()
     }
 
+    async fn efforts(&self) -> Result<Vec<String>, Failure> {
+        let harnesses = &self.who.harnesses;
+        let info = harnesses.asks(self.harness(), method::DRIVER_INFO, &Nothing {});
+        let info: DriverInfo = info.await?;
+        Ok(info.profile.efforts)
+    }
+
     async fn check(&self, asked: &Admission) -> Result<Vec<Admitted>, Failure> {
         let mut said = Vec::new();
-        for route in self.who.routes()? {
+        for route in self.who.routes().await? {
             let answer = match self.who.plan(&route) {
                 Some(plan) => {
                     let effort = self.who.rung(&plan, None).await;
@@ -178,9 +193,11 @@ impl AgentDriver for Driver {
             // The contract has no driver say which kinds of token its CLI counts.
             counts: Vec::new(),
             forks: own.forks(),
-            kept: super::said(&opening.sessions.join(&harness)),
+            kept: super::kept(&opening.sessions)
+                .map_or(String::new(), |one| super::said(&one.join(&harness))),
             placement: Some(opening.placement.clone()),
             harness: String::new(),
+            permission: Some(opening.permission.clone()),
         };
         let watch = opening.watch.clone();
         let talk = Talk::new(self.who.clone(), opening, of);
@@ -192,6 +209,11 @@ impl AgentDriver for Driver {
         if held.is_none() {
             talk.current().close().await;
             return Err(closed());
+        }
+        {
+            let mut open = lock(&self.who.harnesses.open);
+            open.retain(|one| one.strong_count() > 0);
+            open.push(Arc::downgrade(&talk));
         }
         let session: Arc<dyn AgentSession> = talk;
         watch.opened(&session, &about);
