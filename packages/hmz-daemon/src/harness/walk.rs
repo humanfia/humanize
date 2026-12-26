@@ -88,8 +88,8 @@ impl Talk {
         ask: &Ask,
     ) -> Result<(TurnResult, String), Failure> {
         let root = self.root();
-        let mut walk: Box<dyn Walk> = match &self.who.nous {
-            Some(nous) => nous.walk(&root)?,
+        let mut walk: Box<dyn Walk> = match self.who.book(&root).await? {
+            Some(nous) => nous.carries(&root, &self.picked, self.who.listed())?,
             None => Box::new(Once(Some(self.current().plan.route()))),
         };
         let cut = flight.cut();
@@ -147,6 +147,7 @@ impl Talk {
             }
             let turn_id = self.numbers();
             let attempted = self.attempted(flight, ask, &at, &turn_id).await;
+            walk.spent(self.meter.tokens(&turn_id));
             let why = match attempted {
                 Ok(landed) => {
                     walk.landed();

@@ -6,10 +6,11 @@ use std::sync::{Arc, Mutex, Weak};
 use async_trait::async_trait;
 use hmz_wire::flow::{Moment, Verdict};
 use hmz_wire::harness::{
-    Charge, ErrorKind, Event, EventKind, Kept, NativeCommand, Nothing, Refusal, SessionKeepParams,
-    SessionNativesParams, SessionNativesResult, TurnSteerParams, method,
+    Charge, ErrorKind, Event, EventKind, Kept, NativeCommand, Nothing, Refusal, SessionFenceParams,
+    SessionFenceResult, SessionKeepParams, SessionNativesParams, SessionNativesResult,
+    TurnSteerParams, method,
 };
-use serde_json::json;
+use serde_json::{Map, Value, json};
 
 use super::meter::{Meter, afford};
 use super::plan::Who;
@@ -20,6 +21,7 @@ use crate::seam::Failure;
 use crate::seam::agent::{AgentSession, Answer, Opening, Said, TurnRequest};
 use crate::seam::env::Placement;
 use crate::seam::money::{Usage, UsageSink};
+use crate::seam::reach::Picked;
 use crate::session::lock;
 
 struct State {
@@ -45,6 +47,8 @@ pub(super) struct Talk {
     pub who: Arc<Who>,
     pub opening: Opening,
     pub meter: Meter,
+    /// Where its turns landed, which the next is walked by.
+    pub picked: Picked,
     id: String,
     /// Held by the turn going, for as long as its driver has not answered it.
     turning: Arc<tokio::sync::Mutex<()>>,
@@ -77,9 +81,18 @@ fn interrupted() -> Failure {
 
 impl Talk {
     /// A session with an agent that has begun nothing, going on from what `opening` names; `of`
-    /// is the conversation it is a fork of.
-    pub fn new(who: Arc<Who>, mut opening: Opening, of: Option<Arc<Seat>>) -> Arc<Self> {
+    /// is the conversation it is a fork of, and where its turns landed.
+    pub fn new(who: Arc<Who>, mut opening: Opening, of: Option<(Arc<Seat>, Picked)>) -> Arc<Self> {
         opening.fork_of = None;
+        // One that went on elsewhere is walked as its parent's next turn would be.
+        let picked = Picked::default();
+        if let Some((_, was)) = of
+            .as_ref()
+            .filter(|(of, _)| !Arc::ptr_eq(&of.plan, &who.own))
+        {
+            lock(&picked.0).clone_from(&lock(&was.0));
+        }
+        let of = of.map(|one| one.0);
         let kept = opening.carry_on.take();
         Arc::new_cyclic(|me: &Weak<Self>| {
             let (here, elsewhere) = match of {
@@ -99,7 +112,8 @@ impl Talk {
             }
             Self {
                 me: me.clone(),
-                meter: Meter::new(who.harnesses.means.clock.clone(), who.prices.clone()),
+                picked,
+                meter: Meter::new(who.harnesses.means.clock.clone(), who.prices()),
                 id: uuid::Uuid::new_v4().simple().to_string(),
                 turning: Arc::default(),
                 state: Mutex::new(State {
@@ -445,6 +459,16 @@ impl AgentSession for Talk {
 
     fn runs_at(&self) -> (String, String) {
         self.current().runs_at()
+    }
+
+    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
+        let live = self.current().opens().await?;
+        let asked = SessionFenceParams {
+            session_id: live.id,
+        };
+        let said = live.driving.call(method::SESSION_FENCE, &asked).await?;
+        let said: SessionFenceResult = said;
+        Ok(said.fence)
     }
 
     fn interrupt(&self) {

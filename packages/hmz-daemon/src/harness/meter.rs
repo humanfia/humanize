@@ -249,6 +249,17 @@ impl Meter {
         over
     }
 
+    /// The tokens an attempt has been charged so far, of every model and kind.
+    pub fn tokens(&self, turn_id: &str) -> u64 {
+        let state = lock(&self.state);
+        let models = state.attempts.get(turn_id).map(|one| one.models.values());
+        let kinds = models
+            .into_iter()
+            .flatten()
+            .flat_map(|one| one.kinds.values());
+        kinds.sum::<f64>() as u64
+    }
+
     /// Says that what an attempt spent is not known, whatever is told after.
     pub fn unknown(&self, turn_id: &str) {
         let _booking = lock(&self.booking);

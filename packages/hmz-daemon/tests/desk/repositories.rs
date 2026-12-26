@@ -1,0 +1,305 @@
+//! Repositories read and changed, and rewound where nobody works.
+
+use serde_json::{Value, json};
+
+use crate::machine::Machine;
+use crate::running::going;
+use crate::{b64, bytes, git, put, repository};
+
+#[tokio::test]
+async fn a_repository_is_read_and_changed() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path();
+    repository(work);
+    for name in [
+        "changed", "staged", "old name", "gone", "both", "[id].tsx", "i.tsx",
+    ] {
+        put(work, name, format!("{name}\n"));
+    }
+    git(work, &["add", "-A"]);
+    git(work, &["commit", "-q", "-m", "first"]);
+    git(work, &["checkout", "-q", "-b", "theirs"]);
+    put(work, "both", "theirs\n");
+    git(work, &["commit", "-qam", "theirs"]);
+    git(work, &["checkout", "-q", "main"]);
+    put(work, "both", "ours\n");
+    git(work, &["commit", "-qam", "ours"]);
+    git(work, &["merge", "-q", "theirs"]);
+    put(work, "changed", "changed again\n");
+    put(work, "staged", "staged again\n");
+    git(work, &["add", "staged"]);
+    git(work, &["mv", "old name", "new name"]);
+    std::fs::remove_file(work.join("gone")).unwrap();
+    put(work, "fresh/file", "\u{fffd}\n");
+    put(work, "sub/x", "");
+    let (doing, client) = going(Machine::at(work)).await;
+    let status = async || client.asks("env.git.status", json!({})).await;
+    let states = async || -> Vec<String> {
+        let said = status().await;
+        let files = said["files"].as_array().unwrap().iter();
+        files
+            .map(|one| {
+                [&one["index"], &one["worktree"], &one["path"]]
+                    .map(|one| one.as_str().unwrap())
+                    .concat()
+            })
+            .collect()
+    };
+    let said = status().await;
+    assert_eq!(
+        said["root"],
+        git(work, &["rev-parse", "--show-toplevel"]).trim()
+    );
+    assert_eq!(
+        (&said["branch"], &said["upstream"]),
+        (&json!("main"), &Value::Null)
+    );
+    assert_eq!(said["head"], git(work, &["rev-parse", "HEAD"]).trim());
+    let file = |path: &str| {
+        said["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|one| one["path"] == path)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(
+        file("both"),
+        json!({"path": "both", "index": "U", "worktree": "U", "state": "conflict"})
+    );
+    assert_eq!(
+        file("new name"),
+        json!({"path": "new name", "index": "R", "worktree": ".", "state": "changed", "orig": "old name"})
+    );
+    assert_eq!(file("fresh/file")["state"], "untracked");
+    assert_eq!(
+        (&file("gone")["index"], &file("gone")["worktree"]),
+        (&json!("."), &json!("D"))
+    );
+
+    let diff = async |path: &str, staged: bool| {
+        let said = client
+            .asks("env.git.diff", json!({"path": path, "staged": staged}))
+            .await;
+        let side = |one: &Value| {
+            one.as_str()
+                .map(|_| String::from_utf8_lossy(&bytes(one)).into_owned())
+        };
+        (
+            side(&said["old"]),
+            side(&said["new"]),
+            said["binary"] == true,
+        )
+    };
+    let text = |one: &str| Some(one.to_owned());
+    assert_eq!(
+        diff("changed", false).await,
+        (text("changed\n"), text("changed again\n"), false)
+    );
+    assert_eq!(
+        diff("staged", true).await,
+        (text("staged\n"), text("staged again\n"), false)
+    );
+    assert_eq!(
+        diff("new name", true).await,
+        (text("old name\n"), text("old name\n"), false)
+    );
+    assert_eq!(diff("fresh/file", false).await.0, None);
+    assert_eq!(diff("gone", false).await, (text("gone\n"), None, false));
+    let (ours, conflicted, _) = diff("both", false).await;
+    assert_eq!(ours, text("ours\n"));
+    assert!(conflicted.unwrap().contains("<<<<<<<"));
+    put(work, "picture", b"\x89PNG\0\x01");
+    assert!(diff("picture", false).await.2);
+    std::fs::File::create(work.join("huge"))
+        .unwrap()
+        .set_len((8 << 20) + 1)
+        .unwrap();
+    assert_eq!(diff("huge", false).await, (None, None, true));
+    std::fs::remove_file(work.join("huge")).unwrap();
+    std::os::unix::fs::symlink("changed", work.join("link")).unwrap();
+    assert_eq!(diff("link", false).await.1, text("changed"));
+
+    // A path is a file's name, never a pattern.
+    put(work, "[id].tsx", "x\n");
+    put(work, "i.tsx", "x\n");
+    client
+        .asks(
+            "env.git.stage",
+            json!({"paths": ["[id].tsx", "gone", "both"]}),
+        )
+        .await;
+    let now = states().await;
+    for one in ["M.[id].tsx", ".Mi.tsx", "D.gone"] {
+        assert!(now.iter().any(|said| said == one), "{one} in {now:?}");
+    }
+    let used = client.told(|one| one["what"] == "staged").await;
+    assert!(used.get("path").is_none());
+    client
+        .asks("env.git.unstage", json!({"paths": ["[id].tsx"]}))
+        .await;
+    assert_eq!(
+        client.told(|one| one["what"] == "unstaged").await["path"],
+        "[id].tsx"
+    );
+    assert!(states().await.contains(&".M[id].tsx".to_owned()));
+    client
+        .asks(
+            "env.git.discard",
+            json!({"paths": ["[id].tsx", "changed", "fresh"]}),
+        )
+        .await;
+    let now = states().await;
+    assert!(
+        !now.iter()
+            .any(|one| one.contains("[id]") || one.contains("changed") || one.contains("fresh")),
+        "{now:?}"
+    );
+    assert_eq!(std::fs::read(work.join("i.tsx")).unwrap(), b"x\n");
+    assert!(!work.join("fresh").exists());
+    client.told(|one| one["what"] == "discarded").await;
+
+    let head = client
+        .asks("env.git.commit", json!({"message": "second\n\nbody"}))
+        .await["head"]
+        .clone();
+    assert_eq!(head, git(work, &["rev-parse", "HEAD"]).trim());
+    let amended = client
+        .asks(
+            "env.git.commit",
+            json!({"message": "-m better", "amend": true}),
+        )
+        .await;
+    assert_ne!(amended["head"], head);
+    client.told(|one| one["what"] == "committed").await;
+    let log = client.asks("env.git.log", json!({"limit": 2})).await;
+    let commits = log["commits"].as_array().unwrap();
+    assert_eq!(commits.len(), 2);
+    assert_eq!(
+        (&commits[0]["hash"], &commits[0]["subject"]),
+        (&amended["head"], &json!("-m better"))
+    );
+    assert_eq!(
+        (
+            &commits[0]["author"],
+            commits[0]["parents"].as_array().unwrap().len()
+        ),
+        (&json!("Ada"), 2)
+    );
+    assert_eq!(
+        (&commits[1]["subject"], &commits[1]["date"]),
+        (&json!("ours"), &json!("2026-01-02T03:04:05Z"))
+    );
+    let no = client
+        .refused("env.git.commit", json!({"message": "nothing"}))
+        .await;
+    assert!(
+        no.contains("nothing added to commit") || no.contains("no changes added"),
+        "{no}"
+    );
+    let no = client
+        .refused("env.git.commit", json!({"message": " \n"}))
+        .await;
+    assert_eq!(no, "a commit needs a message");
+    let no = client
+        .refused("env.git.stage", json!({"paths": ["nope"]}))
+        .await;
+    assert!(no.contains("nope"), "{no}");
+    for paths in [json!([]), json!([""]), json!([1])] {
+        let no = client
+            .refused("env.git.stage", json!({ "paths": paths }))
+            .await;
+        assert_eq!(no, "paths are a list of paths");
+    }
+    // Nothing is locked for looking, nothing typed is read as code, and only what
+    // `effects.yaml` allows is exported.
+    let allowed = include_str!("../../../../protocol/daemon/effects.yaml");
+    for argv in doing.machine(0).ran.lock().unwrap().iter() {
+        assert_eq!(argv[..2], ["/bin/sh", "-c"]);
+        assert!(argv[2].contains("--no-optional-locks"));
+        let named = argv[2].split(|one: char| !(one.is_ascii_uppercase() || one == '_'));
+        for name in named.filter(|one| one.starts_with("GIT_")) {
+            assert!(
+                allowed.contains(&format!("- {name}\n")),
+                "{name} is not allowed"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_repository_with_no_commit_and_a_directory_in_none_are_read() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let (_doing, client) = going(Machine::at(&work)).await;
+    for (method, said) in [
+        ("env.git.status", json!({})),
+        ("env.git.log", json!({})),
+        ("env.git.diff", json!({"path": "a"})),
+        ("env.git.commit", json!({"message": "m"})),
+    ] {
+        let no = client.refused(method, said).await;
+        assert_eq!(no, "repo: this environment has no git.");
+    }
+    git(&work, &["init", "-q", "-b", "trunk"]);
+    put(&work, "a", "a\n");
+    client.asks("env.git.stage", json!({"paths": ["a"]})).await;
+    let said = client.asks("env.git.status", json!({})).await;
+    assert_eq!(
+        (&said["branch"], &said["head"]),
+        (&json!("trunk"), &Value::Null)
+    );
+    assert_eq!(
+        client.asks("env.git.log", json!({})).await["commits"],
+        json!([])
+    );
+    let said = client
+        .asks("env.git.diff", json!({"path": "a", "staged": true}))
+        .await;
+    assert_eq!(
+        said,
+        json!({"old": null, "new": b64("a\n"), "binary": false})
+    );
+    client
+        .asks("env.git.unstage", json!({"paths": ["a"]}))
+        .await;
+    let said = client.asks("env.git.status", json!({})).await;
+    assert_eq!(said["files"][0]["state"], "untracked");
+}
+
+/// REQ-DAEMON-034: nothing is rewound under an agent whose turn is open there.
+#[tokio::test]
+async fn req_daemon_034_nothing_is_rewound_under_a_working_agent() {
+    let root = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let (doing, client) = going(Machine::at(root.path())).await;
+    let said = client.asks("env.git.snapshots", json!({})).await;
+    assert_eq!(said["snapshots"], json!(["refs/hmz/snapshots/a"]));
+    let rewinds = json!({"ref": "refs/hmz/snapshots/a"});
+    let far = doing.opens("reader", &Machine::at(elsewhere.path()));
+    let near = doing.opens("builder", &Machine::at(root.path()));
+    doing.says(&far, "begins");
+    client.asks("env.git.rewind", rewinds.clone()).await;
+    doing.says(&near, "begins");
+    let refused = client
+        .asked("env.git.rewind", client.here(rewinds.clone()))
+        .await;
+    assert_eq!(refused["why"], "builder is working here; stop it first");
+    assert_eq!(refused.get("code").unwrap_or(&json!(409)), 409);
+    assert_eq!(doing.machine(0).rewound.lock().unwrap().len(), 1);
+    doing.says(&near, "ends");
+    client.asks("env.git.rewind", rewinds).await;
+    assert_eq!(
+        *doing.machine(0).rewound.lock().unwrap(),
+        ["refs/hmz/snapshots/a"; 2]
+    );
+    client.told(|one| one["what"] == "rewound").await;
+    let no = client
+        .refused("env.git.rewind", json!({"ref": "nope"}))
+        .await;
+    assert_eq!(no, "could not rewind it: git knows no commit nope");
+    let no = client.refused("env.git.rewind", json!({"ref": ""})).await;
+    assert_eq!(no, "what to rewind to is said");
+}

@@ -5,6 +5,8 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use crate::api::DaemonApp;
+use crate::backup::Kept;
+use crate::going::Going;
 
 /// How long it stays with nobody left, and with nobody ever come.
 const LINGERING: Duration = Duration::from_secs(2);
@@ -46,9 +48,19 @@ impl Idle {
     }
 }
 
+/// For how long nobody has been served, and no call of one that went has been going on, or None
+/// while one is; and whether anybody ever was.
+fn served(app: &DaemonApp) -> (Option<Duration>, bool) {
+    let ((alone, ever), over) = (app.sessions.alone(), app.part::<Going>().over());
+    (alone.zip(over).map(|(alone, over)| alone.min(over)), ever)
+}
+
 /// Whether nobody is served and no host is held, and have not been for long enough.
 fn alone(app: &DaemonApp) -> bool {
-    let (Some(sessions), served) = app.sessions.alone() else {
+    if backs_up(app) {
+        return false;
+    }
+    let (Some(sessions), served) = served(app) else {
         return false;
     };
     let (Some(hosts), held) = app.hosts.alone() else {
@@ -58,11 +70,16 @@ fn alone(app: &DaemonApp) -> bool {
     sessions.min(hosts) > long
 }
 
+/// Whether an epic is being backed up, which is seen through though nobody waits for it.
+fn backs_up(app: &DaemonApp) -> bool {
+    !app.part::<Kept>().0.idle()
+}
+
 /// Whether nobody is served, and every host can be left to the next daemon: Ai-chan's tools reach
 /// her through this one.
 fn left_with_runners(app: &DaemonApp) -> bool {
-    let quiet = app.sessions.alone().0.is_some_and(|one| one > LINGERING);
-    quiet && {
+    let quiet = served(app).0.is_some_and(|one| one > LINGERING);
+    quiet && !backs_up(app) && {
         let hosts = app.hosts.listed();
         !hosts.is_empty() && !hosts.iter().any(|one| one.slot.starts_with("ai:"))
     }
@@ -170,6 +187,17 @@ mod tests {
         drop(first);
         assert_eq!(home.goes().await, None);
         drop(second);
+        home.goes_after(2.0).await;
+    }
+
+    /// REQ-DAEMON-027: what a client that left had asked for is still being given up.
+    #[tokio::test(start_paused = true)]
+    async fn req_daemon_027_a_call_is_still_going() {
+        let mut home = Home::new();
+        let going = home.app.part::<Going>().hold();
+        drop(Client::new(&home.app, "cli").await);
+        assert_eq!(home.goes().await, None);
+        drop(going);
         home.goes_after(2.0).await;
     }
 
