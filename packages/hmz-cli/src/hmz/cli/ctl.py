@@ -34,6 +34,16 @@ def missing_daemon(command: str, *, as_json: bool = False) -> int:
     return MISSING
 
 
+def _fails(command: str, status: int, code: int, message: str, *, as_json: bool) -> int:
+    """Says why `hmz ctl <command>` failed, and returns `status`."""
+    if as_json:
+        error = {"code": code, "message": message}
+        print(json.dumps({"error": error}, ensure_ascii=False))
+    else:
+        print(f"hmz ctl {command}: {message}", file=sys.stderr)
+    return status
+
+
 def _run(argv: list[str]) -> int:
     parser = Parser(
         prog="hmz ctl run",
@@ -63,7 +73,11 @@ def _run(argv: list[str]) -> int:
 
 
 def _probe_local() -> dict[str, Any]:
-    """How this machine's controller stands: one that does not answer is not running."""
+    """How this machine's controller stands: one that does not answer is not running.
+
+    Raises:
+      PermissionError: If this machine's directory is one somebody else could write.
+    """
     try:
         return _probed()
     except TimeoutError:
@@ -78,6 +92,7 @@ def _probed() -> dict[str, Any]:
 
     Raises:
       TimeoutError: If it is there and does not answer in time.
+      PermissionError: If this machine's directory is one somebody else could write.
     """
     from hmz.cli._internal import where
 
@@ -124,7 +139,10 @@ def _status(argv: list[str]) -> int:
     parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")
     args = parser.parse_args(argv)
 
-    state = _probe_local()
+    try:
+        state = _probe_local()
+    except OSError as why:
+        return _fails("status", UNREACHED, 503, str(why), as_json=args.json)
     if args.json:
         print(json.dumps(state, ensure_ascii=False))
     elif state["running"]:
@@ -149,17 +167,14 @@ def _stop(argv: list[str]) -> int:
     args = parser.parse_args(argv)
 
     def fails(status: int, code: int, message: str) -> int:
-        if args.json:
-            error = {"code": code, "message": message}
-            print(json.dumps({"error": error}, ensure_ascii=False))
-        else:
-            print(f"hmz ctl stop: {message}", file=sys.stderr)
-        return status
+        return _fails("stop", status, code, message, as_json=args.json)
 
     try:
         state = _probed()
     except TimeoutError:
         return fails(UNREACHED, 504, "local controller did not respond in time")
+    except OSError as why:
+        return fails(UNREACHED, 503, str(why))
     pid = state["pid"]
     if not isinstance(pid, int):
         return fails(REFUSED, 0, "local controller is not running")
@@ -168,7 +183,7 @@ def _stop(argv: list[str]) -> int:
     except ProcessLookupError:
         pass
     except OSError as why:
-        return fails(REFUSED, 500, str(why))
+        return fails(REFUSED, 0, str(why))
 
     deadline = time.monotonic() + 5.0
     while _is_there():

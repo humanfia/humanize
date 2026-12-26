@@ -121,7 +121,7 @@ fn masked(env: &IsolatedEnv, umask: u32) -> DaemonGuard {
     // SAFETY: one async-signal-safe call between the fork and the exec.
     unsafe {
         command.pre_exec(move || {
-            libc::umask(umask);
+            libc::umask(umask as libc::mode_t);
             Ok(())
         });
     }

@@ -167,14 +167,15 @@ fn req_daemon_016_a_driver_is_listed_with_all_its_package_says() {
     );
 
     let harness = home.at("harness");
-    let more = "[driver]\naliases = [\"deux\"]\nagent-mixins = [\"fork\"]\nenvironment = false";
+    let more = "url = \"https://me:key@x.test/h.zip\"\n[driver]\naliases = [\"deux\"]\n\
+                agent-mixins = [\"fork\"]\nenvironment = false";
     own(&harness, "harness", "two", more);
     let said = client.does("harnessdrivers.install", json!({ "source": harness }));
     let expected = json!({
         "id": "two", "name": "The two", "description": "", "origin": "user", "verse": "",
         "at": home.data("harnessdrivers/two"), "object": "", "aliases": ["deux"],
         "agent_mixins": ["fork"], "reflective": ["mcp"], "environment": false,
-        "dependencies": [], "requires_python": "", "url": "",
+        "dependencies": [], "requires_python": "", "url": "https://***@x.test/h.zip",
         "installed": { "version": "current", "commit": "", "url": harness, "path": "" },
         "site": "", "ready": true, "loads": true, "error": "",
     });
@@ -189,6 +190,13 @@ fn req_daemon_016_a_driver_is_listed_with_all_its_package_says() {
             expected
         );
     }
+    let record = home.data("harnessdrivers/two/.installed.json");
+    let kept = std::fs::read_to_string(&record).unwrap();
+    let mut kept: Value = serde_json::from_str(&kept).unwrap();
+    kept["url"] = json!("https://me:key@x.test/r");
+    put(&record, &kept.to_string());
+    let said = client.does("harnessdrivers.get", json!({ "id": "two" }));
+    assert_eq!(said["installed"]["url"], "https://***@x.test/r");
     refused(
         &client.call("harnessdrivers.get", json!({ "id": "three" })),
         404,
@@ -514,6 +522,18 @@ fn req_daemon_016_a_harness_that_will_not_load_says_why() {
     );
     assert_eq!(error(2), "");
     assert!(error(3).contains("needs depends on x>1, y, which are not installed"));
+    assert_eq!(all[3]["dependencies"], json!(["x>1", "y"]));
+    assert_eq!(
+        (&all[3]["ready"], &all[2]["ready"]),
+        (&json!(false), &json!(true))
+    );
+    // Where they would be, which is nowhere for one that names none.
+    let site = |at: usize| all[at]["site"].as_str().unwrap();
+    assert!(
+        site(3).starts_with('/') && site(2).is_empty(),
+        "{}",
+        site(3)
+    );
     assert_eq!(error(4), why);
     assert!(error(5).starts_with("The driver's driver.info is not as its contract states: "));
 

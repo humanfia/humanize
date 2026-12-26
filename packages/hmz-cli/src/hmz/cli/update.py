@@ -60,6 +60,20 @@ def update(argv: list[str]) -> int:
 
     from packaging.version import Version
 
+    def _tells(previous: str, current: str, installer: str) -> None:
+        """Writes what `--json` is told, whether or not there was anything to update."""
+        print(
+            json.dumps(
+                {
+                    "previous": previous,
+                    "current": current,
+                    "updated": current != previous,
+                    "installer": installer,
+                },
+                ensure_ascii=False,
+            )
+        )
+
     def _fail(code: int, message: str, status: int = REFUSED) -> int:
         if args.json:
             print(
@@ -72,9 +86,10 @@ def update(argv: list[str]) -> int:
             print(f"hmz update: {message}", file=sys.stderr)
         return status
 
-    how = _how()
-    if isinstance(how, str):
-        return _fail(400, how)
+    chosen = _how()
+    if isinstance(chosen, str):
+        return _fail(0, chosen)
+    installer, how = chosen
     # Installed, as `_how` found: its metadata says which release this is.
     running = _running()
     if args.json or args.quiet:
@@ -93,12 +108,7 @@ def update(argv: list[str]) -> int:
         )
     if not newest or Version(newest) <= Version(running):
         if args.json:
-            print(
-                json.dumps(
-                    {"updated": False, "version": running, "newest": running},
-                    ensure_ascii=False,
-                )
-            )
+            _tells(running, running, installer)
         else:
             print(f"hmz {running} is the newest release")
         return DONE
@@ -111,34 +121,23 @@ def update(argv: list[str]) -> int:
         stderr=subprocess.DEVNULL if args.json else None,
     )
     if done.returncode:
-        return _fail(500, f"{how[0]} exited {done.returncode}")
+        return _fail(0, f"{how[0]} exited {done.returncode}")
     now, mends = _installed()
     if now != newest:
         return _fail(
-            500,
+            0,
             f"{how[0]} left hmz at {now or 'an unknown version'}, not {newest}",
         )
     if mends:
         return _fail(
-            500,
+            0,
             f"{how[0]} left files of hmz {newest} missing; put them back with: {mends}",
         )
-    pid = _daemon()
     if args.json:
-        print(
-            json.dumps(
-                {
-                    "updated": True,
-                    "previous": running,
-                    "version": newest,
-                    "controller_pid": pid,
-                },
-                ensure_ascii=False,
-            )
-        )
+        _tells(running, newest, installer)
     else:
         print(f"Updated hmz to {newest}")
-        if pid is not None:
+        if (pid := _daemon()) is not None:
             print(
                 f"Runs active on this machine keep hmz {running} until they end; "
                 f"the controller (pid {pid}) moves to hmz {newest} once it restarts"
@@ -182,8 +181,8 @@ def _daemon() -> int | None:
     return pid
 
 
-def _how() -> list[str] | str:
-    """The line that moves this install to the newest release, or why there is none."""
+def _how() -> tuple[str, list[str]] | str:
+    """What installed this, and its line to the newest release; or why there is none."""
     try:
         installed = distribution("hmz")
     except PackageNotFoundError:
@@ -196,7 +195,7 @@ def _how() -> list[str] | str:
         return f"hmz was installed from {url}, not PyPI; update it there"
     prefix = Path(sys.prefix)
     if (prefix / _UV_TOOL).is_file():
-        return _found("uv", "tool", "upgrade", "hmz")
+        return _found("uv tool", "upgrade", "hmz")
     if (prefix / _PIPX).is_file():
         return _found("pipx", "upgrade", "hmz")
     extras = _extras()
@@ -204,10 +203,9 @@ def _how() -> list[str] | str:
     import importlib.util
 
     if importlib.util.find_spec("pip") is not None:
-        return [sys.executable, "-Pm", "pip", "install", "--upgrade", wanted]
-    return _found(
-        "uv", "pip", "install", "--python", sys.executable, "--upgrade", wanted
-    )
+        line = [sys.executable, "-Pm", "pip", "install", "--upgrade", wanted]
+        return "pip", line
+    return _found("uv pip", "install", "--python", sys.executable, "--upgrade", wanted)
 
 
 def _bare(url: str) -> str:
@@ -230,12 +228,13 @@ def _bare(url: str) -> str:
     return urlunsplit((split.scheme, where, split.path, "", ""))
 
 
-def _found(program: str, *args: str) -> list[str] | str:
-    """A line running a program on `PATH`, or why it cannot be run."""
+def _found(installer: str, *args: str) -> tuple[str, list[str]] | str:
+    """An installer and its line, run off `PATH`; or why it cannot be run."""
+    program, *command = installer.split()
     at = shutil.which(program)
     if at is None:
         return f"{program} installed hmz but is not on PATH"
-    return [at, *args]
+    return installer, [at, *command, *args]
 
 
 def _extras() -> list[str]:

@@ -1070,7 +1070,7 @@
     },
     "live": {
      "elided": 0,
-     "seq": 2,
+     "seq": "<last>",
      "type": "live"
     },
     "pending": {

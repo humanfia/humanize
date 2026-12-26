@@ -81,6 +81,9 @@ impl Lab {
         }
         let beside = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.venv/bin/python3");
         let python = std::env::var_os("HMZ_PYTHON").map_or(beside, PathBuf::from);
+        // A driver of no package is run by the one on `PATH`, which a Mac has too old a one on.
+        let runs = format!("exec '{}' \"$@\"", python.display());
+        home.script("bin/python3", &runs);
         Self {
             bin,
             log,

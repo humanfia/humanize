@@ -12,7 +12,9 @@ use tokio::time::Instant;
 
 use super::questions::Outside;
 use super::{By, Done, FOLD, Host, No, State, members};
+use crate::epic::HOST_LOG;
 use crate::lifecycle::telemetry::{self, Crash};
+use crate::lifecycle::{adds, logs};
 use crate::run::ending::{End, ending};
 use crate::seam::Failure;
 use crate::seam::agent::{AgentSession, Opened, Said, Watch};
@@ -354,6 +356,18 @@ impl Host {
             let doing = format!("a {}", run.kind());
             telemetry::crash(&Crash::from(why), &[("doing", &doing)]);
         }
+        if !why.is_empty() {
+            // Before anybody is told, and there though nobody is: its record has the class alone.
+            let kind = if run.kind() == "flow" { "epic" } else { "chat" };
+            let said = format!("the {kind} ended {how}: {why}");
+            match run.at() {
+                Some(at) => adds(
+                    &at.join(HOST_LOG),
+                    format!("hmz-daemon: {said}\n").as_bytes(),
+                ),
+                None => logs(said),
+            }
+        }
         let (usage, budget) = (run.usage(), run.budget().unwrap_or(Value::Null));
         let mut state = lock(&self.state);
         let is_exec = state.slot.starts_with("exec:");
@@ -421,15 +435,18 @@ impl Host {
             return self.chat_stop();
         }
         let (number, running) = (run.number, run.driven.running());
-        state.stops(number, by);
-        drop(state);
+        // Told before what it asks is let go of, which it would else take for nobody being there.
         running.stop();
+        state.stops(number, by);
         Ok(Map::new())
     }
 
     pub(super) fn force(&self, by: &By) -> Done {
         let mut state = lock(&self.state);
         let going = state.current;
+        if let Some(run) = state.going() {
+            run.driven.running().stop();
+        }
         if let Some(number) = going {
             state.stops(number, by);
         }
@@ -450,9 +467,6 @@ impl Host {
         state.snap_sessions(Some(shown));
         drop(state);
         if let Some(running) = running {
-            if going.is_some() {
-                running.stop();
-            }
             running.force();
         }
         self.lists_envs();

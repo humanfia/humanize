@@ -289,6 +289,9 @@ def test_another_machines_controller_is_waited_for_while_hmz_is_installed_there(
             session.wait.return_value = True
             return session
 
+        def state(self, name: str) -> dict[str, str]:
+            return {"state": "up", "detail": "", "version": "1.2.3"}
+
         def close(self) -> None:
             done.append("closed")
 

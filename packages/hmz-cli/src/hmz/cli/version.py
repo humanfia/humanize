@@ -12,10 +12,10 @@ from importlib.metadata import version as pkg_version
 
 from .parsing import Parser
 
-__all__ = ["installed_packages", "version"]
+__all__ = ["KNOWN_PACKAGES", "installed_packages", "version"]
 
 #: Known optional extras and the distributions or importable modules that provide them.
-_KNOWN_PACKAGES: tuple[str, ...] = (
+KNOWN_PACKAGES: tuple[str, ...] = (
     "hmz",
     "hmz-flowrt",
     "hmz-cli",
@@ -31,7 +31,7 @@ _KNOWN_PACKAGES: tuple[str, ...] = (
 def installed_packages() -> dict[str, str]:
     """Returns installed hmz-* and coganchor package versions keyed by distribution name."""
     found: dict[str, str] = {}
-    for name in _KNOWN_PACKAGES:
+    for name in KNOWN_PACKAGES:
         with contextlib.suppress(PackageNotFoundError):
             found[name] = pkg_version(name)
     for dist in distributions():

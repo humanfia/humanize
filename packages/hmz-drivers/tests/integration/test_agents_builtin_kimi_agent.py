@@ -1266,6 +1266,37 @@ def test_a_word_put_in_before_the_turn_is_open_is_the_next_one_s(
     assert "too early" not in json.dumps(daemon.posted(f"/sessions/{_SESSION}/prompts"))
 
 
+def test_a_word_put_in_while_a_conversation_is_compacted_is_refused(
+    made: Callable[..., KimiCodeCLIAgent],
+    daemon: _Daemon,
+    server: list[Process],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """REQ-HRNDRV-015: not as one that comes too early, which would be put in again."""
+    del server
+    session = made().new(tmp_path)
+    _turn(session, "hi")
+    refused: list[RuntimeError] = []
+    answer = daemon.answer
+
+    def answers(method: str, route: str, body: Any) -> Any:
+        if route.endswith(":compact"):
+            with pytest.raises(RuntimeError) as why:
+                session.interject("a word")
+            refused.append(why.value)
+        return answer(method, route, body)
+
+    monkeypatch.setattr(daemon, "answer", answers)
+    list(session.stream("/compact", native=True))
+    (why,) = refused
+    assert not isinstance(why, NotOpenError)
+    assert "a word" not in json.dumps(daemon.posted(f"/sessions/{_SESSION}/prompts"))
+    # One of its own is open to them again.
+    with pytest.raises(NotOpenError):
+        session.interject("a word")
+
+
 def test_the_catalog_is_compact_and_the_skills_a_person_may_activate(
     made: Callable[..., KimiCodeCLIAgent],
     daemon: _Daemon,

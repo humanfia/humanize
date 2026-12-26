@@ -68,7 +68,7 @@ A second prompt lists the eligible originals and asks whether to remove them. Ea
 <data>/
 ├── providers/<cli>/<name>/
 ├── flowverses/<verse>/
-│   ├── index/
+│   ├── clones/<digest>/
 │   ├── tags.json
 │   ├── downloads/
 │   ├── installed/<id>/
@@ -83,8 +83,10 @@ A second prompt lists the eligible originals and asks whether to remove them. Ea
 └── epics/<ws>/<stamp>-<hex6>/
 <state>/
 ├── history.jsonl
+├── navigator.json
 ├── web-port
 ├── notices.last
+├── machine-id
 ├── envs/
 ├── nofolder/<random>/
 ├── sessions/hmz.<random>/
@@ -98,16 +100,18 @@ A second prompt lists the eligible originals and asks whether to remove them. Ea
 | `<config>/.settings.toml.lock` | An empty file each writer of `settings.toml` locks. | `0600` | Made again. |
 | `<state>/migration.json` | Migration decisions, progress and cleanup status for earlier storage. | `0600` | Humanize loses the record of which copies it can resume or clean up. |
 | `<state>/history.jsonl` | Lines you submitted at the prompt of `hmz`. One JSON object a line: `at` (`YYYY-MM-DDTHH:MM:SS.ffffffZ`), `workdir`, `text`. Appended, never trimmed. | umask | Prompt history is empty. |
+| `<state>/navigator.json` | How the terminal interface lists epics and chats, and Ai-chan's conversations: the grouping, and the rows pinned, unread and folded. | umask | The lists are grouped as at first, with nothing pinned. |
 | `<state>/web-port` | The port the last `hmz web` listened on, as digits. | umask | `hmz web` has no remembered port. |
 | `<state>/notices.last` | The number of the last [notification](../user/notifications.md) the daemon made, as 20 digits. Made with the first. | `0600` | Made again with the next notification. |
+| `<state>/machine-id` | A UUID made at random, by which two nodes of `coganchor` tell whether they are on one machine. | `0600` | Made again. |
 | `<data>/providers/<cli>/<name>/` | One account. See [The account directory](#account-directory). | `0700` | The account no longer exists. |
 | `<data>/flowverses/<verse>/clones/<digest>/` | A shallow Git clone keyed by the complete source, including any ref and subdirectory, excluding login details. Local flowverses are read in place. | `0700` | The flowverse is fetched again on its next fetch; until then it lists nothing. |
 | `<data>/flowverses/<verse>/tags.json` | What the repositories its refs to flows name were tagged when it was last listed after a fetch, and the commits found to hold no flow. A fetch deletes it. | `0600` | The tags are asked again. |
 | `<data>/flowverses/<verse>/downloads/` | Flowverse and flow archives from HTTPS, grouped by a hash of the URL without login details. | umask | Downloaded again on the next fetch or install. |
 | `<data>/flowverses/<verse>/installed/<id>/` | One installed flow: the version's files, the skills it names by URL under `skills/<skill>/`, and `.installed.json`. | `0700` | The flow is no longer installed. |
-| `<data>/flowverses/<verse>/envdrivers/<id>/` | One env driver installed out of the flowverse with `hmz driver env install @<verse>/<id>`: its files and `.installed.json`. | umask | The driver is no longer installed. |
-| `<data>/envdrivers/` | Your own env drivers, found in any folder under it. `hmz driver env install` puts one given by a path or a URL in `<id>/`, with `.installed.json`. See [env-driver](hmz-toml.md#env-driver). | umask | Your env drivers are gone. |
-| `<data>/harnessdrivers/` | Your own harness drivers, found in any folder under it. `hmz driver harness install` puts one given by a path or a URL in `<id>/`, with `.installed.json`. See [harness-driver](hmz-toml.md#harness-driver). | umask | Your harness drivers are gone; a harness one of them answered is driven by Humanize's own driver again, if Humanize has one. |
+| `<data>/flowverses/<verse>/envdrivers/<id>/` | One env driver installed out of the flowverse with `hmz driver env install @<verse>/<id>`: its files and `.installed.json`. | `0700` | The driver is no longer installed. |
+| `<data>/envdrivers/` | Your own env drivers, found in any folder under it. `hmz driver env install` puts one given by a path or a URL in `<id>/`, with `.installed.json`. See [env-driver](hmz-toml.md#env-driver). | umask; `0700` for each `<id>/` installed | Your env drivers are gone. |
+| `<data>/harnessdrivers/` | Your own harness drivers, found in any folder under it. `hmz driver harness install` puts one given by a path or a URL in `<id>/`, with `.installed.json`. See [harness-driver](hmz-toml.md#harness-driver). | umask; `0700` for each `<id>/` installed | Your harness drivers are gone; a harness one of them answered is driven by Humanize's own driver again, if Humanize has one. |
 | `<data>/flows/` | Your own flows, of the flowverse `user`, found in any folder under it. Humanize writes here when you copy a flow in by name, and when you add a flowverse. | umask | Your flows and the flowverses you added are gone. |
 | `<data>/flows/<verse>/hmz.toml` | A ref to a flowverse: `format = "0"`, `type = "ref"` and a `[ref]` of `of = "flowverse"` and the flowverse's `url`. `hmz flow source add` writes it and `hmz flow source rm` deletes it. A ref to a flowverse anywhere under `<data>/flows/` or `<workspace>/.hmz/flows/` adds the flowverse under its folder's name, unless the name is taken. | umask, in a directory of mode `0700` | The flowverse is no longer listed. |
 | `<state>/envs/` | Directories derived from a working directory. See [Environment state](#environment-state). | umask | Copies, scratch and worktrees are gone. |
@@ -294,6 +298,8 @@ Humanize creates `<mdir>`, and `homes/` and `reported/` in it, with mode `0700`.
 | `daemon.lock` | Empty, mode `0600`. The daemon holds a lock on it for its whole life. | Never |
 | `daemon.log` | Standard output and standard error of the daemon, and of a host process that holds no epic. Mode `0600`. Appended, never rotated. | Never |
 | `ai-<hex>.sock` | The socket of one Ai-chan conversation. Mode `0600`. | When that conversation's host goes |
+| `name` | A name made at random for this machine directory, by which a client tells this daemon from any other. Mode `0600`. | Never |
+| `flow-<hex>.sock` | The socket one Python flow, or one asked what it declares, calls its host back on. Mode `0600`. | When that flow's process ends |
 | `hosts/<key>.json`, `hosts/<key>.json.lock` | The record of one host's flow runner: `pid`, `started`, `workspace`, `slot`, `state` (`running`, `ended`), `status`; and its lock, held while the runner runs. The runner connects to `daemon.sock` itself. Mode `0600`, in a directory of mode `0700`. | The record, once a daemon has found the runner gone and settled what it left; the lock, never |
 | `coganchor.sock` | The socket of this machine's `coganchor controller`, the one way the daemon and its hosts reach cogs and anchors. Mode `0600`. | When the controller exits, after it has served no client and no node for a while |
 | `coganchor.json`, `coganchor.json.lock` | The record of the `coganchor controller` and its lock, held while it runs. Whichever `hmz` process first needs the controller starts it; it outlives the daemon. Mode `0600`. | The record, when the controller exits; the lock, never |
@@ -303,6 +309,8 @@ Humanize creates `<mdir>`, and `homes/` and `reported/` in it, with mode `0700`.
 | `cog.sock` | The socket of this machine's shared `coganchor cog`, which runs every agent turn of this machine: every controller whose turns run here keeps one control channel on it, one connection each, carrying all of that controller's turns here. Mode `0600`. On another machine an agent runs on, this is the machine directory of the user that machine is reached as. | When the cog stops listening: after no channel has been open for ten minutes, or when a cog of another build takes its place |
 | `cog.json`, `cog.json.lock` | The record of the shared cog (`pid`, `started`, `socket`, `version`, `protocol`, `digest`, the build it runs) and its lock, held while it listens. `coganchor attach cog` starts the cog where none of its own build listens. Mode `0600`. | Never |
 | `cog.log` | Standard output and standard error of the shared cog. Mode `0600`. Appended, never rotated. | Never |
+| `node.sock`, `node.json`, `node.json.lock`, `node.log` | As the four of `anchor` and of `cog`, for the shared `coganchor node` that runs the flows whose [environment](environments.md) is this machine, reached from another. `coganchor attach node` starts it. Mode `0600`. | As those of `anchor` |
+| `edge-<hex>.sock` | The socket a cog and an anchor of this machine are joined over. Mode `0600`. | Once they are joined, or could not be |
 | `native/hmz.<random>/` | On a machine whose own CLI a turn runs natively: what the turn carries there for the CLI, its account's credential files and its configuration home. Mode `0700`, in a `native/` of mode `0700`. The CLI's sandbox may write it; other sandboxes on that machine are kept out of it as out of the rest of the machine directory. | When the turn ends; one a turn cut off before its end left behind stays |
 | `tmp/<random>/` | The directory one turn that reaches back to its flow is given by its cog, first on its `PATH`: `coganchor`, a program per command line of the flow's, the preload of a Node CLI, and `s`, the socket the cog serves that turn's callbacks on. Mode `0700`, in a `tmp/` of mode `0700`. Made on the machine the turn runs on. | When the turn ends; one left behind by a cog or relay that was killed, once it is 60 seconds old, as the next turn's is made |
 | `prices.json` | The price list, fetched from the source the setting [`prices`](settings.md) names when older than 24 hours. | Never |
@@ -355,7 +363,7 @@ Aside from files created by agents and flows, Humanize writes only these entries
 | `refs/hmz/snapshots/<name>` in the repository | One snapshot of an environment: a commit by `humanize <humanize@localhost>`. The default `<name>` is `YYYYMMDDTHHMMSS.ffffffZ-<hex4>`. Never removed. |
 | `<index>.hmz-snapshot.<pid>` beside the repository's index | A temporary index while a snapshot is taken. |
 | `<index>.hmz-rewind.<6 characters>*` beside the repository's index | Temporary indexes and lists of names while an environment is rewound. A rewind that was killed leaves them, and the next one removes them. The one ending in `.kept` names the ignored files that a rewind which ended half way was to leave alone. Later rewinds leave them alone too, and the first to finish removes the list. |
-| `<index>.lock` beside the repository's index | `hmz-rewind <pid> <host> <pid namespace>`, while an environment is rewound, so that no other git changes the index meanwhile. Humanize removes one that a killed rewind left as it gives that rewind up, or else as the next rewind begins. One whose host or namespace is another is removed once it is an hour old. |
+| `<index>.lock` beside the repository's index | `hmz-rewind <pid> <6 characters> <host> <pid namespace>`, while an environment is rewound, so that no other git changes the index meanwhile. Humanize removes one that a killed rewind left as it gives that rewind up, or else as the next rewind begins. One whose host or namespace is another is removed once it is an hour old. |
 | `.<hex12>.hmz-tmp` beside a file | A file a flow is writing through its environment, before it is renamed into place. |
 
 Humanize never adds `.hmz/` to `.gitignore`. Snapshots exclude the `.hmz/` at the root of the working tree and the one in the workspace, and rewinds leave both untouched. A `.hmz/` in any other directory of the repository is recorded, restored and removed as other files are.

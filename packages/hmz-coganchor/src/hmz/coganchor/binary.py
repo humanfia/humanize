@@ -14,6 +14,7 @@ for running one built elsewhere.
 from __future__ import annotations
 
 import hashlib
+import os
 import platform
 from pathlib import Path
 
@@ -212,7 +213,7 @@ def chosen() -> Path | None:
     said = settings.text(VARIABLE)
     if not said:
         return None
-    path = Path(said).expanduser()
+    path = Path(os.path.expanduser(said))  # noqa: PTH111 -- a `~` of nobody stays as it is
     return path if path.is_file() else None
 
 

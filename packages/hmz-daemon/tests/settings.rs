@@ -366,6 +366,18 @@ fn settings_set_refuses_whole() {
             "tcp://a:70000 is not a listener.",
         ),
         (
+            json!({ "listen": ["unix:/x"] }),
+            "unix:/x is not a listener.",
+        ),
+        (
+            json!({ "listen": ["ws://h:1"] }),
+            "ws://h:1 is not a listener.",
+        ),
+        (
+            json!({ "listen": ["easytier:lab"] }),
+            "easytier:lab is not a listener.",
+        ),
+        (
             json!({ "ice_servers": [{ "urls": "http://x" }] }),
             "ice_servers is a list of {urls, username, credential}.",
         ),
