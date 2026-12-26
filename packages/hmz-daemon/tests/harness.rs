@@ -358,10 +358,19 @@ fn uninstallable() -> (IsolatedEnv, DaemonGuard, RpcClient) {
     let manifest = "format = \"0\"\ntype = \"harness-driver\"\nid = \"needs\"\nname = \"Needs\"\n\
                     dependencies = [\"toy\"]\ndriver.object = \"the_driver:Driver\"\n";
     std::fs::write(at.join("hmz.toml"), manifest).unwrap();
-    let refuses = json!({ "refuse": ["HarnessUnrecoverable", UNINSTALLED] });
+    let (_, alone) = UNINSTALLED.split_once(": ").unwrap();
     let says: serde_json::Map<_, _> = INSTALLING
         .iter()
-        .map(|one| ((*one).to_owned(), refuses.clone()))
+        .map(|one| {
+            // Asked only to install them, a host says of itself no more than why it could not.
+            let why = if *one == "driver.prepare" {
+                alone
+            } else {
+                UNINSTALLED
+            };
+            let refuses = json!({ "refuse": ["HarnessUnrecoverable", why] });
+            ((*one).to_owned(), refuses)
+        })
         .collect();
     std::fs::write(at.join("says.json"), Value::from(says).to_string()).unwrap();
     home_of(env, |command| {

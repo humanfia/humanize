@@ -1,0 +1,566 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "case": "envdrivers.install",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 2>",
+     "path": "",
+     "url": "git+file://<root>/srv/env",
+     "version": "current"
+    },
+    "site": ""
+   }
+  },
+  {
+   "case": "envdrivers.install",
+   "found": {
+    "code": 400,
+    "message": "git+file://<root>/srv/env holds no env driver: hmz.toml is not TOML: Invalid value (at line 1, column 8)"
+   }
+  },
+  {
+   "case": "envdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 2>",
+     "path": "",
+     "url": "git+file://<root>/srv/env",
+     "version": "current"
+    },
+    "site": ""
+   }
+  },
+  {
+   "case": "held",
+   "found": {
+    "data/hmz/envdrivers/one/version": "1"
+   }
+  },
+  {
+   "case": "envdrivers.install",
+   "found": {
+    "code": 400,
+    "message": "git+file://<root>/srv/env holds no env driver: its hmz.toml is a harness-driver"
+   }
+  },
+  {
+   "case": "envdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 2>",
+     "path": "",
+     "url": "git+file://<root>/srv/env",
+     "version": "current"
+    },
+    "site": ""
+   }
+  },
+  {
+   "case": "held",
+   "found": {
+    "data/hmz/envdrivers/one/version": "1"
+   }
+  },
+  {
+   "case": "envdrivers.install",
+   "found": {
+    "code": 400,
+    "message": "git+file://<root>/srv/env holds no env driver: hmz.toml (env-driver): format: Input should be '0'"
+   }
+  },
+  {
+   "case": "envdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 2>",
+     "path": "",
+     "url": "git+file://<root>/srv/env",
+     "version": "current"
+    },
+    "site": ""
+   }
+  },
+  {
+   "case": "held",
+   "found": {
+    "data/hmz/envdrivers/one/version": "1"
+   }
+  },
+  {
+   "case": "envdrivers.install",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 3>",
+     "path": "",
+     "url": "git+file://<root>/srv/env",
+     "version": "current"
+    },
+    "site": ""
+   }
+  },
+  {
+   "case": "envdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 3>",
+     "path": "",
+     "url": "git+file://<root>/srv/env",
+     "version": "current"
+    },
+    "site": ""
+   }
+  },
+  {
+   "case": "held",
+   "found": {
+    "data/hmz/envdrivers/one/version": "5"
+   }
+  },
+  {
+   "case": "envdrivers.install",
+   "found": {
+    "code": 400,
+    "message": "one runs on Python <3, and Humanize runs on <version>"
+   }
+  },
+  {
+   "case": "envdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 3>",
+     "path": "",
+     "url": "git+file://<root>/srv/env",
+     "version": "current"
+    },
+    "site": ""
+   }
+  },
+  {
+   "case": "held",
+   "found": {
+    "data/hmz/envdrivers/one/version": "5"
+   }
+  },
+  {
+   "case": "envdrivers.install",
+   "found": {
+    "code": 400,
+    "message": "git+file://<root>/srv/env holds no env driver: hmz.toml (env-driver): driver.object: 'nowhere' is not <module>:<object>, as docker_driver:DockerDriver is"
+   }
+  },
+  {
+   "case": "envdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 3>",
+     "path": "",
+     "url": "git+file://<root>/srv/env",
+     "version": "current"
+    },
+    "site": ""
+   }
+  },
+  {
+   "case": "held",
+   "found": {
+    "data/hmz/envdrivers/one/version": "5"
+   }
+  },
+  {
+   "case": "envdrivers.install",
+   "found": {
+    "code": 400,
+    "message": "git+file://<root>/srv/env holds no env driver: <root>/run/hmz/pinned/<hex 4>/<hex 5> has no hmz.toml"
+   }
+  },
+  {
+   "case": "envdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 3>",
+     "path": "",
+     "url": "git+file://<root>/srv/env",
+     "version": "current"
+    },
+    "site": ""
+   }
+  },
+  {
+   "case": "held",
+   "found": {
+    "data/hmz/envdrivers/one/version": "5"
+   }
+  },
+  {
+   "case": "envdrivers.install",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 6>",
+     "path": "",
+     "url": "git+file://<root>/srv/env",
+     "version": "current"
+    },
+    "site": ""
+   }
+  },
+  {
+   "case": "envdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 6>",
+     "path": "",
+     "url": "git+file://<root>/srv/env",
+     "version": "current"
+    },
+    "site": ""
+   }
+  },
+  {
+   "case": "held",
+   "found": {
+    "data/hmz/envdrivers/one/version": "9"
+   }
+  },
+  {
+   "case": "envdrivers.install",
+   "found": {
+    "code": 400,
+    "message": "file://<root>/srv/env could not be reached: fatal: '<root>/srv/env' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists."
+   }
+  },
+  {
+   "case": "harnessdrivers.install",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 7>",
+     "path": "",
+     "url": "git+file://<root>/srv/harness",
+     "version": "current"
+    },
+    "loads": false,
+    "site": ""
+   }
+  },
+  {
+   "case": "harnessdrivers.install",
+   "found": {
+    "code": 400,
+    "message": "git+file://<root>/srv/harness holds no harness: hmz.toml is not TOML: Invalid value (at line 1, column 8)"
+   }
+  },
+  {
+   "case": "harnessdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 7>",
+     "path": "",
+     "url": "git+file://<root>/srv/harness",
+     "version": "current"
+    },
+    "loads": false,
+    "site": ""
+   }
+  },
+  {
+   "case": "held",
+   "found": {
+    "data/hmz/envdrivers/one/version": "9",
+    "data/hmz/harnessdrivers/one/version": "1"
+   }
+  },
+  {
+   "case": "harnessdrivers.install",
+   "found": {
+    "code": 400,
+    "message": "git+file://<root>/srv/harness holds no harness: its hmz.toml is a env-driver"
+   }
+  },
+  {
+   "case": "harnessdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 7>",
+     "path": "",
+     "url": "git+file://<root>/srv/harness",
+     "version": "current"
+    },
+    "loads": false,
+    "site": ""
+   }
+  },
+  {
+   "case": "held",
+   "found": {
+    "data/hmz/envdrivers/one/version": "9",
+    "data/hmz/harnessdrivers/one/version": "1"
+   }
+  },
+  {
+   "case": "harnessdrivers.install",
+   "found": {
+    "code": 400,
+    "message": "git+file://<root>/srv/harness holds no harness: hmz.toml (harness-driver): format: Input should be '0'"
+   }
+  },
+  {
+   "case": "harnessdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 7>",
+     "path": "",
+     "url": "git+file://<root>/srv/harness",
+     "version": "current"
+    },
+    "loads": false,
+    "site": ""
+   }
+  },
+  {
+   "case": "held",
+   "found": {
+    "data/hmz/envdrivers/one/version": "9",
+    "data/hmz/harnessdrivers/one/version": "1"
+   }
+  },
+  {
+   "case": "harnessdrivers.install",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 8>",
+     "path": "",
+     "url": "git+file://<root>/srv/harness",
+     "version": "current"
+    },
+    "loads": false,
+    "site": ""
+   }
+  },
+  {
+   "case": "harnessdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 8>",
+     "path": "",
+     "url": "git+file://<root>/srv/harness",
+     "version": "current"
+    },
+    "loads": false,
+    "site": ""
+   }
+  },
+  {
+   "case": "held",
+   "found": {
+    "data/hmz/envdrivers/one/version": "9",
+    "data/hmz/harnessdrivers/one/version": "5"
+   }
+  },
+  {
+   "case": "harnessdrivers.install",
+   "found": {
+    "code": 400,
+    "message": "one runs on Python <3, and Humanize runs on <version>"
+   }
+  },
+  {
+   "case": "harnessdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 8>",
+     "path": "",
+     "url": "git+file://<root>/srv/harness",
+     "version": "current"
+    },
+    "loads": false,
+    "site": ""
+   }
+  },
+  {
+   "case": "held",
+   "found": {
+    "data/hmz/envdrivers/one/version": "9",
+    "data/hmz/harnessdrivers/one/version": "5"
+   }
+  },
+  {
+   "case": "harnessdrivers.install",
+   "found": {
+    "code": 400,
+    "message": "git+file://<root>/srv/harness holds no harness: hmz.toml (harness-driver): driver.object: 'nowhere' is not <module>:<object>, as claude_harness:Claude is"
+   }
+  },
+  {
+   "case": "harnessdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 8>",
+     "path": "",
+     "url": "git+file://<root>/srv/harness",
+     "version": "current"
+    },
+    "loads": false,
+    "site": ""
+   }
+  },
+  {
+   "case": "held",
+   "found": {
+    "data/hmz/envdrivers/one/version": "9",
+    "data/hmz/harnessdrivers/one/version": "5"
+   }
+  },
+  {
+   "case": "harnessdrivers.install",
+   "found": {
+    "code": 400,
+    "message": "git+file://<root>/srv/harness holds no harness: <root>/run/hmz/pinned/<hex 9>/<hex 10> has no hmz.toml"
+   }
+  },
+  {
+   "case": "harnessdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 8>",
+     "path": "",
+     "url": "git+file://<root>/srv/harness",
+     "version": "current"
+    },
+    "loads": false,
+    "site": ""
+   }
+  },
+  {
+   "case": "held",
+   "found": {
+    "data/hmz/envdrivers/one/version": "9",
+    "data/hmz/harnessdrivers/one/version": "5"
+   }
+  },
+  {
+   "case": "harnessdrivers.install",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 11>",
+     "path": "",
+     "url": "git+file://<root>/srv/harness",
+     "version": "current"
+    },
+    "loads": false,
+    "site": ""
+   }
+  },
+  {
+   "case": "harnessdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 11>",
+     "path": "",
+     "url": "git+file://<root>/srv/harness",
+     "version": "current"
+    },
+    "loads": false,
+    "site": ""
+   }
+  },
+  {
+   "case": "held",
+   "found": {
+    "data/hmz/envdrivers/one/version": "9",
+    "data/hmz/harnessdrivers/one/version": "9"
+   }
+  },
+  {
+   "case": "harnessdrivers.install",
+   "found": {
+    "code": 400,
+    "message": "file://<root>/srv/harness could not be reached: fatal: '<root>/srv/harness' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists."
+   }
+  },
+  {
+   "case": "left beside",
+   "found": []
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/envdrivers/one/.installed.json": {
+   "mode": "0o644",
+   "text": "{\n  \"id\": \"one\",\n  \"verse\": \"\",\n  \"version\": \"current\",\n  \"commit\": \"<hex 6>\",\n  \"url\": \"git+file://<root>/srv/env\",\n  \"path\": \"\"\n}"
+  },
+  "data/hmz/envdrivers/one/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"env-driver\"\nid = \"one\"\nname = \"The one\"\ndescription = \"About one\"\n\n[driver]\nobject = \"nowhere:Driver\"\n"
+  },
+  "data/hmz/envdrivers/one/one_driver.py": {
+   "mode": "0o644",
+   "text": "raise RuntimeError('not to be run')\n"
+  },
+  "data/hmz/envdrivers/one/version": {
+   "mode": "0o644",
+   "text": "9"
+  },
+  "data/hmz/harnessdrivers/one/.installed.json": {
+   "mode": "0o644",
+   "text": "{\n  \"id\": \"one\",\n  \"verse\": \"\",\n  \"version\": \"current\",\n  \"commit\": \"<hex 11>\",\n  \"url\": \"git+file://<root>/srv/harness\",\n  \"path\": \"\"\n}"
+  },
+  "data/hmz/harnessdrivers/one/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"harness-driver\"\nid = \"one\"\nname = \"The one\"\ndescription = \"About one\"\n\n[driver]\nobject = \"nowhere:Driver\"\n"
+  },
+  "data/hmz/harnessdrivers/one/one_driver.py": {
+   "mode": "0o644",
+   "text": "raise RuntimeError('not to be run')\n"
+  },
+  "data/hmz/harnessdrivers/one/version": {
+   "mode": "0o644",
+   "text": "9"
+  }
+ },
+ "told": []
+}

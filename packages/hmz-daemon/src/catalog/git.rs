@@ -13,9 +13,8 @@ use std::time::{Duration, SystemTime};
 use walkdir::WalkDir;
 
 use super::digest::blake2b;
-use super::manifest::reason;
-use super::names::{plain, quoted};
-use super::placing::{Holding, Turn, put};
+use super::names::plain;
+use super::placing::{Holding, Turn, put, unmoved};
 use super::program::{run, told};
 use super::source::{host_of, protects_skills, unprotected};
 use crate::epic::whole;
@@ -187,7 +186,7 @@ fn said(by: By<'_>, patience: Duration, words: &[&OsStr]) -> Result<String, Stri
         .env("GIT_ALLOW_PROTOCOL", ROADS);
     let ran = run(command, patience).map_err(|why| match why.kind() {
         ErrorKind::NotFound => "git is not installed here, and this is a git repository".to_owned(),
-        _ => format!("git could not be run: {}", reason(&why)),
+        _ => whole(&why, Path::new("git")),
     })?;
     match ran.well {
         None => Err(format!(
@@ -424,6 +423,14 @@ pub fn tags(url: &str) -> Result<Vec<(String, String)>, String> {
     Ok(found.into_iter().collect())
 }
 
+/// A directory of a checkout, "" for all of it.
+pub fn inside(checkout: &Path, within: &str) -> PathBuf {
+    match within {
+        "" => checkout.to_owned(),
+        within => checkout.join(within),
+    }
+}
+
 /// Where the checkouts of a repository are kept, one to a commit.
 fn pins(pinned: &Path, url: &str) -> PathBuf {
     pinned.join(blake2b(url.as_bytes(), 8))
@@ -475,10 +482,7 @@ fn checkout(patience: Duration, kept: &Path, url: &str, of: &str) -> Result<Path
     let at = kept.join(commit.trim());
     match fs::rename(&made, &at) {
         // Another process made the same meanwhile.
-        Err(why) if !is_clone(&at) => {
-            let to = quoted(&at.to_string_lossy());
-            Err(format!("{} -> {to}", whole(&why, &made)))
-        }
+        Err(why) if !is_clone(&at) => Err(unmoved(&why, &made, &at)),
         _ => Ok(at),
     }
 }
