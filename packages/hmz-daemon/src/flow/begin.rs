@@ -19,7 +19,7 @@ use super::pools::{Pool, PoolView};
 use super::roles::{self, Grant, agent_fills, env_fills, meets, outworlder_fills, serves, shown};
 use super::sessions::Line;
 use super::skills::{Brought, brought};
-use super::tree::{Call, DEPTH, Flow, Live};
+use super::tree::{Call, DEPTH, Flow, Live, Writes};
 use crate::seam::Failure;
 use crate::seam::agent::AgentDriver;
 use crate::session::lock;
@@ -29,7 +29,7 @@ enum Filled {
     Agent {
         label: String,
         driver: Arc<dyn AgentDriver>,
-        grant: Grant,
+        grant: Arc<Grant>,
         brought: Arc<Brought>,
     },
     Outside {
@@ -112,15 +112,16 @@ impl Epic {
         parent.goes_on_for(canonical)?;
 
         let (journaled, resumed, kept) = self.journals(&parent, &said);
-        let record = match (self.record.get(), &parent.flow) {
+        let writes = match (self.record.get(), &parent.flow) {
             // The flow the epic is of writes into the epic's own.
-            (_, None) | (None, _) => None,
+            (_, None) | (None, _) => Writes::Around,
             (Some(_), Some(_)) => {
                 let above = self.written_in(&parent);
                 let called = above.map(|one| one.called(canonical, &said.task, spec.resumable));
-                called.transpose().map_err(|why| {
+                let called = called.transpose().map_err(|why| {
                     failure(ErrorKind::FlowRuntimeError, format!("{canonical}: {why}"))
-                })?
+                })?;
+                called.map_or(Writes::Around, Writes::Own)
             }
         };
         let since = self.parts.clock.now();
@@ -139,12 +140,13 @@ impl Epic {
             flow_env,
             journaled,
             resumed,
-            record,
+            writes: Mutex::new(writes),
             live: Mutex::new(Live::new()),
             moved: Notify::new(),
         });
         lock(&parent.live).going += 1;
         lock(&self.calls).insert(call.number, call.clone());
+        lock(&self.going).insert(call.number, call.clone());
         if sooner.is_some() {
             self.arms(&call);
         }
@@ -238,12 +240,12 @@ impl Epic {
         if let Given::Id(id) = given {
             if let Ok(agent) = self.agent(id) {
                 let shown = shown(&agent.role, &*agent.driver);
-                let held = (shown.as_str(), &*agent.driver, &agent.grant);
+                let held = (shown.as_str(), &*agent.driver, &*agent.grant);
                 let grant = agent_fills(canonical, role, held)?;
                 return Ok(Filled::Agent {
                     label,
                     driver: agent.driver.clone(),
-                    grant,
+                    grant: self.grants.kept(grant),
                     brought: Arc::default(),
                 });
             }
@@ -296,7 +298,7 @@ impl Epic {
         let narrowed = |view: &View| {
             let granted = env_fills(canonical, role, &*view.place.driver, &view.granted)?;
             Ok(Some(View {
-                granted: Arc::new(granted),
+                granted: self.mixins.kept(granted),
                 role: role.name.clone(),
                 ..view.clone()
             }))

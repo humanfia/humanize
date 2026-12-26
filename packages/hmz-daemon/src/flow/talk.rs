@@ -1,17 +1,15 @@
 //! The conversation with one flow worker, over whatever carries its lines: what it asks, answered,
 //! and what is asked of it, handed out as it takes it.
 
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use hmz_wire::blob::Blobs;
 use hmz_wire::flow::{
-    BlobCloseParams, BlobCreateParams, BlobReadParams, BlobWriteParams, ErrorKind, HandedOut,
-    LONGEST_WAIT, PIECE, PROTOCOL, RequestId, RpcCancelParams, WAIT, WorkerCall, WorkerDoneParams,
-    WorkerTakeParams, method,
+    ErrorKind, HandedOut, LONGEST_WAIT, PROTOCOL, RequestId, RpcCancelParams, WAIT, WorkerCall,
+    WorkerDoneParams, WorkerTakeParams, method,
 };
 use hmz_wire::shape::Contract;
 use hmz_wire::{Fault, line};
@@ -21,17 +19,29 @@ use tokio_util::sync::CancellationToken;
 
 use super::failing::fault;
 use super::rpc::{AROUND, Request, answer, dumps, read, refusal};
+pub use super::speaker::Speaker;
+use super::speaker::Unread;
 use crate::seam::Failure;
 use crate::session::lock;
 
 /// The most bytes of blobs kept for one worker at once.
 const KEPT: u64 = 1 << 30;
+/// How many calls given up before they were read here are remembered, the newest: a call that was
+/// answered already may be among them, and never comes.
+const GIVEN_UP: usize = 1024;
 
 /// What carries out what a worker asks.
 #[async_trait]
 pub trait Dispatch: Send + Sync {
     /// Carries one call out. Dropped before it answers, it was given up.
-    async fn call(&self, id: &RequestId, method: &str, params: Value) -> Result<Value, Fault>;
+    /// `speaker` holds what goes on until the answer is written.
+    async fn call(
+        &self,
+        id: &RequestId,
+        method: &str,
+        params: Value,
+        speaker: &Speaker,
+    ) -> Result<Value, Fault>;
 }
 
 /// How far a worker is.
@@ -45,10 +55,6 @@ pub enum Fate {
     /// Refused, or gone before it was told to stop.
     Gone(Failure),
 }
-
-/// What one connection was used for.
-#[derive(Default)]
-pub struct Speaker(AtomicBool);
 
 struct Asked {
     method: &'static str,
@@ -65,15 +71,16 @@ struct State {
     /// What the worker asked and has no answer to yet.
     working: HashMap<RequestId, CancellationToken>,
     /// What it gave up before it was read here.
-    given_up: HashSet<RequestId>,
+    given_up: VecDeque<RequestId>,
     count: u64,
     taking: bool,
     stopping: bool,
 }
 
 pub struct Talk {
-    blobs: Blobs,
+    pub(super) blobs: Blobs,
     state: Mutex<State>,
+    pub(super) unread: Arc<Unread>,
     woken: Notify,
     fate: watch::Sender<Fate>,
 }
@@ -118,6 +125,7 @@ impl Talk {
         Arc::new(Self {
             blobs: Blobs::new(KEPT),
             state: Mutex::default(),
+            unread: Arc::default(),
             woken: Notify::new(),
             fate: watch::channel(Fate::Awaited).0,
         })
@@ -130,6 +138,11 @@ impl Talk {
     /// Whether the worker has gone, or is not to be asked anything more.
     pub fn is_over(&self) -> bool {
         matches!(*self.fate.borrow(), Fate::Stopped | Fate::Gone(_))
+    }
+
+    /// Whether the worker went before it was told to.
+    pub fn is_lost(&self) -> bool {
+        matches!(*self.fate.borrow(), Fate::Gone(_))
     }
 
     /// The worker is gone, or refused: what it asked is given up, and what was asked of it has
@@ -148,6 +161,7 @@ impl Talk {
     }
 
     fn lets_go(&self) {
+        self.unread.clear();
         let mut state = lock(&self.state);
         state.queue.clear();
         state.asked.clear();
@@ -292,14 +306,16 @@ impl Talk {
         let given_up = CancellationToken::new();
         {
             let mut state = lock(&self.state);
-            if state.given_up.remove(&id) || matches!(*self.fate.borrow(), Fate::Gone(_)) {
+            let given_up_before = state.given_up.iter().position(|one| *one == id);
+            let given_up_before = given_up_before.and_then(|at| state.given_up.remove(at));
+            if given_up_before.is_some() || matches!(*self.fate.borrow(), Fate::Gone(_)) {
                 drop(state);
-                return Some(answer(&self.blobs, &id, &method, Err(Fault::cancelled())));
+                return Some(answer(&self.blobs, &id, &method, Err(Fault::cancelled())).0);
             }
             if state.working.contains_key(&id) {
                 drop(state);
                 let why = "A call with this id is under way.";
-                return Some(answer(&self.blobs, &id, &method, Err(bad(why))));
+                return Some(answer(&self.blobs, &id, &method, Err(bad(why))).0);
             }
             state.working.insert(id.clone(), given_up.clone());
         }
@@ -309,12 +325,16 @@ impl Talk {
             said = self.carries(&id, &method, params, (speaker, dispatch)) => said,
             () = given_up.cancelled() => Err(Fault::cancelled()),
         };
-        Some(answer(&self.blobs, &id, &method, answered))
+        let (line, made) = answer(&self.blobs, &id, &method, answered);
+        if !made.is_empty() {
+            self.unread.keeps(speaker, made);
+        }
+        Some(line)
     }
 
     /// A connection closed: the worker is gone where it is the one it takes its calls over.
     pub fn hung_up(&self, speaker: &Speaker) {
-        if speaker.0.load(Ordering::Relaxed) {
+        if speaker.is_taking() {
             let why = "The worker of the flow closed its connection before the flow was over.";
             self.gone(Failure::new("FlowRuntimeError", why));
         }
@@ -325,7 +345,10 @@ impl Talk {
         match state.working.get(&id) {
             Some(work) => work.cancel(),
             None => {
-                state.given_up.insert(id);
+                state.given_up.push_back(id);
+                if state.given_up.len() > GIVEN_UP {
+                    state.given_up.pop_front();
+                }
             }
         }
     }
@@ -340,35 +363,14 @@ impl Talk {
         match method {
             method::WORKER_TAKE => return self.takes(read(params)?, speaker).await,
             method::WORKER_DONE => return self.done(params),
-            method::BLOB_CREATE => {
-                let said: BlobCreateParams = read(params)?;
-                let id = self.blobs.create(said.size, &said.sha256)?;
-                return Ok(json!({ "id": id }));
-            }
-            method::BLOB_WRITE => {
-                let said: BlobWriteParams = read(params)?;
-                self.blobs.write(&said.blob, said.offset, &said.data.0)?;
-                return Ok(json!({}));
-            }
-            method::BLOB_READ => {
-                let said: BlobReadParams = read(params)?;
-                if !(1..=PIECE).contains(&said.length) {
-                    let why = format!("A piece is 1 to {PIECE} bytes, not {}.", said.length);
-                    return Err(ErrorKind::InvalidParams.fault(why));
-                }
-                let data = self.blobs.read(&said.blob, said.offset, said.length)?;
-                return Ok(json!({ "data": data }));
-            }
-            method::BLOB_CLOSE => {
-                let said: BlobCloseParams = read(params)?;
-                self.blobs.close(&said.blob);
-                return Ok(json!({}));
+            method::BLOB_CREATE | method::BLOB_WRITE | method::BLOB_READ | method::BLOB_CLOSE => {
+                return self.of_blobs(method, params);
             }
             _ => {}
         }
         self.blobs
             .restore(&mut params, Contract::flow().params(method))?;
-        dispatch.call(id, method, params).await
+        dispatch.call(id, method, params, speaker).await
     }
 
     async fn takes(&self, said: WorkerTakeParams, speaker: &Speaker) -> Result<Value, Fault> {
@@ -390,7 +392,7 @@ impl Talk {
             return Err(ErrorKind::InvalidRequest.fault(why));
         }
         let _taking = Taking(self);
-        speaker.0.store(true, Ordering::Relaxed);
+        speaker.takes_here();
         self.fate.send_if_modified(|fate| {
             let first = *fate == Fate::Awaited;
             if first {

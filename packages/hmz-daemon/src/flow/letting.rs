@@ -21,6 +21,7 @@ impl Epic {
                 }
             }
             releases(at.lets_go()).await;
+            at.slims();
             lock(&at.live).cleaned = true;
             at.moved.notify_waiters();
             match &at.parent {
@@ -74,12 +75,15 @@ impl Epic {
 
     /// The calls going, the oldest first.
     pub fn going(&self) -> Vec<Arc<Call>> {
-        let calls = lock(&self.calls);
-        let going = calls.values().filter(|one| {
-            let ended = lock(&one.live).ended;
-            one.flow.is_some() && !ended
-        });
-        going.cloned().collect()
+        lock(&self.going).values().cloned().collect()
+    }
+
+    /// Ends a call, and answers whether it had not ended before.
+    pub fn ended(&self, call: &Call) -> bool {
+        let ended = std::mem::replace(&mut lock(&call.live).ended, true);
+        lock(&self.going).remove(&call.number);
+        call.moved.notify_waiters();
+        !ended
     }
 }
 

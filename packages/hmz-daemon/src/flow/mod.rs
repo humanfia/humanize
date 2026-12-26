@@ -2,9 +2,12 @@
 
 mod artifacts;
 mod begin;
+mod blobs;
 mod budget;
 mod calls;
+mod carrying;
 mod declares;
+mod descent;
 mod environments;
 mod epic;
 mod failing;
@@ -28,9 +31,11 @@ mod scan;
 mod sessions;
 mod skills;
 mod socket;
+mod speaker;
 mod spending;
 mod starting;
 mod talk;
+mod there;
 mod tools;
 mod tree;
 mod turns;

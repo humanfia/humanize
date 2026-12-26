@@ -72,6 +72,10 @@ impl Line {
     }
 }
 
+fn greets(token: &str) -> String {
+    json!({"jsonrpc": "2.0", "method": "callback.hello", "params": {"token": token}}).to_string()
+}
+
 impl Wire {
     /// One of a worker that started already.
     pub fn reaches(token: &str, socket: &str) -> Self {
@@ -80,7 +84,8 @@ impl Wire {
         wire
     }
 
-    /// Answers every call of one method that is not `flow.run`.
+    /// Answers every call of one method that is not `flow.run`. What it answers to one that
+    /// takes no answer goes nowhere.
     pub fn answers(
         self,
         method: &str,
@@ -133,12 +138,13 @@ impl Wire {
             from: BufReader::new(from),
             to,
         };
-        let token = token.unwrap_or(&own);
-        let hello = json!({
-            "jsonrpc": "2.0", "method": "callback.hello", "params": {"token": token},
-        });
-        line.says(&hello.to_string()).await?;
+        line.says(&greets(token.unwrap_or(&own))).await?;
         Ok(line)
+    }
+
+    /// The first line of a connection.
+    pub fn hello(&self) -> String {
+        greets(&lock(&self.0.at).0)
     }
 
     pub fn id(&self) -> String {
@@ -287,12 +293,12 @@ impl Wire {
                 if method == "rpc.cancel" && unanswered.contains(&params["id"]) {
                     self.done(&params["id"], Err(Fault::cancelled())).await;
                 }
-                if call.get("id").is_none() {
-                    continue;
-                }
                 let answer = lock(&self.0.answers)
                     .get(method)
                     .map(|one| one(params.clone()));
+                if call.get("id").is_none() {
+                    continue;
+                }
                 let answer = answer.or_else(|| {
                     let params = &params["params"];
                     (method == "flow.params").then(|| Ok(json!({"params": params})))

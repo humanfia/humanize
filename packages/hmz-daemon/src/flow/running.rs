@@ -90,8 +90,7 @@ impl Flowing {
         root.moved.notify_waiters();
         epic.ending.cancel();
         for call in epic.going() {
-            if !std::mem::replace(&mut lock(&call.live).ended, true) {
-                call.moved.notify_waiters();
+            if epic.ended(&call) {
                 epic.closes_out(&call, false);
                 let me = epic.clone();
                 epic.reaps(async move { me.over(&call).await });
@@ -121,9 +120,18 @@ impl Flowing {
     async fn closes_made(&self) {
         let epic = &self.epic;
         let derived = std::mem::take(&mut *lock(&epic.derived));
-        for one in derived.into_iter().rev() {
-            one.close().await;
-        }
+        let clock = epic.parts.clock.clone();
+        let closes = async move {
+            for one in derived.into_iter().rev() {
+                // One that hangs is let hang, and keeps none after it open.
+                let closing = tokio::spawn(async move { one.close().await });
+                tokio::select! {
+                    _ = closing => {}
+                    () = clock.sleep(REAP) => {}
+                }
+            }
+        };
+        self.waits(closes, "closing what a run made").await;
         if let Some(journal) = epic.journal.get().cloned() {
             let _ = tokio::task::spawn_blocking(move || journal.close()).await;
         }
@@ -174,17 +182,22 @@ impl Flowing {
     /// takes longer than what a call made may is closed all the same, and not waited for.
     async fn closes_given(&self) {
         let epic = self.epic.clone();
-        let closes = tokio::spawn(async move {
+        let closes = async move {
             // At once: one that hangs keeps no other open.
             let agents = epic.loaded.agents.iter().flat_map(|one| &one.1);
             join_all(agents.map(|one| one.close())).await;
             let brought = std::mem::take(&mut *lock(&epic.brought));
             join_all(brought.iter().rev().map(|one| one.close())).await;
-        });
+        };
+        self.waits(closes, "closing what a run was given").await;
+    }
+
+    /// Carries something out to its end, and waits for that no longer than for what a call made.
+    async fn waits(&self, work: impl Future<Output = ()> + Send + 'static, what: &str) {
         tokio::select! {
-            _ = closes => {}
+            _ = tokio::spawn(work) => {}
             () = self.epic.parts.clock.sleep(REAP) => {
-                eprintln!("hmz-daemon: closing what a run was given took longer than 30 s");
+                eprintln!("hmz-daemon: {what} took longer than 30 s; it goes on");
             }
         }
     }
@@ -231,7 +244,11 @@ impl Flowing {
         }
         let record = epic.record.get().expect("begun");
         told.began(record.path());
-        let ran = self.flows(at).await;
+        let ran = match self.flows(at).await {
+            // Told to stop, it went without a word, or was signalled with this process's group.
+            Err(_) if epic.stopping.is_cancelled() && epic.talk.is_lost() => Ok(Outcome::Stopped),
+            ran => ran,
+        };
         self.settles().await;
         worker.ends().await;
         self.closes_made().await;
@@ -249,7 +266,7 @@ impl Flowing {
             Ok(Outcome::Done(_)) => Ending::Done,
             Ok(Outcome::Stopped) => Ending::Stopped,
             // Stopped by what it was allowed to spend, and not by any fault of its own.
-            Err(why) if is_spent(why) => Ending::Stopped,
+            Err(why) if is_spent(why) => Ending::Exceeded(why.kind.clone()),
             Err(why) if why.kind == "InternalError" => Ending::Failed(String::new()),
             Err(why) => Ending::Failed(why.kind.clone()),
         };

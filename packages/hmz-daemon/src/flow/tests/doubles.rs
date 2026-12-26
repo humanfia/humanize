@@ -380,6 +380,9 @@ impl OpensEnvs for Envs {
                 "nowhere cannot be reached",
             ));
         }
+        if spec == "broken" {
+            return Err(Failure::new("InternalError", "its driver went wrong"));
+        }
         let waits = lock(&self.shared.makes).clone();
         if let Some(waits) = waits.filter(|_| spec == "slow") {
             waits.cancelled().await;
@@ -429,6 +432,9 @@ impl Records for Kept {
     fn epic(&self, begins: EpicBegins) -> Result<Arc<dyn Record>, Failure> {
         if begins.task == "refused" {
             return Err(Failure::refused(409, "It cannot be picked up."));
+        }
+        if begins.task == "unwritable" {
+            return Err(Failure::new("InternalError", "No space left on device"));
         }
         lock(&self.begins).push(begins);
         let mut made = lock(&self.made);

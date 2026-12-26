@@ -1,0 +1,208 @@
+//! A coganchor controller that is a double of its contract: it holds a worker's socket, greets it,
+//! and hands on every line after.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+
+use super::bench::Bench;
+use crate::seam::Failure;
+use crate::seam::reach::{Answers, Asked, Controller, ControllerSession};
+use crate::session::lock;
+
+/// The controller, whose workers are the test's.
+pub struct Reaches {
+    /// Where the flow's directory is here, which the worker is spoken of in.
+    flow: PathBuf,
+    socket: PathBuf,
+    called: Mutex<Vec<(String, Value)>>,
+    answers: Mutex<Option<Arc<dyn Answers>>>,
+    follows: Mutex<Option<mpsc::UnboundedSender<(String, Value)>>>,
+    heard: Mutex<Option<mpsc::UnboundedReceiver<(String, Value)>>>,
+    refuses: Option<&'static str>,
+    /// Whether it answers nothing once a worker is started, its machine being out of reach.
+    pub hangs: AtomicBool,
+    /// The one thing it does not answer, before a worker is started, until it is let go on.
+    pub stuck: Mutex<Option<(&'static str, CancellationToken)>>,
+    pub closed: CancellationToken,
+}
+
+struct Session(Arc<Reaches>);
+
+impl Reaches {
+    pub fn of(bench: &Bench, refuses: Option<&'static str>) -> Arc<Self> {
+        let (follows, heard) = mpsc::unbounded_channel();
+        Arc::new(Self {
+            flow: bench.launch.flow.at.clone(),
+            socket: bench.home.path().join("far.sock"),
+            called: Mutex::default(),
+            answers: Mutex::default(),
+            follows: Mutex::new(Some(follows)),
+            heard: Mutex::new(Some(heard)),
+            refuses,
+            hangs: AtomicBool::default(),
+            stuck: Mutex::default(),
+            closed: CancellationToken::new(),
+        })
+    }
+
+    pub fn called(&self, method: &str) -> Vec<Value> {
+        let called = lock(&self.called);
+        let called = called.iter().filter(|one| one.0 == method);
+        called.map(|one| one.1.clone()).collect()
+    }
+
+    pub fn says(&self, method: &str, said: Value) {
+        if let Some(follows) = &*lock(&self.follows) {
+            let _ = follows.send((method.to_owned(), said));
+        }
+    }
+
+    async fn waits(&self, what: &str) {
+        let stuck = lock(&self.stuck).clone();
+        if let Some((_, goes)) = stuck.filter(|one| one.0 == what) {
+            lock(&self.called).push((format!("waiting {what}"), Value::Null));
+            goes.cancelled().await;
+        }
+    }
+
+    async fn serves(self: Arc<Self>, stream: UnixStream) {
+        let (from, mut to) = stream.into_split();
+        let mut lines = BufReader::new(from).lines();
+        let hello = lines.next_line().await.unwrap().unwrap_or_default();
+        assert!(hello.contains("callback.hello") && hello.contains("far-token"));
+        loop {
+            let line = tokio::select! {
+                () = self.closed.cancelled() => return,
+                line = lines.next_line() => line,
+            };
+            let Ok(Some(line)) = line else { return };
+            let cancelled = CancellationToken::new();
+            let gone = cancelled.clone();
+            let _gone = cancelled.clone().drop_guard();
+            let Some(answers) = lock(&self.answers).clone() else {
+                return;
+            };
+            let asked = Asked {
+                of: "f1".into(),
+                kind: "flow".into(),
+                line,
+                cancelled,
+            };
+            let answering = answers.answer(asked);
+            tokio::pin!(answering);
+            let answered = tokio::select! {
+                () = self.closed.cancelled() => return,
+                said = &mut answering => said.unwrap(),
+                _ = lines.next_line() => {
+                    // It hung up on what it asked, which nobody waits for now.
+                    gone.cancel();
+                    let _ = answering.await;
+                    return;
+                }
+            };
+            if let Some(said) = answered
+                && to.write_all(format!("{said}\n").as_bytes()).await.is_err()
+            {
+                return;
+            }
+        }
+    }
+
+    fn starts(self: &Arc<Self>) {
+        let _ = std::fs::remove_file(&self.socket);
+        let listener = UnixListener::bind(&self.socket).unwrap();
+        let me = self.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    () = me.closed.cancelled() => return,
+                    taken = listener.accept() => {
+                        tokio::spawn(me.clone().serves(taken.unwrap().0));
+                    }
+                }
+            }
+        });
+        let me = self.clone();
+        tokio::spawn(async move {
+            let gone = me.flow.join("gone");
+            while !me.closed.is_cancelled() {
+                if let Ok(status) = std::fs::read_to_string(&gone) {
+                    let _ = std::fs::remove_file(&gone);
+                    let status: i64 = status.parse().unwrap();
+                    me.says("flows.exited", json!({"sub": "s1", "exit_code": status}));
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        });
+        let data = STANDARD.encode("far up\nand");
+        self.says(
+            "flows.output",
+            json!({"sub": "s1", "stream": 1, "data": data}),
+        );
+        let cb = format!("far-token:{}", self.socket.display());
+        std::fs::write(self.flow.join("said"), cb).unwrap();
+        std::fs::rename(self.flow.join("said"), self.flow.join("cb")).unwrap();
+    }
+}
+
+pub struct Opens(pub Arc<Reaches>);
+
+#[async_trait]
+impl Controller for Opens {
+    async fn open(&self) -> Result<Arc<dyn ControllerSession>, Failure> {
+        self.0.waits("open").await;
+        Ok(Arc::new(Session(self.0.clone())))
+    }
+}
+
+#[async_trait]
+impl ControllerSession for Session {
+    async fn call(&self, method: &str, params: Value) -> Result<Value, Failure> {
+        lock(&self.0.called).push((method.to_owned(), params));
+        if method != "flows.start" && self.0.hangs.load(Ordering::Relaxed) {
+            std::future::pending::<()>().await;
+        }
+        self.0.waits(method).await;
+        match method {
+            "flows.start" => {
+                if let Some(why) = self.0.refuses {
+                    return Err(Failure::refused(502, why));
+                }
+                self.0.starts();
+                Ok(json!({"flow": "f1", "sub": "s1"}))
+            }
+            "flows.stop" => {
+                self.0
+                    .says("flows.exited", json!({"sub": "s1", "signal": 9}));
+                Ok(json!({}))
+            }
+            _ => Ok(json!({})),
+        }
+    }
+    fn follow(&self, id: &str) -> mpsc::UnboundedReceiver<(String, Value)> {
+        assert_eq!(id, "s1");
+        lock(&self.0.heard).take().expect("followed once")
+    }
+    async fn answers(&self, answering: Arc<dyn Answers>) -> Result<String, Failure> {
+        self.0.waits("answers").await;
+        *lock(&self.0.answers) = Some(answering);
+        Ok("b1".into())
+    }
+    fn close(&self) {
+        lock(&self.0.called).push(("closed".into(), Value::Null));
+        self.0.closed.cancel();
+        lock(&self.0.answers).take();
+    }
+}

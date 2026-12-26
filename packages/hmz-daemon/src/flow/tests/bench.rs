@@ -1,7 +1,6 @@
 //! An epic whose worker is this test: a process that only hands over how it calls back, and a
 //! client that speaks the wire in its place.
 
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -88,6 +87,13 @@ pub fn over(mut whole: Value, more: Value) -> Value {
     whole
 }
 
+/// Whether a process runs: one that ended and is not reaped does not.
+pub fn runs(pid: i32) -> bool {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+    let state = stat.rsplit_once(") ").map(|one| one.1);
+    state.is_some_and(|one| !one.starts_with(['Z', 'X']))
+}
+
 impl Bench {
     pub fn new(said: Value) -> Self {
         Self::with(said, FakeAgent::new("Fake1", []))
@@ -146,10 +152,15 @@ impl Bench {
         }
     }
 
+    /// The process of the worker.
+    pub fn worker(&self) -> i32 {
+        let pid = std::fs::read_to_string(self.launch.flow.at.join("pid")).unwrap();
+        pid.trim().parse().unwrap()
+    }
+
     /// Whether the process of the worker is there.
     pub fn is_up(&self) -> bool {
-        let pid = std::fs::read_to_string(self.launch.flow.at.join("pid")).unwrap();
-        Path::new("/proc").join(pid.trim()).exists()
+        runs(self.worker())
     }
 
     pub fn places(&self) -> Places {

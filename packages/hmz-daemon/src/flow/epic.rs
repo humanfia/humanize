@@ -2,6 +2,7 @@
 //! whole of it shares.
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
@@ -14,6 +15,7 @@ use super::budget::Capped;
 use super::failing::failure;
 use super::held::{Env, Held, Listed, View};
 use super::journal::{Journal, Past};
+use super::mixins::Granted;
 use super::opening::Opened;
 use super::permission;
 use super::pools::PoolView;
@@ -22,7 +24,7 @@ use super::roles::Grant;
 use super::sessions::{Line, Session};
 use super::skills::Brought;
 use super::talk::Talk;
-use super::tree::{Call, Live};
+use super::tree::{Call, Live, Writes};
 use crate::seam::Failure;
 use crate::seam::agent::AgentDriver;
 use crate::seam::env::EnvDriver;
@@ -39,7 +41,7 @@ pub struct Agent {
     /// The role, with its index where it is one of several.
     pub role: String,
     pub driver: Arc<dyn AgentDriver>,
-    pub grant: Grant,
+    pub grant: Arc<Grant>,
     pub call: Arc<Call>,
     pub line: Arc<Line>,
     /// The skills its role names, as they were found.
@@ -57,12 +59,36 @@ pub struct Outside {
 /// One session of an outworlder.
 pub struct Asking {
     pub role: String,
-    /// Whom it is a session of, as [`Outside::asked_as`].
-    pub asked_as: String,
-    /// `<role>/<n>`.
+    /// `<role>/<n>`, the role as [`Outside::asked_as`].
     pub name: String,
     /// The hash of the page its questions are answered in, or "".
     pub face: String,
+}
+
+/// Values that many calls are handed alike, each kept once.
+pub struct Alike<T>(Mutex<Vec<Arc<T>>>);
+
+impl<T> Default for Alike<T> {
+    fn default() -> Self {
+        Self(Mutex::default())
+    }
+}
+
+impl<T: PartialEq> Alike<T> {
+    /// How many are looked through: past these, each is kept as it comes.
+    const MOST: usize = 256;
+
+    pub fn kept(&self, one: T) -> Arc<T> {
+        let mut all = lock(&self.0);
+        if let Some(held) = all.iter().find(|held| ***held == one) {
+            return held.clone();
+        }
+        let one = Arc::new(one);
+        if all.len() < Self::MOST {
+            all.push(one.clone());
+        }
+        one
+    }
 }
 
 /// What a worker names by an id.
@@ -98,9 +124,17 @@ pub struct Epic {
     pub journal: OnceLock<Arc<Journal>>,
     pub root: OnceLock<Arc<Call>>,
     pub opened: OnceLock<Opened>,
+    /// The epics it goes on from, once that was asked.
+    pub before: OnceLock<Vec<PathBuf>>,
     /// Every environment that came up for it, closed as it ends however far it came.
     pub brought: Mutex<Vec<Arc<dyn EnvDriver>>>,
-    pub calls: Mutex<BTreeMap<u64, Arc<Call>>>,
+    /// Every call made, by its number.
+    pub calls: Mutex<HashMap<u64, Arc<Call>>>,
+    /// Those that have not ended.
+    pub going: Mutex<BTreeMap<u64, Arc<Call>>>,
+    /// What agents and environments are granted.
+    pub grants: Alike<Grant>,
+    pub mixins: Alike<Granted>,
     pub handles: Mutex<HashMap<String, Handle>>,
     pub held: Mutex<Held>,
     /// Every environment made from another, closed as the epic ends.
@@ -157,8 +191,12 @@ impl Epic {
             journal: OnceLock::new(),
             root: OnceLock::new(),
             opened: OnceLock::new(),
+            before: OnceLock::new(),
             brought: Mutex::default(),
             calls: Mutex::default(),
+            going: Mutex::default(),
+            grants: Alike::default(),
+            mixins: Alike::default(),
             handles: Mutex::default(),
             held: Mutex::default(),
             derived: Mutex::default(),
@@ -348,8 +386,14 @@ impl Epic {
 
     /// The record of a call, or of the epic.
     pub fn written_in(&self, call: &Call) -> Option<Arc<dyn Record>> {
-        let own = call.around().find_map(|one| one.record.clone());
-        own.or_else(|| self.record.get().cloned())
+        for one in call.around() {
+            match &*lock(&one.writes) {
+                Writes::Around => {}
+                Writes::Own(record) => return Some(record.clone()),
+                Writes::Over => return None,
+            }
+        }
+        self.record.get().cloned()
     }
 }
 
@@ -388,7 +432,7 @@ impl Agent {
         permission: Option<hmz_wire::flow::Permission>,
         skills: Option<Vec<String>>,
     ) -> Result<Grant, Failure> {
-        let mut grant = self.grant.clone();
+        let mut grant = Grant::clone(&self.grant);
         if let Some(asked) = permission {
             let asked =
                 permission::read(asked).map_err(|why| failure(ErrorKind::ValueError, why))?;
@@ -441,7 +485,7 @@ pub fn above(epic: &Epic) -> Arc<Call> {
         flow_env: None,
         journaled: 0,
         resumed: false,
-        record: None,
+        writes: Mutex::new(Writes::Around),
         live: Mutex::new(Live::new()),
         moved: Notify::new(),
     })

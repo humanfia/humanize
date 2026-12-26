@@ -64,10 +64,20 @@ pub struct Call {
     /// What the journal knows it by, and whether an earlier epic wrote it there.
     pub journaled: u64,
     pub resumed: bool,
-    pub record: Option<Arc<dyn Record>>,
+    pub writes: Mutex<Writes>,
     pub live: Mutex<Live>,
     /// Told as a turn under it ends, or it does.
     pub moved: Notify,
+}
+
+/// Where a call writes.
+#[derive(Clone)]
+pub enum Writes {
+    /// Where the one around it does.
+    Around,
+    Own(Arc<dyn Record>),
+    /// Nowhere any more: all it made is let go of.
+    Over,
 }
 
 /// What of a call changes.
@@ -165,6 +175,13 @@ impl Call {
         live.released = true;
         let held = std::mem::take(&mut live.held);
         held.into_iter().rev().map(|one| one.1).collect()
+    }
+
+    /// Keeps of a call that is over only what may still be asked of it. Its id is good for as long
+    /// as its worker is, and a flow may make any number of calls.
+    pub fn slims(&self) {
+        *lock(&self.writes) = Writes::Over;
+        lock(&self.live).counts = HashMap::new();
     }
 
     /// Counts a turn as under way, in it and in every call around it, until let go of.

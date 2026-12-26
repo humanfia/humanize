@@ -8,7 +8,10 @@ use crate::session::lock;
 fn asks() -> Bench {
     let outside = json!({"outworlder": true});
     Bench::new(json!({
-        "agents": [agent("user", outside.clone()), agent("other", outside)],
+        "agents": [
+            agent("user", outside.clone()), agent("other", outside),
+            agent("worker", json!(null)),
+        ],
     }))
 }
 
@@ -23,7 +26,7 @@ async fn an_answer_the_flow_refuses_is_asked_for_again() {
         json!("spare"),
     ]);
     let spec = bench.launch.spec.clone();
-    let person = bench.person.clone();
+    let person = &bench.person;
     let wire = Wire::default().answers("answer.check", |said| {
         if said["value"]["size"].is_number() {
             return Ok(json!({"errors": []}));
@@ -75,16 +78,22 @@ async fn an_answer_the_flow_refuses_is_asked_for_again() {
         assert_eq!(wire.call("outworlder.status", status).await?["away"], true);
         wire.call("outworlder.show", show).await?;
 
-        // A session of one outworlder is no other's, and keeps nothing.
+        // Every outworlder role of a run is the same person's, and so are their sessions; a
+        // session of an agent is none of theirs.
+        lock(&person.answers).push_back(json!("both"));
         let other = open(&call["agents"]["other"]["outworlder"], None).await?;
-        let why = ask("other", json!({"session": other["session"]}))
+        let both = ask("both", json!({"session": other["session"]})).await?;
+        assert_eq!(both, json!({"text": "both"}));
+        let session_of_worker = wire.opens(&call["agents"]["worker"]["agent"]).await?;
+        let why = ask("agent", json!({"session": session_of_worker}))
             .await
             .unwrap_err();
         assert_eq!(why.kind(), "SessionError");
         assert_eq!(
             why.message,
-            "user: <session of other> is not one of this outworlder's"
+            "user: <session of worker> is not one of this outworlder's"
         );
+        // It keeps nothing.
         let keep = json!({"call": call["call"], "session": session});
         let why = wire.call("session.keep", keep).await.unwrap_err();
         assert_eq!(why.kind(), "StateNotSerializable");
@@ -102,7 +111,8 @@ async fn an_answer_the_flow_refuses_is_asked_for_again() {
         .iter()
         .map(|one| (one.0.as_str(), one.1.session.as_str()))
         .collect();
-    assert_eq!(sessions, [("user", "user/1"); 4]);
+    let own = ("user", "user/1");
+    assert_eq!(sessions, [own, own, own, own, ("user", "other/1")]);
     assert_eq!(asked[0].1.face, "h");
     assert!(asked[1].1.errors.is_empty());
     assert_eq!(
