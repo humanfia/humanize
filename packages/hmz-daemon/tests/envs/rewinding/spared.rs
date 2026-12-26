@@ -278,10 +278,10 @@ async fn req_daemon_034_what_is_ignored_in_a_directory_made_a_repository_is_left
 }
 
 /// So it is where the rewind was killed and is asked for again, whether or not the rules went with
-/// the first; and what the first wrote there goes.
+/// the first, and whether or not its index is in place by then; and what the first wrote there goes.
 #[tokio::test]
 async fn req_daemon_034_a_directory_made_a_repository_is_told_apart_after_a_killed_rewind() {
-    for has_rules in [false, true] {
+    for (has_rules, is_last) in [(false, false), (false, true), (true, false), (true, true)] {
         let afar = Afar::new().await;
         let tree = &afar.tree;
         tree.puts("a", "one\n");
@@ -299,19 +299,30 @@ async fn req_daemon_034_a_directory_made_a_repository_is_told_apart_after_a_kill
         tree.puts("lib/old", "one\n");
         tree.commits();
         fs::remove_file(tree.at.join("lib/old")).unwrap();
-        tree.puts("lib/my.log", "mine\n");
+        for name in ["lib/my.log", "lib/s p/\u{e9}.log"] {
+            tree.puts(name, "mine\n");
+        }
         asks(&tree.at.join("lib"), &["init", "-q"]);
-        let to = tree.git(&["rev-parse", "HEAD~1"]);
+        let [last, to] = ["HEAD", "HEAD~1"].map(|one| tree.git(&["rev-parse", one]));
 
-        is_killed_at(&afar, "clean", None);
+        if is_last {
+            // As it lets go of the index, in place by then.
+            let script = "case \" $* \" in *index.lock*) kill -KILL 0 ;; esac\nexec '$0' \"$@\"";
+            afar.has("rm", script);
+        } else {
+            is_killed_at(&afar, "clean", None);
+        }
         afar.env.rewind(to.trim(), false).await.unwrap_err();
         afar.mends();
         assert_eq!(tree.is_there("lib/z.log"), has_rules);
         assert_eq!(tree.is_there(".gitignore"), has_rules);
-        let to = if has_rules { "HEAD" } else { to.trim() };
-        afar.env.rewind(to, false).await.unwrap();
-        assert_eq!(tree.reads("lib/my.log").as_deref(), Some("mine\n"));
-        assert!(!tree.is_there("lib/z.log"));
+        tree.puts("lib/new", "mine\n");
+        let to = if has_rules { last } else { to };
+        afar.env.rewind(to.trim(), false).await.unwrap();
+        for name in ["lib/my.log", "lib/s p/\u{e9}.log"] {
+            assert_eq!(tree.reads(name).as_deref(), Some("mine\n"), "{name}");
+        }
+        assert!(!tree.is_there("lib/z.log") && !tree.is_there("lib/new"));
         assert_eq!(tree.is_there("lib/old"), has_rules);
         assert!(tree.is_tidy());
         afar.env.close().await;

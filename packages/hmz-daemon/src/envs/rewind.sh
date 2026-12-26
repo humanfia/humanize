@@ -223,6 +223,30 @@ adopts() {
   ' "$part.found" "$part.before" "$part.staged" "$part.now" "$part.others"
   cat "$part.more" >>"$part.again"
 }
+# Adds to $part.others what is there of the names in the lists $1 and on, in the repositories among
+# those: git names such a one alone, and nothing in it, where the index has no file in it any more.
+enters() {
+  for one in "$@"; do sed 1d "$one"; done >"$part.before"
+  keeps "$part.inside" awk '
+    FILENAME == ARGV[1] { if (sub(/\/$/, "")) repositories[$0]; next }
+    {
+      name = $0
+      sub(/\/$/, "", name)
+      while (sub("/[^/]*$", "", name)) if (name in repositories) { print; next }
+    }
+  ' "$part.others" "$part.before"
+  [ -s "$part.inside" ] || return 0
+  GIT_INDEX_FILE=$part.entered $git read-tree --empty
+  keeps "$part.entries" awk -v id="$sha" "$as_entries"'{ entry($0) }' "$part.inside"
+  GIT_INDEX_FILE=$part.entered $git $any update-index --index-info <"$part.entries"
+  keeps "$part.lost" lists "$part.entered" ls-files -d
+  keeps "$part.still" awk '
+    { name = $0; sub(/\/$/, "", name) }
+    FILENAME == ARGV[1] { missing[name]; next }
+    !(name in missing)
+  ' "$part.lost" "$part.inside"
+  cat "$part.still" >>"$part.others"
+}
 # What there is by the index $1, but for what it tells nothing of.
 tells() {
   GIT_INDEX_FILE=$1 $git -c core.quotePath=true -c status.renames=false -c diff.renames=false \
@@ -357,6 +381,7 @@ if [ -z "$lacks" ]; then
       keeps "$part.odds" pipes -v -n
       cat "$part.odds" >>"$part.others"
     fi
+    enters "$@"
     for one in "$@"; do adopts "$one"; done
     cat "$part.again" >>"$part.found"
   fi
