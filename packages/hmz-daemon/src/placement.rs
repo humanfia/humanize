@@ -118,7 +118,7 @@ pub fn holds_agent(role: &AgentRole, nous: &Nous) -> Result<(), Failure> {
     let (who, spec, harness) = (&role.name, quoted(&nous.spec), &nous.harness);
     if let Some(bound) = role.harness.as_ref().filter(|one| *one != harness) {
         let why = format!("{who}: requires harness {bound}, but {spec} uses {harness}");
-        return Err(Failure::new("HarnessMismatch", why));
+        return Err(Failure::new("CapabilityMissing", why));
     }
     if let Some(names) = lacking(&role.capabilities, &nous.capabilities) {
         let why = format!("{who}: requires {names}, which {harness} does not support");
@@ -158,20 +158,47 @@ fn lacking(declared: &[String], has: &[String]) -> Option<String> {
 /// The machine of `flow_env`, an environment role or a pool.
 ///
 /// `given` is held to what the role declares and never replaced by another. Without one, only
-/// machines opted in are looked at: where none will do, why one lacked resources is said first.
+/// machines opted in are looked at, then `here`: where none will do, why one lacked resources is
+/// said first.
+///
+/// `here` is this machine for a `flow_env`, which runs on it unless something else will do, and
+/// None for a role somebody is to give a machine. For a `LocalEnv` role, which is where the flow
+/// itself runs and nowhere else, it is what `flow_env` came to. No saved machine may be handed as
+/// `here` but for that one.
 pub fn place_env<'a>(
     role: &EnvRole,
     machines: &'a [Machine],
     given: Option<&'a Machine>,
+    here: Option<&'a Machine>,
 ) -> Result<Decision<'a, Machine>, Failure> {
     if let Some(given) = given {
         return holds_env(role, given).map(|()| explicit(given, &given.spec));
     }
+    if role.local
+        && let Some(here) = here
+    {
+        return holds_env(role, here).map(|()| Decision {
+            selected: here,
+            spec: here.spec.clone(),
+            layer: 2,
+            reason: format!("where the flow runs {}", quoted(&here.spec)),
+        });
+    }
+    let opted_in = machines.iter().filter(|one| one.auto && !role.local);
+    // Only an opted in machine is ever fallen to out of those saved.
+    let here = here.filter(|one| one.name.is_empty());
     falls_to(
-        machines.iter().filter(|one| one.auto),
+        opted_in.chain(here),
         |one| holds_env(role, one),
         |one| one.named(role.default_env.as_deref()?),
-        |one| ("machine", &one.spec),
+        |one| {
+            let what = if one.auto {
+                "auto-selected opt-in machine"
+            } else {
+                "this machine"
+            };
+            (what, &one.spec)
+        },
     )
     .unwrap_or_else(|| {
         let who = &role.name;
@@ -193,7 +220,7 @@ pub fn place_agent<'a>(
         all.iter().filter(|one| one.auto || one.is_default),
         |one| holds_agent(role, one),
         |one| role.default_agent.clone().filter(|said| *said == one.spec),
-        |one| ("nous", &one.spec),
+        |one| ("auto-selected opt-in nous", &one.spec),
     )
     .unwrap_or_else(|| {
         let who = &role.name;
@@ -250,7 +277,7 @@ fn falls_to<'a, T>(
         selected,
         spec: spec.clone(),
         layer: 2,
-        reason: format!("auto-selected opt-in {what} {}", quoted(spec)),
+        reason: format!("{what} {}", quoted(spec)),
     }))
 }
 
@@ -259,8 +286,12 @@ pub fn read_flow_env(known: &dyn Known, given: &str) -> Result<Option<EnvSpec>, 
     if given.is_empty() {
         return Ok(None);
     }
-    let read = parse_envs(known, &[format!("flow_env={given}")])?;
-    Ok(read.into_iter().next())
+    let mut read = parse_envs(known, &[format!("flow_env={given}")])?;
+    if read.len() > 1 {
+        let (given, n) = (quoted(given), read.len());
+        return Err(format!("flow_env {given}: names {n} environments, not one"));
+    }
+    Ok(read.pop())
 }
 
 /// Refuses a `flow_env` on another driver than the one the flow is typed as.

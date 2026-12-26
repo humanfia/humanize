@@ -17,7 +17,7 @@ use super::naming::{plain, stripped};
 use super::roles::{agent_role, env_role, pool_role, set_agents};
 use super::setups::{self, Setup};
 use super::shelves::{Manifest, OnDisk, Shelves};
-use crate::placement::{Nous, read_flow_env};
+use crate::placement::{Nous, holds_flow_env, read_flow_env};
 use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
@@ -338,12 +338,15 @@ impl Serving {
         named_targets(said.get("backup"))?;
         // Read ahead of the flow: what is no environment at all is refused whatever it is for.
         let known = Here::new(&self.places, workspace);
-        read_flow_env(&known, flow_env).map_err(RpcError::bad_request)?;
+        let flow_env = read_flow_env(&known, flow_env).map_err(RpcError::bad_request)?;
         let loaded = self.described(workspace, flow).await;
         let loaded = loaded.map_err(|why| match why {
             Loading::Failed(why) => RpcError::bad_request(why.message),
             Loading::Unfinished(why) => why,
         })?;
+        if let (Some(role), Some(given)) = (&loaded.1.flow_env, &flow_env) {
+            holds_flow_env(flow, role, given).map_err(RpcError::bad_request)?;
+        }
         let admission = self.admission.as_ref();
         let admission = admission.ok_or_else(|| not_yet("Checking what an epic is given"))?;
         let start = Start {
