@@ -25,6 +25,9 @@ fn home() -> (IsolatedEnv, DaemonGuard, RpcClient) {
     assert!(client.hello().get("result").is_some());
     let source = json!({"source": double("harness")});
     client.does("harnessdrivers.install", source);
+    // What its install asked it, in a process of its own that is over, is none of a chat's.
+    let heard = env.data.join("hmz/harnessdrivers/double/heard.jsonl");
+    std::fs::remove_file(heard).expect("its install asked the driver");
     (env, daemon, client)
 }
 
@@ -104,8 +107,8 @@ impl Drop for Chat {
     }
 }
 
-/// REQ-HRNDRV-027: a turn whose driver process ended fails, and the conversation goes on in a new
-/// process where it was.
+/// REQ-HRNDRV-027, REQ-DAEMON-043: a turn whose driver process ended fails, and the conversation
+/// goes on in a new process where it was.
 #[test]
 fn req_hrndrv_027_a_chat_goes_on_after_its_driver_died() {
     let mut chat = Chat::start("echo hello");
@@ -116,7 +119,11 @@ fn req_hrndrv_027_a_chat_goes_on_after_its_driver_died() {
     chat.between();
     chat.say("echo again");
     assert_eq!(chat.hears("result"), "again");
-    assert_eq!(chat.heard("driver.hello").len(), 2);
+    // A turn that lost its driver is taken once more, and loses that one too.
+    let turns = chat.heard("turn.start");
+    let prompts: Vec<_> = turns.iter().map(|one| &one["prompt"]).collect();
+    assert_eq!(prompts, ["echo hello", "die", "die", "echo again"]);
+    assert_eq!(chat.heard("driver.hello").len(), 3);
     let opened = chat.heard("session.open");
     let was = opened[0]["session_id"].as_str().unwrap();
     let id = format!("conversation-{}", &was[..8]);

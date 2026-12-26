@@ -124,14 +124,11 @@ class Served:
     def prepares(self, cancelled: Cancelled) -> None:
         """Installs what the package depends on, where that is not installed yet.
 
-        Once for every call that waits for it, and until the last of them is given up. Never
-        for a driver that is loaded, which needs nothing of it any more.
+        Once for every call that waits for it, and until the last of them is given up.
 
         Raises:
           Fault: That it cannot be installed, and why; Cancelled, where the call was given up.
         """
-        if self._made is not None:
-            return
         package = self.package()
         site = site_of(package)
         if site is None or site.is_dir():
@@ -161,6 +158,9 @@ class Served:
         Raises:
           Fault: That it cannot be loaded, and why; Cancelled, where the call was given up.
         """
+        if self._made is not None:
+            # It holds what it needs already, whether or not that is still on disk.
+            return self._made
         self.prepares(cancelled)
         return waited(self.driver, cancelled)
 

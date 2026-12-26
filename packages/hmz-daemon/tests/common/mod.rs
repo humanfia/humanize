@@ -2,9 +2,11 @@
 #![allow(dead_code)]
 
 pub mod contract;
+pub mod drivers;
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -12,6 +14,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
+
+/// The settings of a new home, which ask nobody for prices or releases.
+const ASKS_NOBODY: &str = "prices = \"\"\nreleases = \"\"\n";
 
 pub fn daemon_bin() -> &'static str {
     env!("CARGO_BIN_EXE_hmz-daemon")
@@ -45,6 +50,10 @@ impl IsolatedEnv {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700)).unwrap();
         }
+        // No test asks PyPI or OpenLLMPrices; see `learned` for one that writes settings of its own.
+        std::fs::create_dir(config.join("hmz")).unwrap();
+        let settings = config.join("hmz/settings.toml");
+        std::fs::write(settings, ASKS_NOBODY).unwrap();
         Self {
             tmp,
             config,
@@ -88,6 +97,21 @@ impl IsolatedEnv {
         self.config.join("hmz").join("settings.toml")
     }
 
+    /// Has what the settings name no source of be learned already, in a machine directory as the
+    /// daemon makes it.
+    fn learned(&self) {
+        let machine = self.runtime.join("hmz");
+        let made = std::fs::DirBuilder::new().mode(0o700).create(&machine);
+        assert!(made.is_ok() || machine.is_dir());
+        let settings = std::fs::read_to_string(self.settings_toml()).unwrap_or_default();
+        for (name, kept) in [("releases", r#"{"latest": "0.0.0"}"#), ("prices", "{}")] {
+            let at = machine.join(format!("{name}.json"));
+            if (settings == ASKS_NOBODY || !settings.contains(name)) && !at.exists() {
+                std::fs::write(at, kept).unwrap();
+            }
+        }
+    }
+
     /// Installs the env driver double under an id, in place of one of Humanize's own.
     pub fn env_driver(&self, id: &str) -> PathBuf {
         let at = self.data.join("hmz/envdrivers").join(id);
@@ -104,8 +128,13 @@ impl IsolatedEnv {
     }
 
     pub fn spawn_foreground(&self) -> DaemonGuard {
-        let child = self
-            .cmd()
+        self.spawns(self.cmd())
+    }
+
+    /// Starts the daemon as [`IsolatedEnv::cmd`] would, but for what a test sets on it.
+    pub fn spawns(&self, mut command: Command) -> DaemonGuard {
+        self.learned();
+        let child = command
             .arg("run")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

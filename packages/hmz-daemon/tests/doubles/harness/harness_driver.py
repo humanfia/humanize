@@ -21,6 +21,8 @@
 
 No session is opened while there is a file `held` beside this one.
 
+Its efforts are those a file `efforts.json` beside this one lists, or four of its own.
+
 An agent at the model `refused` cannot be configured, and one at the effort `odd` neither.
 
 Any other prompt is answered with itself. Every message heard is kept in `heard.jsonl` beside this
@@ -232,7 +234,12 @@ def checked(agent: dict) -> None:
 def described() -> dict:
     """What the driver is, read off its manifest: two copies of it are two harnesses."""
     manifest = tomllib.loads(Path(__file__).with_name("hmz.toml").read_text())
-    efforts = manifest["driver"].get("efforts", ["max", "high", "medium", "low"])
+    rungs = Path(__file__).with_name("efforts.json")
+    efforts = (
+        json.loads(rungs.read_text())
+        if rungs.exists()
+        else ["max", "high", "medium", "low"]
+    )
     profile = {
         "name": manifest["id"],
         "aliases": [manifest["id"], *manifest["driver"].get("aliases", [])],

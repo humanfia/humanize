@@ -443,8 +443,12 @@ fn python(env: &IsolatedEnv) -> (PathBuf, PathBuf) {
         env.tmp.path().join("python3"),
         env.tmp.path().join("release"),
     );
+    let answer = json!({
+        "hmz.flows": "/x", "hmz.drivers": "/x", "hmz.harnessdrivers": "/x", "hmz.envdrivers": "/x",
+        "version": "3.12.0", "implementation": "cpython", "platform": "linux-x86_64",
+    });
     let text = format!(
-        "#!/bin/sh\ncase \"$2\" in\n*find_spec*) echo '[\"/x\", \"/x\", \"/x\", \"/x\"]' ;;\n\
+        "#!/bin/sh\ncase \"$2\" in\n*find_spec*) echo '{answer}' ;;\n\
          *version*) cat '{}' ;;\nesac\n",
         release.display()
     );

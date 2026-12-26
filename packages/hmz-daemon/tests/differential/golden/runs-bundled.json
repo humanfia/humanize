@@ -1,0 +1,447 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "case": "bundle",
+   "found": {
+    "files": {
+     "<stamp 1>/epic.jsonl": {
+      "mode": 420,
+      "owner": [
+       0,
+       0,
+       "",
+       ""
+      ],
+      "said": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"use [redacted] at https://[redacted]@host/x\", \"workspace\": \"<root>/project\", \"resumable\": true, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"builder\", \"backend\": \"claude\", \"provider\": \"work\", \"session\": \"s1\", \"name\": \"builder-claude@work-s1\", \"where\": \"sessions/builder-claude@work-s1\"}\n{\"event\": \"artifact\", \"name\": \"out.txt\", \"size\": 4, \"digest\": \"<hex 2>\"}\n{\"event\": \"artifact\", \"name\": \"gone.txt\", \"size\": 4, \"digest\": \"<hex 3>\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+     },
+     "<stamp 1>/manifest.json": {
+      "mode": 420,
+      "owner": [
+       0,
+       0,
+       "",
+       ""
+      ],
+      "said": {
+       "agents": [
+        {
+         "agent": "builder",
+         "backend": "claude",
+         "effort": "high",
+         "model": "m",
+         "name": "NeiKos496",
+         "provider": "work",
+         "runs": "claude@work/m:high"
+        }
+       ],
+       "artifacts": {
+        "carried": [],
+        "omitted": [],
+        "records": [
+         {
+          "digest": "<hex 2>",
+          "name": "out.txt",
+          "size": 4
+         },
+         {
+          "digest": "<hex 3>",
+          "name": "gone.txt",
+          "size": 4
+         }
+        ]
+       },
+       "backends": {
+        "claude": {
+         "command": "claude",
+         "executable": "",
+         "logs": true,
+         "sha256": "",
+         "version": ""
+        }
+       },
+       "called": [],
+       "envs": [
+        "box=local/x"
+       ],
+       "epic": "<stamp 1>",
+       "held": [
+        "resume.jsonl",
+        "epic.jsonl",
+        "profile.jsonl",
+        "traces/t.trace.json",
+        "sessions/builder-claude@work-s1/settings.json",
+        "manifest.json"
+       ],
+       "humanize": "0.0.0",
+       "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+       "made": "<time>",
+       "python": "3.14.4",
+       "redacted": [
+        "every account's own variables, by value, less what the run says it ran",
+        "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+        "whatever is signed into a URL, as a user, a password or a query",
+        "anything a log named as a token, a secret, a key or a password"
+       ],
+       "run": {
+        "began": "<time>",
+        "ended": "<time>",
+        "flow": "ralph",
+        "how": "done",
+        "resumable": true,
+        "task": "use [redacted] at https://[redacted]@host/x"
+       },
+       "sessions": [
+        {
+         "agent": "builder",
+         "at": "<time>",
+         "backend": "claude",
+         "flow": "ralph",
+         "logs": [
+          "settings.json"
+         ],
+         "name": "builder-claude@work-s1",
+         "provider": "work",
+         "record": "epic.jsonl",
+         "session": "s1"
+        }
+       ],
+       "used": [
+        "box=local/x"
+       ],
+       "workspace": {
+        "at": "<root>/project",
+        "head": ""
+       }
+      }
+     },
+     "<stamp 1>/profile.jsonl": {
+      "mode": 420,
+      "owner": [
+       0,
+       0,
+       "",
+       ""
+      ],
+      "said": "{\"argv\": [\"x\", \"--token=[redacted]\"]}\n"
+     },
+     "<stamp 1>/resume.jsonl": {
+      "mode": 420,
+      "owner": [
+       0,
+       0,
+       "",
+       ""
+      ],
+      "said": "{\"t\": \"journal\", \"v\": 1}\n{\"t\": \"call\", \"id\": 1, \"parent\": 0, \"digest\": \"d\", \"seq\": 0, \"ref\": \"ralph\"}\n{\"t\": \"set\", \"id\": 1, \"key\": \"k0\", \"value\": \"[redacted]\"}\n"
+     },
+     "<stamp 1>/sessions/builder-claude@work-s1/settings.json": {
+      "mode": 420,
+      "owner": [
+       0,
+       0,
+       "",
+       ""
+      ],
+      "said": "{\"token\": \"[redacted]\"}"
+     },
+     "<stamp 1>/traces/t.trace.json": {
+      "mode": 420,
+      "owner": [
+       0,
+       0,
+       "",
+       ""
+      ],
+      "said": "{\"traceEvents\": [], \"of\": \"[redacted]\"}"
+     }
+    },
+    "named": "<stamp 1>.hmzepic",
+    "type": "application/vnd.hmz.epic+gzip"
+   }
+  },
+  {
+   "case": "told as written",
+   "found": true
+  },
+  {
+   "case": "sized",
+   "found": true
+  },
+  {
+   "case": "struck",
+   "found": true
+  },
+  {
+   "case": "bundle",
+   "found": {
+    "files": {
+     "<stamp 1>/artifacts/<hex 2>": {
+      "mode": 420,
+      "owner": [
+       0,
+       0,
+       "",
+       ""
+      ],
+      "said": "made"
+     },
+     "<stamp 1>/epic.jsonl": {
+      "mode": 420,
+      "owner": [
+       0,
+       0,
+       "",
+       ""
+      ],
+      "said": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"use [redacted] at https://[redacted]@host/x\", \"workspace\": \"<root>/project\", \"resumable\": true, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"builder\", \"backend\": \"claude\", \"provider\": \"work\", \"session\": \"s1\", \"name\": \"builder-claude@work-s1\", \"where\": \"sessions/builder-claude@work-s1\"}\n{\"event\": \"artifact\", \"name\": \"out.txt\", \"size\": 4, \"digest\": \"<hex 2>\"}\n{\"event\": \"artifact\", \"name\": \"gone.txt\", \"size\": 4, \"digest\": \"<hex 3>\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+     },
+     "<stamp 1>/manifest.json": {
+      "mode": 420,
+      "owner": [
+       0,
+       0,
+       "",
+       ""
+      ],
+      "said": {
+       "agents": [
+        {
+         "agent": "builder",
+         "backend": "claude",
+         "effort": "high",
+         "model": "m",
+         "name": "NeiKos496",
+         "provider": "work",
+         "runs": "claude@work/m:high"
+        }
+       ],
+       "artifacts": {
+        "carried": [
+         {
+          "digest": "<hex 2>",
+          "names": [
+           "out.txt"
+          ],
+          "size": 4
+         }
+        ],
+        "omitted": [
+         {
+          "digest": "<hex 3>",
+          "names": [
+           "gone.txt"
+          ],
+          "reason": "missing"
+         }
+        ],
+        "records": [
+         {
+          "digest": "<hex 2>",
+          "name": "out.txt",
+          "size": 4
+         },
+         {
+          "digest": "<hex 3>",
+          "name": "gone.txt",
+          "size": 4
+         }
+        ]
+       },
+       "backends": {
+        "claude": {
+         "command": "claude",
+         "executable": "",
+         "logs": true,
+         "sha256": "",
+         "version": ""
+        }
+       },
+       "called": [],
+       "envs": [
+        "box=local/x"
+       ],
+       "epic": "<stamp 1>",
+       "held": [
+        "resume.jsonl",
+        "epic.jsonl",
+        "profile.jsonl",
+        "traces/t.trace.json",
+        "sessions/builder-claude@work-s1/settings.json",
+        "artifacts/<hex 2>",
+        "manifest.json"
+       ],
+       "humanize": "0.0.0",
+       "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+       "made": "<time>",
+       "python": "3.14.4",
+       "redacted": [
+        "every account's own variables, by value, less what the run says it ran",
+        "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+        "whatever is signed into a URL, as a user, a password or a query",
+        "anything a log named as a token, a secret, a key or a password"
+       ],
+       "run": {
+        "began": "<time>",
+        "ended": "<time>",
+        "flow": "ralph",
+        "how": "done",
+        "resumable": true,
+        "task": "use [redacted] at https://[redacted]@host/x"
+       },
+       "sessions": [
+        {
+         "agent": "builder",
+         "at": "<time>",
+         "backend": "claude",
+         "flow": "ralph",
+         "logs": [
+          "settings.json"
+         ],
+         "name": "builder-claude@work-s1",
+         "provider": "work",
+         "record": "epic.jsonl",
+         "session": "s1"
+        }
+       ],
+       "used": [
+        "box=local/x"
+       ],
+       "workspace": {
+        "at": "<root>/project",
+        "head": ""
+       }
+      }
+     },
+     "<stamp 1>/profile.jsonl": {
+      "mode": 420,
+      "owner": [
+       0,
+       0,
+       "",
+       ""
+      ],
+      "said": "{\"argv\": [\"x\", \"--token=[redacted]\"]}\n"
+     },
+     "<stamp 1>/resume.jsonl": {
+      "mode": 420,
+      "owner": [
+       0,
+       0,
+       "",
+       ""
+      ],
+      "said": "{\"t\": \"journal\", \"v\": 1}\n{\"t\": \"call\", \"id\": 1, \"parent\": 0, \"digest\": \"d\", \"seq\": 0, \"ref\": \"ralph\"}\n{\"t\": \"set\", \"id\": 1, \"key\": \"k0\", \"value\": \"[redacted]\"}\n"
+     },
+     "<stamp 1>/sessions/builder-claude@work-s1/settings.json": {
+      "mode": 420,
+      "owner": [
+       0,
+       0,
+       "",
+       ""
+      ],
+      "said": "{\"token\": \"[redacted]\"}"
+     },
+     "<stamp 1>/traces/t.trace.json": {
+      "mode": 420,
+      "owner": [
+       0,
+       0,
+       "",
+       ""
+      ],
+      "said": "{\"traceEvents\": [], \"of\": \"[redacted]\"}"
+     }
+    },
+    "named": "<stamp 1>.hmzepic",
+    "type": "application/vnd.hmz.epic+gzip"
+   }
+  },
+  {
+   "case": "told as written",
+   "found": true
+  },
+  {
+   "case": "sized",
+   "found": true
+  },
+  {
+   "case": "struck",
+   "found": true
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no epic none."
+   },
+   "method": "runs.bundle",
+   "params": {
+    "name": "none"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/artifacts/<hex 2>": {
+   "mode": "0o664",
+   "text": "made"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
+   "mode": "0o664",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"use correct horse battery at https://me:pass@host/x\", \"workspace\": \"<root>/project\", \"resumable\": true, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"builder\", \"backend\": \"claude\", \"provider\": \"work\", \"session\": \"s1\", \"name\": \"builder-claude@work-s1\", \"where\": \"sessions/builder-claude@work-s1\"}\n{\"event\": \"artifact\", \"name\": \"out.txt\", \"size\": 4, \"digest\": \"<hex 2>\"}\n{\"event\": \"artifact\", \"name\": \"gone.txt\", \"size\": 4, \"digest\": \"<hex 3>\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/notes.txt": {
+   "mode": "0o664",
+   "text": "never carried"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/profile.jsonl": {
+   "mode": "0o664",
+   "text": "{\"argv\": [\"x\", \"--token=correct horse battery\"]}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/resume.jsonl": {
+   "mode": "0o664",
+   "text": "{\"t\": \"journal\", \"v\": 1}\n{\"t\": \"call\", \"id\": 1, \"parent\": 0, \"digest\": \"d\", \"seq\": 0, \"ref\": \"ralph\"}\n{\"t\": \"set\", \"id\": 1, \"key\": \"k0\", \"value\": \"correct horse battery\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/sessions/builder-claude@work-s1/projects/p/s1.jsonl": {
+   "mode": "0o664",
+   "text": "{\"text\": \"Bearer kkkkkkkkkkkkkkkkkkkkkkkk and sk-aaaaaaaaaaaaaaaaaaaa\", \"api_key\": \"abc\", \"said\": \"correct horse battery\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/sessions/builder-claude@work-s1/settings.json": {
+   "mode": "0o664",
+   "text": "{\"token\": \"correct horse battery\"}"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/traces/t.trace.json": {
+   "mode": "0o664",
+   "text": "{\"traceEvents\": [], \"of\": \"correct horse battery\"}"
+  },
+  "data/hmz/providers/claude/work/provider.json": {
+   "mode": "0o664",
+   "text": "{\"cli\": \"claude\", \"name\": \"work\", \"env\": {\"ANTHROPIC_API_KEY\": \"correct horse battery\"}}"
+  }
+ },
+ "told": []
+}

@@ -196,9 +196,9 @@ async fn a_nous_of_no_agent_here_says_so() {
 async fn a_rung_is_carried_to_another_harness() {
     let steps = [take(HERE), take("other/n")];
     let bench = Bench::new().walked(book(&[(HERE, &steps)]));
-    bench.installs("other", |said| {
-        format!("{said}efforts = [\"ultra\", \"deep\", \"off\"]\n")
-    });
+    bench.installs("other", |said| said);
+    let efforts = json!(["ultra", "deep", "off"]).to_string();
+    std::fs::write(bench.package("other").join("efforts.json"), efforts).unwrap();
     let session = bench.session().await;
     let script = json!({"double": [failing("refused")], "other": [{"say": "there"}]});
     assert_eq!(bench.turn(&session, &does(script)).await, text("there"));

@@ -16,19 +16,22 @@ use hmz_wire::harness::Owner;
 use serde_json::{Value, json};
 use tokio::signal::unix::{SignalKind, signal};
 
+use crate::catalogue::PriceList;
 use crate::chat::Chat;
+use crate::coganchor::{CogAnchorClient, Kind};
 use crate::envs::Environments;
 use crate::epic::Making;
-use crate::harness::{Harnesses, Means};
+use crate::harness::Harnesses;
 use crate::host::Host;
 use crate::hosts::{holding, recorded};
+use crate::lifecycle::telemetry;
 use crate::places::{Places, atomic_write, ensure_own_dir, ensure_private_dir};
 use crate::rpc::PROTOCOL_VERSION;
 use crate::run::epic::Epics;
-use crate::run::parts::epics;
+use crate::run::parts::{Shelf, epics};
 use crate::runner_link::{Carrier, Link};
 use crate::seam::Failure;
-use crate::seam::reach::{Parts, SystemClock};
+use crate::seam::reach::{Controller, Parts, SystemClock};
 use crate::seam::run::{ChatSpec, Chatting, EpicSpec, Outworlder, Person, Running, Runs};
 use crate::store::secrets::utc_stamp;
 
@@ -48,18 +51,25 @@ const HOST_LOG: &str = "host.log";
 struct Runner {
     places: Places,
     parts: Parts,
+    prices: Arc<PriceList>,
     epics: Epics,
 }
 
 #[async_trait]
 impl Runs for Runner {
     fn chat(&self, spec: ChatSpec, person: Arc<dyn Person>) -> Result<Arc<dyn Chatting>, Failure> {
+        // Held to no cost, so nothing waits for it: what is kept prices its turns meanwhile.
+        self.prices.refresh();
         Ok(Chat::new(
             self.places.clone(),
             self.parts.clone(),
             spec,
             person,
         )?)
+    }
+
+    async fn flows(&self, workspace: &Path) -> Vec<(String, String)> {
+        self.epics.grounds.flows.offered(workspace).await
     }
 
     async fn epic(
@@ -83,7 +93,7 @@ pub async fn holds(workspace: &Path, slot: &str, ready: impl FnOnce()) -> anyhow
     let record = places.host_record(&named, slot);
     ensure_own_dir(&places.machine)?;
     ensure_private_dir(&places.machine.join("hosts"))?;
-    let Some(_held) = holding(&record)? else {
+    let Some(held) = holding(&record)? else {
         let pid = &recorded(&record)["pid"];
         let pid = if pid.is_null() {
             "?".to_owned()
@@ -92,6 +102,9 @@ pub async fn holds(workspace: &Path, slot: &str, ready: impl FnOnce()) -> anyhow
         };
         bail!("{} is held by pid {pid}", record.display());
     };
+    // For as long as this process lasts, a panic that ends it and the report of that included: a
+    // daemon ends what is left of a runner whose record nobody holds.
+    std::mem::forget(held);
     let writes = Recorded {
         at: record.clone(),
         said: json!({
@@ -149,23 +162,28 @@ async fn carries(
         started: started.clone(),
         run: None,
     };
-    let harnesses = Harnesses::new(places.clone(), owner, Means::default());
+    telemetry::start(places);
+    let shelf = Shelf::new(places);
+    let harnesses = Harnesses::new(places.clone(), owner, shelf.means());
     let env_owner = hmz_wire::env::Owner {
         pid: std::process::id().into(),
         started: started.clone(),
         run: None,
     };
-    // Other machines are reached through the controller, which nothing here opens yet.
-    let envs = Environments::new(places.clone(), env_owner, None);
+    let controller: Arc<dyn Controller> =
+        Arc::new(CogAnchorClient::of(places.clone(), Kind::Worker));
+    let envs = Environments::new(places.clone(), env_owner, Some(controller.clone()));
+    let parts = Parts {
+        agents: Arc::new(harnesses.clone()),
+        envs: Arc::new(envs.clone()),
+        records: Arc::new(Making(places.clone())),
+        clock: Arc::new(SystemClock),
+    };
     let runs = Runner {
         places: places.clone(),
-        parts: Parts {
-            agents: Arc::new(harnesses.clone()),
-            envs: Arc::new(envs.clone()),
-            records: Arc::new(Making(places.clone())),
-            clock: Arc::new(SystemClock),
-        },
-        epics: epics(places, workspace, &harnesses),
+        epics: epics(&shelf, workspace, &harnesses, parts.clone(), controller),
+        parts,
+        prices: shelf.prices,
     };
     let named = workspace.to_string_lossy().into_owned();
     let host = Host::new(places.clone(), &named, slot, Arc::new(runs));
@@ -205,6 +223,7 @@ async fn carries(
     host.close().await;
     harnesses.close().await;
     envs.close().await;
+    telemetry::flushed(LEAVING).await;
     // How it stood as it goes, which nobody can ask of it after.
     if let Some(peer) = link.taken() {
         let _ = peer.notify("went", carrier.status());
