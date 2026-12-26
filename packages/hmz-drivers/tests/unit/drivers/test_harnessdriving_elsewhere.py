@@ -19,6 +19,7 @@ from hmz.coganchor import fence as coganchor_fence
 from hmz.drivers._internal.hello import Plugin
 from hmz.drivers._internal.peer import Cancelled
 from hmz.drivers.harnessdriving import params, placing
+from hmz.drivers.harnessdriving.asking import Machines
 from hmz.drivers.harnessdriving.served import Served
 from hmz.drivers.harnessdriving.turn import Turn
 from hmz.flows.wire import Fault
@@ -95,6 +96,7 @@ def asking(monkeypatch: pytest.MonkeyPatch) -> Asking:
 def test_the_cli_a_machine_has_is_driven_there_and_the_machine_asked_once(
     host: Host, asking: Asking
 ) -> None:
+    """REQ-FLOW-004."""
     tool: dict[str, Any] = {"name": "note", "about": "Notes.", "takes": {}}
     one, two = host.opens(SHADOW), host.opens(SHADOW, tools=[tool])
 
@@ -105,15 +107,28 @@ def test_the_cli_a_machine_has_is_driven_there_and_the_machine_asked_once(
 def test_a_harness_is_here_where_the_machine_has_none(
     host: Host, asking: Asking
 ) -> None:
+    """REQ-FLOW-004."""
     asking.returncode = 69
 
     assert runs(host.opens(SHADOW)) == IN_MIRROR
+
+
+def test_a_harness_is_here_where_the_machine_cannot_fence(
+    host: Host, asking: Asking, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-FLOW-004: a session held to nothing is driven there all the same."""
+    monkeypatch.setattr("hmz.coganchor.check", always({}))
+    monkeypatch.setattr("hmz.coganchor.paths.hello_fences", always(said=False))
+
+    assert runs(host.opens(SHADOW, permission=FENCED)) == IN_MIRROR
+    assert runs(host.opens(SHADOW)) == NATIVE
 
 
 @pytest.mark.parametrize("hook", ["permission_request", "pre_tool_use"])
 def test_a_harness_is_here_for_a_hook_that_gates_tools(
     host: Host, asking: Asking, hook: str
 ) -> None:
+    """REQ-FLOW-004."""
     assert runs(host.opens(SHADOW, hooks=[hook])) == IN_MIRROR
     assert not asking.asked
 
@@ -193,6 +208,7 @@ def test_a_hook_that_gates_tools_refuses_a_harness_asked_to_run_on_its_env(
 def test_a_machine_without_the_cli_is_refused_where_it_was_asked_for(
     host: Host, asking: Asking
 ) -> None:
+    """REQ-FLOW-005."""
     asking.returncode = 69
 
     said = refusal(lambda: host.opens(SHADOW, ENV), "HarnessNotInstalled")
@@ -285,9 +301,45 @@ def test_a_question_given_up_on_is_taken_down_once_it_has_started(
     assert asked.sent == [signal.SIGKILL]
 
 
+#: A machine as itself, whatever the way there, and whoever works on it.
+ONE = {"machine_id": "4f1c", "uid": 1000}
+
+
+@pytest.mark.parametrize("known", [{}, ONE])
+def test_a_harness_asked_for_where_the_work_is_runs_there_or_not_at_all(
+    host: Host, asking: Asking, known: dict[str, Any]
+) -> None:
+    """REQ-FLOW-005: named as the daemon names it, by the environment itself."""
+    named = {"kind": "env", "on": {**there(SHADOW), **known}}
+
+    assert runs(host.opens(SHADOW, named, where=known)) == NATIVE
+
+    # A machine is asked once, and this is another daemon's process.
+    host.machines, asking.returncode = Machines(), 69
+    refusal(lambda: host.opens(SHADOW, named, where=known), "HarnessNotInstalled")
+
+
+@pytest.mark.parametrize(
+    ("other", "landed"),
+    [
+        (ONE, NATIVE),
+        ({**ONE, "uid": 1001}, AFAR),
+        ({**ONE, "machine_id": "77ab"}, AFAR),
+    ],
+)
+def test_a_workspace_is_mirrored_unless_both_are_one_machine(
+    host: Host, asking: Asking, other: dict[str, Any], landed: object
+) -> None:
+    """REQ-FLOW-007: by the machine's own identity, not by the way it is reached."""
+    named = {**GPU, "on": {**GPU["on"], **other}}
+
+    assert runs(host.opens(SHADOW, named, where=ONE)) == landed
+
+
 def test_a_harness_is_put_on_another_environment_s_machine(
     host: Host, tmp_path: Path
 ) -> None:
+    """REQ-FLOW-006."""
     beside = tmp_path / "beside"
     beside.mkdir()
     (beside / "keep.txt").write_text("untouched", encoding="utf-8")
@@ -504,6 +556,7 @@ def test_a_cli_apart_from_its_work_is_refused_such_a_project(
 def test_a_cli_beside_its_work_is_not_asked_about_its_project(
     host: Host, asking: Asking, written: list[str], tmp_path: Path
 ) -> None:
+    """REQ-FLOW-005."""
     del asking, written
     assert runs(host.opens(SHADOW, ENV)) == NATIVE
     here = host.opens(None, workdir=str(tmp_path))

@@ -145,7 +145,7 @@ async fn a_chat_somebody_is_attached_to_does_not_fold() {
     had.starts("hello").await;
     had.turned(1, false).await;
     let alice = had.client();
-    assert!(!looks(&had.host, FOLD * 2));
+    assert!(!looks(&had.host, Duration::from_secs(120)));
     had.host.detach(&alice.id);
-    assert!(looks(&had.host, FOLD));
+    assert!(looks(&had.host, Duration::from_secs(60)));
 }

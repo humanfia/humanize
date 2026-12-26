@@ -1,5 +1,5 @@
-// Black-box acceptance tests for Client.machines, Client.runtimes, and WRITES.
-// Covers REQ-SDKJS-003, REQ-SDKJS-004, REQ-SDKJS-005, INV-SDKJS-002.
+// Black-box acceptance tests for Client.machines and Client.runtimes.
+// Covers REQ-SDKJS-003, REQ-SDKJS-004, REQ-SDKJS-005.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -31,7 +31,18 @@ function duplex() {
   return [left, right]
 }
 
-test('REQ-SDKJS-003: Client.machines sends machines.* RPC methods with named params', async () => {
+/** Every method, what it is given and what the daemon is to hear of it but the key. */
+const CALLED = [
+  ['set', { driver: 'ssh', name: 'gpu-box', config: { host: 'gpu-box' }, auto: true }],
+  ['list', { driver: 'ssh' }],
+  ['drivers', undefined],
+  ['check', { driver: 'ssh', name: 'gpu-box' }],
+  ['discover', { driver: 'ssh', source: '/tmp/ssh_cfg' }],
+  ['remove', { driver: 'ssh', name: 'gpu-box' }],
+]
+
+/** That each method of a family goes as `machines.*` with its params, and answers what the daemon did. */
+const eachMethod = (family) => async () => {
   const seen = []
   const provider = {
     opens: (route) => routeKind(route) === 'unix',
@@ -40,8 +51,8 @@ test('REQ-SDKJS-003: Client.machines sends machines.* RPC methods with named par
       new Peer(serverPipe, {
         call(method, params) {
           if (method === 'session.hello') return { protocol: PROTOCOL, daemon: { id: 'd1' } }
-          seen.push({ method, params })
-          return { ok: true, method, params }
+          seen.push([method, params])
+          return { answers: seen.length }
         },
       })
       return clientPipe
@@ -50,75 +61,34 @@ test('REQ-SDKJS-003: Client.machines sends machines.* RPC methods with named par
 
   const client = connect({ name: 'local', routes: ['unix:'] }, [provider])
   try {
-    assert.ok(client.machines, 'Client.machines must be exposed')
-
-    await client.machines.set({
-      driver: 'ssh',
-      name: 'gpu-box',
-      config: { host: 'gpu-box' },
-      auto: true,
-    })
-    await client.machines.list({ driver: 'ssh' })
-    await client.machines.drivers()
-    await client.machines.check({ driver: 'ssh', name: 'gpu-box' })
-    await client.machines.discover({ driver: 'ssh', source: '/tmp/ssh_cfg' })
-    await client.machines.remove({ driver: 'ssh', name: 'gpu-box' })
-
-    assert.deepEqual(
-      seen.map((entry) => entry.method),
-      [
-        'machines.set',
-        'machines.list',
-        'machines.drivers',
-        'machines.check',
-        'machines.discover',
-        'machines.remove',
-      ],
-    )
-    assert.equal(seen[0].params.auto, true)
-    assert.equal(typeof seen[0].params.idem, 'string')
-    assert.equal(typeof seen[5].params.idem, 'string')
+    const keys = []
+    for (const [index, [method, given]] of CALLED.entries()) {
+      const answered = given ? await client[family][method](given) : await client[family][method]()
+      assert.deepEqual(answered, { answers: index + 1 })
+      const [heard, { idem, ...params }] = seen[index]
+      assert.equal(heard, `machines.${method}`)
+      assert.deepEqual(params, given ?? {})
+      if (method === 'set' || method === 'remove') keys.push(idem)
+      else assert.equal(idem, undefined)
+    }
+    assert.equal(seen.length, CALLED.length)
+    assert.ok(keys.every((one) => typeof one === 'string' && one))
+    assert.notEqual(keys[0], keys[1])
   } finally {
     client.close()
   }
-})
+}
 
-test('REQ-SDKJS-004: Client.runtimes is a backward-compatible alias for machine operations', async () => {
-  const seen = []
-  const provider = {
-    opens: (route) => routeKind(route) === 'unix',
-    async open() {
-      const [clientPipe, serverPipe] = duplex()
-      new Peer(serverPipe, {
-        call(method, params) {
-          if (method === 'session.hello') return { protocol: PROTOCOL, daemon: { id: 'd1' } }
-          seen.push({ method, params })
-          return { ok: true, method }
-        },
-      })
-      return clientPipe
-    },
-  }
+test('REQ-SDKJS-003: Client.machines sends the matching method with the params given', eachMethod('machines'))
+test('REQ-SDKJS-004: Client.runtimes does what Client.machines does', eachMethod('runtimes'))
 
-  const client = connect({ name: 'local', routes: ['unix:'] }, [provider])
-  try {
-    assert.ok(client.runtimes, 'Client.runtimes must be exposed')
-    await client.runtimes.list()
-    await client.runtimes.set({ driver: 'ssh', name: 'box', config: { host: 'box' } })
-    await client.runtimes.remove({ driver: 'ssh', name: 'box' })
-    assert.equal(seen.length, 3)
-  } finally {
-    client.close()
-  }
-})
-
-test('REQ-SDKJS-005 & INV-SDKJS-002: WRITES includes machines.set and machines.remove alongside runtimes.*', async () => {
+/** That a write whose session drops is made once more, under the key it had. */
+const madeAgain = (written) => async () => {
   assert.ok(WRITES.has('machines.set'), 'WRITES must include machines.set')
   assert.ok(WRITES.has('machines.remove'), 'WRITES must include machines.remove')
   assert.ok(WRITES.has('runtimes.set'), 'WRITES must retain runtimes.set')
   assert.ok(WRITES.has('runtimes.remove'), 'WRITES must retain runtimes.remove')
 
-  // Verify retry on Dropped preserves the same idem key for machines.set
   let opens = 0
   const idems = []
   const provider = {
@@ -129,7 +99,7 @@ test('REQ-SDKJS-005 & INV-SDKJS-002: WRITES includes machines.set and machines.r
       const peer = new Peer(serverPipe, {
         call(method, params) {
           if (method === 'session.hello') return { protocol: PROTOCOL, daemon: { id: 'd1' } }
-          if (method === 'machines.set') {
+          if (method === `machines.${written}`) {
             idems.push(params.idem)
             if (opens === 1) {
               peer.close('dropped')
@@ -146,14 +116,17 @@ test('REQ-SDKJS-005 & INV-SDKJS-002: WRITES includes machines.set and machines.r
 
   const client = connect({ name: 'local', routes: ['unix:'] }, [provider])
   try {
-    const res = await client.machines.set({ driver: 'ssh', name: 'retry-box', config: {} })
+    const res = await client.machines[written]({ driver: 'ssh', name: 'retry-box' })
     assert.deepEqual(res, { saved: true })
     assert.equal(idems.length, 2)
     assert.equal(idems[0], idems[1])
   } finally {
     client.close()
   }
-})
+}
+
+test('REQ-SDKJS-005: machines.set is a write, made again under its own key', madeAgain('set'))
+test('REQ-SDKJS-005: machines.remove is a write, made again under its own key', madeAgain('remove'))
 
 test('epic.start and flows.check forward flow_env and LocalEnv overrides', async () => {
   const seen = []

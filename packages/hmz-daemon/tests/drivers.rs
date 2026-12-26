@@ -235,7 +235,8 @@ fn req_envdrv_009_dependencies_are_installed_before_the_driver() {
     assert_eq!(said["env_drivers"][0]["ready"], false);
 }
 
-/// REQ-DAEMON-042: a failed install leaves what was there before, and nothing beside it.
+/// REQ-DAEMON-042, REQ-DAEMON-046: a failed install leaves what was there before, and nothing
+/// beside it: one whose setup fails, or leaves a link in a driver, among them.
 #[test]
 fn req_daemon_042_a_failed_install_leaves_what_was_there() {
     let home = Home::new();
