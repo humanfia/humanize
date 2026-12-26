@@ -36,7 +36,6 @@ use crate::seam::reach::{Controller, Parts, SystemClock};
 use crate::seam::run::{
     ChatSpec, Chatting, EpicSpec, Outcome, Outworlder, Person, Running, Runs, Told,
 };
-use crate::store::backends::Backends;
 use crate::store::secrets::utc_stamp;
 
 /// How often this looks at whether it is still wanted.
@@ -47,7 +46,7 @@ const GRACE: Duration = Duration::from_secs(60);
 const RETOUCH: Duration = Duration::from_secs(3600);
 /// How long what it says last may take to go out.
 const LEAVING: Duration = Duration::from_secs(5);
-/// How long the backups still queued as this goes may take: nothing else waits for them.
+/// How long a backup still going is let finish, which nothing else waits on.
 const BACKING: Duration = Duration::from_secs(15);
 
 /// What a process holding a run wrote while it did, kept beside the run's record.
@@ -58,18 +57,25 @@ struct Runner {
     places: Places,
     parts: Parts,
     prices: Arc<PriceList>,
-    epics: Epics,
     backups: Arc<Backups>,
+    controller: Arc<dyn Controller>,
+    epics: Epics,
 }
 
 #[async_trait]
 impl Runs for Runner {
+    fn parts(&self) -> Option<Parts> {
+        Some(self.parts.clone())
+    }
+
     fn chat(&self, spec: ChatSpec, person: Arc<dyn Person>) -> Result<Arc<dyn Chatting>, Failure> {
         // Held to no cost, so nothing waits for it: what is kept prices its turns meanwhile.
         self.prices.refresh();
         Ok(Chat::new(
             self.places.clone(),
             self.parts.clone(),
+            self.backups.clone(),
+            Some(self.controller.clone()),
             spec,
             person,
         )?)
@@ -88,7 +94,7 @@ impl Runs for Runner {
     }
 
     async fn drives(&self, run: Arc<dyn Running>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
-        // Those its record says too. A chat names none yet, and is backed up nowhere.
+        // Those its record says too. A chat, which keeps itself, says none here.
         let names = run.about().shift_remove("backup").unwrap_or_default();
         let names = serde_json::from_value(names).unwrap_or_default();
         let backups = &self.backups;
@@ -180,6 +186,7 @@ async fn carries(
     telemetry::start(places);
     let shelf = Shelf::new(places);
     let harnesses = Harnesses::new(places.clone(), owner, shelf.means());
+    shelf.nous.asks(&harnesses);
     let env_owner = hmz_wire::env::Owner {
         pid: std::process::id().into(),
         started: started.clone(),
@@ -194,14 +201,20 @@ async fn carries(
         records: Arc::new(Making(places.clone())),
         clock: Arc::new(SystemClock),
     };
-    let logging = Backends::new(places.clone(), tokio::runtime::Handle::current());
-    let backups = Backups::new(places.clone(), Arc::new(logging));
+    let backups = Backups::of(places);
     let runs = Runner {
-        backups: backups.clone(),
         places: places.clone(),
-        epics: epics(&shelf, workspace, &harnesses, parts.clone(), controller),
+        epics: epics(
+            &shelf,
+            workspace,
+            &harnesses,
+            parts.clone(),
+            controller.clone(),
+        ),
         parts,
         prices: shelf.prices,
+        backups: backups.clone(),
+        controller,
     };
     let named = workspace.to_string_lossy().into_owned();
     let host = Host::new(places.clone(), &named, slot, Arc::new(runs));
@@ -248,7 +261,6 @@ async fn carries(
         peer.flush_then_close();
         let _ = tokio::time::timeout(LEAVING, peer.closed()).await;
     }
-    // Last, its record held meanwhile: the next runner of its slot comes up once this has gone.
     let _ = tokio::task::spawn_blocking(move || backups.wait(BACKING)).await;
     Ok(())
 }

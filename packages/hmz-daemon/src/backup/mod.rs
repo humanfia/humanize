@@ -48,13 +48,18 @@ pub struct Kept(pub Arc<Backups>);
 
 impl Part for Kept {
     fn new(app: &DaemonApp) -> Self {
-        let runtime = tokio::runtime::Handle::current();
-        let harnesses = Backends::new(app.places.clone(), runtime);
-        Self(Backups::new(app.places.clone(), Arc::new(harnesses)))
+        Self(Backups::of(&app.places))
     }
 }
 
 impl Backups {
+    /// Those of this process, laid out by the harnesses installed, on the runtime it is called on.
+    pub fn of(places: &Places) -> Arc<Self> {
+        let runtime = tokio::runtime::Handle::current();
+        let harnesses = Backends::new(places.clone(), runtime);
+        Self::new(places.clone(), Arc::new(harnesses))
+    }
+
     pub fn new(places: Places, harnesses: Arc<dyn Harnesses>) -> Arc<Self> {
         Arc::new(Self {
             places,

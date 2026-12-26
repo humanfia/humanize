@@ -1,4 +1,4 @@
-//! A run backed up as it goes: an epic, or a chat.
+//! An epic backed up as it runs.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};

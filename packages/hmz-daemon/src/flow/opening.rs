@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use futures_util::future::try_join_all;
 use hmz_wire::flow::EnvRole;
+use hmz_wire::pyjson::quoted;
 
 use super::epic::Epic;
 use super::held::Place;
@@ -13,9 +14,16 @@ use crate::seam::Failure;
 use crate::seam::env::EnvDriver;
 use crate::session::lock;
 
-/// Whether an environment came up and is not what its role asks for.
-fn is_short(why: &Failure) -> bool {
-    ["ResourceUnmet", "CapabilityMissing"].contains(&why.kind.as_str())
+/// Whether a machine cannot hold an environment, where another might: it cannot be reached, has
+/// not the directory, or is smaller than its role asks for.
+fn is_of_the_machine(why: &Failure) -> bool {
+    why.kind.starts_with("Env") || why.kind == "ResourceUnmet"
+}
+
+/// An environment that is up, and why it does not serve what its role needs, where it does not.
+struct Up {
+    env: Arc<dyn EnvDriver>,
+    lacks: Option<Failure>,
 }
 
 /// What an epic runs with, every one of them up.
@@ -25,6 +33,9 @@ pub struct Opened {
     pub workspace: Arc<Place>,
     /// Where the flow runs, where that was said.
     pub flow_env: Option<Arc<dyn EnvDriver>>,
+    /// Why the flow is not to be called, where an environment does not serve what it needs. The
+    /// epic is made all the same, and ends with it: whoever lists epics sees that one failed.
+    pub lacks: Option<Failure>,
 }
 
 impl Epic {
@@ -41,7 +52,12 @@ impl Epic {
             let opened = self.first_opened(name, given, role);
             Some(async move { Ok::<_, Failure>((name.clone(), opened.await?)) })
         });
-        let envs = try_join_all(opening).await?;
+        let mut lacks = None;
+        let mut envs = Vec::new();
+        for (name, up) in try_join_all(opening).await? {
+            lacks = lacks.or(up.lacks);
+            envs.push((name, up.env));
+        }
         let flow_env = match (&launch.flow_env, &spec.flow_env) {
             (Some(given), role) => {
                 let any = EnvRole {
@@ -55,11 +71,17 @@ impl Epic {
                     default_env: None,
                 };
                 let role = role.as_ref().unwrap_or(&any);
-                Some(self.first_opened("flow_env", given, role).await?)
+                let up = self.first_opened("flow_env", given, role).await?;
+                // Its worker runs there: in one that lacks what it needs, none is started.
+                if let Some(why) = up.lacks {
+                    return Err(why);
+                }
+                Some(up.env)
             }
             (None, Some(role)) => {
-                serves(canonical, role, &*workspace)?;
-                meets(canonical, role, &*workspace)?;
+                let held = serves(canonical, role, &*workspace);
+                let held = held.and_then(|()| meets(canonical, role, &*workspace));
+                lacks = lacks.or(held.err());
                 None
             }
             (None, None) => None,
@@ -68,39 +90,64 @@ impl Epic {
             envs,
             workspace: Place::new(0, workspace),
             flow_env,
+            lacks,
         })
     }
 
-    /// The environment of a role, or, where nobody gave it one and what it was put on falls short
-    /// of what it asks for, the first of the others there are that does not.
-    async fn first_opened(
-        &self,
-        name: &str,
-        given: &str,
-        role: &EnvRole,
-    ) -> Result<Arc<dyn EnvDriver>, Failure> {
+    /// The environment of a role, or, where nobody gave it one and what it was put on cannot hold
+    /// it, the first of the others there are that can.
+    async fn first_opened(&self, name: &str, given: &str, role: &EnvRole) -> Result<Up, Failure> {
         let others = self.launch.admitted.others.iter();
         let others = others.filter(|one| one.0 == name).flat_map(|one| &one.1);
-        let mut opened = self.opened(given, role).await;
-        for one in others {
-            match &opened {
-                Err(why) if is_short(why) => opened = self.opened(one, role).await,
-                _ => break,
+        let mut left = others.map(String::as_str);
+        let (mut at, mut refused) = (given, Vec::new());
+        loop {
+            let mut opened = self.opened(at, role).await;
+            let why = match &mut opened {
+                Ok(Up { lacks: None, .. }) => None,
+                Ok(Up { lacks, .. }) => lacks.as_mut(),
+                Err(why) if is_of_the_machine(why) => Some(why),
+                Err(_) => return opened,
+            };
+            let Some(why) = why else {
+                if !refused.is_empty() {
+                    self.notices(&format!("{}; using {at}", refused.join("; ")));
+                }
+                return opened;
+            };
+            let next = left.next();
+            if next.is_some() || !refused.is_empty() {
+                refused.push(format!("{at} cannot hold {}: {why}", quoted(name)));
             }
+            let Some(next) = next else {
+                // Of the last refusal's kind, and naming each that was tried and why.
+                if !refused.is_empty() {
+                    why.message = refused.join("; ");
+                }
+                return opened;
+            };
+            if let Ok(up) = opened {
+                self.closes(&up.env).await;
+            }
+            at = next;
         }
-        opened
     }
 
-    async fn opened(&self, given: &str, role: &EnvRole) -> Result<Arc<dyn EnvDriver>, Failure> {
+    async fn opened(&self, given: &str, role: &EnvRole) -> Result<Up, Failure> {
         let canonical = self.canonical();
         let env = self.opens_for(canonical, given, role).await?;
         lock(&self.brought).push(env.clone());
-        let held = serves(canonical, role, &*env).and_then(|()| meets(canonical, role, &*env));
-        if held.is_err() {
-            lock(&self.brought).retain(|one| !Arc::ptr_eq(one, &env));
-            env.close().await;
+        if let Err(why) = meets(canonical, role, &*env) {
+            self.closes(&env).await;
+            return Err(why);
         }
-        held.map(|()| env)
+        let lacks = serves(canonical, role, &*env).err();
+        Ok(Up { env, lacks })
+    }
+
+    async fn closes(&self, env: &Arc<dyn EnvDriver>) {
+        lock(&self.brought).retain(|one| !Arc::ptr_eq(one, env));
+        env.close().await;
     }
 
     /// What it runs with. Nothing asks before its flow is run.

@@ -28,6 +28,7 @@ import argparse
 import concurrent.futures
 import difflib
 import json
+import os
 import sys
 import traceback
 from pathlib import Path
@@ -36,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import cases
 from settling import settled
-from sides import HAS_PYTHON, SIDES, Side
+from sides import HAS_PYTHON, SIDES, UMASK, Side
 
 GOLDEN = Path(__file__).with_name("golden")
 
@@ -102,6 +103,8 @@ def main() -> int:
     parser.add_argument("--record", action="store_true", help="record what Python does")
     parser.add_argument("--jobs", type=int, default=4)
     asked = parser.parse_args()
+    # What a case writes itself has the modes of the daemons' files on every machine.
+    os.umask(UMASK)
     chosen = [
         one
         for one in cases.every()
@@ -117,8 +120,12 @@ def main() -> int:
             (GOLDEN / f"{one.name}.json").write_text(said + "\n")
             print(f"recorded {one.name}")
         return 0
+    unrecorded = []
     if asked.left == "golden":
-        chosen = [one for one in chosen if (GOLDEN / f"{one.name}.json").exists()]
+        unrecorded = [
+            one.name for one in chosen if not (GOLDEN / f"{one.name}.json").exists()
+        ]
+        chosen = [one for one in chosen if one.name not in unrecorded]
     skipped = [one.name for one in chosen if one.drives and not HAS_PYTHON]
     chosen = [one for one in chosen if one.name not in skipped]
     status = {"same": 0, "DIFFERS": 1, "broke": 2}
@@ -138,6 +145,8 @@ def main() -> int:
                 print(said)
     for name in skipped:
         print(f"skipped {name}: no Python with hmz-drivers")
+    for name in unrecorded:
+        print(f"skipped {name}: it is not recorded")
     return worst
 
 

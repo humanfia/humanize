@@ -57,12 +57,12 @@ pub use json::{DEEPEST, loads, text};
 pub use lineage::{ACCOUNTING, certified, first, line, outlay, predecessor};
 pub use listing::{
     ENDINGS, RUNNING, UNFINISHED, attempted, chats, chatted, ending, epics, every, find_chat,
-    found, looked_up, newest, resumed,
+    folded, found, looked_up, newest, resumed,
 };
 pub use making::Making;
 pub use reading::{
-    Agent, Called, Event, Had, Kept, events, first_line, historical, read, read_chat, read_some,
-    recorded, records, session, sessions, tree, where_kept,
+    Agent, Called, Event, Had, Kept, events, first_line, historical, read, read_chat,
+    read_chat_some, read_some, recorded, records, session, sessions, tree, where_kept,
 };
 pub use replay::{
     Call, HEADER, LOST, Past, State, framed, replayable, replayed, state, state_some,

@@ -1,0 +1,11 @@
+format = "1"
+type = "harness-driver"
+id = "logged"
+name = "Logged"
+description = "A coding agent that has only logs, for tests."
+
+[exec]
+command = ["python3", "logs_driver.py"]
+
+[driver]
+order = 5

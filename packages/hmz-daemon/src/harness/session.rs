@@ -6,10 +6,11 @@ use std::sync::{Arc, Mutex, Weak};
 use async_trait::async_trait;
 use hmz_wire::flow::{Moment, Verdict};
 use hmz_wire::harness::{
-    Charge, ErrorKind, Event, EventKind, Kept, NativeCommand, Nothing, Refusal, SessionKeepParams,
-    SessionNativesParams, SessionNativesResult, TurnSteerParams, method,
+    Charge, ErrorKind, Event, EventKind, Kept, NativeCommand, Nothing, Refusal, SessionFenceParams,
+    SessionFenceResult, SessionKeepParams, SessionNativesParams, SessionNativesResult,
+    TurnSteerParams, method,
 };
-use serde_json::json;
+use serde_json::{Map, Value, json};
 
 use super::meter::{Meter, afford};
 use super::plan::Who;
@@ -85,17 +86,14 @@ impl Talk {
         opening.fork_of = None;
         // One that went on elsewhere is walked as its parent's next turn would be.
         let picked = Picked::default();
-        if let Some((_, was)) = of
-            .as_ref()
-            .filter(|(of, _)| !Arc::ptr_eq(&of.plan, &who.own))
-        {
+        if let Some((_, was)) = of.as_ref().filter(|(of, _)| !who.has(of)) {
             lock(&picked.0).clone_from(&lock(&was.0));
         }
         let of = of.map(|one| one.0);
         let kept = opening.carry_on.take();
         Arc::new_cyclic(|me: &Weak<Self>| {
             let (here, elsewhere) = match of {
-                Some(of) if Arc::ptr_eq(&of.plan, &who.own) => (Some(of), None),
+                Some(of) if who.has(&of) => (Some(of), None),
                 of => (None, of),
             };
             let from = kept.map_or(From::Nothing, From::Kept);
@@ -458,6 +456,16 @@ impl AgentSession for Talk {
 
     fn runs_at(&self) -> (String, String) {
         self.current().runs_at()
+    }
+
+    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
+        let live = self.current().opens().await?;
+        let asked = SessionFenceParams {
+            session_id: live.id,
+        };
+        let said = live.driving.call(method::SESSION_FENCE, &asked).await?;
+        let said: SessionFenceResult = said;
+        Ok(said.fence)
     }
 
     fn interrupt(&self) {

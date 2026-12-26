@@ -498,31 +498,31 @@
    "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\n\n[workspaces.\"<root>/project/c\"]\nflow = \"x\"\n\n[workspaces.\"<root>/project/b\"]\n\n[workspaces.\"<root>/home\"]\n"
   },
   "data/hmz/chats/-w/b1/chat.jsonl": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "not a line\n{\"event\": \"began\", \"at\": \"<time>\", \"workspace\": \"<root>/project/link\", \"task\": \"hi\"}\n"
   },
   "data/hmz/chats/-w/h1/chat.jsonl": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "not a line\n{\"event\": \"began\", \"at\": \"<time>\", \"workspace\": \"<root>/project/c\", \"task\": \"hi\", \"ai\": true}\n"
   },
   "data/hmz/chats/-w/none/chat.jsonl": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": ""
   },
   "data/hmz/epics/-w/a1/epic.jsonl": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "not a line\n{\"event\": \"began\", \"at\": \"<time>\", \"workspace\": \"<root>/project/a\", \"task\": \"hi\", \"flow\": \"x\"}\n"
   },
   "data/hmz/epics/-w/a2/epic.jsonl": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "not a line\n{\"event\": \"began\", \"at\": \"<time>\", \"workspace\": \"<root>/project/a\", \"task\": \"hi\", \"flow\": \"chat\"}\n"
   },
   "data/hmz/epics/-w/f1/epic.jsonl": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "not a line\n{\"event\": \"began\", \"at\": \"<time>\", \"workspace\": \"<root>/state/hmz/nofolder/tmp1\", \"task\": \"hi\", \"flow\": \"x\"}\n"
   },
   "data/hmz/epics/-w/n1/epic.jsonl": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "not a line\n{\"event\": \"began\", \"at\": \"<time>\", \"workspace\": \"<root>/project/gone/../gone\", \"task\": \"hi\", \"flow\": \"x\"}\n"
   }
  },

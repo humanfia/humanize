@@ -159,6 +159,27 @@ fn of(told: &Told_, kind: &str) -> Vec<Value> {
         .collect()
 }
 
+/// REQ-DAEMON-039: when a question was asked is said to a daemon that asks for that, and is no part
+/// of how the host stands.
+#[tokio::test(start_paused = true)]
+async fn req_daemon_039_when_a_question_was_asked_is_said_apart() {
+    let held = held("", [flow("attempt-1", true)]);
+    let (client, _) = held.attach(None);
+    let run = held.starts(&client, "attempt-1").await;
+    let (host, before) = (held.host.clone(), super::runs::wall());
+    tokio::spawn(async move {
+        let shaped = super::questions::Shaped::default();
+        host.waits(run, "outworlder", "Which?", &[], Some(false), shaped)
+            .await
+    });
+    tokio::task::yield_now().await;
+    let mut pending = held.host.status()["pending"].clone();
+    assert_eq!(pending[0]["text"], json!("Which?"));
+    assert_eq!(pending[0].get("at"), None);
+    held.host.when_asked(&mut pending);
+    assert!(pending[0]["at"].as_f64().unwrap() >= before);
+}
+
 /// REQ-DAEMON-019: a start is among the host's starting from its taking until its run has put
 /// its epic in place, or ended.
 #[tokio::test(start_paused = true)]

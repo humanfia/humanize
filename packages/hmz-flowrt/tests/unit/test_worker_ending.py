@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from typing import TYPE_CHECKING
 
@@ -11,10 +12,12 @@ from tests.support.core.doubles_callback import (
     Ask,
     Daemon,
     Failed,
+    Refused,
     Worker,
     package,
     seeded,
     started,
+    usage,
     waited,
 )
 
@@ -157,6 +160,215 @@ return said
         assert time.monotonic() - before < 10
 
 
+#: What a flow does whose turn is under way as its time is up, asked for in each way there is.
+CUT = """
+async def turn():
+    try:
+        return await who.run("on", session=await who.spawn())
+    except Exception as error:
+        print("caught", type(error).__name__)
+        return "so far"
+async def group():
+    async with asyncio.TaskGroup() as tasks:
+        both = [tasks.create_task(turn()) for _ in range(2)]
+    return [one.result() for one in both]
+who = {"person": person}.get(task.split()[0], coder)
+if ctx.depth == task.count("nested") + 1:
+    ways = {"group": group, "gather": lambda: asyncio.gather(turn(), turn())}
+    try:
+        return await ways.get(task.split()[1], turn)()
+    except asyncio.CancelledError:
+        # A second cancel would cut this short.
+        await asyncio.sleep(0.8)
+        print("cancelled")
+        raise
+given = {"agents": {"coder": coder, "person": person}, "envs": {}, "params": {}}
+try:
+    return await load(":inner")(task, **given)
+except DurationExceeded as error:
+    return str(error)
+"""
+
+
+def hard(ask: Ask) -> Any:
+    """What is left of a call whose deadline is not graceful."""
+    del ask
+    graceful = {"duration": False, "cost": True, "output_tokens": True}
+    return {"budget": {"duration": 60, "graceful": graceful}, "usage": usage()}
+
+
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize("told", ["before", "after"])
+@pytest.mark.parametrize(
+    "way", ["coder alone", "person alone", "coder group", "coder gather"]
+)
+def test_a_turn_cut_off_by_the_time_of_its_call_is_a_cancel(
+    tmp_path: Path, way: str, *, told: str, nested: bool
+) -> None:
+    """REQ-FLOW-029: the flow is cancelled, and its caller sees `DurationExceeded`.
+
+    The turn is answered on another connection than the deadline is told on.
+    """
+    at = flow(tmp_path, CUT)
+    turns = 1 if way.endswith("alone") else 2
+
+    def tells() -> None:
+        call = list(daemon.model.calls)[-1] if nested else "epic"
+        daemon.tells("call.expire", call=call, message="time is up")
+
+    def cuts(ask: Ask) -> Any:
+        waited(lambda: len(daemon.seen(ask.method)) == turns)
+        if ask.params["session"] == daemon.seen(ask.method)[0]["session"]:
+            if told == "before":
+                tells()
+                waited(lambda: daemon.taken)
+                time.sleep(0.1)
+            else:
+                threading.Timer(0.1, tells).start()
+        elif told == "before":
+            time.sleep(0.15)
+        raise Refused("DurationExceeded", "cut off")
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
+        daemon.on["agent.run"] = daemon.on["outworlder.run"] = cuts
+        daemon.on["call.status"] = hard
+        run = started(daemon, at, **GIVEN, task=f"{way} nested" if nested else way)
+        if nested:
+            assert run.result() == {"value": "time is up"}
+        else:
+            with pytest.raises(Failed) as failed:
+                run.result()
+            assert (failed.value.kind, failed.value.message) == (
+                "DurationExceeded",
+                "time is up",
+            )
+        assert worker.log == "cancelled\n"
+
+
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize("who", ["coder", "person"])
+@pytest.mark.parametrize(
+    "kind",
+    ["SessionError", "ModelUnavailable", "OutputTokensExceeded", "DurationExceeded"],
+)
+def test_a_turn_that_failed_by_itself_as_its_time_is_up_says_why(
+    tmp_path: Path, kind: str, who: str, *, nested: bool
+) -> None:
+    """REQ-FLOW-029: it ended in time, as one that is answered did, and says so first."""
+    at = flow(tmp_path, CUT)
+
+    def fails(ask: Ask) -> Any:
+        call = list(daemon.model.calls)[-1] if nested else "epic"
+        daemon.tells("call.expire", call=call, message="time is up")
+        waited(lambda: daemon.taken)
+        time.sleep(0.1)
+        own = {"own": True} if kind.endswith("Exceeded") else {}
+        raise Refused(kind, "it fell over", **own)
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
+        daemon.on["agent.run"] = daemon.on["outworlder.run"] = fails
+        task = f"{who} alone nested" if nested else f"{who} alone"
+        run = started(daemon, at, **GIVEN, task=task)
+        assert run.result() == {"value": "so far"}
+        assert worker.log == f"caught {kind}\n"
+
+
+def test_a_turn_out_of_its_own_time_is_the_flows_to_catch(tmp_path: Path) -> None:
+    """REQ-FLOW-029: at once, as the call it is taken in has time left."""
+    at = flow(tmp_path, CUT)
+
+    def cuts(ask: Ask) -> Any:
+        del ask
+        raise Refused("DurationExceeded", "cut off", own=True)
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
+        daemon.on["agent.run"] = cuts
+        run = started(daemon, at, **GIVEN, task="coder alone")
+        assert run.result() == {"value": "so far"}
+        assert worker.log == "caught DurationExceeded\n"
+
+
+def test_an_outworlder_the_flow_made_is_refused_by_the_cancel_too(
+    tmp_path: Path,
+) -> None:
+    """REQ-FLOW-029: while the answer of another turn is still waited for."""
+    at = flow(
+        tmp_path,
+        """
+made = Outworlder.new()
+async def late():
+    await asyncio.sleep(0.25)
+    return await made.run("on", session=await made.spawn())
+try:
+    session = await coder.spawn()
+    return await asyncio.gather(coder.run("on", session=session), late())
+except BudgetExceeded:
+    return "so far"
+""",
+    )
+
+    def cuts(ask: Ask) -> Any:
+        daemon.tells("call.expire", call="epic", message="time is up")
+        return ask.held()
+
+    def refuses(ask: Ask) -> Any:
+        del ask
+        raise Refused("DurationExceeded", "cut off")
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        daemon.on["agent.run"] = cuts
+        daemon.on["call.check"] = refuses
+        daemon.on["call.status"] = hard
+        with pytest.raises(Failed) as failed:
+            started(daemon, at, **GIVEN).result()
+        assert failed.value.message == "time is up"
+        assert daemon.seen("call.check")
+
+
+@pytest.mark.parametrize("since", ["the cancel", "another turn"])
+def test_a_turn_asked_for_when_time_is_up_is_refused_at_once(
+    tmp_path: Path, since: str
+) -> None:
+    """REQ-FLOW-029: no deadline is still to be told, or none before another turn ends."""
+    at = flow(
+        tmp_path,
+        """
+if task == "the cancel":
+    ctx.state["ready"] = True
+    try:
+        await asyncio.sleep(3600)
+    except asyncio.CancelledError:
+        pass
+else:
+    keeps(coder.run("long", session=await coder.spawn()))
+    await asyncio.sleep(0.2)
+loop, refused = asyncio.get_running_loop(), 0
+session, before = await coder.spawn(), loop.time()
+for _ in range(10):
+    try:
+        await coder.run("more", session=session)
+    except DurationExceeded:
+        refused += 1
+return [refused, loop.time() - before]
+""",
+    )
+
+    def turns(ask: Ask) -> Any:
+        if ask.params["prompt"] == "long":
+            return ask.held()
+        raise Refused("DurationExceeded", "its budget is spent")
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        daemon.on["agent.run"] = turns
+        run = started(daemon, at, **GIVEN, task=since)
+        if since == "the cancel":
+            daemon.until("state.set")
+            daemon.tells("call.expire", call="epic", message="time is up")
+        refused, took = run.result()["value"]
+        assert refused == 10
+        assert took < 2
+
+
 # ------------------------------------------------------------------ what the end finds going
 
 
@@ -243,6 +455,35 @@ await asyncio.sleep(0.3)
         (asked,) = [one for one in daemon.asks if one.method == turn]
         assert {"id": asked.id} in daemon.seen("rpc.cancel")
         assert worker.log == "caught\n"
+
+
+def test_a_hook_asked_after_a_cancel_was_caught_is_cut_as_the_run_ends(
+    tmp_path: Path,
+) -> None:
+    """REQ-FLOW-032: that of an outworlder the flow made, which no daemon is asked for."""
+    at = flow(
+        tmp_path,
+        """
+async def answer(params):
+    try:
+        await asyncio.sleep(3600)
+    except asyncio.CancelledError:
+        print("cut", flush=True)
+        raise
+made = Outworlder.new()
+made.on_outworlder_run(answer)
+given = {"agents": {"coder": coder, "person": made}, "envs": {}, "params": {}}
+left = keeps(load(":stubborn")("person", **given))
+await asyncio.sleep(0.2)
+left.cancel()
+await asyncio.sleep(0.3)
+""",
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
+        before = time.monotonic()
+        started(daemon, at, **GIVEN).result()
+        assert time.monotonic() - before < 10
+        assert worker.log == "caught\ncut\n"
 
 
 def test_a_task_on_its_way_out_already_is_not_cancelled_again(tmp_path: Path) -> None:

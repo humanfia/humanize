@@ -147,6 +147,10 @@ pub struct Listed {
     pub place: Arc<Place>,
     pub role: String,
     pub chain: String,
+    /// The chain of the one it was derived from, or None for a root.
+    pub parent: Option<String>,
+    /// What its role declares: nothing, for a workspace no role names.
+    pub declared: Arc<Granted>,
     /// What it was made as, through which other: gone once that is destroyed there.
     pub made: Option<(u64, String, String)>,
     /// Whether a role of the flow names it, which the workspace waits for.
@@ -170,10 +174,11 @@ impl Held {
     }
 
     /// Names one no role named yet.
-    pub fn names(&mut self, place: &Arc<Place>, role: &str) {
+    pub fn names(&mut self, place: &Arc<Place>, role: &str, declared: &Arc<Granted>) {
         let one = self.0.iter_mut().find(|one| Arc::ptr_eq(&one.place, place));
         if let Some(one) = one.filter(|one| !one.named) {
             role.clone_into(&mut one.role);
+            one.declared = declared.clone();
             one.named = true;
         }
     }
