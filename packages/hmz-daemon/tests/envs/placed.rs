@@ -79,11 +79,11 @@ async fn letting_a_subdirectory_go_closes_nothing_of_its_workspace() {
     says(&pty, "up").await;
     let opened = double.asked("anchors.open").len();
 
-    sub.close().await;
+    soon(sub.close()).await;
 
     assert_eq!(double.asked("anchors.close").len(), 0);
-    assert_eq!(env.read("sub/file").await.unwrap(), b"y");
+    assert_eq!(soon(env.read("sub/file")).await.unwrap(), b"y");
     assert_eq!(double.asked("anchors.open").len(), opened);
     assert!(!is_gone(home.pid("pid").await));
-    env.close().await;
+    soon(env.close()).await;
 }

@@ -936,9 +936,9 @@ fn a_face_is_read_of_whoever_holds_the_epic() {
     let known = hash.clone();
     let others = idle(json!({}));
     let runner = Played::dials(
-        &home,
+        &home.env,
         "runner",
-        hello(&home, "", json!({})),
+        hello(&home.env, "", json!({})),
         Box::new(move |played, method, params| {
             if method != "ask" {
                 return others(played, method, params);
