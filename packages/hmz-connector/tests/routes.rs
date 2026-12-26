@@ -17,8 +17,10 @@ impl Doubles {
         let at = TempDir::new().unwrap();
         for name in ["ssh", "wsl.exe"] {
             let program = at.path().join(name);
-            let said = at.path().join("said");
-            let script = format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", said.display());
+            let script = format!(
+                "#!/bin/sh\ncd '{}'\nprintf '%s\\n' \"$@\" > said\n[ ! -e ends ] || . ./ends\n",
+                at.path().display()
+            );
             fs::write(&program, script).unwrap();
             fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
         }
@@ -208,4 +210,34 @@ fn req_con_001_every_path_can_be_written_as_a_route() {
             path: Some(path.into())
         }
     );
+}
+
+/// REQ-CON-002, hmz-connector(1), EXIT STATUS: what carries a route ends with codes of its own,
+/// which are none of the four there are: a daemon that was not reached is 1, and said.
+#[test]
+fn req_con_002_a_carrier_that_did_not_reach_the_daemon_exits_1() {
+    let doubles = Doubles::new();
+    for (ends, code, told) in [
+        ("exit 255", 1, "ssh ended with exit status: 255"),
+        ("exit 127", 1, "ssh ended with exit status: 127"),
+        ("exit 4", 1, "ssh ended with exit status: 4"),
+        ("kill -KILL $$", 1, "ssh ended with signal: 9"),
+        ("exit 0", 0, ""),
+        ("exit 1", 1, ""),
+        ("exit 2", 2, ""),
+        ("exit 130", 130, ""),
+    ] {
+        fs::write(doubles.0.path().join("ends"), ends).unwrap();
+        let said = doubles.reaches("ssh://box");
+        assert_eq!(said.status.code(), Some(code), "{ends}: {said:?}");
+        let why = String::from_utf8_lossy(&said.stderr);
+        match told {
+            "" => assert_eq!(why, "", "{ends}"),
+            told => {
+                let line = format!("hmz: the daemon cannot be reached: {told}");
+                assert!(why.starts_with(&line), "{ends}: {why}");
+            }
+        }
+        assert!(said.stdout.is_empty());
+    }
 }
