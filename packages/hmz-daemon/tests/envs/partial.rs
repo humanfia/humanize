@@ -5,7 +5,8 @@ use std::fs;
 
 use hmz_daemon::seam::reach::Envs;
 
-use crate::common::partial::Partial;
+use crate::common::partial::{Partial, older};
+use crate::far::there;
 use crate::home::Home;
 
 #[tokio::test]
@@ -103,25 +104,40 @@ async fn a_flow_rewinds_a_partial_clone_to_what_it_left_out() {
     env.close().await;
 }
 
-/// Files a sparse checkout keeps out of the way are not needed to rewind the others.
-#[tokio::test]
+/// Files a sparse checkout keeps out of the way are not needed to rewind the others, whether git says
+/// which those are or is too old to; and those it keeps are.
+#[tokio::test(flavor = "multi_thread")]
 async fn a_rewind_needs_nothing_a_sparse_checkout_leaves_out() {
-    let home = Home::new("");
-    let work = home.work();
-    fs::remove_dir(&work).unwrap();
-    let clone = Partial::new(&work, &work.with_file_name("beside"));
-    clone.git(&["sparse-checkout", "set", "--no-cone", "/c"]);
-    let env = home.envs.local(&work).await.unwrap();
-    let two = clone.git(&["rev-parse", "HEAD~1"]).trim().to_owned();
-    fs::write(work.join("c"), "mine\n").unwrap();
-    let kept = env.snapshot(Some("kept")).await.unwrap();
-    env.rewind(&two, false).await.unwrap();
-    assert_eq!(clone.reads("c").lines().count(), 201);
-    env.rewind(&kept, false).await.unwrap();
-    assert_eq!(clone.reads("c"), "mine\n");
-    assert!(!work.join("a").exists());
-    assert_eq!((clone.left_out(), clone.is_asked()), (3, false));
-    env.close().await;
+    for is_older in [false, true] {
+        let there = there("b").await;
+        let work = there.home.work();
+        let beside = work.with_file_name("beside");
+        fs::remove_dir(&work).unwrap();
+        let clone = Partial::new(&work, &beside);
+        if is_older {
+            let tools = beside.join("tools");
+            older(&tools);
+            let path = format!("{}:{}", tools.display(), std::env::var("PATH").unwrap());
+            *there.double.path.lock().unwrap() = Some(path);
+        }
+        clone.git(&["sparse-checkout", "set", "--no-cone", "/c"]);
+        let env = &there.env;
+        let two = clone.git(&["rev-parse", "HEAD~1"]).trim().to_owned();
+        fs::write(work.join("c"), "mine\n").unwrap();
+        let kept = env.snapshot(Some("kept")).await.unwrap();
+        env.rewind(&two, false).await.unwrap();
+        assert_eq!(clone.reads("c").lines().count(), 201);
+        env.rewind(&kept, false).await.unwrap();
+        assert_eq!(clone.reads("c"), "mine\n");
+        assert!(!work.join("a").exists());
+
+        clone.git(&["sparse-checkout", "set", "--no-cone", "/b", "/c"]);
+        let why = env.rewind(&clone.first, false).await.unwrap_err();
+        let why = why.to_string();
+        assert!(why.contains("is without what b were at"), "{why}");
+        assert_eq!((clone.left_out(), clone.is_asked()), (3, false));
+        env.close().await;
+    }
 }
 
 /// An index of files that are not here is kept as it is.

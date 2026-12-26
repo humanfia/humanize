@@ -225,7 +225,7 @@ if [ -z "$lacks" ]; then
 
   if [ -z "$fetches" ] && is_partial; then
     changed=$(GIT_INDEX_FILE=$held $git diff-index --no-abbrev --ignore-submodules=all "$tree" \
-      2>/dev/null) && lacks=$(lacking "$changed") || lacks="some directories"
+      2>/dev/null) && lacks=$(lacking "$changed" "$tree") || lacks="some directories"
   fi
 fi
 [ -z "$lacks" ] || {
