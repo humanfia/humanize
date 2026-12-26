@@ -493,6 +493,7 @@ impl Records for Kept {
         if begins.task == "unwritable" {
             return Err(Failure::new("InternalError", "No space left on device"));
         }
+        assert_ne!(begins.task, "panics", "over the record");
         let unjournaled = begins.task == "unjournaled";
         lock(&self.begins).push(begins);
         let mut made = lock(&self.made);

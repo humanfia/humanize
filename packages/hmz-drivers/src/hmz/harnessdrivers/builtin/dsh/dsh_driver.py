@@ -29,7 +29,7 @@ from hmz.harnessdrivers import (
     Tallying,
 )
 
-from . import skilling, traces
+from . import traces
 from .profile import PROFILE, SDK
 
 if TYPE_CHECKING:
@@ -249,4 +249,6 @@ class DshDriver:
 
     def skills(self, where: Path) -> list[Skill]:
         """The skills it would load working in `where`, found as its runtime finds them."""
+        from . import skilling
+
         return skilling.listed(where)

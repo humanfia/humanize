@@ -233,7 +233,8 @@ class AgentView:
     async def _opened(
         self, view: SessionView, whence: Mapping[str, Any]
     ) -> SessionView:
-        said = await link.calls(
+        said = await self.node.run.at_once(
+            self.node,
             "session.open",
             {"agent": self.id, **whence},
             undo=lambda opened: ("session.close", {"session": opened["session"]}),
@@ -318,19 +319,20 @@ class AgentView:
 
         One given what is no environment fails as that, unless it is refused for another reason.
         """
-
-        def refused(fault: Fault) -> None:
-            taken.refused(fault)
-            if misplaced and fault.kind == "NotFound":
-                raise _misplaced(misplaced[0]) from None
-
         run, id_ = self.node.run, link.daemon().fresh()
         opened = run.sessions.get(said["session"])
         before = None if opened is None else opened.context
         if opened is not None:
             opened.context = contextvars.copy_context()
         try:
-            async with run.asked(self.node, id_):
+            async with run.asked(self.node, id_) as asked:
+
+                def refused(fault: Fault) -> None:
+                    taken.refused(fault)
+                    asked.hooked = "raised" in fault.data
+                    if misplaced and fault.kind == "NotFound":
+                        raise _misplaced(misplaced[0]) from None
+
                 return await link.calls("agent.run", said, id=id_, refused=refused)
         finally:
             if opened is not None and before is not None:
