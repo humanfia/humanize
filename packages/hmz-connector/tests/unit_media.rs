@@ -41,14 +41,11 @@ fn route_parsing_matches_contract() {
         }
     );
     assert_eq!(
-        parse_host_port("127.0.0.1:0", true).unwrap(),
+        parse_host_port("127.0.0.1:0").unwrap(),
         ("127.0.0.1".into(), 0)
     );
-    assert_eq!(
-        parse_host_port("[::1]:7443", true).unwrap(),
-        ("::1".into(), 7443)
-    );
-    assert!(parse_host_port("tcp://127.0.0.1:7443", true).is_err());
+    assert_eq!(parse_host_port("[::1]:7443").unwrap(), ("::1".into(), 7443));
+    assert!(parse_host_port("tcp://127.0.0.1:7443").is_err());
 }
 
 struct MemoryBoard {

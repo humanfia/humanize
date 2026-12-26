@@ -44,7 +44,6 @@ tokio-tungstenite = { version = "0.26", features = ["rustls-tls-native-roots"] }
 toml = "0.8"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
-url = "2"
 webrtc = "0.21"
 
 [dev-dependencies]

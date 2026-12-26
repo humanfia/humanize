@@ -3,21 +3,25 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixListener;
 use std::process::{Command, Output, Stdio};
 
+use hmz_connector::route::Route;
 use tempfile::TempDir;
 
-/// A `PATH` whose `ssh` says what it was run with, an argument a line.
+/// A `PATH` whose `ssh` and `wsl.exe` say what they were run with, an argument a line.
 struct Doubles(TempDir);
 
 impl Doubles {
     fn new() -> Self {
         let at = TempDir::new().unwrap();
-        let program = at.path().join("ssh");
-        let said = at.path().join("said");
-        let script = format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", said.display());
-        fs::write(&program, script).unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        for name in ["ssh", "wsl.exe"] {
+            let program = at.path().join(name);
+            let said = at.path().join("said");
+            let script = format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", said.display());
+            fs::write(&program, script).unwrap();
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        }
         Self(at)
     }
 
@@ -76,5 +80,132 @@ fn req_con_002_a_destination_ssh_would_misread_is_refused_before_ssh_is_run() {
     assert_eq!(
         doubles.run().unwrap()[7..],
         ["me@-box", "hmz connector stdio"]
+    );
+}
+
+/// REQ-CON-001: a route's parameters are the ssh options their keywords stand for, in order, and
+/// each of its parts is what it says once decoded.
+#[test]
+fn req_con_001_an_ssh_route_is_read_decoded_and_its_parameters_by_their_keywords() {
+    let doubles = Doubles::new();
+    let route = "ssh://a%40b@[fe80::1]:2222?identity=~%2F.ssh%2Fid%20two&jump=gw\
+                 &option=ProxyCommand%3Dnc%20%25h%20%25p&option=Compression=yes";
+    let said = doubles.reaches(route);
+    assert!(said.status.success(), "{said:?}");
+    let run = doubles.run().unwrap();
+    // ssh keeps the first value it is given of an option: what must hold comes before the route's.
+    assert_eq!(run[..2], ["-o", "BatchMode=yes"]);
+    let told = [
+        "-o",
+        "IdentityFile=~/.ssh/id two",
+        "-o",
+        "ProxyJump=gw",
+        "-o",
+        "ProxyCommand=nc %h %p",
+        "-o",
+        "Compression=yes",
+        "-p",
+        "2222",
+        "a@b@fe80::1",
+        "hmz connector stdio",
+    ];
+    assert_eq!(run[7..], told);
+}
+
+/// REQ-CON-001: the distribution of a `wsl` route and the socket of a `unix` one are decoded.
+#[test]
+fn req_con_001_a_distribution_and_a_socket_are_named_decoded() {
+    let doubles = Doubles::new();
+    assert!(doubles.reaches("wsl:My%20Linux").status.success());
+    assert_eq!(doubles.run().unwrap()[..2], ["-d", "My Linux"]);
+
+    let above = doubles.0.path().join("a b");
+    fs::create_dir(&above).unwrap();
+    let listener = UnixListener::bind(above.join("d.sock")).unwrap();
+    let taken = std::thread::spawn(move || drop(listener.accept()));
+    let route = format!("unix:{}/a%20b/d%2Esock", doubles.0.path().display());
+    let said = doubles.reaches(&route);
+    assert_eq!(said.stdout, b"{\"hmz\":\"stdio/1\"}\n", "{said:?}");
+    taken.join().unwrap();
+
+    let tcp = |host: &str| Route::Tcp {
+        host: host.into(),
+        port: 7443,
+    };
+    assert_eq!(Route::parse("tcp://box%2Elan:7443"), Ok(tcp("box.lan")));
+    assert_eq!(Route::parse("tcp://[::1]:7443"), Ok(tcp("::1")));
+}
+
+/// REQ-CON-002, INV-CON-001: what the grammar does not match is no route, and nothing is run.
+#[test]
+fn req_con_002_what_the_grammar_does_not_match_is_no_route() {
+    let doubles = Doubles::new();
+    for route in [
+        "",
+        " p2p",
+        "p2p\n",
+        "http://box",
+        "unix:relative",
+        "unix:/a b",
+        "unix:/a%2",
+        "wsl:",
+        "wsl:a b",
+        "wsl:a/b",
+        "wslx",
+        "tcp://box",
+        "tcp://box:",
+        "tcp://box:0",
+        "tcp://box:+80",
+        "tcp://box:65536",
+        "tcp://:80",
+        "tcp://me@box:80",
+        "tcp://[box]:80",
+        "tcp://[fe80::1%25eth0]:80",
+        "ssh://",
+        "ssh://me@",
+        "ssh://box/",
+        "ssh://box:0",
+        "ssh://box:ssh",
+        "ssh://a b",
+        "ssh://box%zz",
+        "ssh://box%FF",
+        "ssh://box?",
+        "ssh://box?identity",
+        "ssh://box?identity=",
+        "ssh://box?IdentityFile=id",
+        "ssh://box?port=22",
+        "ssh://box?identity=id&other=x",
+        "ssh://box?identity=id&",
+        "ssh://box?identity=a%0AProxyCommand%20x",
+        "ssh://box?identity=%22id",
+        "ssh://box?option=Compression",
+        "ssh://box?option=Compression=",
+        "ssh://box?option==yes",
+        "ssh://box?option=-x=yes",
+        "ssh://box?option=Proxy%20Command=x",
+    ] {
+        let said = doubles.reaches(route);
+        refused(&said, 2, &format!("{route} is not a route."));
+        assert_eq!(doubles.run(), None, "{route}");
+    }
+}
+
+/// REQ-CON-001: a socket may lie anywhere: as a client writes its path, encoded, it is always reached.
+#[test]
+fn req_con_001_every_path_can_be_written_as_a_route() {
+    let path = "/tmp/a+b @:%/ü";
+    let route: String = path
+        .bytes()
+        .map(|one| match one {
+            b'/' => "/".to_owned(),
+            _ => format!("%{one:02X}"),
+        })
+        .collect();
+    let read = Route::parse(&format!("unix:{route}")).unwrap();
+    assert_eq!(
+        read,
+        Route::Unix {
+            path: Some(path.into())
+        }
     );
 }
