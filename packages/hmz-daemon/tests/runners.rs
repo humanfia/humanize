@@ -653,8 +653,8 @@ fn req_daemon_025_an_earlier_runner_is_given_no_start() {
         .to_owned();
     let older = |slot: &str| {
         format!(
-            "The host (pid {}) runs an earlier release of hmz, so once its runs end, run `hmz host \
-             stop -w {workspace} --slot {slot}` on the daemon's machine ({machine}) and retry.",
+            "The host (pid {}) runs an earlier release of hmz, so once its runs end, run `hmz run \
+             quit -w {workspace} --slot {slot}` on the daemon's machine ({machine}) and retry.",
             std::process::id()
         )
     };
@@ -747,6 +747,10 @@ fn req_daemon_025_an_earlier_runner_is_given_no_start() {
         for method in ["ask", "stop"] {
             assert!(runner.was_asked(method).is_none(), "it was asked {method}");
         }
+        // What the refusal says to run reaches it, whatever its release: `hmz run quit`.
+        client.does("epic.quit", json!({"sub": sub}));
+        let asked = runner.was_asked("ask").unwrap();
+        assert_eq!(asked["said"], json!({"do": "quit"}), "{asked}");
         client.does("epic.detach", json!({"sub": sub}));
     }
 }

@@ -208,7 +208,7 @@ async fn works(lab: &Lab, env: &Arc<dyn EnvDriver>, work: &Path, target: &str) {
     env.write("kept", b"one").await.unwrap();
     let kept = env.snapshot(None).await.unwrap();
     env.write("kept", b"two").await.unwrap();
-    env.rewind(&kept).await.unwrap();
+    env.rewind(&kept, true).await.unwrap();
     assert_eq!(env.read("kept").await.unwrap(), b"one");
     let scratch = env.scratch("s").await.unwrap();
     scratch.write("in", b"it").await.unwrap();

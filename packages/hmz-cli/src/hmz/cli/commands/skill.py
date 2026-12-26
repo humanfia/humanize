@@ -172,7 +172,7 @@ def _locally(held: Sequence[dict[str, Any]]) -> list[str]:
         return []
     said = t(
         "These commands only read and write this user's files on this machine, so they "
-        "take no `--daemon`, never exit with status 3, and exit with 1 when they refuse:"
+        "take no `--target`, never exit with status 3, and exit with 1 when they refuse:"
     )
     return [f"- {said} " + ", ".join(f"`{one}`" for one in local)]
 
@@ -267,7 +267,7 @@ def _card(held: Sequence[dict[str, Any]], version: str, *, deep: bool) -> str:
         ),
         "- "
         + t(
-            "`--daemon NAME` asks another daemon than this machine's, by the name it "
+            "`--target NAME` asks another daemon than this machine's, by the name it "
             "is kept under in the daemon list."
         ),
         "- "

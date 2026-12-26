@@ -12,6 +12,7 @@ import json
 import os
 import re
 import sqlite3
+import time
 import urllib.parse
 from typing import TYPE_CHECKING, Any
 
@@ -473,6 +474,47 @@ def test_two_workspaces_whose_logs_are_kept_together_are_told_apart(
         claude(homes, one, ident, one.name)
     homes.workspace = twins[0]
     assert homes.titles("claude") == [("c-1", "a.b", "m1")]
+
+
+def test_a_session_its_harness_no_longer_knows_the_place_of_is_not_listed(
+    homes: Homes, workspace: Path
+) -> None:
+    """Whatever its log says of where it worked: nothing could resume it there."""
+    mcode(homes, "m-1", "known")
+    mcode(homes, "m-2", "forgotten")
+    placed(homes, {"m-1": workspace})
+    for log in homes.of("mcode").rglob("messages.jsonl"):
+        with log.open("a", encoding="utf-8") as more:
+            more.write(json.dumps({"cwd": str(workspace)}) + "\n")
+    assert [one[0] for one in homes.titles("mcode")] == ["m-1"]
+
+
+def test_what_a_person_told_codex_is_read_off_either_record_of_it(
+    homes: Homes, workspace: Path
+) -> None:
+    codex(homes, workspace, "x-1", "as an event")
+    (log,) = homes.of("codex").rglob("*.jsonl")
+    began = log.read_text(encoding="utf-8").splitlines()[0]
+    item = {"type": "UserMessage", "content": [{"type": "text", "text": "as an item"}]}
+    written(log, [json.loads(began), {"type": "event_msg", "payload": {"item": item}}])
+    assert [one[1] for one in homes.titles("codex")] == ["as an item"]
+
+
+def test_a_moment_that_names_no_zone_is_not_in_this_machine_s(
+    homes: Homes, workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said = {"type": "user", "cwd": str(workspace), "message": {"content": "one"}}
+    at = homes.of("claude") / "projects" / plain(workspace) / "c-1.jsonl"
+    written(at, [{**said, "timestamp": "1970-01-01T00:00:07"}], at=300)
+    with monkeypatch.context() as elsewhere:
+        elsewhere.setenv("TZ", "JST-9")
+        time.tzset()
+        try:
+            (one,) = homes.listed("claude")
+        finally:
+            elsewhere.undo()
+            time.tzset()
+    assert one["began"] == 7.0
 
 
 # ---------------------------------------------------------------- what cannot be read
