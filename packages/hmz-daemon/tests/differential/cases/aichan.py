@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from typing import TYPE_CHECKING, Any
 
@@ -13,6 +14,8 @@ from . import case
 from .chat import AGENT, ended, listens, waits, written
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sides import Session, Side
 
 #: A harness of the tests' own, which bubblewrap holds, as it does every one that she runs on.
@@ -62,6 +65,45 @@ def scripted(on: Side) -> None:
     on.program("scripted", "")
 
 
+def settled(on: Side) -> None:
+    """Has what both hosts do for this harness, each its own way, read the same.
+
+    Python has it in a process of its own: it keeps its sessions where that says, and calls her
+    tools itself, so that it is told of one that fails without what kind of failure that is. One
+    that asks for them over their server, as every other does, is told it by either.
+    """
+    for one in on.kept:
+        told = one.get("told", {})
+        match told.get("text", "").partition(": "):
+            case ("failed", _, why):
+                told["text"] = f"failed: {_failure(why)}"
+            case ("said", _, said) if said.startswith("{"):
+                told["text"] = {"said": json.loads(said)}
+    if on.side == "rust":
+        return
+    own = str(on.home / ".scripted")
+    kept: dict[str, Path] = {}
+    for record in (on.data / "hmz/chats").glob("*/*/chat.jsonl"):
+        text = record.read_text()
+        for line in map(json.loads, text.splitlines()):
+            if line["event"] == "opened" and line["where"] == own:
+                kept[line["session"]] = record.parent / "sessions/scripted"
+        record.write_text(text.replace(json.dumps(own), '"sessions/scripted"'))
+    for one in on.kept:
+        told = one.get("told", {})
+        if told.get("kept") == own:
+            told["kept"] = str(kept[told["session"]])
+
+
+def _failure(why: str) -> str:
+    """What a tool failed with, a call that is not as its schema says being told in one line."""
+    kind, found, rest = why.partition(": ")
+    if found and kind in {"Refused", "ValidationError"}:
+        return rest
+    wrong = re.findall(r"(?m)^(\S+)\n  (.*?) \[type=", why)
+    return "; ".join(f"{at}: {what}" for at, what in wrong) or why
+
+
 def reached(on: Side, preset: str, **scope: Any) -> None:
     """A conversation of a scope: what its tools reach, as she is told it, and what they do not."""
     scripted(on)
@@ -102,11 +144,17 @@ def reached(on: Side, preset: str, **scope: Any) -> None:
     says(client, at, [{"method": one, "params": of} for one, of in asked])
     client.call("aichan.list")
     client.call("chat.list")
+    for one in client.call("hosts.list")["held"]:
+        if one["workspace"] == str(other):
+            # The chat she started, whose agent is told of to whoever follows it.
+            client.call("epic.attach", workspace=str(other), slot=one["slot"])
+            client.until(listens)
     client.call("chat.say", **at, text="")
     client.until(ended)
     client.call("aichan.forget", id=made["id"])
     client.call("aichan.list")
     client.call("chat.list")
+    settled(on)
 
 
 def says(client: Session, at: dict[str, Any], calls: list[dict[str, Any]]) -> None:
@@ -165,6 +213,7 @@ def tools(on: Side) -> None:
     client.until(listens)
     client.call("chat.say", **at, text="")
     client.until(ended)
+    settled(on)
 
 
 @case(drives=True)
@@ -182,6 +231,9 @@ def attached(on: Side) -> None:
     def folded() -> bool:
         return client.call("aichan.list")["conversations"][0]["state"] == "folded"
 
+    # Whoever is attached keeps its host.
+    client.close()
+    client = on.session()
     waits(on, folded)
     client.call("aichan.rename", id=made["id"], title=" Of\ta \n name ")
     client.call("aichan.list")
@@ -191,3 +243,4 @@ def attached(on: Side) -> None:
     client.until(listens)
     client.call("chat.say", **at, text="")
     client.until(ended)
+    settled(on)
