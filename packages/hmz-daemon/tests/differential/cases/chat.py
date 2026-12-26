@@ -30,7 +30,7 @@ def listens(one: dict[str, Any]) -> bool:
     return one["type"] == "asked" and one["mode"] == "listen"
 
 
-@case(drives=True, due="the Python host of the built-in drivers")
+@case(drives=True, due="`chat.list`, the environments told and how a failed turn ends")
 def two_turns(on: Side) -> None:
     on.program("claude", standin())
     client = on.start()
