@@ -45,6 +45,17 @@ async fn closing_a_host_ends_the_chat_in_its_turn() {
     assert_eq!(had.host.status()["ended"]["how"], "stopped");
 }
 
+/// `envs`: where a chat works is listed from its start on, however soon its first turn is
+/// over.
+#[tokio::test]
+async fn where_a_chat_works_is_listed_before_its_first_turn_is_over() {
+    let had = Had::with(FakeAgent::new("Otter", []));
+    let alice = had.client();
+    had.starts("hello").await;
+    until("it listens", || !alice.of("asked").is_empty()).await;
+    assert_eq!(alice.last("envs")["envs"][0]["role"], "workspace");
+}
+
 /// REQ-DAEMON-016: a chat stopped before it began has no harness, and nothing is written down.
 #[tokio::test]
 async fn a_chat_stopped_before_it_began_runs_nothing() {

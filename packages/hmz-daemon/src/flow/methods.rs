@@ -263,7 +263,7 @@ impl Epic {
                 let said: EnvRewindParams = read(said)?;
                 let env = self.granted(&said.env, mixins::GIT, "rewind");
                 let env = env.map_err(fault)?;
-                let rewound = env.view.place.driver.rewind(&said.r#ref);
+                let rewound = env.view.place.driver.rewind(&said.r#ref, true);
                 rewound.await.map_err(fault)?;
                 written(NOTHING)
             }

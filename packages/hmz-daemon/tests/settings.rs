@@ -268,12 +268,14 @@ fn settings_written_by_hand_and_none_read_as_none() {
 #[test]
 fn settings_of_another_type_read_as_off_and_none() {
     let mut home = home(
-        "harness_sessions = \"yes\"\n\n[workspaces.\"$HERE\".flows.\"./f.py\".envs]\n\
+        "harness_sessions = \"yes\"\nenable_sentry = \"yes\"\n\n[workspaces.\"$HERE\".flows.\"./f.py\".envs]\n\
          near = \"local/x\"\nbox = [\"not\", \"one\"]\n",
     );
     let at = json!({ "workspace": home.here, "flow": "./f.py" });
     let said = home.does("settings.get", at);
     assert_eq!(said["harness_sessions"], json!(false));
+    // Neither yes nor no: whoever asks is still to be asked.
+    assert_eq!(said["reports"], Value::Null);
     assert_eq!(said["remembered"]["envs"], json!({}));
 }
 
@@ -418,6 +420,10 @@ fn settings_set_refuses_whole() {
         (
             remembered(json!({ "agents": {}, "budget": { "duration": "1h" } })),
             "remembered's budget's duration is in ISO 8601, as PT1H is.",
+        ),
+        (
+            remembered(json!({ "agents": {}, "budget": { "cost": -1 } })),
+            "remembered's budget is not one: cost: Input should be greater than or equal to 0.",
         ),
         (
             remembered(json!({ "agents": {}, "backup": ["no name"] })),
@@ -1178,6 +1184,16 @@ fn settings_remember_and_forget_a_flow() {
     let mut kept = remembered;
     kept["agents"] = json!({ "builder": "claude/opus:auto" });
     assert_eq!(second["remembered"], kept);
+    // What is off is not written: it is what a flow nothing was said of is.
+    for on in [true, false] {
+        let said = json!({ "agents": {}, "profile_flow": on, "profile_environment": on });
+        let said = home.does("settings.set", set(said))["remembered"].clone();
+        assert_eq!(
+            (&said["profile_flow"], &said["profile_environment"]),
+            (&json!(on), &json!(on))
+        );
+        assert_eq!(home.kept().contains("profile_"), on, "{}", home.kept());
+    }
     let gone = home.does("settings.forget", json!({ "workspace": here }));
     assert_eq!(gone["forgot"], json!(true));
     assert_eq!(gone["flow"], json!(""));
@@ -1211,6 +1227,9 @@ c = \"docker@local/x\"
     let said = home.does("settings.get", json!({ "workspace": here, "flow": "f" }));
     let envs = json!({ "a": "ssh@lab/x", "b": "ssh@[gpu]/x", "c": "docker/x" });
     assert_eq!(said["remembered"]["envs"], envs);
+    for method in ["accounts.list", "nous.list"] {
+        home.does(method, json!({}));
+    }
     assert_eq!(home.kept(), old);
     home.does("settings.set", json!({ "details": true }));
     let kept = home.kept();

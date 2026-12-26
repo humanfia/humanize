@@ -141,8 +141,10 @@ fn flows_on_offer_are_listed_where_they_are_from() {
     writes(
         &home.env.settings_toml(),
         &format!(
-            "[workspaces.\"{}\"]\nflow = \"@local/many:do\"\n",
-            home.workspace()
+            "[workspaces.\"{}\"]\nflow = \"@local/many:do\"\n\
+             [workspaces.\"{}\"]\nflow = \"@user/goal\"\n",
+            home.workspace(),
+            home.env.tmp.path().canonicalize().unwrap().display()
         ),
     );
     let _daemon = home.env.spawn_foreground();
@@ -204,7 +206,8 @@ fn flows_on_offer_are_listed_where_they_are_from() {
     );
     let first = format!("{}/goal is a flow called goal already", home.own.display());
     assert_eq!(whys[3], ("/zz/again", first.as_str()));
-    // With no workspace named, nobody's project flows are on offer.
+    // With no workspace named, nobody's project flows are on offer, and the one remembered is that
+    // of the home.
     let said = called(&mut client, "flows.list", json!({})).unwrap();
     let whose: Vec<&str> = said["flows"]
         .as_array()
@@ -213,7 +216,10 @@ fn flows_on_offer_are_listed_where_they_are_from() {
         .map(|one| one["whose"].as_str().unwrap())
         .collect();
     assert_eq!(whose, ["official", "theirs", "user"]);
-    assert_eq!((&said["skipped"], &said["flow"]), (&json!([]), &json!("")));
+    assert_eq!(
+        (&said["skipped"], &said["flow"]),
+        (&json!([]), &json!("@user/goal"))
+    );
     let gone = home.env.tmp.path().join("gone");
     let said = called(&mut client, "flows.list", json!({"workspace": gone})).unwrap();
     assert_eq!(said["flows"].as_array().unwrap().len(), 3);
@@ -1465,6 +1471,11 @@ async fn params_are_read_through_the_flow() {
 async fn a_flow_is_set_up_and_remembered() {
     let served = Served::new();
     served.installs();
+    flow(
+        &served.home.data.join("flows/chat"),
+        "chat",
+        &[("main", "")],
+    );
     let at = served.home.env.settings_toml();
     writes(
         &at,
@@ -1529,6 +1540,12 @@ async fn a_flow_is_set_up_and_remembered() {
             json!({"budget": {}}),
             400,
             "@user/goal needs at least one limit on what it may spend.",
+        ),
+        // One of the name a chat goes by is a flow like another.
+        (
+            json!({"flow": "@user/chat", "budget": {}}),
+            400,
+            "@user/chat needs at least one limit on what it may spend.",
         ),
         // Neither says how much may be spent.
         (
@@ -1890,7 +1907,7 @@ fn coding_agents_are_told_of_with_their_accounts() {
         "asks": [{"env": "WHOLE_KEY", "about": "the key", "secret": true}]}]);
     let whole = json!({"profile": {"swarms": true, "ways": ways}, "models": {"advisory": ["big"]}});
     let whole = install("whole", 1, whole);
-    let half = json!({"models": {"advisory": ["some"]}});
+    let half = json!({"models": {"advisory": ["some"]}, "profile": {"swarms": true}});
     fs::write(install("half", 2, half).0.join("missing"), "").unwrap();
     let gone = json!({"install": {"programless": false}, "profile": {"swarms": true}});
     install("no-such-program", 3, gone);
@@ -1931,9 +1948,15 @@ fn coding_agents_are_told_of_with_their_accounts() {
     });
     // With no Python of Humanize's there is none to install a package into.
     assert_eq!(said["adding"], Value::Object(Map::from_iter(adding)));
-    assert_eq!(said["swarms"], json!(["whole"]));
+    // One whose driver lacks something could work in swarms as well once it is added.
+    assert_eq!(said["swarms"], json!(["whole", "half"]));
     // Whether one may be chosen by nobody is asked of the very workspace.
     let at = home.env.workspace.canonicalize().unwrap();
+    let asked = whole.asked("install.check").pop();
+    assert_eq!(asked, Some(json!({"workspace": at})));
+    // And of the home where none is named.
+    called(&mut client, "flows.backends", json!({})).unwrap();
+    let at = home.env.tmp.path().canonicalize().unwrap();
     let asked = whole.asked("install.check").pop();
     assert_eq!(asked, Some(json!({"workspace": at})));
 }
@@ -2519,7 +2542,7 @@ async fn one_clone_is_made_for_two_at_once() {
         let asked = root.path().join("asked");
         // It is told nothing but where git and what git needs is.
         let said = format!(
-            "#!/bin/sh\necho \"$1\" >> '{}'\nPATH=\"${{PATH#*:}}\" exec git \"$@\"\n",
+            "#!/bin/sh\necho \" $* \" >> '{}'\nPATH=\"${{PATH#*:}}\" exec git \"$@\"\n",
             asked.display()
         );
         writes(&git, &said);
@@ -2544,7 +2567,7 @@ async fn one_clone_is_made_for_two_at_once() {
     let (one, other) = tokio::join!(served.finds(&named, None), served.finds(&named, None));
     assert_eq!(one.unwrap().at, other.unwrap().at);
     let asked = fs::read_to_string(log).unwrap();
-    let clones = asked.lines().filter(|one| *one == "clone").count();
+    let clones = asked.lines().filter(|one| one.contains(" clone ")).count();
     assert_eq!(clones, 1, "{asked}");
 }
 

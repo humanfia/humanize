@@ -1,6 +1,7 @@
 //! The daemon itself: its sockets, its record, and how it comes and goes.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
@@ -30,11 +31,16 @@ pub const TICK: Duration = Duration::from_millis(100);
 
 /// How long the calls still being carried out as the daemon stops are given to be given up, and the
 /// drivers it asked to end. One that takes longer goes on with that for nobody.
-const STOPPING: Duration = Duration::from_secs(5);
+pub const STOPPING: Duration = Duration::from_secs(5);
 
 /// How long the lock of a daemon that has gone may stay held, and how often it is tried.
 const LEFT: Duration = Duration::from_secs(2);
 const LOOKED: Duration = Duration::from_millis(10);
+
+/// How long a daemon that is there and serves nobody is waited for: one about to, or one that is
+/// going, which may give the worker of a flow a while first. Elsewhere than on Linux another
+/// program may have its number by now, and be waited for in its place.
+const GOING: Duration = Duration::from_secs(if cfg!(target_os = "linux") { 30 } else { 8 });
 
 /// Serves this machine until it is told to stop, or, where not `kept`, until nobody is left, and
 /// gives the status to end with. `ready` is called once it listens and has taken on the runners
@@ -84,7 +90,7 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
         places.daemon_log(),
     ]));
     let served = AtomicBool::new(false);
-    let mut cut_short = false;
+    let (mut cut_short, mut patience) = (false, STOPPING);
     let status = {
         let adopts = async {
             app.hosts.adopted().await;
@@ -93,7 +99,11 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
         };
         let idle = (!kept).then(Idle::default);
         tokio::select! {
-            ((), ()) = async { tokio::join!(adopts, takes(&app, own, idle)) } => 0,
+            ((), ()) = async { tokio::join!(adopts, takes(&app, own, idle)) } => {
+                // What there was to wait for has been, with a client served all the while.
+                patience = Duration::ZERO;
+                0
+            }
             () = ingress::takes(app.clone(), untrusted) => 0,
             () = comes(&mut terminated) => 0,
             () = comes(&mut interrupted) => {
@@ -124,35 +134,67 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
     going.stops();
     let harnesses = app.part::<Drivers>();
     let gone = async { tokio::join!(going.ended(), harnesses.close(), asked::closes(&app)) };
-    let _ = tokio::join!(workers.end(), tokio::time::timeout(STOPPING, gone));
+    let _ = tokio::join!(workers.end(), tokio::time::timeout(patience, gone));
     let _ = tokio::task::spawn_blocking(move || app.part::<Log>().closes()).await;
     Ok(status)
 }
 
-/// Takes the one daemon of this machine, refused at once where another says it runs. The lock of
-/// one that was killed is held by what it was starting, until that is exec'd: waited for a while
-/// where nobody says it is theirs.
+/// Takes the one daemon of this machine, refused at once where another serves. One that is there
+/// and does not is waited for, as whoever had this one started has nobody else to ask. The lock of
+/// one that has gone is held by what it was starting, until that is exec'd: waited for a while
+/// from when somebody last said it was theirs.
 async fn alone(places: &Places) -> anyhow::Result<FileLock> {
-    let until = Instant::now() + LEFT;
+    let since = Instant::now();
+    let mut owned = since;
     let at = places.daemon_lock();
     loop {
         if let Some(lock) = FileLock::try_exclusive(&at)? {
             lock.owns();
             return Ok(lock);
         }
-        if let Some(pid) = FileLock::owner(&at) {
-            bail!("a daemon is already running (pid {pid})");
-        }
-        if Instant::now() > until {
-            // On Linux one of these would have been found. Elsewhere its record is all there is.
-            let pid = match cfg!(target_os = "linux") {
-                true => None,
-                false => hosts::recorded(&places.daemon_json())["pid"].as_i64(),
-            };
+        // Elsewhere than on Linux its record is all there is.
+        let pid = match cfg!(target_os = "linux") {
+            true => FileLock::owner(&at),
+            false => recorded(places).filter(|pid| is_there(*pid)),
+        };
+        let is_over = match pid {
+            Some(_) => {
+                owned = Instant::now();
+                since.elapsed() > GOING || is_served(places).await
+            }
+            None => owned.elapsed() > LEFT,
+        };
+        if is_over {
             let pid = pid.map_or("None".to_owned(), |pid| pid.to_string());
             bail!("a daemon is already running (pid {pid})");
         }
         tokio::time::sleep(LOOKED).await;
+    }
+}
+
+/// Who the last daemon that wrote its record was.
+fn recorded(places: &Places) -> Option<i32> {
+    let pid = hosts::recorded(&places.daemon_json())["pid"].as_i64()?;
+    i32::try_from(pid).ok().filter(|pid| *pid > 0)
+}
+
+fn is_there(pid: i32) -> bool {
+    let asked = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None);
+    asked != Err(nix::errno::Errno::ESRCH)
+}
+
+/// Whether anybody listens where a client looks for the daemon.
+async fn is_served(places: &Places) -> bool {
+    let Ok(at) = reached(&places.daemon_sock()) else {
+        return false;
+    };
+    match UnixStream::connect(&at.at).await {
+        Ok(_) => true,
+        // One with more clients than it has taken in yet refuses in another way.
+        Err(why) => !matches!(
+            why.kind(),
+            ErrorKind::NotFound | ErrorKind::ConnectionRefused
+        ),
     }
 }
 

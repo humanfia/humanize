@@ -62,10 +62,13 @@ fn ended(child: &mut Child, within: Duration) -> ExitStatus {
 /// `run` where it is not to start: how it ended, and why it said it did.
 fn refused(env: &IsolatedEnv) -> (Option<i32>, String) {
     let mut command = env.cmd();
-    command.arg("run").stdout(Stdio::null());
+    command.arg("run").stdout(Stdio::piped());
     let mut daemon = DaemonGuard(command.stderr(Stdio::piped()).spawn().unwrap());
     let status = ended(&mut daemon.0, Duration::from_secs(5));
     let mut why = String::new();
+    let mut said = daemon.0.stdout.take().unwrap();
+    said.read_to_string(&mut why).unwrap();
+    assert_eq!(why, "", "what is wrong is said on stderr alone");
     let mut said = daemon.0.stderr.take().unwrap();
     said.read_to_string(&mut why).unwrap();
     (status.code(), why)
@@ -324,6 +327,38 @@ fn req_daemon_015_a_lock_that_stays_held() {
     assert_eq!(status.code(), Some(0));
 }
 
+/// REQ-DAEMON-015: the lock of a daemon that went only after a while may stay held for a moment
+/// too, by what it was starting, and is waited for as long as that of one that went at once.
+#[test]
+#[cfg(target_os = "linux")]
+fn req_daemon_015_one_that_was_slow_to_go_does_not_keep_the_next_from_starting() {
+    let env = IsolatedEnv::new();
+    let lock = held(&env);
+    let owns = |how: libc::c_int| {
+        let whole = libc::flock {
+            l_type: how as libc::c_short,
+            l_whence: libc::SEEK_SET as libc::c_short,
+            l_start: 0,
+            l_len: 0,
+            l_pid: 0,
+        };
+        nix::fcntl::fcntl(&*lock, nix::fcntl::FcntlArg::F_SETLK(&whole)).unwrap();
+    };
+    owns(libc::F_WRLCK);
+    let mut command = env.cmd();
+    command.arg("run").stdout(Stdio::null());
+    let mut daemon = DaemonGuard(command.spawn().unwrap());
+    tries_again(&env);
+    // Longer than a lock is waited for that nobody says is theirs.
+    std::thread::sleep(HELD + HELD / 4);
+    tries_again(&env);
+    owns(libc::F_UNLCK);
+    tries_again(&env);
+    drop(lock);
+    daemon.comes_up(&env.sock());
+    local(&env).does("hosts.list", json!({}));
+}
+
 /// Who has said the lock of a home to be its own.
 #[cfg(target_os = "linux")]
 fn owner(env: &IsolatedEnv) -> Option<i32> {
@@ -434,16 +469,31 @@ fn stopping(env: &IsolatedEnv, how: i32) -> (DaemonGuard, std::io::PipeReader) {
 }
 
 /// hmz-daemon(1), `run`: it is a second interrupt that ends it at once, and one that comes while
-/// a terminate is carried out leaves nothing behind.
+/// a terminate is carried out, or another terminate, leaves nothing behind.
 #[test]
-fn req_daemon_015_an_interrupt_after_a_terminate_is_let_be() {
+fn req_daemon_015_a_signal_after_a_terminate_is_let_be() {
+    let env = IsolatedEnv::new();
+    for again in [libc::SIGINT, libc::SIGTERM] {
+        let (mut daemon, unread) = stopping(&env, libc::SIGTERM);
+        signals(i64::from(daemon.0.id()), again);
+        assert_eq!(ended(&mut daemon.0, Duration::from_secs(5)).code(), Some(0));
+        for one in [env.sock(), env.ingress_sock(), env.daemon_json()] {
+            assert!(!one.exists(), "{} is left", one.display());
+        }
+        drop(unread);
+    }
+}
+
+/// REQ-DAEMON-015: a daemon that is going serves nobody, and keeps none from starting: the next
+/// waits for it, and takes its place.
+#[test]
+fn req_daemon_015_one_started_as_another_goes_takes_its_place() {
     let env = IsolatedEnv::new();
     let (mut daemon, unread) = stopping(&env, libc::SIGTERM);
-    signals(i64::from(daemon.0.id()), libc::SIGINT);
-    assert_eq!(ended(&mut daemon.0, Duration::from_secs(5)).code(), Some(0));
-    for one in [env.sock(), env.ingress_sock(), env.daemon_json()] {
-        assert!(!one.exists(), "{} is left", one.display());
-    }
+    let next = Detached::start(&env, |_| ());
+    assert_eq!(next.said, "listening\n");
+    assert_eq!(ended(&mut daemon.0, HELD).code(), Some(0));
+    local(&env).does("hosts.list", json!({}));
     drop(unread);
 }
 
@@ -559,7 +609,10 @@ fn req_daemon_015_a_long_way_to_its_sockets() {
     client.hello();
     let workspace = env.workspace.to_string_lossy().into_owned();
     client.does("hosts.open", json!({"workspace": workspace}));
+    let held = client.does("hosts.list", json!({}));
+    let runner = held["held"][0]["pid"].as_i64().unwrap();
     client.does("hosts.stop", json!({"workspace": workspace}));
+    eventually("the runner goes", 10, || !runs(runner));
 }
 
 /// REQ-DAEMON-027: 2 seconds after its last session went it goes, its files with it.

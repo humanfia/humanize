@@ -75,7 +75,10 @@ async fn a_session_named_again_is_a_fork_only_of_what_it_carries_on() {
     assert_eq!(bench.record.sessions().len(), 2);
     assert_eq!(bench.turn(&session, "echo d").await, text("d"));
     bench.turn(&session, "die").await.unwrap_err();
-    assert_eq!(session.relocate(placed("/beside")).await, Ok(true));
+    assert_eq!(
+        session.relocate(placed(&bench.at("beside"))).await,
+        Ok(true)
+    );
     assert_eq!(bench.turn(&session, "echo e").await, text("e"));
     let kept = bench.record.sessions();
     let parents: Vec<_> = kept.iter().map(|one| one.parent.as_str()).collect();
@@ -301,7 +304,10 @@ async fn req_hrndrv_025_a_session_is_moved() {
     assert_eq!(session.relocate(placed(&bench.at("work"))).await, Ok(false));
     assert!(bench.asked("double", "session.move").is_empty());
 
-    assert_eq!(session.relocate(placed("/elsewhere")).await, Ok(true));
+    assert_eq!(
+        session.relocate(placed(&bench.at("beside"))).await,
+        Ok(true)
+    );
     assert_eq!(session.id(), None);
     assert_eq!(bench.turn(&session, "echo b").await, text("b"));
     let line = bench.record.sessions().pop().unwrap();
@@ -309,9 +315,15 @@ async fn req_hrndrv_025_a_session_is_moved() {
     assert_eq!(line.parent, was);
     assert_ne!(line.ident, was);
 
-    let refused = session.relocate(placed("/nowhere")).await.unwrap_err();
+    let refused = session
+        .relocate(placed(&bench.at("nowhere")))
+        .await
+        .unwrap_err();
     assert_eq!(refused.kind, "UnsupportedOperation");
-    assert_eq!(session.relocate(placed("/elsewhere")).await, Ok(false));
+    assert_eq!(
+        session.relocate(placed(&bench.at("beside"))).await,
+        Ok(false)
+    );
 }
 
 /// What a conversation is opened with, as its harness driver is told.
@@ -369,7 +381,10 @@ async fn an_agent_closes_its_sessions() {
     for refused in [
         session.steer("a", true).await,
         session.interject("a").await,
-        session.relocate(placed("/elsewhere")).await.map(drop),
+        session
+            .relocate(placed(&bench.at("beside")))
+            .await
+            .map(drop),
     ] {
         assert_eq!(refused.unwrap_err().message, "the session is closed");
     }

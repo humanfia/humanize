@@ -18,6 +18,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::os::fd::AsRawFd as _;
 use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -222,8 +223,15 @@ impl FlowOps {
                 let exe = crate::transport::ship::myself()
                     .map_err(|e| refuse(-32603, format!("cannot locate coganchor binary: {e}")))?;
                 let mut c = Command::new(exe);
-                // What puts the fence up keeps this node's own environment, by which it finds
-                // what the fence keeps out: the worker's reaches the worker alone.
+                // Started in the worker's directory, where what is relative would lead elsewhere.
+                for name in ["HOME", "HUMANIZE_HOME"] {
+                    let own = std::env::var_os(name).filter(|own| !own.is_empty());
+                    if let Some(own) = own.map(PathBuf::from).filter(|own| own.is_relative()) {
+                        c.env(name, std::path::absolute(own).map_err(started)?);
+                    }
+                }
+                // What puts the fence up keeps this node's own environment, by which it finds what
+                // the fence keeps out, beside what the worker's names.
                 let at = std::path::absolute(cwd.as_deref().unwrap_or(".")).map_err(started)?;
                 let env: Vec<_> = env.into_iter().collect();
                 let handing = seat::handing(&mut c, &env, &at).map_err(started)?;

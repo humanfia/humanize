@@ -161,19 +161,19 @@ The flame view and slices table measure the selected stretch of time, or the vis
 
 ## Read a trace from the command line {#from-the-command-line}
 
-`hmz epic timeline NAME` prints what Exomyth draws: one line per process, and under it one line per track with its span count. `NAME` is the epic's name, as `hmz epic list` prints it.
+`hmz run timeline NAME` prints what Exomyth draws: one line per process, and under it one line per track with its span count. `NAME` is the epic's name, as `hmz run list` prints it.
 
 ```console
-$ hmz epic timeline 20261012T091500.123Z-1a2b3c --spans
-$ hmz epic span 20261012T091500.123Z-1a2b3c 42
+$ hmz run timeline 20261012T091500.123Z-1a2b3c --spans
+$ hmz run span 20261012T091500.123Z-1a2b3c 42
 ```
 
 | Command | What it does |
 | --- | --- |
-| `hmz epic timeline NAME` | Prints the processes and tracks, with start and end in seconds. |
+| `hmz run timeline NAME` | Prints the processes and tracks, with start and end in seconds. |
 | `--spans` | Also prints every span under its track: id, start, duration, category, name. |
-| `hmz epic span NAME ID` | Prints one span whole, with what it carried: a model call's prompt and answer, a tool call's input and output. |
-| `hmz epic trace NAME` | Prints each session and its actions in order, without the layout. |
+| `hmz run span NAME ID` | Prints one span whole, with what it carried: a model call's prompt and answer, a tool call's input and output. |
+| `hmz run trace NAME` | Prints each session and its actions in order, without the layout. |
 
 Span ids hold for one layout of the timeline. While an epic runs, it is laid out again on each read; pass `--layout` with the `layout` of the timeline you read the id from, and the daemon refuses if it has changed. Add `--json` for the whole document. See [The hmz command](../reference/cli.md#hmz-run).
 

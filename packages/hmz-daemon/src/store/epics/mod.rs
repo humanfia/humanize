@@ -125,14 +125,22 @@ pub trait Harnesses: Send + Sync {
     /// The harness of a name or an alias: None where there is none, and why where its driver
     /// does not say.
     fn named(&self, name: &str) -> Result<Option<Harness>, String>;
+
+    /// All that the harness of a name was here for as long as this process runs, as it is now the
+    /// first: a session was logged as any of them says.
+    fn been(&self, name: &str) -> Vec<Harness> {
+        self.named(name).ok().flatten().into_iter().collect()
+    }
 }
 
-/// Every file a session was logged to, by where it is under [`epic::where_kept`]. Of a harness
-/// that is not known, those alone that an early release kept in the epic itself.
-pub fn logs(epic: &Path, one: &Kept, harness: Option<&Harness>) -> BTreeMap<String, PathBuf> {
-    let unknown = Harness::default();
-    let harness = harness.unwrap_or(&unknown);
-    epic::logs(epic, one, &harness.profile, &harness.home)
-        .into_iter()
-        .collect()
+/// Every file a session was logged to, by where it is under [`epic::where_kept`], as any of what
+/// its harness has `been` says. Of a harness that is not known, those alone that an early release
+/// kept in the epic itself.
+pub fn logs(epic: &Path, one: &Kept, been: &[Harness]) -> BTreeMap<String, PathBuf> {
+    let unknown = [Harness::default()];
+    let been = if been.is_empty() { &unknown } else { been };
+    let all = been
+        .iter()
+        .flat_map(|harness| epic::logs(epic, one, &harness.profile, &harness.home));
+    all.collect()
 }

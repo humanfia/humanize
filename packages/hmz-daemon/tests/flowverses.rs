@@ -71,7 +71,8 @@ fn put(at: &Path, text: &str) {
 fn flow(at: &Path, id: &str) {
     let text = format!(
         "format = \"0\"\ntype = \"flow\"\nid = \"{id}\"\nname = \"The {id}\"\n\
-         [entries.main]\nfunction = \"__init__:main\"\n"
+         [entries.main]\nfunction = \"__init__:main\"\nname = \"Review\"\n\
+         description = \"Reviews\"\n"
     );
     put(&at.join("hmz.toml"), &text);
 }
@@ -146,6 +147,10 @@ fn req_daemon_042_the_newest_release_is_installed_where_none_is_named() {
     let said = install("v1.2.0");
     let update = json!({ "flow": "@theirs/x", "from": "v1.2.0", "to": "v1.10.0" });
     assert_eq!(said["updates"], json!([update]));
+    // Each entry point is told of as it says of itself.
+    let listed = client.does("flowverses.get", json!({ "name": "theirs" }));
+    let entry = json!({ "key": "main", "name": "Review", "description": "Reviews" });
+    assert_eq!(listed["flows"][0]["entries"], json!([entry]));
     let said = client.does("flowverses.uninstall", json!({ "flow": "@theirs/x" }));
     assert_eq!(
         (&said["said"], &said["installed"]),

@@ -198,7 +198,7 @@ impl Hosted {
         if !self.older {
             return Ok(());
         }
-        let mut stop = format!("hmz host stop -w {}", quoted(&self.workspace));
+        let mut stop = format!("hmz run quit -w {}", quoted(&self.workspace));
         if !self.slot.is_empty() {
             stop.push_str(&format!(" --slot {}", quoted(&self.slot)));
         }
@@ -350,7 +350,7 @@ fn quoted(word: &str) -> String {
 }
 
 /// What a host answered without its `ok`; refused with the code and data it says, 409 without.
-fn accepted(answer: Value) -> Result<Value, RpcError> {
+pub(super) fn accepted(answer: Value) -> Result<Value, RpcError> {
     let Value::Object(mut answer) = answer else {
         return Err(RpcError::conflict("no answer"));
     };

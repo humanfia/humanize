@@ -651,9 +651,9 @@
    "text": "ask a harness which models it runs as an account"
   },
   {
-   "wants": "paragraph for `hmz account models`, saying all of this and nothing more: Asks the harness which models it runs as the account, and keeps the answer: it is what `hmz account list` and `hmz nous list` show from then on.",
+   "wants": "paragraph for `hmz account models`, saying all of this and nothing more: Asks the harness which models it runs as the account, and keeps the answer: it is what `hmz account list` and `hmz agent list` show from then on.",
    "where": "paragraph of --help; may run to 60 words; keep every fact",
-   "text": "Asks the harness which models it runs as the account, and keeps the answer: it is what `hmz account list` and `hmz nous list` show from then on."
+   "text": "Asks the harness which models it runs as the account, and keeps the answer: it is what `hmz account list` and `hmz agent list` show from then on."
   },
   {
    "wants": "what `hmz account models` prints as text: One model per line, or `No models listed`.",

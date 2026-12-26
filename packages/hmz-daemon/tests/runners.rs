@@ -762,8 +762,8 @@ fn req_daemon_025_an_earlier_runner_is_given_no_start() {
         .to_owned();
     let older = |slot: &str| {
         format!(
-            "The host (pid {}) runs an earlier release of hmz, so once its runs end, run `hmz host \
-             stop -w {workspace} --slot {slot}` on the daemon's machine ({machine}) and retry.",
+            "The host (pid {}) runs an earlier release of hmz, so once its runs end, run `hmz run \
+             quit -w {workspace} --slot {slot}` on the daemon's machine ({machine}) and retry.",
             std::process::id()
         )
     };
@@ -856,6 +856,10 @@ fn req_daemon_025_an_earlier_runner_is_given_no_start() {
         for method in ["ask", "stop"] {
             assert!(runner.was_asked(method).is_none(), "it was asked {method}");
         }
+        // What the refusal says to run reaches it, whatever its release: `hmz run quit`.
+        client.does("epic.quit", json!({"sub": sub}));
+        let asked = runner.was_asked("ask").unwrap();
+        assert_eq!(asked["said"], json!({"do": "quit"}), "{asked}");
         client.does("epic.detach", json!({"sub": sub}));
     }
 }
@@ -885,9 +889,30 @@ fn req_daemon_025_a_host_that_does_not_answer() {
     assert_eq!(status["pid"], json!(std::process::id()));
     assert_eq!(status["attached"], json!(0));
     assert_eq!(status["state"], Value::Null);
+    // What the daemon knows of it is said all the same.
+    let known = json!({
+        "workspace": home.workspace(), "started": "2026-01-02T03:04:05Z", "kind": "host",
+        "protocol": PROTOCOL, "slot": "", "flows": [], "calls": [], "pending": [], "clients": [],
+    });
+    for (key, one) in known.as_object().unwrap() {
+        assert_eq!(status[key], *one, "{key}: {status}");
+    }
     assert_eq!(detached["error"]["code"], json!(-32603), "{detached}");
     assert_eq!(running["result"], json!({"running": []}));
     runner.hangs_up();
+}
+
+/// openrpc.json `Slot`: a bare `chat:` is a new conversation's, where one may be made, and no host
+/// there is.
+#[test]
+fn a_new_conversation_is_no_host_there_is() {
+    let home = Home::new();
+    for method in ["hosts.status", "hosts.detach", "hosts.stop"] {
+        let at = json!({"workspace": home.workspace(), "slot": "chat:"});
+        let no = home.client().call(method, at);
+        let why = json!({"code": 400, "message": "chat: is not a slot."});
+        assert_eq!(no["error"], why, "{method}");
+    }
 }
 
 /// REQ-DAEMON-026: the clients of a killed runner are told, and its host is no longer held.
@@ -1077,15 +1102,28 @@ fn req_daemon_019_a_start_taken_is_not_reserved() {
     let at = home.records().pop().unwrap();
     let mut record: Map<String, Value> =
         serde_json::from_slice(&std::fs::read(&at).unwrap()).unwrap();
-    for data in [json!("/another/store"), json!("relative"), Value::Null] {
+    let mut says = |data: Value| {
         record.insert("data".into(), data);
-        std::fs::write(&at, Value::Object(record.clone()).to_string()).unwrap();
+        Value::Object(record.clone()).to_string()
+    };
+    for written in [
+        says(json!("/another/store")),
+        says(json!("relative")),
+        says(Value::Null),
+        "not a record".to_owned(),
+    ] {
+        std::fs::write(&at, written).unwrap();
         refused(
             &client.call("epic.attach", said("", "attempt-last")),
             409,
             another,
         );
     }
+    // This store is this store, whichever way there it is said by.
+    let spelt = home.env.tmp.path().join("spelt");
+    std::os::unix::fs::symlink(home.env.data.join("hmz"), &spelt).unwrap();
+    std::fs::write(&at, says(json!(spelt))).unwrap();
+    client.does("epic.attach", said("", "attempt-last"));
 }
 
 /// REQ-DAEMON-019: a start is handed to its host under the name its frontend reserved, by its
@@ -1486,4 +1524,171 @@ fn req_daemon_019_figures_price_each_request_as_it_was_served() {
     assert_eq!(spent_on(&said, 2), free);
     let bill = said["tally"][1].as_str().unwrap();
     assert!(bill.starts_with("$35.06") && !bill.contains('+'), "{said}");
+}
+
+/// A home whose workspace is a repository, with a run in it going that nothing works in, and how
+/// to ask to rewind it.
+struct Rewound {
+    home: Home,
+    client: RpcClient,
+    asks: Value,
+}
+
+impl Rewound {
+    fn new() -> Self {
+        let home = Home::with_double();
+        let work = &home.env.workspace;
+        for args in [
+            &["init", "-q"][..],
+            &[
+                "-c",
+                "user.name=A",
+                "-c",
+                "user.email=a@example.com",
+                "commit",
+                "-qm",
+                "a",
+                "--allow-empty",
+            ],
+        ] {
+            let mut git = std::process::Command::new("git");
+            let ran = git.args(args).current_dir(work).status();
+            assert!(ran.unwrap().success(), "{args:?}");
+        }
+        let mut client = home.client();
+        let at = json!({"workspace": home.workspace()});
+        let sub = client.does("epic.attach", at)["sub"].clone();
+        let given = common::flows::tasked(&home.env, &sub, "wait");
+        client.does("epic.start", given);
+        common::flows::waits(&home.env);
+        let envs = until(&mut client, &sub, |one| {
+            one["type"] == "envs" && one["envs"].as_array().is_some_and(|some| !some.is_empty())
+        });
+        let env = envs.last().unwrap()["envs"][0]["id"].clone();
+        let asks = json!({"sub": sub, "env": env, "ref": "HEAD"});
+        Self { home, client, asks }
+    }
+
+    fn asks(&mut self) -> Value {
+        let patient = Some(Duration::from_secs(20));
+        self.client
+            .reader
+            .get_ref()
+            .set_read_timeout(patient)
+            .unwrap();
+        self.client.call("env.git.rewind", self.asks.clone())
+    }
+}
+
+/// REQ-DAEMON-034: another host has its turns wait for a rewind, and is let go on after; and one
+/// that does not say whether a turn of its is open there counts as one that has.
+#[test]
+fn req_daemon_034_every_other_host_is_asked_before_a_rewind() {
+    let mut rewound = Rewound::new();
+    let workspace = rewound.home.workspace();
+    let pid = std::process::id();
+    assert_eq!(rewound.asks()["result"], json!({}));
+
+    let working = Arc::new(Mutex::new(json!([])));
+    let says = working.clone();
+    let idles = idle(json!({}));
+    let answers: Answers = Box::new(move |played, method, params| match method {
+        "hold" => Some(json!({ "working": *says.lock().unwrap() })),
+        _ => idles(played, method, params),
+    });
+    let said = hello(&rewound.home, "exec:01", json!({}));
+    let runner = Played::dials(&rewound.home, "runner", said, answers).unwrap();
+    assert_eq!(rewound.asks()["result"], json!({}));
+    let held = runner.was_asked("hold").unwrap();
+    assert_eq!(
+        held["on"],
+        json!({"driver": "local", "provider": "", "target": null})
+    );
+    waits("the host let go on", || {
+        runner.was_asked("unhold").is_some()
+    });
+    assert_eq!(runner.was_asked("unhold").unwrap()["hold"], held["hold"]);
+
+    *working.lock().unwrap() = json!([{"role": "scribe", "workdir": workspace}]);
+    let why = "scribe is working here; stop it first";
+    refused(&rewound.asks(), 409, why);
+    *working.lock().unwrap() = json!([{"role": "scribe", "workdir": "/"}]);
+    assert_eq!(rewound.asks()["result"], json!({}));
+    runner.hangs_up();
+
+    // One that does not answer.
+    let said = hello(&rewound.home, "exec:02", json!({}));
+    let runner = Played::dials(&rewound.home, "runner", said, Box::new(|_, _, _| None)).unwrap();
+    let why = format!(
+        "The host of {workspace} (pid {pid}) does not answer, so whether a turn of its is open \
+         here is not known, and nothing is rewound."
+    );
+    refused(&rewound.asks(), 409, &why);
+    waits("the host let go on", || {
+        runner.was_asked("unhold").is_some()
+    });
+    runner.hangs_up();
+}
+
+/// REQ-DAEMON-034: a host of an earlier release, which cannot say where its turns are, counts as
+/// one with a turn open there for as long as it runs something.
+#[test]
+fn req_daemon_034_an_earlier_host_counts_while_it_runs_something() {
+    let mut rewound = Rewound::new();
+    for (n, status, is_working) in [
+        (1, json!({}), false),
+        (2, json!({"state": "running"}), true),
+        (3, json!({"state": "stopping"}), true),
+        (4, json!({"state": "running", "turn": "running"}), true),
+        (5, json!({"state": "running", "turn": "done"}), false),
+    ] {
+        let stream = UnixStream::connect(rewound.home.env.sock()).unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut writer = stream.try_clone().unwrap();
+        let mut says = move |said: Value| {
+            let _ = writer.write_all(format!("{said}\n").as_bytes());
+        };
+        let client = json!({"protocol": PROTOCOL, "client": {"name": "old", "kind": "runner"}});
+        let slot = format!("exec:0{n}");
+        let own = hello(&rewound.home, &slot, json!({"version": "0.0.1"}));
+        for (id, method, params) in [(1, "session.hello", client), (2, "runners.hello", own)] {
+            says(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            assert!(!line.contains("\"error\""), "{line}");
+        }
+        let plays = std::thread::spawn(move || {
+            for line in reader.lines() {
+                let Ok(line) = line else { return };
+                let said: Value = serde_json::from_str(&line).unwrap();
+                let Some(id) = said.get("id").filter(|_| said["method"].is_string()) else {
+                    continue;
+                };
+                let mut answer = json!({"jsonrpc": "2.0", "id": id});
+                if said["method"] == "status" {
+                    answer["result"] = json!({"state": "idle"});
+                    for (key, one) in status.as_object().unwrap() {
+                        answer["result"][key] = one.clone();
+                    }
+                } else {
+                    let why = json!({"code": -32601, "message": "There is no such method."});
+                    answer["error"] = why;
+                }
+                says(answer);
+            }
+        });
+        if is_working {
+            let why = format!(
+                "The host of {} (pid {}) runs an earlier release of hmz, which cannot tell \
+                 whether a turn of its is open here; rewind once what it runs has ended.",
+                rewound.home.workspace(),
+                std::process::id()
+            );
+            refused(&rewound.asks(), 409, &why);
+        } else {
+            assert_eq!(rewound.asks()["result"], json!({}), "{n}");
+        }
+        stream.shutdown(std::net::Shutdown::Both).unwrap();
+        plays.join().unwrap();
+    }
 }

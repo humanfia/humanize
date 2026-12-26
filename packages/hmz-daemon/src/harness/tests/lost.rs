@@ -72,8 +72,11 @@ async fn req_hrndrv_028_a_conversation_its_cli_does_not_have_is_lost() {
     assert_eq!(failed.unwrap_err().lost, None);
     assert!(bench.turn(&session, "die").await.is_err());
     let written = bench.record.sessions().len();
+    lock(&bench.heard.lines).push("a line".into());
     for _ in 0..2 {
         let refused = bench.turn(&session, "echo b").await.unwrap_err();
+        // What was to go with it waits for a turn that somebody is given.
+        assert_eq!(*lock(&bench.heard.lines), ["a line"]);
         assert_eq!(refused.kind, "SessionError");
         assert_eq!(refused.message, gone(&session));
         assert!(refused.fields.get("lost").is_none());
@@ -213,4 +216,66 @@ async fn req_daemon_043_a_turn_with_nothing_tried_fails_where_its_conversation_i
         assert!(!lost.asked && lost.went.is_none());
         assert_eq!(asked(), before);
     }
+}
+
+/// REQ-HRNDRV-017, REQ-DAEMON-043: a fork of a conversation its CLI does not have fails, and no
+/// other route answers it with nothing of what was said.
+#[tokio::test]
+async fn req_hrndrv_017_a_fork_of_a_lost_conversation_fails() {
+    let bench = bench(PLAIN, &[take(PLAIN), take("other/n:low")], "missing");
+    let agent = bench.agent(PLAIN).await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    let pid = std::fs::read_to_string(bench.package("plain").join("pid")).unwrap();
+    // SAFETY: a plain system call, of a process of this test.
+    assert_eq!(
+        unsafe { libc::kill(pid.parse().unwrap(), libc::SIGKILL) },
+        0
+    );
+    let process = Path::new("/proc").join(pid);
+    waited("end of the driver", || !process.exists()).await;
+    let forks = Opening {
+        fork_of: Some(session.clone()),
+        ..bench.opening()
+    };
+    let fork = agent.open(forks).await.unwrap();
+    for _ in 0..2 {
+        let failed = bench.turn(&fork, "echo b").await.unwrap_err();
+        assert_eq!(
+            (&*failed.kind, &*failed.message),
+            ("SessionError", &*gone(&session))
+        );
+    }
+    assert_eq!(bench.prompts("other"), Vec::<String>::new());
+}
+
+/// REQ-HRNDRV-011, REQ-DAEMON-043: words that cut a turn off while a route begins anew go to the
+/// agent with what the turn was to go on with there, which none has had.
+#[tokio::test]
+async fn req_hrndrv_011_a_prompt_nobody_had_goes_on_with_the_words() {
+    let bench = bench(PLAIN, &[take(PLAIN), take("other/n:low")], "missing");
+    // From when the conversation is found to be lost on, until it is let to.
+    let held = bench.package("plain").join("held");
+    std::fs::write(bench.package("plain").join("missing"), "held").unwrap();
+    let agent = bench.agent(PLAIN).await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    let once = Mutex::new(true);
+    bench.hangs(HookKind::Stop, move |_| {
+        Ok(Verdict::Stop {
+            block: std::mem::take(&mut *lock(&once)),
+            reason: "echo more".into(),
+        })
+    });
+    let dies = does(json!({"plain": [{"die": 1}], "other": [{"say": "there"}]}));
+    let anew = |one: &String| one.ends_with("; beginning anew there");
+    let taken = {
+        let (session, spent) = (session.clone(), bench.spent.clone());
+        tokio::spawn(async move { session.turn(asks(&dies), spent).await })
+    };
+    waited("route begun anew", || bench.said("notice").iter().any(anew)).await;
+    waited("held", || held.exists()).await;
+    session.steer("and this", false).await.unwrap();
+    std::fs::remove_file(held).unwrap();
+    assert_eq!(taken.await.unwrap(), text("more\n\nand this"));
 }

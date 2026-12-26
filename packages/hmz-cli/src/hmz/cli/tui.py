@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib
-import os
 import sys
 from typing import TYPE_CHECKING
 
@@ -75,14 +74,17 @@ def tui(argv: list[str]) -> int:
     from . import opens, prepare_textual_terminal
     from .migrate import INTERRUPTED, offer
 
-    if given.no_color:
-        os.environ["NO_COLOR"] = "1"
     prepare_textual_terminal()
     if offer() == INTERRUPTED:
         return INTERRUPTED
     try:
         if hasattr(mod, "Humanize"):
-            return opens(mod.Humanize, target=given.target, workspace=given.workspace)
+            return opens(
+                mod.Humanize,
+                target=given.target,
+                workspace=given.workspace,
+                no_color=given.no_color,
+            )
         if hasattr(mod, "main"):
             result = mod.main()
             return int(result) if isinstance(result, int) else DONE

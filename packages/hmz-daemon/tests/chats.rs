@@ -619,6 +619,9 @@ fn req_daemon_032_a_chat_that_ended_takes_nothing_more() {
     let says = |chat: &mut Chat| refused(&chat.calls("chat.say", json!({"text": "echo two"})));
     let ended = "this chat has ended; carry it on with chat.start";
     assert_eq!(says(&mut chat), (409, ended.to_owned()));
+    let set = chat.calls("chat.set", json!({"prefer": "flow"}));
+    assert_eq!(refused(&set), (409, ended.to_owned()));
+    assert_eq!(events(&home.written(&chat.chat)).last(), Some(&"ended"));
     chat.leaves(&home);
     let folded = "this chat has folded away; carry it on with chat.start";
     assert_eq!(says(&mut chat), (409, folded.to_owned()));
@@ -906,6 +909,50 @@ fn req_daemon_016_a_permission_is_changed_between_turns() {
     assert!(last["carry_on"]["id"].is_string(), "{last}");
     assert_eq!(home.get(&chat.chat)["permission"], json!("read-only"));
     assert_eq!(refused(&chat.calls("chat.set", json!({}))).0, 400);
+}
+
+/// REQ-DAEMON-032: a chat carried on whose turn fails still goes on with the conversation it was
+/// had in, under a permission it is set meanwhile.
+#[test]
+fn req_daemon_032_a_turn_that_fails_loses_no_conversation_carried_on() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let down = home.told("down");
+    let mut again = Chat::resume(&home, &chat, "");
+    again.between();
+    let said = again.answered("recall");
+    assert_eq!(said, "That turn could not be taken: It is down.");
+    std::fs::remove_file(down).unwrap();
+    let carried = home.last("session.open")["carry_on"]["id"].clone();
+    again.calls("chat.set", json!({"permission": "read-only"}));
+    assert_eq!(again.answered("recall"), "echo one");
+    let last = home.last("session.open");
+    assert_eq!(last["permission"]["preset"], json!("read-only"));
+    assert_eq!(last["carry_on"]["id"], carried);
+}
+
+/// REQ-DAEMON-016, REQ-DAEMON-001: a chat given the model or the agent it has writes nothing of
+/// it, and one given another keeps it to itself: neither is what a new chat of the workspace is
+/// offered.
+#[test]
+fn req_daemon_016_what_a_chat_has_already_is_not_set() {
+    let home = Home::new();
+    let settings = || std::fs::read_to_string(home.env.settings_toml()).unwrap();
+    let before = settings();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    assert_eq!(chat.answered("/model m"), "now m");
+    let gives = |agent: &str| {
+        let given = json!({"chat": chat.chat, "agent": agent});
+        home.client().does("chat.agent", given);
+    };
+    gives("tlk/m:high");
+    assert_eq!(count(&home.written(&chat.chat), "set"), 0);
+    assert_eq!(settings(), before);
+    gives("talker/n:high");
+    assert_eq!(count(&home.written(&chat.chat), "set"), 1);
+    assert_eq!(home.get(&chat.chat)["agent"], json!("talker/n:high"));
+    assert_eq!(settings(), before);
 }
 
 /// REQ-DAEMON-032: a chat standing by is not carried on under a permission nothing can hold it
@@ -1200,6 +1247,12 @@ fn req_daemon_016_a_title_is_generated_beside_the_chat() {
         json!(format!("title-{}", chat.chat))
     );
     assert_eq!(asked[0]["sessions"], json!(null));
+    // Its driver keeps nothing of it, a home its CLI had say, for as long as the chat goes on.
+    eventually("its conversation closed", || {
+        let heard = home.heard();
+        let mut closed = heard.iter().filter(|one| one["method"] == "session.close");
+        closed.next().map(|_| assert!(closed.next().is_none()))
+    });
     chat.answered("echo two");
     let sum = chat.ends();
     assert_eq!(sum["how"], json!("stopped"));
@@ -1650,4 +1703,92 @@ fn req_daemon_041_a_chat_is_had_at_a_virtual_nous() {
         refused(&client.call("chat.start", given)),
         (400, why.to_owned())
     );
+}
+
+/// What a chat's workspace is once `was` is committed there and `now` written over it.
+fn committed(home: &Home) -> std::path::PathBuf {
+    let work = &home.env.workspace;
+    let git = |args: &[&str]| {
+        let said = ["-c", "user.name=Ada", "-c", "user.email=ada@example.com"];
+        let mut git = Command::new("git");
+        let ran = git.args(said).args(args).current_dir(work).status();
+        assert!(ran.unwrap().success(), "{args:?}");
+    };
+    git(&["init", "-q", "-b", "main"]);
+    std::fs::write(work.join("file"), "was").unwrap();
+    git(&["add", "file"]);
+    git(&["commit", "-qm", "first"]);
+    git(&["worktree", "add", "-q", "-b", "other", "../other"]);
+    std::fs::write(work.join("file"), "now").unwrap();
+    work.join("file")
+}
+
+/// Starts a chat, and asks there to rewind where it works to its last commit.
+fn rewinds(home: &Home, more: Value) -> (Chat, Value) {
+    let mut given = json!({"agent": "talker/m:high", "task": "echo one"});
+    for (name, one) in more.as_object().unwrap() {
+        given[name] = one.clone();
+    }
+    let mut chat = Chat::with(home, given);
+    chat.between();
+    let is_held = |one: &Value| one["envs"].as_array().is_some_and(|some| !some.is_empty());
+    let envs = chat.seen.iter().rfind(|one| is_held(one)).cloned();
+    let envs = envs.unwrap_or_else(|| chat.until("environment", is_held));
+    let given = json!({"sub": chat.sub, "env": envs["envs"][0]["id"], "ref": "HEAD"});
+    let said = chat.client.call("env.git.rewind", given);
+    (chat, said)
+}
+
+/// REQ-DAEMON-034: nothing is rewound under the open turn of an epic of the same workspace,
+/// which another host holds.
+#[test]
+fn req_daemon_034_an_epic_is_working_where_a_chat_rewinds() {
+    let home = Home::new();
+    let file = committed(&home);
+    let mut client = home.client();
+    let at = json!({"workspace": home.workspace()});
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    client.does(
+        "epic.start",
+        common::flows::tasked(&home.env, &sub, "works"),
+    );
+    loop {
+        let said = common::flows::hears(&mut client, "event");
+        if said["kind"] == "begins" {
+            break;
+        }
+    }
+    let why = "worker is working here; stop it first";
+    let (_chat, said) = rewinds(&home, json!({}));
+    assert_eq!(refused(&said), (409, why.to_owned()));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "now");
+
+    client.does("epic.force", json!({ "sub": sub }));
+    common::flows::hears(&mut client, "ended");
+    let (mut chat, said) = rewinds(&home, json!({}));
+    assert_eq!(said["result"], json!({}), "{said}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "was");
+    assert_eq!(chat.answered("echo two"), "two");
+}
+
+/// REQ-DAEMON-034: a chat works in the worktree it was moved to, and no more in the one it left.
+#[test]
+fn req_daemon_034_a_chat_moved_works_where_it_is_now() {
+    let home = Home::new();
+    let file = committed(&home);
+    let other = file.with_file_name("../other").canonicalize().unwrap();
+    let env = format!("local{}", other.display());
+    let mut moved = Chat::start(&home, "echo one");
+    moved.between();
+    let said = moved.calls("chat.move", json!({"env": env}));
+    assert_eq!(said["result"], json!({"env": env}), "{said}");
+    moved.say("wait");
+    moved.hears("text");
+    let (_chat, said) = rewinds(&home, json!({}));
+    assert_eq!(said["result"], json!({}), "{said}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "was");
+
+    let (_chat, said) = rewinds(&home, json!({"env": env}));
+    let why = "assistant is working here; stop it first";
+    assert_eq!(refused(&said), (409, why.to_owned()));
 }

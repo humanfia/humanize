@@ -526,7 +526,7 @@ COMMANDS = (
                 "ask a harness which models it runs as an account",
                 says="Asks the harness which models it runs as the account, "
                 "and keeps the answer: it is what `hmz account list` and "
-                "`hmz nous list` show from then on.",
+                "`hmz agent list` show from then on.",
                 args=(
                     _CLI,
                     Arg(

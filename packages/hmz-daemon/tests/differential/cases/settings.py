@@ -272,12 +272,9 @@ x = 9.034667692057475
 """
 
 
-@case()
+@case(unrecorded="`cargo test` builds a daemon that never rounds a float")
 def numbers(on: Side) -> None:
-    """Numbers to their last digit, and what JSON has no form for as its text.
-
-    Of the daemon as it is built to ship: `cargo test` builds one that never rounds a float.
-    """
+    """Numbers to their last digit, and what JSON has no form for as its text."""
     here = {"workspace": str(on.project), "flow": "./f.py"}
     on.settings(NUMBERS.replace("{here}", here["workspace"]))
     client = on.start()

@@ -30,7 +30,8 @@ Where its manifest names no mixin that forks, no conversation is forked or carri
 is regained where it was had, which a line of `had.jsonl` beside this file says of each. While there
 is a file `afar` there, one had on another machine is carried on in no copy, and while there is one
 `sole`, none is carried on at all. While there is one `missing`, a session that carries one on finds
-that it is not there only as it is to take a turn. Where its manifest says that it works in no
+that it is not there only as it is to take a turn, and so does a fork of one; where that file names
+another, it is left beside this one as that is said. Where its manifest says that it works in no
 environment, it runs nowhere it is asked to; where that is left to it, on another machine, it says
 what a file `ran` there does of where that was.
 
@@ -303,7 +304,11 @@ def placed(params: dict) -> str:
     placement = params["placement"]
     if asked_of(params) != "auto" and not driver().get("environment", True):
         raise RefusedError("UnsupportedOperation", "It starts no program of its own.")
-    return placement["workdir"]
+    at = placement["workdir"]
+    if placement["anchor"] is None and not Path(at).is_dir():
+        why = f"{at} is not a directory to open a session in"
+        raise RefusedError("SessionError", why)
+    return at
 
 
 def place(params: dict) -> list:
@@ -370,6 +375,8 @@ def opened(params: dict) -> None:
     session = {"agent": params["agent"], "at": at, "place": place(params)}
     session |= named
     session["carries"] = (params.get("carry_on") or {}).get("id")
+    # A fork is cut from the conversation another carries on, where that has had no turn yet.
+    session["cut_from"] = sessions.get(of, {}).get("carries")
     if place(params)[-1] is not None and asked_of(params) == "auto":
         ran = Path(__file__).with_name("ran")
         session["ran"] = ran.read_text() if ran.exists() else None
@@ -469,7 +476,7 @@ def lands(session_id: str) -> None:
     session = sessions.get(session_id, {})
     if session.get("conversation") and not session.get("told"):
         names(session_id, session["conversation"])
-    session["carries"] = None
+    session["carries"] = session["cut_from"] = None
 
 
 def start(number: object, params: dict) -> dict:
@@ -477,9 +484,14 @@ def start(number: object, params: dict) -> dict:
     whose = (params["session_id"], params["turn_id"])
     words = going[whose]
     try:
-        if session["carries"] and Path(__file__).with_name("missing").exists():
-            why = f"{session['carries']} is not at its place"
-            raise RefusedError("SessionError", why, lost=True)
+        missing = Path(__file__).with_name("missing")
+        if (gone := session["carries"] or session["cut_from"]) and missing.exists():
+            if leaves := missing.read_text():
+                missing.with_name(leaves).touch()
+            why = f"{gone} is not at its place"
+            # Which is said only of a session opened with the conversation itself.
+            lost = {"lost": True} if session["carries"] else {}
+            raise RefusedError("SessionError", why, **lost)
         session["turns"] += 1
         # In a new one where it moved.
         if session.pop("unnamed", False) or session.get("conversation") is None:

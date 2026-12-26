@@ -95,7 +95,9 @@ if command -v rg >/dev/null 2>&1; then
   fi
 elif git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   echo grep
-  # The repository's settings may name a program that is asked what changed: none is.
+  # The repository's settings may name a program that is asked what changed, and a server that has
+  # what a partial clone left out: neither is asked.
+  export GIT_ALLOW_PROTOCOL='' GIT_NO_LAZY_FETCH=1
   git -c core.fsmonitor=false grep "-$how" -e "$q" -- . ':!.' >/dev/null
   [ "$?" -lt 2 ] || exit 2
   set -- -nIz --no-color --untracked --exclude-standard "-$how"
@@ -113,14 +115,16 @@ else
     some grep "$@" -e "$q" -- .
   else
     [ "$case_" = i ] && how=${how}i
-    export how q
-    # What find runs looks whether find still is there, and ends with it.
+    # What find runs looks whether find still is there, and ends with it. find takes no command
+    # that has {} in a word of its own, so each { of the query is told with a colon after it.
+    said=$(printf %s. "$q" | sed 's/{/{:/g')
     some find . \( -name .git -o -name node_modules \) -prune -o \
       -type f -name "${glob:-*}" -exec sh -c '
+        how=$1; q=$(printf %s "$2" | sed "s/{:/{/g"); q=${q%.}; shift 2
         for f do
           kill -0 "$PPID" 2>/dev/null || exit
           tr -d "\000" <"$f" | cmp -s - "$f" && set -- "$@" "$f"; shift
         done
-        [ "$#" -eq 0 ] || grep "-Hn$how" -e "$q" -- "$@"' sh {} +
+        [ "$#" -eq 0 ] || grep "-Hn$how" -e "$q" -- "$@"' sh "$how" "$said" {} +
   fi
 fi

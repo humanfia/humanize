@@ -99,10 +99,10 @@ Run `hmz run` or `hmz chat` to see a summary line under each turn: tokens by kin
 
 Pass `--json` to `hmz run` to get token counts in the `result` event of each turn: `tokens` (by model) and `spent` (by kind), with no dollar figure. See [Events and records](../reference/events.md).
 
-Run `hmz epic usage` to total what chats and epics spent: a table of flows (costliest first), a table of the days something ran, then the total. Each line has the number of epics, cost, output tokens and time working. Chats count under the flow `chat`.
+Run `hmz run usage` to total what chats and epics spent: a table of flows (costliest first), a table of the days something ran, then the total. Each line has the number of epics, cost, output tokens and time working. Chats count under the flow `chat`.
 
 ```console
-$ hmz epic usage --days 7 --workspace .
+$ hmz run usage --days 7 --workspace .
 ```
 
 `--days N` sets how many days back to count (1 to 365, default 30), and `--workspace PATH` counts one folder only. Add `--json` for the figures as numbers. See [The hmz command](../reference/cli.md#hmz-run).
@@ -139,9 +139,9 @@ Each try of a turn counts at the model that served it: a try that failed, a retr
 - a turn was stopped and its coding agent could still be spending when Humanize stopped waiting for it, or
 - the epic was stopped while a turn was running.
 
-The epic's cost is then not known, never $0: its row shows no money. A total over epics, such as a day's on the usage page or `hmz epic usage`, counts the epics whose cost is known and is marked as not exact, neither a minimum nor a maximum: `$1.25+`, or `$?` when nothing in it could be counted. Under `--json`, `cost_complete` is `false` for such a total.
+The epic's cost is then not known, never $0: its row shows no money. A total over epics, such as a day's on the usage page or `hmz run usage`, counts the epics whose cost is known and is marked as not exact, neither a minimum nor a maximum: `$1.25+`, or `$?` when nothing in it could be counted. Under `--json`, `cost_complete` is `false` for such a total.
 
-A cost that is *accounted*, counted from the backend's own record of each response rather than from every token reported at the model that served it, is not exact either: a running epic shows it marked not exact, with `cost_accounted` true beside `cost_complete` false in `hmz epic status --json` and the SDK's `Run.usage`. The epic keeps it apart, as accounted, which [strict cost caps](budgets.md#strict) set to `"accounted"` count when the epic is resumed; its row in the epic list shows no money, as for a cost not known.
+A cost that is *accounted*, counted from the backend's own record of each response rather than from every token reported at the model that served it, is not exact either: a running epic shows it marked not exact, with `cost_accounted` true beside `cost_complete` false in `hmz run status --json` and the SDK's `Run.usage`. The epic keeps it apart, as accounted, which [strict cost caps](budgets.md#strict) set to `"accounted"` count when the epic is resumed; its row in the epic list shows no money, as for a cost not known.
 
 ## Good to know
 

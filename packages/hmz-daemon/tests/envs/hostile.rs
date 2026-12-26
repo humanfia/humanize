@@ -104,7 +104,7 @@ async fn req_daemon_034_a_rewind_leaves_what_is_ignored_and_hmz_alone() {
     fs::remove_file(work.join("loose")).unwrap();
     git(&work, &["add", "a", "new", "staged"]);
     git(&work, &["commit", "-qm", "three"]);
-    env.rewind(&kept).await.unwrap();
+    env.rewind(&kept, true).await.unwrap();
     env.close().await;
 
     assert_eq!(reads(".hmz/flow").as_deref(), Some("a flow\n"));
@@ -153,13 +153,13 @@ async fn no_program_a_repository_names_is_run() {
     env.snapshots().await.unwrap();
     looks("snapshots");
     fs::write(work.join("a"), "three\n").unwrap();
-    env.rewind(&kept).await.unwrap();
+    env.rewind(&kept, true).await.unwrap();
     looks("rewind");
     assert_eq!(fs::read_to_string(work.join("a")).unwrap(), "two\n");
     let tree = env.worktree(None, None).await.unwrap();
     looks("worktree");
     let kept = tree.snapshot(None).await.unwrap();
-    tree.rewind(&kept).await.unwrap();
+    tree.rewind(&kept, true).await.unwrap();
     looks("rewind of a worktree");
     env.temp_clone("whole", "me").await.unwrap();
     looks("copy");

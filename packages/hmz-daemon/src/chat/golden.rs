@@ -59,7 +59,7 @@ fn lines_are_read_alike() {
 fn environments_are_read_alike() {
     let root = tempfile::tempdir().unwrap();
     let places = Places::under(root.path());
-    places.ensure_dirs().unwrap();
+    std::fs::create_dir_all(&places.config).unwrap();
     let own =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../hmz-drivers/src/hmz/envdrivers/builtin");
     for one in std::fs::read_dir(own).unwrap().flatten() {

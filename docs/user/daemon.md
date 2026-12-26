@@ -81,6 +81,8 @@ To run the daemon without listeners, use `hmz ctl run`. If a daemon is already r
 hmz-daemon: a daemon is already running (pid 48213)
 ```
 
+A daemon that is stopping takes no more connections and does not count as running. The new one waits for it to go, up to 30 seconds (8 on macOS), and then takes its place. If the old one is still there after that, the new one refuses as above.
+
 ### Run it at login
 
 ```sh
@@ -173,7 +175,7 @@ hmz: the runs on this machine are held by an older Humanize (pid <pid>); stop it
 
 The new daemon picks up any hosts still running from the earlier release. You can attach to their epics and chats. Further chat turns and side questions about sessions they hold still run on the earlier release. Even when an older host is idle, the new daemon won't start another epic or chat on it. It also refuses side questions that need a new agent on that host.
 
-**Run the following commands on the daemon's machine**, even if you connected from another machine. `hmz ctl runners` shows what each host is running. Wait for the host's runs to finish, since stopping it interrupts them. If `hmz ctl runners --json` still shows the host's process ID from the 409 refusal, stop the host with `kill <pid>`. Then try again.
+**Run the following commands on the daemon's machine**, even if you connected from another machine. `hmz ctl runners` shows what each host is running. Wait for the host's runs to finish, since stopping it interrupts them. Then run the `hmz run quit` line that the 409 refusal gives, which closes that host, and try again. If `hmz ctl runners --json` still shows the process ID from the refusal 15 seconds later, stop the host with `kill <pid>`.
 
 The `coganchor controller`, through which Humanize runs every agent and reaches other machines, also outlives an update, until nothing has used it for ten minutes. If it speaks a protocol that the new `hmz` cannot use, agents fail to start with `This machine's coganchor controller (pid <pid>) speaks protocol ...`. Let the old runs finish, then stop it with `kill <pid>`. The next agent starts a new controller.
 
@@ -185,4 +187,4 @@ The `coganchor controller`, through which Humanize runs every agent and reaches 
 - The service records the absolute path of the `hmz` binary that ran `hmz service install`. If you move `hmz`, uninstall and reinstall the service. Run as `python -m hmz`, it records the `hmz` on `PATH`, and with none there `hmz service install` refuses and writes nothing.
 - Running `hmz service uninstall` when no service is installed prints `hmz service: no service is installed at <path>` and exits with status 1.
 - `daemon.log` is never rotated or truncated.
-- If a command cannot reach the daemon, it prints `hmz: the daemon cannot be reached: <reason>` and exits with status 1. See [Troubleshooting](troubleshooting.md).
+- If a command cannot reach the daemon, it prints `hmz: the daemon cannot be reached: <reason>` and exits with status 3. See [Troubleshooting](troubleshooting.md).

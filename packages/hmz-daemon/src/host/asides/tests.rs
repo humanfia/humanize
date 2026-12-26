@@ -11,7 +11,7 @@ use crate::host::lines::doubles::{Client, Flows, Held, settles};
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::agent::{AgentDriver, AgentSession, Opened, Opening};
-use crate::seam::fake::{FakeAgent, FakeClock, FakeRecords, Takes};
+use crate::seam::fake::{FakeAgent, FakeClock, FakeRecords, Takes, placed};
 use crate::seam::reach::{Agents, Driving, Parts};
 use crate::session::lock;
 
@@ -233,6 +233,23 @@ async fn a_side_conversation_is_a_fork_that_writes_nothing() {
     assert_eq!(alice.asks("aside", asked).await, refused);
 }
 
+/// `epic.aside`: a session its flow moved is asked where it works now, open or closed.
+#[tokio::test(start_paused = true)]
+async fn a_side_conversation_works_where_its_session_was_moved_to() {
+    let (making, held) = Making::default().held();
+    let alice = held.client("alice");
+    let flow = held.started(&alice).await;
+    let seat = flow.opened("NeiKos496", worked()).await;
+    seat.relocate(placed("/moved")).await.unwrap();
+    let about = json!({"key": "NeiKos496/1", "fork": true});
+    open(&alice, about.clone(), true).await;
+    flow.closes(&seat).await;
+    open(&alice, about, true).await;
+    let at = |one: &Opening| one.placement.wire.workdir.clone();
+    let opened: Vec<_> = making.openings().iter().map(at).collect();
+    assert_eq!(opened, ["/moved", "/moved"]);
+}
+
 /// `epic.aside`: where the harness cannot fork, a fork is refused, or none is asked for, a new
 /// session of the same agent is opened, kept apart from the run's own.
 #[tokio::test(start_paused = true)]
@@ -409,6 +426,40 @@ async fn one_question_is_answered_at_a_time() {
     let (cut, ()) = tokio::join!(asks("two"), closes);
     assert_eq!(cut, no("The turn was interrupted."));
     assert_eq!(making.agent(0).asked().len(), 2);
+}
+
+/// REQ-DAEMON-034: a question being answered is a turn open where it works, and one asked while
+/// files are put back is asked of its agent once they are.
+#[tokio::test(start_paused = true)]
+async fn req_daemon_034_a_side_question_is_a_turn_open_there() {
+    let (making, held) = Making::takes(vec![Takes::Waits]).held();
+    let alice = held.client("alice");
+    held.started(&alice).await.opened("A", worked()).await;
+    let side = open(&alice, json!({"key": "A/1"}), false).await;
+    let host = held.host.clone();
+    let working = || {
+        let working = host.holds("two", None);
+        host.unholds("two");
+        working
+    };
+    assert!(working().is_empty());
+    assert!(host.holds("one", None).is_empty());
+    let answered = alice.asks("aside", json!({"side": side, "prompt": "one"}));
+    let looks = async {
+        settles().await;
+        assert!(making.agent(0).asked().is_empty());
+        assert!(working().is_empty());
+        host.unholds("one");
+        settles().await;
+        assert_eq!(making.agent(0).asked().len(), 1);
+        assert_eq!(
+            json!(working()),
+            json!([{"role": "btw", "workdir": "/work"}])
+        );
+        alice.asks("unaside", json!({"side": side})).await
+    };
+    tokio::join!(answered, looks);
+    assert!(working().is_empty());
 }
 
 /// `epic.aside`: a side conversation closes with its client leaving, a new epic starting and

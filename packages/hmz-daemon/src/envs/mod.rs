@@ -85,6 +85,11 @@ impl Environments {
         found
     }
 
+    /// Whether no env driver was asked anything.
+    pub fn is_unused(&self) -> bool {
+        self.drivers.is_unused()
+    }
+
     /// Ends the process of every env driver. The environments are closed before it.
     pub async fn close(&self) {
         self.drivers.close().await;
