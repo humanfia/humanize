@@ -141,7 +141,7 @@ impl Installed {
 }
 
 /// A word as a shell reads it back.
-fn shell_quoted(said: &str) -> String {
+pub fn shell_quoted(said: &str) -> String {
     let plain = |one: char| one.is_ascii_alphanumeric() || "@%+=:,./-_".contains(one);
     if !said.is_empty() && said.chars().all(plain) {
         return said.to_owned();

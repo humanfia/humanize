@@ -258,7 +258,7 @@ Run `/flow @local/careful` to open the flow setup with one row per role.
 
 ### From the command line
 
-Pass one `-a ROLE=CLI/MODEL:EFFORT` flag per role. Omitting a required role refuses the run: `@local/careful needs an agent for 'coder'`.
+Pass one `-a ROLE=CLI/MODEL:EFFORT` flag per role. Omitting a required role refuses the run: `@local/careful needs an agent for 'coder'`. If the role has a `default_agent`, the refusal ends with the `-a` that takes it; nothing takes it for you.
 
 ## Good to know
 
