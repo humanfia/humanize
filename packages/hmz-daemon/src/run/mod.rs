@@ -36,6 +36,8 @@ mod doubles;
 #[cfg(test)]
 mod hosted;
 #[cfg(test)]
+mod placed;
+#[cfg(test)]
 mod remembered;
 #[cfg(test)]
 mod resumed;

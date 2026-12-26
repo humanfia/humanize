@@ -70,6 +70,10 @@ pub struct Admitted {
     /// Where the first turn of each agent of each role is taken, as `-a` spells it: what a role
     /// named by a virtual nous is recorded as.
     pub concrete: Vec<(String, Vec<String>)>,
+    /// Where else a role nobody gave an environment may go, in order, as `-e` spells it: tried
+    /// where the one of [`Launch::envs`], or [`Launch::flow_env`] by that name, falls short of
+    /// what the role asks for.
+    pub others: Vec<(String, Vec<String>)>,
     /// What [`Running::about`] says of it, but for `names`, which are the engine's to give.
     pub about: Map<String, Value>,
     /// The nous book its turns are walked through until it ends.
