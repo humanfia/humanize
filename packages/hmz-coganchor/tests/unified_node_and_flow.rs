@@ -178,7 +178,8 @@ impl StartedController {
             .unwrap();
         assert!(
             line.starts_with("listening "),
-            "controller failed: {line:?}"
+            "controller failed: {line:?} {}",
+            std::fs::read_to_string(&errors).unwrap()
         );
         let pid: i32 = line
             .trim()
@@ -742,5 +743,59 @@ fn req_coganchor_011_012_a_fenced_flow_has_its_socket_and_leaves_nothing() {
 
     client.ok("flows.stop", json!({"flow": flow["flow"]}));
     assert_eq!(left(&machine.runtime), Vec::<PathBuf>::new());
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
+// REQ-COGANCHOR-012: a flow belongs to the session that asked for it, and ends with it also
+// where that ended before the flow had started.
+#[test]
+fn req_coganchor_012_a_flow_ends_with_a_session_that_closed_as_it_started() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let ran = ctrl_dir.path().join("ran");
+
+    // Held, the node's lock keeps the node from starting, and what asks for it waiting.
+    std::fs::create_dir_all(machine.hmz()).unwrap();
+    let lock = std::fs::File::create(machine.hmz().join("node.json.lock")).unwrap();
+    let lock = nix::fcntl::Flock::lock(lock, nix::fcntl::FlockArg::LockExclusive).unwrap();
+
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let does = "echo $$ > \"$0.new\" && mv \"$0.new\" \"$0\"; exec sleep 600";
+    let asked = json!({
+        "jsonrpc": "2.0", "id": 99, "method": "flows.start",
+        "params": {
+            "target": "local",
+            "argv": ["/bin/sh", "-c", does, ran.to_str().unwrap()],
+            "fence": {},
+            "callbacks": callbacks,
+        },
+    });
+    let asked = format!("{asked}\n");
+    client.writer.write_all(asked.as_bytes()).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!machine.hmz().join("node.sock").exists(), "the node waits");
+    drop(client);
+    std::thread::sleep(Duration::from_millis(500));
+    drop(lock);
+
+    // Another session's flow, asked for once the first is over, says the node is up.
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let flow = client.ok(
+        "flows.start",
+        json!({
+            "target": "local", "argv": ["/bin/sleep", "2"], "fence": {}, "callbacks": callbacks,
+        }),
+    );
+    client.told_until(flow["sub"].as_str().unwrap(), "flows.exited");
+    let runs = std::fs::read_to_string(&ran).is_ok_and(|pid| {
+        let pid = nix::unistd::Pid::from_raw(pid.trim().parse().unwrap());
+        nix::sys::signal::kill(pid, None).is_ok()
+    });
+    assert!(!runs, "the worker outlives its session");
     client.ok("callbacks.close", json!({"callbacks": callbacks}));
 }

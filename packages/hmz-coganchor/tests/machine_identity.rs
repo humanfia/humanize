@@ -288,8 +288,17 @@ impl MockAnchor {
         uid: u64,
         tracker: Arc<Mutex<ChannelTracker>>,
     ) -> Self {
+        Self::holding(machine_id, uid, tracker, Secret::generate()).await
+    }
+
+    /// One reached with `secret`.
+    async fn holding(
+        machine_id: impl Into<String>,
+        uid: u64,
+        tracker: Arc<Mutex<ChannelTracker>>,
+        secret: Secret,
+    ) -> Self {
         let machine_id = machine_id.into();
-        let secret = Secret::generate();
         let token = secret.text();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -610,6 +619,70 @@ async fn req_coganchor_007_deduplicates_routes_by_machine_id_and_uid() {
         client.ok("anchors.close", json!({"anchor": o1["anchor"]}));
         client.ok("anchors.close", json!({"anchor": o2["anchor"]}));
         client.ok("anchors.close", json!({"anchor": o3["anchor"]}));
+    })
+    .await
+    .unwrap();
+}
+
+/// Carries what connects to `127.0.0.1:<port>` to the anchor `to` names, for as long as it names
+/// that one: naming another ends what it carries.
+async fn road(to: tokio::sync::watch::Receiver<String>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let here = format!("tcp://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((mut from, _)) = listener.accept().await {
+            let mut to = to.clone();
+            tokio::spawn(async move {
+                let target = to.borrow_and_update().clone();
+                let at = target.strip_prefix("tcp://").unwrap();
+                let mut anchor = tokio::net::TcpStream::connect(at).await.unwrap();
+                tokio::select! {
+                    _ = tokio::io::copy_bidirectional(&mut from, &mut anchor) => {}
+                    _ = to.changed() => {}
+                }
+            });
+        }
+    });
+    here
+}
+
+// REQ-COGANCHOR-007: two routes merged as one machine are two again once one of them leads
+// elsewhere: neither is ever handed the channel of the machine the other leads to.
+#[tokio::test]
+async fn req_coganchor_007_a_merged_route_that_leads_elsewhere_takes_no_other_with_it() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let tracker = Arc::new(Mutex::new(ChannelTracker::default()));
+    let secret = Secret::generate();
+    let first = MockAnchor::holding("mid-first", 1001, tracker.clone(), secret.clone()).await;
+    let second = MockAnchor::holding("mid-second", 1001, tracker, secret).await;
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let socket = started.socket.clone();
+
+    let (steady, steadily) = tokio::sync::watch::channel(first.target.clone());
+    let (moving, moved) = tokio::sync::watch::channel(first.target.clone());
+    let routes = [road(steadily).await, road(moved).await];
+    let token = first.token.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut client = RpcClient::connect(&socket);
+        client.hello();
+        let mut opened = |route: &str| {
+            let asked = json!({"target": route, "exports": [], "token": token});
+            let said = client.ok("anchors.open", asked);
+            client.ok("anchors.close", json!({"anchor": said["anchor"]}));
+            said["machine_id"].as_str().unwrap().to_owned()
+        };
+        assert_eq!(opened(&routes[0]), "mid-first");
+        assert_eq!(opened(&routes[1]), "mid-first");
+
+        // Every channel ends, and the second route leads to another machine from here on.
+        steady.send(first.target.clone()).unwrap();
+        moving.send(second.target.clone()).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        for _ in 0..2 {
+            assert_eq!(opened(&routes[1]), "mid-second");
+            assert_eq!(opened(&routes[0]), "mid-first");
+        }
     })
     .await
     .unwrap();
