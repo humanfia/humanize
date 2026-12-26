@@ -457,9 +457,7 @@ def test_what_is_compiled_into_a_debug_binary_is_in_the_key_of_their_cache() -> 
     }
     assert len(keys) == 1, "one cache has one key"
     globs = re.findall(r"'([^']+)'", keys.pop())
-    # Written there once a check has its `.venv`, before it looks for what `debug-bins` built.
-    assert globs[-1] == "!**/__pycache__/**"
-    hashed = [_pattern(glob) for glob in globs[:-1]]
+    hashed = [_pattern(glob) for glob in globs]
     for crate in ("hmz-coganchor", "hmz-connector", "hmz-daemon", "hmz-wire"):
         for source in (ROOT / "packages" / crate / "src").rglob("*.rs"):
             if source.name == "tests.rs" or "tests" in source.parts[len(ROOT.parts) :]:
@@ -468,16 +466,6 @@ def test_what_is_compiled_into_a_debug_binary_is_in_the_key_of_their_cache() -> 
                 at = (source.parent / held).resolve().relative_to(ROOT).as_posix()
                 if "/tests/" not in at:
                     assert any(one.fullmatch(at) for one in hashed), f"{source}: {at}"
-
-
-def test_what_the_tests_import_is_compiled_before_any_is_run() -> None:
-    for workflow in (PR_CHECK, FULL_CHECK):
-        steps = yaml.safe_load(workflow.read_text())["jobs"]["run"]["steps"]
-        ran = [str(step.get("run", "")) for step in steps]
-        synced = ran.index(".github/scripts/ci-run-task.sh sync")
-        assert not any("uv sync" in one for one in ran)
-        assert not any("ci-run-task.sh" in one for one in ran[:synced])
-    assert "uv sync --frozen --all-extras --compile-bytecode" in CI_RUN_TASK.read_text()
 
 
 def test_what_the_daemon_s_check_leaves_out_is_a_check_beside_it() -> None:

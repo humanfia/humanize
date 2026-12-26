@@ -44,11 +44,6 @@ builds itself, and keeps in a cache for as long as its sources stay. Both jobs a
 steps. Where no check needs the binaries, `debug-bins` and `run-built` are skipped, and `merge-ready`
 passes; it fails where they are skipped for any other reason.
 
-A check that needs Python has its `.venv` from `ci-run-task.sh sync`, which compiles every module
-in it, of `packages/` and of Python's own library once: uv does not, and most of what the tests start
-are Python processes that keep nothing of what they compile. So a cache keyed by what is in
-`packages/` leaves `__pycache__` out of its key.
-
 `pyproject.toml`, any `packages/hmz*/pyproject.toml`, `uv.lock`, `tests/support/homes.py`,
 `tests/support/integration.py`, or root `conftest.py` run every package and topic. A change to
 `pr-check.yml` runs every check only if `.env`, `.permissions`, `.on`, or a job between `dispatch`
