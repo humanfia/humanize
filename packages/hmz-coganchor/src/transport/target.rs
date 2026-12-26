@@ -74,6 +74,13 @@ impl Target {
                 }
                 _ => (authority, None),
             };
+            if !is_word(host) {
+                return Err(format!(
+                    "malformed target {}; {} is not an ssh destination",
+                    py_repr(said),
+                    py_repr(host)
+                ));
+            }
             if let Some((user, rest)) = host.rsplit_once('@') {
                 target.user = Some(user.to_owned());
                 host = rest;
@@ -93,6 +100,7 @@ impl Target {
             };
             let (container, query) = container.split_once('?').unwrap_or((container, ""));
             if !container.is_empty() && (!endpoint.is_empty() || !at) {
+                contained(container, said)?;
                 let options = docker_options(query, said)?;
                 let endpoint = Endpoint::parse(endpoint)?;
                 let mut target = Target::new("docker");
@@ -110,6 +118,7 @@ impl Target {
             && !container.is_empty()
             && !container.contains(['@', '/', '?', '#'])
         {
+            contained(container, said)?;
             let mut target = Target::new(APPLE);
             target.host = container.to_owned();
             return Ok(target);
@@ -274,6 +283,8 @@ impl Endpoint {
                 .map_or(authority, |(_, host)| host);
             if !host.is_empty()
                 && !authority.contains(['/', '#'])
+                && is_word(host)
+                && is_word(authority)
                 && let Ok(options) = ssh_options(query, said)
             {
                 return Ok(Endpoint {
@@ -368,6 +379,23 @@ pub fn ssh_flags(options: &[(String, String)]) -> Vec<String> {
 /// separators `\x1c`-`\x1f` that Rust's `char::is_whitespace` leaves out.
 fn is_space(one: char) -> bool {
     one.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&one)
+}
+
+/// Whether what is handed `said` as one word reads it as a name, and never as an option.
+fn is_word(said: &str) -> bool {
+    !said.starts_with('-') && !said.contains(|one| is_space(one) || one == '\0')
+}
+
+/// Refuses a container's name that `exec` would not read as a name.
+fn contained(container: &str, spec: &str) -> Result<(), String> {
+    if is_word(container) {
+        return Ok(());
+    }
+    Err(format!(
+        "malformed target {}; {} is not a container's name",
+        py_repr(spec),
+        py_repr(container)
+    ))
 }
 
 /// `Some(said)`, or `None` for "".
