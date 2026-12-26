@@ -5,9 +5,8 @@
 mod heir;
 
 use std::fs::OpenOptions;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
@@ -23,12 +22,12 @@ use crate::catalogue::PriceList;
 use crate::chat::Chat;
 use crate::coganchor::{CogAnchorClient, Kind};
 use crate::envs::Environments;
-use crate::epic::Making;
+use crate::epic::{HOST_LOG, Making};
 use crate::flow::Workers;
 use crate::harness::Harnesses;
 use crate::host::Host;
 use crate::hosts::{holding, recorded, whose};
-use crate::lifecycle::{logs, telemetry};
+use crate::lifecycle::{adds, logs, telemetry};
 use crate::places::{Places, atomic_write};
 use crate::plugins::drivers::Drivers;
 use crate::rpc::PROTOCOL_VERSION;
@@ -58,9 +57,6 @@ const LEAVING: Duration = Duration::from_secs(5);
 const CLOSING: Duration = Duration::from_secs(22);
 /// How long a backup still going is let finish, which nothing else waits on, before it is given up.
 const BACKING: Duration = Duration::from_secs(15);
-
-/// What a process holding a run wrote while it did, kept beside the run's record.
-const HOST_LOG: &str = "host.log";
 
 /// Makes the runs of this process.
 struct Runner {
@@ -402,10 +398,7 @@ fn beside(record: Option<&Path>, log: &Path) -> PathBuf {
 fn kept(mut reading: impl Read, log: &Path, record: impl Fn() -> Option<PathBuf>) {
     let mut some = [0; 1 << 16];
     while let Ok(read @ 1..) = reading.read(&mut some) {
-        let into = beside(record().as_deref(), log);
-        let mut open = OpenOptions::new();
-        let open = open.append(true).create(true).mode(0o600).open(into);
-        let _ = open.and_then(|mut into| into.write_all(&some[..read]));
+        adds(&beside(record().as_deref(), log), &some[..read]);
     }
 }
 

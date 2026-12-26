@@ -6,7 +6,10 @@
 
 use std::collections::VecDeque;
 use std::fmt::Display;
+use std::fs::OpenOptions;
 use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -19,6 +22,13 @@ use crate::store::secrets::utc_stamp;
 /// nothing that serves may fail for its log, as `eprintln!` has it.
 pub fn logs(said: impl Display) {
     let _ = std::io::stderr().write_all(format!("hmz-daemon: {said}\n").as_bytes());
+}
+
+/// Puts text at the end of a log file, made where there is none. What cannot be written is lost.
+pub fn adds(log: &Path, said: &[u8]) {
+    let mut open = OpenOptions::new();
+    let open = open.append(true).create(true).mode(0o600).open(log);
+    let _ = open.and_then(|mut log| log.write_all(said));
 }
 
 /// How many lines wait to be written, the latest.
