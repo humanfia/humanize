@@ -878,7 +878,7 @@ class ClaudeCodeSession(Reading):
                 # about it: asked again, a step it took would be taken twice. A new turn that
                 # says the same words asks for those steps once more, and is asked as it is.
                 said["message"]["content"][0]["text"] = _PICKING_UP
-            self._picking_up, self._prompted = False, text
+            self._picking_up, self._prompted, self._anew = False, text, False
             if self._switch != "1":
                 self._background = Background(self._detached)
         return json.dumps(said) + "\n"
