@@ -131,6 +131,7 @@ impl Who {
             how: How {
                 name: name.to_owned(),
                 copies: true,
+                beside: true,
                 ..self.how.clone()
             },
             root,
@@ -302,7 +303,7 @@ impl Who {
             effort: named(effort).unwrap_or_default().to_owned(),
             service_tier: None,
             account: at.account.clone(),
-            goals: None,
+            goals: self.how.beside.then_some(false),
             memory: Some(self.how.memory),
             memory_dir: memory.map(|one| one.to_string_lossy().into_owned()),
             fence_backend: fence.transpose()?,

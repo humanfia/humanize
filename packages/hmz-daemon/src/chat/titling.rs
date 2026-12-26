@@ -151,6 +151,7 @@ impl Untitled {
         let name = self.at.file_name().unwrap_or_default().to_string_lossy();
         let how = Driving {
             name: format!("title-{name}"),
+            beside: true,
             ..Driving::default()
         };
         let mut agent = self.agent.clone();

@@ -578,8 +578,17 @@ async fn req_hrndrv_024_a_goal_is_told_as_one() {
     let goal = json!(["all is well", true, false]);
     assert_eq!(said("goes"), [goal, json!(["and on", false, false])]);
 
-    let session = bench.session().await;
+    // What answers on the side goes on with nothing by itself.
+    let copy = session.copies("beside").open(bench.opening()).await;
     bench.hooks.set(HookKind::Stop, None);
+    let answer = bench.turn(&copy.unwrap(), "/goal some").await;
+    assert_eq!(answer, text("/goal some"));
+    assert_eq!(said("goes")[2..], [json!(["/goal some", false, false])]);
+    let opened = bench.asked("goes", "session.open");
+    let goals = opened.iter().map(|one| one["agent"].get("goals"));
+    assert_eq!(goals.collect::<Vec<_>>(), [None, Some(&json!(false))]);
+
+    let session = bench.session().await;
     let answer = bench.turn(&session, "/goal none").await;
     assert_eq!(answer, text("/goal none"));
     assert_eq!(said("double"), [json!(["/goal none", false, false])]);

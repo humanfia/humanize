@@ -275,6 +275,7 @@ async fn opens(parts: &Parts, state: &Path, asked: Asked) -> Result<(Beside, boo
             let driving = Driving {
                 name: asked.name,
                 copies: true,
+                beside: true,
                 ..Driving::default()
             };
             let driver = parts.agents.open(&spec, driving).await;

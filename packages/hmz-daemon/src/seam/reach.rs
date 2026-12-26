@@ -35,6 +35,9 @@ pub struct Driving {
     pub prices: Option<Arc<OnceLock<Arc<dyn Prices>>>>,
     /// Whether it is a copy of another agent opened here, whose sessions it may fork then.
     pub copies: bool,
+    /// Whether it answers beside the work alone, and is to start nothing that goes on by itself:
+    /// its harness is given no goals.
+    pub beside: bool,
 }
 
 /// Opens agents.

@@ -14,9 +14,10 @@ use crate::seam::agent::TurnRequest;
 /// What a prompt for the harness's own goal command begins with.
 const GOAL: &str = "/goal ";
 
-/// What a prompt has the goal command of an agent's harness achieve, where it is one for it.
+/// What a prompt has the goal command of an agent's harness achieve, where it is one for it. One
+/// that answers beside the work has none, and is told such a prompt as it is.
 pub(super) fn objective<'a>(who: &Who, prompt: &'a str) -> Option<&'a str> {
-    let goals = who.own.capabilities().contains("goal-command");
+    let goals = !who.how.beside && who.own.capabilities().contains("goal-command");
     prompt.strip_prefix(GOAL).filter(|_| goals)
 }
 
