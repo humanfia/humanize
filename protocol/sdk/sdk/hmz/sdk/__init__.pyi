@@ -187,7 +187,9 @@ class Hmz:
         `<where>:<key>` for a `Flow`, `<where>` for a module. `<where>` is the nearest
         directory above the module's file holding an `hmz.toml`, and `<key>` the entry
         point it declares the `Flow` as (by the function's name where the `Flow` was not
-        loaded as one). The object is never sent and nothing is imported here. `agents`
+        loaded as one). A `Flow` that `hmz.flows.load` answered outside a flow worker is
+        sent as the ref it holds, which is read as `-f` reads it. The object is never sent
+        and nothing is imported here. `agents`
         and `envs` map role names to specs as `-a` and `-e` take them, or are iterables of
         specs. `params` is a mapping (text values read as `-p` reads them), a `FlowParams`
         instance, or `None` for the defaults. `budget` is a `Budget` or a mapping

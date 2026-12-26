@@ -4,13 +4,10 @@
 # {route:...} a route of a daemon of `daemons`, {user:...} what the user names in the interface;
 # {flowverse:url} the url of a ref to a flowverse, {ref:url} the url of a ref to a flow.
 # Dialling a route: {route:tmp} each temporary directory the host of an ssh route may name
-# (TMPDIR, TEMP, TMP, macOS's DARWIN_USER_TEMP_DIR, /tmp, /var/tmp); {ice:candidate} a
-# daemon's ICE candidate; {dht:node} a Mainline DHT node; {proxy:variable} and {proxy:url}
-# the proxy variables and the proxies they or the system name; {tls:ca} the certificates a
-# medium's TLS is verified against; {media:redirect} where a medium redirects;
-# {libc:candidate} a file the search for the C library looks at. A p2p route is dialled
-# through aiortc, aioice, paho-mqtt, httpx and websockets: what each of those does of its own
-# is declared here as this unit's, saying whose it is.
+# (TMPDIR, TEMP, TMP, macOS's DARWIN_USER_TEMP_DIR, /tmp, /var/tmp). A p2p route is dialled by
+# hmz-connector, whose effects are in protocol/connector/effects.yaml. {proxy:url} is the proxy a
+# proxy variable or, on macOS, the system's settings name; {tls:ca} certifi's certificates, or
+# those SSL_CERT_FILE or REQUESTS_CA_BUNDLE names.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 version: 1
 unit: tui
@@ -35,8 +32,9 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the ssh control directory: whether it is this user's alone, before a control socket goes in it
     - ${TMPDIR}/hmz-ssh-{uid}/  # the same
     - /tmp/hmz-ssh-{uid}/  # the same
-    - "{tls:ca}"  # certifi's bundle (httpx), OpenSSL's default store, or what SSL_CERT_FILE and SSL_CERT_DIR name: a p2p route's media
-    - "{libc:candidate}"  # by ctypes.util.find_library, as ifaddr (under aioice) finds the C library: on macOS the paths dyld searches, on Linux what ldconfig, gcc or ld report
+    - "{tls:ca}"  # by sentry-sdk, for a report
+    - ${CLIENT_CERT_FILE}  # the same
+    - ${CLIENT_KEY_FILE}
     - ssh:${XDG_RUNTIME_DIR}/hmz/daemon.json  # on the host of an ssh route, by its probe: whether a daemon runs there
     - ssh:{route:tmp}/hmz-{uid}/daemon.json
     - ssh:{route:tmp}/humanize-{uid}/daemon.json
@@ -51,7 +49,7 @@ filesystem:
     - ${XDG_CACHE_HOME}/hmz/edits/hmz.*/*  # a copy of one file of an env, for the editor
     - ${XDG_CACHE_HOME}/hmz/faces/hmz.*/*.html  # a face of a flow, for the browser
     - "{user:destination}"  # an exported archive
-    - ${SSLKEYLOGFILE}  # where it is set: the TLS secrets of a p2p route's media, appended by Python's ssl
+    - ${SSLKEYLOGFILE}  # where it is set: the TLS secrets of a report, appended by urllib3 under sentry-sdk
   create:
     - ${XDG_CONFIG_HOME}/hmz/
     - ${XDG_DATA_HOME}/hmz/
@@ -85,42 +83,9 @@ network:
     - ssh://{route:host}:*  # a route; a probe; an install
     - https://astral.sh:443/uv/0.12.24/install.sh  # fetched by the ssh host, installing hmz there
     - tcp://{route:host}:{route:port}  # TLS 1.3, the daemon's secret as external PSK
-    - stun://stun.l.google.com:19302
-    - stun://stun1.l.google.com:19302
-    - stun://stun.cloudflare.com:3478
-    - stun://global.stun.twilio.com:3478
-    - "stun://{settings:ice_servers}"  # STUN and TURN
-    - "turn://{settings:ice_servers}"  # TURN
-    - udp://{ice:candidate}:*  # the daemon's ICE candidates, WebRTC data channel
-    - mqtts://broker.emqx.io:8883
-    - mqtts://broker.hivemq.com:8883
-    - mqtts://test.mosquitto.org:8886
-    - mqtts://broker-cn.emqx.io:8883
-    - udp://router.bittorrent.com:6881
-    - udp://dht.transmissionbt.com:6881
-    - udp://router.utorrent.com:6881
-    - udp://dht.libtorrent.org:25401
-    - udp://{dht:node}:*
-    - https://delegated-ipfs.dev:443/routing/v1
-    - wss://tracker.openwebtorrent.com:443
-    - wss://tracker.webtorrent.dev:443
-    - wss://tracker.novage.com.ua:443
-    - wss://tracker.peerweb.site:443
-    - wss://relay.damus.io:443
-    - wss://nos.lol:443
-    - wss://relay.primal.net:443
-    - wss://nostr.mom:443
-    - wss://relay.snort.social:443
-    - wss://offchain.pub:443
-    - wss://relay.nostr.net:443
-    - wss://relay.nos.social:443
-    - wss://relay.coinos.io:443
-    - udp://224.0.0.251:5353  # mDNS, by aioice: a daemon's candidate named `<name>.local`, resolved
-    - "https://{media:redirect}"  # by websockets: where a tracker or relay redirects, wss alone, at most WEBSOCKETS_MAX_REDIRECTS times
-    - "https://{proxy:url}"  # by httpx, websockets and paho-mqtt: the proxy a proxy variable or, on macOS, the system's proxy settings name, for a medium not exempted
+    - "https://{proxy:url}"  # by sentry-sdk, for a report
     - "http://{proxy:url}"
-  listen:
-    - udp://*:*  # a p2p route: its signalling (the Mainline DHT) as it is dialled, then ICE, DTLS and SCTP for as long as its connection lasts; and 5353 for mDNS while aioice resolves a candidate
+  listen: []
 
 env:
   read:
@@ -152,39 +117,29 @@ env:
     - SHELL
     - VISUAL
     - EDITOR
-    - HTTP_PROXY  # by Python's urllib, for httpx, websockets and paho-mqtt: every variable whose name ends in _proxy, in any case (mqtt_proxy among them); on macOS also the system's proxy settings
+    - HTTP_PROXY  # by Python's urllib, for sentry-sdk: every variable whose name ends in _proxy, in any case; on macOS also the system's proxy settings
     - HTTPS_PROXY
     - ALL_PROXY
     - NO_PROXY
     - REQUEST_METHOD  # by Python's urllib, beside those
-    - SSL_CERT_FILE  # by httpx and OpenSSL
-    - SSL_CERT_DIR
-    - SSLKEYLOGFILE  # by Python's ssl
-    - WEBSOCKETS_MAX_REDIRECTS  # by websockets, as it is imported, as are the rest of these
-    - WEBSOCKETS_MAX_NUM_HEADERS
-    - WEBSOCKETS_MAX_LINE_LENGTH
-    - WEBSOCKETS_MAX_BODY_SIZE
-    - WEBSOCKETS_MAX_LOG_SIZE
-    - WEBSOCKETS_MAX_FRAGMENTS
-    - WEBSOCKETS_BACKOFF_INITIAL_DELAY
-    - WEBSOCKETS_BACKOFF_MIN_DELAY
-    - WEBSOCKETS_BACKOFF_MAX_DELAY
-    - WEBSOCKETS_BACKOFF_FACTOR
-    - WEBSOCKETS_USER_AGENT
-    - WEBSOCKETS_SERVER
-    - LD_LIBRARY_PATH  # by ctypes.util, for ld, where ldconfig finds no C library
-    - DYLD_FRAMEWORK_PATH  # by ctypes.util on macOS, as dyld does, as are the rest of these
-    - DYLD_LIBRARY_PATH
-    - DYLD_FALLBACK_FRAMEWORK_PATH
-    - DYLD_FALLBACK_LIBRARY_PATH
-    - DYLD_IMAGE_SUFFIX
+    - SSL_CERT_FILE  # by sentry-sdk
+    - REQUESTS_CA_BUNDLE  # the same, where SSL_CERT_FILE is not set
+    - CLIENT_CERT_FILE  # by sentry-sdk: a certificate of its own to show, and the key of it
+    - CLIENT_KEY_FILE
+    - SENTRY_ENVIRONMENT  # by sentry-sdk: what a report says it comes from
+    - SENTRY_DEBUG  # by sentry-sdk, as the next six; this one and SENTRY_PRINT_ENVELOPES have it write to standard error
+    - SENTRY_KEEP_ALIVE
+    - SENTRY_PRINT_ENVELOPES
+    - SENTRY_USE_ENVIRONMENT
+    - SENTRY_TRACE
+    - SENTRY_BAGGAGE
+    - SENTRY_SPOTLIGHT  # looked at and not gone by: a report goes to one address alone
+    - SSLKEYLOGFILE  # by urllib3, under sentry-sdk
   write:
     - TMPDIR  # on the daemon it starts
     - HMZ_PYTHON  # on the daemon it starts, where that daemon is installed beside this Python and nothing set it
     - UV_NO_MODIFY_PATH  # on the install of hmz on an ssh host
     - PATH  # on an ssh host, for its probe and an install there: ~/.local/bin and ~/.cargo/bin first
-    - LC_ALL  # C, on the commands ctypes.util runs
-    - LANG
 
 subprocess:
   exec:
@@ -198,17 +153,11 @@ subprocess:
     - ${VISUAL}
     - ${EDITOR}
     - vi
-    - /sbin/ldconfig  # by ctypes.util.find_library on Linux, as ifaddr (under aioice) finds the C library: ldconfig -p
-    - gcc  # the same, where ldconfig finds none: gcc, else cc, then objdump, else ld
-    - cc
-    - objdump
-    - ld
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${TMPDIR}/hmz-{uid}/daemon.sock
     - "stdio://{ssh,wsl.exe,hmz-connector}"  # destination login and connect: protocol/daemon/effects.yaml; and a `p2p` route
     - unix://{route:path}  # a daemon's socket a `unix:` route names
-    - "pipe://{ldconfig,gcc,cc,objdump,ld}"  # their output, read
     - signal://SIGTERM  # to an ssh carrier, probe or install it lets go of, on POSIX
     - signal://SIGKILL  # to the same where it is not gone after that, and at once to a probe or install that outlived its time
     - signal://0  # whether a daemon's process is alive, nothing sent: the one this machine's daemon.json names; on an ssh host, by its probe, the one there
