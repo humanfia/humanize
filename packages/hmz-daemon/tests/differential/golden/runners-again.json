@@ -155,7 +155,7 @@
  ],
  "files": {
   "config/hmz/settings.toml": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
   }
  },
@@ -174,11 +174,6 @@
      "workspace": "<root>/project"
     },
     {
-     "elided": 0,
-     "seq": 0,
-     "type": "live"
-    },
-    {
      "client": "c2",
      "epoch": "<hex 2>",
      "kind": "cli",
@@ -188,11 +183,6 @@
      "slot": "",
      "type": "welcome",
      "workspace": "<root>/project"
-    },
-    {
-     "elided": 0,
-     "seq": 0,
-     "type": "live"
     },
     {
      "type": "gone",
@@ -234,6 +224,11 @@
     "envs": {
      "envs": [],
      "type": "envs"
+    },
+    "live": {
+     "elided": 0,
+     "seq": "<last>",
+     "type": "live"
     },
     "pending": {
      "pending": [],
@@ -284,11 +279,6 @@
      "workspace": "<root>/project"
     },
     {
-     "elided": 0,
-     "seq": 0,
-     "type": "live"
-    },
-    {
      "type": "gone",
      "why": "let go"
     }
@@ -329,6 +319,11 @@
     "envs": {
      "envs": [],
      "type": "envs"
+    },
+    "live": {
+     "elided": 0,
+     "seq": "<last>",
+     "type": "live"
     },
     "pending": {
      "pending": [],
@@ -379,11 +374,6 @@
      "workspace": "<root>/project"
     },
     {
-     "elided": 0,
-     "seq": 0,
-     "type": "live"
-    },
-    {
      "type": "gone",
      "why": "let go"
     }
@@ -424,6 +414,11 @@
     "envs": {
      "envs": [],
      "type": "envs"
+    },
+    "live": {
+     "elided": 0,
+     "seq": "<last>",
+     "type": "live"
     },
     "pending": {
      "pending": [],
