@@ -113,6 +113,7 @@ async fn nothing_begins_after_a_stop() {
     let epics = Epics {
         grounds: bench.grounds(&Places::under(root.path())),
         engine: engine.clone(),
+        readied: Default::default(),
     };
     for round in 0..2 * ROUNDS {
         let run = loads(&epics, root.path()).await;
@@ -142,6 +143,7 @@ async fn one_that_panics_is_run_to_nothing() {
     let epics = Epics {
         grounds: bench.grounds(&Places::under(root.path())),
         engine: engine.clone(),
+        readied: Default::default(),
     };
     let run = loads(&epics, root.path()).await;
     bench.breaks.store(true, Ordering::Relaxed);

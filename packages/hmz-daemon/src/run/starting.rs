@@ -2,6 +2,7 @@
 //! once, and then started by its host.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Map, Value, json};
 
@@ -9,6 +10,7 @@ use super::admission::{Grounds, check, conflict};
 use super::remembering::{Setup, remembers};
 use super::setting::Settings;
 use super::specs::parse_envs;
+use super::waking::beside;
 use super::{budget, drivers::Machines, parts};
 use crate::api::Ask;
 use crate::rpc::{RpcError, RpcResult};
@@ -78,12 +80,28 @@ pub async fn start(ask: Ask) -> RpcResult {
     let strict = json!({"strict_cost_caps": true});
     hosted.starts_epics(if known { &settings.held } else { &strict })?;
     let grounds = parts::checking(&ask.app, workspace);
-    let setup = checks(&grounds, workspace, &said).await?;
+    let checked = said.clone();
     said.insert("do".into(), json!("start"));
     if !attempt.is_empty() {
         said.insert("attempt".into(), json!(attempt));
     }
-    let mut answer = hosted.ask(sub.client(), said).await?;
+    let client = sub.client();
+    let meant = said.clone();
+    let flow = checked.get("flow").and_then(Value::as_str).unwrap_or("");
+    // A flow of another machine is not checked here, nor one that is not named.
+    let is_checked = AtomicBool::new(flow.is_empty() || flow.starts_with("git+"));
+    let starts = async {
+        let setup = checks(&grounds, workspace, &checked).await?;
+        is_checked.store(true, Ordering::Relaxed);
+        Ok::<_, RpcError>((setup, hosted.ask(client, said).await?))
+    };
+    // Kept until the start is answered, or refused here.
+    let readies = async {
+        if !is_checked.load(Ordering::Relaxed) {
+            hosted.readies(client, &meant).await;
+        }
+    };
+    let (setup, mut answer) = beside(starts, readies).await?;
     if let Some(setup) = setup {
         setup.write(places, workspace).map_err(|why| {
             let run = &answer["run"];
