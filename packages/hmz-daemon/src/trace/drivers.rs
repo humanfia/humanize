@@ -137,13 +137,22 @@ impl Logs for Reading {
     async fn info(&self, harness: &str) -> Option<DriverInfo> {
         let (found, python) = found(&self.places, Kind::Harness);
         let driven = self.pool.driven(&self.places, &found, harness, &python);
+        let (driver, said) = driven.await?;
+        // One edited where it is since may not load any more.
+        let said = match said {
+            Ok(said) => {
+                let said = self.pool.as_it_is(&driver.plugin, said).await;
+                said.map_err(|why| why.message)
+            }
+            Err(why) => Err(why.to_string()),
+        };
         // However it fails to load, that is no reason the others are not read.
-        let why = match driven.await?.1 {
+        let why = match said {
             Ok(info) => {
                 lock(&self.broken).remove(harness);
                 return Some((*info).clone());
             }
-            Err(why) => why.to_string(),
+            Err(why) => why,
         };
         let told = lock(&self.broken).insert(harness.to_owned(), why.clone());
         if told.as_ref() != Some(&why) {

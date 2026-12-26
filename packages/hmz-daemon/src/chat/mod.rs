@@ -104,7 +104,8 @@ pub fn assistant(places: &Places, said: &str) -> Result<Spec, String> {
 /// is opened at, the agent being only where the first turn of it goes.
 fn named(places: &Places, said: &str) -> Result<(String, Spec), String> {
     let known = |name: &str| known(places, name);
-    let within = |why: String| format!("-a {}: {why}", quoted(&format!("{ASSISTANT}={said}")));
+    let whole = format!("{ASSISTANT}={}", said.trim_end());
+    let within = |why: String| format!("-a {}: {why}", quoted(&whole));
     let said = said.trim();
     let bare = !said.is_empty() && !said.contains(['/', '@', ':', ',']);
     let (nous, mut read) = if bare && !known(said).map_err(within)? {

@@ -111,6 +111,31 @@ def test_what_will_not_load_says_why_and_is_tried_again_once_changed(
     assert not list(package.rglob("__pycache__"))
 
 
+@pytest.mark.parametrize(
+    ("modules", "here"),
+    [(("json", "tomllib"), True), (("json", "nowhere_at_all"), False)],
+)
+def test_a_harness_is_installed_where_every_module_it_needs_is(
+    work: Path, modules: tuple[str, ...], here: bool
+) -> None:
+    """openrpc.json `install.check`."""
+    package = work.parent / "package"
+    shutil.copytree(SCRIPTED, package)
+    source = package / "scripted.py"
+    needs = (
+        "\n\nfrom hmz.harnessdrivers import Installing\n"
+        "Scripted.installing = lambda self: "
+        f"Installing(modules={modules!r}, missing='It is not all here')\n"
+    )
+    source.write_text(source.read_text(encoding="utf-8") + needs)
+    with Owner(package) as owner:
+        assert owner.call("install.check", workspace=str(work)) == {
+            "installed": here,
+            "missing": "" if here else "It is not all here",
+            "ready": here,
+        }
+
+
 # ------------------------------------------------------------------------------ admission
 
 
