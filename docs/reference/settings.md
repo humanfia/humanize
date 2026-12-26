@@ -124,7 +124,7 @@ Every top-level key except `workspaces` applies to the whole machine.
 | `notifications` | mapping | all enabled | Notices shown by the terminal interface. See [`notifications`](#notifications). |
 | `tui` | mapping | defaults | Theme, appearance and language of the terminal interface. See [`tui`](#tui). |
 | `daemons` | list | `[]` | Remote daemons reachable by the terminal interface, `hmz run`, and the SDK. See [`daemons`](#daemons). |
-| `listen` | list of strings | `[]` | Listeners `hmz daemon serve` opens for this machine's daemon. See [`listen`](#listen). |
+| `listen` | list of strings | `[]` | Listeners `hmz serve` opens for this machine's daemon. See [`listen`](#listen). |
 | `ice_servers` | list | `[]` | STUN and TURN servers both ends of a `p2p` route use, on top of a built-in STUN list. See [`ice_servers`](#ice-servers). |
 | `sandbox` | mapping | see below | How this machine enforces agent permissions. Edited by hand only. See [`sandbox`](#sandbox). |
 | `envs.paired_terminals` | boolean | `false` | When `true`, lets a session authenticated by a secret (over `tcp` or `p2p`) open and type into an environment terminal. Local, SSH and WSL sessions always may. Edited by hand only. See [Files, changes and terminal](../user/environment-panels.md). |
@@ -141,6 +141,7 @@ Every top-level key except `workspaces` applies to the whole machine.
 | `name` | string | your login name, else `somebody` | The name an interface attaches to a daemon under, as `<name>@<kind>`. Edited by hand only. |
 | `ssh_reuse` | boolean | `true` | With `false`, each SSH command opens its own connection, even if the target or SSH config specifies a control socket. With `true`, Humanize honors the host’s configured `ControlPath` and otherwise supplies a private socket with `ControlMaster=auto` and `ControlPersist=120`. Target options take precedence. An explicit target `ControlPath` (including `none`) or `ControlMaster=no` or `false` suppresses the private socket. Edited by hand only. |
 | `coganchor` | string | the build shipped in the package | Path of a `coganchor` binary to run on this machine. Other machines still get the packaged builds. Ignored when it names no file. Edited by hand only. |
+| `connector` | string | the one on `PATH` | Path of the `hmz-connector` program to run. Ignored when it names no file. Edited by hand only. See [Install the connector](../user/install.md#install-the-connector). |
 | `spelling` | integer | absent | Format version for environment specs in this file. A file without it, or with any other value, has its environment specs read in the current spelling, and the next write writes them so and sets it to `2`. Do not edit. |
 
 Set **Details**, **Harness sessions**, and **Error reports** in **Settings > General** in the app, or with `/settings general` in the terminal.
@@ -188,14 +189,14 @@ Entries with unknown keys, invalid values, or duplicate names are ignored and re
 
 ### `listen` {#listen}
 
-Each item is a listener spec, which the network connector of `hmz daemon serve`, or of the service `hmz daemon install` writes, opens for this machine's daemon, beside those its `--listen` flags name. A daemon started on demand opens none. With the setting empty and no `--listen`, the daemon is reached only on its local socket.
+Each item is a listener spec, which the network connector of `hmz serve`, or of the service `hmz service install` writes, opens for this machine's daemon, beside those its `--listen` flags name. A daemon started on demand opens none. With the setting empty and no `--listen`, the daemon is reached only on its local socket.
 
 | Spec | Listener |
 | --- | --- |
 | `tcp://<address>:<port>` | TCP, under TLS with a secret |
-| `p2p` | The signalling rooms of every secret; requires the `p2p` extra |
+| `p2p` | The signalling rooms of every secret |
 
-Port `0` selects any free port. Invalid specs are skipped and said on the standard error of `hmz daemon serve`. A listener opens only while the daemon has at least one secret; make one with `hmz secret create <name>`. Of a `listen` v0.3.0 wrote, only the `tcp` items are kept. See [The daemon](../user/daemon.md).
+Port `0` selects any free port. A listener needs the [`hmz-connector`](../user/install.md#install-the-connector) program, and invalid specs are skipped. `hmz serve` reads the setting as it starts. A listener opens only while the daemon has at least one secret; make one with `hmz secret create <name>`. Of a `listen` v0.3.0 wrote, only the `tcp` items are kept. See [The daemon](../user/daemon.md).
 
 ### `ice_servers` {#ice-servers}
 

@@ -21,17 +21,18 @@ one flat `run` matrix containing every matched item 1-to-1:
 
 | Task | Runs | Selected when the change touched |
 | --- | --- | --- |
-| `static` | every pre-commit hook, the specs of `protocol/` through their validators, and the 8 Python wheels and sdists checked with `twine` | always |
+| `static` | every pre-commit hook, the specs of `protocol/` through their validators, and the wheel and sdist of every PyPI package but `hmz-daemon` checked with `twine` | always |
 | `docs` | the site's `check:pictures`, `check:words`, `build`, `check:anchors` and `check:phone` | `docs/`, `packages/hmz/pyproject.toml`, or workspace pnpm files |
 | `hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui` | each pure/lightweight Python package's unit (and package-integration, for `hmz-cli`) tests | that package or what its tests import |
 | `hmz-web` | `hmz-web` Python unit tests, browser ES module tests (`node --test`), and vendored bundle verification (`pnpm build`) | `packages/hmz-web/`, `packages/hmz-sdk-javascript/`, `protocol/daemon/openrpc.json`, or workspace pnpm files |
 | `hmz-sdk-javascript` | `hmz-sdk-javascript` ES module tests (`node --test`) | `packages/hmz-sdk-javascript/` or `protocol/daemon/openrpc.json` |
 | `hmz-connector` | `cargo fmt`, `clippy`, and `cargo test` for `hmz-connector` | `packages/hmz-connector/`, `Cargo.toml`/`Cargo.lock`, or `protocol/connector/**` |
 | `hmz-coganchor` | `coganchor` Rust `fmt`/`clippy`/`test` (withheld + own Landlock terminals), Python unit tests, and Python integration tests (Landlock without userns + AppArmor bubblewrap) | `packages/hmz-coganchor/`, `Cargo.toml`/`Cargo.lock`, `protocol/coganchor/**`, or `.github/scripts/build-coganchor-debug.sh` |
-| `hmz-daemon` | `hmz-daemon` Python unit and package-integration tests | `packages/hmz-daemon/`, its runtime dependencies, or `.github/scripts/build-coganchor-debug.sh` |
-| `integration/core`, `integration/daemon`, `integration/tui`, `integration/web`, `integration/anchor`, `integration/agents`, `integration/reach` | cross-package integration tests under `tests/integration/test_<topic>_*.py` (1 job per topic) | what that topic's tests import, or `.github/scripts/build-coganchor-debug.sh` |
+| `hmz-daemon` | `cargo fmt`, `clippy`, and `cargo test` for `hmz-wire` and `hmz-daemon` | `packages/hmz-daemon/`, `packages/hmz-wire/`, `Cargo.toml`/`Cargo.lock`, or `protocol/{daemon,envdriver,flow,harnessdriver}/**` |
+| `hmz-drivers` | `hmz-drivers` unit and package-integration tests | `packages/hmz-drivers/`, its runtime dependencies, or the daemon's crates |
+| `integration/core`, `integration/web`, `integration/anchor` | cross-package integration tests under `tests/integration/test_<topic>_*.py` (1 job per topic) | what that topic's tests import, or `.github/scripts/build-coganchor-debug.sh` |
 
-When any selected entry needs the static musl debug `coganchor` and `hmz-connector` binaries,
+When any selected entry needs the static musl debug `coganchor`, `hmz-connector` and `hmz-daemon`,
 `dispatch` checks their cache inline: Python/JS/docs PRs hit `main`'s cache in seconds, while
 Rust-touching PRs build the binaries once in `dispatch` so downstream matrix jobs restore them
 without compiling Rust in parallel.
@@ -62,8 +63,8 @@ runtimes (`ubuntu-latest`, self-hosted `hmz-macos`, and `windows-latest`):
 | Runtime | Runner | Assigned tasks |
 | --- | --- | --- |
 | `ubuntu-0` | `ubuntu-latest` | `static`, `docs`, `hmz-connector`, `hmz-coganchor` (incl. musl release), `hmz-web`, `hmz-sdk-javascript`, `hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui`, `integration/core`, `integration/web`, `integration/reach`, `integration/agents`, `integration/anchor` |
-| `ubuntu-1` | `ubuntu-latest` | `hmz-daemon`, `integration/daemon`, `integration/tui`, `runtime/linux-landlock` (5 QEMU kernels: `5.15`/ABI 1, `6.8`/ABI 4, `6.10`/ABI 5, `6.12`/ABI 6, `7.1`/ABI 9) |
-| `macos-0` | `hmz-macos` | `runtime/macos-rust` (`coganchor` + `hmz-connector`), `runtime/macos-desktop` (`hmz-desktop` app + headless DMG), and all Python package and topic suites |
+| `ubuntu-1` | `ubuntu-latest` | `hmz-daemon`, `hmz-drivers`, `integration/daemon`, `integration/tui`, `runtime/linux-landlock` (5 QEMU kernels: `5.15`/ABI 1, `6.8`/ABI 4, `6.10`/ABI 5, `6.12`/ABI 6, `7.1`/ABI 9) |
+| `macos-0` | `hmz-macos` | `runtime/macos-rust` (`coganchor`, `hmz-connector`, `hmz-wire` and `hmz-daemon`), `runtime/macos-desktop` (`hmz-desktop` app + headless DMG), and all Python package and topic suites |
 | `windows-0` | `windows-latest` | `runtime/windows-desktop` (`hmz-desktop` Rust checks + NSIS installer) |
 
 To rebalance runtime durations or add another runtime (for example `ubuntu-2`), edit only the
@@ -102,7 +103,7 @@ built from, and a run that hits a cache writes nothing:
 | pre-commit's hooks | `.pre-commit-config.yaml` |
 | the npm package pyright fetches | `uv.lock` |
 | the npm packages that validate `protocol/` | their versions, in `env` (`REDOCLY`, `ASYNCAPI`) |
-| the debug `coganchor` and `hmz-connector` the Linux integration tests run | the system, the workspace's Cargo files and the crates' sources; `dispatch` warms them once on miss before matrix jobs restore them |
+| the debug `coganchor`, `hmz-connector` and `hmz-daemon` the Linux integration tests run | the system, the workspace's Cargo files and the crates' sources; `dispatch` warms them once on miss before matrix jobs restore them |
 | Rust's `target/` (`rust-cache`) | the workspace's lockfile and the toolchain |
 | all 5 Landlock kernels | the kernel versions, `ci/kernel.config` and `ci/landlock-kernel-matrix.sh` |
 | pnpm's store | the workspace's `pnpm-lock.yaml` |

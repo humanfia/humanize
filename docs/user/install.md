@@ -26,7 +26,7 @@ Requires macOS 11 or later on Apple silicon or Intel.
    xattr -dr com.apple.quarantine "/Applications/Humanize Desktop.app"
    ```
 
-3. [Install the CLI](#install-the-cli) with the `stdio` extra (e.g. `uv tool install --python '>=3.13' 'hmz[stdio]'` or `'hmz[all]'`). On macOS, the app installs nothing else.
+3. [Install the CLI](#install-the-cli) and [the connector](#install-the-connector). On macOS, the app installs nothing else.
 
 ### Windows
 
@@ -45,7 +45,7 @@ The installer adds Humanize Desktop to the Start menu and registers `.hmzepic` f
 
 Check the box on the final page to add a desktop shortcut; it starts unchecked. Silent and passive installs skip the desktop shortcut, and updates preserve your current shortcut choice.
 
-On first launch, the app installs its matching version of `hmz` into your default WSL distribution, fetching uv and Python if needed. You do not install the CLI by hand.
+On first launch, the app installs its matching version of `hmz` into your default WSL distribution, fetching uv and Python if needed. You do not install the CLI by hand, but the app also needs [the connector](#install-the-connector) in that distribution: put it there first, from a WSL terminal.
 
 ![The launch window on Windows goes from Starting to Installing Humanize CLI, step by step](/shots/user-install-first-launch.svg)
 
@@ -71,10 +71,11 @@ Other ways to install or run it:
 
 With `pipx` or `pip`, use Python 3.13 or newer; on an older Python they install the newest release that Python supports.
 
-The default `hmz` install includes the local Unix-socket daemon (`hmz-daemon`), `hmz-coganchor`, and the command line (`hmz-cli`). Install optional extras for interfaces, remote connectors, or Python-packaged agent backends:
+The default `hmz` install includes the command line, the daemon (`hmz-daemon`) and `coganchor`, which runs the agents. The daemon and `coganchor` are ready-made programs for Linux on x86-64 and ARM64, whichever the distribution, and for macOS 11 or later on Apple silicon and Intel. On anything else, `hmz` does not install.
+
+Install optional extras for interfaces or for agents packaged in Python:
 
 - Interfaces: `[tui]` (`hmz-tui`), `[web]` (`hmz-web`).
-- Transport connectors: `[stdio]` (stdio bridge for Humanize Desktop and SSH/WSL routes), `[tcp]` (TLS 1.3 PSK over TCP), `[p2p]` (WebRTC P2P with TLS 1.3 PSK).
 - Coding agents: `[dsh]`, `[kimi]`, `[litellm]` (see [Coding agents](agents.md)).
 - `[all]` for every extra above, e.g. `uv tool install --python '>=3.13' 'hmz[all]'`.
 
@@ -89,6 +90,30 @@ hmz version
 ![The command hmz --version printing the installed version](/shots/user-install-version.svg)
 
 If the shell says `hmz: command not found`, run `uv tool update-shell` (or `pipx ensurepath`) and open a new shell.
+
+## Install the connector
+
+`hmz-connector` carries clients to the daemon from outside the machine it runs on. It is a program of its own, which installing `hmz` does not install. You need it on a machine that:
+
+- runs Humanize Desktop for macOS
+- is reached over SSH or WSL
+- listens for TCP or P2P routes, with `hmz serve --listen`
+
+Download `hmz-connector-<version>-<platform>.tar.gz` for that machine from the [releases](https://github.com/humanfia/humanize/releases), and put the program in it on your `PATH`:
+
+```sh
+tar -xzf hmz-connector-<version>-<platform>.tar.gz -C ~/.local/bin
+```
+
+To keep it elsewhere, set [`connector`](../reference/settings.md) to its path. Check that `hmz` finds it:
+
+```sh
+hmz connector list
+```
+
+The login service looks on the `PATH` of the shell where you ran `hmz service install`. If the program is in a directory that was not on it, set `connector`, or uninstall and install the service again.
+
+A command that needs it and does not find it exits with status `4` and says where to get it. `hmz update` leaves it alone: download it again when you update `hmz`.
 
 ## Update
 
@@ -121,6 +146,8 @@ This asks the daemon, which checks PyPI at most once a day, for the newest relea
 
 A `uv tool` installation made on an older Python stays on the newest release that Python supports, and `hmz update` cannot move it. Reinstall it on Python 3.13 or newer with `uv tool install --force --python '>=3.13' hmz`, adding the extras you used, such as `'hmz[all]'`. For `pipx` or `pip`, uninstall it and install again with Python 3.13 or newer.
 
+After upgrading from 0.5.0-beta.1 or earlier with `pipx` or `pip`, install Humanize once more with `pipx reinstall hmz` or `pip install --force-reinstall hmz`, naming the extras you use. Those tools remove each old package after they install the new ones, and with it the files that moved from one package to another. `uv` does not need this.
+
 ![The command hmz update saying the installed version is the newest release](/shots/user-install-update.svg)
 
 The terminal interface and the web page sidebar both notify you when a newer `hmz` is out; the daemon bar's menu gains an **Update** item that copies `hmz update`. With `uvx`, run `uvx --python '>=3.13' hmz@latest` instead.
@@ -145,7 +172,7 @@ To erase your epics, chats, accounts, and installed flows, delete `~/.local/shar
 
 ## Good to know
 
-- After `hmz update`, running epics and chats keep the old release until they end, and `hmz update` tells you so. The daemon moves to the new release once it restarts, without stopping them, except under the Linux login service and when upgrading from a release before 0.4.0: see [The daemon](daemon.md#update-while-a-daemon-is-running).
+- After `hmz update`, running epics and chats keep the old release until they end, and `hmz update` tells you so. The daemon moves to the new release once it restarts, without stopping them, except under a Linux login service that 0.5.0-beta.1 or earlier installed and when upgrading from a release before 0.4.0: see [The daemon](daemon.md#update-while-a-daemon-is-running).
 - `hmz update` refuses to update an installation made from a checkout or URL. Update those at their source.
 - `hmz update` only installs full releases, never pre-releases. The app updates to a pre-release only if it is already running one.
 - The app cannot update itself while running from the disk image. Move it to Applications first.

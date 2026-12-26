@@ -121,8 +121,8 @@ Env drivers
 ```
 
 The installed copy of `scratch` has origin `user`. The project source appears separately
-under skipped entries. Reinstall after editing it, then restart the daemon if it already
-loaded the old copy.
+under skipped entries. Reinstall after editing it; an epic under way goes on with the copy it
+started with.
 
 ## 4. Save and check a runtime
 

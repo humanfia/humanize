@@ -89,8 +89,7 @@ class Journal(Protocol):
     """Where an agent writes down a session it opened, which is the run it is part of.
 
     Named rather than imported: a run is written out of the agents it drove, so naming the
-    run from here would be a circle. This is the whole of what an agent asks of one, and
-    :class:`hmz.runtime.epic.Epic` is what answers to it.
+    run from here would be a circle. This is the whole of what an agent asks of one.
     """
 
     @property

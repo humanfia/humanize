@@ -93,7 +93,7 @@ The daemon and its helpers stop on their own when idle:
 
 - A folder's host, the process that holds its epics, closes when no epic is running and no window is attached.
 - An idle chat with no open window closes after 60 seconds between turns. Open it again to continue.
-- The daemon exits 2 seconds after the last host and window close, unless you started it with `hmz daemon serve` or as a login service, or it listens for other machines. See [The daemon](daemon.md).
+- The daemon exits 2 seconds after the last host and window close, unless you started it with `hmz serve` or as a login service, or it listens for other machines. See [The daemon](daemon.md).
 
 ## Good to know
 

@@ -13,8 +13,8 @@ Every machine running Humanize has its own [daemon](daemon.md). Add another mach
 
 | Way | The other machine needs | Use it when |
 | --- | --- | --- |
-| SSH | Nothing. Your `ssh` keys must already work. | You can `ssh` to it. |
-| WSL | Nothing. | The daemon runs in a WSL distribution on this Windows machine. |
+| SSH | [`hmz-connector`](install.md#install-the-connector). Your `ssh` keys must already work. | You can `ssh` to it. |
+| WSL | [`hmz-connector`](install.md#install-the-connector). | The daemon runs in a WSL distribution on this Windows machine. |
 | TCP | A `tcp://` listener and a named secret. | You can reach a port on it, such as [over Tailscale](#over-tailscale). |
 | P2P | A `p2p` listener and a named secret. | Neither machine can reach a port on the other, and there is no SSH. |
 
@@ -27,7 +27,7 @@ Over SSH, if the remote machine has no `hmz`, a dialog asks `hmz is not installe
 On the machine you want to reach, start the daemon with a listener, then make a named secret from another terminal there:
 
 ```sh
-hmz daemon serve --listen tcp://0.0.0.0:41817
+hmz serve --listen tcp://0.0.0.0:41817
 ```
 
 ```sh
@@ -45,7 +45,7 @@ hmz secret create laptop
 
 A name is up to 32 lowercase letters, digits and `-`, starting with a letter or digit. Secrets are managed only from the machine itself, or over SSH or WSL: a session opened with a secret cannot list or change them.
 
-A `tcp` or `p2p` listener opens only while at least one secret exists; until then, `hmz daemon serve` says why on its standard error. Only `hmz daemon serve` opens listeners: a daemon another command starts on demand opens none, so keep `hmz daemon serve` running there, or install it as a service with `hmz daemon install`. If a daemon is already running there, `hmz daemon serve` exits with `hmz: a daemon is already running (pid …)`. Set the `listen` key in [settings.toml](../reference/settings.md) to keep listeners every time `hmz daemon serve` starts: it opens and closes them as the setting changes.
+A `tcp` or `p2p` listener needs the [`hmz-connector`](install.md#install-the-connector) program, and opens only while at least one secret exists. Only `hmz serve` opens listeners: a daemon another command starts on demand opens none, so keep `hmz serve` running there, or install it as a service with `hmz service install`. If a daemon is already running there, `hmz serve` opens the listeners for that one. Set the `listen` key in [settings.toml](../reference/settings.md) to open the same listeners every time `hmz serve` starts:
 
 ```toml
 listen = ["tcp://0.0.0.0:41817", "p2p"]
@@ -61,7 +61,7 @@ make the secret from another terminal. Put that address, which `tailscale ip -4`
 Tailscale app's menu shows, in place of `100.101.102.103` below:
 
 ```sh
-hmz daemon serve --listen tcp://100.101.102.103:41817
+hmz serve --listen tcp://100.101.102.103:41817
 ```
 
 The `listen` key takes the same `tcp://` address. If the daemon starts before Tailscale is up,
