@@ -485,6 +485,18 @@ class Side:
         self._daemon = None
         return status
 
+    def crashes(self) -> None:
+        """Ends the daemon and everything it started at once, as a machine that loses its power."""
+        for one in self._sessions:
+            one.close()
+        self._sessions.clear()
+        for one in self._leaders():
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(one, signal.SIGKILL)
+        if self._daemon is not None:
+            self._daemon.wait()
+            self._daemon = None
+
     def session(
         self,
         name: str = "test",
@@ -566,7 +578,7 @@ class Side:
         for one, message in shut.items():
             subs[one]["stands"]["envs"] = message
         files = {
-            f"{base.name}/{at.relative_to(base)}": self._read(at)
+            f"{base.name}/{at.relative_to(base)}": self.reads(at)
             for base in (self.config, self.data)
             for at in sorted(base.rglob("*"))
             if (at.is_file() or at.is_symlink())
@@ -584,7 +596,8 @@ class Side:
         # Before the files, whose order is that of their names, which are drawn anew.
         return {**said, **({"heard": heard} if heard else {}), "files": files}
 
-    def _read(self, at: Path) -> object:
+    def reads(self, at: Path) -> object:
+        """What a file holds, as it is compared."""
         if at.is_symlink():
             return {"link": str(at.readlink())}
         if at in self.laid and at.read_bytes() == self.laid[at]:

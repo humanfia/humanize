@@ -33,6 +33,17 @@ __all__ = ["checked", "fired", "ran", "used"]
 
 log = logging.getLogger(__name__)
 
+#: The moments the turn itself waits for the hook of: one cancelled there cancels the turn. At any
+#: other it is a CLI that waits, which goes on as if nothing were hung.
+_AROUND = frozenset(
+    {
+        HookKind.SESSION_START,
+        HookKind.USER_PROMPT_SUBMIT,
+        HookKind.STOP,
+        HookKind.SESSION_END,
+    }
+)
+
 
 def _missing(what: str) -> Fault:
     return Fault(404, "NotFound", what)
@@ -106,13 +117,16 @@ async def fired(run: Run, session: str, moment: Mapping[str, Any]) -> dict[str, 
     try:
         result = await _as_flow(run, opened, hung.node, make)
     except asyncio.CancelledError:
-        raise
+        asking = asyncio.current_task()
+        if kind in _AROUND or (asking is not None and asking.cancelling()):
+            raise
+        result = None
     except BaseException as error:
+        if kind is HookKind.SESSION_END or opened() is None:
+            log.exception("a %s hook raised", kind)
         # The frames it came out of hold the session, which is closed once the flow lets go of
         # it, whoever holds the exception.
         traceback.clear_frames(error.__traceback__)
-        if kind is HookKind.SESSION_END or opened() is None:
-            log.warning("a %s hook raised %s: %s", kind, type(error).__name__, error)
         raise
     if not isinstance(result, answers):
         # No opinion, and so what the moment comes to with no hook hung.
@@ -133,10 +147,10 @@ def _verdict(kind: HookKind, result: Any) -> dict[str, Any]:
         value = getattr(result, one.name)
         if one.name in ("block", "allow"):
             said[one.name] = bool(value)
-        elif value is None:
-            said[one.name] = None if one.name == "answer" else ""
+        elif one.name == "answer":
+            said[one.name] = None if value is None else str(value)
         else:
-            said[one.name] = str(value)
+            said[one.name] = str(value or "")
     return said
 
 
@@ -228,6 +242,10 @@ async def ran(run: Run, session: str, tool: str, argv: Sequence[str]) -> dict[st
             task.cancel()
         await asyncio.wait((running,))
         raise
+    except Exception as error:  # noqa: BLE001 -- the program failing, not the flow
+        # It answered with what no program can print.
+        why = f"{tool}: {type(error).__name__}: {words(error)}\n"
+        return {"code": 1, "out": "", "err": why}
     return {"code": code, "out": out, "err": err}
 
 

@@ -55,8 +55,6 @@ class FlowStateImpl:
             )
             # A lone surrogate has no UTF-8, and so no place in a line or a journal.
             said.encode()
-        except StateNotSerializable:
-            raise
         except (TypeError, ValueError, RecursionError) as error:
             raise StateNotSerializable(
                 f"{type(value).__name__} cannot be kept in a flow's state: {error}"

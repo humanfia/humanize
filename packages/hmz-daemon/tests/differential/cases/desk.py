@@ -192,7 +192,7 @@ def files(on: Side) -> None:
     ends(client, on, slot)
     asks("env.list", path=".")
     left = {
-        str(at.relative_to(on.project)): on._read(at)  # noqa: SLF001
+        str(at.relative_to(on.project)): on.reads(at)
         for at in sorted(on.project.rglob("*"))
         if at.is_symlink() or at.is_file()
     }

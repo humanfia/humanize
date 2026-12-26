@@ -210,34 +210,49 @@ async fn a_session_is_opened_with_what_its_role_is_granted() {
     ran.await.unwrap();
 }
 
-/// The memory a role asks for is its own, and a role that asks for none has none.
+/// The memory a role asks for is its own, and a role that asks for none has none. It is there for
+/// whatever picks the epic up, as is what was kept of a conversation, and goes with one that nothing
+/// can.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_memory_is_of_the_role_that_asks_for_it() {
-    let remembers = || json!({"capabilities": ["MemoryAgentMixin"]});
-    let bench = Bench::with(
-        json!({"agents": [
-            agent("first", remembers()), agent("second", remembers()), agent("plain", json!(null)),
-        ]}),
-        FakeAgent::serving("Fake1", &EVERYTHING, []),
-    );
-    let spec = bench.launch.spec.clone();
-    let ran = bench.runs(|wire: Wire| async move {
-        let call = wire.begins(&spec).await?;
-        for role in ["first", "second", "plain"] {
-            let own = &call["agents"][role]["agent"];
-            let session = wire.opens(own).await?;
-            wire.turns(&call, (own, &session), json!(null)).await?;
-        }
-        Ok(json!({"value": null}))
-    });
-    ran.await.unwrap();
-    let openings = lock(&bench.openings);
-    let memory: Vec<_> = openings.iter().map(|one| one.memory.clone()).collect();
-    let [Some(first), Some(second), None] = &memory[..] else {
-        panic!("{memory:?}")
-    };
-    assert!(first.ends_with(".memory/first") && second.ends_with(".memory/second"));
-    assert_eq!(first.parent(), second.parent());
+    for resumable in [true, false] {
+        let remembers = || json!({"capabilities": ["MemoryAgentMixin"]});
+        let bench = Bench::with(
+            json!({"resumable": resumable, "agents": [
+                agent("first", remembers()),
+                agent("second", remembers()),
+                agent("plain", json!(null)),
+            ]}),
+            FakeAgent::serving("Fake1", &EVERYTHING, []),
+        );
+        let spec = bench.launch.spec.clone();
+        let openings = bench.openings.clone();
+        let ran = bench.runs(|wire: Wire| async move {
+            let call = wire.begins(&spec).await?;
+            for role in ["first", "second", "plain"] {
+                let own = &call["agents"][role]["agent"];
+                let session = wire.opens(own).await?;
+                wire.turns(&call, (own, &session), json!(null)).await?;
+            }
+            let first = lock(&openings)[0].memory.clone().unwrap();
+            let sessions = first.ancestors().nth(2).unwrap();
+            std::fs::create_dir_all(sessions.join("claude/.kept/a")).unwrap();
+            std::fs::create_dir_all(sessions.join("claude/projects")).unwrap();
+            Ok(json!({"value": null}))
+        });
+        ran.await.unwrap();
+        let openings = lock(&bench.openings);
+        let memory: Vec<_> = openings.iter().map(|one| one.memory.clone()).collect();
+        let [Some(first), Some(second), None] = &memory[..] else {
+            panic!("{memory:?}")
+        };
+        assert!(first.ends_with(".memory/first") && second.ends_with(".memory/second"));
+        assert_eq!(first.parent(), second.parent());
+        assert_eq!(first.parent().unwrap().exists(), resumable);
+        let claude = first.ancestors().nth(2).unwrap().join("claude");
+        assert_eq!(claude.join(".kept").exists(), resumable);
+        assert!(claude.join("projects").exists());
+    }
 }
 
 /// REQ-FLOW-006: a turn as it is asked for: its env, its harness's, its effort, its commands.

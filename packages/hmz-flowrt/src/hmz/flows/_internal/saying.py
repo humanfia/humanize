@@ -22,7 +22,15 @@ __all__ = [
 
 
 def number_said(value: float) -> float | str:
-    """A number, or the name of one JSON has no way to write."""
+    """A number, or the name of one JSON has no way to write.
+
+    Raises:
+      TypeError: It is none.
+      ValueError: It is a text that says none.
+      OverflowError: No float holds it.
+    """
+    if type(value) is not int:
+        value = float(value)
     if math.isfinite(value):
         return value
     if math.isnan(value):

@@ -691,11 +691,11 @@ def test_text_with_no_utf8_and_numbers_json_has_not(tmp_path: Path) -> None:
     """REQ-FLOW-018."""
     at = flow(
         tmp_path,
-        "ran = await work.exec(['\\udc80a'])\n"
-        "return [ran.stdout, float('inf'), {'x': {1, }.__class__}]",
+        "said = await coder.run('\\udc80a', session=await coder.spawn())\n"
+        "return [said, float('inf'), {'x': {1, }.__class__}]",
     )
     said = value(at, tmp_path / "home", agents={"coder": "a0"})
-    assert json.loads(said[0]) == ["\ufffda"]
+    assert said[0] == "said \ufffda"
     assert said[1] == "Infinity"
     assert said[2] == {"x": "<class 'set'>"}
 

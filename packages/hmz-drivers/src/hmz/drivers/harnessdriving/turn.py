@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import re
 import threading
@@ -194,7 +195,7 @@ class Turn:
                 goal=asked.goal,
             ):
                 if event.kind == "result":
-                    text, cut = event.text.strip(), event.cut
+                    text, cut = event.text, event.cut
         except Unfenced:
             raise
         except Unserved as why:
@@ -260,11 +261,18 @@ def _spelled(effort: str) -> str:
 
 def _schema(said: Mapping[str, Any] | None) -> Any:
     """A JSON Schema as the class an engine asks one of."""
-    if said is None:
-        return None
-    # Its own copy a time, since what is asked for one may close it.
-    held = json.dumps(said)
+    return None if said is None else _shape(json.dumps(said))
 
+
+@functools.lru_cache(maxsize=64)
+def _shape(held: str) -> type:
+    """The class of a schema written down: one for all who ask for it.
+
+    A CLI started for one is held open for as long as each turn asks for that very class.
+    """
+    said = json.loads(held)
+
+    # Its own copy a time, since what is asked for one may close it.
     def model_json_schema(*_args: object, **_named: object) -> dict[str, Any]:
         return json.loads(held)
 

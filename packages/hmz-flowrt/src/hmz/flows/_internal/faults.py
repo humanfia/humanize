@@ -207,7 +207,8 @@ def raised_from(fault: Fault, held: Held) -> BaseException:
     whole = data.get("message")
     said = whole if isinstance(whole, str) else fault.message
     if fault.kind == "Cancelled":
-        return asyncio.CancelledError(said)
+        # As one cancelled in the flow itself, which nothing is said of.
+        return asyncio.CancelledError()
     builtin = _BUILTIN.get(fault.kind)
     if builtin is not None:
         return builtin(said)

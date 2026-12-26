@@ -33,6 +33,7 @@ from hmz.flows.errors import (
 
 from . import link
 from .capabilities import capabilities_of, mixins_named, names_of
+from .naming import checked_out, id_of, names, path_of, rewound, text
 from .nodes import ENTERED
 from .typed import env_type
 
@@ -151,13 +152,14 @@ def _within(timeout: float) -> float:
     """How long a command is given, as the daemon is told it: 0 for as long as it takes.
 
     Raises:
-      ValueError: It is negative or no number.
+      ValueError: It is negative or not a number.
+      TypeError: It is nothing to count by.
     """
-    if math.isnan(timeout) or timeout < 0:
+    if timeout < 0 or math.isnan(timeout):
         raise ValueError(
             f"a timeout is 0 for none or a number of seconds, not {timeout}"
         )
-    return 0 if math.isinf(timeout) else timeout
+    return 0 if math.isinf(timeout) else float(timeout)
 
 
 class EnvView:
@@ -287,11 +289,12 @@ class EnvView:
         command = args[0] if args else next(iter(named.values()))
         if isinstance(command, str):
             self._need(BashEnvMixin, "a script exec")
+            text(command)
         else:
             self._need(ShellEnvMixin, "exec")
-            command = [os.fsdecode(one) for one in command]
+            command = [text(os.fsdecode(one)) for one in command]
             if not command:
-                raise ValueError("exec takes at least the program to run")
+                raise ValueError("a command to run is at least a program")
         result = await self._exec(command, timeout)
         if check and result.returncode != 0:
             said = command if isinstance(command, str) else " ".join(command)
@@ -363,27 +366,27 @@ class EnvView:
     async def read(self, path: str) -> bytes:
         """The bytes of a file."""
         self._need(FilesEnvMixin, "read")
-        said = await self._calls("env.read", path=str(path))
+        said = await self._calls("env.read", path=path_of(path))
         return base64.b64decode(said["data"])
 
     async def write(self, path: str, data: bytes) -> None:
         """Replaces a file with these bytes, making the directories above it."""
         self._need(FilesEnvMixin, "write")
-        kept = base64.b64encode(data).decode("ascii")
-        await self._calls("env.write", path=str(path), data=kept)
+        kept = base64.b64encode(bytes(data)).decode("ascii")
+        await self._calls("env.write", path=path_of(path), data=kept)
 
     # ------------------------------------------------------------------------ snapshots
 
     async def snapshot(self, name: str | None = None) -> str:
         """Records the worktree as it stands, and answers with the ref it is kept under."""
         self._need(GitEnvMixin, "snapshot")
-        named = {} if name is None else {"name": name}
+        named = {} if name is None else {"name": names(name)}
         return (await self._calls("env.snapshot", **named))["ref"]
 
     async def rewind(self, ref: str) -> None:
         """Puts the worktree back as a snapshot recorded it."""
         self._need(GitEnvMixin, "rewind")
-        await self._calls("env.rewind", ref=ref)
+        await self._calls("env.rewind", ref=rewound(ref))
 
     async def snapshots(self) -> list[str]:
         """The refs of the snapshots there are."""
@@ -396,11 +399,12 @@ class EnvView:
         self,
         mixin: type,
         what: str,
-        how: Mapping[str, Any],
+        said_of: Callable[[], Mapping[str, Any]],
         type_: EnvType | None = None,
     ) -> Pending:
         async def derives() -> EnvView:
             self._need(mixin, what)
+            how = said_of()
             said = await link.calls(
                 "env.derive",
                 {"env": self.id, "how": how},
@@ -414,8 +418,11 @@ class EnvView:
 
     def derive_subdir(self, *, subdir: PurePosixPath | str) -> Pending:
         """An environment at a directory under this one's, made if it is not there."""
-        how = {"kind": "subdir", "subdir": str(subdir)}
-        return self._pending(SubdirEnvMixin, "derive_subdir", how)
+        return self._pending(
+            SubdirEnvMixin,
+            "derive_subdir",
+            lambda: {"kind": "subdir", "subdir": path_of(subdir)},
+        )
 
     def derive_worktree(
         self,
@@ -424,17 +431,24 @@ class EnvView:
         dir: PurePosixPath | str | None = None,  # noqa: A002 -- the spec's name
     ) -> Pending:
         """An environment at a git worktree of this one's repository."""
-        how = {"kind": "worktree"}
-        if ref is not None:
-            how["ref"] = ref
-        if dir is not None:
-            how["dir"] = str(dir)
+
+        def how() -> dict[str, str]:
+            said = {"kind": "worktree"}
+            if ref is not None:
+                said["ref"] = checked_out(ref)
+            if dir is not None:
+                said["dir"] = path_of(dir)
+            return said
+
         return self._pending(GitWorktreeEnvMixin, "derive_worktree", how)
 
     def derive_temp_clone(self, id: str) -> Pending:  # noqa: A002 -- the spec's name
         """An environment at a temporary copy of this one's workdir."""
-        how = {"kind": "temp_clone", "id": id}
-        return self._pending(TemporaryClonedDirEnvMixin, "derive_temp_clone", how)
+        return self._pending(
+            TemporaryClonedDirEnvMixin,
+            "derive_temp_clone",
+            lambda: {"kind": "temp_clone", "id": id_of(id)},
+        )
 
     def derive_scratch(
         self,
@@ -445,8 +459,8 @@ class EnvView:
         """An environment at a scratch directory, empty when first made."""
 
         async def derives() -> EnvView:
-            how: dict[str, Any] = {"kind": "scratch", "id": id}
             self._need(ScratchDirEnvMixin, "derive_scratch")
+            how: dict[str, Any] = {"kind": "scratch"}
             if as_ is not None:
                 asked = capabilities_of(as_)
                 lacking = asked - (self._capabilities - _NOT_SCRATCH)
@@ -460,7 +474,7 @@ class EnvView:
             return await self._pending(
                 ScratchDirEnvMixin,
                 "derive_scratch",
-                how,
+                lambda: {**how, "id": id_of(id)},
                 None if as_ is None else env_type(as_),
             )
 
@@ -469,12 +483,12 @@ class EnvView:
     async def destroy_temp_clone(self, id: str) -> None:  # noqa: A002 -- the spec's name
         """Removes a temporary copy now."""
         self._need(TemporaryClonedDirEnvMixin, "destroy_temp_clone")
-        await self._calls("env.destroy", kind="temp_clone", id=id)
+        await self._calls("env.destroy", kind="temp_clone", id=id_of(id))
 
     async def destroy_scratch(self, id: str) -> None:  # noqa: A002 -- the spec's name
         """Removes a scratch directory now."""
         self._need(ScratchDirEnvMixin, "destroy_scratch")
-        await self._calls("env.destroy", kind="scratch", id=id)
+        await self._calls("env.destroy", kind="scratch", id=id_of(id))
 
 
 class PoolView:

@@ -1,6 +1,6 @@
 //! One epic as a host drives it: its flow run once it has begun, and all it made let go of.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -17,6 +17,7 @@ use super::epic::Epic;
 use super::failing::{answered, failure};
 use super::loading::refused;
 use super::ready::Reloads;
+use super::sessions::{KEPT, MEMORY};
 use super::starting::labeled;
 use super::steps::Steps;
 use super::tree::Call;
@@ -187,6 +188,10 @@ impl Flowing {
                 }
             };
             tokio::join!(brought, fell_short);
+            if epic.record.get().is_some() && !epic.launch.spec.resumable {
+                let sessions = epic.sessions();
+                let _ = tokio::task::spawn_blocking(move || forgets(&sessions)).await;
+            }
         };
         self.waits(closes, "closing what a run was given").await;
     }
@@ -332,6 +337,15 @@ impl Flowing {
         epic.says_spent("usage", settled);
         epic.accounted_for.store(true, Ordering::Relaxed);
         ran
+    }
+}
+
+/// Removes what is of use only to whatever picks an epic up, where nothing can: what its roles
+/// remembered, and what was kept of their conversations beside those of each harness.
+fn forgets(sessions: &Path) {
+    let _ = std::fs::remove_dir_all(sessions.join(MEMORY));
+    for of in std::fs::read_dir(sessions).into_iter().flatten().flatten() {
+        let _ = std::fs::remove_dir_all(of.path().join(KEPT));
     }
 }
 

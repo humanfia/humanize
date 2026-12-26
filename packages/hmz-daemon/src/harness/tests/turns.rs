@@ -15,8 +15,8 @@ impl ToolCall for Says {
         &self,
         asked: serde_json::Map<String, serde_json::Value>,
     ) -> Result<ToolAnswer, Failure> {
-        if asked.contains_key("fail") {
-            return Err(Failure::new("ValueError", "as asked"));
+        if let Some(why) = asked.get("fail") {
+            return Err(Failure::new("ValueError", why.as_str().unwrap()));
         }
         Ok(ToolAnswer {
             out: serde_json::to_string(&asked).unwrap(),
@@ -158,6 +158,24 @@ async fn a_turn_is_bracketed_by_its_hooks() {
     assert_eq!(bench.heard.all().last().unwrap().0, "closed");
 }
 
+/// What the agent said is recorded as it said it; its hook and whoever asked for the turn are told
+/// it without the space around it.
+#[tokio::test]
+async fn an_answer_is_recorded_as_it_was_said() {
+    let bench = Bench::new();
+    let stops = bench.hangs(HookKind::Stop, |_| Ok(stop("")));
+    let session = bench.session().await;
+    let said = "\n  done \n\n  as asked \n\n";
+    let answered = bench.turn(&session, &does(json!([{"say": said}]))).await;
+    assert_eq!(answered, text("done \n\n  as asked"));
+    assert_eq!(bench.said("result"), [said]);
+    let asked = lock(&stops.asked);
+    let [Moment::Stop { said: told, .. }] = &asked[..] else {
+        panic!("{asked:?}")
+    };
+    assert_eq!(told, "done \n\n  as asked");
+}
+
 /// A round its Stop hook adds is thought about as hard as the turn was asked to be, and the turn
 /// after it as hard as the agent is.
 #[tokio::test]
@@ -283,7 +301,8 @@ async fn a_tool_is_called() {
         |name: &str, given| json!({"tool": {"mode": "mcp", "tool": name, "arguments": given}});
     let steps = json!([
         mcp("look", json!({"a": 1})),
-        mcp("look", json!({"fail": 1})),
+        mcp("look", json!({"fail": "as asked"})),
+        mcp("look", json!({"fail": " "})),
         mcp("see", json!({})),
         {"tool": {"mode": "cli", "tool": "see", "argv": ["-x"]}},
         {"tool": {"mode": "cli", "tool": "look", "argv": []}},
@@ -297,6 +316,7 @@ async fn a_tool_is_called() {
     let whole = [
         json!({"text": "{\"a\":1}", "failed": false}),
         json!({"text": "ValueError: as asked", "failed": true}),
+        json!({"text": "ValueError", "failed": true}),
         json!({"text": "there is no tool called 'see'", "failed": true}),
         json!({"code": 0, "out": "{\"argv\":[\"-x\"]}", "err": "noted"}),
         json!({"code": 127, "out": "", "err": "look: command not found\n"}),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import math
@@ -995,6 +996,30 @@ async def main(task, *, {NOTHING}, ctx):
         assert len(daemon.seen("artifact.add")) == 2
 
 
+def test_how_far_a_call_is_never_fails_it(tmp_path: Path) -> None:
+    """REQ-FLOW-024: it is only shown, so what is no number is passed over."""
+    at = package(
+        tmp_path / "demo",
+        f"""
+import decimal, fractions
+@flow
+async def main(task, *, {NOTHING}, ctx):
+    for done in (True, decimal.Decimal("1.5"), fractions.Fraction(1, 2), None, "all", [1],
+                 10 ** 400, b"x"):
+        ctx.progress(done)
+        ctx.progress(1, done)
+""",
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        started(daemon, at).result()
+        told = [(one["done"], one.get("total")) for one in daemon.seen("call.progress")]
+        assert told == [
+            *((1, None), (1, 1), (1.5, None), (1, 1.5), (0.5, None), (1, 0.5)),
+            (1, None),
+        ]
+        assert not any(isinstance(one, bool) for pair in told for one in pair)
+
+
 def test_what_is_called_outside_a_run_is_refused(tmp_path: Path) -> None:
     """REQ-FLOW-020."""
     at = package(
@@ -1022,3 +1047,42 @@ async def main(task, *, {NOTHING}):
     first, second = value(at, tmp_path / "home")
     assert "outside every flow call" in first
     assert "from inside a run" in second
+
+
+def test_an_artifact_is_named_and_made_of_bytes_before_it_is_told(
+    tmp_path: Path,
+) -> None:
+    """REQ-FLOW-024: as a flow is refused one, and with whatever `bytes` takes."""
+    at = package(
+        tmp_path / "demo",
+        """
+@flow
+async def main(task, *, agents: AgentCollection, envs: EnvCollection, params: FlowParams, ctx):
+    said = []
+    for name, data in ((None, "x"), (b"a", b""), ("\\ud800", b""), ("a", "x"), ("a", None),
+                       ("a", ["x"])):
+        try:
+            ctx.artifacts.add(name, data)
+        except Exception as error:
+            said.append(f"{type(error).__name__}: {error}")
+    ctx.artifacts.add("a", [97, 98])
+    ctx.artifacts.add("a", (one for one in (97, 98)))
+    return said
+""",
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        said = started(daemon, at).result()["value"]
+        ref = said[0].split(": ")[1]
+        assert said == [
+            f"FlowRuntimeError: {ref}: an artifact's name is a string",
+            f"FlowRuntimeError: {ref}: an artifact's name is a string",
+            (
+                f"FlowRuntimeError: {ref}: an artifact's name is made of characters that are "
+                "drawn"
+            ),
+            "TypeError: string argument without an encoding",
+            "TypeError: cannot convert 'NoneType' object to bytes",
+            "TypeError: 'str' object cannot be interpreted as an integer",
+        ]
+        kept = [base64.b64decode(one["data"]) for one in daemon.seen("artifact.add")]
+        assert kept == [b"ab", b"ab"]

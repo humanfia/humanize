@@ -605,6 +605,10 @@ pub struct Heard {
     pub given: AtomicUsize,
     /// The kind of thing the next of which has it panic.
     pub panics: Mutex<Option<&'static str>>,
+    /// The kinds of token the CLI of each session opened counts.
+    pub counts: Mutex<Vec<Vec<String>>>,
+    /// What each turn that ended is told to have spent, by kind of token.
+    pub spent: Mutex<Vec<Value>>,
     /// What each session opened is.
     pub about: Mutex<Vec<Opened>>,
     /// The run whose environments are looked at as it says that it changed: their roles are its
@@ -635,6 +639,9 @@ impl Watch for Heard {
         if said.kind == "ends" {
             let folded = std::mem::take(&mut *lock(&self.folded));
             lock(&self.lines).splice(..0, folded);
+        }
+        if said.kind == "result" {
+            lock(&self.spent).push(Value::Object(said.spent.clone()));
         }
         self.hears(&said.kind, &said.text);
     }
