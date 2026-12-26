@@ -66,6 +66,7 @@ class Worker:
                     return 0
         except (Fault, LostError) as error:
             log.warning("the daemon is gone: %s", error)
+        self._daemon.missed.set()
         for task in list(self._working.values()):
             task.cancel()
         if self._tasks:

@@ -89,9 +89,14 @@ async fn a_role_given_nothing_goes_to_a_machine_opted_in() {
     assert_eq!(others(&launch), [("gpu", vec!["ssh@lab/srv/work"])]);
     let pool =
         json!({"pools": [{"name": "many", "required": true, "env": env("many", json!({}))}]});
-    let launch = starts(&[PROD, BOX], pool, json!({})).await.unwrap();
+    let launch = starts(&[PROD, BOX], pool.clone(), json!({})).await.unwrap();
     assert_eq!(launch.envs, [("many".to_owned(), "docker@box/".to_owned())]);
     assert_eq!(others(&launch), []);
+    // A pool has the rest to go on to as any other role has.
+    let launch = starts(&machines, pool, json!({})).await.unwrap();
+    assert_eq!(launch.envs, [("many".to_owned(), "docker@box/".to_owned())]);
+    let left = vec!["ssh@lab/srv/work", "ssh@more/"];
+    assert_eq!(others(&launch), [("many", left)]);
 }
 
 /// REQ-DAEMON-012, INV-DAEMON-005: a machine nobody opted in is never gone to, and one opted in

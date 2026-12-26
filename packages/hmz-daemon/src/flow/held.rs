@@ -10,6 +10,7 @@ use super::mixins::Granted;
 use super::tree::{Call, Releasable};
 use crate::seam::Failure;
 use crate::seam::env::{EnvDriver, Placement};
+use crate::seam::run::named;
 use crate::session::lock;
 
 /// One environment, whoever holds it.
@@ -159,23 +160,42 @@ pub struct Listed {
 
 /// Every environment an epic holds, the oldest first.
 #[derive(Default)]
-pub struct Held(Vec<Listed>);
+pub struct Held {
+    all: Vec<Listed>,
+    /// The roles of the epic's own flow, each with what it was handed: two may share one.
+    roles: Vec<(String, Arc<dyn EnvDriver>)>,
+}
 
 impl Held {
+    /// Notes what a role of the epic's own flow is handed.
+    pub fn hands(&mut self, role: &str, driver: &Arc<dyn EnvDriver>) {
+        self.roles.push((role.to_owned(), driver.clone()));
+    }
+
+    /// What it holds at its root, by name: the roles of its flow, then whatever else it does.
+    pub fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)> {
+        let roots = self.all.iter().filter(|one| one.parent.is_none());
+        let roots = roots.map(|one| (one.role.clone(), one.place.driver.clone()));
+        named(self.roles.iter().cloned().chain(roots))
+    }
+
     /// Lists one, unless it is already.
     pub fn lists(&mut self, one: Listed) {
         if !self
-            .0
+            .all
             .iter()
             .any(|held| Arc::ptr_eq(&held.place, &one.place))
         {
-            self.0.push(one);
+            self.all.push(one);
         }
     }
 
     /// Names one no role named yet.
     pub fn names(&mut self, place: &Arc<Place>, role: &str, declared: &Arc<Granted>) {
-        let one = self.0.iter_mut().find(|one| Arc::ptr_eq(&one.place, place));
+        let one = self
+            .all
+            .iter_mut()
+            .find(|one| Arc::ptr_eq(&one.place, place));
         if let Some(one) = one.filter(|one| !one.named) {
             role.clone_into(&mut one.role);
             one.declared = declared.clone();
@@ -185,24 +205,24 @@ impl Held {
 
     /// The environment of a driver, where it is listed already.
     pub fn of(&self, driver: &Arc<dyn EnvDriver>) -> Option<Arc<Place>> {
-        let mut places = self.0.iter().map(|one| &one.place);
+        let mut places = self.all.iter().map(|one| &one.place);
         let place = places.find(|one| Arc::ptr_eq(&one.driver, driver));
         place.cloned()
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Listed> {
-        self.0.iter()
+        self.all.iter()
     }
 
     fn drops_under(&mut self, chain: &str) {
         let under = format!("{chain}#");
-        self.0
+        self.all
             .retain(|one| one.chain != chain && !one.chain.starts_with(&under));
     }
 
     /// Takes one off that was let go of, with all that was derived from it.
     pub fn drops(&mut self, place: &Arc<Place>) {
-        let gone = self.0.iter().find(|one| Arc::ptr_eq(&one.place, place));
+        let gone = self.all.iter().find(|one| Arc::ptr_eq(&one.place, place));
         if let Some(chain) = gone.map(|one| one.chain.clone()) {
             self.drops_under(&chain);
         }
@@ -211,7 +231,7 @@ impl Held {
     /// Takes a directory off that was made through another and destroyed there.
     pub fn forgets(&mut self, through: u64, kind: &str, id: &str) {
         let made = Some((through, kind.to_owned(), id.to_owned()));
-        let gone = self.0.iter().filter(|one| one.made == made);
+        let gone = self.all.iter().filter(|one| one.made == made);
         let gone: Vec<String> = gone
             .map(|one| {
                 one.place.gone();

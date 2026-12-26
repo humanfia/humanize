@@ -338,10 +338,7 @@ impl Binding<'_> {
         for (name, role) in missing {
             let mut all = self.falls_to(name, role)?.into_iter();
             held.extend(all.next());
-            // Each environment of a pool is brought up on the one machine the pool is on.
-            if !spec.pools.iter().any(|one| one.name == *name) {
-                others.extend(all);
-            }
+            others.extend(all);
         }
         Ok((held, others))
     }

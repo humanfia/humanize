@@ -8,7 +8,9 @@ use std::path::Path;
 use hmz_wire::pyjson::{self, Style, quoted};
 use serde_json::{Map, Value, json};
 
-use super::settings::{effective_machines, migrate_runtimes_to_machines, table, update_settings};
+use super::settings::{
+    effective_machines, migrate_runtimes_to_machines, restored, table, update_settings,
+};
 use crate::rpc::RpcError;
 
 /// Humanize's own env drivers but `local`, which has no machines.
@@ -227,8 +229,8 @@ fn read(driver: &str, name: &str, entry: &Value) -> Option<Machine> {
 }
 
 /// Saves a machine, in place of one of its name where that is asked for.
-pub fn write(settings: &Path, one: &Machine, replace: bool) -> Result<(), RpcError> {
-    update_settings(settings, |held| {
+pub async fn write(settings: &Path, one: Machine, replace: bool) -> Result<(), RpcError> {
+    update_settings(settings, move |held| {
         migrate_runtimes_to_machines(held);
         if !replace && find(held, &one.driver, &one.name).is_some() {
             let name = quoted(&one.name);
@@ -236,18 +238,22 @@ pub fn write(settings: &Path, one: &Machine, replace: bool) -> Result<(), RpcErr
             return Err(RpcError::conflict(why));
         }
         let machines = migrate_runtimes_to_machines(held);
-        table(machines, &one.driver).insert(one.name.clone(), one.entry());
+        let kept = table(machines, &one.driver);
+        let was = kept.get(&one.name).cloned().unwrap_or_default();
+        kept.insert(one.name.clone(), restored(one.entry(), &was));
         Ok(())
     })
+    .await
 }
 
 /// Takes a machine out.
-pub fn remove(settings: &Path, driver: &str, name: &str) -> Result<(), RpcError> {
-    update_settings(settings, |held| {
-        let kept = migrate_runtimes_to_machines(held).get_mut(driver);
+pub async fn remove(settings: &Path, one: Machine) -> Result<(), RpcError> {
+    update_settings(settings, move |held| {
+        let kept = migrate_runtimes_to_machines(held).get_mut(&one.driver);
         if let Some(kept) = kept.and_then(Value::as_object_mut) {
-            kept.shift_remove(name);
+            kept.shift_remove(&one.name);
         }
         Ok(())
     })
+    .await
 }

@@ -42,10 +42,10 @@ async fn a_hook_is_fired_in_the_worker_and_fails_the_turn_it_fails_in() {
             let said = json!({"agent": worker, "hook": kind, "hung": hung});
             wire.call("agent.hook", said)
         };
-        assert_eq!(
-            kind(hang("subagent_stop", true)).await,
-            "CapabilityNotGranted"
-        );
+        for ungranted in ["subagent_start", "subagent_stop", "permission_request"] {
+            let why = kind(hang(ungranted, true)).await;
+            assert_eq!(why, "CapabilityNotGranted", "{ungranted}");
+        }
         let session = wire.opens(worker).await?;
         wire.turns(&call, (worker, &session), json!(null)).await?;
         hang("pre_tool_use", true).await?;
