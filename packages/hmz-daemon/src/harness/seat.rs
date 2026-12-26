@@ -113,6 +113,24 @@ fn closed() -> Failure {
     session_error("the session is closed")
 }
 
+/// What a driver refuses an agent with names it as it was told of it, by what the run calls it.
+/// Whoever gave the agent knows it by its role and what they wrote for it, as `-a` spells both.
+fn by_role(talk: &Talk, mut why: Failure) -> Failure {
+    let (who, role) = (&talk.who, &talk.opening.role);
+    let named = why.message.strip_prefix(&who.name);
+    let rest = named.and_then(|rest| rest.strip_prefix('='));
+    let Some(rest) = rest.filter(|_| !role.is_empty()) else {
+        return why;
+    };
+    // One of several of a role is given as every other of it is.
+    let role = role.split('[').next().unwrap_or_default();
+    why.message = match rest.split_once(": ") {
+        Some((_, said)) if who.written => format!("{role}={}: {said}", who.root),
+        _ => format!("{role}={rest}"),
+    };
+    why
+}
+
 impl Seat {
     /// A conversation at a route, at a rung; opened with whatever it is first asked.
     pub fn new(plan: Arc<Plan>, effort: String, from: From, talk: Weak<Talk>) -> Arc<Self> {
@@ -259,7 +277,7 @@ impl Seat {
         opens.0 = None;
         if let Err(why) = opened {
             driving.unroutes(&live.id);
-            return Err(why);
+            return Err(by_role(&talk, why));
         }
         {
             let mut state = lock(&self.state);
@@ -305,7 +323,7 @@ impl Seat {
             Ok(asked) => asked,
             Err(why) => {
                 flight.runs(None);
-                return Err(why);
+                return Err(by_role(&talk, why));
             }
         };
         flight.gives();
@@ -344,7 +362,7 @@ impl Seat {
             }
             Err(_) => {}
         }
-        answered
+        answered.map_err(|why| by_role(&talk, why))
     }
 
     /// Has it work somewhere else from its next turn on, and says whether it was renamed for it.

@@ -90,6 +90,20 @@ impl Driver {
         }
         Ok((seat, of.picked.clone()))
     }
+
+    /// The kinds of token its CLI counts, where its driver says which: only one that reads them
+    /// off a log does, and of the rest nothing is claimed.
+    async fn counts(&self) -> Vec<String> {
+        let told = self.who.harnesses.drivers.info(&self.who.own.plugin).await;
+        let told = told.ok().flatten();
+        let tally = told.as_ref().and_then(|one| one.tally.as_ref());
+        let mut kinds: Vec<_> = tally.map_or(Vec::new(), |one| {
+            one.kinds.iter().map(|kind| kind.0.clone()).collect()
+        });
+        kinds.sort_unstable();
+        kinds.dedup();
+        kinds
+    }
 }
 
 #[async_trait]
@@ -193,13 +207,12 @@ impl AgentDriver for Driver {
         if let Some(why) = absent(&opening.placement) {
             return Err(why);
         }
-        let about = Opened {
+        let mut about = Opened {
             role: opening.role.clone(),
             agent: self.who.name.clone(),
             cli: own.harness.clone(),
             model: own.model.clone(),
             provider: own.provider.clone(),
-            // The contract has no driver say which kinds of token its CLI counts.
             counts: Vec::new(),
             forks: own.forks(),
             kept: super::kept(&opening.sessions)
@@ -211,6 +224,7 @@ impl AgentDriver for Driver {
         let watch = opening.watch.clone();
         let talk = Talk::new(self.who.clone(), opening, of);
         talk.current().opens().await?;
+        about.counts = self.counts().await;
         let held = lock(&self.open).as_mut().map(|open| {
             open.retain(|one| one.strong_count() > 0);
             open.push(Arc::downgrade(&talk));

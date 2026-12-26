@@ -1,7 +1,7 @@
 //! Agents, as `-a` spells them and as they are asked for before a run.
 
 use super::*;
-use crate::seam::agent::Admission;
+use crate::seam::agent::{Admission, Opened, Said, Watch};
 use hmz_wire::harness::Model;
 
 fn admission() -> Admission {
@@ -41,6 +41,68 @@ async fn req_hrndrv_020_an_agent_is_refused_before_it_runs() {
     assert_eq!(at, ("Ada", "double", "m", ""));
     assert!(agent.capabilities().contains("steering"));
     assert_eq!(agent.reflective(), ["cli", "mcp"].map(str::to_owned).into());
+}
+
+/// REQ-HRNDRV-020: a refusal of its driver names an agent as whoever gave it knows it: by its role, as
+/// `-a` spells it.
+#[tokio::test]
+async fn a_refusal_names_an_agent_by_its_role() {
+    let bench = Bench::new();
+    let refuses = async |spec: &str, role: &str| {
+        let opening = Opening {
+            role: role.into(),
+            ..bench.opening()
+        };
+        let why = bench.agent(spec).await.open(opening).await.err().unwrap();
+        assert_eq!(why.kind, "HarnessSandboxed");
+        why.message
+    };
+    let no = "cannot put the fence up here";
+    let whole = format!("worker=double/unfenced:high: {no}");
+    assert_eq!(refuses("double/unfenced:high", "worker").await, whole);
+    assert_eq!(refuses("double/unfenced:high", "worker[1]").await, whole);
+    assert_eq!(
+        refuses("double/unfenced:high", "").await,
+        format!("Ada=double/unfenced:high: {no}")
+    );
+
+    let session = bench.session().await;
+    let failed = bench
+        .turn(&session, "fail HarnessError Ada=double/m:high: no")
+        .await;
+    assert_eq!(why(failed).1, "worker=double/m:high: no");
+}
+
+/// What a session's harness counts.
+#[derive(Default)]
+struct Counts(Mutex<Vec<Vec<String>>>);
+
+#[async_trait]
+impl Watch for Counts {
+    fn opened(&self, _session: &Arc<dyn AgentSession>, about: &Opened) {
+        lock(&self.0).push(about.counts.clone());
+    }
+    fn said(&self, _session: &Arc<dyn AgentSession>, _said: &Said) {}
+}
+
+/// The kinds of token a harness counts are said as a session is opened, sorted, where its driver
+/// says them; of one that does not, none is claimed.
+#[tokio::test]
+async fn a_session_says_what_its_harness_counts() {
+    let bench = Bench::new();
+    bench.installs("other", |said| said);
+    let kinds = json!(["output", "input", "cache_read"]).to_string();
+    std::fs::write(bench.package("other").join("kinds.json"), kinds).unwrap();
+    let heard = Arc::new(Counts::default());
+    for spec in ["double/m", "other/m"] {
+        let opening = Opening {
+            watch: heard.clone(),
+            ..bench.opening()
+        };
+        bench.agent(spec).await.open(opening).await.unwrap();
+    }
+    let none: &[&str] = &[];
+    assert_eq!(*lock(&heard.0), [none, &["cache_read", "input", "output"]]);
 }
 
 /// An account is found by its name, and one nobody saved is not run as another.

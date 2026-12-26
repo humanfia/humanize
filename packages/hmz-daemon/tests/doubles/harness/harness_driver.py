@@ -27,9 +27,11 @@ once its input has ended.
 Where its manifest names no mixin that forks, it copies no conversation: none is forked, and one
 carried on is gone on with itself, unless it is had here already.
 
+The kinds of token it counts are those a file `kinds.json` beside this one lists, or not said.
 Its efforts are those a file `efforts.json` beside this one lists, or four of its own.
 
-An agent at the model `refused` cannot be configured, and one at the effort `odd` neither.
+An agent at the model `refused` cannot be configured, and one at the effort `odd` neither. One at
+the model `unfenced` can be, but not held to its permission as a session is opened.
 
 Any other prompt is answered with itself. Every message heard is kept in `heard.jsonl` beside this
 file.
@@ -261,7 +263,12 @@ def described() -> dict:
         "efforts": efforts,
     }
     none = ("models", "accounts", "mirror", "adoption", "tally", "install")
-    return {**dict.fromkeys(none), "profile": profile, "traces": False, "skills": False}
+    told = {**dict.fromkeys(none), "profile": profile, "traces": False, "skills": False}
+    kinds = Path(__file__).with_name("kinds.json")
+    if kinds.exists():
+        said = [[one, one] for one in json.loads(kinds.read_text())]
+        told["tally"] = {"kinds": said, "everywhere": False}
+    return told
 
 
 def forks() -> bool:
@@ -272,7 +279,11 @@ def forks() -> bool:
 def opened(params: dict) -> None:
     while Path(__file__).with_name("held").exists():
         time.sleep(0.001)
-    checked(params["agent"])
+    agent = params["agent"]
+    checked(agent)
+    if agent["model"] == "unfenced":
+        whole = f"{agent['name']}={agent['harness']}/unfenced:{agent['effort'] or 'auto'}"
+        raise RefusedError("HarnessSandboxed", f"{whole}: cannot put the fence up here")
     of, carried = params.get("fork_of"), params.get("carry_on")
     had = {one.get("conversation") for one in sessions.values()}
     if not forks() and (of is not None or (carried and carried["id"] in had)):
