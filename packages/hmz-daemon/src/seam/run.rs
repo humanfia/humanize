@@ -100,23 +100,29 @@ pub fn named(
     named
 }
 
+/// The environments of a run at its root, by the role each was given as: what a run answers
+/// [`Running::roots`] with where no two of its roles share one.
+pub fn rooted(held: Vec<HeldEnv>) -> Vec<(String, Arc<dyn EnvDriver>)> {
+    let roots = held.into_iter().filter(|one| one.derived.parent.is_none());
+    named(roots.map(|one| (one.role, one.driver)))
+}
+
 /// One run: loaded, and driven once.
+///
+/// None of its methods has a body of its own: one that hands on what another answers would miss it
+/// unseen.
 #[async_trait]
 pub trait Running: Send + Sync {
     /// `flow` or `chat`.
     fn kind(&self) -> &'static str;
     /// The flow as it was asked for, or "".
-    fn flow(&self) -> &str {
-        ""
-    }
+    fn flow(&self) -> &str;
     /// What its `started` says beside what a host knows: `ref`, `attempt`, `roles`, `names`,
     /// `outworlders`, `agents`, `envs`, `params`, `profile_flow`, `profile_environment`,
     /// `backup` and `resume`.
     fn about(&self) -> Map<String, Value>;
     /// What it may spend, as JSON, or None.
-    fn budget(&self) -> Option<Value> {
-        None
-    }
+    fn budget(&self) -> Option<Value>;
     fn usage(&self) -> Usage;
     /// The directory of its record, once it is in place.
     fn at(&self) -> Option<PathBuf>;
@@ -125,19 +131,11 @@ pub trait Running: Send + Sync {
     fn envs(&self) -> Vec<HeldEnv>;
     /// The environments it holds at its root by the names they are asked for by, the first of
     /// each name: what a derived one is known by is none. Two roles may name one.
-    fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)> {
-        let held = self.envs().into_iter();
-        let roots = held.filter(|one| one.derived.parent.is_none());
-        named(roots.map(|one| (one.role, one.driver)))
-    }
+    fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)>;
     /// The flow calls going, the oldest first.
-    fn calls(&self) -> Vec<LiveCall> {
-        Vec::new()
-    }
+    fn calls(&self) -> Vec<LiveCall>;
     /// The lines it and the person both write on, where it has any.
-    fn board(&self) -> Option<Arc<crate::host::Board>> {
-        None
-    }
+    fn board(&self) -> Option<Arc<crate::host::Board>>;
 
     /// Runs it to its end, telling `told` as it goes. Refused, it wrote nothing down.
     ///
@@ -148,9 +146,7 @@ pub trait Running: Send + Sync {
     /// Has it end as soon as it can; `run` then answers `Stopped`.
     fn stop(&self);
     /// Has it end without waiting for the turns going to be closed out.
-    fn force(&self) {
-        self.stop();
-    }
+    fn force(&self);
 }
 
 /// Carries a run out on a task of its own, which goes on to its end where whoever waits for it is

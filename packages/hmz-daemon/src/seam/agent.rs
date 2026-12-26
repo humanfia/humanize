@@ -194,7 +194,7 @@ pub struct Opened {
 /// Whoever follows the sessions of a run as they work.
 ///
 /// Told in the order things happen, from whichever task they happen on: only [`Watch::waiting`]
-/// may wait.
+/// may wait. No method has a body of its own, which one that hands them on would miss unseen.
 #[async_trait]
 pub trait Watch: Send + Sync {
     /// A session was opened, before its first turn.
@@ -204,13 +204,11 @@ pub trait Watch: Send + Sync {
     fn said(&self, session: &Arc<dyn AgentSession>, said: &Said);
 
     /// A session was closed: it says nothing more.
-    fn closed(&self, _session: &Arc<dyn AgentSession>) {}
+    fn closed(&self, session: &Arc<dyn AgentSession>);
 
     /// What people said meanwhile that the turn about to start is to be told too, asked once per
     /// turn before its `begins`: each goes after the prompt, a blank line between.
-    async fn waiting(&self, _session: &Arc<dyn AgentSession>) -> Vec<String> {
-        Vec::new()
-    }
+    async fn waiting(&self, session: &Arc<dyn AgentSession>) -> Vec<String>;
 }
 
 /// Nobody.
@@ -220,6 +218,10 @@ pub struct Unwatched;
 impl Watch for Unwatched {
     fn opened(&self, _session: &Arc<dyn AgentSession>, _about: &Opened) {}
     fn said(&self, _session: &Arc<dyn AgentSession>, _said: &Said) {}
+    fn closed(&self, _session: &Arc<dyn AgentSession>) {}
+    async fn waiting(&self, _session: &Arc<dyn AgentSession>) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// What one conversation is opened with.
@@ -248,7 +250,8 @@ pub struct Opening {
 
 /// One conversation with a coding agent.
 ///
-/// A session takes one turn at a time; a second asked meanwhile waits its turn.
+/// A session takes one turn at a time; a second asked meanwhile waits its turn. No method has a
+/// body of its own, as with [`Watch`].
 #[async_trait]
 pub trait AgentSession: Send + Sync {
     /// What its CLI calls the conversation, or None before it has said.
@@ -267,9 +270,7 @@ pub trait AgentSession: Send + Sync {
 
     /// Puts words into what the CLI is doing now, and nowhere else: refused with the contract's
     /// `refusal` where they did not go in, which leaves whoever said them to keep them.
-    async fn interject(&self, text: &str) -> Result<(), Failure> {
-        self.steer(text, true).await
-    }
+    async fn interject(&self, text: &str) -> Result<(), Failure>;
 
     /// Copies the conversation as it stands under `sessions`, for another session to carry on.
     async fn keep(&self, sessions: &Path) -> Result<Kept, Failure>;
@@ -285,9 +286,7 @@ pub trait AgentSession: Send + Sync {
     fn runs_at(&self) -> (String, String);
 
     /// The model its agent is set to, wherever its last turn went.
-    fn set_to(&self) -> String {
-        self.runs_at().0
-    }
+    fn set_to(&self) -> String;
 
     /// Whether it can be forked as it stands now: the harness that answered it last copies a
     /// conversation.
@@ -299,10 +298,7 @@ pub trait AgentSession: Send + Sync {
 
     /// What confines what this session runs, as the coganchor controller takes it, or None where
     /// it is held to nothing. A session that cannot say refuses, which is never no fence.
-    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
-        let why = "what holds this session cannot be said";
-        Err(Failure::new("UnsupportedOperation", why))
-    }
+    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure>;
 
     /// Stops the turn in flight, if any, which then fails.
     fn interrupt(&self);

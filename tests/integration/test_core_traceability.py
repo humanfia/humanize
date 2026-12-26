@@ -31,8 +31,6 @@ ROOT = Path(__file__).resolve().parents[2]
 #: the test that names it.
 AWAITED: frozenset[str] = frozenset(
     {
-        "REQ-CON-008",
-        "REQ-DAEMON-050",
         "REQ-DAEMON-051",
         "REQ-DAEMON-052",
         "REQ-DAEMON-053",
@@ -41,7 +39,6 @@ AWAITED: frozenset[str] = frozenset(
         "REQ-HRNDRV-030",
         "REQ-HRNDRV-031",
         "REQ-HRNDRV-032",
-        "REQ-HRNDRV-033",
     }
 )
 
