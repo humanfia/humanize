@@ -23,7 +23,7 @@ use crate::seam::Failure;
 use crate::seam::money::{Counting, Usage};
 use crate::seam::reach::Controller;
 use crate::seam::record::Ending;
-use crate::seam::run::{HeldEnv, LiveCall, Outcome, Running, Told};
+use crate::seam::run::{Derived, HeldEnv, LiveCall, Outcome, Running, Told};
 use crate::session::lock;
 
 /// One epic, loaded.
@@ -262,12 +262,13 @@ impl Flowing {
         let ran = match (at, &epic.up().lacks) {
             (None, _) => Ok(Outcome::Stopped),
             (Some(_), Some(why)) => Err(why.clone()),
-            (Some(at), None) => self.flows(at).await,
-        };
-        let ran = match ran {
-            // Told to stop, it went without a word, or was signalled with this process's group.
-            Err(_) if epic.stopping.is_cancelled() && epic.talk.is_lost() => Ok(Outcome::Stopped),
-            ran => ran,
+            (Some(at), None) => match self.flows(at).await {
+                // Told to stop, it went without a word, or was signalled with this process's group.
+                Err(_) if epic.stopping.is_cancelled() && epic.talk.is_lost() => {
+                    Ok(Outcome::Stopped)
+                }
+                ran => ran,
+            },
         };
         self.settles().await;
         if let Some(worker) = worker {
@@ -380,6 +381,17 @@ impl Running for Flowing {
             }
         });
         all.collect()
+    }
+
+    fn derived(&self, held: &HeldEnv) -> Derived {
+        let all = lock(&self.epic.held);
+        let mut all = all.iter();
+        let one = all.find(|one| Arc::ptr_eq(&one.place.driver, &held.driver));
+        one.map_or_else(Derived::default, |one| Derived {
+            chain: one.chain.clone(),
+            parent: one.parent.clone(),
+            declared: (*one.declared).clone(),
+        })
     }
 
     fn calls(&self) -> Vec<LiveCall> {

@@ -1,0 +1,1155 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.start",
+   "params": {
+    "agent": "claude/claude-haiku-4-5",
+    "task": "one",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "chat": "<stamp 1>",
+    "slot": "chat:<hex 2>"
+   },
+   "session": "test"
+  },
+  {
+   "case": "envs",
+   "found": [
+    {
+     "available": true,
+     "caps": [
+      "files",
+      "shell",
+      "bash",
+      "git",
+      "git_worktree",
+      "rewind",
+      "scratch",
+      "temp_clone"
+     ],
+     "chain": "workspace",
+     "declared": [],
+     "driver": "local",
+     "facts": [
+      "cpu",
+      "gpu_count",
+      "gpu_memory",
+      "memory"
+     ],
+     "id": "1:local@<root>/project",
+     "open": true,
+     "parent": null,
+     "provider": "",
+     "role": "workspace",
+     "run": 1,
+     "workdir": "<root>/project"
+    }
+   ]
+  },
+  {
+   "case": "1 env.list [('path', '.')]",
+   "found": {
+    "entries": [
+     {
+      "kind": "dir",
+      "mtime": "<float>",
+      "name": "d",
+      "size": "int"
+     },
+     {
+      "kind": "file",
+      "mtime": "<float>",
+      "name": "a.txt",
+      "size": 8
+     },
+     {
+      "kind": "file",
+      "mtime": "<float>",
+      "name": "bin",
+      "size": 768
+     },
+     {
+      "kind": "file",
+      "mtime": "<float>",
+      "name": "empty",
+      "size": 0
+     },
+     {
+      "kind": "link",
+      "mtime": "<float>",
+      "name": "gone",
+      "size": 7,
+      "target": "nowhere"
+     },
+     {
+      "kind": "link",
+      "mtime": "<float>",
+      "name": "in",
+      "size": 5,
+      "target": "d/e/f"
+     },
+     {
+      "kind": "file",
+      "mtime": "<float>",
+      "name": "landed.txt",
+      "size": 4
+     },
+     {
+      "kind": "link",
+      "mtime": "<float>",
+      "name": "out",
+      "size": 36,
+      "target": "<root>/home"
+     },
+     {
+      "kind": "file",
+      "mtime": "<float>",
+      "name": "é ü\nx",
+      "size": 3
+     }
+    ],
+    "path": "<root>/project"
+   }
+  },
+  {
+   "case": "2 env.stat [('path', '.')]",
+   "found": {
+    "kind": "dir",
+    "mtime": "<float>",
+    "name": "project",
+    "path": "<root>/project",
+    "size": "int"
+   }
+  },
+  {
+   "case": "3 env.list [('path', '')]",
+   "found": {
+    "entries": [
+     {
+      "kind": "dir",
+      "mtime": "<float>",
+      "name": "d",
+      "size": "int"
+     },
+     {
+      "kind": "file",
+      "mtime": "<float>",
+      "name": "a.txt",
+      "size": 8
+     },
+     {
+      "kind": "file",
+      "mtime": "<float>",
+      "name": "bin",
+      "size": 768
+     },
+     {
+      "kind": "file",
+      "mtime": "<float>",
+      "name": "empty",
+      "size": 0
+     },
+     {
+      "kind": "link",
+      "mtime": "<float>",
+      "name": "gone",
+      "size": 7,
+      "target": "nowhere"
+     },
+     {
+      "kind": "link",
+      "mtime": "<float>",
+      "name": "in",
+      "size": 5,
+      "target": "d/e/f"
+     },
+     {
+      "kind": "file",
+      "mtime": "<float>",
+      "name": "landed.txt",
+      "size": 4
+     },
+     {
+      "kind": "link",
+      "mtime": "<float>",
+      "name": "out",
+      "size": 36,
+      "target": "<root>/home"
+     },
+     {
+      "kind": "file",
+      "mtime": "<float>",
+      "name": "é ü\nx",
+      "size": 3
+     }
+    ],
+    "path": "<root>/project"
+   }
+  },
+  {
+   "case": "4 env.stat [('path', '')]",
+   "found": {
+    "kind": "dir",
+    "mtime": "<float>",
+    "name": "project",
+    "path": "<root>/project",
+    "size": "int"
+   }
+  },
+  {
+   "case": "5 env.list [('path', 'd')]",
+   "found": {
+    "entries": [
+     {
+      "kind": "dir",
+      "mtime": "<float>",
+      "name": "e",
+      "size": "int"
+     }
+    ],
+    "path": "<root>/project/d"
+   }
+  },
+  {
+   "case": "6 env.stat [('path', 'd')]",
+   "found": {
+    "kind": "dir",
+    "mtime": "<float>",
+    "name": "d",
+    "path": "<root>/project/d",
+    "size": "int"
+   }
+  },
+  {
+   "case": "7 env.list [('path', 'd/')]",
+   "found": {
+    "entries": [
+     {
+      "kind": "dir",
+      "mtime": "<float>",
+      "name": "e",
+      "size": "int"
+     }
+    ],
+    "path": "<root>/project/d"
+   }
+  },
+  {
+   "case": "8 env.stat [('path', 'd/')]",
+   "found": {
+    "kind": "dir",
+    "mtime": "<float>",
+    "name": "d",
+    "path": "<root>/project/d",
+    "size": "int"
+   }
+  },
+  {
+   "case": "9 env.list [('path', 'd/e/..')]",
+   "found": {
+    "entries": [
+     {
+      "kind": "dir",
+      "mtime": "<float>",
+      "name": "e",
+      "size": "int"
+     }
+    ],
+    "path": "<root>/project/d"
+   }
+  },
+  {
+   "case": "10 env.stat [('path', 'd/e/..')]",
+   "found": {
+    "kind": "dir",
+    "mtime": "<float>",
+    "name": "..",
+    "path": "<root>/project/d",
+    "size": "int"
+   }
+  },
+  {
+   "case": "11 env.list [('path', 'out')]",
+   "found": {
+    "entries": [
+     {
+      "kind": "dir",
+      "mtime": "<float>",
+      "name": ".cache",
+      "size": "int"
+     },
+     {
+      "kind": "dir",
+      "mtime": "<float>",
+      "name": ".claude",
+      "size": "int"
+     },
+     {
+      "kind": "dir",
+      "mtime": "<float>",
+      "name": ".local",
+      "size": "int"
+     },
+     {
+      "kind": "file",
+      "mtime": "<float>",
+      "name": "kept",
+      "size": 4
+     }
+    ],
+    "path": "<root>/project/out"
+   }
+  },
+  {
+   "case": "12 env.stat [('path', 'out')]",
+   "found": {
+    "kind": "link",
+    "mtime": "<float>",
+    "name": "out",
+    "path": "<root>/project/out",
+    "size": 36,
+    "target": "<root>/home"
+   }
+  },
+  {
+   "case": "13 env.list [('path', 'a.txt')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "could not list <root>/project/a.txt: Not a directory"
+    }
+   }
+  },
+  {
+   "case": "14 env.stat [('path', 'a.txt')]",
+   "found": {
+    "kind": "file",
+    "mtime": "<float>",
+    "name": "a.txt",
+    "path": "<root>/project/a.txt",
+    "size": 8
+   }
+  },
+  {
+   "case": "15 env.list [('path', 'nope')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "No such file: nope"
+    }
+   }
+  },
+  {
+   "case": "16 env.stat [('path', 'nope')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "No such file: nope"
+    }
+   }
+  },
+  {
+   "case": "17 env.stat [('path', '/')]",
+   "found": {
+    "kind": "dir",
+    "mtime": "<float>",
+    "name": "",
+    "path": "/",
+    "size": "int"
+   }
+  },
+  {
+   "case": "18 env.list [('path', '~')]",
+   "found": {
+    "entries": [
+     {
+      "kind": "dir",
+      "mtime": "<float>",
+      "name": ".cache",
+      "size": "int"
+     },
+     {
+      "kind": "dir",
+      "mtime": "<float>",
+      "name": ".claude",
+      "size": "int"
+     },
+     {
+      "kind": "dir",
+      "mtime": "<float>",
+      "name": ".local",
+      "size": "int"
+     },
+     {
+      "kind": "file",
+      "mtime": "<float>",
+      "name": "kept",
+      "size": 4
+     }
+    ],
+    "path": "<root>/home"
+   }
+  },
+  {
+   "case": "19 env.stat [('path', '~')]",
+   "found": {
+    "kind": "dir",
+    "mtime": "<float>",
+    "name": "home",
+    "path": "<root>/home",
+    "size": "int"
+   }
+  },
+  {
+   "case": "20 env.list [('path', None)]",
+   "found": {
+    "error": {
+     "code": -32602,
+     "message": "env.list takes path as string."
+    }
+   }
+  },
+  {
+   "case": "21 env.stat [('path', None)]",
+   "found": {
+    "error": {
+     "code": -32602,
+     "message": "env.stat takes path as string."
+    }
+   }
+  },
+  {
+   "case": "22 env.list [('path', 3)]",
+   "found": {
+    "error": {
+     "code": -32602,
+     "message": "env.list takes path as string."
+    }
+   }
+  },
+  {
+   "case": "23 env.stat [('path', 3)]",
+   "found": {
+    "error": {
+     "code": -32602,
+     "message": "env.stat takes path as string."
+    }
+   }
+  },
+  {
+   "case": "24 env.stat [('path', 'a.txt')]",
+   "found": {
+    "kind": "file",
+    "mtime": "<float>",
+    "name": "a.txt",
+    "path": "<root>/project/a.txt",
+    "size": 8
+   }
+  },
+  {
+   "case": "25 env.read [('path', 'a.txt')]",
+   "found": {
+    "data": "b25lCnR3bwo=",
+    "eof": true,
+    "etag": "<hex 3>",
+    "mtime": "<float>",
+    "size": 8
+   }
+  },
+  {
+   "case": "26 env.stat [('path', 'in')]",
+   "found": {
+    "kind": "link",
+    "mtime": "<float>",
+    "name": "in",
+    "path": "<root>/project/in",
+    "size": 5,
+    "target": "d/e/f"
+   }
+  },
+  {
+   "case": "27 env.read [('path', 'in')]",
+   "found": {
+    "data": "ZGVlcA==",
+    "eof": true,
+    "etag": "<hex 4>",
+    "mtime": "<float>",
+    "size": 4
+   }
+  },
+  {
+   "case": "28 env.stat [('path', 'gone')]",
+   "found": {
+    "kind": "link",
+    "mtime": "<float>",
+    "name": "gone",
+    "path": "<root>/project/gone",
+    "size": 7,
+    "target": "nowhere"
+   }
+  },
+  {
+   "case": "29 env.read [('path', 'gone')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "No such file: gone"
+    }
+   }
+  },
+  {
+   "case": "30 env.stat [('path', 'out/kept')]",
+   "found": {
+    "kind": "file",
+    "mtime": "<float>",
+    "name": "kept",
+    "path": "<root>/project/out/kept",
+    "size": 4
+   }
+  },
+  {
+   "case": "31 env.read [('path', 'out/kept')]",
+   "found": {
+    "data": "aG9tZQ==",
+    "eof": true,
+    "etag": "<hex 5>",
+    "mtime": "<float>",
+    "size": 4
+   }
+  },
+  {
+   "case": "32 env.stat [('path', '~/kept')]",
+   "found": {
+    "kind": "file",
+    "mtime": "<float>",
+    "name": "kept",
+    "path": "<root>/home/kept",
+    "size": 4
+   }
+  },
+  {
+   "case": "33 env.read [('path', '~/kept')]",
+   "found": {
+    "data": "aG9tZQ==",
+    "eof": true,
+    "etag": "<hex 5>",
+    "mtime": "<float>",
+    "size": 4
+   }
+  },
+  {
+   "case": "34 env.stat [('path', '<root>/home/kept')]",
+   "found": {
+    "kind": "file",
+    "mtime": "<float>",
+    "name": "kept",
+    "path": "<root>/home/kept",
+    "size": 4
+   }
+  },
+  {
+   "case": "35 env.read [('path', '<root>/home/kept')]",
+   "found": {
+    "data": "aG9tZQ==",
+    "eof": true,
+    "etag": "<hex 5>",
+    "mtime": "<float>",
+    "size": 4
+   }
+  },
+  {
+   "case": "36 env.stat [('path', 'bin')]",
+   "found": {
+    "kind": "file",
+    "mtime": "<float>",
+    "name": "bin",
+    "path": "<root>/project/bin",
+    "size": 768
+   }
+  },
+  {
+   "case": "37 env.read [('path', 'bin')]",
+   "found": {
+    "data": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn+AgYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq+wsbKztLW2t7i5uru8vb6/wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t/g4eLj5OXm5+jp6uvs7e7v8PHy8/T19vf4+fr7/P3+/wABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj9AQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8fX5/gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp+goaKjpKWmp6ipqqusra6vsLGys7S1tre4ubq7vL2+v8DBwsPExcbHyMnKy8zNzs/Q0dLT1NXW19jZ2tvc3d7f4OHi4+Tl5ufo6err7O3u7/Dx8vP09fb3+Pn6+/z9/v8AAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4/QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9gYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1+f4CBgoOEhYaHiImKi4yNjo+QkZKTlJWWl5iZmpucnZ6foKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr/AwcLDxMXGx8jJysvMzc7P0NHS09TV1tfY2drb3N3e3+Dh4uPk5ebn6Onq6+zt7u/w8fLz9PX29/j5+vv8/f7/",
+    "eof": true,
+    "etag": "<hex 6>",
+    "mtime": "<float>",
+    "size": 768
+   }
+  },
+  {
+   "case": "38 env.read [('offset', 2), ('path', 'a.txt')]",
+   "found": {
+    "data": "ZQp0d28K",
+    "eof": true,
+    "etag": "<hex 3>",
+    "mtime": "<float>",
+    "size": 8
+   }
+  },
+  {
+   "case": "39 env.read [('length', 3), ('path', 'a.txt')]",
+   "found": {
+    "data": "b25l",
+    "eof": false,
+    "etag": "<hex 3>",
+    "mtime": "<float>",
+    "size": 8
+   }
+  },
+  {
+   "case": "40 env.read [('length', 2), ('offset', 4), ('path', 'a.txt')]",
+   "found": {
+    "data": "dHc=",
+    "eof": false,
+    "etag": "<hex 3>",
+    "mtime": "<float>",
+    "size": 8
+   }
+  },
+  {
+   "case": "41 env.read [('offset', 99), ('path', 'a.txt')]",
+   "found": {
+    "data": "",
+    "eof": true,
+    "etag": "<hex 3>",
+    "mtime": "<float>",
+    "size": 8
+   }
+  },
+  {
+   "case": "42 env.read [('offset', -1), ('path', 'a.txt')]",
+   "found": {
+    "data": "b25lCnR3bwo=",
+    "eof": true,
+    "etag": "<hex 3>",
+    "mtime": "<float>",
+    "size": 8
+   }
+  },
+  {
+   "case": "43 env.read [('length', 0), ('path', 'a.txt')]",
+   "found": {
+    "data": "",
+    "eof": false,
+    "etag": "<hex 3>",
+    "mtime": "<float>",
+    "size": 8
+   }
+  },
+  {
+   "case": "44 env.read [('length', -1), ('path', 'a.txt')]",
+   "found": {
+    "data": "",
+    "eof": false,
+    "etag": "<hex 3>",
+    "mtime": "<float>",
+    "size": 8
+   }
+  },
+  {
+   "case": "45 env.read [('offset', 'a'), ('path', 'a.txt')]",
+   "found": {
+    "error": {
+     "code": -32602,
+     "message": "env.read takes offset as integer."
+    }
+   }
+  },
+  {
+   "case": "46 env.read [('length', <hex 7>), ('path', 'a.txt')]",
+   "found": {
+    "data": "b25lCnR3bwo=",
+    "eof": true,
+    "etag": "<hex 3>",
+    "mtime": "<float>",
+    "size": 8
+   }
+  },
+  {
+   "case": "47 env.read [('path', 'd')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "d is a directory"
+    }
+   }
+  },
+  {
+   "case": "48 env.read [('path', 'nope')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "No such file: nope"
+    }
+   }
+  },
+  {
+   "case": "49 env.read [('path', 'a.txt/b')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "No such file: a.txt/b"
+    }
+   }
+  },
+  {
+   "case": "50 env.read [('path', 'empty')]",
+   "found": {
+    "data": "",
+    "eof": true,
+    "etag": "<hex 8>",
+    "mtime": "<float>",
+    "size": 0
+   }
+  },
+  {
+   "case": "51 env.read [('path', 'é ü\\nx')]",
+   "found": {
+    "data": "b2Rk",
+    "eof": true,
+    "etag": "<hex 9>",
+    "mtime": "<float>",
+    "size": 3
+   }
+  },
+  {
+   "case": "no name",
+   "found": 409
+  },
+  {
+   "case": "52 env.read [('path', 'a.txt')]",
+   "found": {
+    "data": "b25lCnR3bwo=",
+    "eof": true,
+    "etag": "<hex 3>",
+    "mtime": "<float>",
+    "size": 8
+   }
+  },
+  {
+   "case": "53 env.write [('data', 'dGhyZWU='), ('if_match', '<hex 3>'), ('path', 'a.txt')]",
+   "found": {
+    "etag": "<hex 10>",
+    "mtime": "<float>",
+    "size": 5
+   }
+  },
+  {
+   "case": "54 env.write [('data', 'Zm91cg=='), ('if_match', '<hex 3>'), ('path', 'a.txt')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "a.txt changed since you read it."
+    }
+   }
+  },
+  {
+   "case": "55 env.write [('data', 'Zml2ZQ=='), ('if_match', ''), ('path', 'a.txt')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "a.txt changed since you read it."
+    }
+   }
+  },
+  {
+   "case": "56 env.write [('data', 'c2l4'), ('path', 'a.txt')]",
+   "found": {
+    "etag": "<hex 11>",
+    "mtime": "<float>",
+    "size": 3
+   }
+  },
+  {
+   "case": "57 env.write [('data', 'c2V2ZW4='), ('if_match', ''), ('path', 'new/er/file')]",
+   "found": {
+    "etag": "<hex 12>",
+    "mtime": "<float>",
+    "size": 5
+   }
+  },
+  {
+   "case": "58 env.write [('data', 'eA=='), ('if_match', 'an etag'), ('path', 'gone2')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "gone2 changed since you read it."
+    }
+   }
+  },
+  {
+   "case": "59 env.write [('data', 'eA=='), ('path', 'd')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "could not write <root>/project/d: Is a directory"
+    }
+   }
+  },
+  {
+   "case": "60 env.write [('data', 'eA=='), ('path', 'a.txt/b')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "could not write <root>/project/a.txt/b: File exists"
+    }
+   }
+  },
+  {
+   "case": "61 env.write [('data', 'not base64!'), ('path', 'b')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "data is base64"
+    }
+   }
+  },
+  {
+   "case": "62 env.write [('data', 'dGhyb3VnaA=='), ('path', 'in')]",
+   "found": {
+    "etag": "<hex 13>",
+    "mtime": "<float>",
+    "size": 7
+   }
+  },
+  {
+   "case": "63 env.write [('data', 'eA=='), ('path', '')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "could not write <root>/project: Is a directory"
+    }
+   }
+  },
+  {
+   "case": "64 env.write [('data', 'MQ=='), ('idem', 'k'), ('if_match', ''), ('path', 'idem')]",
+   "found": {
+    "etag": "<hex 14>",
+    "mtime": "<float>",
+    "size": 1
+   }
+  },
+  {
+   "case": "65 env.write [('data', 'MQ=='), ('idem', 'k'), ('if_match', ''), ('path', 'idem')]",
+   "found": {
+    "etag": "<hex 14>",
+    "mtime": "<float>",
+    "size": 1
+   }
+  },
+  {
+   "case": "66 env.mkdir [('path', 'made')]",
+   "found": {}
+  },
+  {
+   "case": "67 env.mkdir [('path', 'made')]",
+   "found": {}
+  },
+  {
+   "case": "68 env.mkdir [('path', 'x/y/z')]",
+   "found": {}
+  },
+  {
+   "case": "69 env.mkdir [('path', 'a.txt')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "could not make the directory <root>/project/a.txt: File exists"
+    }
+   }
+  },
+  {
+   "case": "70 env.mkdir [('path', 'a.txt/b')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "could not make the directory <root>/project/a.txt/b: Not a directory"
+    }
+   }
+  },
+  {
+   "case": "71 env.mkdir [('path', '')]",
+   "found": {}
+  },
+  {
+   "case": "72 env.rename [('path', 'a.txt'), ('to', 'moved')]",
+   "found": {}
+  },
+  {
+   "case": "73 env.rename [('path', 'a.txt'), ('to', 'again')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "No such file: a.txt"
+    }
+   }
+  },
+  {
+   "case": "74 env.rename [('path', 'moved'), ('to', 'bin')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "could not move <root>/project/moved: <root>/project/bin is already there"
+    }
+   }
+  },
+  {
+   "case": "75 env.rename [('path', 'moved'), ('to', 'q/r/s')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "could not move <root>/project/moved to <root>/project/q/r/s: No such file or directory"
+    }
+   }
+  },
+  {
+   "case": "76 env.rename [('path', 'made'), ('to', 'x/y')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "could not move <root>/project/made: <root>/project/x/y is already there"
+    }
+   }
+  },
+  {
+   "case": "77 env.rename [('path', 'd'), ('to', 'd/inside')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "could not move <root>/project/d to <root>/project/d/inside: Invalid argument"
+    }
+   }
+  },
+  {
+   "case": "78 env.rename [('path', 'gone'), ('to', 'gone3')]",
+   "found": {}
+  },
+  {
+   "case": "79 env.remove [('path', 'd')]",
+   "found": {}
+  },
+  {
+   "case": "80 env.remove [('path', 'x')]",
+   "found": {}
+  },
+  {
+   "case": "81 env.remove [('path', 'x/y/z')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "No such file: x/y/z"
+    }
+   }
+  },
+  {
+   "case": "82 env.remove [('path', 'gone3')]",
+   "found": {}
+  },
+  {
+   "case": "83 env.remove [('path', 'out')]",
+   "found": {}
+  },
+  {
+   "case": "84 env.remove [('path', 'nope')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "No such file: nope"
+    }
+   }
+  },
+  {
+   "case": "85 env.remove [('path', 'q/r/s')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "No such file: q/r/s"
+    }
+   }
+  },
+  {
+   "case": "86 env.remove [('path', '')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "will not remove <root>/project: the workdir <root>/project is in it"
+    }
+   }
+  },
+  {
+   "case": "87 env.remove [('path', '.')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "will not remove <root>/project: the workdir <root>/project is in it"
+    }
+   }
+  },
+  {
+   "case": "88 env.stat [('path', 'd/e/f')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "No such file: d/e/f"
+    }
+   }
+  },
+  {
+   "case": "89 env.list [('env', '1:nope'), ('path', '.')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "There is no environment 1:nope."
+    }
+   }
+  },
+  {
+   "case": "90 env.find []",
+   "found": {
+    "paths": [
+     "bin",
+     "é ü\nx",
+     "empty",
+     "in",
+     "landed.txt",
+     "new/er/file",
+     "idem",
+     "moved"
+    ],
+    "truncated": false
+   }
+  },
+  {
+   "case": "91 env.find [('limit', 2)]",
+   "found": {
+    "paths": [
+     "bin",
+     "é ü\nx"
+    ],
+    "truncated": true
+   }
+  },
+  {
+   "case": "92 env.find [('limit', 0)]",
+   "found": {
+    "paths": [
+     "bin"
+    ],
+    "truncated": true
+   }
+  },
+  {
+   "case": "93 env.git.status []",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "workspace: this environment has no git."
+    }
+   }
+  },
+  {
+   "case": "94 env.git.log []",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "workspace: this environment has no git."
+    }
+   }
+  },
+  {
+   "case": "95 env.list [('path', '.')]",
+   "found": {
+    "error": {
+     "code": 409,
+     "message": "That environment has closed."
+    }
+   }
+  },
+  {
+   "case": "left",
+   "found": {
+    "bin": {
+     "bytes": 768
+    },
+    "empty": {
+     "mode": "0o664",
+     "text": ""
+    },
+    "idem": {
+     "mode": "0o644",
+     "text": "1"
+    },
+    "in": {
+     "link": "d/e/f"
+    },
+    "landed.txt": {
+     "mode": "0o644",
+     "text": "one\n"
+    },
+    "moved": {
+     "mode": "0o664",
+     "text": "six"
+    },
+    "new/er/file": {
+     "mode": "0o644",
+     "text": "seven"
+    },
+    "é ü\nx": {
+     "mode": "0o664",
+     "text": "odd"
+    }
+   }
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/chats/<root>-project/<stamp 1>/.held": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/chats/<root>-project/<stamp 1>/chat.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"one\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}]}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"<agent 1>-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
+  },
+  "data/hmz/chats/<root>-project/<stamp 1>/sessions/claude/projects/<root>-project/<uuid 1>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 2>\", \"message\": {\"role\": \"user\", \"content\": \"one\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 3>\", \"message\": {\"id\": \"<uuid 4>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: one\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+  }
+ },
+ "told": [
+  {
+   "records": [
+    {
+     "agent": "<agent 1>",
+     "type": "opened"
+    }
+   ],
+   "stands": {}
+  }
+ ]
+}

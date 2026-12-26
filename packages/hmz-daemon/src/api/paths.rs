@@ -2,12 +2,14 @@
 //! read.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use hmz_wire::env::Owner;
 use serde_json::{Value, json};
 
 use super::Ask;
 use super::workspace::{self, aside};
+use crate::coganchor::CogAnchorClient;
 use crate::envs::Environments;
 use crate::flow_names::given::{parse_envs, place};
 use crate::flow_names::known::{HERE, Here as Known};
@@ -163,8 +165,8 @@ async fn looks(places: Places, spec: String) -> Result<(String, Vec<Entry>), Fai
         started: started.as_str().map_or_else(utc_stamp, str::to_owned),
         run: None,
     };
-    // Other machines are reached through the controller, which nothing here opens yet.
-    let envs = Environments::new(places, owner, None);
+    let controller = Arc::new(CogAnchorClient::new(places.clone()));
+    let envs = Environments::new(places, owner, Some(controller));
     let found = match envs.open(&spec).await {
         Ok(there) => {
             let found = there.list(".").await;

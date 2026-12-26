@@ -120,6 +120,43 @@ finally:
         assert "let go of" in worker.log
 
 
+@pytest.mark.parametrize("hangs", ["time.sleep(3600)", "while True: pass"])
+def test_a_worker_stuck_in_an_import_ends_once_its_daemon_is_gone(
+    tmp_path: Path, hangs: str
+) -> None:
+    """REQ-FLOW-016: though nothing else in it runs."""
+    at = package(
+        tmp_path / "demo", f"import time\nprint('importing', flush=True)\n{hangs}\n"
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
+        daemon.call("flow.describe", at=str(at), entry="main")
+        waited(lambda: "importing" in worker.log)
+        daemon.close()
+        assert worker.ends(40) == 1
+
+
+def test_a_flow_that_blocks_as_its_daemon_goes_still_tidies_up(tmp_path: Path) -> None:
+    """REQ-FLOW-016."""
+    at = flow(
+        tmp_path,
+        """
+import time
+try:
+    await coder.run("on", session=await coder.spawn())
+finally:
+    time.sleep(6)
+    print("tidied")
+""",
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
+        daemon.on["agent.run"] = Ask.held
+        started(daemon, at, agents={"coder": "a0"})
+        daemon.until("agent.run")
+        daemon.close()
+        assert worker.ends() == 1
+        assert "tidied" in worker.log
+
+
 def test_a_worker_refused_its_protocol_ends(tmp_path: Path) -> None:
     """REQ-FLOW-015."""
 

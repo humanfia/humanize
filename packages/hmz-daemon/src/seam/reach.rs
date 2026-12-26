@@ -77,6 +77,11 @@ pub trait Envs: Send + Sync {
     ) -> Result<Arc<dyn EnvDriver>, Failure> {
         self.open(spec).await
     }
+    /// Whether no machine that a driver's settings, saved under a name, bring up can fence what
+    /// runs there; None where the driver does not say. Nothing is brought up for it.
+    async fn unfenced(&self, _driver: &str, _name: &str, _saved: &Value) -> Option<bool> {
+        None
+    }
 }
 
 /// The accounts agents run as.

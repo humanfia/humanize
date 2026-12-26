@@ -286,7 +286,7 @@ impl Epic {
             role: view.role.name.clone(),
             chain: format!("{}@{}{at}", root.driver(), root.provider()),
         };
-        self.lists(&env, None, true);
+        self.lists(&env, true);
         Ok(self.hands_env(&env, &view.call))
     }
 

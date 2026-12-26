@@ -261,6 +261,30 @@ return [box.cpu_count, plain.gpu_count, unknown]
         assert "provider" in unknown[4]
 
 
+def test_an_amount_a_role_asks_none_of_is_none(tmp_path: Path) -> None:
+    """REQ-FLOW-013: a mixin declared as it is has the attribute, whatever its amount."""
+    at = package(
+        tmp_path / "demo",
+        """
+class Big(Env, MemoryEnvMixin): ...
+class Any_(Env, CPUEnvMixin):
+    _cpu_count = 0
+class Envs(EnvCollection):
+    box: Big
+    plain: Any_
+@flow
+async def main(task, *, agents: AgentCollection, envs: Envs, params: FlowParams):
+    box, plain = envs["box"], envs["plain"]
+    return [
+        box.memory, hasattr(box, "cpu_count"), plain.cpu_count, hasattr(plain, "memory")
+    ]
+""",
+    )
+    envs = {one: GIVEN["envs"][one] for one in ("box", "plain")}
+    said = value(at, tmp_path / "home", envs=envs)
+    assert said == [0, False, 0, False]
+
+
 def test_a_block_is_the_default_in_the_task_it_is_entered_in(tmp_path: Path) -> None:
     """REQ-FLOW-009."""
     at = flow(

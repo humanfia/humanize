@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import cast
 
 from hmz.cli._internal.reach import connector as connector_bin
@@ -25,19 +26,32 @@ __all__ = ["serve"]
 _BACKOFF_MIN = 1.0
 _BACKOFF_MAX = 60.0
 
+#: How long another controller is looked for where the one started here ended without ever being
+#: this machine's: whoever came first holds the machine before it says so.
+_GRACE = 5.0
+
 #: Runs the program after it as one that is told to end where the process named first, which
-#: started it, is no longer there: `PR_SET_PDEATHSIG`, kept across the exec.
+#: started it, is no longer there: `PR_SET_PDEATHSIG`, kept across the exec, but for a program
+#: with file capabilities or a set-id bit. The descriptor named second closes as the program
+#: runs, or is told the number of what kept it from that.
 _TIED = """
 import ctypes, os, signal, sys
+parent, tells = int(sys.argv[1]), int(sys.argv[2])
+os.set_inheritable(tells, False)
 ctypes.CDLL(None).prctl(1, ctypes.c_ulong(signal.SIGTERM))
-if os.getppid() == int(sys.argv[1]):
-    os.execv(sys.argv[2], sys.argv[2:])
+if os.getppid() == parent:
+    try:
+        os.execv(sys.argv[3], sys.argv[3:])
+    except OSError as why:
+        os.write(tells, str(why.errno).encode())
+        os._exit(1)
 """
 
 #: What to do about a service that skips a listener, its program being there for its user.
 _SERVICE_HINT = (
     "A login service looks on the PATH `hmz service install` recorded: to record it again, "
-    "run `hmz service uninstall` and `hmz service install`."
+    "run `hmz service uninstall` and `hmz service install`. On Linux, let running epics finish "
+    "first: a service that 0.5.0-beta.1 or earlier installed ends them as it is uninstalled."
 )
 
 
@@ -52,6 +66,8 @@ class _Child:
     next_start: float = 0.0
     #: Whether it has been this machine's controller, for `ctl`.
     held: bool = False
+    #: What it ended with without having been that, and until when another is looked for.
+    refused: tuple[int, float] | None = None
 
 
 def _connector_kind(spec: str) -> str:
@@ -77,36 +93,71 @@ def _configured_listeners() -> list[str]:
         return []
 
 
-def _recorded() -> int | None:
-    """The controller written down as this machine's, where its process is there."""
+def since(pid: int) -> str | None:
+    """When a process started, as the system counts it, or None where it has ended.
+
+    One that nobody has reaped has ended too, and one that was given the number of another
+    started at another time. Only Linux says so of itself; anywhere else it is empty.
+    """
+    try:
+        said = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None if Path("/proc/self/stat").exists() else ""
+    # The name before these is in brackets, and may have anything in it.
+    state, *more = said.rpartition(")")[2].split()
+    return None if state in "ZX" else more[18]
+
+
+def recorded() -> tuple[int, str] | None:
+    """The controller written down as this machine's, where it runs: its pid, and since when."""
     from hmz.cli._internal import where
 
-    return where.held(where.at()).get("pid")
+    pid = where.held(where.at()).get("pid")
+    began = None if pid is None else since(pid)
+    return None if began is None else (pid, began)
 
 
-def _controller() -> int | None:
+def _controller() -> tuple[int, str] | None:
     """The controller this machine runs, where one answers."""
     from hmz.cli._internal import where
 
-    pid = _recorded()
-    if pid is None:
+    found = recorded()
+    if found is None:
         return None
     try:
         where.connects(where.at(), 1.0).close()
     except OSError:
         return None
-    return pid
+    return found
 
 
-def _tied(argv: list[str]) -> list[str]:
-    """`argv`, ending with this process however that ends, where the system can have it so.
+def _connects(argv: list[str], env: dict[str, str]) -> subprocess.Popen[bytes]:
+    """Starts a connector that ends with this process however that ends.
 
-    A connector left behind would hold its port against the next one's. On a Mac launchd ends
-    what a job leaves behind.
+    One left behind would hold its port against the next one's. On a Mac launchd ends what a job
+    leaves behind; and Linux ties no program that has file capabilities or a set-id bit.
+
+    Raises:
+      OSError: Where it cannot be run.
     """
     if not sys.platform.startswith("linux") or not sys.executable:
-        return argv
-    return [sys.executable, "-Ic", _TIED, str(os.getpid()), *argv]
+        return subprocess.Popen(argv, stdout=subprocess.PIPE, env=env)
+    hears, tells = os.pipe()
+    with os.fdopen(hears, "rb") as heard:
+        try:
+            proc = subprocess.Popen(
+                [sys.executable, "-Ic", _TIED, str(os.getpid()), str(tells), *argv],
+                stdout=subprocess.PIPE,
+                env=env,
+                pass_fds=(tells,),
+            )
+        finally:
+            os.close(tells)
+        why = heard.read()
+    if why:
+        proc.communicate()
+        raise OSError(int(why), os.strerror(int(why)), argv[0])
+    return proc
 
 
 def _terminate_children(children: list[_Child]) -> None:
@@ -219,7 +270,7 @@ def serve(argv: list[str]) -> int:
             cmd = [str(binary), kind]
             if kind == "tcp":
                 cmd.append(spec.removeprefix("tcp://"))
-            children.append(_Child(name=f"connector-{kind}", argv=_tied(cmd)))
+            children.append(_Child(name=f"connector-{kind}", argv=cmd))
 
     stopping = False
 
@@ -242,10 +293,10 @@ def serve(argv: list[str]) -> int:
     try:
         while not stopping:
             now = time.monotonic()
-            if watched is not None and _recorded() != watched:
+            if watched is not None and recorded() != watched:
                 if not args.quiet:
                     print(
-                        f"hmz serve: the controller (pid {watched}) ended; starting one",
+                        f"hmz serve: the controller (pid {watched[0]}) ended; starting one",
                         file=sys.stderr,
                     )
                 watched = None
@@ -257,19 +308,25 @@ def serve(argv: list[str]) -> int:
                 ctl.next_start = now + _BACKOFF_MIN
                 children.insert(0, ctl)
             for child in tuple(children):
-                if child.proc is None:
+                if child.refused is not None:
+                    code, until = child.refused
+                    if watched := _controller():
+                        # Another came first, such as one a client started.
+                        children.remove(child)
+                    elif now > until:
+                        print(f"hmz serve: ctl exited with {code}", file=sys.stderr)
+                        return REFUSED
+                elif child.proc is None:
                     if now >= child.next_start:
                         if child.name == "ctl" and (watched := _controller()):
                             children.remove(child)
                             continue
                         try:
                             is_connector = child.name.startswith("connector-")
-                            child.proc = subprocess.Popen(
-                                child.argv,
-                                stdout=subprocess.PIPE if is_connector else None,
-                                env=child_env,
-                            )
-                            if is_connector:
+                            if not is_connector:
+                                child.proc = subprocess.Popen(child.argv, env=child_env)
+                            else:
+                                child.proc = _connects(child.argv, child_env)
                                 threading.Thread(
                                     target=_forward_announced,
                                     args=(child.proc,),
@@ -283,16 +340,15 @@ def serve(argv: list[str]) -> int:
                             return REFUSED
                 else:
                     if child.name == "ctl" and not child.held:
-                        child.held = _recorded() == child.proc.pid
+                        child.held = (recorded() or (0,))[0] == child.proc.pid
                     code = child.proc.poll()
                     if code is not None:
                         child.proc = None
                         if stopping:
                             break
                         if child.name == "ctl":
-                            if not child.held and (watched := _controller()):
-                                # Another came first, which a client started.
-                                children.remove(child)
+                            if not child.held:
+                                child.refused = (code, now + _GRACE)
                                 continue
                             print(f"hmz serve: ctl exited with {code}", file=sys.stderr)
                             return REFUSED

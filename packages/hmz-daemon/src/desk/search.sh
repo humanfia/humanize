@@ -39,14 +39,33 @@ if command -v rg >/dev/null 2>&1; then
   set -- "$@" --json --glob '!.git' --
   if [ -n "$named" ]; then
     # Each name is a glob of itself alone, from the working directory. rg trims its lines, so a
-    # space that ends one is a class; the end of a line within one is any character.
-    export LC_ALL=C
-    named=$(printf '%s' "$named" | tr '\n' '?' | sed 's/\\ $/[ ]/')
+    # space that ends one is a class, and characters that are not ASCII, which may be spaces too,
+    # are held in braces. The end of a line within one is \001 here, and a class that has it there.
+    export LC_ALL=C GIT_OPTIONAL_LOCKS=0
+    mark=$(printf '\001') broken=$(printf '[\t-\v]') high=$(printf '[\200-\377]')
+    # As rg reads a glob, the ends of lines at its end are none of it.
+    named=$(printf '%s' "$named")
+    named=$(printf '%s\n' "$named" | tr '\n' '\001' | sed "s/$mark\$//; s/$mark/$broken/g; s/\\\\ \$/[ ]/")
+    # A line for each name that is ignored in a repository.
+    leaves() {
+      git --no-optional-locks -C "$1" ls-files -z -oi --exclude-standard --directory |
+        tr '\n\000' '\001\n'
+    }
     ignored=$(
-      GIT_OPTIONAL_LOCKS=0 git --no-optional-locks ls-files -z -oi --exclude-standard --directory |
-        tr '\n\000' '\001\n' |
-        sed 's/[][\\*?{} ]/\\&/g; s/\\ $/[ ]/; s/[[:cntrl:]]$/?/; s|^|--glob=!/|' |
-        tr '\001' '?'
+      {
+        leaves .
+        # Git says nothing of what is in the repositories within: they are asked themselves.
+        rg --no-config --files --null --hidden --no-ignore-dot --glob '**/.git' \
+          --glob '**/.git/HEAD' --glob '!**/.git/*/' -- . | tr '\n\000' '\001\n' |
+          while IFS= read -r at; do
+            at=${at%/HEAD}
+            at=${at%/.git}
+            [ "$at" = . ] ||
+              leaves "$(printf '%s' "$at" | tr '\001' '\n')" </dev/null |
+              while IFS= read -r name; do printf '%s\n' "${at#./}/$name"; done
+          done
+      } | sed -e 's/[][\\*?{} ]/\\&/g; s/\\ $/[ ]/' -e "s/$mark/$broken/g" \
+        -e 's/[[:cntrl:]]$/?/' -e "s/$high$high*\$/{&}/" -e 's|^|--glob=!/|'
     )
     # rg takes no glob that is not UTF-8. It tells such names itself, as those that are not
     # characters from end to end: in them any byte stands for each that is not ASCII.
