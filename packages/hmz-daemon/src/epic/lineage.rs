@@ -11,7 +11,7 @@ use unicode_general_category::{GeneralCategory, get_general_category};
 
 use super::files::{strerror, whole};
 use super::json::object;
-use super::reading::{Event, is, recorded};
+use super::reading::{Event, is, record};
 use super::spend::{Spent, dollars, owed, says};
 use super::{JOURNAL, journal, name_of};
 use crate::seam::money::Counting;
@@ -257,7 +257,7 @@ pub fn outlay(epic: &Path) -> Option<Spent> {
     let mut whole = Spent::NOTHING;
     let mut began = Map::new();
     for at in back.counting {
-        let mut events = recorded(&std::fs::read(journal(&at)).ok()?).ok()?;
+        let mut events = record(&journal(&at)).ok()?.whole().ok()?.events;
         whole = whole.and(owed(&events)?);
         if !events.is_empty() {
             began = events.swap_remove(0);
