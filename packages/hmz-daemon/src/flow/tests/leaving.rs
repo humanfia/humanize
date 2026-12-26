@@ -116,6 +116,38 @@ async fn a_worker_that_is_killed_takes_what_it_started_with_it() {
     unsafe { libc::kill(away, libc::SIGKILL) };
 }
 
+/// REQ-DAEMON-014: a worker that left the process group of its runner is killed too, and what it
+/// started in a group of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_in_a_group_of_its_own_is_killed() {
+    for leaves in [&["setsid"][..], &["timeout", "600"]] {
+        let mut bench = Bench::new(json!({}));
+        let blocks = ["/bin/sh", "-c", BLOCKS];
+        let exec = leaves.iter().chain(&blocks).map(|one| (*one).to_owned());
+        bench.launch.flow.exec = Some(exec.collect());
+        let at = bench.launch.flow.at.clone();
+        let running = bench.loads().await.unwrap();
+        let ran = tokio::spawn(running.clone().run(bench.told.clone()));
+        until("the worker is up", || at.join("up").exists()).await;
+        let (worker, child) = (numbered(&at.join("up")), numbered(&at.join("child")));
+        running.stop();
+        running.force();
+        bench.passes(21).await;
+        let ran = tokio::time::timeout(Duration::from_secs(5), ran).await;
+        let left: Vec<i32> = [worker, child]
+            .into_iter()
+            .filter(|one| runs(*one))
+            .collect();
+        for one in &left {
+            // SAFETY: a plain system call on what was started here.
+            unsafe { libc::kill(*one, libc::SIGKILL) };
+        }
+        assert!(ran.is_ok(), "{leaves:?}: the run ends");
+        assert_eq!(ran.unwrap().unwrap().unwrap(), Outcome::Stopped);
+        assert!(left.is_empty(), "{leaves:?}: {left:?} are left");
+    }
+}
+
 /// REQ-DAEMON-014: an environment made from another that does not close holds up neither the end
 /// of the run nor what is written of it.
 #[tokio::test(flavor = "multi_thread")]
