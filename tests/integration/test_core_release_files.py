@@ -125,6 +125,70 @@ def test_a_program_is_built_for_every_platform(job: str) -> None:
     assert {one["platform"] for one in built} == set(UNIX)
 
 
+@pytest.mark.parametrize(
+    ("job", "program"),
+    [
+        ("coganchor", "coganchor"),
+        ("connector", "hmz-connector"),
+        ("daemon", "hmz-daemon"),
+    ],
+)
+def test_a_linux_program_is_checked_before_it_is_kept(job: str, program: str) -> None:
+    script = _script(job, "Build")
+    built = f"CARGO_PROFILE_RELEASE_STRIP=none cargo zigbuild --locked --release -p {program} "
+    checked = f'.github/scripts/static-program.sh "target/$TARGET/release/{program}"'
+    assert script.index(built) < script.index(checked) < script.index("mkdir -p")
+
+
+#: What `nm` says of a program's allocator: musl's own, the one Zig puts in its place from 0.16
+#: on, and nothing where the program was stripped already.
+MUSL = "0000 t __libc_malloc_impl\n0000 t __malloc_alloc_meta\n0000 T malloc"
+ZIG = "0000 t heap.SmpAllocator.alloc\n0000 b heap.SmpAllocator.global\n0000 t malloc"
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="the script is of the programs for Linux"
+)
+@pytest.mark.parametrize(
+    ("linked", "symbols", "passes"),
+    [
+        ("static-pie linked", MUSL, True),
+        ("statically linked", MUSL, True),
+        ("dynamically linked", MUSL, False),
+        ("statically linked", ZIG, False),
+        ("statically linked", "", False),
+    ],
+)
+def test_a_linux_program_is_static_and_has_musl_s_allocator(
+    tmp_path: Path, linked: str, symbols: str, passes: bool
+) -> None:
+    tools, sysroot = tmp_path / "bin", tmp_path / "rust"
+    strips = sysroot / "lib/rustlib/here/bin/rust-objcopy"
+    for tool, does in (
+        (tools / "file", f"echo 'program: ELF 64-bit LSB executable, {linked}'"),
+        (tools / "nm", f"echo '{symbols}'"),
+        (
+            tools / "rustc",
+            f"[ $1 = -vV ] && echo 'host: here' || echo '{sysroot}'",
+        ),
+        (strips, 'echo "$@" > "$2".stripped'),
+    ):
+        tool.parent.mkdir(parents=True, exist_ok=True)
+        tool.write_text(f"#!/bin/sh\n{does}\n")
+        tool.chmod(0o755)
+    program = tmp_path / "program"
+    ran = subprocess.run(
+        [ROOT / ".github/scripts/static-program.sh", program],
+        env={**os.environ, "PATH": f"{tools}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert (ran.returncode == 0) == passes, ran.stderr
+    assert (tmp_path / "program.stripped").exists() == passes
+
+
 def test_the_programs_attested_are_the_ones_the_guide_says() -> None:
     guide = " ".join((ROOT / "docs/maintainer/releasing.md").read_text().split())
     (said,) = re.findall(
