@@ -1,9 +1,10 @@
-//! Tests that a session closed as it is admitted is served nothing.
+//! Tests of what is not carried out: the calls of a session closed as it is admitted, and one given
+//! up before its turn came.
 
 use std::sync::Arc;
 
 use serde_json::json;
-use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, DuplexStream};
 
 use super::{Carried, Session, Sessions};
 use crate::api::DaemonApp;
@@ -83,4 +84,40 @@ async fn req_daemon_015_no_session_is_taken_on_as_the_daemon_stops() {
     daemon.served_nothing(client).await;
     let client = daemon.admits("", || ()).await;
     daemon.served_nothing(client).await;
+}
+
+/// REQ-DAEMON-022: a call waiting behind another of its `sub` is given up there and then, and
+/// answered once.
+#[tokio::test]
+async fn req_daemon_022_a_call_waiting_its_turn_is_given_up() {
+    let daemon = Daemon::new();
+    let (session, client) = daemon.admits("", || ()).await;
+    let mut client = BufReader::new(client);
+    let mut said = String::new();
+    for _ in 0..2 {
+        client.read_line(&mut said).await.unwrap();
+    }
+    let session = session.unwrap();
+    let before = session.lanes.enter("s");
+    for line in [
+        json!({"jsonrpc": "2.0", "id": 3, "method": "epic.status", "params": {"sub": "s"}}),
+        json!({"jsonrpc": "2.0", "method": "session.cancel", "params": {"id": 3}}),
+    ] {
+        client
+            .write_all(format!("{line}\n").as_bytes())
+            .await
+            .unwrap();
+    }
+    said.clear();
+    let reads = client.read_line(&mut said);
+    let answered = tokio::time::timeout(std::time::Duration::from_secs(5), reads).await;
+    assert!(answered.is_ok(), "it waited for its turn");
+    let said: serde_json::Value = serde_json::from_str(&said).unwrap();
+    let why = json!({"code": -32800, "message": "The call was cancelled."});
+    assert_eq!((&said["id"], &said["error"]), (&json!(3), &why));
+    session.lanes.leave(before);
+    let mut more = String::new();
+    let reads = client.read_line(&mut more);
+    let quiet = std::time::Duration::from_millis(200);
+    assert!(tokio::time::timeout(quiet, reads).await.is_err(), "{more}");
 }
