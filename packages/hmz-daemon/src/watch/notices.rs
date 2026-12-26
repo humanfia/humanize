@@ -25,18 +25,21 @@ const KEPT: usize = 200;
 /// The notices of this machine's runs.
 pub struct Notices {
     clock: Arc<dyn Clock>,
+    /// When the watching began, in epoch seconds, before any host was asked: what stood then is
+    /// no news.
+    began: f64,
     state: Mutex<State>,
-    /// The id of the newest, or 0 for none.
+    /// `last` of the state, told once that notice is kept.
     last: watch::Sender<i64>,
 }
 
 #[derive(Default)]
 struct State {
     kept: VecDeque<Value>,
+    /// The id of the newest ever kept, or 0 for none.
+    last: i64,
     /// How each host last stood, where it said. None before the first look.
     stood: Option<HashMap<Key, Value>>,
-    /// When the first look was, in epoch seconds: an epic that ended before is no news.
-    began: f64,
 }
 
 impl Part for Notices {
@@ -47,8 +50,10 @@ impl Part for Notices {
 
 impl Notices {
     pub fn by(clock: Arc<dyn Clock>) -> Self {
+        let began = clock.wall().duration_since(SystemTime::UNIX_EPOCH);
         Self {
             clock,
+            began: began.unwrap_or_default().as_secs_f64(),
             state: Mutex::default(),
             last: watch::Sender::new(0),
         }
@@ -73,10 +78,7 @@ impl Notices {
         let now = now.unwrap_or_default();
         let mut state = lock(&self.state);
         let first = state.stood.is_none();
-        if first {
-            state.began = now.as_secs_f64();
-        }
-        let began = state.began;
+        let began = self.began;
         let mut stood = state.stood.take().unwrap_or_default();
         let mut made = Vec::new();
         for (key, status) in statuses {
@@ -105,14 +107,14 @@ impl Notices {
             stood.insert(key, status);
         }
         state.stood = Some(stood);
-        let mut last = *self.last.borrow();
         for one in &mut made {
-            last = (last + 1).max(now.as_millis() as i64);
-            one["id"] = json!(last);
+            state.last = (state.last + 1).max(now.as_millis() as i64);
+            one["id"] = json!(state.last);
             state.kept.push_back(one.clone());
         }
         let over = state.kept.len().saturating_sub(KEPT);
         state.kept.drain(..over);
+        let last = state.last;
         drop(state);
         if !made.is_empty() {
             self.last.send_replace(last);
@@ -120,24 +122,42 @@ impl Notices {
         made
     }
 
-    /// The id of the newest, which changes once that notice can be read. 0 for none.
-    pub fn last(&self) -> watch::Receiver<i64> {
+    /// Changes once there are notices not told of before.
+    pub fn told(&self) -> watch::Receiver<i64> {
         self.last.subscribe()
     }
 
-    /// Those kept after an id, oldest first.
-    pub fn since(&self, after: i64) -> Vec<Value> {
+    /// The id of the newest, or 0 for none.
+    pub fn last(&self) -> i64 {
+        lock(&self.state).last
+    }
+
+    /// Those kept after an id, oldest first, and the id of the newest there is as they are read.
+    pub fn since(&self, after: i64) -> (Vec<Value>, i64) {
         let state = lock(&self.state);
         let kept = state.kept.iter();
         let kept = kept.filter(|one| one["id"].as_i64() > Some(after));
-        kept.cloned().collect()
+        (kept.cloned().collect(), state.last)
     }
 }
 
-/// How a host left running stood before a first look at `began`, by how it stands: its
-/// questions waited already, and its epic had ended but where it says it did since.
+/// How a host left running stood before the watching began, by how it stands: its
+/// questions waited already, and its epic had ended, but where it says it was since.
 fn before(status: &Value, began: f64) -> Value {
     let mut stood = status.clone();
+    let mut turned = false;
+    if let Some(pending) = stood["pending"].as_array_mut() {
+        pending.retain(|one| {
+            // A runner of an earlier release does not say when.
+            let since = one["at"].as_f64().is_some_and(|at| at >= began);
+            turned |= since && one["mode"] == "listen";
+            !since
+        });
+    }
+    // One that has taken no turn waits for its first line, which ends none.
+    if turned && !unspent(&status["usage"]) {
+        stood["turn"] = json!("running");
+    }
     if status["ended"]["at"].as_f64().is_some_and(|at| at >= began) {
         stood["ended"] = Value::Null;
     }
@@ -147,7 +167,7 @@ fn before(status: &Value, began: f64) -> Value {
 /// How every host stands, and how each that went since this was last asked stood as it went.
 async fn stands(app: &DaemonApp) -> Vec<(Key, Value)> {
     let held = app.hosts.listed().into_iter();
-    let held = held.map(|one| async move { (one.key(), one.status().await) });
+    let held = held.map(|one| async move { (one.key(), one.waits().await) });
     let held = futures_util::future::join_all(held).await;
     both(app.hosts.left(), held)
 }
@@ -183,8 +203,8 @@ fn unspent(usage: &Value) -> bool {
     })
 }
 
-/// What is news in how a host stands now against how it last did. `began` is when the first look
-/// was, and `at` when this one is.
+/// What is news in how a host stands now against how it last did. `began` is when the watching
+/// did, and `at` when this look is.
 fn noticed(key: &Key, was: &Value, now: &Value, (began, at): (f64, f64), made: &mut Vec<Value>) {
     let chat = now["epic_kind"] == "chat";
     let or = |one: String, other: String| if one.is_empty() { other } else { one };

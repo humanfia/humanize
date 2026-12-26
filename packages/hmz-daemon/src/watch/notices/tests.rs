@@ -95,11 +95,11 @@ fn chat(turn: &str, listening: Option<&str>) -> Value {
 
 #[test]
 fn what_stood_at_the_start_is_no_news() {
-    let status = stands(json!([asked("q1", "ask")]), over("done", BEGAN, ""));
+    let status = stands(json!([asked("q1", "ask")]), over("done", BEGAN - 1.0, ""));
     let watched = Watched::at(&status);
     assert!(watched.looks(&status).is_empty());
-    assert!(watched.notices.since(0).is_empty());
-    assert_eq!(*watched.notices.last().borrow(), 0);
+    assert!(watched.notices.since(0).0.is_empty());
+    assert_eq!(watched.notices.last(), 0);
 }
 
 #[test]
@@ -123,14 +123,14 @@ fn an_epic_ending_is_told_by_how_it_did() {
                 "at": 5_000.0,
             })]
         );
-        assert_eq!(*watched.notices.last().borrow(), 1_004_000);
+        assert_eq!(watched.notices.last(), 1_004_000);
         assert!(watched.looks(&status).is_empty());
     }
 }
 
 #[test]
 fn another_epic_ending_after_is_another_notice() {
-    let watched = Watched::at(&stands(json!([]), over("done", BEGAN, "")));
+    let watched = Watched::at(&stands(json!([]), over("done", BEGAN - 1.0, "")));
     let status = stands(json!([]), over("failed", 5_000.0, ""));
     assert_eq!(watched.kinds(&status), ["failed"]);
 }
@@ -296,7 +296,6 @@ fn a_host_that_would_not_answer_is_not_taken_for_one_that_went() {
 /// told of from there on, and of what ended since.
 #[test]
 fn a_host_left_running_is_no_news_whenever_it_comes_back() {
-    // The first look is at 1002.
     let old = |status: Value| with(status, json!({"pid": 1, "started": "1970-01-01T00:15:00Z"}));
     let open = old(stands(json!([asked("q1", "ask")]), over("done", 950.0, "")));
     let watched = Watched::at(&json!({"attached": 0}));
@@ -308,8 +307,34 @@ fn a_host_left_running_is_no_news_whenever_it_comes_back() {
     let since = old(stands(json!([]), over("done", 1_003.0, "")));
     assert_eq!(watched.kinds(&since), ["done"]);
     // One started since is news, whenever it is first seen.
-    let new = with(open, json!({"started": "1970-01-01T00:16:42Z"}));
+    let new = with(open, json!({"started": "1970-01-01T00:16:40Z"}));
     assert_eq!(watched.at_slot("exec:1", &new).len(), 1);
+}
+
+/// REQ-DAEMON-039: a question a host left running asked, or a turn it ended, once the daemon had
+/// started is told of, though the host first answers later.
+#[test]
+fn what_a_host_left_running_came_to_meanwhile_is_told() {
+    let old = |status: Value| with(status, json!({"pid": 1, "started": "1970-01-01T00:15:00Z"}));
+    let at = |mode: &str, at: f64| with(asked("q1", mode), json!({"at": at}));
+    let since = |status: Value| Watched::at(&json!({"attached": 0})).kinds(&old(status));
+    let asks = |when: f64| stands(json!([at("ask", when)]), Value::Null);
+    assert!(since(asks(BEGAN - 0.5)).is_empty());
+    assert_eq!(since(asks(BEGAN)), ["asked"]);
+    let flow = |when: f64| stands(json!([at("listen", when)]), Value::Null);
+    assert_eq!(since(flow(BEGAN + 0.5)), ["listening"]);
+
+    let chatted = |when: f64, usage: Value| {
+        let pending = json!({"pending": [at("listen", when)]});
+        with(with(chat("done", None), usage), pending)
+    };
+    assert_eq!(since(chatted(BEGAN + 0.5, spent(3, "PT1S"))), ["done"]);
+    assert!(since(chatted(BEGAN - 0.5, spent(3, "PT1S"))).is_empty());
+    // One that has taken no turn has ended none.
+    assert!(since(chatted(BEGAN + 0.5, spent(0, "PT0S"))).is_empty());
+
+    // The very first look comes a while after the daemon started, too.
+    assert_eq!(Watched::new().kinds(&old(asks(BEGAN + 0.5))), ["asked"]);
 }
 
 #[test]
@@ -349,9 +374,9 @@ fn the_latest_two_hundred_are_kept_and_read_after_an_id() {
         let pending = json!([asked(&format!("q{one}"), "ask")]);
         made.extend(watched.looks(&stands(pending, Value::Null)));
     }
-    assert_eq!(watched.notices.since(0), made[5..]);
+    assert_eq!(watched.notices.since(0).0, made[5..]);
     assert_eq!(
-        watched.notices.since(made[203]["id"].as_i64().unwrap()),
+        watched.notices.since(made[203]["id"].as_i64().unwrap()).0,
         made[204..]
     );
 }
@@ -376,7 +401,7 @@ proptest! {
                 prop_assert!(id > last);
                 last = id;
             }
-            prop_assert_eq!(*watched.notices.last().borrow(), last);
+            prop_assert_eq!(watched.notices.last(), last);
         }
     }
 }

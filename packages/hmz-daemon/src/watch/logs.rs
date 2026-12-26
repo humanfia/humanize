@@ -13,9 +13,6 @@ use nix::sys::stat::Mode;
 use regex::Regex;
 use serde_json::{Map, Value};
 
-/// The longest row that is read. What a driver is handed in one line holds one of these.
-pub const LONGEST: usize = 8 << 20;
-
 /// Where the logs of one session are under a home, by the globs its CLI's profile gives, which
 /// take `{ident}`. None for a session whose name is no plain file name.
 pub fn found(home: &Path, profile: &Profile, ident: &str) -> Vec<PathBuf> {
@@ -147,7 +144,6 @@ pub fn since(path: &Path, at: u64) -> io::Result<Appended> {
     let whole = said.iter().rposition(|one| *one == b'\n');
     let said = &said[..whole.map_or(0, |one| one + 1)];
     let rows = said.split(|one| *one == b'\n');
-    let rows = rows.filter(|one| one.len() <= LONGEST);
     let rows = rows.filter_map(|one| serde_json::from_slice(one).ok());
     Ok(Appended {
         rows: rows.collect(),
@@ -245,6 +241,16 @@ mod tests {
         assert!(since(&root.join("linked/s1.jsonl"), 0).is_err());
         assert!(since(&root.join("real"), 0).is_err());
         assert!(since(Path::new("real/s1.jsonl"), 0).is_err());
+    }
+
+    /// REQ-DAEMON-039: a row spent what it says, however much else it holds.
+    #[test]
+    fn a_row_is_read_however_long() {
+        let home = tempfile::tempdir().unwrap();
+        let log = home.path().canonicalize().unwrap().join("log");
+        let image = "x".repeat(9 << 20);
+        fs::write(&log, format!("{{\"spent\": 7, \"image\": \"{image}\"}}\n")).unwrap();
+        assert_eq!(since(&log, 0).unwrap().rows[0]["spent"], 7);
     }
 
     #[test]

@@ -36,8 +36,7 @@ fn heard(ask: &Ask) -> Result<Option<i64>, RpcError> {
 async fn list(ask: Ask) -> RpcResult {
     let after = heard(&ask)?.unwrap_or(0);
     let notices = ask.app.part::<Notices>();
-    let last = *notices.last().borrow();
-    let mut kept = notices.since(after);
+    let (mut kept, last) = notices.since(after);
     kept.retain(|one| reached(ask.session.reach.as_ref(), one));
     Ok(json!({"notices": kept, "last": last}))
 }
@@ -45,7 +44,7 @@ async fn list(ask: Ask) -> RpcResult {
 async fn subscribe(ask: Ask) -> RpcResult {
     let after = heard(&ask)?;
     let notices = ask.app.part::<Notices>();
-    let last = *notices.last().borrow();
+    let last = notices.last();
     let (sub, told) = (ask.session.numbered(), Arc::new(Notify::new()));
     lock(&ask.session.notices).insert(sub.clone(), told.clone());
     let after = after.unwrap_or(last);
@@ -72,14 +71,14 @@ async fn sends(
     let Some(peer) = session.peer().cloned() else {
         return;
     };
-    let mut last = notices.last();
+    let mut last = notices.told();
     tokio::select! {
         () = told.notified() => {}
         () = peer.closed() => return,
     }
     loop {
         last.borrow_and_update();
-        for one in notices.since(after) {
+        for one in notices.since(after).0 {
             after = one["id"].as_i64().unwrap_or(after);
             if !reached(session.reach.as_ref(), &one) {
                 continue;

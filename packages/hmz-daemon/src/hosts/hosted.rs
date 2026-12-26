@@ -227,7 +227,17 @@ impl Hosted {
 
     /// How the host stands. Of one that does not say, what is known without it, the rest null.
     pub async fn status(&self) -> Value {
-        let said = tokio::time::timeout(ANSWERING, self.call("status", json!({}))).await;
+        self.stands(json!({})).await
+    }
+
+    /// The same, and `at` in each question of `pending`, when it was asked, of a runner that says
+    /// so. It is no part of how a host stands as a client is told.
+    pub async fn waits(&self) -> Value {
+        self.stands(json!({"asked": true})).await
+    }
+
+    async fn stands(&self, asked: Value) -> Value {
+        let said = tokio::time::timeout(ANSWERING, self.call("status", asked)).await;
         if let Ok(Ok(said @ Value::Object(_))) = said {
             return said;
         }

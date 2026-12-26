@@ -78,6 +78,10 @@ def _asks(on: Side) -> None:
         {"keep": False},
         {"start": "2026-01-01T00:00:30Z", "keep": False},
         {"end": "2026-01-01T00:00:02Z", "keep": False},
+        {"start": "Jan 1 2026 00:00:30 UTC", "keep": False},
+        {"start": "1 janvier 2026 00:00:30 EST", "keep": False},
+        {"start": "2026-01-01 00:00:30 -0130", "keep": False},
+        {"start": "01/02/2026", "end": "two weeks ago", "keep": False},
         {},
     )
     for window in windows:
@@ -93,7 +97,8 @@ def _asks(on: Side) -> None:
             # As the umask has it, which is not this repository's to say.
             Path(traced["at"]).chmod(0o600)
         on.says("trace", base64.b64decode(read["data"]).decode())
-    client.call("runs.traced", name=EPIC, start="gibberish")
+    for said in ("gibberish", "2026-02-30", "last monday", "'); 1/0 #"):
+        client.call("runs.traced", name=EPIC, start=said)
     for method in ("runs.trace", "runs.traced", "runs.timeline"):
         client.call(method, name="nothing-of-the-kind")
 

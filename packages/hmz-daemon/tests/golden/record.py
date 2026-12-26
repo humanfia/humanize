@@ -35,48 +35,30 @@ from hmz.runtime.watching.tally import Tally
 warnings.filterwarnings("ignore")
 
 HERE = Path(__file__).parent
-NOW = datetime.datetime(2026, 3, 9, 10, 20, 30, 123456)  # noqa: DTZ001 -- local
 T0 = 1_767_225_600.0
 
-READ = """\
-2026-01-01T00:00:50+00:00|2026-01-01T00:10:00Z|2026-01-01|2026-01-01 14:30|2026-01-01T14:30
-2026-01-01 14:30:05|2026-01-01 14:30:05.123456|2026-01-01T14:30:05.123456789Z
-2026-01-01T14:30:05+0200|2026-01-01T14:30:05 +02:00|2026-01-01 14:30 UTC|2026-01-01 14:30 GMT
-2026-01-01 2pm|2026-01-01 2:30 PM|2026-01-01 2:30pm|2026/01/01|2026/01/01 14:30|2026.01.01
-2026-1-1|2026-1-1 4:05|2026-02-30|2026-01-01T25:00|2026-00-01|0000-01-01|2026-08-01T14:30
-2026-03-08T02:30|2026-11-01T01:30|on 2026-01-01|2026-01-01 at 14:30|2026-01-01, 14:30
-2026-01-01T14:30:00-05:00|2026-01-01T14:30:00.5+05:30|2026-01-01 14:30:00 +0530
-2026-01-01  14:30|2026-01-01 T14:30|2026-01-01t14:30z|2026-01-01T14|2026-01-01 14
-2026-01-01T14:30:05,5|2026-01-01 noon|2026-01-01 at midnight|20260101|20260101T000000Z
-01:30|14:30|14:30:05|14:30:05.5|2:30 pm|2:30pm|2pm|2 pm|12am|12pm|0:05|25:00|24:00|14:60|0pm
-13pm|2:30 a.m.|2:30 p.m.|12:30am|12:30 pm|2:30:05 pm|2:5|noon|midnight|at 14:30
-now|Now| now |just now|today|yesterday|tomorrow|day before yesterday|the day before yesterday
-day after tomorrow|yesterday 14:30|yesterday at 14:30|yesterday at 2pm|Yesterday, 14:30
-yesterday at noon|today at 9am|today 09:00|tomorrow at 9:00|14:30 yesterday
-day before yesterday 9:00|the day before yesterday at 9:00|last week at 10:00
-2 hours ago|an hour ago|a hour ago|one hour ago|1 hour ago|1h ago|2h ago|30m ago|30 min ago
-30 mins ago|30 minutes ago|90 seconds ago|90 secs ago|90s ago|1h30m ago|1h 30m ago
-1 hour 30 minutes ago|1 hour and 30 minutes ago|1 hour, 30 minutes and 5 seconds ago
-1.5 hours ago|1.5h ago|0.5 minutes ago|1.5 days ago|1.5 weeks ago|1.5 months ago|1.5 years ago
-2 days ago|2d ago|2 days ago at 14:30|2 days ago 14:30|2 days, 14:30|a day ago|a week ago
-2 weeks ago|2w ago|two weeks ago|2 weeks 3 days ago|1 day, 2 hours ago|1 day 2 hours ago
-last week|last month|last year|this week|this month|this year|next week|next month|next year
-a month ago|1 month ago|2 mo ago|1mo|13 months ago|31 months ago|a year ago|2 years ago|1y ago
-1 yr ago|1 decade ago|in 2 hours|in an hour|in 5 minutes|in 1 week|in 3 days at 10:00
-in 1h30m|in 90s|2 hours|2 hours, 5 minutes|30 minutes|5m|1h|2d|1 week|1w|5 min|5 mins
-2 hours from now|2 days from now at 9:00|two hours ago|eleven days ago|twelve hours ago
-0 days ago|2 hr ago|2 hrs ago|2hours ago|9999999 days ago|1 HOUR AGO
-1767225600|1767225600123|1767225600123456|176722560|99999999999|-1767225600
-sometime|not a time at all|gibberish xyz|half an hour ago|twenty minutes ago|a few minutes ago
-1 fortnight ago|1 ms ago|moments ago|right now|last monday||at|ago ago|10 parsecs ago
-"""
+#: Times written out whole, which the daemon reads itself.
+READ = (
+    "2026-01-01T00:00:50+00:00",
+    "2026-01-01T00:10:00Z",
+    "2026-02-03T04:05:06Z",
+    "2026-12-11T10:09:08.7Z",
+    "2026-03-08T02:30:00Z",
+    "2026-11-01T01:30:00.000001+00:00",
+    "2024-02-29T23:59:59.999999Z",
+    "2026-07-08T09:10:11.25+00:00",
+    "2000-01-02T00:00:00Z",
+    "1970-01-01T00:00:00Z",
+    "1969-12-31T23:59:58.5Z",
+    "1000-10-09T08:07:06.543210Z",
+    "9999-12-31T23:59:59Z",
+)
 
 
 def when() -> None:
-    settings: Any = {"RETURN_AS_TIMEZONE_AWARE": True, "RELATIVE_BASE": NOW}
     lines = []
-    for said in READ.replace("\n", "|").split("|")[:-1]:
-        at = dateparser.parse(said, settings=settings)
+    for said in READ:
+        at = dateparser.parse(said, settings={"RETURN_AS_TIMEZONE_AWARE": True})
         lines.append(f"{said}\t{at.timestamp() if at else '-'}\n")
     (HERE / "when.tsv").write_text("".join(lines))
 

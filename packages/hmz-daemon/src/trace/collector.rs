@@ -15,6 +15,13 @@ pub type Window = (f64, f64);
 
 pub const ALWAYS: Window = (f64::MIN, f64::MAX);
 
+/// The sessions gathered of an epic.
+pub struct Gathered {
+    pub sessions: Vec<TraceSession>,
+    /// Whether every harness it opened a session of could be asked for them.
+    pub whole: bool,
+}
+
 /// Reads every session an epic opened, with the subagents of each, whose agent is named after
 /// whoever opened it.
 ///
@@ -26,8 +33,9 @@ pub async fn gather(
     ran: &Had,
     kept: &[PathBuf],
     window: Window,
-) -> Result<Vec<TraceSession>, Failure> {
+) -> Result<Gathered, Failure> {
     let mut held: Vec<TraceSession> = Vec::new();
+    let mut asked: HashSet<String> = HashSet::new();
     let mut known: HashMap<String, usize> = HashMap::new();
     for harness in logs.harnesses() {
         let own = ran.sessions.iter().filter(|one| one.backend == harness);
@@ -36,9 +44,13 @@ pub async fn gather(
         if keys.is_empty() {
             continue;
         }
-        let Some(info) = logs.info(&harness).await?.filter(|one| one.traces) else {
+        let Some(info) = logs.info(&harness).await else {
             continue;
         };
+        asked.insert(harness.clone());
+        if !info.traces {
+            continue;
+        }
         let own = home(&info.profile, |name| std::env::var_os(name));
         let kept = kept.iter().map(|one| one.join(&harness));
         for home in std::iter::once(own).chain(kept) {
@@ -70,7 +82,11 @@ pub async fn gather(
     for (one, name) in held.iter_mut().zip(names) {
         one.agent = Some(name);
     }
-    Ok(held)
+    let whole = ran.sessions.iter().all(|one| asked.contains(&one.backend));
+    Ok(Gathered {
+        sessions: held,
+        whole,
+    })
 }
 
 /// The agent a session ran on. Whatever ran a session ran every subagent under it, whatever
@@ -133,7 +149,7 @@ mod tests {
         fn harnesses(&self) -> Vec<String> {
             ["zed", "ada", "blind", "gone"].map(str::to_owned).into()
         }
-        async fn info(&self, harness: &str) -> Result<Option<DriverInfo>, Failure> {
+        async fn info(&self, harness: &str) -> Option<DriverInfo> {
             let nothing = json!({
                 "profile": {"name": harness, "aliases": [harness], "home_var": "", "home_dir": "none",
                     "logs": [], "efforts": []},
@@ -141,7 +157,7 @@ mod tests {
                 "install": null, "traces": !self.blind.iter().any(|one| one == harness),
                 "skills": false,
             });
-            Ok((harness != "gone").then(|| serde_json::from_value(nothing).unwrap()))
+            (harness != "gone").then(|| serde_json::from_value(nothing).unwrap())
         }
         async fn collect(
             &self,
@@ -213,7 +229,7 @@ mod tests {
         );
         let fuller = zed(json!({"model": "m", "effort": "high"}), 2);
         logs.held.insert(places[1].join("zed"), vec![fuller]);
-        let ran = Had {
+        let mut ran = Had {
             sessions: vec![
                 opened("reviewer", "zed", "a"),
                 opened("reviewer", "zed", "a"),
@@ -224,7 +240,9 @@ mod tests {
         };
         let window = (1.0, 2.0);
         let held = gather(&logs, &ran, &places, window).await.unwrap();
+        assert!(!held.whole, "one there is no harness of is left out");
         let said: Vec<_> = held
+            .sessions
             .iter()
             .map(|one| {
                 (
@@ -243,12 +261,15 @@ mod tests {
                 ("zed:gnir", "zed", 1),
             ]
         );
-        let asked = lock(&logs.asked);
+        let asked = std::mem::take(&mut *lock(&logs.asked));
         let homes: Vec<_> = asked.iter().map(|(_, one)| one.home.as_str()).collect();
         let expected = [&places[0], &places[1]].map(|one| one.join("zed"));
         assert_eq!(homes, expected.each_ref().map(|one| one.to_str().unwrap()));
         assert_eq!(asked[0].1.sessions, Some(vec!["zed:a".to_owned()]));
         assert_eq!(asked[0].1.window, window);
+        // One that keeps no logs is asked for none, and is not left out.
+        ran.sessions.pop();
+        assert!(gather(&logs, &ran, &places, window).await.unwrap().whole);
     }
 
     #[test]

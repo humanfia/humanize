@@ -1,5 +1,6 @@
 //! The harness drivers, asked what the logs of their CLIs hold.
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -25,14 +26,16 @@ use crate::store::secrets::utc_stamp;
 /// How long the drivers' processes are kept once nobody asks them anything, a client looking at
 /// a run that goes asking again and again.
 const IDLE: Duration = Duration::from_secs(60);
+/// How long a driver is given to start and say what it is: longer than it is given to say hello.
+const LOADING: Duration = Duration::from_secs(90);
 
 /// What reads the logs CLIs keep.
 #[async_trait]
 pub trait Logs: Send + Sync {
     /// The harnesses there are, in the order their manifests give them.
     fn harnesses(&self) -> Vec<String>;
-    /// What a harness is, or None where there is none of that name that can be driven.
-    async fn info(&self, harness: &str) -> Result<Option<DriverInfo>, Failure>;
+    /// What a harness is, or None where there is none of that name, or it does not load.
+    async fn info(&self, harness: &str) -> Option<DriverInfo>;
     /// The sessions its logs hold.
     async fn collect(
         &self,
@@ -80,6 +83,8 @@ struct Held {
     /// How many are asking, and how often anybody has begun to.
     asking: usize,
     began: u64,
+    /// Why each that does not load did not when it was last asked, as the log says it.
+    broken: HashMap<String, String>,
 }
 
 impl Part for Drivers {
@@ -175,18 +180,25 @@ impl Logs for Reading {
         ordered.into_iter().map(|one| one.1).collect()
     }
 
-    async fn info(&self, harness: &str) -> Result<Option<DriverInfo>, Failure> {
-        let Some(plugin) = find_plugin(&self.places, Kind::Harness, harness) else {
-            return Ok(None);
-        };
-        match self.harnesses.info(&plugin).await {
-            // One package that does not load is no reason the others are not read.
-            Err(why) if why.kind == "HarnessUnrecoverable" => {
-                eprintln!("hmz-daemon: {why}");
-                Ok(None)
+    async fn info(&self, harness: &str) -> Option<DriverInfo> {
+        let plugin = find_plugin(&self.places, Kind::Harness, harness)?;
+        let info = tokio::time::timeout(LOADING, self.harnesses.info(&plugin)).await;
+        // However it fails to load, that is no reason the others are not read.
+        let why = match info {
+            Ok(Ok(info)) => {
+                lock(&self.held).broken.remove(harness);
+                return Some(info.as_ref().clone());
             }
-            info => Ok(Some(info?.as_ref().clone())),
+            Ok(Err(why)) => why.to_string(),
+            Err(_) => "it did not say what it is".to_owned(),
+        };
+        let told = lock(&self.held)
+            .broken
+            .insert(harness.to_owned(), why.clone());
+        if told.as_ref() != Some(&why) {
+            eprintln!("hmz-daemon: harness {harness} is left out: {why}");
         }
+        None
     }
 
     async fn collect(

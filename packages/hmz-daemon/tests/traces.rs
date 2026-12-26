@@ -5,6 +5,7 @@ mod common;
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use base64::Engine;
@@ -43,11 +44,51 @@ fn log(home: &Path, ident: &str, parent: Option<&str>, actions: Vec<Value>) {
     fs::write(at, session.to_string()).unwrap();
 }
 
+/// A `dateparser` that keeps what it is asked, and reads three wordings.
+const DATEPARSER: &str = r#"
+import datetime, json, pathlib, sys
+SAID = {"1 janvier 2026": 0, "Jan 1 2026 00:00:25 UTC": 25, "an hour ago": 9e8}
+def parse(text, settings=None):
+    heard = {"text": text, "settings": settings, "argv": sys.argv}
+    with pathlib.Path(__file__).with_name("heard.jsonl").open("a") as to:
+        to.write(json.dumps(heard) + "\n")
+    if text in SAID:
+        at = 1_767_225_600 + SAID[text]
+        return datetime.datetime.fromtimestamp(at, datetime.UTC)
+"#;
+
+/// An interpreter that has Humanize's packages, all empty, and `dateparser` where that says
+/// anything. Modules of its own are in `python` beside it.
+fn interpreter(env: &IsolatedEnv, dateparser: &str) -> PathBuf {
+    let modules = env.tmp.path().join("python");
+    for one in ["flows", "drivers", "harnessdrivers", "envdrivers"] {
+        fs::create_dir_all(modules.join("hmz").join(one)).unwrap();
+        fs::write(modules.join("hmz").join(one).join("__init__.py"), "").unwrap();
+    }
+    fs::write(modules.join("dateparser.py"), dateparser).unwrap();
+    let program = env.tmp.path().join("python3");
+    let says = format!(
+        "#!/bin/sh\nPYTHONPATH={} exec python3 \"$@\"\n",
+        modules.display()
+    );
+    fs::write(&program, says).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    program
+}
+
 impl Home {
     fn new() -> Self {
         let env = IsolatedEnv::new();
+        let python = interpreter(&env, DATEPARSER);
+        Self::on(env, &python)
+    }
+
+    /// One whose daemon runs Python on an interpreter.
+    fn on(env: IsolatedEnv, python: &Path) -> Self {
+        let mut command = env.cmd();
+        command.env("HMZ_PYTHON", python);
         let home = Self {
-            _daemon: env.spawn_foreground(),
+            _daemon: env.spawns(command),
             env,
         };
         home.client().does(
@@ -202,6 +243,142 @@ fn a_time_that_cannot_be_read_is_refused() {
         assert_eq!(said["error"]["message"], "Cannot parse time: sometime.");
     }
     assert_eq!(home.held(), before);
+}
+
+/// REQ-DAEMON-038: a time is read by dateparser, in whichever wording that reads, as text alone.
+#[test]
+fn a_time_is_read_in_any_wording() {
+    let home = Home::new();
+    let mut client = home.client();
+    let mut traced = |start: &str| {
+        let asked = json!({"name": EPIC, "keep": false, "start": start});
+        let traced = client.does("runs.traced", asked);
+        let trace: Value = serde_json::from_slice(&whole(&mut client, &traced)).unwrap();
+        sessions(&trace).len()
+    };
+    assert_eq!(traced("1 janvier 2026"), 2);
+    assert_eq!(traced("Jan 1 2026 00:00:25 UTC"), 1);
+    let odd = "'); raise SystemExit(3) #\n\"\u{e9}";
+    let said = client.call("runs.traced", json!({"name": EPIC, "end": odd}));
+    assert_eq!(said["error"]["code"], 400, "{said}");
+    assert_eq!(
+        said["error"]["message"],
+        format!("Cannot parse time: {odd}.")
+    );
+
+    let heard = home.env.tmp.path().join("python/heard.jsonl");
+    let heard = fs::read_to_string(heard).unwrap();
+    let heard: Vec<Value> = heard
+        .lines()
+        .map(|one| serde_json::from_str(one).unwrap())
+        .collect();
+    let texts: Vec<&Value> = heard.iter().map(|one| &one["text"]).collect();
+    assert_eq!(texts, ["1 janvier 2026", "Jan 1 2026 00:00:25 UTC", odd]);
+    for one in heard {
+        assert_eq!(one["settings"], json!({"RETURN_AS_TIMEZONE_AWARE": true}));
+        assert_eq!(one["argv"], json!(["-c"]));
+    }
+}
+
+/// REQ-DAEMON-038: where no interpreter reads times, the answer says so, and not that the time is
+/// none; one written out whole needs none.
+#[test]
+fn a_time_nothing_can_read_is_no_wrong_time() {
+    let without = "raise ImportError(\"No module named 'dateparser'\")";
+    let each = [
+        (false, "There is no Python with hmz-flowrt and hmz-drivers"),
+        (true, "does not read times: No module named 'dateparser'."),
+    ];
+    for (installed, why) in each {
+        let env = IsolatedEnv::new();
+        let mut python = env.tmp.path().join("nowhere/python3");
+        if installed {
+            python = interpreter(&env, without);
+        }
+        let home = Home::on(env, &python);
+        let mut client = home.client();
+        let before = home.held();
+        let said = client.call("runs.traced", json!({"name": EPIC, "start": "an hour ago"}));
+        assert_eq!(said["error"]["code"], -32603, "{said}");
+        let told = said["error"]["message"].as_str().unwrap();
+        assert!(told.contains(why), "{told}");
+        assert_eq!(home.held(), before);
+        let whole = json!({"name": EPIC, "keep": false, "start": "2026-01-01T00:00:00Z"});
+        client.does("runs.traced", whole);
+    }
+}
+
+/// REQ-DAEMON-038: a harness whose driver ends as it starts is left out of a trace and a timeline,
+/// and is in both once it is repaired.
+#[test]
+fn a_driver_that_does_not_start_is_left_out() {
+    let home = Home::new();
+    let mut client = home.client();
+    let record = home.epic().join("epic.jsonl");
+    let opened = json!({"event": "opened", "at": "2026-01-01T00:00:02+00:00", "agent": "ada",
+        "backend": "later", "provider": "local", "session": "three", "name": "ada-three",
+        "where": "sessions/later"});
+    let held = fs::read_to_string(&record).unwrap();
+    let ended = held.rfind("{\"event\":\"ended\"").unwrap();
+    let held = format!("{}{opened}\n{}", &held[..ended], &held[ended..]);
+    fs::write(&record, held).unwrap();
+    let driver = home.env.tmp.path().join("later");
+    fs::create_dir(&driver).unwrap();
+    for (name, from, to) in [
+        ("hmz.toml", "\"logged\"", "\"later\""),
+        ("logs_driver.py", "\"logged\"", "\"later\""),
+    ] {
+        let said = fs::read_to_string(double("traces").join(name)).unwrap();
+        fs::write(driver.join(name), said.replace(from, to)).unwrap();
+    }
+    client.does("harnessdrivers.install", json!({"source": driver}));
+    let session = json!({
+        "key": "later:three", "backend": "later", "ident": "three", "label": "main", "title": "three",
+        "args": {}, "actions": [action("turn", "turn 1", (50.0, 60.0), json!({}))],
+    });
+    let logs = home.epic().join("sessions/later/logs");
+    fs::create_dir_all(&logs).unwrap();
+    fs::write(logs.join("three.json"), session.to_string()).unwrap();
+
+    let installed = home.env.data.join("hmz/harnessdrivers");
+    let programs = fs::read_dir(installed).unwrap().flatten();
+    let mut programs = programs.map(|one| one.path().join("logs_driver.py"));
+    let program = programs
+        .find(|one| fs::read_to_string(one).is_ok_and(|said| said.contains("\"later\"")))
+        .expect("the installed driver");
+    let whole = fs::read_to_string(&program).unwrap();
+    let mut seen = |program_says: &str| {
+        fs::write(&program, program_says).unwrap();
+        let said = client.does("runs.trace", json!({"name": EPIC}));
+        let said = said["sessions"].as_array().unwrap().len();
+        let line = client.does("runs.timeline", json!({"name": EPIC}));
+        let drawn = line["processes"].as_array().unwrap().iter();
+        (said, drawn.filter(|one| one["kind"] == "session").count())
+    };
+    assert_eq!(seen("raise SystemExit(1)\n"), (2, 2));
+    assert_eq!(seen(&whole), (3, 3));
+}
+
+/// REQ-DAEMON-035, REQ-DAEMON-038: the handle of a trace reads it, for the session that asked for
+/// it and no other.
+#[test]
+fn a_trace_is_read_by_who_asked_for_it() {
+    let home = Home::new();
+    let (mut client, mut other) = (home.client(), home.client());
+    let traced = client.does("runs.traced", json!({"name": EPIC, "keep": false}));
+    let read = json!({"handle": traced["handle"], "offset": 0, "length": 10});
+    assert!(
+        other
+            .call("files.read", read.clone())
+            .get("error")
+            .is_some()
+    );
+    let write = json!({"handle": traced["handle"], "offset": 0, "data": B64.encode("x")});
+    assert!(client.call("files.write", write).get("error").is_some());
+    assert_eq!(
+        client.does("files.read", read)["data"],
+        B64.encode("{\"traceEve")
+    );
 }
 
 /// REQ-DAEMON-038: the trace is of the time asked for.

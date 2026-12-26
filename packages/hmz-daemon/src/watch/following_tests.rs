@@ -21,7 +21,7 @@ impl Logs for Rows {
     fn harnesses(&self) -> Vec<String> {
         vec!["all".into(), "one".into()]
     }
-    async fn info(&self, harness: &str) -> Result<Option<DriverInfo>, Failure> {
+    async fn info(&self, harness: &str) -> Option<DriverInfo> {
         let kinds = ["input", "output", "cache_read", "cache_write"];
         let info = DriverInfo {
             profile: Profile {
@@ -41,7 +41,7 @@ impl Logs for Rows {
             traces: false,
             skills: false,
         };
-        Ok(["all", "one"].contains(&harness).then_some(info))
+        ["all", "one"].contains(&harness).then_some(info)
     }
     async fn collect(
         &self,
@@ -258,7 +258,7 @@ impl Logs for Broken {
     fn harnesses(&self) -> Vec<String> {
         Rows.harnesses()
     }
-    async fn info(&self, harness: &str) -> Result<Option<DriverInfo>, Failure> {
+    async fn info(&self, harness: &str) -> Option<DriverInfo> {
         Rows.info(harness).await
     }
     async fn collect(

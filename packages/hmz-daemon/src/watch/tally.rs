@@ -96,7 +96,7 @@ impl Tally {
     pub async fn reads(&mut self, logs: &dyn Logs, bill: &Mutex<Bill>, now: impl Fn() -> f64) {
         let sessions = lock(&self.sessions).clone();
         for seen in sessions {
-            let Ok(Some(info)) = logs.info(&seen.harness).await else {
+            let Some(info) = logs.info(&seen.harness).await else {
                 continue;
             };
             let Some(tallying) = info.tally else { continue };

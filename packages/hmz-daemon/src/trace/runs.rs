@@ -6,12 +6,11 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use hmz_wire::pyjson::{Style, dumps};
-use jiff::Zoned;
 use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 use time::macros::format_description;
 
-use super::collector::{ALWAYS, Window, gather};
+use super::collector::{ALWAYS, Gathered, Window, gather};
 use super::drivers::Drivers;
 use super::record;
 use super::timeline::Timeline;
@@ -112,13 +111,13 @@ impl Runs {
         }
     }
 
-    /// An epic's trace, of the times asked for.
-    async fn gathered(&self, ran: &Had, window: Window) -> Result<Value, RpcError> {
+    /// An epic's trace, of the times asked for, and whether no harness was left out of it.
+    async fn gathered(&self, ran: &Had, window: Window) -> Result<(Value, bool), RpcError> {
         let kept = record::kept(ran, &self.places.data);
         let sessions = gather(&self.drivers.reading(), ran, &kept, window).await;
-        let sessions = sessions.map_err(|why| unread(&why))?;
+        let Gathered { sessions, whole } = sessions.map_err(|why| unread(&why))?;
         let ran = ran.clone();
-        apart(move || {
+        let trace = apart(move || {
             let (since, until) = window;
             let mut programs = profile::programs(&ran.at);
             programs.retain(|one| one.ended >= since && one.began <= until);
@@ -127,8 +126,8 @@ impl Runs {
             let names = record::opened(&ran).into_iter().flat_map(|one| one.1);
             let names: Vec<String> = names.collect();
             chrome::build(&sessions, &names, &programs, &samples)
-        })
-        .await
+        });
+        Ok((trace.await?, whole))
     }
 
     /// What each session of an epic said and did.
@@ -137,9 +136,11 @@ impl Runs {
         if let Some(held) = lock(&self.transcripts).of(ran, stamp.as_ref()) {
             return Ok(held);
         }
-        let held = Arc::new(transcribed(&self.gathered(ran, ALWAYS).await?));
-        // The logs of one that goes on are still being written.
-        if !ran.ended.is_empty() {
+        let (trace, whole) = self.gathered(ran, ALWAYS).await?;
+        let held = Arc::new(transcribed(&trace));
+        // The logs of one that goes on are still being written, and a harness that was left out
+        // may be read the next time.
+        if whole && !ran.ended.is_empty() {
             lock(&self.transcripts).keep(ran.at.clone(), stamp, held.clone());
         }
         Ok(held)
@@ -152,16 +153,19 @@ impl Runs {
         (start, end): (&str, &str),
         keep: bool,
     ) -> Result<Traced, RpcError> {
-        let now = Zoned::now();
-        let bound = |said: &str, none: f64| {
-            if said.is_empty() {
+        let said = [start, end].into_iter().filter(|one| !one.is_empty());
+        let said: Vec<&str> = said.collect();
+        let read = when::read(&said).await.map_err(RpcError::internal)?;
+        let mut read = said.iter().zip(read);
+        let mut bound = |said: &str, none: f64| {
+            let Some((said, at)) = (!said.is_empty()).then(|| read.next()).flatten() else {
                 return Ok(none);
-            }
+            };
             let why = || RpcError::bad_request(format!("Cannot parse time: {said}."));
-            when::read(said, &now).ok_or_else(why)
+            at.ok_or_else(why)
         };
         let window = (bound(start, ALWAYS.0)?, bound(end, ALWAYS.1)?);
-        let trace = self.gathered(ran, window).await?;
+        let (trace, _) = self.gathered(ran, window).await?;
         let text = apart(move || dumps(&trace, Style::TEXT)).await?;
         let stamp = format_description!("[year][month][day]T[hour][minute][second]Z");
         let stamp = OffsetDateTime::now_utc().format(stamp).unwrap_or_default();
@@ -206,7 +210,7 @@ impl Runs {
         }
         let kept = record::kept(ran, &self.places.data);
         let sessions = gather(&self.drivers.reading(), ran, &kept, ALWAYS).await;
-        let sessions = sessions.map_err(|why| unread(&why))?;
+        let Gathered { sessions, whole } = sessions.map_err(|why| unread(&why))?;
         let of = ran.clone();
         let laid = apart(move || {
             let calls = epic::tree(&of.at);
@@ -214,6 +218,8 @@ impl Runs {
             timeline::build(&sessions, &of, &calls, &programs, &samples)
         });
         let laid = Arc::new(laid.await?);
+        // With no stamp it is laid out again when next asked for.
+        let stamp = stamp.filter(|_| whole);
         lock(&self.timelines).keep(ran.at.clone(), stamp, laid.clone());
         Ok(laid)
     }
