@@ -3,7 +3,8 @@
 use std::io::Write;
 use std::time::Duration;
 
-use tokio::net::TcpListener;
+use socket2::{SockRef, TcpKeepalive};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::signal::unix::{SignalKind, signal as unix_signal};
 
 use crate::ingress::carry_to_ingress;
@@ -13,6 +14,24 @@ use crate::secrets::SecretsStore;
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 const INITIAL_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
+
+/// How often a machine that says nothing is asked whether it is still there, and how many times
+/// it may not answer: as `ssh` is told for a route of its own.
+const ASKS: Duration = Duration::from_secs(15);
+const UNANSWERED: u32 = 3;
+
+/// Has a carrier send what it is given at once, and end once the machine at its other end is gone
+/// without a word: nothing else would tell of it while neither side has anything to say.
+pub(crate) fn kept(stream: &TcpStream) {
+    let _ = stream.set_nodelay(true);
+    let asks = TcpKeepalive::new()
+        .with_time(ASKS)
+        .with_interval(ASKS)
+        .with_retries(UNANSWERED);
+    if let Err(why) = SockRef::from(stream).set_tcp_keepalive(&asks) {
+        tracing::warn!("tcp: a peer that vanishes will not be found out: {why}");
+    }
+}
 
 pub async fn run(addr_arg: &str) -> i32 {
     let (host, port) = match parse_host_port(addr_arg) {
@@ -46,6 +65,7 @@ pub async fn run(addr_arg: &str) -> i32 {
     let mut backoff = INITIAL_BACKOFF;
     let mut next_bind_attempt = tokio::time::Instant::now();
     let mut poll = tokio::time::interval(POLL_INTERVAL);
+    let mut next_accept = next_bind_attempt;
 
     loop {
         if let Some(ref active) = listener {
@@ -66,17 +86,23 @@ pub async fn run(addr_arg: &str) -> i32 {
                         next_bind_attempt = tokio::time::Instant::now();
                     }
                 }
-                accepted = active.accept() => {
+                accepted = async {
+                    tokio::time::sleep_until(next_accept).await;
+                    active.accept().await
+                } => {
                     match accepted {
                         Ok((stream, _peer)) => {
-                            let _ = stream.set_nodelay(true);
+                            kept(&stream);
                             let store = secrets.clone();
                             tokio::spawn(async move {
                                 carry_to_ingress(stream, store, "tcp").await;
                             });
                         }
                         Err(why) => {
+                            // Out of descriptors, the peer waits on and would be met with the
+                            // same at once.
                             tracing::warn!("tcp: accept error: {why}");
+                            next_accept = tokio::time::Instant::now() + INITIAL_BACKOFF;
                         }
                     }
                 }

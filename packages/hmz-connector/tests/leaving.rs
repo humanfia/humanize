@@ -44,8 +44,14 @@ impl Medium for Files {
     }
 
     async fn serve(&self, room: [u8; 20], answer: AnswerFn, _seed: SeedFn) {
+        let served = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(self.0.with_file_name("served"));
+        writeln!(served.unwrap(), "{}", hex::encode(room)).unwrap();
         loop {
-            for found in std::fs::read_dir(&self.0).unwrap().flatten() {
+            // None where it has no descriptor left, as a test may have it.
+            for found in std::fs::read_dir(&self.0).into_iter().flatten().flatten() {
                 let name = found.file_name().into_string().unwrap();
                 if name.starts_with(&hex::encode(room))
                     && name.ends_with(".offer")
@@ -542,4 +548,63 @@ async fn a_listener_goes_by_the_servers_the_settings_name_now() {
         !said.contains("secret") && !said.contains("odd.test"),
         "{said}"
     );
+}
+
+/// A listener with no descriptor left, as any peer may bring about, takes neither its secrets nor
+/// its settings for gone: it stays where it is, and reads what changed once it can.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_listener_out_of_descriptors_stays_where_it_is() {
+    use nix::libc;
+
+    let one = "[[ice_servers]]\nurls = \"stun:one.test\"\n";
+    let listener = Listener::begun_with(one);
+    let mut most = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    let pid = listener.pid().as_raw();
+    // SAFETY: a plain system call on a value of its own.
+    let asked = unsafe { libc::prlimit(pid, libc::RLIMIT_NOFILE, std::ptr::null(), &raw mut most) };
+    assert_eq!(asked, 0);
+    let limits = |many: libc::rlim_t| {
+        let now = libc::rlimit {
+            rlim_cur: many,
+            ..most
+        };
+        // SAFETY: the same.
+        let set = unsafe {
+            libc::prlimit(
+                pid,
+                libc::RLIMIT_NOFILE,
+                &raw const now,
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(set, 0);
+    };
+    // The room of this hour, and of the one before and after it.
+    let rooms = || listener.kept("served").lines().count();
+    let within = Duration::from_secs(5);
+    assert!(comes(within, || rooms() == 3).await, "{}", rooms());
+    let given = "[stun:one.test]\n";
+    assert_eq!(listener.kept("given"), given);
+
+    // Longer than it goes without looking which rooms there are to be.
+    let looks = Duration::from_secs(6);
+    limits(0);
+    tokio::time::sleep(looks).await;
+    limits(most.rlim_cur);
+    tokio::time::sleep(looks).await;
+    assert_eq!(rooms(), 3, "it left its rooms, and came back");
+
+    limits(0);
+    listener.set(&one.replace("one", "two"));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(listener.kept("given"), given);
+    limits(most.rlim_cur);
+    let now = format!("{given}[stun:two.test]\n");
+    let comes = comes(within, || listener.kept("given") == now).await;
+    assert!(comes, "{}", listener.kept("given"));
+    assert_eq!(listener.kept("said"), "");
 }

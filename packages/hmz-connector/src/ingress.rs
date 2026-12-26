@@ -64,27 +64,56 @@ where
 /// How often it is looked whether the daemon is still there while a client takes nothing.
 const LOOKS: Duration = Duration::from_millis(250);
 
+/// How long an end that is still there may take over what is left once the other is gone.
+pub(crate) const PARTING: Duration = Duration::from_secs(5);
+
 /// Until the other end of `stream` is found closed, though what it said last is still unread.
 async fn closed(stream: &UnixStream) {
     loop {
-        sleep(LOOKS).await;
         match stream.ready(Interest::READABLE).await {
-            Ok(ready) if !ready.is_read_closed() => {}
+            Ok(ready) if !ready.is_read_closed() => sleep(LOOKS).await,
             _ => return,
         }
     }
 }
 
+/// Reads away what a client goes on saying, until it ends: closed over what is unread, its
+/// connection would be reset, and what it was told last lost.
+async fn unheard(client: &mut (impl AsyncRead + Unpin)) {
+    let _ = tokio::io::copy(client, &mut tokio::io::sink()).await;
+}
+
 /// Splices a client to the daemon without half-close: once either ends, both are closed. What
 /// either said last is passed on: the client's to its end, though it takes no more itself, and the
-/// daemon's for as long as the client takes it. One that takes nothing is closed with the daemon,
-/// whose end would else never be read up to.
+/// daemon's for as long as the client takes it. One that takes nothing is closed soon after the
+/// daemon, whose end would else never be read up to.
 pub async fn splice_no_half_close<A>(client: A, daemon: UnixStream)
 where
     A: AsyncRead + AsyncWrite + Unpin,
 {
     let (mut client_read, mut client_write) = tokio::io::split(client);
     let (mut daemon_read, mut daemon_write) = daemon.into_split();
+
+    let inwards = async {
+        let mut held = vec![0; 16 * 1024];
+        while let Ok(read @ 1..) = client_read.read(&mut held).await {
+            if daemon_write.write_all(&held[..read]).await.is_ok() {
+                continue;
+            }
+            // What the daemon said last may be on its way still, which ends as that has gone
+            // out; one that is there and only reads no more has half-closed.
+            let stays = async {
+                let gone = closed(daemon_write.as_ref());
+                if timeout(PARTING, gone).await.is_ok() {
+                    std::future::pending::<()>().await;
+                }
+            };
+            return tokio::select! {
+                () = unheard(&mut client_read) => {}
+                () = stays => {}
+            };
+        }
+    };
 
     let outwards = async {
         let mut held = vec![0; 16 * 1024];
@@ -93,23 +122,31 @@ where
                 client_write.write_all(&held[..read]).await?;
                 client_write.flush().await
             };
+            let given_up = async {
+                closed(daemon_read.as_ref()).await;
+                sleep(PARTING).await;
+            };
             tokio::select! {
                 biased;
                 passed = passes => if passed.is_err() {
                     // It has gone, and what it said before may still be on its way: the daemon is
                     // read on, which would else wait to be, and read no more itself.
                     while let Ok(1..) = daemon_read.read(&mut held).await {}
-                    return;
+                    return false;
                 },
-                () = closed(daemon_read.as_ref()) => return,
+                () = given_up => return false,
             }
         }
-        let _ = timeout(LOOKS, client_write.shutdown()).await;
+        matches!(timeout(PARTING, client_write.shutdown()).await, Ok(Ok(())))
     };
 
-    tokio::select! {
-        _ = tokio::io::copy(&mut client_read, &mut daemon_write) => {}
-        () = outwards => {}
+    let told = tokio::select! {
+        () = inwards => false,
+        told = outwards => told,
+    };
+    drop((daemon_read, daemon_write));
+    if told {
+        let _ = timeout(PARTING, unheard(&mut client_read)).await;
     }
 }
 
@@ -129,7 +166,7 @@ mod tests {
         daemon.read_exact(&mut said).await.unwrap();
         daemon.write_all(&[b'x'; 4096]).await.unwrap();
         drop(daemon);
-        tokio::time::timeout(LOOKS * 4, splicing)
+        tokio::time::timeout(PARTING * 3, splicing)
             .await
             .expect("it is still open")
             .unwrap();

@@ -15,6 +15,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpStream, UnixStream};
 use tokio::process::Command;
 
+use crate::ingress::PARTING;
 use crate::net::p2p::IceServers;
 use crate::net::psk;
 use crate::net::secret::Secret;
@@ -207,8 +208,17 @@ where
             if n == 0 {
                 break;
             }
-            sw.write_all(&buf[..n]).await?;
-            sw.flush().await?;
+            let sends = async {
+                sw.write_all(&buf[..n]).await?;
+                sw.flush().await
+            };
+            if let Err(why) = sends.await {
+                // What the daemon said last may be on its way out still, which ends as that has
+                // gone; one that is there and only reads no more has half-closed.
+                tracing::debug!("the daemon takes no more: {why}");
+                tokio::time::sleep(PARTING).await;
+                break;
+            }
         }
         Ok::<(), std::io::Error>(())
     };
@@ -296,7 +306,7 @@ async fn run_inner(
                 let tcp = TcpStream::connect((host.as_str(), port))
                     .await
                     .with_context(|| format!("connecting to tcp://{host}:{port}"))?;
-                let _ = tcp.set_nodelay(true);
+                crate::tcp::kept(&tcp);
                 psk::dial(tcp, &secret).await.map_err(anyhow::Error::from)
             })
             .await

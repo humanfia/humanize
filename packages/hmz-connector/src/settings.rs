@@ -9,6 +9,7 @@ use serde::Deserialize;
 
 use crate::net::p2p::IceServer;
 use crate::paths;
+use crate::secrets::is_spent;
 
 #[derive(Deserialize, Default)]
 struct SettingsFile {
@@ -105,6 +106,10 @@ impl Ice {
     pub fn is_changed(&mut self) -> bool {
         let now = stamp(&self.path);
         if now == self.stamp {
+            return false;
+        }
+        // Looked at again once there is a descriptor to read it by.
+        if std::fs::File::open(&self.path).is_err_and(|why| is_spent(&why)) {
             return false;
         }
         self.stamp = now;
