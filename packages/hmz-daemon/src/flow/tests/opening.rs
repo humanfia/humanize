@@ -114,6 +114,28 @@ async fn a_role_nobody_gave_anything_passes_over_what_cannot_hold_it() {
     assert_eq!(lock(&bench.kept.made).len(), 1, "no epic is made of these");
 }
 
+/// What is recorded of where a role is: what it was given, word for word, where that holds it, and
+/// else what holds it in its place.
+#[tokio::test(flavor = "multi_thread")]
+async fn where_a_role_is_is_recorded_as_it_was_spelled() {
+    let mut bench = Bench::new(json!({"envs": [env("one", &[], json!({}))]}));
+    for (given, others, used) in [
+        ("~/given", None, "one=~/given"),
+        ("moves", None, "one=there"),
+        ("nowhere", Some("good"), "one=good"),
+    ] {
+        bench.launch.envs[0].1 = given.to_owned();
+        let others: Vec<String> = others.into_iter().map(str::to_owned).collect();
+        bench.launch.admitted.others = vec![("one".to_owned(), others)];
+        let ran = bench.runs(|_| async { Ok(json!({"value": null})) });
+        ran.await.unwrap();
+        let begins = lock(&bench.kept.begins);
+        let last = begins.last().unwrap();
+        assert_eq!(last.used.as_deref(), Some(&[used.to_owned()][..]));
+        assert_eq!(last.envs, [format!("one={given}")]);
+    }
+}
+
 /// REQ-DAEMON-011: an environment that does not serve what its role needs refuses an epic that is
 /// made by then, which is listed as one that failed. Its flow is never called.
 #[tokio::test(flavor = "multi_thread")]

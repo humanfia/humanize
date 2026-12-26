@@ -298,7 +298,7 @@ impl Epic {
         share: Share,
     ) -> Result<Arc<Lease>, Failure> {
         let pool = share.pool.clone();
-        let root = self.opens_for(call.canonical(), &pool.spec, &role).await?;
+        let (root, _) = self.opens_for(call.canonical(), &pool.spec, &role).await?;
         // Its machine may be drawn on by another epic, or by another pool of this one.
         let epic = self.record.get().and_then(|one| one.path().file_name());
         let epic = epic.map(|one| one.to_string_lossy()).unwrap_or_default();

@@ -102,16 +102,22 @@ impl Installed {
 }
 
 impl Epic {
-    /// Opens the environment of a role, telling whoever watches where it was moved.
+    /// Opens the environment of a role, telling whoever watches where it was moved, and says what
+    /// an `-e` spells where it is: what it was given, where it was not.
     pub async fn opens_for(
         &self,
         canonical: &str,
         spec: &str,
         role: &EnvRole,
-    ) -> Result<Arc<dyn EnvDriver>, Failure> {
-        let moved = |line: String| self.notices(&line);
+    ) -> Result<(Arc<dyn EnvDriver>, String), Failure> {
+        let used = Mutex::new(spec.to_owned());
+        let moved = |line: String, at: String| {
+            self.notices(&line);
+            *lock(&used) = at;
+        };
         let need = need(canonical, role);
-        self.parts.envs.open_for(spec, &need, &moved).await
+        let env = self.parts.envs.open_for(spec, &need, &moved).await?;
+        Ok((env, std::mem::take(&mut *lock(&used))))
     }
 
     /// Tells whoever watches something of the run itself.

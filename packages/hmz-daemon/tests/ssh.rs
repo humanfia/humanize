@@ -272,15 +272,14 @@ async fn environments(lab: &Lab) {
         "{why}"
     );
     let said = std::sync::Mutex::new(Vec::new());
-    let told = |one: String| said.lock().unwrap().push(one);
+    let told = |one: String, at: String| said.lock().unwrap().push((one, at));
     let need = Need::default();
     let moved = envs.open_for("ssh@moves/~/work", &need, &told);
     let env = within(moved).await.unwrap();
     assert_eq!(env.provider(), "box");
-    assert!(
-        said.lock().unwrap()[0].ends_with("; using ssh:box"),
-        "{said:?}"
-    );
+    let (line, at) = said.lock().unwrap().remove(0);
+    assert!(line.ends_with("; using ssh:box"), "{line}");
+    assert_eq!(at, "ssh@box/~/work");
     within(env.close()).await;
     let why = refused(&envs, "ssh@[-oProxyCommand=x]/work").await;
     assert_eq!(why.kind, "Refused", "{why}");

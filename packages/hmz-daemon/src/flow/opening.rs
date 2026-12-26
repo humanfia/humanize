@@ -23,6 +23,8 @@ fn is_of_the_machine(why: &Failure) -> bool {
 /// An environment that is up, and why it does not serve what its role needs, where it does not.
 struct Up {
     env: Arc<dyn EnvDriver>,
+    /// Where it is, as an `-e` spells it.
+    used: String,
     lacks: Option<Failure>,
 }
 
@@ -30,6 +32,8 @@ struct Up {
 pub struct Opened {
     /// The environment of each role that is no pool's.
     pub envs: Vec<(String, Arc<dyn EnvDriver>)>,
+    /// Where each of those is, as an `-e` spells it.
+    pub used: Vec<(String, String)>,
     pub workspace: Arc<Place>,
     /// Where the flow runs, where that was said.
     pub flow_env: Option<Arc<dyn EnvDriver>>,
@@ -53,9 +57,10 @@ impl Epic {
             Some(async move { Ok::<_, Failure>((name.clone(), opened.await?)) })
         });
         let mut lacks = None;
-        let mut envs = Vec::new();
+        let (mut envs, mut used) = (Vec::new(), Vec::new());
         for (name, up) in try_join_all(opening).await? {
             lacks = lacks.or(up.lacks);
+            used.push((name.clone(), up.used));
             envs.push((name, up.env));
         }
         let flow_env = match (&launch.flow_env, &spec.flow_env) {
@@ -88,6 +93,7 @@ impl Epic {
         };
         Ok(Opened {
             envs,
+            used,
             workspace: Place::new(0, workspace),
             flow_env,
             lacks,
@@ -135,14 +141,14 @@ impl Epic {
 
     async fn opened(&self, given: &str, role: &EnvRole) -> Result<Up, Failure> {
         let canonical = self.canonical();
-        let env = self.opens_for(canonical, given, role).await?;
+        let (env, used) = self.opens_for(canonical, given, role).await?;
         lock(&self.brought).push(env.clone());
         if let Err(why) = meets(canonical, role, &*env) {
             self.closes(&env).await;
             return Err(why);
         }
         let lacks = serves(canonical, role, &*env).err();
-        Ok(Up { env, lacks })
+        Ok(Up { env, used, lacks })
     }
 
     async fn closes(&self, env: &Arc<dyn EnvDriver>) {

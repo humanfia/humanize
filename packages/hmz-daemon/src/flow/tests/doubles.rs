@@ -411,10 +411,10 @@ impl OpensEnvs for Envs {
         &self,
         spec: &str,
         need: &Need,
-        moved: &(dyn Fn(String) + Send + Sync),
+        moved: &(dyn Fn(String, String) + Send + Sync),
     ) -> Result<Arc<dyn EnvDriver>, Failure> {
         if spec == "moves" {
-            moved(format!("{}: moved", need.role));
+            moved(format!("{}: moved", need.role), "there".to_owned());
         }
         self.open(spec).await
     }
