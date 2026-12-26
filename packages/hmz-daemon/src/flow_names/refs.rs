@@ -1,12 +1,14 @@
 //! What names a flow, read: an entry point, a name, a path, or a flow of a repository.
 
+use std::path::Path;
 use std::sync::LazyLock;
 
 use hmz_wire::pyjson::quoted;
 use regex::Regex;
 use unicode_normalization::UnicodeNormalization;
 
-use super::naming::{is_key, is_path, split, stripped};
+use super::naming::{is_key, is_path, plain, split, stripped};
+use super::shelves::{ARCHIVES, is_archive};
 
 /// A ref, read.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -23,8 +25,12 @@ pub struct Ref {
 }
 
 impl Ref {
-    /// Reads one, or says why it is none.
+    /// Reads one, or says why it is none, without what is signed into a URL of it.
     pub fn read(written: &str) -> Result<Self, String> {
+        Self::parsed(written).map_err(|why| plain(&why))
+    }
+
+    fn parsed(written: &str) -> Result<Self, String> {
         let said = stripped(written);
         if said.is_empty() {
             return Err(format!("{} is not a flow ref", quoted(written)));
@@ -90,8 +96,7 @@ fn repository(said: &str) -> Result<Ref, String> {
         },
     };
     let read = Url::read(url)?;
-    let fetched = ["https", "http", "ssh", "file", "git"].contains(&read.scheme.as_str());
-    if !fetched || read.host.is_empty() && read.scheme != "file" {
+    if !read.is_fetched() {
         let url = quoted(url);
         return Err(format!("{whole}: {url} is not a URL git can fetch"));
     }
@@ -113,6 +118,82 @@ fn repository(said: &str) -> Result<Ref, String> {
     })
 }
 
+/// Refuses what no `url` of an `hmz.toml` may be: anything but a repository, an archive on the web
+/// and, for a ref, a path on this machine.
+pub fn sourced(written: &str, is_ref: bool) -> Result<(), String> {
+    source(written, is_ref).map_err(|why| plain(&why))
+}
+
+fn source(written: &str, is_ref: bool) -> Result<(), String> {
+    let said = stripped(written);
+    if said.is_empty() {
+        return Err("a url is empty".to_owned());
+    }
+    let whole = quoted(said);
+    if let Some(rest) = said.strip_prefix("git+") {
+        let (url, directory) = rest.split_once('#').unwrap_or((rest, ""));
+        let read = Url::read(url)?;
+        if !read.is_fetched() {
+            let url = quoted(url);
+            return Err(format!("{whole}: {url} is not a URL git can fetch"));
+        }
+        let (path, rev) = parted(&read.path);
+        if path.trim_matches('/').is_empty() {
+            return Err(format!("{whole} names no repository"));
+        }
+        if rev.is_empty() && path.len() < read.path.len() {
+            return Err(format!("{whole} has an @ with no ref after it"));
+        }
+        let directory = directory.trim_matches('/');
+        if directory.contains('\\') {
+            let directory = quoted(directory);
+            return Err(format!("{whole}: {directory} is written with /, not \\"));
+        }
+        if directory.split('/').any(|one| one == "..") {
+            let directory = quoted(directory);
+            return Err(format!(
+                "{whole}: {directory} is not a directory inside the root"
+            ));
+        }
+        return Ok(());
+    }
+    let read = Url::read(said)?;
+    if read.scheme == "https" {
+        if read.host.is_empty() {
+            return Err(format!("{whole} names no host"));
+        }
+        if read.has_fragment {
+            return Err(format!("{whole}: an archive's URL has no #"));
+        }
+        if !is_archive(Path::new(&unquoted(&read.path))) {
+            let kinds = ARCHIVES.join(", ");
+            return Err(format!("{whole} is not an archive: {kinds}"));
+        }
+        return Ok(());
+    }
+    if is_ref && !said.contains("://") {
+        return Ok(());
+    }
+    let whole = quoted(written);
+    let or_path = if is_ref { ", or a path" } else { "" };
+    Err(format!(
+        "{whole} is not git+<url>[@<ref>][#<dir>], an https:// archive{or_path}"
+    ))
+}
+
+/// A path of a URL with each `%XX` of it as the byte it stands for.
+fn unquoted(path: &str) -> String {
+    let mut bytes = Vec::with_capacity(path.len());
+    let mut rest = path.as_bytes();
+    while let [one, after @ ..] = rest {
+        let digits = after.get(..2).filter(|_| *one == b'%');
+        let digits = digits.and_then(|two| hex::decode(two).ok());
+        bytes.push(digits.as_ref().map_or(*one, |byte| byte[0]));
+        rest = if digits.is_some() { &after[2..] } else { after };
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
 /// A repository's path and the rev after the first `@` of it that does not start a part, as the
 /// one of `@scope` does.
 fn parted(path: &str) -> (&str, &str) {
@@ -131,6 +212,7 @@ struct Url {
     scheme: String,
     host: String,
     path: String,
+    has_fragment: bool,
 }
 
 impl Url {
@@ -156,11 +238,19 @@ impl Url {
         bracketed(host)?;
         folded(host)?;
         let path = rest.split(['?', '#']).next().unwrap_or("");
+        let fragment = said.split_once('#').map_or("", |(_, fragment)| fragment);
         Ok(Self {
+            has_fragment: !fragment.is_empty(),
             scheme,
             host: host.to_owned(),
             path: path.to_owned(),
         })
+    }
+
+    /// Whether git fetches what is there.
+    fn is_fetched(&self) -> bool {
+        let taken = ["https", "http", "ssh", "file", "git"].contains(&self.scheme.as_str());
+        taken && (!self.host.is_empty() || self.scheme == "file")
     }
 
     /// It, with another path and nothing after that. Its path begins with the `/` that ended its

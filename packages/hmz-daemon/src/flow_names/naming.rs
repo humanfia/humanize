@@ -110,10 +110,11 @@ pub fn renamed<'a>(name: &str, mut verses: impl Iterator<Item = &'a str>) -> Str
     }
 }
 
-/// A URL without the user and password signed into it.
+/// Text without the user and password signed into a URL of it, up to the last `@` before its
+/// path: a password may hold one.
 pub fn plain(url: &str) -> String {
-    static SIGNED: LazyLock<Regex> = LazyLock::new(|| Regex::new("//[^/@]+@").expect("a pattern"));
-    SIGNED.replace(url, "//***@").into_owned()
+    static SIGNED: LazyLock<Regex> = LazyLock::new(|| Regex::new("//[^/]+@").expect("a pattern"));
+    SIGNED.replace_all(url, "//***@").into_owned()
 }
 
 #[cfg(test)]
