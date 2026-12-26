@@ -21,7 +21,7 @@ use tokio::time::{Instant, timeout_at};
 
 use super::{Hosted, Hosts, Left, REDIALLING};
 use crate::epic::{self, under};
-use crate::lifecycle::logs;
+use crate::lifecycle::{apart, logs};
 use crate::places::{atomic_write, ensure_private_dir, temporary};
 use crate::plugins;
 use crate::rpc::RpcError;
@@ -258,6 +258,7 @@ impl Hosts {
             .stdin(Stdio::null())
             .stdout(log.try_clone()?)
             .stderr(log);
+        apart(&mut command);
         // SAFETY: only async-signal-safe calls between the fork and the exec.
         unsafe {
             command.pre_exec(move || {

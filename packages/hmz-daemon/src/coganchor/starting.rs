@@ -15,7 +15,7 @@ use tokio::time::Instant;
 
 use super::{failure, program};
 use crate::hosts::running;
-use crate::lifecycle::logs;
+use crate::lifecycle::{apart, logs};
 use crate::places::{Places, ensure_private_dir};
 use crate::seam::Failure;
 use crate::server::{Whose, whose};
@@ -105,6 +105,7 @@ async fn starts(places: &Places) -> Result<(), Failure> {
         .stderr(opened)
         .process_group(0)
         .kill_on_drop(true);
+    apart(command.as_std_mut());
     let mut child = command
         .spawn()
         .map_err(|why| failed(format!("{}: {why}", program.display())))?;
