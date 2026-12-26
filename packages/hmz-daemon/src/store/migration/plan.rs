@@ -48,7 +48,7 @@ pub fn has_any(places: &Places, homes: &[PathBuf]) -> bool {
             true
         }
     };
-    items(places, homes).iter().any(|one| can(one))
+    items(places, homes).iter().any(can)
 }
 
 /// Whether one can be: it is there and can be read, and its place is free.
@@ -123,7 +123,7 @@ fn items(places: &Places, homes: &[PathBuf]) -> Vec<Item> {
     )];
     for old in homes {
         // Itself no link, though what it is in may be one.
-        let above = old.parent().map(&whole).unwrap_or_default();
+        let above = old.parent().map(whole).unwrap_or_default();
         let old = above.join(old.file_name().unwrap_or_default());
         let apart = !old.is_symlink() && !now.iter().any(|one| overlap(&old, one));
         if apart && is_kept(&old) {

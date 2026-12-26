@@ -4,7 +4,7 @@ mod common;
 
 use std::os::unix::fs::PermissionsExt;
 
-use common::{DaemonGuard, IsolatedEnv, RpcClient};
+use common::{DaemonGuard, IsolatedEnv, RpcClient, contract};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
@@ -41,6 +41,7 @@ impl Lab {
     }
 
     fn kept(&self) -> String {
+        contract::kept(&self.env.settings_toml());
         std::fs::read_to_string(self.env.settings_toml()).unwrap()
     }
 }

@@ -1,7 +1,7 @@
 //! Shared black-box harness: an isolated home, the real binary, and an NDJSON client.
 #![allow(dead_code)]
 
-mod contract;
+pub mod contract;
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};

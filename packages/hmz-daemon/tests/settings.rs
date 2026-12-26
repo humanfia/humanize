@@ -2,7 +2,8 @@
 
 mod common;
 
-use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
+use common::{DaemonGuard, IsolatedEnv, RpcClient, contract, double};
+use hmz_daemon::store::settings::read_settings_json;
 use serde_json::{Value, json};
 
 struct Home {
@@ -39,7 +40,11 @@ fn home(settings: &str) -> Home {
 
 impl Home {
     fn does(&mut self, method: &str, params: Value) -> Value {
-        self.client.does(method, params)
+        let said = self.client.does(method, params);
+        if method != "settings.get" {
+            contract::kept(&self.env.settings_toml());
+        }
+        said
     }
 
     fn refused(&mut self, method: &str, params: Value) -> (i64, String) {
@@ -371,6 +376,22 @@ password = \"planted-machine\"
         assert_eq!(said["listen"], json!(["tcp://127.0.0.1:1", "p2p"]));
     }
     assert!(home.kept().contains("planted-turn"));
+}
+
+/// openrpc.json `settings.set`: "reports as enable_sentry": what is answered over the API is what
+/// the reporting of failures reads, and nothing is kept under another name.
+#[test]
+fn settings_turn_reports_on_and_off() {
+    let mut home = home("enable_sentry = true\n");
+    let at = home.env.settings_toml();
+    assert_eq!(home.does("settings.get", json!({}))["reports"], json!(true));
+    for on in [false, true, false] {
+        let said = home.does("settings.set", json!({ "reports": on }));
+        assert_eq!(said["reports"], json!(on));
+        let read = read_settings_json(&at).unwrap();
+        assert_eq!(read.get("enable_sentry"), Some(&json!(on)));
+        assert_eq!(read.get("reports"), None);
+    }
 }
 
 /// openrpc.json `settings.set`: "A bad value is 400 and nothing is written."
