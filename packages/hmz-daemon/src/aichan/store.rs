@@ -125,6 +125,14 @@ impl Conversations {
         held.find(|one| text(one, "slot") == slot)
     }
 
+    /// Whether a slot is no conversation's any more, as what keeps them says. Refused where that
+    /// cannot be read, and false where there is none: it says of nothing that it was forgotten.
+    pub fn lacks(&self, slot: &str) -> anyhow::Result<bool> {
+        let is_there = self.at.join(KEPT).try_exists()?;
+        let held = self.read(KEPT)?;
+        Ok(is_there && !held.iter().any(|one| one["slot"] == slot))
+    }
+
     /// The chat of every conversation that has one, kept or forgotten, by its name.
     pub fn records(&self) -> anyhow::Result<Vec<String>> {
         let kept = self.kept()?;
@@ -204,6 +212,23 @@ impl Conversations {
         // Ahead of the next one made, which may be given its id and so its directory.
         let _ = std::fs::remove_dir_all(self.scratch(ident(&gone)));
         Ok(())
+    }
+
+    /// Keeps the chat of a conversation forgotten before it was known off every list of chats.
+    pub fn hides(&self, record: &str) -> anyhow::Result<()> {
+        let _alone = lock(&self.writing);
+        let mut forgotten = self.read(FORGOTTEN)?;
+        if forgotten.iter().any(|one| one == record) {
+            return Ok(());
+        }
+        forgotten.push(json!(record));
+        self.puts(FORGOTTEN, &forgotten)
+    }
+
+    /// Has nothing written until this is let go of.
+    #[cfg(test)]
+    pub fn stalls(&self) -> std::sync::MutexGuard<'_, ()> {
+        lock(&self.writing)
     }
 
     fn writes(&self, held: &[Entry]) -> anyhow::Result<()> {

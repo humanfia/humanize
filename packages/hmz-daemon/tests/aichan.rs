@@ -156,6 +156,31 @@ fn req_daemon_001_a_conversation_is_made_listed_renamed_and_forgotten() {
     }
 }
 
+/// openrpc.json `aichan.forget`: a conversation forgotten at a daemon its runner has yet to dial
+/// closes its host all the same, once that does.
+#[test]
+fn a_conversation_forgotten_before_its_runner_dials_again_closes_its_host() {
+    use nix::sys::signal::{Signal, kill};
+
+    let mut home = Home::new();
+    let one = made(&home, json!({}));
+    let status = home.client().does("hosts.status", one.chat.slot());
+    let pid = status["pid"].as_i64().unwrap() as i32;
+    let runner = nix::unistd::Pid::from_raw(pid);
+    // It stands still, so that it dials no sooner than it is let.
+    kill(runner, Signal::SIGSTOP).unwrap();
+    home.daemon.take();
+    home.daemon = Some(home.env.spawn_foreground());
+    let mut client = home.client();
+    let held = client.does("hosts.list", json!({}))["held"].clone();
+    assert_eq!(held, json!([]));
+    assert_eq!(client.does("aichan.forget", json!({"id": 1})), json!({}));
+    kill(runner, Signal::SIGCONT).unwrap();
+    // Well before it would fold away by itself, with nobody there.
+    eventually("closed", || (!common::processes::runs(pid)).then_some(()));
+    assert_eq!(client.does("chat.list", json!({}))["total"], json!(0));
+}
+
 /// REQ-DAEMON-001: a conversation is titled with the first line of what began it, whichever
 /// character ends that line.
 #[test]

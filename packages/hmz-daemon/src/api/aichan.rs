@@ -259,7 +259,13 @@ async fn forget(ask: Ask) -> RpcResult {
     let forgot = aichan::kept(&ask.app).forgot(store::text(&one, "slot"), &record);
     match (forgot, host) {
         (Ok(()), Some(host)) => host.stop(),
-        (Ok(()), None) => {}
+        // Its runner may have dialled since it was looked for, and been taken up for what was
+        // still kept. One that dials from now on is closed as it does.
+        (Ok(()), None) => {
+            if let Some(host) = hosted(&ask.app, &one) {
+                ask.app.part::<Links>().ends(&host).await;
+            }
+        }
         (Err(why), host) => {
             if let Some(host) = host {
                 host.stays();
