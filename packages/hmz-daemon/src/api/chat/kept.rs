@@ -8,11 +8,10 @@ use serde_json::{Map, Value, json};
 use super::super::{Ask, DaemonApp, workspace};
 use super::hosted;
 use crate::aichan::reach::Held as Reaching;
+use crate::chat::carried_as;
 use crate::chat::rows::{TITLE, cut, detail, row};
-use crate::chat::shelf::{Liveness, Shelf, liveness, swept};
-use crate::chat::story::Story;
-use crate::chat::{carried_as, copying};
-use crate::epic::note;
+use crate::chat::shelf::{Shelf, swept};
+use crate::epic::{Had, forked, going, note};
 use crate::rpc::{RpcError, RpcResult};
 
 /// The most rows of a page.
@@ -64,22 +63,17 @@ impl Stands {
         stands
     }
 
-    fn row(&self, app: &DaemonApp, story: &Story) -> Value {
-        row(&app.places, story, self.of(story), going(story))
+    fn row(&self, app: &DaemonApp, story: &Had) -> Value {
+        row(&app.places, story, self.of(story), going(&story.at))
     }
 
-    fn of(&self, story: &Story) -> Option<&Value> {
+    fn of(&self, story: &Had) -> Option<&Value> {
         self.held.get(&story.name())
     }
 }
 
-/// Whether a chat may still go on in whatever process holds it, or nothing can say it does not.
-fn going(story: &Story) -> bool {
-    liveness(&story.at) != Liveness::Stopped
-}
-
 /// The chat a call names, which one of Ai-chan's is not to be.
-async fn named(ask: &Ask) -> Result<(Arc<Story>, Stands), RpcError> {
+async fn named(ask: &Ask) -> Result<(Arc<Had>, Stands), RpcError> {
     let name = ask.text("chat");
     let stands = Stands::now(&ask.app).await;
     if stands.hers.iter().any(|one| one == name) {
@@ -89,7 +83,7 @@ async fn named(ask: &Ask) -> Result<(Arc<Story>, Stands), RpcError> {
 }
 
 /// Writes a line of what a chat is set to, and answers its row read afresh.
-fn sets(ask: &Ask, story: &Story, stands: &Stands, said: Option<(&str, Value)>) -> RpcResult {
+fn sets(ask: &Ask, story: &Had, stands: &Stands, said: Option<(&str, Value)>) -> RpcResult {
     if let Some((key, value)) = said {
         let mut line = Map::new();
         line.insert(key.to_owned(), value);
@@ -145,7 +139,7 @@ pub async fn get(ask: Ask) -> RpcResult {
     let story = ask.app.part::<Shelf>().named(ask.text("chat"))?;
     let stands = Stands::now(&ask.app).await;
     let status = stands.of(&story);
-    Ok(detail(&ask.app.places, &story, status, going(&story)))
+    Ok(detail(&ask.app.places, &story, status, going(&story.at)))
 }
 
 pub async fn rename(ask: Ask) -> RpcResult {
@@ -181,11 +175,11 @@ pub async fn agent(ask: Ask) -> RpcResult {
         return sets(&ask, &story, &stands, None);
     }
     // Not under a process that is no host, which reads its record as it opened it.
-    if going(&story) {
+    if going(&story.at) {
         let why = format!("Chat {name} has a turn open; change its model once it is done.");
         return Err(RpcError::conflict(why));
     }
-    let Some(now) = story.assistant() else {
+    let Some(now) = story.agents.last() else {
         let why = format!("Chat {name} says no agent of its own.");
         return Err(RpcError::conflict(why));
     };
@@ -201,7 +195,7 @@ pub async fn fork(ask: Ask) -> RpcResult {
     // a host, which says nothing of its turns.
     let open = match stands.of(&story) {
         Some(status) => status["turn"] != "done",
-        None => going(&story),
+        None => going(&story.at),
     };
     if open {
         let name = story.name();
@@ -209,10 +203,11 @@ pub async fn fork(ask: Ask) -> RpcResult {
         return Err(RpcError::conflict(why));
     }
     let at = story.at.clone();
-    let forked = tokio::task::spawn_blocking(move || copying::forked(&at)).await;
+    let forked = tokio::task::spawn_blocking(move || forked(&at)).await;
     let forked = forked.map_err(|why| RpcError::internal(why.to_string()))?;
     let forked = forked.map_err(|why| RpcError::conflict(reason(&why)))?;
-    Ok(json!({ "chat": forked }))
+    let name = forked.file_name().unwrap_or_default().to_string_lossy();
+    Ok(json!({ "chat": name }))
 }
 
 pub async fn backup(ask: Ask) -> RpcResult {
@@ -240,7 +235,7 @@ pub async fn backup(ask: Ask) -> RpcResult {
 pub async fn delete(ask: Ask) -> RpcResult {
     let (story, stands) = named(&ask).await?;
     let name = story.name();
-    if stands.of(&story).is_some() || going(&story) {
+    if stands.of(&story).is_some() || going(&story.at) {
         let why = format!("Chat {name} has a turn open; delete it once it is done.");
         return Err(RpcError::conflict(why));
     }

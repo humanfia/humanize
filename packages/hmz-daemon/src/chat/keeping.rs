@@ -5,10 +5,9 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
-use super::story::Story;
 use super::talk::{Chat, State};
 use super::{PERMISSION, backed_up, preset};
-use crate::epic::note;
+use crate::epic::{Had, note};
 use crate::seam::Failure;
 use crate::seam::money::Counting;
 use crate::seam::record::{ChatBegins, Record};
@@ -20,7 +19,7 @@ pub(super) fn unwritten(why: &std::io::Error) {
 }
 
 /// The permission a chat carried on had.
-pub(super) fn recorded(before: &Story) -> &str {
+pub(super) fn recorded(before: &Had) -> &str {
     match preset(&json!(before.permission)) {
         Ok(_) => &before.permission,
         Err(_) => PERMISSION,
@@ -49,7 +48,7 @@ impl Chat {
         &self,
         task: &str,
         workdir: String,
-        before: Option<&Story>,
+        before: Option<&Had>,
     ) -> Result<Arc<dyn Record>, Failure> {
         let mut state = lock(&self.state);
         if state.prefer.is_none() {
@@ -79,7 +78,8 @@ impl Chat {
         state.standing = false;
         let mut said = Map::new();
         if before
-            .assistant()
+            .agents
+            .last()
             .is_none_or(|one| one.spec() != state.agent.spec())
         {
             said.insert("agents".into(), json!([state.agent.to_json()]));

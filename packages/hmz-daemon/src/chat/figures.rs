@@ -1,8 +1,6 @@
 //! What was spent, as every frontend says it.
 
-use serde_json::{Value, json};
-
-use super::story::Line;
+use serde_json::{Map, Value, json};
 
 /// A count of tokens, abbreviated once it stops fitting.
 pub(super) fn thousands(count: f64) -> String {
@@ -51,7 +49,7 @@ pub(super) fn money(dollars: f64) -> String {
 
 /// What a chat spent, with each figure also said as a person reads it. One not known is said as
 /// "", and never as nothing spent.
-pub fn labelled(spent: Option<&Line>) -> Value {
+pub fn labelled(spent: Option<&Map<String, Value>>) -> Value {
     let Some(spent) = spent else {
         return Value::Null;
     };

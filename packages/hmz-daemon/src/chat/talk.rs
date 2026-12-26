@@ -12,12 +12,11 @@ use tokio_util::sync::CancellationToken;
 
 use super::keeping::{recorded, unwritten};
 use super::placing::absolute;
-use super::shelf::{Liveness, liveness, unreadable};
-use super::story::Story;
+use super::shelf::unreadable;
 use super::turns::Conversation;
-use super::{ASSISTANT, PERMISSION, Place, assistant, copying, preset, runs};
+use super::{ASSISTANT, PERMISSION, Place, assistant, migrated, preset, runs};
 use crate::api::workspace::resolved;
-use crate::epic::Agent;
+use crate::epic::{Agent, Had, Liveness, historical, liveness, read_chat};
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::agent::{AgentDriver, AgentSession, Working};
@@ -176,20 +175,20 @@ impl Chat {
     }
 
     /// The chat carried on, as its record says it now: refused where it cannot be here.
-    fn carried(&self) -> Result<Option<Story>, Failure> {
+    fn carried(&self) -> Result<Option<Had>, Failure> {
         let Some(at) = &self.spec.resume else {
             return Ok(None);
         };
         let name = at.file_name().unwrap_or_default().to_string_lossy();
-        let story = Story::read(at).map_err(|why| unreadable(&name, &why))?;
+        let story = read_chat(at).map_err(|why| unreadable(&name, &why))?;
         let bad = |why: String| Err(Failure::refused(400, why));
         let Some(story) = story else {
             return bad(format!(
                 "{name} is not a chat, so there is no chat to carry on"
             ));
         };
-        if story.migrated {
-            return bad(copying::historical(&name));
+        if historical(at) {
+            return bad(migrated(&name));
         }
         if resolved(Path::new(&story.workspace)) != resolved(&self.spec.workspace) {
             let of = &story.workspace;
@@ -277,7 +276,7 @@ impl Chat {
             state.told = Some(told.clone());
             if let Some(before) = &before {
                 // The one assistant still: its sessions go on being written down under its name.
-                let named = before.assistant().map(|one| one.name.clone());
+                let named = before.agents.last().map(|one| one.name.clone());
                 state.agent.name = named.unwrap_or_default();
                 if self.spec.permission.is_none() {
                     recorded(before).clone_into(&mut state.permission);

@@ -12,10 +12,10 @@ use tokio_util::sync::CancellationToken;
 
 use super::changing::KEPT_NOUS;
 use super::shifting::runs_at;
-use super::story::Story;
 use super::talk::{Chat, State};
 use super::titling::{self, Untitled};
 use super::{ASSISTANT, Kind, canonical, preferred, remember, resolve, runs, shell};
+use crate::epic::{Had, SESSIONS, read_chat, where_kept};
 use crate::harness::known;
 use crate::seam::Failure;
 use crate::seam::agent::{AgentDriver, AgentSession, Hook, HookTable, Opening, TurnRequest};
@@ -84,7 +84,7 @@ impl Holding<'_> {
 
 impl Chat {
     /// The conversation a chat's record says it goes on with, or why there is none.
-    fn last(&self, story: &Story) -> (Option<Kept>, String) {
+    fn last(&self, story: &Had) -> (Option<Kept>, String) {
         let Some(last) = story.sessions.last() else {
             return (None, restarted("it was not kept as it stopped"));
         };
@@ -95,7 +95,7 @@ impl Chat {
         let kept = Kept {
             harness: canonical(&self.places, &last.backend),
             id: last.ident.clone(),
-            at: last.kept_in(&story.at).to_string_lossy().into_owned(),
+            at: where_kept(&story.at, last).to_string_lossy().into_owned(),
         };
         (Some(kept), String::new())
     }
@@ -136,7 +136,7 @@ impl Chat {
             tools: tools.cloned().collect(),
             fork_of: None,
             carry_on: kept,
-            sessions: record.path().join(crate::epic::SESSIONS),
+            sessions: record.path().join(SESSIONS),
             memory: None,
             watch: told,
             record,
@@ -194,7 +194,7 @@ impl Chat {
     }
 
     pub(super) fn kept(&self, record: &Arc<dyn Record>) -> (Option<Kept>, String) {
-        let story = Story::read(record.path()).ok().flatten();
+        let story = read_chat(record.path()).ok().flatten();
         let story = story.filter(|one| !one.sessions.is_empty());
         story.map_or((None, String::new()), |one| self.last(&one))
     }
@@ -277,7 +277,7 @@ impl Chat {
     pub(super) async fn talks(
         &self,
         mut message: String,
-        before: Option<Story>,
+        before: Option<Had>,
         busy: MutexGuard<'_, ()>,
     ) -> Result<(), Failure> {
         let mut holding = Holding {

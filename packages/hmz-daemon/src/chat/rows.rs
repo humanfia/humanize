@@ -7,9 +7,8 @@ use serde_json::{Map, Value, json};
 use super::PERMISSION;
 use super::figures::labelled;
 use super::shelf::folderless;
-use super::story::Story;
 use crate::api::workspace::resolved;
-use crate::epic::CHATTED;
+use crate::epic::{CHATTED, Had, Kept};
 use crate::places::Places;
 
 /// How long a title is, at most.
@@ -40,7 +39,7 @@ impl Standing<'_> {
             .collect()
     }
 
-    fn state(&self, story: &Story) -> &'static str {
+    fn state(&self, story: &Had) -> &'static str {
         match self.status {
             None if story.how == "failed" => "failed",
             None if self.going => "going",
@@ -53,9 +52,9 @@ impl Standing<'_> {
 }
 
 /// One chat as a chat row.
-pub fn row(places: &Places, story: &Story, status: Option<&Value>, going: bool) -> Value {
+pub fn row(places: &Places, story: &Had, status: Option<&Value>, going: bool) -> Value {
     let stands = Standing { status, going };
-    let assistant = story.assistant();
+    let assistant = story.agents.last();
     let workspace = match story.workspace.as_str() {
         "" => String::new(),
         said => resolved(Path::new(said)),
@@ -102,7 +101,7 @@ pub fn row(places: &Places, story: &Story, status: Option<&Value>, going: bool) 
 }
 
 /// One chat, whole, but for its trace.
-pub fn detail(places: &Places, story: &Story, status: Option<&Value>, going: bool) -> Value {
+pub fn detail(places: &Places, story: &Had, status: Option<&Value>, going: bool) -> Value {
     let agents = story.agents.iter().map(|one| {
         let name = if one.name.is_empty() {
             &one.role
@@ -122,11 +121,11 @@ pub fn detail(places: &Places, story: &Story, status: Option<&Value>, going: boo
         };
         json!({
             "agent": one.agent, "backend": one.backend, "provider": one.provider,
-            "ident": one.ident, "name": one.name, "at": one.at, "flow": "",
-            "parent": one.parent, "record": CHATTED, "where": one.kept, "harness": harness,
+            "ident": one.ident, "name": one.name, "at": one.opened, "flow": "",
+            "parent": one.parent, "record": CHATTED, "where": one.at, "harness": harness,
         })
     });
-    let before = |one: &&super::story::Session| one.at < story.reopened;
+    let before = |one: &&Kept| one.opened < story.reopened;
     let more = json!({
         "at": story.at,
         "task": story.task,
@@ -149,7 +148,7 @@ pub fn detail(places: &Places, story: &Story, status: Option<&Value>, going: boo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chat::story::recorded;
+    use crate::epic::read_chat;
 
     #[test]
     fn a_row_is_what_the_record_and_the_host_holding_it_say() {
@@ -159,8 +158,9 @@ mod tests {
                 "event": "began", "at": "1", "task": "x".repeat(300), "workspace": "/no/w",
                 "workdir": "/no/w/tree",
             });
-            let lines = recorded(format!("{began}\n{more}").as_bytes()).unwrap();
-            Story::told(Path::new("/chats/one"), &lines).unwrap()
+            let at = tempfile::tempdir().unwrap();
+            std::fs::write(at.path().join(CHATTED), format!("{began}\n{more}")).unwrap();
+            read_chat(at.path()).unwrap().unwrap()
         };
         let story = lines("");
         let said = row(&places, &story, None, false);

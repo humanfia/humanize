@@ -13,9 +13,9 @@ use hmz_wire::harness::{
 };
 use time::OffsetDateTime;
 
-use super::copying::{Own, adopted};
 use super::{ASSISTANT, assistant};
 use crate::api::{DaemonApp, Part};
+use crate::epic::adopted;
 use crate::harness::Harnesses;
 use crate::places::Places;
 use crate::plugins::{Kind, discover_plugins};
@@ -209,18 +209,20 @@ pub fn adopt(
              reached through no link"
         ));
     }
-    let own = Own {
-        ident,
-        home: &one.home,
-        files: &files,
-    };
+    let files = files.into_iter().map(|file| {
+        let at = one.home.join(&file);
+        (file.to_string_lossy().into_owned(), at)
+    });
+    let files: Vec<_> = files.collect();
     let title = if one.title.is_empty() {
         ident
     } else {
         &one.title
     };
     let agent = read.recorded(ASSISTANT, ASSISTANT);
-    adopted(&places.chats_dir(), workspace, &agent, &own, title)
+    let at = adopted(places, workspace, &agent, ident, &files, title)?;
+    let name = at.file_name().unwrap_or_default();
+    Ok(name.to_string_lossy().into_owned())
 }
 
 /// Every regular file of one session under a harness's home, from there: those under what it keeps

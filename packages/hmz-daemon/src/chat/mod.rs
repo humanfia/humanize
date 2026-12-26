@@ -2,7 +2,6 @@
 
 pub mod adopting;
 mod changing;
-pub mod copying;
 pub mod figures;
 #[cfg(test)]
 mod golden;
@@ -13,7 +12,6 @@ pub mod rows;
 pub mod shelf;
 mod shell;
 mod shifting;
-pub mod story;
 mod talk;
 mod titling;
 mod turns;
@@ -28,7 +26,7 @@ pub use lines::{Kind, RESERVED, Resolved, resolve};
 pub use placing::{Place, env_spec};
 pub use talk::Chat;
 
-use crate::epic::{Agent, find_chat};
+use crate::epic::{Agent, find_chat, historical, read_chat};
 use crate::harness::known;
 use crate::harness::spec::{AUTO, Spec};
 use crate::places::Places;
@@ -38,7 +36,6 @@ use crate::seam::Failure;
 use crate::store::settings::{read_settings_json, update_settings};
 
 use shelf::unreadable;
-use story::Story;
 
 /// What a chat's assistant may touch unless it is said otherwise.
 pub const PERMISSION: &str = "workspace-write";
@@ -201,13 +198,13 @@ pub fn checked(
         if worktree {
             return Err(bad("a chat carried on works where it worked".into()));
         }
-        let had = Story::read(&at).map_err(|why| unreadable(name, &why))?;
+        let had = read_chat(&at).map_err(|why| unreadable(name, &why))?;
         if let Some(had) = had {
-            if had.migrated {
-                return Err(bad(copying::historical(name)));
+            if historical(&at) {
+                return Err(bad(migrated(name)));
             }
             if agent.is_empty() {
-                agent = had.assistant().map_or(String::new(), Agent::spec);
+                agent = had.agents.last().map_or(String::new(), Agent::spec);
             }
             if permission.is_none() && preset(&json!(had.permission)).is_ok() {
                 permission = Some(had.permission);
@@ -246,6 +243,11 @@ fn targets(held: &Value) -> Vec<&str> {
         url.is_some_and(|url| !url.trim().is_empty())
     });
     there.filter_map(|one| one["name"].as_str()).collect()
+}
+
+/// Why a chat an earlier release left in its own storage cannot be gone on from.
+fn migrated(name: &str) -> String {
+    format!("{name} worked in an earlier directory left in place by hmz migrate")
 }
 
 /// Refuses names no backup target has.
