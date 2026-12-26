@@ -9,5 +9,6 @@ url = "git+https://github.com/humanfia/flows#stateful_ralph"
 command = ["hmz-flowrt-worker", "--package", "."]
 
 [entries.stateful_ralph]
+function = "__init__:stateful_ralph"
 name = "Stateful Ralph loop"
 description = "The task again and again, in one session that remembers."
