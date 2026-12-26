@@ -5,6 +5,8 @@
 //! there was, and one known only as accounted apart, as `accounted_cost`. A cost not known is
 //! never counted as nought.
 
+use std::borrow::Borrow;
+
 use serde_json::{Map, Value, json};
 use time::{Date, Duration, Month, OffsetDateTime};
 
@@ -217,7 +219,7 @@ fn day(said: &str) -> Option<Date> {
 /// `flows`, the costliest first, `ended`, how many went each way, and `whole`.
 ///
 /// A run whose cost is not known leaves the sums it is in not `cost_complete`.
-pub fn spending(runs: &[Had], days: u32, now: OffsetDateTime) -> Value {
+pub fn spending(runs: &[impl Borrow<Had>], days: u32, now: OffsetDateTime) -> Value {
     let today = now.to_offset(time::UtcOffset::UTC).date();
     let first = today - Duration::days(i64::from(days) - 1);
     let mut by_day: Vec<(Date, Tally)> = (0..days)
@@ -226,7 +228,7 @@ pub fn spending(runs: &[Had], days: u32, now: OffsetDateTime) -> Value {
     let mut by_flow: Vec<(String, Tally)> = Vec::new();
     let mut ended = Map::new();
     let mut whole = Tally::NOTHING;
-    for ran in runs {
+    for ran in runs.iter().map(Borrow::borrow) {
         let Some(when) = day(&ran.began).filter(|when| *when >= first) else {
             continue;
         };

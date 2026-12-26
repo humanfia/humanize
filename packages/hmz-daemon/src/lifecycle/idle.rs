@@ -5,6 +5,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use crate::api::DaemonApp;
+use crate::backup::Kept;
 
 /// How long it stays with nobody left, and with nobody ever come.
 const LINGERING: Duration = Duration::from_secs(2);
@@ -30,7 +31,9 @@ impl Idle {
             tokio::time::sleep(TICK).await;
             if alone(app) || left_with_runners(app) && self.superseded(&later).await {
                 // Asking takes a while, in which somebody may have come.
-                if alone(app) || left_with_runners(app) {
+                // A backup asked for is seen through, though nobody waits for it.
+                let backed = app.part::<Kept>().0.idle();
+                if backed && (alone(app) || left_with_runners(app)) {
                     return;
                 }
             }
