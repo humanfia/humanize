@@ -131,27 +131,38 @@ async fn req_hrndrv_026_a_model_refused_is_told_by_the_list() {
     assert!(fix.starts_with(said), "{fix}");
 }
 
-/// A driver that will not say hello leaves no process behind.
+/// A driver that will not say hello, or says it in no words of the contract, leaves no process
+/// behind.
 #[tokio::test]
 async fn a_driver_that_refuses_hello_is_ended() {
     let bench = Bench::new();
-    bench.installs("rude", |said| said);
-    let refuses = r#"
-import json, pathlib, sys
-at = pathlib.Path(__file__).parent
+    let error = json!({"error": {
+        "code": 409, "message": "not today", "data": {"kind": "HarnessUnrecoverable"},
+    }});
+    let answers = [
+        ("rude", error, "rude/m: not today"),
+        (
+            "odd",
+            json!({"result": {"protocol": "9"}}),
+            "odd/m: The driver's driver.hello",
+        ),
+    ];
+    for (id, answer, said) in answers {
+        bench.installs(id, |said| said);
+        let refuses = r#"
+import json, os, pathlib, sys
+pathlib.Path(__file__).with_name("pid").write_text(str(os.getpid()))
 for line in sys.stdin:
-    error = {"code": 409, "message": "not today", "data": {"kind": "HarnessUnrecoverable"}}
-    print(json.dumps({"jsonrpc": "2.0", "id": json.loads(line)["id"], "error": error}), flush=True)
-at.joinpath("ended").touch()
+    answer = json.loads(ANSWER)
+    print(json.dumps({"jsonrpc": "2.0", "id": json.loads(line)["id"], **answer}), flush=True)
 "#;
-    std::fs::write(bench.package("rude").join("harness_driver.py"), refuses).unwrap();
-    let failed = refused(&bench, "rude/m").await;
-    assert_eq!(failed.message, "rude/m: not today");
-    let ended = async {
-        while !bench.package("rude").join("ended").exists() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    };
-    let ended = tokio::time::timeout(Duration::from_secs(10), ended).await;
-    ended.expect("its process ended");
+        let refuses = refuses.replace("ANSWER", &format!("{:?}", answer.to_string()));
+        std::fs::write(bench.package(id).join("harness_driver.py"), refuses).unwrap();
+        let failed = refused(&bench, &format!("{id}/m")).await;
+        assert!(failed.message.starts_with(said), "{}", failed.message);
+        let pid = std::fs::read_to_string(bench.package(id).join("pid")).unwrap();
+        let pid: i32 = pid.parse().unwrap();
+        // SAFETY: a plain system call, which signals nothing.
+        waited("end of its process", || unsafe { libc::kill(pid, 0) } == -1).await;
+    }
 }
