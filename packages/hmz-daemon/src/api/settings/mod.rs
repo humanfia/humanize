@@ -98,7 +98,7 @@ fn written(
     flow: Option<&(String, remembered::SetUp)>,
 ) -> Result<(), RpcError> {
     let sent = |name: &str| ask.params.get(name);
-    if ask.params.values().any(is_too_big) {
+    if is_too_big(&ask.params) {
         let why = format!("A number is at most {}.", i64::MAX);
         return Err(refused(why));
     }
