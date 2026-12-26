@@ -23,13 +23,13 @@ from hmz.harnessdrivers.builtin.pi import traces
 from hmz.harnessdrivers.builtin.pi.pi_driver import LADDER, dated
 from hmz.harnessdrivers.engine import loaded, rungs
 
-from .agent import NATIVES, OhMyPiAgent, OhMyPiAgentConfig
-
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
     from hmz.harnessdrivers.engine import Session
+
+    from .agent import OhMyPiAgent, OhMyPiAgentConfig
 
 #: What omp is, as everything outside its driver needs to know it.
 PROFILE = Profile(
@@ -85,6 +85,7 @@ PROFILE = Profile(
     # reading these, wherever it was opened, so they are the whole of what one needs.
     logs=("sessions/*/*{ident}.jsonl",),
     sessions=("sessions",),
+    counts=("cache_read", "cache_write", "input", "output"),
     # pi's ladder, and `off` again among the rungs it takes and does not list: `omp models`
     # names a model's efforts, and every one that thinks can be asked not to.
     efforts=LADDER,
@@ -312,8 +313,20 @@ class OmpDriver:
     """The harness driver `hmz.toml` names: omp's profile, its agent and its config."""
 
     profile = PROFILE
-    agent = OhMyPiAgent
-    config = OhMyPiAgentConfig
+
+    @property
+    def agent(self) -> type[OhMyPiAgent]:
+        """The class driving it, imported with the engine it is written on."""
+        from .agent import OhMyPiAgent
+
+        return OhMyPiAgent
+
+    @property
+    def config(self) -> type[OhMyPiAgentConfig]:
+        """What that is built from."""
+        from .agent import OhMyPiAgentConfig
+
+        return OhMyPiAgentConfig
 
     def listing(self) -> Listing:
         """Omp is asked with `models --json`, which says the efforts each model takes."""
@@ -357,6 +370,8 @@ def natives(program: str, shebang: tuple[str, ...]) -> list[str]:
       it is there yet, since omp fills it on its first run.
     """
     del program, shebang
+    from .agent import NATIVES
+
     said = os.environ.get(NATIVES, "").strip()
     return list(
         dict.fromkeys(

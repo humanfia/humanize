@@ -117,7 +117,8 @@ pub struct Epic {
     pub parts: Parts,
     pub installed: Installed,
     pub person: Arc<dyn Outworlder>,
-    pub talk: Arc<Talk>,
+    /// The conversation with its worker, which is there once that was started.
+    pub talk: OnceLock<Arc<Talk>>,
     /// How well what is spent is to be known for a finite cost to hold it.
     pub strict: Counting,
     pub told: OnceLock<Arc<dyn Told>>,
@@ -185,7 +186,7 @@ impl Epic {
             parts,
             installed,
             person,
-            talk: Talk::new(),
+            talk: OnceLock::new(),
             strict,
             told: OnceLock::new(),
             record: OnceLock::new(),
@@ -216,6 +217,10 @@ impl Epic {
             ending: CancellationToken::new(),
             accounted_for: AtomicBool::new(false),
         })
+    }
+
+    pub fn talk(&self) -> &Arc<Talk> {
+        self.talk.get_or_init(Talk::new)
     }
 
     pub fn number(&self) -> u64 {
@@ -372,14 +377,26 @@ impl Epic {
         }
     }
 
-    pub fn lists(&self, view: &View, made: Option<(u64, String, String)>, named: bool) {
-        lock(&self.held).lists(Listed {
+    /// Lists a root: one a role was given, or the workspace, which none names yet.
+    pub fn lists(&self, view: &View, named: bool) {
+        let declared = if named {
+            view.granted.clone()
+        } else {
+            Arc::default()
+        };
+        self.holds(Listed {
             place: view.place.clone(),
             role: view.role.clone(),
             chain: view.chain.clone(),
-            made,
+            parent: None,
+            declared,
+            made: None,
             named,
         });
+    }
+
+    pub fn holds(&self, one: Listed) {
+        lock(&self.held).lists(one);
         self.changed();
     }
 

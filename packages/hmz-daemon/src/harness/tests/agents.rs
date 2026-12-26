@@ -89,29 +89,131 @@ async fn req_hrndrv_020_every_route_is_asked() {
     assert!(bench.asked("double", "session.open").is_empty());
 }
 
+/// REQ-HRNDRV-020: an agent whose own harness works nowhere has no turn of it work on another
+/// machine, and one whose harness does has them all.
+#[tokio::test]
+async fn a_route_is_asked_where_the_agent_works() {
+    let mut roots = HashMap::new();
+    for (own, other) in [
+        ("double/m:high", "called/m:high"),
+        ("called/m:high", "double/m:high"),
+    ] {
+        roots.insert(own, vec![take(own), take(other)]);
+    }
+    let bench = Bench::new().walked(Book {
+        roots,
+        ..Book::default()
+    });
+    bench.installs("called", |said| said + "environment = false\n");
+    for (own, elsewhere) in [("double/m:high", true), ("called/m:high", false)] {
+        let agent = bench.agent(own).await;
+        agent.check(&admission()).await.unwrap();
+        for harness in ["double", "called"] {
+            let asked = bench.asked(harness, "agent.check").pop().unwrap();
+            assert_eq!(asked["elsewhere"], elsewhere, "{own} at {harness}");
+        }
+    }
+}
+
+/// Adds harnesses of these names by hand, each `run-<name> --acp`, with the driver of their
+/// protocol, in place of any added before.
+fn adds(bench: &Bench, names: &[&str]) {
+    if !bench.package("acp").exists() {
+        bench.installs("acp", |said| said);
+    }
+    let settings = Places::under(bench.home.path()).settings_toml();
+    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let mut said = "[clis]\n".to_owned();
+    for one in names {
+        said += &format!("{one} = [\"run-{one}\", \"--acp\"]\n");
+    }
+    std::fs::write(settings, said).unwrap();
+}
+
+/// A conversation kept of a harness somebody added is of the harness of its protocol, whatever it
+/// is called by now; one that says its own name is gone on with too. So its refusals call it.
+#[tokio::test]
+async fn a_conversation_an_added_harness_kept_is_carried_on() {
+    let bench = Bench::new();
+    adds(&bench, &["mine", "renamed"]);
+    let agent = bench.agent("mine/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    let unnamed = session.keep(Path::new("/kept")).await.unwrap_err();
+    let said = "acp: the session has not been named yet";
+    assert_eq!(unnamed.message, said);
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    let kept = session.keep(Path::new("/kept")).await.unwrap();
+    assert_eq!(kept.harness, "acp");
+    let carries = |harness: &str| Opening {
+        carry_on: Some(hmz_wire::harness::Kept {
+            harness: harness.into(),
+            ..kept.clone()
+        }),
+        ..bench.opening()
+    };
+    for (by, harness) in [("mine", "acp"), ("mine", "mine"), ("renamed", "acp")] {
+        let on = bench.agent(&format!("{by}/m")).await;
+        let on = on.open(carries(harness)).await.unwrap();
+        let told = bench.asked("acp", "session.open").pop().unwrap();
+        // Its driver knows it by the name it was added under.
+        assert_eq!(told["carry_on"]["harness"], by);
+        assert_eq!(told["carry_on"]["id"], json!(kept.id));
+        assert_eq!(bench.turn(&on, "echo b").await, text("b"));
+    }
+    let refused = agent.open(carries("claude")).await.err().unwrap();
+    let said = "acp cannot carry on a conversation claude kept";
+    assert_eq!(refused.message, said);
+
+    let mut far = Opening {
+        fork_of: Some(session),
+        ..bench.opening()
+    };
+    far.placement.wire.provider = "far".into();
+    let refused = agent.open(far).await.err().unwrap();
+    let said = "acp cannot fork a session onto another machine";
+    assert_eq!(refused.message, said);
+
+    bench.serving("acp", "[]");
+    let agent = bench.agent("renamed/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    let refused = session.steer("a", true).await.unwrap_err();
+    assert_eq!(refused.message, "acp cannot be steered");
+}
+
+/// An agent of a harness somebody added goes on with it as it was opened, though it is taken out of
+/// the settings, or those cannot be read, while a session is had.
+#[tokio::test]
+async fn an_added_harness_taken_away_is_gone_on_with() {
+    let bench = Bench::new();
+    adds(&bench, &["mine"]);
+    let agent = bench.agent("mine/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    adds(&bench, &["renamed"]);
+    assert_eq!(bench.turn(&session, "echo b").await, text("b"));
+    let settings = Places::under(bench.home.path()).settings_toml();
+    std::fs::write(settings, "[clis").unwrap();
+    assert_eq!(bench.turn(&session, "echo c").await, text("c"));
+    assert_eq!(bench.asked("acp", "session.open").len(), 1);
+}
+
 /// A harness somebody added is run by the driver of its protocol, with the command they gave.
 #[tokio::test]
 async fn an_added_harness_is_driven_by_its_protocol() {
     let bench = Bench::new();
-    bench.installs("acp", |said| said);
-    let places = Places::under(bench.home.path());
-    std::fs::create_dir_all(places.settings_toml().parent().unwrap()).unwrap();
-    std::fs::write(
-        places.settings_toml(),
-        "[clis]\nmine = [\"my-agent\", \"--acp\"]\n",
-    )
-    .unwrap();
+    adds(&bench, &["mine"]);
     let agent = bench.agent("mine/m").await;
-    assert_eq!(agent.harness(), "mine");
+    assert_eq!((agent.harness(), agent.cli()), ("acp", "mine"));
     let session = agent.open(bench.opening()).await.unwrap();
     let told = &bench.asked("acp", "session.open")[0]["agent"];
     assert_eq!(told["harness"], "mine");
-    assert_eq!(told["command"], json!(["my-agent", "--acp"]));
+    assert_eq!(told["command"], json!(["run-mine", "--acp"]));
     assert_eq!(bench.turn(&session, "echo a").await, text("a"));
     assert_eq!(bench.record.sessions()[0].backend, "mine");
 
     // Asked of before any agent is opened, it is the same.
     let asked = Asking {
+        name: "coder".into(),
         harness: "mine".into(),
         model: "m".into(),
         effort: String::new(),
@@ -126,7 +228,7 @@ async fn an_added_harness_is_driven_by_its_protocol() {
     bench.harnesses().check(asked).await.unwrap();
     let checked = &bench.asked("acp", "agent.check").pop().unwrap()["agent"];
     assert_eq!(checked["harness"], "mine");
-    assert_eq!(checked["command"], json!(["my-agent", "--acp"]));
+    assert_eq!(checked["command"], json!(["run-mine", "--acp"]));
 }
 
 /// REQ-HRNDRV-026: a harness is told the models its account was last offered, which a refusal of
@@ -150,7 +252,7 @@ async fn req_hrndrv_026_a_model_refused_is_told_by_the_list() {
 }
 
 /// A driver that will not say hello, or says it in no words of the contract, leaves no process
-/// behind.
+/// behind, whatever it does as its input ends; nor does one nobody waits for any more.
 #[tokio::test]
 async fn a_driver_that_refuses_hello_is_ended() {
     let bench = Bench::new();
@@ -158,29 +260,48 @@ async fn a_driver_that_refuses_hello_is_ended() {
         "code": 409, "message": "not today", "data": {"kind": "HarnessUnrecoverable"},
     }});
     let answers = [
-        ("rude", error, "rude/m: not today"),
+        ("rude", Some(error), "rude/m: not today"),
         (
             "odd",
-            json!({"result": {"protocol": "9"}}),
+            Some(json!({"result": {"protocol": "9"}})),
             "odd/m: The driver's driver.hello",
         ),
+        ("mute", None, ""),
     ];
     for (id, answer, said) in answers {
         bench.installs(id, |said| said);
-        let refuses = r#"
-import json, os, pathlib, sys
+        let stays = r#"
+import json, os, pathlib, sys, time
 pathlib.Path(__file__).with_name("pid").write_text(str(os.getpid()))
-for line in sys.stdin:
-    answer = json.loads(ANSWER)
-    print(json.dumps({"jsonrpc": "2.0", "id": json.loads(line)["id"], **answer}), flush=True)
+line = json.loads(sys.stdin.readline())
+if answer := json.loads(ANSWER):
+    print(json.dumps({"jsonrpc": "2.0", "id": line["id"], **answer}), flush=True)
+while True:
+    time.sleep(1)
 "#;
-        let refuses = refuses.replace("ANSWER", &format!("{:?}", answer.to_string()));
-        std::fs::write(bench.package(id).join("harness_driver.py"), refuses).unwrap();
-        let failed = refused(&bench, &format!("{id}/m")).await;
-        assert!(failed.message.starts_with(said), "{}", failed.message);
-        let pid = std::fs::read_to_string(bench.package(id).join("pid")).unwrap();
-        let pid: i32 = pid.parse().unwrap();
-        // SAFETY: a plain system call, which signals nothing.
-        waited("end of its process", || unsafe { libc::kill(pid, 0) } == -1).await;
+        let answers = json!(answer).to_string();
+        let stays = stays.replace("ANSWER", &format!("{answers:?}"));
+        std::fs::write(bench.package(id).join("harness_driver.py"), stays).unwrap();
+        let at = bench.package(id).join("pid");
+        let pid = || std::fs::read_to_string(&at).ok()?.parse::<i32>().ok();
+        if answer.is_some() {
+            let failed = refused(&bench, &format!("{id}/m")).await;
+            assert!(failed.message.starts_with(said), "{}", failed.message);
+        } else {
+            tokio::select! {
+                _ = refused(&bench, "mute/m") => panic!("it said nothing"),
+                () = waited("process", || pid().is_some()) => {}
+            }
+        }
+        let pid = pid().unwrap();
+        // Well before a process whose input ended is taken for one that stays.
+        let ended = async {
+            // SAFETY: a plain system call, which signals nothing.
+            while unsafe { libc::kill(pid, 0) } == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let ended = tokio::time::timeout(Duration::from_secs(10), ended).await;
+        ended.unwrap_or_else(|_| panic!("{id} is still there"));
     }
 }

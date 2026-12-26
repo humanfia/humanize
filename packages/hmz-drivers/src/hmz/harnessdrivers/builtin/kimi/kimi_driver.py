@@ -34,12 +34,13 @@ from hmz.harnessdrivers import (
 from hmz.harnessdrivers.engine import loaded, mapping, rungs
 
 from . import kimi_traces
-from .kimi_agent import KimiCodeCLIAgent, KimiCodeCLIAgentConfig
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from hmz.harnessdrivers.engine import AgentConfig, Session
+
+    from .kimi_agent import KimiCodeCLIAgent, KimiCodeCLIAgentConfig
 
 __all__ = ["PROFILE", "KimiDriver"]
 
@@ -103,6 +104,7 @@ PROFILE = Profile(
         "search-index",
         "file-history",
     ),
+    counts=("cache_read", "cache_write", "input", "output"),
     efforts=_KIMI,
     # Every model Kimi runs takes a turn as a fleet as well as as one agent: `swarmmax`
     # and `max` are the same thinking at two widths.
@@ -424,8 +426,20 @@ class KimiDriver:
     """The harness driver its `hmz.toml` names: Kimi Code, and everything hmz asks of it."""
 
     profile = PROFILE
-    agent = KimiCodeCLIAgent
-    config = KimiCodeCLIAgentConfig
+
+    @property
+    def agent(self) -> type[KimiCodeCLIAgent]:
+        """The class driving it, imported with the engine it is written on."""
+        from .kimi_agent import KimiCodeCLIAgent
+
+        return KimiCodeCLIAgent
+
+    @property
+    def config(self) -> type[KimiCodeCLIAgentConfig]:
+        """What that is built from."""
+        from .kimi_agent import KimiCodeCLIAgentConfig
+
+        return KimiCodeCLIAgentConfig
 
     def listing(self) -> Listing:
         """Asked of `kimi provider list --json`, which says the efforts each model takes."""

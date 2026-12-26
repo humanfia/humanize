@@ -3,6 +3,7 @@
 use hmz_wire::flow::{Moment, Verdict};
 use serde_json::Value;
 
+use super::plan::Who;
 use super::seat::session_error;
 use super::session::Talk;
 use super::turn::Flight;
@@ -13,6 +14,12 @@ use crate::seam::agent::TurnRequest;
 /// What a prompt for the harness's own goal command begins with.
 const GOAL: &str = "/goal ";
 
+/// What a prompt has the goal command of an agent's harness achieve, where it is one for it.
+pub(super) fn objective<'a>(who: &Who, prompt: &'a str) -> Option<&'a str> {
+    let goals = who.own.capabilities().contains("goal-command");
+    prompt.strip_prefix(GOAL).filter(|_| goals)
+}
+
 impl Talk {
     /// Whether the turn in flight goes no further.
     fn stops(&self, flight: &Flight) -> bool {
@@ -21,8 +28,7 @@ impl Talk {
 
     /// Has a turn's rounds, each going on for as long as a hook or a word sends the agent on.
     pub async fn rounds(&self, flight: &Flight, request: &TurnRequest) -> Result<String, Failure> {
-        let goals = self.who.own.capabilities().contains("goal-command");
-        let objective = request.prompt.strip_prefix(GOAL).filter(|_| goals);
+        let objective = objective(&self.who, &request.prompt);
         let limits = &request.limits;
         let mut ask = Ask {
             prompt: objective.unwrap_or(&request.prompt).to_owned(),
@@ -110,7 +116,14 @@ impl Talk {
         self.unsays();
         // A command of the harness is only its own line.
         if !ask.native {
-            for one in self.opening.watch.waiting(&self.me()).await {
+            let (cut, me) = (flight.cut(), self.me());
+            // Cut off while it waits, it takes none: a line taken then would reach no agent.
+            let words = tokio::select! {
+                biased;
+                () = cut.cancelled() => Vec::new(),
+                words = self.opening.watch.waiting(&me) => words,
+            };
+            for one in words {
                 ask.prompt = format!("{}\n\n{one}", ask.prompt);
             }
         }
@@ -121,13 +134,13 @@ impl Talk {
             Ok((landed, turn_id)) => {
                 let own = landed.cut.filter(|one| !one.is_empty());
                 if let Some(why) = cut.map(str::to_owned).or(own) {
-                    self.narrates(format!("turn cut off: {why}"));
+                    self.cut_off(&why);
                 }
                 self.says(&self.meter.result(landed.text.clone(), Some(&turn_id)));
                 Ok(landed.text.trim().to_owned())
             }
             Err(_) if cut.is_some() => {
-                self.narrates(format!("turn cut off: {}", cut.unwrap_or_default()));
+                self.cut_off(cut.unwrap_or_default());
                 let said = self.sofar();
                 self.says(&self.meter.result(said.clone(), None));
                 Ok(said)

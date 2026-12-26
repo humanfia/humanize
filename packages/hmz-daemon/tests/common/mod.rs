@@ -3,13 +3,16 @@
 
 pub mod contract;
 pub mod drivers;
+pub mod flows;
+pub mod pythons;
 
 use std::collections::VecDeque;
-use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -67,6 +70,15 @@ impl IsolatedEnv {
 
     pub fn cmd(&self) -> Command {
         let mut c = Command::new(daemon_bin());
+        // SAFETY: one async-signal-safe call between the fork and the exec. A shell has what it
+        // starts in the background ignore interrupts, which a daemon that inherits that goes on
+        // doing.
+        unsafe {
+            c.pre_exec(|| {
+                libc::signal(libc::SIGINT, libc::SIG_DFL);
+                Ok(())
+            });
+        }
         c.env("XDG_CONFIG_HOME", &self.config)
             .env("XDG_DATA_HOME", &self.data)
             .env("XDG_STATE_HOME", &self.state)
@@ -127,42 +139,121 @@ impl IsolatedEnv {
         at
     }
 
+    /// Whether the daemon that `daemon.json` names, and no other, listens.
+    pub fn is_up(&self) -> bool {
+        let record = std::fs::read(self.daemon_json()).unwrap_or_default();
+        let record: Value = serde_json::from_slice(&record).unwrap_or_default();
+        record["pid"].is_u64() && record["pid"] == json!(listener(&self.sock()))
+    }
+
     pub fn spawn_foreground(&self) -> DaemonGuard {
         self.spawns(self.cmd())
     }
 
     /// Starts the daemon as [`IsolatedEnv::cmd`] would, but for what a test sets on it.
-    pub fn spawns(&self, mut command: Command) -> DaemonGuard {
+    pub fn spawns(&self, command: Command) -> DaemonGuard {
+        self.spawn_logging(command, Stdio::piped())
+    }
+
+    /// As [`Self::spawns`], with its log going where it is said.
+    pub fn spawn_logging(&self, mut command: Command, log: Stdio) -> DaemonGuard {
         self.learned();
         let child = command
             .arg("run")
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(log)
             .spawn()
             .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline {
-            if self.sock().exists() && UnixStream::connect(self.sock()).is_ok() {
-                return DaemonGuard(child);
+        let mut daemon = DaemonGuard(child);
+        // However long the machine takes, where the daemon has not ended: only one that hangs is
+        // given up.
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !daemon.listens(&self.sock()) {
+            let ended = daemon.0.try_wait().unwrap();
+            if ended.is_some() || Instant::now() > deadline {
+                daemon.kill();
+                let mut why = String::new();
+                let _ = daemon.0.stderr.take().unwrap().read_to_string(&mut why);
+                let at = self.sock();
+                panic!("hmz-daemon did not bind {}: {ended:?}, {why}", at.display());
             }
             std::thread::sleep(Duration::from_millis(25));
         }
-        let mut guard = DaemonGuard(child);
-        guard.kill();
-        panic!(
-            "hmz-daemon did not bind {} within 5s",
-            self.sock().display()
-        );
+        daemon
     }
 }
 
 pub struct DaemonGuard(pub Child);
 
 impl DaemonGuard {
+    /// Whether this daemon, and no other, listens at a socket. One killed may leave a listener
+    /// behind for a moment, where a connection is taken and answered by nobody.
+    pub fn listens(&self, at: &Path) -> bool {
+        listener(at) == Some(self.0.id())
+    }
+
+    /// Waits until it listens at a socket, however long the machine takes: only one that ended,
+    /// or that hangs, is given up.
+    pub fn comes_up(&mut self, at: &Path) {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !self.listens(at) {
+            let ended = self.0.try_wait().unwrap();
+            let at = at.display();
+            assert!(ended.is_none(), "hmz-daemon did not bind {at}: {ended:?}");
+            assert!(Instant::now() < deadline, "hmz-daemon did not bind {at}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     pub fn kill(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
+
+    /// Waits for it to end by itself, for a minute at most: then it is killed, and the test fails
+    /// with what the daemon was doing.
+    pub fn ends(&mut self) -> ExitStatus {
+        let until = Instant::now() + Duration::from_secs(60);
+        loop {
+            if let Some(status) = self.0.try_wait().unwrap() {
+                return status;
+            }
+            if Instant::now() > until {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let doing = doing(self.0.id());
+        self.kill();
+        let mut said = String::new();
+        if let Some(mut from) = self.0.stderr.take() {
+            let _ = from.read_to_string(&mut said);
+        }
+        panic!("hmz-daemon did not end.\n{doing}\nIt said: {said}");
+    }
+}
+
+/// What the system says a process does: the signals it heeds, and what each thread waits in.
+fn doing(pid: u32) -> String {
+    let at = PathBuf::from(format!("/proc/{pid}"));
+    let status = std::fs::read_to_string(at.join("status")).unwrap_or_default();
+    let status = status.lines().filter(|one| {
+        ["State", "Sig", "ShdPnd"]
+            .iter()
+            .any(|name| one.starts_with(name))
+    });
+    let mut all: Vec<String> = status.map(ToOwned::to_owned).collect();
+    let tasks = std::fs::read_dir(at.join("task"));
+    for task in tasks.into_iter().flatten().flatten() {
+        let read = |name: &str| std::fs::read_to_string(task.path().join(name));
+        let (name, waits) = (read("comm"), read("wchan"));
+        all.push(format!(
+            "{}: {}",
+            name.unwrap_or_default().trim(),
+            waits.unwrap_or_default()
+        ));
+    }
+    all.join("\n")
 }
 
 impl Drop for DaemonGuard {
@@ -171,12 +262,28 @@ impl Drop for DaemonGuard {
     }
 }
 
+/// Which process listens at a socket, if any does.
+fn listener(at: &Path) -> Option<u32> {
+    use nix::sys::socket::{getsockopt, sockopt};
+    let reached = UnixStream::connect(at).ok()?;
+    #[cfg(target_os = "linux")]
+    let pid = getsockopt(&reached, sockopt::PeerCredentials).ok()?.pid();
+    #[cfg(target_os = "macos")]
+    let pid = getsockopt(&reached, sockopt::LocalPeerPid).ok()?;
+    pid.try_into().ok()
+}
+
 /// Where the doubles of this directory's neighbour `doubles` are.
 pub fn double(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/doubles")
         .join(name)
 }
+
+/// How long nothing is told before nothing is taken to come.
+const QUIET: Duration = Duration::from_secs(5);
+/// How long a call may take to be answered on a machine with much else to do.
+const ANSWERED: Duration = Duration::from_secs(60);
 
 pub struct RpcClient {
     pub reader: BufReader<UnixStream>,
@@ -189,9 +296,7 @@ pub struct RpcClient {
 impl RpcClient {
     pub fn connect(path: &Path) -> Self {
         let stream = UnixStream::connect(path).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
+        stream.set_read_timeout(Some(QUIET)).unwrap();
         let writer = stream.try_clone().unwrap();
         Self {
             reader: BufReader::new(stream),
@@ -249,9 +354,11 @@ impl RpcClient {
             "params": params,
         });
         self.send_raw(&req.to_string());
+        self.writer.set_read_timeout(Some(ANSWERED)).unwrap();
         loop {
             let msg = self.read_json();
             if msg.get("id").and_then(Value::as_u64) == Some(id) {
+                self.writer.set_read_timeout(Some(QUIET)).unwrap();
                 contract::answered(method, &msg);
                 return msg;
             }

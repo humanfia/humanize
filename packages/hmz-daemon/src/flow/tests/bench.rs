@@ -8,16 +8,16 @@ use hmz_wire::flow::FlowSpec;
 use serde_json::{Map, Value, json};
 use tempfile::TempDir;
 
-use super::doubles::{Envs, Installed, Kept, Opens};
+use super::doubles::{Envs, Installed, Kept, Opened, Opens};
 pub use super::wire::{Said, Wire};
-use crate::flow::Epics;
+use crate::flow::{Epics, Workers};
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::agent::Opening;
 use crate::seam::fake::{FakeAgent, FakeClock, FakeOutworlder, FakeRecord, Heard};
 use crate::seam::flow::{Admitted, Engine, Found, Launch};
 use crate::seam::money::Budget;
-use crate::seam::reach::{Controller, Driving, Parts};
+use crate::seam::reach::{Agents, Controller, Driving, Parts};
 use crate::seam::record::Records;
 use crate::seam::run::{Outcome, Running};
 use crate::session::lock;
@@ -40,6 +40,7 @@ pub struct Bench {
     pub openings: Arc<Mutex<Vec<Opening>>>,
     /// How each agent was to be driven.
     pub driven: Arc<Mutex<Vec<Driving>>>,
+    pub opened: Arc<Opened>,
     pub envs: Arc<Envs>,
     pub kept: Arc<Kept>,
     pub installed: Arc<Installed>,
@@ -47,6 +48,9 @@ pub struct Bench {
     pub told: Arc<Heard>,
     pub launch: Launch,
     pub controller: Option<Arc<dyn Controller>>,
+    /// What opens its agents instead of `agent`.
+    pub agents: Option<Arc<dyn Agents>>,
+    pub workers: Arc<Workers>,
     /// Where its record is made instead of in `kept`.
     pub records: Option<Arc<dyn Records>>,
 }
@@ -147,6 +151,7 @@ impl Bench {
             agent,
             openings: Arc::default(),
             driven: Arc::default(),
+            opened: Arc::default(),
             envs: Envs::under(home.path()),
             kept: Kept::under(home.path().join("epics")),
             installed: Arc::default(),
@@ -154,6 +159,8 @@ impl Bench {
             told: Arc::default(),
             launch,
             controller: None,
+            agents: None,
+            workers: Arc::default(),
             records: None,
             home,
         }
@@ -185,11 +192,15 @@ impl Bench {
         Epics {
             places: self.places(),
             parts: Parts {
-                agents: Arc::new(Opens(
-                    self.agent.clone(),
-                    self.openings.clone(),
-                    self.driven.clone(),
-                )),
+                agents: match &self.agents {
+                    Some(agents) => agents.clone(),
+                    None => Arc::new(Opens(
+                        self.agent.clone(),
+                        self.openings.clone(),
+                        self.driven.clone(),
+                        self.opened.clone(),
+                    )),
+                },
                 envs: self.envs.clone(),
                 records: match &self.records {
                     Some(records) => records.clone(),
@@ -199,6 +210,7 @@ impl Bench {
             },
             flows: self.installed.clone(),
             controller: self.controller.clone(),
+            workers: self.workers.clone(),
         }
     }
 

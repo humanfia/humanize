@@ -13,6 +13,8 @@ mod attach;
 mod board;
 mod bus;
 mod chats;
+#[cfg(test)]
+mod closing;
 mod desk;
 mod lines;
 mod questions;
@@ -36,6 +38,8 @@ use crate::seam::Failure;
 use crate::seam::run::Runs;
 use crate::session::lock;
 
+use asides::Asides;
+pub use board::{Board, Whose};
 use bus::Frontend;
 pub use bus::{Heard, Since};
 use lines::{Given, Line};
@@ -48,6 +52,12 @@ const TICK: Duration = Duration::from_millis(500);
 const FOLD: Duration = Duration::from_secs(60);
 /// How long closing waits for the runs it stopped to let go of what they made.
 const LETTING_GO: Duration = Duration::from_secs(15);
+/// How long after it was first told to close its runs are waited for at most: a runner is given
+/// 40 s before it is killed, and closes its environments after them.
+const SETTLING: Duration = Duration::from_secs(35);
+/// How long they are waited for at least, once their workers went: one may have been slow to go
+/// where nothing kills the runner.
+const RECORDING: Duration = Duration::from_secs(5);
 
 /// What a frontend may ask, beside what `env.` and `chat.` begin.
 const ASKED: [&str; 16] = [
@@ -190,6 +200,10 @@ struct State {
     claimed_lines: HashSet<String>,
     /// Whether the turn about to start is a line's own, and takes none said to the run at large.
     handed: bool,
+    /// How many turns wait to begin for a line that may be given back yet.
+    folding: usize,
+
+    asides: Asides,
 
     /// Since when a chat has been between turns with nobody attached.
     alone: Option<Instant>,
@@ -244,6 +258,8 @@ impl Host {
             saying: 0,
             claimed_lines: HashSet::new(),
             handed: false,
+            folding: 0,
+            asides: Asides::default(),
             alone: None,
             folded: false,
             closed: false,
@@ -326,16 +342,16 @@ impl Host {
             "start" => self.start(&by, said).await,
             "say" => self.say(&by, &said),
             "unsay" => self.unsay(&by, &said),
-            "answer" => self.answer(&by, &said),
+            "answer" => self.answer(&by, &said).await,
             "face" => self.face(&said),
             "stop" => self.stop(&by),
             "force" => self.force(&by),
             "afk" => self.afk(&by, &said),
             "claim" => self.claim(&by, &said),
             "release" => self.release(&by, &said),
-            "board" | "aside" | "unaside" => {
-                Err(RpcError::unfinished(&format!("epic.{does}")).into())
-            }
+            "board" => self.board(&by, &said),
+            "aside" => self.aside(&by, &said).await,
+            "unaside" => self.unaside(&by, &said).await,
             "status" => Ok(self.status()),
             "detach" => {
                 self.detach(client);
@@ -366,7 +382,7 @@ impl Host {
     /// Closes every run here and lets every frontend go, telling each why, and waits a while
     /// for the runs to let go of what they made.
     pub async fn close(self: &Arc<Self>) {
-        let (runs, until, mut spoke) = {
+        let (runs, until, sides) = {
             let mut state = lock(&self.state);
             let going: Vec<u64> = state.current.into_iter().chain(state.stopping).collect();
             let runs: Vec<_> = going
@@ -389,23 +405,36 @@ impl Host {
                 state.closed = true;
                 state.wakes();
             }
+            state.asides.lets_go(None);
             let until = *state
                 .letting_go
                 .get_or_insert_with(|| Instant::now() + LETTING_GO);
-            (runs, until, state.spoke.subscribe())
+            (runs, until, state.asides.closed())
         };
         for one in runs {
             one.force();
         }
-        let ends = async {
-            while lock(&self.state).held.values().any(|one| one.going) {
-                if spoke.changed().await.is_err() {
-                    return;
-                }
-            }
-        };
+        let ends = futures_util::future::join(self.runs_ended(), sides);
         let ends = tokio::time::timeout_at(until, ends);
         let _ = tokio::join!(self.desk.closes(), ends);
+    }
+
+    /// Waits a while longer for the runs of a host that is closed: one waits for its worker, and
+    /// writes down how it ended after.
+    pub async fn settles(&self) {
+        let given_up = lock(&self.state).letting_go;
+        let least = Instant::now() + RECORDING;
+        let until = given_up.map_or(least, |at| least.max(at + (SETTLING - LETTING_GO)));
+        let _ = tokio::time::timeout_at(until, self.runs_ended()).await;
+    }
+
+    async fn runs_ended(&self) {
+        let mut spoke = lock(&self.state).spoke.subscribe();
+        while lock(&self.state).held.values().any(|one| one.going) {
+            if spoke.changed().await.is_err() {
+                return;
+            }
+        }
     }
 
     /// Says what is open, what is running and what it spent, as it changes.
@@ -417,6 +446,7 @@ impl Host {
         state.snap_spending();
         // The record is named a moment after its run starts, and nothing announces it.
         state.snap_run();
+        state.snap_board();
         state.folds();
         drop(state);
         self.lists_envs();

@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+from hmz.harnessdrivers.builtin.opencode.opencode_profile import DATABASE
 from hmz.harnessdrivers.engine import (
     AgentBase,
     AgentConfig,
@@ -324,7 +325,7 @@ class OpencodeSession(CommandSessionBase):
     #: is a session that ran and cannot be found. A name rather than a path, which the CLI
     #: puts under its data directory, so a turn in a home of its own keeps it there.
     stores: ClassVar[str] = "OPENCODE_DB"
-    database: ClassVar[str] = "opencode.db"
+    database: ClassVar[str] = DATABASE
 
     #: It takes a server of the flow's own in that config, started afresh by every run.
     takes_tools: ClassVar[bool] = True
@@ -1197,6 +1198,13 @@ class OpencodeAgent(AgentBase):
 
     #: What its configuration is called, in its directory under `$XDG_CONFIG_HOME`.
     configured: ClassVar[str] = "opencode"
+
+    @classmethod
+    def has(cls, at: Path, session_id: str) -> bool:
+        """Whether a file is named for it, or one of the databases there holds it."""
+        from .opencode_rows import has
+
+        return super().has(at, session_id) or has(at, session_id)
 
     def fenced(self) -> Fence | None:
         """The fence, with the model API this machine's configuration points the model at.

@@ -7,40 +7,37 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::join_all;
-use hmz_wire::harness::{
-    DriverInfo, InstallCheckParams, InstallCheckResult, Nothing, Owner, SessionsAdoptListParams,
-    SessionsAdoptListResult, method,
-};
+use hmz_wire::harness::{DriverInfo, SessionsAdoptListParams, SessionsAdoptListResult, method};
 use time::OffsetDateTime;
 
 use super::{ASSISTANT, assistant};
+use crate::accounts::Accounts;
+use crate::accounts::known::{Harness, Source};
+use crate::api::harnesses::is_installed;
 use crate::api::{DaemonApp, Part};
 use crate::epic::adopted;
-use crate::harness::{Harnesses, Means, known};
+use crate::harness::known;
+use crate::lifecycle::logs;
 use crate::places::Places;
-use crate::plugins::{Kind, discover_plugins};
+use crate::plugins::drivers::Drivers;
 use crate::seam::Failure;
-use crate::store::secrets::utc_stamp;
 
 /// How long one harness is given to say what it has.
 const SAYING: Duration = Duration::from_secs(30);
 
-/// The harness drivers this daemon asks, each in a process that lasts as long as it does.
+/// Asks the harnesses of this machine what sessions they had of their own.
 pub struct Asked {
     places: Places,
-    harnesses: Arc<Harnesses>,
+    accounts: Arc<Accounts>,
+    drivers: Drivers,
 }
 
 impl Part for Asked {
     fn new(app: &DaemonApp) -> Self {
-        let owner = Owner {
-            pid: std::process::id().into(),
-            started: utc_stamp(),
-            run: None,
-        };
         Self {
             places: app.places.clone(),
-            harnesses: Harnesses::new(app.places.clone(), owner, Means::default()),
+            accounts: app.part(),
+            drivers: (*app.part::<Drivers>()).clone(),
         }
     }
 }
@@ -93,23 +90,25 @@ fn home(info: &DriverInfo) -> Option<PathBuf> {
 }
 
 impl Asked {
-    async fn of(&self, harness: &str, workspace: &str) -> Result<Vec<Found>, Failure> {
-        let asks = &self.harnesses;
-        let info: DriverInfo = asks.asks(harness, method::DRIVER_INFO, &Nothing {}).await?;
+    async fn of(&self, harness: &Harness, workspace: &str) -> Result<Vec<Found>, Failure> {
+        let told = self.accounts.drivers.tell(harness).await?;
+        let (Source::Driver(driver), Some(info)) = (&told.harness.source, &told.info) else {
+            return Ok(Vec::new());
+        };
         let Some(adoption) = &info.adoption else {
             return Ok(Vec::new());
         };
-        if info.install.is_some() {
-            let asked = InstallCheckParams {
-                workspace: workspace.to_owned(),
-            };
-            let said = asks.asks(harness, method::INSTALL_CHECK, &asked).await?;
-            let said: InstallCheckResult = said;
-            if !said.installed {
-                return Ok(Vec::new());
-            }
+        let install = self.accounts.drivers.install(&told, Path::new(workspace));
+        if install.await.is_some_and(|one| !one.installed) {
+            return Ok(Vec::new());
         }
-        let Some(home) = home(&info).filter(|one| one.is_absolute()) else {
+        // One of a package, or that runs no program, is looked for by its driver alone.
+        let programless = info.install.as_ref().is_some_and(|one| one.programless);
+        let packaged = programless || !adoption.package.is_empty();
+        if !packaged && !is_installed(&info.profile.name) {
+            return Ok(Vec::new());
+        }
+        let Some(home) = home(info).filter(|one| one.is_absolute()) else {
             return Ok(Vec::new());
         };
         if !home.is_dir() || home.starts_with(&self.places.data) {
@@ -119,12 +118,13 @@ impl Asked {
             home: home.to_string_lossy().into_owned(),
             workspace: workspace.to_owned(),
         };
-        let said = asks.asks(harness, method::SESSIONS_ADOPT_LIST, &asked);
+        let listing = method::SESSIONS_ADOPT_LIST;
+        let said = self.drivers.call(&driver.plugin, listing, &asked, SAYING);
         let said: SessionsAdoptListResult = said.await?;
         let sessions = info.profile.sessions.clone().unwrap_or_default();
         let forks = info.profile.forks == Some(true);
         let found = said.sessions.into_iter().map(|one| Found {
-            harness: harness.to_owned(),
+            harness: harness.id.clone(),
             ident: one.ident,
             title: super::rows::cut(&one.title, super::rows::TITLE),
             model: one.model,
@@ -141,13 +141,16 @@ impl Asked {
     /// The sessions each harness installed here had of its own in a workspace, last written first,
     /// but for those `owned` by a chat or an epic. A harness that cannot say lists nothing.
     pub async fn listed(&self, workspace: &str, owned: impl Fn(&str, &str) -> bool) -> Vec<Found> {
-        let harnesses = discover_plugins(&self.places, Kind::Harness).into_keys();
-        let asked = harnesses.map(|harness| async move {
-            let said = tokio::time::timeout(SAYING, self.of(&harness, workspace)).await;
+        let known = self.accounts.known();
+        let asked = known.iter().map(|harness| async move {
+            let said = tokio::time::timeout(SAYING, self.of(harness, workspace)).await;
             match said {
                 Ok(Ok(found)) => found,
                 Ok(Err(why)) => {
-                    eprintln!("hmz-daemon: the sessions of {harness} cannot be listed: {why}");
+                    logs(format_args!(
+                        "the sessions of {} cannot be listed: {why}",
+                        harness.id
+                    ));
                     Vec::new()
                 }
                 Err(_) => Vec::new(),
@@ -161,12 +164,15 @@ impl Asked {
 
     /// Whether a chat can carry a session of a harness on, as its driver says.
     pub async fn carries(&self, harness: &str) -> bool {
-        let info = self
-            .harnesses
-            .asks(harness, method::DRIVER_INFO, &Nothing {})
-            .await;
-        info.is_ok_and(|info: DriverInfo| {
-            info.adoption.is_some_and(|one| one.carried) && info.profile.forks == Some(true)
+        let known = self.accounts.known();
+        let Some(harness) = known.named(harness) else {
+            return false;
+        };
+        let told = self.accounts.drivers.tell(harness).await;
+        let info = told.ok().and_then(|one| one.info);
+        info.is_some_and(|info| {
+            info.adoption.as_ref().is_some_and(|one| one.carried)
+                && info.profile.forks == Some(true)
         })
     }
 }

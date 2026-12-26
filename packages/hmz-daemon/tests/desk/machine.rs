@@ -41,6 +41,8 @@ pub struct Machine {
     pub ptys: Mutex<Vec<Arc<Typed>>>,
     pub answers: Mutex<Option<Ran>>,
     pub ran: Mutex<Vec<Vec<String>>>,
+    /// How long each command was given.
+    pub limits: Mutex<Vec<Option<Duration>>>,
     pub reads: Mutex<u32>,
     pub rewound: Mutex<Vec<String>>,
     /// A link put in the place of a path, and what it leads to, once a command has run.
@@ -62,6 +64,7 @@ impl Machine {
             ptys: Mutex::default(),
             answers: Mutex::default(),
             ran: Mutex::default(),
+            limits: Mutex::default(),
             reads: Mutex::default(),
             rewound: Mutex::default(),
             swaps: Mutex::default(),
@@ -239,6 +242,7 @@ impl EnvDriver for Machine {
             Command::Script(script) => vec!["bash".to_owned(), "-c".to_owned(), script],
         };
         self.ran.lock().unwrap().push(argv.clone());
+        self.limits.lock().unwrap().push(limit);
         if let Some(ran) = self.answers.lock().unwrap().clone() {
             return Ok(ran);
         }

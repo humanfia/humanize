@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use written::{Home, Written};
 
 const ONE: &str = "20260102T000000.000Z-aaaaaa";
+const TWO: &str = "20260103T000000.000Z-bbbbbb";
 const SECRET: &str = "correct horse battery";
 
 fn git(at: &Path, asked: &[&str]) -> String {
@@ -63,14 +64,37 @@ fn backed(epic: &Written, many: usize) -> Vec<Value> {
 fn a_backup_needs_a_target() {
     let home = Home::new();
     home.epic(ONE);
+    // Started with a target that has been removed since.
+    home.epic_of(TWO, json!({"backup": ["own"]}));
     let home = home.started();
     let mut client = home.client();
-    let refused = client.call("runs.backup", json!({"name": ONE}));
-    assert_eq!(refused["error"]["code"], 409);
-    let refused = client.call("runs.backup", json!({"name": ONE, "to": ["nowhere"]}));
-    assert_eq!(refused["error"]["code"], 400);
+    let why = "There is no backup target: add one in Settings.";
+    for asked in [
+        json!({"name": ONE}),
+        json!({"name": TWO}),
+        json!({"name": ONE, "to": ["nowhere"]}),
+    ] {
+        let refused = client.call("runs.backup", asked.clone());
+        let refused = &refused["error"];
+        assert_eq!(
+            (&refused["code"], &refused["message"]),
+            (&json!(409), &json!(why)),
+            "{asked}"
+        );
+    }
     let refused = client.call("backups.epics", json!({"target": "nowhere"}));
     assert_eq!(refused["error"]["code"], 400);
+
+    home.settings(&target("other", &repository(&home, "other.git")));
+    for (asked, unknown) in [
+        (json!({"name": TWO}), "own"),
+        (json!({"name": ONE, "to": ["nowhere"]}), "nowhere"),
+    ] {
+        let refused = client.call("runs.backup", asked);
+        assert_eq!(refused["error"]["code"], 400, "{refused}");
+        let why = refused["error"]["message"].as_str().unwrap();
+        assert!(why.contains(unknown), "{why}");
+    }
 }
 
 /// REQ-DAEMON-037: an epic is pushed as its bundle holds it, struck, without its artifacts, and
@@ -83,6 +107,7 @@ fn an_epic_is_backed_up_and_pulled() {
     home.account("logger", "work", json!({"LOGGER_API_KEY": SECRET}));
     let epic = home.epic_of(ONE, json!({"task": format!("use {SECRET}")}));
     let digest = epic.artifact("out.txt", b"made");
+    epic.session("s-1", &format!("{{\"said\": \"it is {SECRET}\"}}\n"));
     let home = home.started();
     let mut client = home.client();
 
@@ -104,6 +129,9 @@ fn an_epic_is_backed_up_and_pulled() {
     assert_eq!(key.split('/').next_back(), Some(ONE));
     let text = git(&kept, &["show", &format!("main:{record}")]);
     assert!(text.contains("use [redacted]") && !text.contains(SECRET));
+    let log = format!("main:{key}/sessions/NeiKos496-logger@work-s-1/projects/p/s-1.jsonl");
+    let log = git(&kept, &["show", &log]);
+    assert_eq!(log, "{\"said\": \"it is [redacted]\"}\n");
 
     let said = client.does("backups.epics", json!({"target": "own"}));
     let held = &said["epics"][0];
@@ -122,6 +150,216 @@ fn an_epic_is_backed_up_and_pulled() {
     assert_eq!(refused["error"]["code"], 400);
     let refused = client.call("backups.pull", json!({"target": "own", "key": "a/b/../c"}));
     assert_eq!(refused["error"]["code"], 400);
+    // Of its backups, those made here are read back.
+    let said = client.does("runs.get", json!({"name": ONE}));
+    assert_eq!(said["backed"], json!({}));
+    client.does("runs.backup", json!({"name": ONE, "to": ["own"]}));
+    let went = backed(&epic, 1);
+    let said = client.does("runs.get", json!({"name": ONE}));
+    assert_eq!(said["backed"]["own"]["ok"], true, "{went:?}");
+}
+
+/// Changes what a repository holds, as another machine that backs up to it does.
+fn puts(home: &Home, kept: &Path, puts: impl FnOnce(&Path)) {
+    let at = home.env.tmp.path().join("elsewhere");
+    let _ = std::fs::remove_dir_all(&at);
+    let (from, to) = (kept.to_str().unwrap(), at.to_str().unwrap());
+    git(kept, &["clone", "--quiet", from, to]);
+    puts(&at);
+    git(&at, &["add", "--all"]);
+    let who = ["-c", "user.name=a", "-c", "user.email=a@b"];
+    git(
+        &at,
+        &[&who[..], &["commit", "--quiet", "-m", "theirs"]].concat(),
+    );
+    git(&at, &["push", "--quiet", "origin", "HEAD:main"]);
+}
+
+/// REQ-DAEMON-037: a chat a target holds is listed as one, of no flow, one an earlier version
+/// kept as an epic too; and it is pulled among the chats.
+#[test]
+fn a_chat_is_pulled_among_the_chats() {
+    let home = Home::new();
+    let kept = repository(&home, "kept.git");
+    home.settings(&target("own", &kept));
+    let workspace = home.workspace();
+    puts(&home, &kept, |at| {
+        for (name, record, also) in [
+            (ONE, "chat.jsonl", json!({})),
+            (TWO, "epic.jsonl", json!({"kind": "chat", "flow": "chat"})),
+        ] {
+            let at = at.join("box/-w").join(name);
+            std::fs::create_dir_all(&at).unwrap();
+            let mut began = json!({
+                "event": "began", "at": "2026-01-02T00:00:00.000Z", "task": "what is here?",
+                "workspace": workspace,
+            });
+            let also = also.as_object().unwrap().clone();
+            began.as_object_mut().unwrap().extend(also);
+            std::fs::write(at.join(record), format!("{began}\n")).unwrap();
+            let manifest = json!({
+                "epic": name, "run": {"flow": "chat", "task": "what is here?"},
+                "workspace": {"at": workspace, "head": ""},
+            });
+            std::fs::write(at.join("manifest.json"), manifest.to_string()).unwrap();
+        }
+    });
+    let home = home.started();
+    let mut client = home.client();
+    let mut held = || client.does("backups.epics", json!({"target": "own"}))["epics"].clone();
+    let there = held();
+    for (at, name) in [TWO, ONE].iter().enumerate() {
+        let (one, key) = (&there[at], format!("box/-w/{name}"));
+        assert_eq!((&one["key"], &one["flow"]), (&json!(key), &json!("")));
+        assert_eq!((&one["chat"], &one["here"]), (&json!(true), &json!(false)));
+        assert_eq!(one["task"], "what is here?");
+    }
+    let chats = home
+        .env
+        .data
+        .join("hmz/chats")
+        .join(written::flat(&workspace));
+    let mut client = home.client();
+    for name in [ONE, TWO] {
+        let asked = json!({"target": "own", "key": format!("box/-w/{name}")});
+        let said = client.does("backups.pull", asked.clone());
+        assert_eq!(said, json!({"name": name}));
+        let record = written::lines(&chats.join(name).join("chat.jsonl"));
+        let last = record.last().unwrap();
+        assert_eq!(last["event"], "imported");
+        assert!(
+            last["from"].as_str().unwrap().starts_with("box/-w/"),
+            "{last}"
+        );
+        assert!(!home.kept(&workspace).join(name).exists(), "{name}");
+        assert_eq!(client.call("backups.pull", asked)["error"]["code"], 400);
+    }
+    let there = client.does("backups.epics", json!({"target": "own"}));
+    let here = there["epics"].as_array().unwrap().iter();
+    assert!(
+        here.clone().count() == 2 && here.clone().all(|one| one["here"] == true),
+        "{there}"
+    );
+}
+
+/// REQ-DAEMON-037: what a link in a repository leads to is no epic of it: it is neither listed nor
+/// pulled, and a backup that would go there fails, having touched nothing of it.
+#[test]
+fn nothing_behind_a_link_in_a_repository_is_touched() {
+    let home = Home::new();
+    let kept = repository(&home, "kept.git");
+    home.settings(&(target("own", &kept) + "[backup]\ndefaults = [\"own\"]\n"));
+    let epic = home.epic(ONE);
+    let home = home.started();
+    let mut client = home.client();
+    // One started with no target goes to those set.
+    let said = client.does("runs.backup", json!({"name": ONE}));
+    assert_eq!(said, json!({"queued": ["own"]}));
+    assert_eq!(backed(&epic, 1)[0]["ok"], true);
+    let there = client.does("backups.epics", json!({"target": "own"}));
+    let key = there["epics"][0]["key"].as_str().unwrap().to_owned();
+    let (above, _) = key.rsplit_once('/').unwrap();
+
+    let outside = home.env.tmp.path().join("outside");
+    puts(&home, &kept, |at| {
+        // What it leads to is an epic all the same, with something of its own beside it.
+        std::fs::rename(at.join(above), &outside).unwrap();
+        std::fs::write(outside.join(ONE).join("precious"), "kept").unwrap();
+        std::os::unix::fs::symlink(&outside, at.join(above)).unwrap();
+    });
+    let holds = || {
+        let all = walkdir::WalkDir::new(&outside).sort_by_file_name();
+        let all = all.into_iter().map(Result::unwrap);
+        let all = all.filter(|one| one.file_type().is_file());
+        let all = all.map(|one| (one.path().to_owned(), std::fs::read(one.path()).unwrap()));
+        all.collect::<Vec<_>>()
+    };
+    let before = holds();
+    client.does("runs.backup", json!({"name": ONE}));
+    let went = backed(&epic, 2);
+    assert_eq!(went[1]["ok"], false, "{went:?}");
+    let said = format!("{key} is not a plain directory in the backup");
+    assert_eq!(went[1]["error"], json!(said));
+    assert!(before == holds());
+    let there = client.does("backups.epics", json!({"target": "own"}));
+    assert_eq!(there["epics"], json!([]));
+    std::fs::remove_dir_all(&epic.at).unwrap();
+    let refused = client.call("backups.pull", json!({"target": "own", "key": key}));
+    assert_eq!(refused["error"]["code"], 400, "{refused}");
+    assert!(!epic.at.exists());
+}
+
+/// REQ-DAEMON-037: a push another machine came before is made again from what is there by then;
+/// and a target removed while a backup to it waited is said to be none.
+#[test]
+fn a_push_another_came_before_is_made_again() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = Home::new();
+    let kept = repository(&home, "kept.git");
+    home.settings(&target("own", &kept));
+    let (one, two) = (home.epic(ONE), home.epic(TWO));
+    let tmp = home.env.tmp.path().canonicalize().unwrap();
+    // Theirs, made and not pushed yet.
+    let theirs = tmp.join("theirs");
+    git(
+        &kept,
+        &[
+            "clone",
+            "--quiet",
+            kept.to_str().unwrap(),
+            theirs.to_str().unwrap(),
+        ],
+    );
+    std::fs::write(theirs.join("theirs.txt"), "x").unwrap();
+    git(&theirs, &["add", "--all"]);
+    let who = ["-c", "user.name=a", "-c", "user.email=a@b"];
+    git(
+        &theirs,
+        &[&who[..], &["commit", "--quiet", "-m", "theirs"]].concat(),
+    );
+    let programs = tmp.join("programs");
+    std::fs::create_dir(&programs).unwrap();
+    let path = std::env::var("PATH").unwrap();
+    let (first, shut) = (tmp.join("first"), tmp.join("shut"));
+    std::fs::write(&shut, "").unwrap();
+    let says = format!(
+        "#!/bin/sh\nPATH='{path}'\ncase \" $* \" in *' push '*) if mkdir '{}' 2>/dev/null; then\n\
+         while [ -e '{}' ]; do sleep 0.05; done\n\
+         (unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; git -C '{}' push -q origin HEAD:main)\n\
+         fi;; esac\nexec git \"$@\"\n",
+        first.display(),
+        shut.display(),
+        theirs.display()
+    );
+    std::fs::write(programs.join("git"), says).unwrap();
+    let runs = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(programs.join("git"), runs).unwrap();
+    let mut daemon = home.env.cmd();
+    daemon.env("PATH", format!("{}:{path}", programs.display()));
+    let _daemon = home.env.spawns(daemon);
+    let mut client = home.client();
+    client.does("runs.backup", json!({"name": ONE, "to": ["own"]}));
+    let until = Instant::now() + Duration::from_secs(60);
+    while !first.exists() {
+        assert!(Instant::now() < until, "nothing was pushed");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    client.does("runs.backup", json!({"name": TWO, "to": ["own"]}));
+    home.settings("[backup]\ntargets = []\n");
+    std::fs::remove_file(&shut).unwrap();
+    let went = backed(&one, 1);
+    assert_eq!((went.len(), &went[0]["ok"]), (1, &json!(true)), "{went:?}");
+    let files = git(&kept, &["ls-tree", "-r", "--name-only", "main"]);
+    assert!(
+        files.contains("theirs.txt") && files.contains(ONE),
+        "{files}"
+    );
+    let went = backed(&two, 1);
+    let said = (&went[0]["ok"], &went[0]["error"]);
+    let none = json!("no backup target is named own");
+    assert_eq!(said, (&json!(false), &none));
+    assert!(!git(&kept, &["ls-tree", "-r", "--name-only", "main"]).contains(TWO));
 }
 
 /// REQ-DAEMON-037: one target that cannot be reached is said so, and the other is backed up to.
@@ -178,7 +416,7 @@ fn a_backup_outlasts_whoever_asked_for_it() {
     daemon.env("PATH", format!("{}:{path}", slow.display()));
     assert!(daemon.arg("daemon").status().unwrap().success());
     let until = Instant::now() + Duration::from_secs(10);
-    while std::os::unix::net::UnixStream::connect(home.env.sock()).is_err() {
+    while !home.env.is_up() {
         assert!(Instant::now() < until, "no daemon came up");
         std::thread::sleep(Duration::from_millis(20));
     }

@@ -15,7 +15,7 @@ use crate::seam::Failure;
 use crate::seam::agent::{AgentDriver, HookTable, Opening, Said};
 use crate::seam::fake::{FakeAgent, FakeRecord, placed};
 use crate::seam::reach::Envs;
-use crate::seam::run::{Derived, HeldEnv, Outcome};
+use crate::seam::run::{Derived, HeldEnv, Outcome, Running};
 use crate::session::lock;
 
 const STRICT: &str = "strict_cost_caps = true\n";
@@ -54,18 +54,15 @@ async fn an_epics_derived_environments_are_told_from_its_roots() {
     };
     let envs = Environments::new(Places::under(root.path()), owner, None);
     let here = format!("local/{}", root.path().display());
-    let held = async |id: &str, chain: &str, parent: Option<&str>| {
-        let env = HeldEnv {
-            id: id.to_owned(),
-            role: "repo".to_owned(),
-            driver: envs.open(&here).await.unwrap(),
-        };
-        let derived = Derived {
+    let held = async |id: &str, chain: &str, parent: Option<&str>| HeldEnv {
+        id: id.to_owned(),
+        role: "repo".to_owned(),
+        driver: envs.open(&here).await.unwrap(),
+        derived: Derived {
             chain: chain.to_owned(),
             parent: parent.map(str::to_owned),
             ..Derived::default()
-        };
-        (env, derived)
+        },
     };
     let all = vec![
         held("e1", "local@x", None).await,
@@ -235,6 +232,18 @@ async fn a_start_is_called_something() {
     named.dedup();
     assert_eq!(named.len(), 3);
     assert!(named.iter().all(|one| one.len() == 22), "{named:?}");
+}
+
+/// An epic goes by its flow's name as it was given, whatever the name is found as.
+#[tokio::test]
+async fn an_epic_goes_by_the_name_its_flow_was_given() {
+    let house = House::new("", "", true);
+    let mut one = house.attaches();
+    let named = "git+file:///one";
+    one.starts(json!({"flow": named})).await.unwrap();
+    assert_eq!(one.hears("started").await["flow"], named);
+    assert_eq!(house.run(0).flow(), named);
+    assert_eq!(house.run(0).launch.flow.named, named);
 }
 
 /// What `started` says of an epic, in its order.

@@ -19,12 +19,13 @@ const SIDES: &str = include_str!("sides.sh");
 
 const ROOT: &str = "g rev-parse --show-toplevel";
 const STATUS: &str = "g status --porcelain=v2 -z --branch --untracked-files=all";
+/// A signature is looked at by a program the repository may name, so none is.
 const LOG: &str = "if g rev-parse -q --verify HEAD >/dev/null; then
-  g log -z -n \"$1\" --format=%H%x1f%P%x1f%an%x1f%aI%x1f%s
+  g log --no-show-signature -z -n \"$1\" --format=%H%x1f%P%x1f%an%x1f%aI%x1f%s
 fi";
 /// Before the first commit nothing is renamed.
 const RENAMES: &str = "if g rev-parse -q --verify HEAD >/dev/null; then
-  g diff --cached -M -z --name-status
+  g diff --no-ext-diff --no-textconv --cached -M -z --name-status
 fi";
 const COMMIT: &str = "g commit -q \"$@\" && g rev-parse HEAD";
 

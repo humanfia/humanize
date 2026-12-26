@@ -10,10 +10,10 @@ use super::budget::{self, Cap, Held};
 use super::epic::{Agent, Epic};
 use super::failing::{failure, is_spent};
 use super::held::machine;
-use super::mixins;
 use super::sessions::Session;
 use super::talk::Speaker;
 use super::tree::Call;
+use super::{efforts, mixins};
 use crate::seam::Failure;
 use crate::seam::agent::{Limits, TurnRequest};
 use crate::seam::money::{Budget, Counting, Usage, UsageSink};
@@ -79,16 +79,6 @@ fn unsupported(why: String) -> Failure {
     failure(ErrorKind::UnsupportedOperation, why)
 }
 
-/// The effort of one turn as it is asked for, None for the agent's own.
-fn effort(agent: &Agent, said: Option<String>) -> Result<Option<String>, Failure> {
-    let said = said.filter(|one| !one.is_empty());
-    if agent.driver.harness() != "acp" || said.as_deref().is_none_or(|one| one == "auto") {
-        return Ok(said.filter(|_| agent.driver.harness() != "acp"));
-    }
-    let why = format!("{}: no per-turn reasoning effort", agent.role);
-    Err(unsupported(why))
-}
-
 /// Refuses what a harness that works nowhere cannot be given.
 fn takes_nowhere(agent: &Agent, said: &AgentRunParams) -> Result<(), Failure> {
     use hmz_wire::flow::Mode;
@@ -138,6 +128,9 @@ impl Epic {
     pub fn limits(&self, call: &Call, budget: Option<&Budget>) -> Result<Held, Failure> {
         let held = call.limits(budget, self.parts.clock.now(), self.strict);
         held.map_err(|why| {
+            if is_spent(&why) {
+                call.runs_out();
+            }
             if why.kind == ErrorKind::CostUnknown.as_str() {
                 return self.uncountable(why);
             }
@@ -157,7 +150,7 @@ impl Epic {
         }
         state.busy = true;
         // What a hook failed with in a turn that was given up is none of this one's.
-        state.failed = None;
+        state.failed.clear();
         Ok(Busy(session.clone()))
     }
 
@@ -170,7 +163,7 @@ impl Epic {
     ) -> Result<String, Failure> {
         let agent = self.agent(&said.agent)?;
         let session = self.session_of(&agent, &said.session)?;
-        let effort = effort(&agent, said.effort.take())?;
+        let effort = efforts::asked(&agent, said.effort.take()).await?;
         let command = said.prompt.trim_start();
         for (word, mixin) in [("/goal", mixins::GOAL), ("/loop", mixins::LOOP)] {
             if is_command(command, word) {
@@ -182,14 +175,19 @@ impl Epic {
         let call = &agent.call;
         let busy = self.takes(&agent, &session)?;
         self.accounted(call.canonical())?;
+        call.asks_more();
         let asked = self.limits(call, budget)?;
+        let works = agent.driver.needs_environment();
+        if !works {
+            takes_nowhere(&agent, &said)?;
+        }
+        efforts::is_met(&session, effort.as_deref(), &said.prompt).await?;
         let env = said.env.as_deref().map(|id| self.env(id)).transpose()?;
         let harness_env = said.harness_env.as_deref();
         let harness_env = harness_env.map(|id| self.env(id)).transpose()?;
-        let env = if agent.driver.needs_environment() {
+        let env = if works {
             Some(env.map_or_else(|| self.env(&said.default_env), Ok)?)
         } else {
-            takes_nowhere(&agent, &said)?;
             None
         };
         let at = (env.as_ref(), harness_env.as_ref());
@@ -258,7 +256,10 @@ impl Epic {
             inner.interrupt();
             turn.await
         };
-        let failed = lock(&session.state).failed.take();
+        // One of a turn before it is no answer of this one.
+        let failed = std::mem::take(&mut lock(&session.state).failed);
+        let failed = answered.as_ref().err().filter(|why| failed.contains(why));
+        let failed = failed.cloned();
         let capped = cap.filter(|one| one.fired());
         let now = self.parts.clock.now();
         let text = match answered {
@@ -280,6 +281,9 @@ impl Epic {
             // One that lands once the call is over reaches no code of the flow's.
             Ok(answer) => call.goes_on().map(|()| answer.text()),
         };
+        if text.as_ref().is_err_and(is_spent) {
+            call.runs_out();
+        }
         drop(under_way);
         drop(busy);
         text

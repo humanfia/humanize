@@ -29,11 +29,11 @@ async fn a_set_up_is_kept_or_refused_as_it_was() {
     for case in golden.as_array().unwrap() {
         std::fs::write(&settings, format!("{BASE}{}", case[1].as_str().unwrap())).unwrap();
         let before = std::fs::read(&settings).unwrap();
-        let got = match remembers(&grounds, &work, case[0].as_object().unwrap()).await {
+        let got = match remembers(&grounds, &work, case[0].as_object().unwrap(), None).await {
             Ok(setup) => {
                 // Nothing is written until the start is taken.
                 assert_eq!(std::fs::read(&settings).unwrap(), before);
-                setup.write(&places, &work).unwrap();
+                setup.write(&places, &work).await.unwrap();
                 json!({"ok": read_settings_json(&settings).unwrap()["workspaces"]})
             }
             Err(why) => {

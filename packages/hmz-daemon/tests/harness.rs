@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use common::drivers::Driver;
 use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
 
 /// One chat with the double, in a home of its own.
@@ -36,7 +37,13 @@ fn home() -> (IsolatedEnv, DaemonGuard, RpcClient) {
 
 impl Chat {
     fn start(task: &str) -> Self {
-        let (env, daemon, mut client) = home();
+        Self::started(home(), task)
+    }
+
+    fn started(
+        (env, daemon, mut client): (IsolatedEnv, DaemonGuard, RpcClient),
+        task: &str,
+    ) -> Self {
         let given = json!({"workspace": env.workspace, "agent": "double/m:high", "task": task});
         let started = client.does("chat.start", given);
         let slot = json!({"workspace": env.workspace, "slot": started["slot"]});
@@ -140,7 +147,11 @@ fn req_hrndrv_015_a_line_that_did_not_go_in_is_kept() {
     let mut chat = Chat::start(r#"do [{"say": "busy"}, {"deaf": 1}]"#);
     chat.hears("text");
     chat.say("echo kept");
-    std::thread::sleep(Duration::from_millis(200));
+    let until = Instant::now() + Duration::from_secs(30);
+    while chat.heard("turn.steer").is_empty() {
+        assert!(Instant::now() < until, "it was never offered the line");
+        std::thread::sleep(Duration::from_millis(20));
+    }
     let given = chat.slot.clone();
     chat.client.does("chat.stop", given);
     assert_eq!(chat.hears("result"), "busy");
@@ -254,4 +265,23 @@ fn req_daemon_043_a_nous_set_between_two_turns_is_gone_by() {
     chat.client
         .does("nous.clear", json!({"name": "double/m:high"}));
     assert_eq!(turns(&mut chat, fails), 1);
+}
+
+/// REQ-DAEMON-043, REQ-DAEMON-041: a chat waits for no driver it goes on without, as it starts and
+/// at each turn: one that is still installing what it needs is only somewhere to go on to.
+#[test]
+fn req_daemon_043_a_chat_waits_for_no_driver_it_does_not_need() {
+    let (env, daemon, client) = home();
+    let slow = Driver::install(&env, "slow", 1000, &[], json!({}));
+    slow.says("info.wait", &json!(""));
+    let behind = "[chat]\ntitles = false\n[nous.\"double/m:high\"]\nthen = [\"slow/m\"]\n";
+    std::fs::write(env.settings_toml(), behind).unwrap();
+    let began = Instant::now();
+    let mut chat = Chat::started((env, daemon, client), "echo one");
+    assert_eq!(chat.hears("result"), "one");
+    chat.between();
+    chat.say("echo two");
+    assert_eq!(chat.hears("result"), "two");
+    assert!(began.elapsed() < Duration::from_secs(10));
+    assert_eq!(slow.asked("driver.info").len(), 0);
 }

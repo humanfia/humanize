@@ -23,11 +23,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use hmz_wire::env::Owner;
+use hmz_wire::env::{Capability, Owner};
+use serde_json::Value;
 
 use crate::places::Places;
+use crate::plugins::{Kind, find_plugin};
 use crate::seam::Failure;
-use crate::seam::env::EnvDriver;
+use crate::seam::env::{Entry, EnvDriver};
 use crate::seam::reach::{Controller, Envs, Need};
 
 use brought::{Bringing, Brought};
@@ -56,6 +58,22 @@ impl Environments {
             drivers: Drivers::new(owner),
             controller,
         }
+    }
+
+    /// The directory a spec names, absolute as its machine says it, and what is in it.
+    pub async fn listed(&self, spec: &str) -> Result<(String, Vec<Entry>), Failure> {
+        let (me, said) = (self.clone(), spec.to_owned());
+        // Off the runtime's threads: it reads the settings and the packages there are.
+        let opened = tokio::task::spawn_blocking(move || {
+            let (spec, _) = spec::read(&me.places, "", &said)?;
+            me.at(&spec, &Need::default())
+        });
+        let env = opened
+            .await
+            .unwrap_or_else(|why| Err(error(why.to_string())))?;
+        let found = env.listed().await;
+        env.close().await;
+        found
     }
 
     /// Ends the process of every env driver. The environments are closed before it.
@@ -164,6 +182,20 @@ fn meets(need: &Need, env: &dyn EnvDriver) -> Result<(), Failure> {
 
 #[async_trait]
 impl Envs for Environments {
+    async fn unfenced(&self, driver: &str, name: &str, saved: &Value) -> Option<bool> {
+        let (places, driver) = (self.places.clone(), driver.to_owned());
+        let found = move || find_plugin(&places, Kind::Env, &driver);
+        let found = tokio::task::spawn_blocking(found).await.ok()??;
+        let host = Host {
+            plugin: Arc::new(found),
+            drivers: self.drivers.clone(),
+        };
+        match host.can(Capability::Unfenced).await {
+            Ok(true) => host.unfenced(&drivers::config(name, saved)).await,
+            _ => None,
+        }
+    }
+
     async fn local(&self, workdir: &Path) -> Result<Arc<dyn EnvDriver>, Failure> {
         Ok(self.here(&workdir.to_string_lossy(), true)?)
     }

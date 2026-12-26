@@ -2,7 +2,7 @@
 //! it spent.
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, MutexGuard};
 
 use serde_json::{Map, Value, json};
 
@@ -10,6 +10,7 @@ use super::talk::{Chat, State};
 use super::{PERMISSION, preset};
 use crate::backup::Keeping;
 use crate::epic::{Had, note};
+use crate::lifecycle::logs;
 use crate::seam::Failure;
 use crate::seam::agent::AgentSession;
 use crate::seam::money::Counting;
@@ -18,7 +19,7 @@ use crate::seam::run::Running;
 use crate::session::lock;
 
 pub(super) fn unwritten(why: &std::io::Error) {
-    eprintln!("hmz-daemon: a chat's record cannot be written: {why}");
+    logs(format_args!("a chat's record cannot be written: {why}"));
 }
 
 /// The permission a chat carried on had.
@@ -30,8 +31,9 @@ pub(super) fn recorded(before: &Had) -> &str {
 }
 
 impl Chat {
-    /// Writes what the chat is set to now, where it goes on.
-    pub(super) fn sets(&self, state: &State, said: Map<String, Value>) {
+    /// Writes what the chat is set to now, where it goes on. It takes the state, let go of before
+    /// anything is logged: what reads this process's log may ask for this chat's state.
+    pub(super) fn sets(&self, state: MutexGuard<'_, State>, said: Map<String, Value>) {
         // Not once it has ended, whose record says so last.
         if state.ended || said.is_empty() {
             return;
@@ -41,6 +43,7 @@ impl Chat {
             (None, Some(at)) => note(at, "set", said),
             (None, None) => return,
         };
+        drop(state);
         if let Err(why) = written {
             unwritten(&why);
         }
@@ -101,7 +104,7 @@ impl Chat {
         if !state.env.is_empty() && state.env != before.env {
             said.insert("env".into(), json!(state.env));
         }
-        self.sets(&state, said);
+        self.sets(state, said);
         Ok(record)
     }
 

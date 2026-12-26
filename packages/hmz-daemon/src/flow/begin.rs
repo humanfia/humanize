@@ -144,6 +144,7 @@ impl Epic {
             live: Mutex::new(Live::new()),
             moved: Notify::new(),
         });
+        parent.asks_more();
         lock(&parent.live).going += 1;
         lock(&self.calls).insert(call.number, call.clone());
         lock(&self.going).insert(call.number, call.clone());
@@ -288,7 +289,7 @@ impl Epic {
     }
 
     /// Where an environment role works, with what it is granted there.
-    fn places(
+    pub(super) fn places(
         &self,
         canonical: &str,
         role: &EnvRole,
@@ -324,8 +325,8 @@ impl Epic {
             serves(canonical, role, &*at.place.driver)?;
         }
         let view = narrowed(at)?;
-        if elsewhere.is_none() {
-            lock(&self.held).names(&self.up().workspace, &role.name);
+        if let (None, Some(view)) = (elsewhere, &view) {
+            lock(&self.held).names(&self.up().workspace, &role.name, &view.granted);
         }
         Ok(view)
     }

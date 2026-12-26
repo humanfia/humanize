@@ -11,6 +11,7 @@ use super::failure::Failure;
 use super::money::{Budget, Cap};
 use super::reach::{Nous, Prices};
 use super::run::{Outworlder, Running};
+use crate::flow::Ready;
 
 /// The flow a name means in a workspace, its files on this machine.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -52,7 +53,23 @@ pub trait Declares: Send + Sync {
         flow: &Found,
         given: Map<String, Value>,
     ) -> Result<Map<String, Value>, Failure>;
+    /// Both at once, the code of the flow run but once for them.
+    async fn both(&self, flow: &Found, given: Map<String, Value>) -> Result<Both, Failure> {
+        let spec = self.describe(flow).await?;
+        Ok((spec, self.params(flow, given).await))
+    }
+    /// The same, for an epic that starts: the worker that answered may be kept to run it.
+    async fn stays(
+        &self,
+        flow: &Found,
+        given: Map<String, Value>,
+    ) -> Result<(Both, Option<Arc<Ready>>), Failure> {
+        Ok((self.both(flow, given).await?, None))
+    }
 }
+
+/// What a flow declares, and the params of a call or why they are refused.
+pub type Both = (FlowSpec, Result<Map<String, Value>, Failure>);
 
 /// What an epic was admitted with, beside what it was given.
 #[derive(Clone, Default)]
@@ -63,14 +80,17 @@ pub struct Admitted {
     /// Both as pydantic writes them, whether a limit nobody set is graceful too: as asked, and as
     /// left.
     pub budgets: [Value; 2],
+    /// Its params as the flow's own model writes them.
+    pub params: Map<String, Value>,
     /// Whether it is started in a conversation of Ai-chan's.
     pub ai: bool,
     /// Where the first turn of each agent of each role is taken, as `-a` spells it: what a role
     /// named by a virtual nous is recorded as.
     pub concrete: Vec<(String, Vec<String>)>,
     /// Where else a role nobody gave an environment may go, in order, as `-e` spells it: tried
-    /// where the one of [`Launch::envs`], or [`Launch::flow_env`] by that name, falls short of
-    /// what the role asks for.
+    /// where the one of [`Launch::envs`], or [`Launch::flow_env`] by that name, cannot be reached
+    /// or falls short of what the role asks for. A pool is on the first that holds what is acquired
+    /// of it.
     pub others: Vec<(String, Vec<String>)>,
     /// What [`Running::about`] says of it, but for `names`, which are the engine's to give.
     pub about: Map<String, Value>,
@@ -78,6 +98,9 @@ pub struct Admitted {
     pub nous: Option<Arc<dyn Nous>>,
     /// The price list it is priced by until it ends, set before it is run.
     pub prices: Arc<OnceLock<Arc<dyn Prices>>>,
+    /// The worker that answered what its flow declares, for it to run in where its flow runs in
+    /// the workspace.
+    pub ready: Option<Arc<Ready>>,
 }
 
 impl std::fmt::Debug for Admitted {
@@ -123,6 +146,13 @@ impl Launch {
     pub fn may_spend(&self) -> Budget {
         let left = self.admitted.cap.left.get();
         left.copied().unwrap_or(self.budget)
+    }
+
+    /// Where else a role may go, in order, as [`Admitted::others`] has it.
+    pub fn others(&self, role: &str) -> impl Iterator<Item = &str> {
+        let others = self.admitted.others.iter();
+        let others = others.filter(move |one| one.0 == role);
+        others.flat_map(|one| &one.1).map(String::as_str)
     }
 
     /// The same, as clients are told of it: only the cost may be another than as it was admitted.

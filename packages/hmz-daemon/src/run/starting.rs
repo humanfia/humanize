@@ -41,13 +41,15 @@ pub async fn checks(
         why.code = conflict(why.code);
         why
     };
+    let mut declared = None;
     if !flow.starts_with("git+") {
-        check(grounds, workspace, said).await.map_err(refused)?;
+        let checked = check(grounds, workspace, said).await.map_err(refused)?;
+        declared = Some(checked.1.declared().1.clone());
     }
     if said.get("remember") != Some(&Value::Bool(true)) {
         return Ok(None);
     }
-    let setup = remembers(grounds, workspace, said).await;
+    let setup = remembers(grounds, workspace, said, declared).await;
     setup.map(Some).map_err(refused)
 }
 
@@ -83,7 +85,8 @@ pub async fn start(ask: Ask) -> RpcResult {
     }
     let mut answer = hosted.ask(sub.client(), said).await?;
     if let Some(setup) = setup {
-        setup.write(places, workspace).map_err(|why| {
+        let written = setup.write(places, workspace).await;
+        written.map_err(|why| {
             let run = &answer["run"];
             let said = format!("Epic {run} started, and is not remembered: {}", why.message);
             RpcError::new(why.code, said)

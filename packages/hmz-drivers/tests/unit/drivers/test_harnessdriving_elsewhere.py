@@ -796,130 +796,176 @@ def test_a_kept_conversation_is_refused_to_a_cli_on_another_machine(
     assert "onto another machine its CLI runs on" in said
 
 
-def _forkless(package: Path) -> None:
-    """Has the harness make no copy of a conversation."""
-    (module,) = package.glob("scripted_*.py")
-    written = module.read_text(encoding="utf-8")
-    assert "forks=True" in written
-    module.write_text(written.replace("forks=True", "forks=False"))
-
-
-@pytest.fixture
-def own(tmp_path: Path) -> dict[str, Any]:
-    """What a session is opened with to go on in a conversation of its own run."""
+def test_a_conversation_had_here_goes_on_here_once_its_session_works_elsewhere(
+    host: _Host, asking: _Asking, tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-017: its run's own, which nothing says was had where the work is now."""
     at = tmp_path / "run" / "scripted"
     at.mkdir(parents=True)
     (at / "told").write_text(json.dumps(["papaya"]))
-    kept = {"harness": "scripted", "id": "told", "at": str(at)}
-    return {"sessions": str(at.parent), "carry_on": kept}
+    own = {"harness": "scripted", "id": "told", "at": str(at)}
 
+    def goes_on(harness: dict[str, Any], **over: Any) -> Session:
+        kept = {**own, **over}
+        return host.opens(SHADOW, harness, sessions=str(at.parent), carry_on=kept)
 
-def test_a_conversation_had_here_goes_on_here_once_its_session_works_elsewhere(
-    host: _Host, asking: _Asking, own: dict[str, Any]
-) -> None:
-    """REQ-HRNDRV-017: nothing says it was had on the machine the work is on now."""
-    session = host.opens(SHADOW, **own)
+    session = goes_on(AUTO)
 
     assert runs(session) == IN_MIRROR
     assert not asking.asked
     assert host.turn(session, "recall")["text"] == "papaya"
+    assert json.loads((at / "told").read_text()) == ["papaya"]
+    gone = refusal(lambda: goes_on(AUTO, id="untold"), "SessionError")
+    assert "no conversation untold" in gone
+    # On a machine it was not had on, its CLI would not find it.
+    for asked in (ENV, GPU):
+        refusal(lambda where=asked: goes_on(where), "UnsupportedOperation")
 
 
+# --------------------------------------------- its own, after its driver process was lost
+
+
+def _lacking(package: Path, trait: str) -> None:
+    """Has the harness lack something its profile says it has."""
+    (module,) = package.glob("scripted_*.py")
+    written = module.read_text(encoding="utf-8")
+    assert "    forks=True,\n" in written
+    lacks = f"    {trait}=False,\n"
+    if trait != "forks":
+        lacks += "    forks=True,\n"
+    module.write_text(written.replace("    forks=True,\n", lacks))
+
+
+@pytest.fixture
+def lost(tmp_path: Path) -> dict[str, Any]:
+    """What a session is opened with to go on in its own conversation, kept here."""
+    at = tmp_path / "run" / "scripted"
+    at.mkdir(parents=True)
+    (at / "told").write_text(json.dumps(["papaya"]))
+    kept = {"harness": "scripted", "id": "told", "at": str(at)}
+    return {"sessions": str(at.parent), "carry_on": kept, "regain": True}
+
+
+@pytest.fixture
+def lost_there(lost: dict[str, Any], tmp_path: Path) -> dict[str, Any]:
+    """The same of one whose CLI runs on another machine, which keeps it."""
+    (tmp_path / "run" / "scripted" / "told").unlink()
+    return lost
+
+
+def recorded(host: _Host) -> list[str]:
+    return [
+        said["conversation"]
+        for method, said in host.peer.told
+        if method == "session.record"
+    ]
+
+
+@pytest.mark.parametrize("asked", [AUTO, HERE])
 @pytest.mark.parametrize("forks", [True, False])
-def test_a_conversation_that_is_not_among_its_run_s_is_not_gone_on_with(
-    package: Path, host: _Host, own: dict[str, Any], forks: bool
-) -> None:
-    """REQ-HRNDRV-017: as sessions of others, which are there, do not stand for it."""
-    if not forks:
-        _forkless(package)
-    own["carry_on"]["id"] = "untold"
-
-    said = refusal(lambda: host.opens(SHADOW, **own), "SessionError")
-
-    assert "no conversation untold" in said
-
-
-@pytest.mark.parametrize(("asked", "runs_there"), [(ENV, NATIVE), (GPU, AFAR)])
-@pytest.mark.parametrize("forks", [True, False])
-def test_a_conversation_whose_process_is_gone_goes_on_where_its_owner_says_it_was_had(
+def test_a_lost_conversation_goes_on_in_its_place(
     package: Path,
     host: _Host,
     asking: _Asking,
-    tmp_path: Path,
+    lost: dict[str, Any],
+    asked: dict[str, Any],
+    forks: bool,
+) -> None:
+    """REQ-HRNDRV-028: whether or not its harness makes copies."""
+    if not forks:
+        _lacking(package, "forks")
+
+    session = host.opens(SHADOW, asked, **lost)
+
+    assert runs(session) == IN_MIRROR
+    assert not asking.asked
+    assert host.turn(session, "recall")["text"] == "papaya"
+    assert recorded(host) == ["told"]
+    host.turn(session)
+    assert recorded(host) == ["told"]
+
+
+@pytest.mark.parametrize(
+    ("asked", "runs_there"), [(AUTO, NATIVE), (ENV, NATIVE), (GPU, AFAR)]
+)
+@pytest.mark.parametrize("forks", [True, False])
+def test_a_lost_conversation_goes_on_where_its_cli_ran(
+    package: Path,
+    host: _Host,
+    asking: _Asking,
+    lost_there: dict[str, Any],
     asked: dict[str, Any],
     runs_there: object,
     forks: bool,
 ) -> None:
-    """REQ-HRNDRV-027."""
+    """REQ-HRNDRV-028: in the CLI on another machine, put there as its session was."""
     del asking
     if not forks:
-        _forkless(package)
-    sessions = tmp_path / "run"
-    kept = {"harness": "scripted", "id": "told", "at": str(sessions / "scripted")}
+        _lacking(package, "forks")
 
-    session = host.opens(SHADOW, asked, sessions=str(sessions), carry_on=kept)
+    session = host.opens(SHADOW, asked, **lost_there)
 
     assert runs(session) == runs_there
-    conversation: Any = session.conversation
-    assert (conversation.origin is not None) is forks
-    if forks:
-        assert conversation.origin.id == "told"
     host.turn(session)
-    # A copy of it where its harness makes one, and it itself where that makes none.
-    assert (conversation.id == "told") is not forks
-    # What another run kept is on this machine, wherever this one's is.
-    other = {**kept, "at": str(tmp_path / "other" / "scripted")}
-    refusal(
-        lambda: host.opens(SHADOW, asked, sessions=str(sessions), carry_on=other),
-        "UnsupportedOperation",
-    )
+    assert recorded(host) == ["told"]
+
+
+def test_a_lost_conversation_that_is_not_at_its_place_is_refused(
+    host: _Host, lost: dict[str, Any], tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-028: as those of others, which are there, do not stand for it."""
+
+    def regains(**over: Any) -> Callable[[], object]:
+        kept: dict[str, Any] = {**lost["carry_on"], **over}
+        asked: dict[str, Any] = {**lost, "carry_on": kept}
+        return lambda: host.opens(SHADOW, HERE, **asked)
+
+    said = refusal(regains(id="untold"), "SessionError")
+    assert "cannot go on: scripted: no conversation untold" in said
+    other = str(tmp_path / "other" / "scripted")
+    assert "is kept at" in refusal(regains(at=other), "SessionError")
+    refusal(regains(harness="codex"), "UnsupportedOperation")
+
+
+def test_a_cli_that_takes_no_conversation_up_again_regains_none(
+    package: Path, host: _Host, lost: dict[str, Any]
+) -> None:
+    """REQ-HRNDRV-028."""
+    _lacking(package, "resumes")
+
+    said = refusal(lambda: host.opens(SHADOW, HERE, **lost), "UnsupportedOperation")
+
+    assert said == "scripted cannot go on with a session"
+
+
+def test_nothing_is_regained_without_the_conversation_it_is_of(
+    host: _Host, lost: dict[str, Any]
+) -> None:
+    """REQ-HRNDRV-028."""
+    del lost["carry_on"]
+
+    with pytest.raises(ValueError, match="regain is only with carry_on"):
+        host.opens(SHADOW, HERE, **lost)
 
 
 @pytest.mark.parametrize(
-    ("anchor", "workdir"),
-    [(SHADOW, "/w/other"), ({**BOX, "target": "ssh://crate"}, "/w/desk")],
+    "said",
+    ['conversation "told" not found', "Session told is already in use by process 7"],
 )
-def test_a_conversation_taken_up_on_another_machine_is_not_moved_where_it_cannot_go(
-    host: _Host,
-    asking: _Asking,
-    own: dict[str, Any],
-    monkeypatch: pytest.MonkeyPatch,
-    anchor: dict[str, Any],
-    workdir: str,
+def test_a_lost_conversation_its_cli_withholds_is_a_session_error(
+    host: _Host, asking: _Asking, lost_there: dict[str, Any], said: str
 ) -> None:
-    """REQ-HRNDRV-025: as it is refused while the process that had it is alive."""
+    """REQ-HRNDRV-028: which only a CLI on another machine can say, in its first turn."""
     del asking
-    session = host.opens(SHADOW, ENV, **own)
+    withheld = json.dumps([["fail", 1, said]])
+    session = host.opens(SHADOW, ENV, **lost_there)
 
-    def stays(_conversation: object, cwd: str) -> None:
-        raise NotImplementedError(f"scripted cannot carry a conversation into {cwd}")
-
-    monkeypatch.setattr(type(session.conversation), "_carry", stays)
-    was, held = session.placement, session.conversation
-
-    refusal(
-        lambda: moves(session, anchor, ENV, workdir=workdir), "UnsupportedOperation"
-    )
-
-    assert (session.placement, session.conversation) == (was, held)
-    assert runs(session) == NATIVE
-    host.turn(session)
-
-
-def test_a_conversation_its_cli_does_not_know_is_a_session_error(
-    host: _Host, asking: _Asking, own: dict[str, Any]
-) -> None:
-    """REQ-HRNDRV-017: which only a CLI on another machine can say, in its first turn."""
-    del asking
-    unknown = json.dumps([["fail", 1, 'conversation "told" not found']])
-    session = host.opens(SHADOW, ENV, **own)
-
-    assert "not found" in refusal(lambda: host.turn(session, unknown), "SessionError")
+    assert said in refusal(lambda: host.turn(session, withheld), "SessionError")
     # Of anything else that is not found, and once a turn has landed, it says nothing.
     other = json.dumps([["fail", 1, "the file was not found"]])
     refusal(lambda: host.turn(session, other), "HarnessUnrecoverable")
     host.turn(session)
-    refusal(lambda: host.turn(session, unknown), "HarnessUnrecoverable")
+    refusal(lambda: host.turn(session, withheld), "HarnessUnrecoverable")
 
 
 def test_a_kept_conversation_that_is_another_s_or_gone_is_refused(

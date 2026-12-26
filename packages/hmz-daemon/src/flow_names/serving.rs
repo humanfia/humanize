@@ -48,6 +48,8 @@ pub struct Start {
     pub workspace: PathBuf,
     pub flow: Found,
     pub spec: FlowSpec,
+    /// Its params as the flow writes them, or why it refuses them.
+    pub params: Result<Map<String, Value>, Failure>,
     pub said: Map<String, Value>,
 }
 
@@ -127,15 +129,12 @@ impl Serving {
 
     /// The flow of a name, and what it declares: 404 where it is not there or will not load.
     async fn loaded(&self, workspace: &Path, name: &str) -> Result<(Found, FlowSpec), RpcError> {
-        self.described(workspace, name)
-            .await
-            .map_err(|why| cannot(name, &why))
-    }
-
-    async fn described(&self, workspace: &Path, name: &str) -> Result<(Found, FlowSpec), Failure> {
-        let found = self.flows.find(workspace, name, None).await?;
-        let spec = (self.declares)(workspace).describe(&found).await?;
-        Ok((found, spec))
+        let described = async {
+            let found = self.flows.find(workspace, name, None).await?;
+            let spec = (self.declares)(workspace).describe(&found).await?;
+            Ok((found, spec))
+        };
+        described.await.map_err(|why| cannot(name, &why))
     }
 
     async fn declared(
@@ -253,8 +252,13 @@ impl Serving {
     }
 
     /// Writes down what [`Self::remembers`] checked.
-    pub fn remember(&self, workspace: &Path, flow: &str, setup: Setup) -> Result<(), RpcError> {
-        setups::remember(&self.places.settings_toml(), workspace, flow, setup)
+    pub async fn remember(
+        &self,
+        workspace: &Path,
+        flow: &str,
+        setup: Setup,
+    ) -> Result<(), RpcError> {
+        setups::remember(&self.places.settings_toml(), workspace, flow, setup).await
     }
 
     pub async fn setup(
@@ -263,7 +267,7 @@ impl Serving {
         said: &Map<String, Value>,
     ) -> Result<Value, RpcError> {
         let ((flow, setup), loaded) = self.sets_up(workspace, said).await?;
-        self.remember(workspace, &flow, setup)?;
+        self.remember(workspace, &flow, setup).await?;
         Ok(self.declared(workspace, &flow, &loaded).await)
     }
 
@@ -305,8 +309,17 @@ impl Serving {
         // Read ahead of the flow: what is no environment at all is refused whatever it is for.
         let known = Here::new(&self.places, workspace);
         let flow_env = read_flow_env(&known, flow_env).map_err(RpcError::bad_request)?;
-        let loaded = self.described(workspace, flow).await;
-        let loaded = loaded.map_err(|why| RpcError::bad_request(why.message))?;
+        let given = said.get("params").and_then(Value::as_object);
+        let given = given.cloned().unwrap_or_default();
+        let described = async {
+            let found = self.flows.find(workspace, flow, None).await?;
+            let both = (self.declares)(workspace).both(&found, given).await?;
+            Ok::<_, Failure>((found, both))
+        };
+        let (found, (spec, params)) = described
+            .await
+            .map_err(|why| RpcError::bad_request(why.message))?;
+        let loaded = (found, spec);
         if let (Some(role), Some(given)) = (&loaded.1.flow_env, &flow_env) {
             holds_flow_env(flow, role, given).map_err(RpcError::bad_request)?;
         }
@@ -314,12 +327,14 @@ impl Serving {
             workspace: workspace.to_owned(),
             flow: loaded.0.clone(),
             spec: loaded.1.clone(),
+            params,
             said: said.clone(),
         };
-        let mut answer = admission.check(start).await?;
+        // Both start drivers to ask, which take their time.
+        let declared = async { Ok(self.declared(workspace, flow, &loaded).await) };
+        let (mut answer, declared) = tokio::try_join!(admission.check(start), declared)?;
         answer.insert("flow".into(), json!(flow));
         answer.insert("ref".into(), json!(loaded.1.r#ref));
-        let declared = self.declared(workspace, flow, &loaded).await;
         answer.insert("declared".into(), declared);
         Ok(Value::Object(answer))
     }
@@ -332,11 +347,10 @@ impl Serving {
         given: Map<String, Value>,
     ) -> Result<Value, RpcError> {
         self.is_offered(&whose, name).await?;
-        let (found, _) = self.loaded(&whose.workspace, name).await?;
-        match (self.declares)(&whose.workspace)
-            .params(&found, given)
-            .await
-        {
+        let found = self.flows.find(&whose.workspace, name, None).await;
+        let found = found.map_err(|why| cannot(name, &why))?;
+        let declares = (self.declares)(&whose.workspace);
+        match declares.params(&found, given).await {
             Ok(params) => Ok(json!({ "params": params })),
             Err(why) if why.kind == "ParamsError" => Err(RpcError::bad_request(first_of(&why))),
             Err(why) => Err(cannot(name, &why)),

@@ -15,7 +15,6 @@ if TYPE_CHECKING:
 __all__ = [
     "FAULTS",
     "conflict",
-    "gone",
     "invalid",
     "missing",
     "raised",
@@ -24,6 +23,7 @@ __all__ = [
     "unknown",
     "unrecoverable",
     "unsupported",
+    "withheld",
 ]
 
 #: The kind each fault of a turn is.
@@ -63,10 +63,12 @@ _CODES: Final[Mapping[str, int]] = MappingProxyType(
     }
 )
 
-#: How CLIs say that there is no conversation of a name, within so many characters of it.
-_GONE: Final = re.compile(
+#: How CLIs say that there is no conversation of a name, or that another process has it open,
+#: within so many characters of it.
+_WITHHELD: Final = re.compile(
     r"\bnot found\b|\bno (?:\w+ )?(?:conversation|session|chat|thread|rollout)\b"
-    r"|\bunknown (?:conversation|session|chat|thread)\b|\bdoes not exist\b",
+    r"|\bunknown (?:conversation|session|chat|thread)\b|\bdoes not exist\b"
+    r"|\b(?:already|still) (?:in use|open|running|active|locked)\b|\b(?:is|in) (?:use|locked)\b",
     re.IGNORECASE,
 )
 _BESIDE: Final = 60
@@ -152,8 +154,8 @@ def raised(error: BaseException, harness: str) -> Fault:
     return unrecoverable(f"{type(error).__name__}: {said}")
 
 
-def gone(why: Fault, conversation: str) -> bool:
-    """Whether a turn failed as its CLI has no conversation of the name it was to resume.
+def withheld(why: Fault, conversation: str) -> bool:
+    """Whether a turn failed as its CLI had no conversation of the name to resume, or not for it.
 
     Args:
       why: What it is answered with.
@@ -162,7 +164,7 @@ def gone(why: Fault, conversation: str) -> bool:
     # Beside its name: that something else is not found says nothing of it.
     beside = str(why).partition(conversation) if conversation else ("", "", "")
     return bool(beside[1]) and any(
-        _GONE.search(one) for one in (beside[0][-_BESIDE:], beside[2][:_BESIDE])
+        _WITHHELD.search(one) for one in (beside[0][-_BESIDE:], beside[2][:_BESIDE])
     )
 
 

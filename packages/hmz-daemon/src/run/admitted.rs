@@ -1,7 +1,9 @@
 //! What an epic is given, against what the Python daemon said of the same.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
+use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 
 use super::admission::Admission;
@@ -10,6 +12,7 @@ use super::doubles::Book;
 use crate::epic::under;
 use crate::places::Places;
 use crate::seam::Failure;
+use crate::seam::reach::{Books, Nous, Reached, Route, Walk};
 use crate::session::lock;
 
 const SETTINGS: &str = r#"
@@ -35,19 +38,22 @@ defaults = ["b2", "ghost", "b1", "b2"]
 
 /// The book of the table, each nous by where the walks of it go.
 fn book() -> Book {
-    Book(vec![
-        ("fast", vec!["claude/opus:high", "codex/m"]),
-        (
-            "slow",
-            vec![
-                "codex/n:low",
-                "claude/gone",
-                "claude/opus:high",
-                "codex/refuses",
-            ],
-        ),
-        ("claude/n", vec!["codex/m", "claude/opus"]),
-    ])
+    Book(
+        vec![
+            ("fast", vec!["claude/opus:high", "codex/m"]),
+            (
+                "slow",
+                vec![
+                    "codex/n:low",
+                    "claude/gone",
+                    "claude/opus:high",
+                    "codex/refuses",
+                ],
+            ),
+            ("claude/n", vec!["codex/m", "claude/opus"]),
+        ],
+        Vec::new(),
+    )
 }
 
 fn refusal(why: &Failure) -> Value {
@@ -172,4 +178,109 @@ async fn an_epic_is_admitted_or_refused_as_it_was() {
         cases.len(),
         shown.join("\n")
     );
+}
+
+/// A book which counts how often it is asked where turns may be taken: each time may wait a
+/// minute for drivers that are not ready.
+#[derive(Clone)]
+struct Counted(Book, Arc<AtomicUsize>);
+
+#[async_trait]
+impl Nous for Counted {
+    fn walk(&self, root: &str) -> Result<Box<dyn Walk>, Failure> {
+        self.0.walk(root)
+    }
+    async fn routes(&self, roots: &[String]) -> Vec<Result<Vec<Reached>, Failure>> {
+        self.1.fetch_add(1, Ordering::Relaxed);
+        self.0.routes(roots).await
+    }
+    fn entry(&self, root: &str) -> Result<Route, Failure> {
+        self.0.entry(root)
+    }
+    fn candidates(&self, root: &str) -> Result<Vec<Route>, Failure> {
+        self.0.candidates(root)
+    }
+}
+
+impl Books for Counted {
+    fn read(&self) -> Result<Arc<dyn Nous>, Failure> {
+        Ok(Arc::new(self.clone()))
+    }
+}
+
+/// However many agents a run has, the drivers they may come to are waited for once.
+#[tokio::test]
+async fn drivers_are_waited_for_once_for_all_the_agents() {
+    let root = tempfile::tempdir().unwrap();
+    let golden: Value = serde_json::from_str(include_str!("golden/admitted.json")).unwrap();
+    let flows = golden["flows"].as_array().unwrap();
+    let bench = Arc::new(Bench {
+        flows: flows.iter().map(|one| flow(one.clone())).collect(),
+        ..Bench::default()
+    });
+    let times = Arc::<AtomicUsize>::default();
+    let mut book = book();
+    book.1 = vec!["codex"];
+    let places = Places::under(root.path());
+    std::fs::create_dir_all(places.settings_toml().parent().unwrap()).unwrap();
+    std::fs::write(places.settings_toml(), "strict_cost_caps = true\n").unwrap();
+    let mut grounds = bench.grounds(&places);
+    grounds.books = Arc::new(Counted(book, times.clone()));
+    let given = json!({
+        "flow": "many",
+        "agents": {"lead": "claude/n", "eye": "fast", "crew": ["fast", "slow", "fast"]},
+        "budget": {"cost": 5},
+    });
+    let given = given.as_object().unwrap().clone();
+    let admission = Admission::new(grounds, root.path(), given).await.unwrap();
+    let holders = admission.holders().await.unwrap();
+    let named = ["lead", "eye", "crew[0]", "crew[1]", "crew[2]"];
+    assert!(named.iter().all(|one| holders.contains_key(*one)));
+    let why = admission.unreadable(false).await.unwrap_err().message;
+    let cannot = "codex/m (via eye=fast), codex/m (via crew[0]=fast)";
+    assert!(why.contains(cannot), "{why}");
+    assert_eq!(times.load(Ordering::Relaxed), 1);
+}
+
+/// REQ-HRNDRV-020: whether an agent may work on another machine is asked of its own harness, and
+/// whoever takes a turn of it works where it does.
+#[tokio::test]
+async fn a_stand_in_is_checked_where_the_agent_works() {
+    let root = tempfile::tempdir().unwrap();
+    let places = Places::under(root.path());
+    let golden: Value = serde_json::from_str(include_str!("golden/admitted.json")).unwrap();
+    let flows = golden["flows"].as_array().unwrap();
+    let bench = Arc::new(Bench {
+        flows: flows.iter().map(|one| flow(one.clone())).collect(),
+        book: Book(
+            vec![
+                ("codex/y", vec!["litellm/gpt"]),
+                ("litellm/gpt", vec!["codex/y"]),
+            ],
+            Vec::new(),
+        ),
+        ..Bench::default()
+    });
+    for (agent, elsewhere) in [("codex/y", true), ("litellm/gpt", false)] {
+        lock(&bench.asked).clear();
+        let given = json!({
+            "flow": "put", "agents": {"a": agent}, "budget": {"duration": 5},
+            "envs": {"box": "ssh@[h.example]/x", "pool": "ssh@[h.example]/x"},
+        });
+        let given = given.as_object().unwrap().clone();
+        let admission = Admission::new(bench.grounds(&places), root.path(), given).await;
+        let admission = admission.unwrap();
+        admission.holders().await.unwrap();
+        admission.unheld(true).await.unwrap();
+        let asked = lock(&bench.asked);
+        let said = asked
+            .iter()
+            .map(|one| (&*one.at.harness, one.reach.elsewhere));
+        let (own, other) = (agent.split_once('/').unwrap().0, ["codex", "litellm"]);
+        let other = other.into_iter().find(|one| *one != own).unwrap();
+        assert_eq!(
+            said.collect::<Vec<_>>(),
+            [(own, elsewhere), (other, elsewhere), (own, elsewhere)]
+        );
+    }
 }

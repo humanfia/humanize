@@ -2,12 +2,14 @@
 //! read.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use hmz_wire::env::Owner;
 use serde_json::{Value, json};
 
 use super::Ask;
 use super::workspace::{self, aside};
+use crate::coganchor::CogAnchorClient;
 use crate::envs::Environments;
 use crate::flow_names::given::{parse_envs, place};
 use crate::flow_names::known::{HERE, Here as Known};
@@ -16,7 +18,6 @@ use crate::places::Places;
 use crate::rpc::{RpcError, RpcResult};
 use crate::seam::Failure;
 use crate::seam::env::{Entry, EntryKind};
-use crate::seam::reach::Envs;
 use crate::store::secrets::utc_stamp;
 
 methods! {
@@ -154,8 +155,8 @@ async fn listed_there(ask: &Ask, env: &str, at: &str) -> Result<Option<Value>, R
     )))
 }
 
-/// What an environment opened for nothing else holds, and its workdir. In a task of its own, so that
-/// the environment and its driver's process are ended whoever asked is gone.
+/// The workdir of an environment opened for nothing else, and what is in it. In a task of its own, so
+/// that the environment and its driver's process are ended whoever asked is gone.
 async fn looks(places: Places, spec: String) -> Result<(String, Vec<Entry>), Failure> {
     let started = &recorded(&places.daemon_json())["started"];
     let owner = Owner {
@@ -163,16 +164,9 @@ async fn looks(places: Places, spec: String) -> Result<(String, Vec<Entry>), Fai
         started: started.as_str().map_or_else(utc_stamp, str::to_owned),
         run: None,
     };
-    // Other machines are reached through the controller, which nothing here opens yet.
-    let envs = Environments::new(places, owner, None);
-    let found = match envs.open(&spec).await {
-        Ok(there) => {
-            let found = there.list(".").await;
-            there.close().await;
-            found.map(|found| (there.workdir().to_owned(), found))
-        }
-        Err(why) => Err(why),
-    };
+    let controller = Arc::new(CogAnchorClient::new(places.clone()));
+    let envs = Environments::new(places, owner, Some(controller));
+    let found = envs.listed(&spec).await;
     envs.close().await;
     found
 }

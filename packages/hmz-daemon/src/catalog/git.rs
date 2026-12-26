@@ -10,12 +10,15 @@ use std::time::Duration;
 
 use super::digest::blake2b;
 use super::manifest::reason;
-use super::names::plain;
+use super::names::{plain, quoted};
 use super::placing::{Holding, Turn, put};
 use super::program::{run, told};
+use crate::epic::whole;
 
 /// How long one command is given. A repository of text files takes seconds.
 const PATIENCE: Duration = Duration::from_secs(60);
+/// How long one is given that has a checkout made, for which a repository is cloned with all it was.
+const CHECKING_OUT: Duration = Duration::from_secs(120);
 
 /// All that git is told of this process's environment: where it and what it runs are, where its
 /// settings are, and how it reaches a host over ssh.
@@ -32,6 +35,10 @@ const TOLD: [&str; 9] = [
 ];
 
 fn git(words: &[&OsStr]) -> Result<String, String> {
+    within(PATIENCE, words)
+}
+
+fn within(patience: Duration, words: &[&OsStr]) -> Result<String, String> {
     let named = words.get(if words[0] == "-C" { 2 } else { 0 });
     let named = named.and_then(|one| one.to_str()).unwrap_or("");
     let mut command = Command::new("git");
@@ -39,14 +46,14 @@ fn git(words: &[&OsStr]) -> Result<String, String> {
         .args(words)
         // Never a prompt for a password nobody is there to type.
         .env("GIT_TERMINAL_PROMPT", "0");
-    let ran = run(&mut command, PATIENCE).map_err(|why| match why.kind() {
+    let ran = run(&mut command, patience).map_err(|why| match why.kind() {
         ErrorKind::NotFound => "git is not installed here, and this is a git repository".to_owned(),
         _ => format!("git could not be run: {}", reason(&why)),
     })?;
     match ran.well {
         None => Err(format!(
             "git {named} took longer than {}s",
-            PATIENCE.as_secs()
+            patience.as_secs()
         )),
         Some(true) => Ok(ran.out),
         Some(false) if ran.err.trim().is_empty() => Err(format!("git {named} failed")),
@@ -160,50 +167,63 @@ pub fn kept(under: &Path, url: &str, commit: &str) -> Option<PathBuf> {
 
 /// A checkout of a repository at the commit `of` is at now, kept under `under` and made once.
 pub fn pinned(under: &Path, url: &str, of: Option<&str>) -> Result<PathBuf, String> {
+    pins_within(CHECKING_OUT, (under, url, of))
+}
+
+fn pins_within(
+    patience: Duration,
+    (under, url, of): (&Path, &str, Option<&str>),
+) -> Result<PathBuf, String> {
     let shown = plain(url);
     let kept = pins(under, url);
     let _turn = Turn::at(&kept)?;
     let commit = match of {
         Some(of) if is_commit(of) => Some(of.to_owned()),
-        _ => stands_at(url, of).map_err(|why| format!("{shown} could not be reached: {why}"))?,
+        _ => stands_at(patience, url, of)
+            .map_err(|why| format!("{shown} could not be reached: {why}"))?,
     };
     let there = commit.as_ref().map(|commit| kept.join(commit));
     if let Some(there) = there.filter(|there| is_clone(there)) {
         return Ok(there);
     }
     let named = of.map(|of| format!("@{of}")).unwrap_or_default();
-    checkout(&kept, url, commit.as_deref().or(of).unwrap_or("HEAD"))
+    let of = commit.as_deref().or(of).unwrap_or("HEAD");
+    checkout(patience, &kept, url, of)
         .map_err(|why| format!("{shown}{named} could not be fetched: {why}"))
 }
 
-fn checkout(kept: &Path, url: &str, of: &str) -> Result<PathBuf, String> {
-    let holding = Holding::beside(&kept.join("clone"), PATIENCE * 10)?;
+fn checkout(patience: Duration, kept: &Path, url: &str, of: &str) -> Result<PathBuf, String> {
+    let holding = Holding::beside(&kept.join("clone"), patience * 5)?;
     let made = holding.0.join("clone");
     let said = ["clone", "--quiet", "--no-checkout", "--", url];
     let mut said = words(&said);
     said.push(made.as_os_str());
-    git(&said)?;
-    git(&at(&made, &["checkout", "--quiet", "--detach", of, "--"]))?;
-    let commit = git(&at(&made, &["rev-parse", "HEAD"]))?;
+    within(patience, &said)?;
+    let said = ["checkout", "--quiet", "--detach", of, "--"];
+    within(patience, &at(&made, &said))?;
+    let commit = within(patience, &at(&made, &["rev-parse", "HEAD"]))?;
     let at = kept.join(commit.trim());
     match fs::rename(&made, &at) {
         // Another process made the same meanwhile.
-        Err(why) if !is_clone(&at) => Err(reason(&why)),
+        Err(why) if !is_clone(&at) => {
+            let to = quoted(&at.to_string_lossy());
+            Err(format!("{} -> {to}", whole(&why, &made)))
+        }
         _ => Ok(at),
     }
 }
 
 /// The commit a ref of a repository is at, or None where it has none of that name.
-fn stands_at(url: &str, of: Option<&str>) -> Result<Option<String>, String> {
+fn stands_at(patience: Duration, url: &str, of: Option<&str>) -> Result<Option<String>, String> {
     let of = of.unwrap_or("HEAD");
     // Every ref whose last parts are these is answered with, so that the one meant is looked for,
-    // in the order git takes a name.
+    // a branch before a tag, as a clone of it takes a name.
     // The commit of an annotated tag has a name of its own, which its tag's does not match.
     let peeled = format!("{of}^{{}}");
-    let said = git(&words(&["ls-remote", "--", url, of, &peeled]))?;
+    let said = within(patience, &words(&["ls-remote", "--", url, of, &peeled]))?;
     let lines = said.lines().filter_map(|line| line.split_once('\t'));
     let lines: BTreeMap<&str, &str> = lines.map(|(commit, name)| (name, commit)).collect();
-    let mut named = ["", "refs/", "refs/tags/", "refs/heads/"]
+    let mut named = ["", "refs/", "refs/heads/", "refs/tags/"]
         .into_iter()
         .map(|under| format!("{under}{of}"));
     let commit = named.find_map(|name| {
@@ -316,6 +336,64 @@ pub mod tests {
     }
 
     #[test]
+    fn a_clone_keeps_one_made_meanwhile_and_takes_the_place_of_what_is_none() {
+        let root = tempfile::tempdir().unwrap();
+        let theirs = Repository::new(&root.path().join("theirs"));
+        let commit = theirs.commit();
+        let to = root.path().join("clone");
+        fs::create_dir(&to).unwrap();
+        fs::write(to.join("none"), "").unwrap();
+        clone(&theirs.url(), &to, None).unwrap();
+        assert_eq!(standing(&to), commit);
+        assert!(!to.join("none").exists());
+        // As another process has made one by the time this one is done.
+        fs::write(to.join("theirs"), "").unwrap();
+        theirs.commit();
+        clone(&theirs.url(), &to, None).unwrap();
+        assert_eq!(standing(&to), commit);
+        assert!(to.join("theirs").exists());
+        assert_eq!(root.path().read_dir().unwrap().count(), 2);
+    }
+
+    /// A clone, by its name in the temporary directory of a process that finds no git.
+    const LEFT: &str = "clone-without-git";
+
+    /// No test of its own: what the next one runs where there is no git.
+    #[test]
+    fn a_machine_without_git() {
+        let at = std::env::temp_dir().join(LEFT);
+        if !at.exists() {
+            return;
+        }
+        let none = "git is not installed here, and this is a git repository";
+        assert_eq!(refresh(&at, "file:///x", None).unwrap_err(), none);
+        assert_eq!(clone("file:///x", &at.join("in"), None).unwrap_err(), none);
+        assert_eq!((standing(&at), is_edited(&at)), (String::new(), false));
+        fs::write(at.join("done"), "").unwrap();
+    }
+
+    #[test]
+    fn without_git_a_fetch_says_so_and_a_clone_is_told_nothing_of() {
+        let root = tempfile::tempdir().unwrap();
+        let left = Repository::new(&root.path().join(LEFT));
+        left.write("a", "1");
+        left.commit();
+        left.write("a", "2");
+        assert!(!standing(&left.0).is_empty() && is_edited(&left.0));
+        let ran = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "catalog::git::tests::a_machine_without_git"])
+            .env("TMPDIR", root.path())
+            .env("PATH", root.path())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&ran.stdout);
+        assert!(
+            ran.status.success() && left.0.join("done").exists(),
+            "{said}"
+        );
+    }
+
+    #[test]
     fn a_checkout_is_kept_by_its_commit() {
         let root = tempfile::tempdir().unwrap();
         let under = root.path().join("pinned");
@@ -349,12 +427,38 @@ pub mod tests {
             let at = pinned(&under, &theirs.url(), Some(of)).unwrap();
             assert!(at.ends_with(commit), "{of}");
         }
+        // A branch before a tag of its name, as git's own clone takes it.
+        theirs.git(&["branch", "both", &first]);
+        theirs.git(&["branch", "again", &first]);
+        theirs.git(&["tag", "both", &third]);
+        theirs.git(&["tag", "-a", "-m", "x", "again", &third]);
+        for of in ["both", "again"] {
+            let at = pinned(&under, &theirs.url(), Some(of)).unwrap();
+            assert!(at.ends_with(&first), "{of}");
+        }
         pinned(&under, &theirs.url(), Some("none")).unwrap_err();
         // Kept already, so that nothing is asked of a repository that is gone.
         fs::remove_dir_all(&theirs.0).unwrap();
         let again = pinned(&under, &theirs.url(), Some(&first)).unwrap();
         assert!(again.join("mark").is_file());
         assert_eq!(kept(&under, &theirs.url(), "../x"), None);
+    }
+
+    /// A checkout is given the 120 s Python gives each of its commands.
+    #[test]
+    fn each_command_of_a_checkout_has_as_long_as_that_is_given() {
+        assert_eq!(CHECKING_OUT.as_secs(), 120);
+        let root = tempfile::tempdir().unwrap();
+        // It takes connections, and never says a word.
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("git://{}/x", silent.local_addr().unwrap());
+        let commit = "a".repeat(40);
+        for (of, slow) in [(None, "ls-remote"), (Some(commit.as_str()), "clone")] {
+            let given = (root.path(), url.as_str(), of);
+            let why = pins_within(Duration::from_secs(1), given).unwrap_err();
+            let end = format!(": git {slow} took longer than 1s");
+            assert!(why.ends_with(&end), "{why}");
+        }
     }
 
     #[test]

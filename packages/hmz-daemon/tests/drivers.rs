@@ -37,7 +37,10 @@ impl Home {
         });
         put(&home.at("answers.json"), &said.to_string());
         let script = format!(
-            "#!/bin/sh\ncase \"$1\" in\n-Pc) cat '{}' ;;\n*) exec python3 '{}' ;;\nesac\n",
+            "#!/bin/sh\ncase \"$1\" in\n\
+             -*Pc) echo \"$1 ${{PYTHONDONTWRITEBYTECODE-unset}}\" >> '{}'; cat '{}' ;;\n\
+             *) exec python3 '{}' ;;\nesac\n",
+            home.at("asked").display(),
             home.at("answers.json").display(),
             double("driver").join("driver.py").display()
         );
@@ -58,14 +61,11 @@ impl Home {
         let mut command = self.env.cmd();
         command
             .env("HMZ_PYTHON", self.at("python"))
-            .env("HMZ_TEST_HEARD", self.at("heard"));
+            .env("HMZ_TEST_HEARD", self.at("heard"))
+            .env_remove("PYTHONDONTWRITEBYTECODE");
         let child = command.arg("run").stdout(Stdio::null()).spawn().unwrap();
-        self.daemon = Some(DaemonGuard(child));
-        let until = Instant::now() + Duration::from_secs(10);
-        while std::os::unix::net::UnixStream::connect(self.env.sock()).is_err() {
-            assert!(Instant::now() < until, "the daemon did not start");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        let daemon = self.daemon.insert(DaemonGuard(child));
+        daemon.comes_up(&self.env.sock());
     }
 
     fn at(&self, name: &str) -> PathBuf {
@@ -153,6 +153,18 @@ fn req_daemon_016_a_driver_is_listed_with_all_its_package_says() {
     assert_eq!(said["said"], "installed one current");
     assert_eq!(said["touched"], expected);
     assert_eq!(said["env_drivers"], json!([expected]));
+
+    // Told to whoever asks, so without what it was signed in with.
+    let record = home.data("envdrivers/one/.installed.json");
+    let kept = std::fs::read_to_string(&record).unwrap();
+    let mut kept: Value = serde_json::from_str(&kept).unwrap();
+    kept["url"] = json!("https://me:key@x.test/r");
+    put(&record, &kept.to_string());
+    let said = client.does("envdrivers.list", json!({}));
+    assert_eq!(
+        said["env_drivers"][0]["installed"]["url"],
+        "https://***@x.test/r"
+    );
 
     let harness = home.at("harness");
     let more = "[driver]\naliases = [\"deux\"]\nagent-mixins = [\"fork\"]\nenvironment = false";
@@ -500,7 +512,7 @@ fn req_daemon_016_a_harness_that_will_not_load_says_why() {
     assert_eq!(error(2), "");
     assert!(error(3).contains("needs depends on x>1, y, which are not installed"));
     assert_eq!(error(4), why);
-    assert!(error(5).starts_with("The driver wrong: its driver.info is not as its contract"));
+    assert!(error(5).starts_with("The driver's driver.info is not as its contract states: "));
 
     // A new process for the next call, of one that is there now; none for what is known.
     std::fs::remove_file(place.join("dies/says.json")).unwrap();
@@ -509,7 +521,8 @@ fn req_daemon_016_a_harness_that_will_not_load_says_why() {
     client.does("harnessdrivers.get", json!({ "id": "fine" }));
     let heard = home.heard();
     let count = |what: &str| heard.iter().filter(|one| *one == what).count();
-    assert_eq!(count("dies driver.hello"), 2);
+    // Once more before it is said not to load, which a process that died does not say yet.
+    assert_eq!(count("dies driver.hello"), 3);
     assert_eq!(
         (count("good driver.hello"), count("good driver.info")),
         (1, 1)
@@ -541,6 +554,16 @@ fn req_daemon_016_an_installed_driver_is_started_anew() {
         (&gone["said"], &gone["removed"]),
         (&json!("one was not installed"), &json!(false))
     );
+}
+
+/// Effects, `process`: the Python is asked what it has without leaving a file of it, by its
+/// arguments and by no variable of a name nobody declared.
+#[test]
+fn the_python_is_asked_without_a_trace() {
+    let home = Home::new();
+    home.client().call("envdrivers.list", json!({}));
+    let asked = std::fs::read_to_string(home.at("asked")).unwrap();
+    assert!(asked.lines().all(|one| one == "-BPc unset"), "{asked}");
 }
 
 /// REQ-DAEMON-018 (No usable interpreter, A driver for another Python).

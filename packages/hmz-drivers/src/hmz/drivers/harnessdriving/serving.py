@@ -2,12 +2,16 @@
 
 What a call names -- a session, a turn -- is claimed on the thread that reads, in the order the
 calls came, and carried out on a thread of its own.
+
+What drives a session is imported with the first that is opened: most processes are started to say
+what their driver is, and the engine is most of what one imports.
 """
 
 from __future__ import annotations
 
 import contextlib
 import dataclasses
+import os
 import shutil
 import threading
 from importlib.resources import files
@@ -19,14 +23,9 @@ from hmz.drivers._internal.peer import Cancelled
 from hmz.flows.wire import METHOD_NOT_FOUND, Fault, Shapes, named
 
 from . import params
-from .asking import Machines
-from .checking import checked
 from .faults import conflict, raised, session_error, unknown, unsupported
 from .listing import Listing
-from .opening import opened
-from .placing import placed
 from .served import Served
-from .turn import Turn
 from .waiting import Turnstile, waited
 
 if TYPE_CHECKING:
@@ -35,7 +34,9 @@ if TYPE_CHECKING:
     from hmz.drivers._internal.hello import Hello
     from hmz.drivers._internal.peer import Call, Peer
 
+    from .asking import Machines
     from .session import Session
+    from .turn import Turn
 
 __all__ = ["ENDING_SECONDS", "Harness"]
 
@@ -88,7 +89,7 @@ class Harness:
         self._served.registers()
         # What the owner sends is all this process knows of accounts and catalogues.
         lent.lends(on=True)
-        self._machines = Machines()
+        self._machines: Machines | None = None
         self._listing = Listing(self._served)
         self._lock = threading.Lock()
         self._sessions: dict[str, _Held] = {}
@@ -227,8 +228,10 @@ class Harness:
         given_up = _either(call.cancelled, held.gone)
 
         def does(asked: params.SessionOpen) -> dict[str, Any]:
+            from .opening import opened
+
             made = opened(
-                self._served, asked, self._peer, self._machines, given_up, origin
+                self._served, asked, self._peer, self._asks(), given_up, origin
             )
             with self._lock:
                 late, twice = bool(given_up), self._is_open(made)
@@ -240,7 +243,7 @@ class Harness:
             if late:
                 raise Fault.cancelled()
             if twice:
-                raise conflict(
+                raise session_error(
                     f"The conversation {made.resumes} is open in another session."
                 )
             return {}
@@ -258,11 +261,20 @@ class Harness:
 
         Two CLIs would write into one conversation.
         """
-        name = made.conversation.named
+        name = made.resumes
         others = [one.session for one in (*self._sessions.values(), *self._closing)]
-        return name is not None and any(
+        return bool(name) and any(
             one is not None and one.conversation.named == name for one in others
         )
+
+    def _asks(self) -> Machines:
+        """What the machines sessions are put on said, one for all of them."""
+        from .asking import Machines
+
+        with self._lock:
+            if self._machines is None:
+                self._machines = Machines()
+            return self._machines
 
     def _held(self, id_: str) -> _Held:
         """The session the owner calls this, open.
@@ -305,6 +317,8 @@ class Harness:
         self._runs(call, shape, run, lets_go=held.ends)
 
     def _moves(self, call: Call) -> None:
+        from .placing import placed
+
         def does(
             session: Session, asked: params.SessionMove, given_up: Cancelled
         ) -> dict[str, Any]:
@@ -373,6 +387,8 @@ class Harness:
     # ------------------------------------------------------------------------- turns
 
     def _starts(self, call: Call) -> None:
+        from .turn import Turn
+
         turn_id = _id(call, "turn_id")
         id_ = _id(call, "session_id")
         held = self._claimed(id_, "taking a turn")
@@ -411,11 +427,12 @@ class Harness:
         self._runs(call, params.TurnSteer, does, lets_go=passes.lets_go)
 
     def _checks(self, call: Call) -> None:
-        self._runs(
-            call,
-            params.AgentCheck,
-            lambda asked: checked(self._served, asked, call.cancelled),
-        )
+        def does(asked: params.AgentCheck) -> dict[str, Any]:
+            from .checking import checked
+
+            return checked(self._served, asked, call.cancelled)
+
+        self._runs(call, params.AgentCheck, does)
 
     # ------------------------------------------------------------------------ ending
 
@@ -447,6 +464,10 @@ class Harness:
 
 def _kills() -> None:
     """Kills every program this process started and left running, and what those did."""
+    try:
+        os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+    except ChildProcessError:
+        return  # it has none, as most that only said what their driver is
     import psutil
 
     for one in psutil.Process().children(recursive=True):

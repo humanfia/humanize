@@ -7,7 +7,6 @@
 //! link tagged with the subscription.
 
 mod attempts;
-pub mod figures;
 mod following;
 mod hosted;
 mod starting;
@@ -23,20 +22,20 @@ use std::time::Duration;
 
 use futures_util::future::join_all;
 use serde_json::Value;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{Notify, oneshot, watch};
 use tokio::time::Instant;
 
+use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::rpc::RpcError;
-use crate::seam::reach::Prices;
 use crate::session::{Session, lock};
 
-use figures::Figures;
 use hosted::ANSWERING;
 
 pub use attempts::{Handing, checked};
 pub use following::{Conversations, Left, Records, Settling};
 pub use hosted::{CLOSED, Hosted};
+use starting::Owed;
 pub use starting::{holding, recorded, running};
 pub use subscription::Subscription;
 
@@ -64,6 +63,12 @@ struct State {
     /// Every start of an epic reserved, by workspace and what it is called: whose it is, and
     /// whether it is being handed to the host.
     attempts: HashMap<Key, (Arc<Subscription>, bool)>,
+    /// Every runner whose record could be neither removed nor emptied, by that and what it says of
+    /// it: killed and settled already, though it reads as neither.
+    settled: HashSet<(PathBuf, Option<i64>, String)>,
+    /// What dead runners left that is still to be settled, by workspace: one task sees to those
+    /// of each, and is told of another that joins them.
+    unsettled: HashMap<String, (Vec<Owed>, Arc<Notify>)>,
     ever: bool,
     /// Whether this daemon is going, and leaves every runner to the next one.
     releasing: bool,
@@ -76,7 +81,6 @@ pub struct Hosts {
     state: Mutex<State>,
     ai: OnceLock<Arc<dyn Conversations>>,
     settling: Mutex<Option<Arc<dyn Settling>>>,
-    prices: OnceLock<Arc<dyn Prices>>,
 }
 
 /// How each of some hosts stands, all asked at once.
@@ -91,7 +95,6 @@ impl Hosts {
             state: Mutex::default(),
             ai: OnceLock::new(),
             settling: Mutex::default(),
-            prices: OnceLock::new(),
         })
     }
 
@@ -104,11 +107,6 @@ impl Hosts {
     /// Has what a dead runner left settled by this: until it is said, that is tried again.
     pub fn settled_by(&self, settling: Arc<dyn Settling>) {
         *lock(&self.settling) = Some(settling);
-    }
-
-    /// Has what epics spent priced by this in their figures: until it is said, nobody prices it.
-    pub fn priced_by(&self, prices: Arc<dyn Prices>) {
-        let _ = self.prices.set(prices);
     }
 
     pub fn listed(&self) -> Vec<Arc<Hosted>> {
@@ -178,7 +176,9 @@ impl Hosts {
                 let (settles, starting) = watch::channel(None);
                 state.starting.insert(key.clone(), starting.clone());
                 let hosts = self.clone();
+                let held = Starting(self.clone(), key.clone(), starting.clone());
                 tokio::spawn(async move {
+                    let _held = held;
                     let _ = settles.send(Some(hosts.comes_up(&key).await));
                 });
                 starting
@@ -280,7 +280,7 @@ impl Hosts {
         if let Some(ai) = self.ai.get().filter(|_| hosted.is_ai()).cloned() {
             tokio::spawn(async move {
                 if let Err(why) = ai.again(&hosted).await {
-                    eprintln!("hmz-daemon: {} is not followed: {why:#}", hosted.slot);
+                    logs(format_args!("{} is not followed: {why:#}", hosted.slot));
                 }
             });
         }
@@ -337,11 +337,6 @@ impl Hosts {
         true
     }
 
-    /// The figures of a frontend that asked for them.
-    fn figures(&self) -> Figures {
-        Figures::new(self.prices.get().cloned())
-    }
-
     /// Lets go of every host, as this daemon goes, leaving each running for the next one.
     pub fn release_all(&self) {
         let held = {
@@ -351,6 +346,21 @@ impl Hosts {
         };
         for one in held {
             one.peer.close();
+        }
+    }
+}
+
+/// A start under way, whose slot is let go of however it ends, a panic among them.
+struct Starting(Arc<Hosts>, Key, Started);
+
+impl Drop for Starting {
+    fn drop(&mut self) {
+        let mut state = lock(&self.0.state);
+        // Not another's, begun since this one was settled.
+        let own = state.starting.get(&self.1);
+        if own.is_some_and(|one| one.same_channel(&self.2)) {
+            state.starting.remove(&self.1);
+            state.since = Some(Instant::now());
         }
     }
 }

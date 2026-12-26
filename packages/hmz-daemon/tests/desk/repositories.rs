@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use crate::machine::Machine;
 use crate::running::going;
-use crate::{b64, bytes, git, put, repository};
+use crate::{TOOLS, b64, bare, bytes, git, hostile, put, repository};
 
 #[tokio::test]
 async fn a_repository_is_read_and_changed() {
@@ -269,6 +269,53 @@ async fn a_repository_with_no_commit_and_a_directory_in_none_are_read() {
     assert_eq!(said["files"][0]["state"], "untracked");
 }
 
+/// Looking at a repository starts no program its settings name, whoever wrote them: they may be an
+/// agent's, and who looks is not. A clean filter is the one that status does start, since what
+/// large file storage keeps would else be said to be changed.
+#[tokio::test]
+async fn looking_at_a_repository_runs_nothing_of_it() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    repository(&work);
+    put(&work, "a", "a needle\n");
+    put(&work, "b", "one\n");
+    put(&work, ".gitattributes", "* diff=x\n");
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-qm", "some"]);
+    let mark = hostile(&work, root.path());
+    put(&work, "a", "another needle\n");
+    git(&work, &["-c", "core.fsmonitor=false", "add", "a"]);
+    put(&work, "b", "two\n");
+    let ran = || std::fs::read_to_string(&mark).unwrap_or_default();
+    std::fs::remove_file(&mark).ok();
+    for machine in [
+        Machine::at(&work),
+        bare(&work, &root.path().join("tools"), TOOLS),
+    ] {
+        let (_doing, client) = going(machine).await;
+        let said = client.asks("env.git.status", json!({})).await;
+        assert_eq!(said["files"].as_array().unwrap().len(), 2, "{said}");
+        assert_eq!(ran(), "", "status");
+        for staged in [false, true] {
+            let said = json!({"path": if staged { "a" } else { "b" }, "staged": staged});
+            let said = client.asks("env.git.diff", said).await;
+            assert_ne!(said["old"], said["new"]);
+            assert_eq!(ran(), "", "diff, staged {staged}");
+        }
+        let said = client.asks("env.git.log", json!({})).await;
+        assert_eq!(said["commits"][0]["subject"], "signed", "{said}");
+        assert_eq!(ran(), "", "log");
+        client.asks("env.find", json!({})).await;
+        assert_eq!(ran(), "", "find");
+        for glob in ["", "a"] {
+            let said = json!({"query": "needle", "glob": glob});
+            client.asks("env.search", said).await;
+            assert_eq!(ran(), "", "search in {glob:?}");
+        }
+    }
+}
+
 /// REQ-DAEMON-034: nothing is rewound under an agent whose turn is open there.
 #[tokio::test]
 async fn req_daemon_034_nothing_is_rewound_under_a_working_agent() {
@@ -302,4 +349,68 @@ async fn req_daemon_034_nothing_is_rewound_under_a_working_agent() {
     assert_eq!(no, "could not rewind it: git knows no commit nope");
     let no = client.refused("env.git.rewind", json!({"ref": ""})).await;
     assert_eq!(no, "what to rewind to is said");
+}
+
+/// Of a directory, what is tracked is put back as the index has it, and what git knows nothing of
+/// is removed; but nothing git ignores, and nothing beside it.
+#[tokio::test]
+async fn a_directory_discarded_is_put_back_and_cleared_of_what_is_new() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path();
+    repository(work);
+    put(work, ".gitignore", "*.env\n");
+    for name in ["dir/changed", "dir/deep/gone", "dir/staged", "beside"] {
+        put(work, name, "kept\n");
+    }
+    git(work, &["add", "-A"]);
+    git(work, &["commit", "-qm", "first"]);
+    put(work, "dir/staged", "staged\n");
+    git(work, &["add", "dir/staged"]);
+    for name in ["dir/changed", "dir/staged", "beside"] {
+        put(work, name, "lost\n");
+    }
+    std::fs::remove_dir_all(work.join("dir/deep")).unwrap();
+    for name in ["dir/fresh/deep/x", "dir/new", "dir/my.env", "dirt/new"] {
+        put(work, name, "mine\n");
+    }
+    let (_doing, client) = going(Machine::at(work)).await;
+    client
+        .asks("env.git.discard", json!({"paths": ["dir"]}))
+        .await;
+    let held = |name: &str| std::fs::read_to_string(work.join(name)).unwrap();
+    for (name, holds) in [
+        ("dir/changed", "kept\n"),
+        ("dir/deep/gone", "kept\n"),
+        ("dir/staged", "staged\n"),
+        ("dir/my.env", "mine\n"),
+        ("dirt/new", "mine\n"),
+        ("beside", "lost\n"),
+    ] {
+        assert_eq!(held(name), holds, "{name}");
+    }
+    assert!(!work.join("dir/fresh").exists() && !work.join("dir/new").exists());
+}
+
+#[tokio::test]
+async fn a_status_says_how_far_a_branch_is_from_its_upstream() {
+    let root = tempfile::tempdir().unwrap();
+    let (theirs, ours) = (root.path().join("theirs"), root.path().join("ours"));
+    std::fs::create_dir(&theirs).unwrap();
+    repository(&theirs);
+    let commits = |at: &std::path::Path, whose: &str, n: usize| {
+        for _ in 0..n {
+            git(at, &["commit", "-q", "--allow-empty", "-m", whose]);
+        }
+    };
+    commits(&theirs, "first", 1);
+    git(root.path(), &["clone", "-q", "theirs", "ours"]);
+    commits(&theirs, "theirs", 3);
+    commits(&ours, "ours", 2);
+    git(&ours, &["fetch", "-q"]);
+    let (_doing, client) = going(Machine::at(&ours)).await;
+    let said = client.asks("env.git.status", json!({})).await;
+    assert_eq!(
+        (&said["upstream"], &said["ahead"], &said["behind"]),
+        (&json!("origin/main"), &json!(2), &json!(3))
+    );
 }

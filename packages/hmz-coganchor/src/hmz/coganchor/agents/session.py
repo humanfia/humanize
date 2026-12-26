@@ -1699,8 +1699,10 @@ class SessionBase(ABC):
                 if why := self._cutting() or answered.cut:
                     self._short(why, answered.text)
                     answered = replace(answered, cut=why)
-                if self._taken_up and self._id not in agent._opened:
-                    # Its first turn here, which opened nothing: as one that did is noted.
+                if self._taken_up:
+                    # Its first turn here, which opened nothing: noted as one that did is.
+                    self._tells(self.id, strictly=True)
+                    self._taken_up = False
                     self._told_of(self.id)
                 yield answered
 

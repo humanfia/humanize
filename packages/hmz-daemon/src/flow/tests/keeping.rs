@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::bench::{Bench, Said, Wire, agent, env, spec};
 use super::resume::jsons;
-use crate::epic::{HEADER, Making, events, journal, picks_up, replayable};
+use crate::epic::{HEADER, Making, PICKING, events, journal, picks_up, replayable};
 use crate::flow::journal::{Journal, Past, RESUME};
 use crate::flow::scan;
 use crate::seam::Failure;
@@ -33,7 +33,7 @@ where
     (ran, running.at().unwrap_or_default())
 }
 
-fn said(at: &Path, event: &str) -> Value {
+pub fn said(at: &Path, event: &str) -> Value {
     let all = events(&journal(at));
     let found = all.into_iter().rfind(|one| one["event"] == *event);
     Value::Object(found.expect("it is said"))
@@ -92,10 +92,8 @@ async fn a_run_is_picked_up_from_the_records_of_this_machine() {
     .await;
     assert_eq!(ended.unwrap_err().kind, "Raised");
     let how = said(&first, "ended");
-    assert_eq!(
-        (&how["how"], &how["error"]),
-        (&json!("failed"), &json!("Raised"))
-    );
+    // What is no exception of `hmz.flows` has no class to say.
+    assert_eq!((&how["how"], how.get("error")), (&json!("failed"), None));
     assert!(picks_up(&bench.places(), &first));
 
     bench.launch.resume = Some(first.clone());
@@ -120,9 +118,47 @@ async fn a_run_is_picked_up_from_the_records_of_this_machine() {
     );
     assert!(picks_up(&bench.places(), &next));
 
+    // Nor is an epic made where those beside the one to pick up cannot be held still.
+    bench.launch.resume = Some(next.clone());
+    let held_by = next.parent().unwrap().join(PICKING);
+    std::fs::remove_file(&held_by).unwrap();
+    std::fs::create_dir(&held_by).unwrap();
+    let (unheld, none) = ran(&bench, |_| async { panic!("never run") }).await;
+    let (why, name) = (unheld.unwrap_err(), next.file_name().unwrap());
+    let says = format!("{} cannot be resumed: ", name.display());
+    assert!(why.message.starts_with(&says), "{why}");
+    assert_eq!((why.code, none), (Some(409), PathBuf::new()));
+    std::fs::remove_dir(&held_by).unwrap();
+    bench.launch.resume = Some(first.clone());
+
     let (again, none) = ran(&bench, |_| async { panic!("never run") }).await;
     assert_eq!(again.unwrap_err().code, Some(409));
     assert_eq!(none, PathBuf::new());
+
+    // One refused before its flow was called holds all that it was to go on from, and so does one
+    // that was to pick that up.
+    let serves = std::mem::take(&mut *lock(&bench.envs.capabilities));
+    let mut last = next;
+    for _ in 0..2 {
+        bench.launch.resume = Some(last.clone());
+        let (refused, held) = ran(&bench, |_| async { panic!("never run") }).await;
+        assert_eq!(refused.unwrap_err().kind, "CapabilityMissing");
+        let how = said(&held, "ended");
+        assert_eq!(
+            (&how["how"], &how["error"]),
+            (&json!("failed"), &json!("CapabilityMissing"))
+        );
+        assert!(!picks_up(&bench.places(), &last) && picks_up(&bench.places(), &held));
+        last = held;
+    }
+    *lock(&bench.envs.capabilities) = serves;
+    bench.launch.resume = Some(last);
+    let top = bench.launch.spec.clone();
+    let (ended, _) = ran(&bench, |wire: Wire| async move {
+        Ok(json!({"value": wire.begins(&top).await?["state"]}))
+    })
+    .await;
+    assert_eq!(ended.unwrap(), Outcome::Done(json!({"n": "NaN"})));
 }
 
 /// REQ-DAEMON-014: the record of an epic says what it was asked for, and the run what is left.

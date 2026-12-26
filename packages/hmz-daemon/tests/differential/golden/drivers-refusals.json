@@ -155,7 +155,7 @@
   {
    "error": {
     "code": 400,
-    "message": "later runs on Python <3, and Humanize runs on 3.14.4"
+    "message": "later runs on Python <3, and Humanize runs on <version>"
    },
    "method": "envdrivers.install",
    "params": {

@@ -15,6 +15,7 @@ use super::epic::Epic;
 use super::failing::failure;
 use super::scan;
 use super::tree::{Call, Writes};
+use crate::lifecycle::logs;
 use crate::seam::Failure;
 use crate::seam::record::Ending;
 use crate::session::lock;
@@ -48,6 +49,10 @@ impl Epic {
             return Err(failure(ErrorKind::Conflict, why));
         };
         if !self.ended(&call) {
+            if self.ending.is_cancelled() {
+                // Ended for the flow, as the run was: it is as the worker asks.
+                return Ok(());
+            }
             let why = format!("{}: the call has ended already", flow.canonical);
             return Err(failure(ErrorKind::Conflict, why));
         }
@@ -62,7 +67,7 @@ impl Epic {
             _ = releasing => {}
             () = self.parts.clock.sleep(REAP) => {
                 let canonical = &flow.canonical;
-                eprintln!("hmz-daemon: {canonical}: cleaning up took longer than 30 s; it goes on");
+                logs(format_args!("{canonical}: cleaning up took longer than 30 s; it goes on"));
             }
         }
         Ok(())
@@ -73,19 +78,29 @@ impl Epic {
         if let Some(journal) = self.journal.get() {
             journal.end(call.journaled, ok);
         }
+        let out = !ok && {
+            let live = lock(&call.live);
+            live.expired || live.spent_out
+        };
+        // Whoever called it meets the same, and ends by it where nothing of its own catches it.
+        if let Some(above) = call.parent.as_ref().filter(|_| out) {
+            above.runs_out();
+        }
         let Writes::Own(record) = lock(&call.writes).clone() else {
             return;
         };
         let how = if ok {
             Ending::Done
-        } else if lock(&call.live).expired || self.stopping.is_cancelled() {
+        } else if out || self.stopping.is_cancelled() {
             Ending::Stopped
         } else {
             // What it raised is the worker's own, which says only that it did.
             Ending::Failed(String::new())
         };
         if let Err(why) = record.end(how) {
-            eprintln!("hmz-daemon: the end of a flow could not be written down: {why}");
+            logs(format_args!(
+                "the end of a flow could not be written down: {why}"
+            ));
         }
     }
 
@@ -100,7 +115,7 @@ impl Epic {
             Some(flow) => flow.canonical.clone(),
             None => self.canonical().to_owned(),
         };
-        let (clock, talk, call) = (self.parts.clock.clone(), self.talk.clone(), call.clone());
+        let (clock, talk, call) = (self.parts.clock.clone(), self.talk().clone(), call.clone());
         tokio::spawn(async move {
             let left = until.saturating_duration_since(clock.now());
             let mut passing = clock.sleep(left);

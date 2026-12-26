@@ -114,6 +114,8 @@ pub struct ToolAnswer {
 /// What answers one moment of a session.
 #[async_trait]
 pub trait Hook: Send + Sync {
+    /// A failure stops the turn the moment came in, which fails with it as it is; where that turn
+    /// is over, it stops no other.
     async fn fire(
         &self,
         session: Arc<dyn AgentSession>,
@@ -185,6 +187,8 @@ pub struct Opened {
     pub placement: Option<Placement>,
     /// Where its harness ran, for work on another machine: `local`, `env` or a machine; or "".
     pub harness: String,
+    /// What it may touch, where that is known.
+    pub permission: Option<Permission>,
 }
 
 /// Whoever follows the sessions of a run as they work.
@@ -316,6 +320,21 @@ pub struct Admitted {
     pub said: Result<AgentCheckResult, Failure>,
 }
 
+/// A turn at an effort of its own, as it is asked about before anything is opened for it.
+#[derive(Clone)]
+pub struct Rung {
+    pub effort: String,
+    pub prompt: String,
+    pub permission: Permission,
+    /// How the tools of its role are offered: `mcp`, `cli`, both or neither.
+    pub modes: BTreeSet<String>,
+    /// The session it is a turn of, or the one that one is yet to be forked from; None where
+    /// neither is open.
+    pub session: Option<Arc<dyn AgentSession>>,
+    /// Whether that is the one to be forked.
+    pub forking: bool,
+}
+
 /// One coding agent, which sessions are opened of.
 #[async_trait]
 pub trait AgentDriver: Send + Sync {
@@ -323,6 +342,10 @@ pub trait AgentDriver: Send + Sync {
     fn name(&self) -> &str;
     /// The harness, by its driver's id.
     fn harness(&self) -> &str;
+    /// The name its CLI is known by: its harness's own, or the one it was added by hand under.
+    fn cli(&self) -> &str {
+        self.harness()
+    }
     fn model(&self) -> &str;
     /// The effort in the harness's own words, or "" for its default.
     fn effort(&self) -> &str;
@@ -347,6 +370,23 @@ pub trait AgentDriver: Send + Sync {
     async fn check(&self, _asked: &Admission) -> Result<Vec<Admitted>, Failure> {
         let why = format!("{} says nothing before it is started.", self.harness());
         Err(Failure::new("UnsupportedOperation", why))
+    }
+
+    /// Refuses an effort its harness has no word for, saying which it has.
+    async fn words(&self, _effort: &str) -> Result<(), Failure> {
+        Ok(())
+    }
+
+    /// Refuses a turn at an effort that no route of its nous could take it at. Starts no session
+    /// and spends nothing.
+    async fn reaches(&self, _asked: &Rung) -> Result<(), Failure> {
+        Ok(())
+    }
+
+    /// The same of where its first turn is taken alone, which waits for no other harness.
+    async fn starts(&self, asked: &Admission) -> Result<Admitted, Failure> {
+        let first = self.check(asked).await?.into_iter().next();
+        first.ok_or_else(|| Failure::new("InternalError", "An agent has a route of its own."))
     }
 
     /// Opens a conversation. The leaf of `HarnessError` says why one cannot be.

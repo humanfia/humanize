@@ -1,4 +1,6 @@
 //! `hmz-daemon`: Pure Rust single-executable Humanize daemon & pure-protocol plugin supervisor.
+// `lifecycle::logs` instead: that panics where the log cannot be written.
+#![deny(clippy::print_stderr)]
 
 pub mod accounts;
 pub mod aichan;

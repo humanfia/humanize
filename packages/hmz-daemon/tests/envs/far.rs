@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use hmz_daemon::seam::Failure;
 use hmz_daemon::seam::env::{Command, EntryKind, EnvDriver};
@@ -15,13 +15,21 @@ use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 
 use crate::controller::{Double, Over, gone};
-use crate::home::{Home, ends, says};
+use crate::home::{Home, ends, reads, says, soon};
 
-/// The machine `b` is there whoever opens it, and `m` is brought up by its driver.
+/// The machine `b` is there whoever opens it, and so are `c`, which is another, and `s`, whose
+/// directories are this machine's. `m` is brought up by its driver.
 const MACHINES: &str = r#"
 [runtimes.double.b.sandbox]
 target = "ssh://box"
 managed = false
+[runtimes.double.c.sandbox]
+target = "ssh://crate"
+managed = false
+[runtimes.double.s.sandbox]
+target = "ssh://box"
+managed = false
+mirrored = true
 [runtimes.double.m.sandbox]
 target = "ssh://box"
 path = ["/opt/bin"]
@@ -29,22 +37,29 @@ path = ["/opt/bin"]
 target = "exec"
 "#;
 
-struct There {
-    home: Home,
-    double: Arc<Double>,
-    env: Arc<dyn EnvDriver>,
+pub struct There {
+    pub home: Home,
+    pub double: Arc<Double>,
+    pub env: Arc<dyn EnvDriver>,
 }
 
-async fn there(machine: &str) -> There {
+/// A home, and the machines of it, whose users keep their state in a directory of their own.
+pub fn machines() -> (Home, Arc<Double>) {
     let double = Arc::<Double>::default();
     let over: Arc<dyn Controller> = Arc::new(Over(double.clone()));
     let home = Home::with(MACHINES, Some(over));
+    *double.state.lock().unwrap() = Some(home.work().with_file_name("theirs"));
+    (home, double)
+}
+
+pub async fn there(machine: &str) -> There {
+    let (home, double) = machines();
     let env = home.envs.open(&home.spec(machine)).await.unwrap();
     There { home, double, env }
 }
 
 impl There {
-    fn at(&self, name: &str) -> PathBuf {
+    pub fn at(&self, name: &str) -> PathBuf {
         self.home.work().join(name)
     }
 
@@ -329,21 +344,30 @@ async fn a_terminal_nobody_reads_is_held_there() {
     ];
     let argv = argv.map(str::to_owned).to_vec();
     let pty = there.env.pty(Some(argv), 80, 24).await.unwrap();
-    assert_eq!(pty.wait().await, 0);
-
-    let mut held = Vec::new();
-    loop {
-        let read = pty.read().await;
-        if read.is_empty() {
-            break;
+    let holds = || there.double.asked("exec.hold");
+    let holds = || {
+        holds()
+            .iter()
+            .map(|one| one["held"] == true)
+            .collect::<Vec<_>>()
+    };
+    soon(async {
+        while holds() != [true] {
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        held.extend(read);
-    }
+    })
+    .await;
+    let over = tokio::time::timeout(Duration::from_millis(100), pty.wait()).await;
+    assert!(over.is_err(), "it ended with what it wrote unread");
+
+    let held = soon(reads(&pty)).await;
+    assert_eq!(pty.wait().await, 0);
 
     assert_eq!(held.iter().filter(|one| **one == b'x').count(), 3_000_000);
     assert!(held.ends_with(b"end\r\n"));
-    let holds = there.double.asked("exec.hold");
-    assert_eq!(holds[0]["held"], true);
+    // Each time it was held, it was let go on.
+    let each: Vec<_> = holds().chunks(2).map(<[bool]>::to_vec).collect();
+    assert!(each.iter().all(|one| one == &[true, false]), "{each:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -364,8 +388,14 @@ async fn closing_kills_what_runs_there_and_lets_go_of_every_anchor() {
         "{why}"
     );
     ends(pid).await;
+    // The one of what was killed is let go of beside what is waited for here.
     let opened = there.double.asked("anchors.open").len();
-    assert_eq!(there.double.asked("anchors.close").len(), opened);
+    let closed = || there.double.asked("anchors.close").len();
+    let until = Instant::now() + Duration::from_secs(10);
+    while closed() < opened && Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(closed(), opened);
     assert!(there.env.read("file").await.is_err());
     assert!(!there.env.available());
 }

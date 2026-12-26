@@ -1,6 +1,7 @@
 //! Machines reached through the real controller: this one, and this one again under another
 //! home, reached by a command.
 
+use std::os::unix::fs::DirBuilderExt;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -78,6 +79,24 @@ async fn one_controller_serves_everybody_who_starts_one() {
     drop(sessions);
     home.client().open().await.unwrap();
     assert_eq!(home.pid(), Some(pid));
+}
+
+// A socket's address holds no path as long as this, however the controller is started or found.
+#[tokio::test]
+async fn a_controller_is_reached_however_deep_the_machine_directory() {
+    let mut home = Home::real();
+    let above = home.places.machine.with_file_name("d".repeat(104));
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&above)
+        .unwrap();
+    home.places.machine = above.join("hmz");
+    for _ in 0..2 {
+        let session = within(home.client().open()).await.unwrap();
+        let able = session.call("fence.able", json!({})).await.unwrap();
+        assert_eq!(able["fs"], true);
+    }
+    assert!(home.pid().is_some());
 }
 
 // REQ-COGANCHOR-006

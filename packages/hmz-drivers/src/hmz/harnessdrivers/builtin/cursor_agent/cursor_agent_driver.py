@@ -12,14 +12,15 @@ tallies nothing as a run goes.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from hmz.drivers._internal.model.accounts import Asked, Way
 from hmz.harnessdrivers import Launcher, Listing, Mirroring, Profile, Sign
 from hmz.harnessdrivers.builtin.grok.grok_driver import PROFILE as _GROK
 from hmz.harnessdrivers.builtin.grok.grok_driver import installed as _grok_installed
 
-from .agent import CursorAgent, CursorAgentConfig, grok_backed
-from .listing import catalogue
+if TYPE_CHECKING:
+    from .agent import CursorAgent, CursorAgentConfig
 
 #: Where Grok Build keeps itself, which is where a `cursor-agent` it installed keeps its
 #: sign-in, its sessions and the versions of its binary: Cursor became Grok Build on
@@ -92,6 +93,7 @@ PROFILE = Profile(
     # it trusts. The rest of a project's directory is not a session's: it is the trust
     # itself, and the socket its worker listens on.
     sessions=("chats", "projects/*/agent-transcripts"),
+    counts=("cache_read", "cache_write", "input", "output"),
     efforts=_LADDER,
     # Both tiers, under the layout every one of these CLIs reads a skill in. It reads
     # several other CLIs' directories too, and those are theirs rather than this one's.
@@ -186,6 +188,8 @@ def _installed(program: str, shebang: tuple[str, ...]) -> list[str]:
       is, or for a `cursor-agent` that is Grok Build's, whether or not it is there yet, as
       Grok Build's own driver says it; asked with no program, both wherever they might be.
     """
+    from .agent import grok_backed
+
     versions = Path.home() / ".local" / "share" / "cursor-agent" / "versions"
     grok = _grok_installed(program, shebang)
     backed = grok_backed(program)
@@ -199,11 +203,25 @@ class CursorAgentDriver:
     """The harness driver its `hmz.toml` names: the profile, the agent and its config."""
 
     profile = PROFILE
-    agent = CursorAgent
-    config = CursorAgentConfig
+
+    @property
+    def agent(self) -> type[CursorAgent]:
+        """The class driving it, imported with the engine it is written on."""
+        from .agent import CursorAgent
+
+        return CursorAgent
+
+    @property
+    def config(self) -> type[CursorAgentConfig]:
+        """What that is built from."""
+        from .agent import CursorAgentConfig
+
+        return CursorAgentConfig
 
     def listing(self) -> Listing:
         """How `cursor-agent` is asked which models it runs: `--list-models`, read."""
+        from .listing import catalogue
+
         return Listing(read=catalogue)
 
     def mirroring(self) -> Mirroring:

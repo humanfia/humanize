@@ -7,16 +7,7 @@ use serde_json::{Map, Value, json};
 use super::{By, Done, Host, No};
 use crate::desk::{Tells, outside};
 use crate::seam::env::EnvDriver;
-use crate::seam::run::{Derived, HeldEnv, Running};
 use crate::session::lock;
-
-fn held_by(run: &dyn Running) -> Vec<(HeldEnv, Derived)> {
-    let derived = |one: HeldEnv| {
-        let derived = run.derived(&one);
-        (one, derived)
-    };
-    run.envs().into_iter().map(derived).collect()
-}
 
 impl Host {
     /// Says the environments of the run in view as they stand.
@@ -32,7 +23,7 @@ impl Host {
             (shown, run.map(|run| (run.driven.running(), run.is_chat())))
         };
         // A chat holds one as soon as it has begun, and none is one it is past holding.
-        let held = going.as_ref().map(|(run, _)| held_by(&**run));
+        let held = going.as_ref().map(|(run, _)| run.envs());
         let is_chat = going.as_ref().is_some_and(|one| one.1);
         let held = held.filter(|held| !(is_chat && held.is_empty()));
         let envs = self.desk.refresh(number, held, going.is_some());
@@ -66,7 +57,7 @@ impl Host {
             };
             while going() && spoke.changed().await.is_ok() {}
         };
-        let envs = outside::roots(held_by(&*run));
+        let envs = outside::roots(run.roots());
         // Each holds its workspace from its start on.
         if envs.is_empty() {
             return Err(No::with(409, outside::NO_FLOW));

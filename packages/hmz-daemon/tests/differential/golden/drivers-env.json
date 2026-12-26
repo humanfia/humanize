@@ -189,7 +189,7 @@
      },
      {
       "at": "<root>/data/hmz/envdrivers/later",
-      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+      "why": "later runs on Python <3, and Humanize runs on <version>"
      }
     ]
    },
@@ -402,7 +402,7 @@
      },
      {
       "at": "<root>/data/hmz/envdrivers/later",
-      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+      "why": "later runs on Python <3, and Humanize runs on <version>"
      }
     ],
     "touched": {
@@ -626,7 +626,7 @@
      },
      {
       "at": "<root>/data/hmz/envdrivers/later",
-      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+      "why": "later runs on Python <3, and Humanize runs on <version>"
      }
     ],
     "touched": {
@@ -928,7 +928,7 @@
      },
      {
       "at": "<root>/data/hmz/envdrivers/later",
-      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+      "why": "later runs on Python <3, and Humanize runs on <version>"
      },
      {
       "at": "<root>/project/.hmz/envdrivers/mine it's",
@@ -1156,7 +1156,7 @@
      },
      {
       "at": "<root>/data/hmz/envdrivers/later",
-      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+      "why": "later runs on Python <3, and Humanize runs on <version>"
      }
     ]
    },
@@ -1335,7 +1335,7 @@
      },
      {
       "at": "<root>/data/hmz/envdrivers/later",
-      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+      "why": "later runs on Python <3, and Humanize runs on <version>"
      }
     ]
    },
@@ -1514,7 +1514,7 @@
      },
      {
       "at": "<root>/data/hmz/envdrivers/later",
-      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+      "why": "later runs on Python <3, and Humanize runs on <version>"
      }
     ]
    },
@@ -1693,7 +1693,7 @@
      },
      {
       "at": "<root>/data/hmz/envdrivers/later",
-      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+      "why": "later runs on Python <3, and Humanize runs on <version>"
      }
     ]
    },
@@ -1883,7 +1883,7 @@
      },
      {
       "at": "<root>/data/hmz/envdrivers/later",
-      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+      "why": "later runs on Python <3, and Humanize runs on <version>"
      }
     ]
    },

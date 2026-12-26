@@ -1,11 +1,11 @@
 //! A turn in flight: what puts words into it, and what stops it.
 
 use std::collections::HashSet;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use tokio_util::sync::CancellationToken;
 
-use super::seat::Live;
+use super::seat::{Live, Seat};
 use crate::seam::Failure;
 use crate::session::lock;
 
@@ -38,6 +38,8 @@ struct State {
     why: Option<&'static str>,
     /// Whether it takes no more words.
     done: bool,
+    /// Whether what it answers is settled, which nothing that fails after changes.
+    answered: bool,
 }
 
 impl State {
@@ -54,7 +56,7 @@ pub(super) struct Flight {
     /// Whoever asked for it no longer waits for it.
     gone: CancellationToken,
     /// The conversations it was tried in.
-    tried: Mutex<HashSet<String>>,
+    tried: Mutex<Vec<Arc<Seat>>>,
     /// The ids of its attempts.
     attempts: Mutex<HashSet<String>>,
 }
@@ -91,9 +93,12 @@ impl Flight {
     }
 
     pub fn runs(&self, running: Option<Running>) {
-        let mut state = lock(&self.state);
-        state.given |= running.is_some();
-        state.running = running;
+        lock(&self.state).running = running;
+    }
+
+    /// Notes that an agent has the prompt of the round going.
+    pub fn gives(&self) {
+        lock(&self.state).given = true;
     }
 
     /// Whether the prompt of the round going was given to an agent.
@@ -106,13 +111,28 @@ impl Flight {
     }
 
     /// Whether a conversation was tried in this turn before; it has been from now on.
-    pub fn tries(&self, conversation: &str) -> bool {
-        !lock(&self.tried).insert(conversation.to_owned())
+    pub fn tries(&self, conversation: &Arc<Seat>) -> bool {
+        let mut tried = lock(&self.tried);
+        let before = tried.iter().any(|one| Arc::ptr_eq(one, conversation));
+        if !before {
+            tried.push(conversation.clone());
+        }
+        before
     }
 
     /// Notes an attempt of it, before it is asked for.
     pub fn attempts(&self, turn_id: &str) {
         lock(&self.attempts).insert(turn_id.to_owned());
+    }
+
+    /// What it fails with where its conversation is lost: whether any attempt of it was asked for
+    /// before, and what the last failed with.
+    pub fn loses(&self, mut why: Failure, went: Option<Failure>) -> Failure {
+        if let Some(lost) = &mut why.lost {
+            lost.asked = !lock(&self.attempts).is_empty();
+            lost.went = went.map(Box::new);
+        }
+        why
     }
 
     /// Whether an attempt is one of it.
@@ -137,15 +157,22 @@ impl Flight {
         lock(&self.state).interrupted
     }
 
-    /// Stops the turn for what a hook of it failed with.
-    pub fn fails(&self, why: Failure) {
+    /// Stops the turn for what a hook of it failed with; or false, where it was answered already.
+    pub fn fails(&self, why: Failure) -> bool {
         let mut state = lock(&self.state);
+        if state.answered {
+            return false;
+        }
         state.raised.get_or_insert(why);
-        Self::cuts(&mut state, "a hook failed");
+        Self::cuts(&mut state, INTERRUPTED);
+        true
     }
 
-    pub fn raised(&self) -> Option<Failure> {
-        lock(&self.state).raised.clone()
+    /// Settles what it answers: what the first of its hooks to fail did, where any has by now.
+    pub fn answers(&self) -> Option<Failure> {
+        let mut state = lock(&self.state);
+        state.answered = true;
+        state.raised.clone()
     }
 
     pub fn is_stopped(&self) -> bool {

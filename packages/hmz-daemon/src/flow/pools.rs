@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use async_trait::async_trait;
 use hmz_wire::flow::{Amounts, EnvHandle, EnvRole, ErrorKind, PoolHandle, PoolRole};
+use hmz_wire::pyjson::quoted;
 use tokio::sync::{Notify, oneshot};
 
 use super::epic::Epic;
@@ -13,6 +14,7 @@ use super::failing::failure;
 use super::held::{Place, View};
 use super::letting::Handed;
 use super::mixins;
+use super::opening::is_of_the_machine;
 use super::roles::{meets, serves};
 use super::tree::{Call, Releasable};
 use crate::seam::Failure;
@@ -23,8 +25,9 @@ use crate::session::lock;
 pub struct Pool {
     /// The role it was given for: its totals hold every call.
     pub role: PoolRole,
-    /// Its machines, as `-e` spells them.
-    pub spec: String,
+    /// The machine it is on, as `-e` spells it: where nobody gave it one, those it may be on, in
+    /// order, until the first that holds what is acquired of it is the only one left.
+    on: tokio::sync::Mutex<Vec<String>>,
     held: Mutex<Amounts>,
     roomier: Notify,
 }
@@ -65,10 +68,10 @@ impl Drop for Share {
 }
 
 impl Pool {
-    pub fn new(role: PoolRole, spec: String) -> Arc<Self> {
+    pub fn new(role: PoolRole, on: Vec<String>) -> Arc<Self> {
         Arc::new(Self {
             role,
-            spec,
+            on: tokio::sync::Mutex::new(on),
             held: Mutex::default(),
             roomier: Notify::new(),
         })
@@ -286,7 +289,7 @@ impl Epic {
             role: view.role.name.clone(),
             chain: format!("{}@{}{at}", root.driver(), root.provider()),
         };
-        self.lists(&env, None, true);
+        self.lists(&env, true);
         Ok(self.hands_env(&env, &view.call))
     }
 
@@ -297,25 +300,13 @@ impl Epic {
         call: Arc<Call>,
         share: Share,
     ) -> Result<Arc<Lease>, Failure> {
-        let pool = share.pool.clone();
-        let root = self.opens_for(call.canonical(), &pool.spec, &role).await?;
         // Its machine may be drawn on by another epic, or by another pool of this one.
         let epic = self.record.get().and_then(|one| one.path().file_name());
         let epic = epic.map(|one| one.to_string_lossy()).unwrap_or_default();
         let scratch = format!("hmz-pool-{name}-{epic}-{}", self.number());
-        let canonical = call.canonical();
-        let made = async {
-            serves(canonical, &role, &*root)?;
-            meets(canonical, &role, &*root)?;
-            root.scratch(&scratch).await
-        };
-        let driver = match made.await {
-            Ok(driver) => driver,
-            Err(why) => {
-                root.close().await;
-                return Err(why);
-            }
-        };
+        let pool = share.pool.clone();
+        let made = self.made_on(&pool, name, call.canonical(), &role, &scratch);
+        let (root, driver) = made.await?;
         Ok(Arc::new_cyclic(|me| Lease {
             me: me.clone(),
             epic: self.me.clone(),
@@ -326,5 +317,68 @@ impl Epic {
             released: AtomicBool::new(false),
             share: Mutex::new(Some(share)),
         }))
+    }
+
+    /// A scratch directory on the machine a pool is on, and that machine. One that may be on
+    /// several is on the first that holds this, whatever is acquired of it from then on; where
+    /// none does, it may still be on any of them.
+    async fn made_on(
+        &self,
+        pool: &Pool,
+        name: &str,
+        canonical: &str,
+        role: &EnvRole,
+        scratch: &str,
+    ) -> Result<(Arc<dyn EnvDriver>, Arc<dyn EnvDriver>), Failure> {
+        let mut on = pool.on.lock().await;
+        if let [only] = &on[..] {
+            let only = only.clone();
+            // Settled: as many are brought up at once as there is room for.
+            drop(on);
+            return self.made_at(&only, canonical, role, scratch).await;
+        }
+        let (mut refused, mut last) = (Vec::new(), None);
+        for at in on.iter() {
+            match self.made_at(at, canonical, role, scratch).await {
+                Ok(made) => {
+                    if !refused.is_empty() {
+                        self.notices(&format!("{}; using {at}", refused.join("; ")));
+                    }
+                    *on = vec![at.clone()];
+                    return Ok(made);
+                }
+                Err(why) if is_of_the_machine(&why) => {
+                    refused.push(format!("{at} cannot hold {}: {why}", quoted(name)));
+                    last = Some(why);
+                }
+                Err(why) => return Err(why),
+            }
+        }
+        // Of the last refusal's kind, and naming each that was tried and why.
+        let mut why = last.expect("a pool is on one machine at least");
+        why.message = refused.join("; ");
+        Err(why)
+    }
+
+    async fn made_at(
+        &self,
+        at: &str,
+        canonical: &str,
+        role: &EnvRole,
+        scratch: &str,
+    ) -> Result<(Arc<dyn EnvDriver>, Arc<dyn EnvDriver>), Failure> {
+        let root = self.opens_for(canonical, at, role).await?;
+        let made = async {
+            serves(canonical, role, &*root)?;
+            meets(canonical, role, &*root)?;
+            root.scratch(scratch).await
+        };
+        match made.await {
+            Ok(driver) => Ok((root, driver)),
+            Err(why) => {
+                root.close().await;
+                Err(why)
+            }
+        }
     }
 }

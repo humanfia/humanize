@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use tokio::sync::watch;
 use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
 
 use crate::api::{DaemonApp, Part};
 use crate::session::lock;
@@ -16,6 +17,7 @@ pub struct Going(Arc<Count>);
 #[derive(Default)]
 struct Count {
     calls: watch::Sender<usize>,
+    stopping: CancellationToken,
     over: Mutex<Option<Instant>>,
 }
 
@@ -39,6 +41,15 @@ impl Going {
         let none = *self.0.calls.borrow() == 0;
         let since = *lock(&self.0.over);
         none.then(|| since.map_or(Duration::MAX, |since| since.elapsed()))
+    }
+
+    /// Fires once the daemon stops: for what is carried out to its end whoever gave its call up.
+    pub fn stopping(&self) -> CancellationToken {
+        self.0.stopping.clone()
+    }
+
+    pub fn stops(&self) {
+        self.0.stopping.cancel();
     }
 
     /// Waits until none is.

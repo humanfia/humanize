@@ -31,6 +31,8 @@ pub trait Listings: Send + Sync {
 /// What an agent is asked before it is opened.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Check {
+    /// The role it is given to, which what it is refused with is said of.
+    pub role: String,
     pub at: Turn,
     pub strictness: Strictness,
     pub permission: Permission,
@@ -45,9 +47,9 @@ pub trait Checks: Send + Sync {
     /// `HarnessUnrecoverable` for a model, an effort or an account the harness cannot be
     /// configured at.
     async fn agent(&self, check: Check) -> Result<AgentCheckResult, Failure>;
-    /// Whether no machine of an env driver's settings can fence what runs there; None for one
-    /// that does not say.
-    async fn unfenced(&self, _driver: &str, _config: &Value) -> Option<bool> {
+    /// Whether no machine of an env driver's settings, saved under a name, can fence what runs
+    /// there; None for one that does not say.
+    async fn unfenced(&self, _driver: &str, _name: &str, _config: &Value) -> Option<bool> {
         None
     }
 }

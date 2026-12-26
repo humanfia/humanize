@@ -7,18 +7,30 @@ use hmz_wire::flow::ErrorKind;
 use serde_json::{Map, Value, json};
 
 use super::bench::{Bench, Wire, spec};
-use crate::flow::Declaring;
+use crate::flow::mixins::declared;
+use crate::flow::{Declaring, Workers};
 use crate::seam::flow::Declares;
 use crate::seam::reach::SystemClock;
 use crate::session::lock;
 
-fn declaring(bench: &Bench) -> Declaring {
+pub fn declaring(bench: &Bench) -> Declaring {
     Declaring {
         places: bench.places(),
         flows: bench.installed.clone(),
         workspace: bench.launch.workspace.clone(),
         clock: Arc::new(SystemClock),
+        workers: bench.workers.clone(),
     }
+}
+
+pub async fn gone(bench: &Bench) {
+    let gone = async {
+        while bench.is_up() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let gone = tokio::time::timeout(Duration::from_secs(20), gone).await;
+    assert!(gone.is_ok(), "the worker of a question is still there");
 }
 
 /// REQ-FLOW-013, REQ-FLOW-027.
@@ -39,7 +51,7 @@ async fn a_worker_started_for_a_question_answers_it_and_goes() {
     };
     let (said, (), ()) = tokio::join!(declaring.describe(flow), wire.serves(&flow.at), asks);
     assert_eq!(said.unwrap().description, "It is.");
-    assert!(!bench.is_up());
+    gone(&bench).await;
 
     let wire = Wire::default().answers("flow.params", |said| match &said["params"]["size"] {
         Value::Number(_) => Ok(json!({"params": {"size": 3, "name": "it"}})),
@@ -52,6 +64,7 @@ async fn a_worker_started_for_a_question_answers_it_and_goes() {
         Value::Object(said.unwrap()),
         json!({"size": 3, "name": "it"})
     );
+    gone(&bench).await;
     let params = declaring.params(flow, given(json!("x")));
     let (said, ()) = tokio::join!(params, wire.serves(&flow.at));
     let why = said.unwrap_err();
@@ -59,6 +72,7 @@ async fn a_worker_started_for_a_question_answers_it_and_goes() {
         (why.kind.as_str(), why.message.as_str()),
         ("ParamsError", "local/top:FLOW: size: not a number")
     );
+    gone(&bench).await;
 
     let wire = Wire::default().answers("flow.describe", |_| Ok(json!({"no": "spec"})));
     let (said, ()) = tokio::join!(declaring.describe(flow), wire.serves(&flow.at));
@@ -93,15 +107,9 @@ async fn a_worker_that_does_not_answer_is_ended() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     };
-    let gone = || async {
-        while bench.is_up() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    };
     let asked = asking();
     hangs().takes("flow.describe").await;
     bench.passes(301).await;
-    bench.passes(21).await;
     let why = tokio::time::timeout(Duration::from_secs(20), asked).await;
     let why = why.unwrap().unwrap().unwrap_err();
     assert_eq!(
@@ -111,14 +119,42 @@ async fn a_worker_that_does_not_answer_is_ended() {
             "top: it did not answer flow.describe within 5 min"
         )
     );
-    assert!(!bench.is_up());
+    bench.passes(21).await;
+    gone(&bench).await;
 
     let asked = asking();
     up().await;
     asked.abort();
     bench.passes(21).await;
-    let gone = tokio::time::timeout(Duration::from_secs(20), gone()).await;
-    assert!(gone.is_ok(), "it is ended though nobody asks any more");
+    // It is ended though nobody asks any more.
+    gone(&bench).await;
+
+    // As the daemon stops, one still there 20 s after it was told to stop is killed, not before.
+    let (workers, given) = (Arc::<Workers>::default(), flow.clone());
+    let declaring = Declaring {
+        clock: clock.clone(),
+        workers: workers.clone(),
+        ..declaring(&bench)
+    };
+    let _ = std::fs::remove_file(flow.at.join("pid"));
+    let asked = tokio::spawn(async move {
+        let why = declaring.describe(&given).await.unwrap_err();
+        (declaring, why)
+    });
+    up().await;
+    let ends = tokio::spawn(async move { workers.end().await });
+    let (declaring, why) = asked.await.unwrap();
+    assert_eq!(why.message, "The daemon is stopping.");
+    bench.passes(19).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(bench.is_up() && !ends.is_finished());
+    bench.passes(2).await;
+    let ends = tokio::time::timeout(Duration::from_secs(20), ends).await;
+    ends.expect("none is left").unwrap();
+    assert!(!bench.is_up());
+    let _ = std::fs::remove_file(flow.at.join("pid"));
+    declaring.describe(&flow).await.unwrap_err();
+    assert!(!flow.at.join("pid").exists(), "none is started any more");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -149,4 +185,21 @@ async fn a_worker_that_runs_no_flow_is_served_what_flows_refer_to_alone() {
     let why = said.unwrap_err();
     assert_eq!(why.kind, "FlowRuntimeError");
     assert!(why.message.contains("with status 4"), "{why}");
+}
+
+/// Whoever may have a directory made of one may have one made in it.
+#[test]
+fn each_mixin_that_makes_a_directory_brings_those_in_it() {
+    for one in [
+        "ScratchDirEnvMixin",
+        "TemporaryClonedDirEnvMixin",
+        "GitWorktreeEnvMixin",
+    ] {
+        let all = declared(&[one.to_owned()]);
+        assert!(
+            all.contains("SubdirEnvMixin") && all.contains(one),
+            "{all:?}"
+        );
+    }
+    assert!(!declared(&["ShellEnvMixin".to_owned()]).contains("SubdirEnvMixin"));
 }

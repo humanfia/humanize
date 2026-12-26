@@ -85,16 +85,31 @@ os.execv({real!r}, ["docker", *sys.argv[1:]])
 """
 
 
-#: Goes before a stand-in: it refuses, or never ends, what a test has it.
+#: Goes before a stand-in: it holds, refuses, or never ends, what a test has it.
 BETWEEN = """#!{python}
-import os, pathlib, sys, time
+import os, pathlib, subprocess, sys, time
 at = pathlib.Path({at!r})
 said = " ".join([{tool!r}, *sys.argv[1:]])
+def held():
+    try:
+        words, after = (at / "held").read_text().splitlines()
+    except (OSError, ValueError):
+        return "", 0
+    return (words, int(after)) if words in said else ("", 0)
 def told(what):
     try:
         return any(one in said for one in (at / what).read_text().splitlines())
     except OSError:
         return False
+with (at / "said").open("a") as log:
+    print(said, file=log)
+words, after = held()
+if words and sum(
+    words in one for one in (at / "said").read_text().splitlines()
+) > after:
+    (at / "holding").touch()
+    while held()[0]:
+        time.sleep(0.01)
 if told("refused"):
     sys.exit("the daemon is busy")
 if told("stuck"):
@@ -102,6 +117,9 @@ if told("stuck"):
         print(os.getpid(), file=pids)
     while True:
         time.sleep(0.05)
+if told("failed"):
+    subprocess.run([{real!r}, *sys.argv[1:]], check=True)
+    sys.exit("it did not start")
 os.execv({real!r}, [{tool!r}, *sys.argv[1:]])
 """
 
@@ -112,9 +130,28 @@ class Between:
     def __init__(self, at: Path) -> None:
         self.at = at
 
-    def refuses(self, said: str) -> None:
-        """Has each command holding these words fail, until :meth:`relents`."""
-        (self.at / "refused").write_text(f"{said}\n")
+    def refuses(self, *said: str) -> None:
+        """Has each command holding any of these words fail, until :meth:`relents`."""
+        (self.at / "refused").write_text("\n".join(said) + "\n")
+
+    def holds(self, said: str, after: int = 0) -> None:
+        """Has each command holding these words wait, but for the first so many.
+
+        Those held for other words go on.
+        """
+        (self.at / "holding").unlink(missing_ok=True)
+        (self.at / "new").write_text(f"{said}\n{after}\n")
+        (self.at / "new").replace(self.at / "held")
+
+    def fails(self, said: str) -> None:
+        """Has each command holding these words do what it does, and fail."""
+        (self.at / "failed").write_text(f"{said}\n")
+
+    def is_holding(self) -> bool:
+        return (self.at / "holding").exists()
+
+    def lets_go(self) -> None:
+        (self.at / "held").unlink()
 
     def relents(self) -> None:
         (self.at / "refused").unlink()
@@ -720,6 +757,7 @@ class Platform:
         stands: Stands,
     ) -> None:
         self._held: Path | None = None
+        self._kept: Path | None = None
         self.id = id_
         if id_ == "docker":
             daemon = Daemon(tmp_path, monkeypatch)
@@ -728,6 +766,7 @@ class Platform:
                 daemon.names,
                 daemon.hold,
             )
+            self._kept = daemon.fakes.kept
         elif id_ == "swarm":
             self.fakes = doubles.swarm(tmp_path, monkeypatch)
             self._names = self.fakes.services
@@ -738,6 +777,7 @@ class Platform:
         else:
             mac = Mac(tmp_path, monkeypatch)
             self.fakes, self._names, self._held = mac.fakes, mac.names, mac.hold
+            self._kept = mac.kept
         tools, self.removing = self.TOOLS[id_]
         self._squeue = shutil.which("squeue")
         self.between = stands(*tools)
@@ -752,6 +792,11 @@ class Platform:
     def names(self) -> list[str]:
         """The sandboxes that are up."""
         return self._names()
+
+    def goes(self, name: str) -> None:
+        """Takes a container away, telling nobody."""
+        assert self._kept is not None
+        (self._kept / f"{name}.json").unlink()
 
     def holds(self) -> None:
         """Has what is opened from here on wait to be up."""
@@ -833,6 +878,126 @@ def test_a_sandbox_a_cancelled_open_could_not_remove_is_removed_later(
         if ends == "by itself":
             until(lambda: platform.names() == [], 20)
     until(lambda: platform.names() == [], 10)
+
+
+def _fails(platform: Platform) -> None:
+    """Has whatever is opened come up, and then fail by itself."""
+    if platform.id == "slurm":
+        platform.holds()  # Until it is over the time a job may wait.
+        platform.between.refuses(platform.removing)
+    else:
+        tool = platform.TOOLS[platform.id][0][0]
+        platform.between.refuses(platform.removing, f"{tool} exec")
+
+
+def test_a_cancel_read_as_a_failed_open_removes_its_sandbox_loses_none(
+    tmp_path: Path, platform: Platform, starts: Starts
+) -> None:
+    """REQ-ENVDRV-012, REQ-ENVDRV-020."""
+    machine: dict[str, Any] = {"name": "m"}
+    if platform.id == "slurm":
+        machine["max_wait"] = 1
+    _fails(platform)
+    # The first is the sandbox's own, but for a job's, and the next what is waited for.
+    platform.between.holds(platform.removing, after=0 if platform.id == "slurm" else 1)
+    with starts(platform.id) as owner:
+        opening = owner.asks(
+            "env.open", config=machine, request=request(workdir=_work(tmp_path))
+        )
+        until(platform.between.is_holding)
+        opening.cancel()
+        assert not opening.answered.wait(0.5)
+        platform.between.lets_go()
+
+        assert opening.refusal().kind == "Cancelled"
+        (name,) = platform.names()
+        assert "is still up" in owner.log()
+        assert name in owner.log()
+        platform.between.relents()
+    until(lambda: platform.names() == [], 10)
+
+
+@pytest.mark.parametrize("platform", ["docker", "apple-container"], indirect=True)
+def test_what_is_tried_again_is_not_the_next_sandbox_of_its_name(
+    tmp_path: Path, platform: Platform, starts: Starts
+) -> None:
+    """REQ-ENVDRV-020."""
+    asked = request(workdir=_work(tmp_path))
+    _fails(platform)
+    with starts(platform.id) as owner:
+        refused = owner.refused("env.open", config={"name": "m"}, request=asked)
+        assert refused.kind in ("EnvConnectionError", "EnvUnavailable")
+        (name,) = platform.names()
+        until(lambda: "is still up" in owner.log())
+        # Down after all, though nobody was told.
+        platform.goes(name)
+        platform.between.relents()
+        platform.between.holds(f"{platform.TOOLS[platform.id][0][0]} exec")
+
+        opening = owner.asks("env.open", config={"name": "m"}, request=asked)
+        until(platform.between.is_holding)
+        threading.Event().wait(3)  # Longer than until the first is tried again.
+        assert platform.names() == [name]
+        platform.between.lets_go()
+
+        box = opening.answer()
+        threading.Event().wait(3)
+        assert platform.names() == [name]
+        assert owner.call("env.close", sandbox=box) == {}
+        assert platform.names() == []
+
+
+@pytest.mark.parametrize("platform", ["docker", "apple-container"], indirect=True)
+def test_what_an_open_behind_a_close_leaves_up_is_taken_down(
+    tmp_path: Path, platform: Platform, starts: Starts
+) -> None:
+    """REQ-ENVDRV-012, REQ-ENVDRV-020."""
+    asked = request(workdir=_work(tmp_path))
+    with starts(platform.id) as owner:
+        box = owner.call("env.open", config={"name": "m"}, request=asked)
+        platform.between.holds(platform.removing)
+        closing = owner.asks("env.close", sandbox=box)
+        until(platform.between.is_holding)
+        opening = owner.asks("env.open", config={"name": "m"}, request=asked)
+        assert not opening.answered.wait(1)
+        platform.between.holds("run --detach")
+        assert closing.answer() == {}
+        until(platform.between.is_holding)
+        platform.between.fails("run --detach")
+        platform.between.refuses(platform.removing)
+        platform.between.lets_go()
+
+        assert opening.refusal().kind in ("EnvConnectionError", "EnvUnavailable")
+        assert len(platform.names()) == 1
+        assert "is still up" in owner.log()
+        platform.between.relents()
+        until(lambda: platform.names() == [], 10)
+
+
+def test_a_container_is_not_taken_for_the_one_before_it_that_did_not_go(
+    tmp_path: Path, daemon: Daemon, stands: Stands, starts: Starts
+) -> None:
+    """REQ-ENVDRV-012, REQ-ENVDRV-020."""
+    between = stands("docker")
+    asked = request(workdir=_work(tmp_path))
+    with starts("docker") as owner:
+        box = owner.call("env.open", config={"name": "m"}, request=asked)
+        (name,) = daemon.names()
+        between.refuses("rm --force")
+        assert owner.refused("env.close", sandbox=box).kind == "EnvConnectionError"
+        # Down after all, though nobody was told.
+        kept = daemon.fakes.kept / f"{name}.json"
+        kept.unlink()
+        between.fails("run --detach")
+
+        refused = owner.refused("env.open", config={"name": "m"}, request=asked)
+
+        assert refused.kind in ("EnvConnectionError", "EnvUnavailable")
+        assert "is still up" in owner.log()
+        said = json.loads(kept.read_text())
+        kept.write_text(json.dumps({**said, "Id": "cid-another"}))
+        between.relents()
+        until(lambda: daemon.names() == [], 10)
 
 
 #: Every question of each platform's that a check or a sweep asks, by the words of it.

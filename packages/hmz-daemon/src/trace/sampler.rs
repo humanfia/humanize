@@ -1,0 +1,402 @@
+//! Sampling the programs a run starts, while it goes.
+//!
+//! Nothing here is between an agent and what it runs: a program that lived for less than a sample
+//! is missed, which is no reason for a run to stop.
+
+use std::collections::{HashMap, HashSet};
+use std::fs::OpenOptions;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::time::{Duration, Instant, SystemTime};
+
+use hmz_wire::pyjson::{Style, dumps};
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+
+use super::processes::{Machine, Running, Table};
+use super::profile::{PROFILE, Program, Thread};
+
+/// How often the programs are looked at: often enough to catch a `grep`.
+const EVERY: Duration = Duration::from_millis(50);
+/// How much longer than the last look the wait for the next one is at least, so that looking at
+/// a machine of very many processes does not take one of its processors.
+const APART: u32 = 4;
+/// How long the last look of a run that ends is waited for.
+const ENDING: Duration = Duration::from_secs(2);
+
+/// The processes a run's programs are started from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Roots {
+    /// Humanize's own: a runner, and the drivers it started. What they start is the run's, and
+    /// they are not.
+    pub ours: Vec<i32>,
+    /// The turns something else holds for the run, themselves the run's.
+    pub turns: Vec<i32>,
+}
+
+/// The sampling of one run, which ends with it.
+pub struct Sampler {
+    ends: Sender<()>,
+    ended: oneshot::Receiver<()>,
+}
+
+impl Sampler {
+    /// Begins to sample into an epic's profile, on a thread of its own. What is there already is
+    /// none of the run's: it is looked at before this returns. `roots` is asked at every look.
+    pub fn start(epic: &Path, roots: impl Fn() -> Roots + Send + 'static) -> Self {
+        let mut look = Looking::new(&epic.join(PROFILE), Machine::default());
+        look.passes_over(&roots());
+        let (ends, waits) = channel();
+        let (done, ended) = oneshot::channel();
+        std::thread::spawn(move || {
+            sampling(&mut look, &roots, &waits);
+            look.ends();
+            let _ = done.send(());
+        });
+        Self { ends, ended }
+    }
+
+    /// Ends it, with what still runs written down as it was last seen.
+    pub async fn stop(self) {
+        let _ = self.ends.send(());
+        let _ = tokio::time::timeout(ENDING, self.ended).await;
+    }
+}
+
+fn sampling(look: &mut Looking<Machine>, roots: &dyn Fn() -> Roots, ends: &Receiver<()>) {
+    loop {
+        let began = Instant::now();
+        look.look(&roots(), now());
+        // Dropped rather than ended, it ends too.
+        if ends.recv_timeout(EVERY.max(began.elapsed() * APART)) != Err(RecvTimeoutError::Timeout) {
+            return look.look(&roots(), now());
+        }
+    }
+}
+
+fn now() -> f64 {
+    let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    since.unwrap_or_default().as_secs_f64()
+}
+
+type Key = (i32, u64);
+
+fn key(of: &Running) -> Key {
+    (of.pid, of.started)
+}
+
+struct Looking<T> {
+    at: PathBuf,
+    table: T,
+    /// In the order they were first seen, with whether each has been written down as gone.
+    seen: Vec<(Key, Program, bool)>,
+    known: HashMap<Key, usize>,
+    /// What was under the roots before the run.
+    before: HashSet<Key>,
+}
+
+impl<T: Table> Looking<T> {
+    fn new(at: &Path, table: T) -> Self {
+        Self {
+            at: at.to_owned(),
+            table,
+            seen: Vec::new(),
+            known: HashMap::new(),
+            before: HashSet::new(),
+        }
+    }
+
+    fn passes_over(&mut self, roots: &Roots) {
+        let held = self.under(roots);
+        self.before.extend(held.iter().map(key));
+    }
+
+    /// Every program under the roots, but what was there before the run and all it started since.
+    fn under(&mut self, roots: &Roots) -> Vec<Running> {
+        let mut children: HashMap<i32, Vec<Running>> = HashMap::new();
+        let mut waiting = Vec::new();
+        for one in self.table.running() {
+            if roots.turns.contains(&one.pid) {
+                waiting.push(one);
+            }
+            children.entry(one.ppid).or_default().push(one);
+        }
+        let started = roots.ours.iter().filter_map(|one| children.remove(one));
+        waiting.extend(started.flatten());
+        let mut held = Vec::new();
+        let mut met = HashSet::new();
+        while let Some(one) = waiting.pop() {
+            if roots.ours.contains(&one.pid) || self.before.contains(&key(&one)) {
+                continue;
+            }
+            waiting.extend(children.remove(&one.pid).into_iter().flatten());
+            if met.insert(one.pid) {
+                held.push(one);
+            }
+        }
+        held.sort_by_key(|one| (one.started, one.pid));
+        held
+    }
+
+    /// Looks once: writes down each program that is new, and each that has gone since.
+    fn look(&mut self, roots: &Roots, now: f64) {
+        let mut running = HashSet::new();
+        for one in self.under(roots) {
+            let Some(about) = self.table.about(&one) else {
+                continue;
+            };
+            running.insert(key(&one));
+            let known = self.known.get(&key(&one)).copied();
+            let was = known.map_or(&[][..], |at| &self.seen[at].1.threads);
+            let threads = about.threads.iter().map(|(tid, cpu)| {
+                let tid = i64::from(*tid);
+                let was = was.iter().find(|one| one.tid == tid);
+                Thread {
+                    tid,
+                    began: was.map_or(now, |one| one.began),
+                    ended: now,
+                    cpu: *cpu,
+                }
+            });
+            let threads: Vec<Thread> = threads.collect();
+            if let Some(at) = known {
+                let held = &mut self.seen[at].1;
+                held.ended = now;
+                if !threads.is_empty() {
+                    held.threads = threads;
+                }
+                // One first seen between its fork and its exec carried the line of what forked
+                // it. A line that reads empty, as one that ended does, leaves the last.
+                if !about.argv.is_empty() && about.argv != held.argv {
+                    held.name = about.name;
+                    held.argv = about.argv;
+                }
+                continue;
+            }
+            let made = Program {
+                pid: one.pid.into(),
+                ppid: one.ppid.into(),
+                name: about.name,
+                argv: about.argv,
+                began: about.began,
+                seen: now,
+                ended: now,
+                threads,
+            };
+            self.wrote("ran", &made);
+            self.known.insert(key(&one), self.seen.len());
+            self.seen.push((key(&one), made, false));
+        }
+        self.leaves(|one| !running.contains(one));
+    }
+
+    fn ends(&mut self) {
+        self.leaves(|_| true);
+    }
+
+    fn leaves(&mut self, gone: impl Fn(&Key) -> bool) {
+        for at in 0..self.seen.len() {
+            let (one, _, left) = &self.seen[at];
+            if !left && gone(one) {
+                self.wrote("left", &self.seen[at].1);
+                self.seen[at].2 = true;
+            }
+        }
+    }
+
+    fn wrote(&self, event: &str, one: &Program) {
+        let threads = one.threads.iter();
+        let threads = threads.map(|one| json!([one.tid, one.began, one.ended, one.cpu]));
+        let line = json!({
+            "event": event, "pid": one.pid, "ppid": one.ppid, "name": one.name, "argv": one.argv,
+            "began": one.began, "seen": one.seen, "ended": one.ended,
+            "threads": threads.collect::<Vec<_>>(),
+        });
+        // A profile is not a thing to fail a run over.
+        let _ = appended(&self.at, &[line]);
+    }
+}
+
+fn appended(at: &Path, lines: &[Value]) -> io::Result<()> {
+    let mut said = String::new();
+    for one in lines {
+        said.push_str(&dumps(one, Style::DEFAULT));
+        said.push('\n');
+    }
+    let mut to = OpenOptions::new().append(true).create(true).open(at)?;
+    to.write_all(said.as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+
+    use super::super::processes::About;
+    use super::super::profile::programs;
+    use super::*;
+
+    /// A table a test writes: each process with its parent, when it started and its line.
+    #[derive(Default)]
+    struct Written(Vec<(Running, About)>);
+
+    impl Table for Written {
+        fn running(&mut self) -> Vec<Running> {
+            self.0.iter().map(|one| one.0).collect()
+        }
+        fn about(&mut self, one: &Running) -> Option<About> {
+            let found = self.0.iter().find(|held| held.0 == *one)?;
+            Some(found.1.clone())
+        }
+    }
+
+    fn process(pid: i32, ppid: i32, started: u64, line: &str) -> (Running, About) {
+        let argv: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
+        let about = About {
+            name: argv.first().cloned().unwrap_or_default(),
+            argv,
+            began: started as f64,
+            threads: vec![(pid, 0.5)],
+        };
+        (Running { pid, ppid, started }, about)
+    }
+
+    fn ours(pids: &[i32]) -> Roots {
+        Roots {
+            ours: pids.to_vec(),
+            turns: Vec::new(),
+        }
+    }
+
+    fn names(look: &Looking<Written>) -> Vec<String> {
+        let held = look.seen.iter().map(|one| one.1.name.clone());
+        held.collect()
+    }
+
+    #[test]
+    fn only_what_the_run_started_is_its_own() {
+        let epic = tempfile::tempdir().unwrap();
+        let mut look = Looking::new(&epic.path().join(PROFILE), Written::default());
+        look.table.0 = vec![
+            process(1, 0, 1, "init"),
+            process(10, 1, 2, "runner"),
+            process(11, 10, 3, "driver"),
+            process(12, 10, 4, "earlier"),
+        ];
+        let roots = Roots {
+            ours: vec![10, 11],
+            turns: vec![40],
+        };
+        look.passes_over(&roots);
+        look.look(&roots, 5.0);
+        assert!(names(&look).is_empty());
+        look.table.0.extend([
+            process(20, 11, 6, "claude"),
+            process(21, 20, 7, "make"),
+            process(22, 12, 7, "not-ours"),
+            process(23, 1, 7, "elsewhere"),
+            process(40, 1, 8, "turn"),
+            process(41, 40, 9, "grep"),
+            // The pid of one that was there before, given out again.
+            process(13, 10, 9, "again"),
+        ]);
+        look.look(&roots, 10.0);
+        assert_eq!(names(&look), ["claude", "make", "turn", "again", "grep"]);
+    }
+
+    #[test]
+    fn a_run_that_started_nothing_has_no_profile() {
+        let epic = tempfile::tempdir().unwrap();
+        let mut look = Looking::new(&epic.path().join(PROFILE), Written::default());
+        look.table.0 = vec![process(1, 0, 1, "init"), process(2, 1, 1, "runner")];
+        look.passes_over(&ours(&[2]));
+        look.look(&ours(&[2]), 5.0);
+        look.ends();
+        assert!(!epic.path().join(PROFILE).exists());
+    }
+
+    #[test]
+    fn a_program_is_written_as_it_comes_and_as_it_goes() {
+        let epic = tempfile::tempdir().unwrap();
+        let mut look = Looking::new(&epic.path().join(PROFILE), Written::default());
+        let roots = ours(&[1]);
+        look.table.0 = vec![process(5, 1, 100, "sh -c make")];
+        look.look(&roots, 101.0);
+        look.table.0 = vec![process(5, 1, 100, "make"), process(6, 5, 102, "cc")];
+        look.table.0[0].1.threads = vec![(5, 0.75), (7, 0.25)];
+        look.look(&roots, 103.0);
+        // Ended and not waited for: nothing of its line, or its threads, is left to read.
+        look.table.0 = vec![process(5, 1, 100, "")];
+        look.table.0[0].1.threads.clear();
+        look.look(&roots, 104.0);
+        // The same pid of a program started since is another.
+        look.table.0 = vec![process(5, 1, 105, "ld")];
+        look.look(&roots, 106.0);
+        look.ends();
+        look.ends();
+
+        let said = std::fs::read_to_string(epic.path().join(PROFILE)).unwrap();
+        let lines: Vec<Value> = said
+            .lines()
+            .map(|one| serde_json::from_str(one).unwrap())
+            .collect();
+        let told: Vec<_> = lines
+            .iter()
+            .map(|one| {
+                let text = |name: &str| one[name].as_str().unwrap();
+                (text("event"), text("name"), one["ended"].as_f64().unwrap())
+            })
+            .collect();
+        assert_eq!(
+            told,
+            [
+                ("ran", "sh", 101.0),
+                ("ran", "cc", 103.0),
+                ("left", "cc", 103.0),
+                ("ran", "ld", 106.0),
+                ("left", "make", 104.0),
+                ("left", "ld", 106.0),
+            ]
+        );
+        let first = r#"{"event": "ran", "pid": 5, "ppid": 1, "name": "sh", "argv": ["sh", "-c", "make"], "began": 100.0, "seen": 101.0, "ended": 101.0, "threads": [[5, 101.0, 101.0, 0.5]]}"#;
+        assert_eq!(said.lines().next(), Some(first));
+
+        let read = programs(epic.path());
+        let threads: Vec<_> = read[0]
+            .threads
+            .iter()
+            .map(|one| (one.tid, one.began))
+            .collect();
+        assert_eq!(threads, [(5, 101.0), (7, 103.0)]);
+        assert_eq!(read.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn what_a_run_starts_on_this_machine_is_sampled() {
+        let epic = tempfile::tempdir().unwrap();
+        let mut before = Command::new("sleep").arg("20.5").spawn().unwrap();
+        let me = std::process::id() as i32;
+        let sampler = Sampler::start(epic.path(), move || ours(&[me]));
+        let mut child = Command::new("sleep").arg("20.25").spawn().unwrap();
+        let named = |one: &Program, of: &str| one.argv == ["sleep", of];
+        for _ in 0..100 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            // Named by the line it goes with, where it was first seen before its exec.
+            if !programs(epic.path()).is_empty() {
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        sampler.stop().await;
+        for one in [&mut before, &mut child] {
+            one.kill().unwrap();
+            one.wait().unwrap();
+        }
+        let held = programs(epic.path());
+        let one = held.iter().find(|one| named(one, "20.25")).unwrap();
+        assert_eq!((one.pid, one.ppid), (child.id().into(), me.into()));
+        assert_eq!(one.name, "sleep");
+        assert!(one.ended > one.began);
+        assert!(!held.iter().any(|one| named(one, "20.5")));
+    }
+}

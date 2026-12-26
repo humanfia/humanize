@@ -16,8 +16,12 @@ use super::descent;
 use super::socket::Socket;
 use super::talk::{Dispatch, Fate, Talk};
 use super::there::There;
+use super::workers::{Workers, over};
+use crate::going::Held;
+use crate::lifecycle::logs;
 use crate::places::Places;
-use crate::plugins::python as interpreter;
+pub use crate::plugins::WORKS as PYTHON;
+use crate::plugins::{python as interpreter, started};
 use crate::seam::Failure;
 use crate::seam::flow::Found;
 use crate::seam::reach::Clock;
@@ -35,8 +39,6 @@ pub const PRINTED: usize = 1 << 16;
 
 /// The variable that says how a worker calls back.
 const CALLBACK: &str = "HMZ_FLOW_CALLBACK";
-/// What runs a flow written in Python.
-pub const PYTHON: [&str; 2] = ["-Pm", "hmz.flows.worker"];
 
 /// Where what a worker prints goes, a line at a time.
 pub type Prints = Arc<dyn Fn(&str) + Send + Sync>;
@@ -57,6 +59,8 @@ pub struct Worker {
     clock: Arc<dyn Clock>,
     /// Shut before the worker is waited for where it is to have no further answer.
     socket: Option<Socket>,
+    /// Has this process stay for it.
+    _held: Held,
 }
 
 enum Process {
@@ -72,17 +76,6 @@ struct Launch {
     cwd: Option<PathBuf>,
 }
 
-/// The program a package names: one of its own, one beside this program, or one on `PATH`.
-fn program(home: &Path, named: &str) -> PathBuf {
-    let own = home.join(named);
-    let beside = std::env::current_exe().ok();
-    let beside = beside.and_then(|one| Some(one.parent()?.join(named)));
-    let mut found = [Some(own), beside].into_iter().flatten();
-    found
-        .find(|one| one.is_file())
-        .unwrap_or_else(|| PathBuf::from(named))
-}
-
 async fn launch(flow: &Found, workspace: Option<&Path>) -> Result<Launch, Failure> {
     if flow.format == "0" {
         // The first time it is looked for, one or more are started to ask.
@@ -94,10 +87,13 @@ async fn launch(flow: &Found, workspace: Option<&Path>) -> Result<Launch, Failur
             cwd: workspace.map(Path::to_owned),
         });
     }
-    let command = command(flow)?;
+    let (home, command) = (flow.at.clone(), command(flow)?.to_vec());
+    // An interpreter may be looked for here too.
+    let started = tokio::task::spawn_blocking(move || started(&home, &command)).await;
+    let (program, args) = started.map_err(unstarted)?.map_err(unstarted)?;
     Ok(Launch {
-        program: program(&flow.at, &command[0]),
-        args: command[1..].to_vec(),
+        program,
+        args,
         cwd: Some(flow.at.clone()),
     })
 }
@@ -119,8 +115,14 @@ impl Worker {
         (places, clock): (&Places, Arc<dyn Clock>),
         (talk, dispatch): (Arc<Talk>, Arc<dyn Dispatch>),
         prints: Prints,
+        workers: &Workers,
     ) -> Result<Self, Failure> {
-        let launch = launch(flow, workspace).await?;
+        let held = workers.hold()?;
+        let launch = tokio::select! {
+            biased;
+            () = workers.over() => return Err(over()),
+            launch = launch(flow, workspace) => launch?,
+        };
         let socket = Socket::open(&places.machine, talk.clone(), dispatch);
         let socket = socket.map_err(|why| {
             unstarted(format!(
@@ -140,7 +142,8 @@ impl Worker {
         if let Some(cwd) = &launch.cwd {
             command.current_dir(cwd);
         }
-        // In the process group of this process, whose end is the end of the group.
+        // In the process group of this process, which a runner that dies takes with it. Nothing
+        // ends that of a daemon, which waits for the workers it asked instead.
         let mut child = command.spawn().map_err(|why| {
             let program = launch.program.display();
             unstarted(format!(
@@ -162,6 +165,7 @@ impl Worker {
             process: Process::Here(pid, socket.token.clone()),
             clock,
             socket: Some(socket),
+            _held: held,
         })
     }
 
@@ -171,6 +175,7 @@ impl Worker {
         ended: watch::Receiver<bool>,
         talk: Arc<Talk>,
         clock: Arc<dyn Clock>,
+        held: Held,
     ) -> Self {
         Self {
             talk,
@@ -178,6 +183,7 @@ impl Worker {
             process: Process::There(there),
             clock,
             socket: None,
+            _held: held,
         }
     }
 
@@ -237,7 +243,7 @@ impl Worker {
                 tokio::select! {
                     _ = ended.wait_for(|one| *one) => {}
                     () = self.clock.sleep(LOSING) => {
-                        eprintln!("hmz-daemon: the worker of a flow could not be killed");
+                        logs("the worker of a flow could not be killed");
                     }
                 }
             }

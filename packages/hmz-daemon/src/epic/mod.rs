@@ -51,8 +51,8 @@ use time::macros::format_description;
 use crate::session::lock;
 
 pub use copying::{adopted, forked, logs, opened, reached};
-pub use files::{appended, creates, strerror, synced};
-pub use going::{Alone, Liveness, alone, going, liveness, note, settled, settles};
+pub use files::{appended, creates, strerror, synced, whole};
+pub use going::{Alone, Liveness, alone, going, lasting, liveness, note, settled, settles};
 pub use json::{DEEPEST, loads, text};
 pub use lineage::{ACCOUNTING, certified, first, line, outlay, predecessor};
 pub use listing::{
@@ -61,8 +61,8 @@ pub use listing::{
 };
 pub use making::Making;
 pub use reading::{
-    Agent, Called, Event, Had, Kept, events, first_line, historical, read, read_chat, read_some,
-    recorded, records, session, sessions, tree, where_kept,
+    Agent, Called, Event, Had, Kept, events, first_line, historical, read, read_chat,
+    read_chat_some, read_some, recorded, records, session, sessions, tree, where_kept,
 };
 pub use replay::{
     Call, HEADER, LOST, Past, State, framed, replayable, replayed, state, state_some,
@@ -257,6 +257,12 @@ mod tests {
             Some(at.clone())
         );
         assert_eq!(find_chat(&chats, Path::new("/w/a.b"), "../-w-a-b"), None);
+        assert_eq!(find_chat(&chats, Path::new("/w/other"), name), None);
+        // One an earlier version kept as an epic is not carried on as a chat.
+        let old = at.with_file_name("old");
+        std::fs::create_dir(&old).unwrap();
+        std::fs::copy(at.join(CHATTED), old.join(JOURNAL)).unwrap();
+        assert_eq!(find_chat(&chats, Path::new("/w/a.b"), "old"), None);
 
         // A line its process died writing is cut off as the chat is carried on.
         let mut torn = OpenOptions::new()
@@ -273,13 +279,34 @@ mod tests {
                 .contains(r#""event": "reopened""#)
         );
         assert_eq!(text.lines().count(), 4);
-        drop(record);
+
+        // The last to be set stands, but for a title made, which never undoes one set.
+        let sets = |name: &str, said: &str| {
+            let line = Map::from_iter([(name.to_owned(), json!(said))]);
+            record.write("set", line).unwrap();
+        };
+        sets("prefer", "speed");
+        sets("prefer", "quality");
+        sets("title", "mine");
+        sets("auto_title", "made");
+        let had = read_chat(&at).unwrap().unwrap();
+        assert_eq!((&*had.prefer, &*had.title), ("quality", "mine"));
+        // What an earlier version wrote of a question asked aside says nothing more.
+        let aside = Map::from_iter([("task".to_owned(), json!("aside"))]);
+        record.write("btw", aside).unwrap();
+        let last = |one: Had| Had {
+            updated: String::new(),
+            ..one
+        };
+        assert_eq!(last(read_chat(&at).unwrap().unwrap()), last(had));
     }
 
     #[test]
     fn names_are_legible_and_stamps_go_up() {
         assert_eq!(called("", "", "", "a b//c"), "agent-cli@local-a-b-c");
-        assert!(called("a", "b", "c", "").starts_with("a-b@c-"));
+        let unnamed = || called("a", "b", "c", "");
+        assert!(unnamed().starts_with("a-b@c-") && unnamed().len() > "a-b@c-".len());
+        assert_ne!(unnamed(), unnamed());
         let stamps: Vec<String> = (0..50).map(|_| stamp()).collect();
         assert!(stamps.is_sorted());
         assert!(stamps.windows(2).all(|two| two[0] != two[1]));

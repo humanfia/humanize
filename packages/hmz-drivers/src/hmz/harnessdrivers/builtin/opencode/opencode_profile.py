@@ -12,7 +12,11 @@ from __future__ import annotations
 from hmz.drivers._internal.model.accounts import Asked, Way
 from hmz.harnessdrivers import Bundled, Launcher, Profile
 
-__all__ = ["KEYS", "PROFILE", "VARIANTS", "opencoded"]
+__all__ = ["DATABASE", "KEYS", "PROFILE", "VARIANTS", "opencoded"]
+
+#: What the database is called under opencode's share directory: the one name every turn is
+#: told to keep its session in (`OpencodeSession.database`), whatever channel the build is of.
+DATABASE = "opencode.db"
 
 #: What opencode and mimocode call a reasoning effort: a variant of the model, given as
 #: `--variant`, and model-specific -- each model's own are in its catalogue entry, from
@@ -92,6 +96,7 @@ PROFILE = Profile(
     # it kept -- traced through a turn, another and a `--fork`. The snapshots it takes of
     # a workspace are a cache of the workspace rather than of the session.
     sessions=("opencode.db*", "storage"),
+    counts=("cache_read", "cache_write", "input", "output", "reasoning"),
     efforts=VARIANTS,
     # Its own are under the configuration home rather than the data home this backend is
     # otherwise kept under -- `~/.config/opencode`, where its `opencode.json` is, not

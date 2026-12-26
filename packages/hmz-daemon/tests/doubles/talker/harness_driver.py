@@ -6,22 +6,37 @@ What its prompts say beside what the double's do:
 - `recall` answers every prompt of the conversation so far.
 - `where` answers the directory it works in.
 - `tool <name> <argument>...` calls a tool of its PATH, and answers what it printed.
+- `leave` takes no word, is answered once there is no file `~/.talker/busy`, and then its process
+  ends, whose pid is in `~/.talker/pid`.
 - `title ...` or a prompt for a title is answered with a title.
 
 It takes `/model` and `/effort` itself, unless its model is `fixed`, waiting to be told a word or
 stopped before it is moved to the model `slow`; refuses to be opened at the
 model `none`, or while there is a file `~/.talker/shut`; at the model `loose` holds nothing to
-`read-only`; and at the model `gone` takes no turn, as one that was retired.
+`read-only`; and at the model `gone` takes no turn, as one that was retired. While there is a file
+`~/.talker/slow` it opens no conversation, and while there is one `~/.talker/mute` it lists no
+commands, until that is gone. While there is one `~/.talker/sole` it makes no copy of a
+conversation, and so carries none on, as a harness of Humanize's own that cannot is refused. While
+there is one `~/.talker/cli` it is a CLI, whose program is `talker`.
 """
 
 import json
+import os
 import shlex
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
 import base
 
 HOME = Path.home() / ".talker"
+
+
+def waits(name: str) -> None:
+    """Waits for as long as a file is there."""
+    while (HOME / name).exists():
+        time.sleep(0.02)
 
 
 def keeps(session: dict[str, Any], prompts: list[str]) -> None:
@@ -50,6 +65,9 @@ def natives() -> dict[str, Any]:
     }
 
 
+INSTALL = {"requirement": "", "programless": True}
+
+
 def info() -> dict[str, Any]:
     profile = {
         "name": "talker",
@@ -59,7 +77,7 @@ def info() -> dict[str, Any]:
         "logs": ["logs/*.jsonl"],
         "sessions": ["logs/*"],
         "efforts": ["high", "low"],
-        "forks": True,
+        "forks": not (HOME / "sole").exists(),
     }
     return {
         "profile": profile,
@@ -68,8 +86,8 @@ def info() -> dict[str, Any]:
         "mirror": None,
         "adoption": {"carried": True, "package": ""},
         "tally": None,
-        "install": {"requirement": "", "programless": True},
-        "traces": False,
+        "install": None if (HOME / "cli").exists() else INSTALL,
+        "traces": True,
         "skills": False,
     }
 
@@ -85,11 +103,39 @@ def adoptable(home: Path, workspace: str) -> list[dict[str, Any]]:
     return found
 
 
+def collected(home: Path, named: list[str]) -> list[dict[str, Any]]:
+    """The sessions asked for: a turn of half a second for each prompt, a second apart."""
+    found = []
+    for log in sorted(home.glob("logs/*.jsonl")):
+        key = f"talker:{log.stem}"
+        if key not in named:
+            continue
+        lines = [json.loads(one) for one in log.read_text().splitlines()]
+        turns = [
+            {
+                "category": "turn", "name": f"turn {n}", "start": n + 0.0, "end": n + 0.5,
+                "args": {"prompt": one["prompt"]},
+            }
+            for n, one in enumerate((one for one in lines if "prompt" in one), start=1)
+        ]  # fmt: skip
+        found.append({
+            "key": key, "backend": "talker", "ident": log.stem, "label": "main", "title": "",
+            "args": {"model": "m"}, "actions": turns,
+        })  # fmt: skip
+    return found
+
+
 def unheld(params: dict[str, Any]) -> str:
     """Why nothing holds an agent to its permission, or ""."""
     held = params["permission"]["preset"] != "read-only"
     loose = params["agent"]["model"] == "loose"
     return "Nothing holds it to read-only." if loose and not held else ""
+
+
+def carried_on(params: dict[str, Any]) -> None:
+    """Refuses to carry a conversation on where none is."""
+    if params.get("carry_on") is not None and (HOME / "sole").exists():
+        raise base.RefusedError("UnsupportedOperation", "talker cannot fork a session")
 
 
 def opened(params: dict[str, Any]) -> dict[str, Any]:
@@ -126,10 +172,14 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
             return {"installed": True, "missing": "", "ready": True}
         case "sessions.adopt.list":
             return {"sessions": adoptable(Path(params["home"]), params["workspace"])}
+        case "traces.collect":
+            return {"sessions": collected(Path(params["home"]), params["sessions"])}
         case "agent.check":
             counted = {"counting": "exact", "uncounted": "", "prediction": None}
             return {**counted, "unheld": unheld(params)}
         case "session.open":
+            carried_on(params)
+            waits("slow")
             return opened(params)
         case "session.move":
             session = base.sessions[params["session_id"]]
@@ -138,6 +188,7 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
             session["placement"] = params["placement"]
             return {"renamed": False}
         case "session.natives":
+            waits("mute")
             return natives()
         case "session.fence":
             return {"fence": None}
@@ -157,6 +208,13 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
         return f"now {rest}"
     if does == "recall":
         return "\n".join(session["said"])
+    if does == "leave":
+        base.deaf.add(whose)
+        HOME.mkdir(exist_ok=True)
+        (HOME / "pid").write_text(str(os.getpid()))
+        waits("busy")
+        threading.Timer(0.2, os._exit, (3,)).start()
+        return "gone"
     if does == "where":
         return session["placement"]["workdir"]
     if does == "tool":

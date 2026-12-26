@@ -5,11 +5,13 @@ use std::sync::{Arc, Mutex};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use futures_util::FutureExt;
+use futures_util::future::{BoxFuture, Shared};
 use serde_json::{Value, json};
 use tokio::sync::{Notify, mpsc, watch};
 
 use super::link::Told;
-use super::{CHUNK, carried, failure};
+use super::{CHUNK, failure};
 use crate::seam::Failure;
 use crate::seam::reach::ControllerSession;
 use crate::session::lock;
@@ -110,7 +112,11 @@ pub struct Running {
     id: String,
     heard: Arc<Heard>,
     typing: tokio::sync::Mutex<()>,
+    /// The kill asked for last, which is under way until it is answered.
+    killing: Mutex<Option<Killing>>,
 }
+
+type Killing = Shared<BoxFuture<'static, Result<(), Failure>>>;
 
 #[derive(Default)]
 struct Heard {
@@ -125,12 +131,14 @@ struct Heard {
 struct State {
     unread: VecDeque<(Stream, Vec<u8>)>,
     size: usize,
+    /// How much of what it wrote was dropped unread.
+    dropped: usize,
     killed: bool,
-    /// It was sent a signal that ends whatever does not see to it.
-    ending: bool,
+    /// How many signals it was sent that end whatever does not see to them.
+    ending: usize,
     /// How many wait for it to end.
     waiting: usize,
-    /// How it will have ended where nothing says so.
+    /// How it will have ended where it was killed, or nothing says how.
     ends: Option<Status>,
     fenced: Vec<Fenced>,
     status: Option<Status>,
@@ -155,6 +163,7 @@ impl Running {
             of,
             heard,
             typing: tokio::sync::Mutex::new(()),
+            killing: Mutex::default(),
         })
     }
 
@@ -211,11 +220,15 @@ impl Running {
         if signal == libc::SIGKILL {
             return self.kill().await;
         }
-        if ends(signal) {
-            lock(&self.heard.state).ending = true;
+        let ending = usize::from(ends(signal));
+        lock(&self.heard.state).ending += ending;
+        self.heard.drained.notify_one();
+        let said = self.asks("signal", json!({ "sig": signal })).await;
+        if said.is_err() {
+            lock(&self.heard.state).ending -= ending;
             self.heard.drained.notify_one();
         }
-        self.asks("signal", json!({ "sig": signal })).await
+        said
     }
 
     /// Sets the window of its terminal.
@@ -224,24 +237,36 @@ impl Running {
         self.asks("resize", window).await
     }
 
-    /// Kills it, with all it started, whether or not whoever asked waits for the answer.
+    /// Kills it, with all it started, whether or not whoever asked waits for the answer. Asked
+    /// again before that, it waits for the same one.
     pub async fn kill(&self) -> Result<(), Failure> {
         self.heard.kills(self.of);
-        match carried(self.kills()).await {
-            // A worker that has ended is not there to stop.
-            Err(why) if self.of == Of::Flow && why.code == Some(404) => Ok(()),
-            said => said.map(|_| ()),
-        }
+        self.kills(&tokio::runtime::Handle::current()).await
     }
 
-    fn kills(&self) -> impl Future<Output = Result<Value, Failure>> + Send + 'static {
+    /// The kill under way, or one begun now, in a task of its own.
+    fn kills(&self, runtime: &tokio::runtime::Handle) -> Killing {
+        let mut killing = lock(&self.killing);
+        if let Some(one) = killing.as_ref().filter(|one| one.peek().is_none()) {
+            return one.clone();
+        }
         let (does, mut params) = match self.of {
             Of::Flow => ("stop", json!({})),
             _ => ("signal", json!({ "sig": libc::SIGKILL })),
         };
         params[self.of.key()] = self.id.as_str().into();
-        let (session, method) = (self.session.clone(), self.of.method(does));
-        async move { session.call(&method, params).await }
+        let (session, of) = (self.session.clone(), self.of);
+        let kills = async move {
+            match session.call(&of.method(does), params).await {
+                // A worker that has ended is not there to stop.
+                Err(why) if of == Of::Flow && why.code == Some(404) => Ok(()),
+                said => said.map(|_| ()),
+            }
+        };
+        let kills = kills.boxed().shared();
+        runtime.spawn(kills.clone());
+        *killing = Some(kills.clone());
+        kills
     }
 
     /// How it ended, once it has, or None.
@@ -251,7 +276,7 @@ impl Running {
 
     /// Waits for it to end. A command that writes more than is kept unread waits to be read;
     /// one that was sent a signal to end does not, and only the newest 8 MiB of what it wrote
-    /// are then kept.
+    /// are then kept, though it sees the signal through: [`Self::dropped`] says how much was not.
     pub async fn wait(&self) -> Status {
         let mut moved = self.heard.moved.subscribe();
         if let Some(status) = self.status() {
@@ -264,6 +289,11 @@ impl Running {
             }
             let _ = moved.changed().await;
         }
+    }
+
+    /// How many bytes of what it wrote were dropped before anybody read them.
+    pub fn dropped(&self) -> usize {
+        lock(&self.heard.state).dropped
     }
 
     /// What its fence was put up with, as the machine it runs on has said so far.
@@ -287,7 +317,7 @@ impl Running {
                 kept.extend_from_slice(&data[..fits]);
                 cut |= fits < data.len();
             }
-            (kept, cut)
+            (kept, cut || self.dropped() > 0)
         };
         let (typed, ([stdout, stderr], cut)) = tokio::join!(types, reads);
         let status = self.wait().await;
@@ -314,7 +344,7 @@ impl Drop for Running {
             return;
         };
         // Gone already, or with its session.
-        runtime.spawn(self.kills());
+        drop(self.kills(&runtime));
     }
 }
 
@@ -406,7 +436,13 @@ impl Heard {
                 backend: said["backend"].as_str().unwrap_or_default().to_owned(),
                 command: said["command"] == true,
             }),
-            Some("exited") => state.status = Some(Status::of(&said)),
+            Some("exited") => {
+                let status = Status::of(&said);
+                let stopped = state
+                    .ends
+                    .filter(|_| status == Status::Signaled(libc::SIGKILL));
+                state.status = Some(stopped.unwrap_or(status));
+            }
             Some("closed") => state.status = Some(state.ends.unwrap_or(Status::Lost)),
             _ => {}
         }
@@ -434,7 +470,7 @@ impl Heard {
 impl State {
     /// Whether it is let run to its end whatever it wrote.
     fn let_go(&self) -> bool {
-        self.killed || (self.ending && self.waiting > 0)
+        self.killed || (self.ending > 0 && self.waiting > 0)
     }
 
     /// Drops the oldest of what one let go of wrote.
@@ -444,6 +480,7 @@ impl State {
                 return;
             };
             self.size -= data.len();
+            self.dropped += data.len();
         }
     }
 }

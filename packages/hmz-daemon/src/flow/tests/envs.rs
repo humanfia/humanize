@@ -1,9 +1,11 @@
 //! Environments: used, derived, made for a while, acquired of a pool, and let go of.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use hmz_wire::harness::Anchor;
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use serde_json::{Value, json};
@@ -16,7 +18,7 @@ async fn kind(said: impl Future<Output = Said>) -> String {
     said.await.unwrap_err().kind().to_owned()
 }
 
-fn count(log: &[String], what: &str) -> usize {
+pub fn count(log: &[String], what: &str) -> usize {
     log.iter().filter(|one| one.starts_with(what)).count()
 }
 
@@ -93,6 +95,60 @@ async fn an_environment_does_what_it_was_granted() {
     ran.await.unwrap();
 }
 
+/// Whoever watches an epic is told of each of its environments what it was derived from, and what
+/// its role declares: a workspace no role names, nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_environment_is_told_by_what_it_came_from() {
+    let some = ["ShellEnvMixin", "ScratchDirEnvMixin"];
+    let bench = Bench::new(json!({"envs": [env("one", &some, json!({}))]}));
+    let spec = bench.launch.spec.clone();
+    let running = bench.loads().await.unwrap();
+    let live = running.clone();
+    let ran = bench.drives(running, Wire::default(), |wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        let one = &call["envs"]["one"];
+        let derive = |env: &Value, how: Value| {
+            let said = json!({"env": env["env"], "how": how});
+            let wire = wire.clone();
+            async move { wire.call("env.derive", said).await }
+        };
+        let less = json!({"kind": "scratch", "id": "s", "capabilities": ["SubdirEnvMixin"]});
+        let scratch = derive(one, less).await?;
+        let sub = derive(&scratch, json!({"kind": "subdir", "subdir": "a#b"})).await?;
+        let told: Vec<_> = live
+            .envs()
+            .into_iter()
+            .map(|held| {
+                let how = held.derived;
+                let declared: Vec<String> = how.declared.into_iter().collect();
+                (held.role, how.chain, how.parent, declared)
+            })
+            .collect();
+        let chain = |env: &Value| env["chain"].as_str().unwrap().to_owned();
+        let all = ["ScratchDirEnvMixin", "ShellEnvMixin", "SubdirEnvMixin"];
+        let declares = |some: &[&str]| some.iter().map(|one| (*one).to_owned()).collect();
+        let role = || "one".to_owned();
+        assert_eq!(told[0], (role(), chain(one), None, declares(&all)));
+        assert_eq!(
+            (&*told[1].0, &told[1].2, &told[1].3),
+            ("workspace", &None, &vec![])
+        );
+        // One typed for less was still made of a role that declares more.
+        let made = (role(), chain(&scratch), Some(chain(one)), declares(&all));
+        assert_eq!(told[2], made);
+        let within = (
+            role(),
+            chain(&sub),
+            Some(chain(&scratch)),
+            declares(&all[2..]),
+        );
+        assert_eq!(told[3], within);
+        wire.ends(&call, true).await?;
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+}
+
 /// REQ-FLOW-030: what a flow derives is there until it lets go of it, or its call ends.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_is_derived_is_let_go_of_once() {
@@ -127,6 +183,13 @@ async fn what_is_derived_is_let_go_of_once() {
         );
         let echo = json!({"env": sub["env"], "argv": ["/bin/sh", "-c", "echo $A"]});
         assert_eq!(wire.call("env.exec", echo).await?["stdout"], "b\n");
+        // They are its own from then on: what is set later in either is not in the other.
+        for (at, value, other, was) in [(one, "c", &sub, "b\n"), (&sub, "d", one, "c\n")] {
+            let set = json!({"env": at["env"], "name": "A", "value": value});
+            wire.call("env.setenv", set).await?;
+            let echo = json!({"env": other["env"], "argv": ["/bin/sh", "-c", "echo $A"]});
+            assert_eq!(wire.call("env.exec", echo).await?["stdout"], was);
+        }
         let tree = derive(json!({"kind": "worktree", "ref": "main"})).await?;
         assert!(
             tree["chain"]
@@ -134,20 +197,44 @@ async fn what_is_derived_is_let_go_of_once() {
                 .unwrap()
                 .ends_with("#worktree(main,)")
         );
-        let held = live.envs().len();
+        let held = live.envs();
         for _ in 0..2 {
             wire.call("env.release", json!({"env": sub["env"]})).await?;
         }
         assert_eq!(count(&envs.log(), "released side"), 1);
-        assert_eq!(live.envs().len(), held - 1);
+        assert_eq!(live.envs().len(), held.len() - 1);
+        // One let go of since it was listed is told as what it was.
+        let chains = held.iter().map(|one| one.derived.chain.clone());
+        let chains: Vec<String> = chains.collect();
+        assert!(
+            chains.contains(&sub["chain"].as_str().unwrap().to_owned()),
+            "{chains:?}"
+        );
 
+        let held = live.envs().len();
         let clone = derive(json!({"kind": "temp_clone", "id": "c"})).await?;
+        assert_eq!(live.envs().len(), held + 1);
         wire.call("env.release", json!({"env": clone["env"]}))
             .await?;
         assert_eq!(count(&envs.log(), "destroyed temp_clone c"), 1);
-        derive(json!({"kind": "temp_clone", "id": "d"})).await?;
+        let copy = derive(json!({"kind": "temp_clone", "id": "d"})).await?;
+        let before = live.envs().len();
+        let within = json!({"env": copy["env"], "how": {"kind": "subdir", "subdir": "in"}});
+        wire.call("env.derive", within).await?;
+        assert_eq!(live.envs().len(), before + 1);
         let destroy = json!({"env": one["env"], "kind": "temp_clone", "id": "d"});
         wire.call("env.destroy", destroy).await?;
+        // What was made within it is gone with it.
+        let left = live.envs();
+        let gone = copy["chain"].as_str().unwrap();
+        assert_eq!(left.len(), before - 1);
+        assert!(left.iter().all(|one| !one.derived.chain.starts_with(gone)));
+        derive(json!({"kind": "scratch", "id": "t"})).await?;
+        assert_eq!(live.envs().len(), held + 1);
+        let destroy = json!({"env": one["env"], "kind": "scratch", "id": "t"});
+        wire.call("env.destroy", destroy).await?;
+        // Each that is gone is among those the epic holds no longer.
+        assert_eq!(live.envs().len(), held);
         derive(json!({"kind": "temp_clone", "id": "e"})).await?;
         derive(json!({"kind": "temp_clone", "id": "e"})).await?;
 
@@ -175,6 +262,38 @@ async fn what_is_derived_is_let_go_of_once() {
         );
     }
     assert_eq!(count(&log, "destroyed scratch s"), 1);
+}
+
+/// What a flow sets in an environment is there for whatever flow it hands that to, and for no run
+/// after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_variable_set_is_there_for_a_flow_called_and_for_no_later_run() {
+    let mut bench = Bench::new(json!({"envs": [env("one", &["ShellEnvMixin"], json!({}))]}));
+    bench.launch.envs[0].1 = "same".into();
+    for _ in 0..2 {
+        let spec = bench.launch.spec.clone();
+        let ran = bench.runs(|wire: Wire| async move {
+            let call = wire.begins(&spec).await?;
+            let one = &call["envs"]["one"]["env"];
+            let echo = async |of: &Value| {
+                let echo = json!({"env": of, "argv": ["/bin/sh", "-c", "echo $HOW"]});
+                wire.call("env.exec", echo).await
+            };
+            assert_eq!(echo(one).await?["stdout"], "\n");
+            let set = json!({"env": one, "name": "HOW", "value": "well"});
+            wire.call("env.setenv", set).await?;
+            let role = env("at", &["ShellEnvMixin"], json!({}));
+            let begin = json!({
+                "parent": call["call"], "flow": spec_of(json!({"envs": [role]})), "task": "",
+                "digest": "d", "agents": {}, "envs": {"at": one}, "pools": {},
+                "default_env": call["default_env"]["env"],
+            });
+            let sub = wire.call("call.begin", begin).await?;
+            assert_eq!(echo(&sub["envs"]["at"]["env"]).await?["stdout"], "well\n");
+            Ok(json!({"value": null}))
+        });
+        ran.await.unwrap();
+    }
 }
 
 /// REQ-FLOW-017: given up as it is made, it is made and let go of.
@@ -316,40 +435,6 @@ async fn a_pool_brings_environments_up_within_its_caps() {
     assert_eq!(count(&log, "opened"), count(&log, "closed"), "{log:?}");
 }
 
-/// REQ-DAEMON-012: a role nobody gave an environment has the first of those there are for it that
-/// is what it asks for, and what fell short is let go of. One that was given has no other.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_role_nobody_gave_anything_has_the_first_that_will_do() {
-    let role = env("one", &[], json!({"amounts": {"cpu_count": 4}}));
-    let mut bench = Bench::new(json!({"envs": [role]}));
-    // It never comes to a worker.
-    let running = bench.loads().await.unwrap();
-    let why = running.run(bench.told.clone()).await.unwrap_err();
-    assert_eq!(why.kind, "ResourceUnmet");
-    bench.launch.admitted.others = vec![("one".to_owned(), vec!["small".into(), "big".into()])];
-    let envs = bench.envs.clone();
-    lock(&envs.sized).insert(
-        "big",
-        Hardware {
-            cpus: 4,
-            ..Hardware::default()
-        },
-    );
-    let spec = bench.launch.spec.clone();
-    let ran = bench.runs(|wire: Wire| async move {
-        let call = wire.begins(&spec).await?;
-        let at = call["envs"]["one"]["env"].clone();
-        let status = wire.call("env.status", json!({"env": at})).await?;
-        assert_eq!(status["available"], true);
-        Ok(json!({"value": null}))
-    });
-    ran.await.unwrap();
-    let log = envs.log();
-    let opened = |name: &str| count(&log, &format!("opened {name}"));
-    assert_eq!((opened("one"), opened("small"), opened("big")), (2, 1, 1));
-    assert_eq!(count(&log, "opened"), count(&log, "closed"), "{log:?}");
-}
-
 /// One brought up that is not what its role needs is not handed on, and its share is let go.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pool_hands_on_no_machine_that_is_too_small() {
@@ -366,6 +451,85 @@ async fn a_pool_hands_on_no_machine_that_is_too_small() {
         );
         lock(&envs.hardware).cpus = 4;
         wire.call("pool.acquire", said).await?;
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+}
+
+/// REQ-DAEMON-011, REQ-DAEMON-012: a pool nobody gave a machine is on the first of those there
+/// are that holds what is acquired, and stays there. While none has, each acquire tries them all.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pool_nobody_gave_anything_is_on_the_first_that_will_do() {
+    let mut bench = Bench::new(json!({"pools": [pool(json!({"total": {}}))]}));
+    bench.launch.envs = vec![("farm".to_owned(), "nowhere".to_owned())];
+    let left = ["small", "big", "spare"].map(str::to_owned).to_vec();
+    bench.launch.admitted.others = vec![("farm".to_owned(), left)];
+    let sized = |cpus| Hardware {
+        cpus,
+        ..Hardware::default()
+    };
+    lock(&bench.envs.sized).extend([("small", sized(1)), ("big", sized(3)), ("spare", sized(3))]);
+    let spec = bench.launch.spec.clone();
+    let envs = bench.envs.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        let farm = &call["pools"]["farm"]["pool"];
+        let acquires = |id: &str, cpus: u64| {
+            let amounts = json!({"cpu_count": cpus});
+            let said = json!({"call": call["call"], "pool": farm, "amounts": amounts});
+            let (wire, id) = (wire.clone(), id.to_owned());
+            async move { wire.calls(&id, "pool.acquire", said).await }
+        };
+        let opened = |name: &str| count(&envs.log(), &format!("opened {name}"));
+        // None of them holds this one, which is no reason to give any of them up.
+        let why = acquires("large", 4).await.unwrap_err();
+        assert_eq!(why.kind(), "ResourceUnmet");
+        let named = ["nowhere", "small", "big", "spare"].map(|one| {
+            let said = format!("{one} cannot hold 'farm': ");
+            why.message.contains(&said)
+        });
+        assert_eq!(named, [true; 4], "{}", why.message);
+        assert_eq!((opened("small"), opened("big"), opened("spare")), (1, 1, 1));
+        // Two at once are on the same one, and so is what is acquired from then on.
+        let (one, other) = tokio::join!(acquires("one", 3), acquires("other", 2));
+        one?;
+        other?;
+        assert_eq!((opened("small"), opened("big"), opened("spare")), (2, 3, 1));
+        let why = acquires("larger", 4).await.unwrap_err();
+        assert_eq!(why.kind(), "ResourceUnmet");
+        assert!(!why.message.contains("cannot hold"), "{}", why.message);
+        assert_eq!((opened("small"), opened("big"), opened("spare")), (2, 4, 1));
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+    let log = bench.envs.log();
+    assert_eq!(count(&log, "opened"), count(&log, "closed"), "{log:?}");
+    let told = bench.told.all();
+    let told = told.iter().filter(|one| one.0 == "notice");
+    let told: Vec<&str> = told.map(|one| one.1.as_str()).collect();
+    let [told] = told[..] else { panic!("{told:?}") };
+    assert!(
+        told.starts_with("nowhere cannot hold 'farm': nowhere cannot be reached; small cannot")
+            && told.ends_with("; using big"),
+        "{told}"
+    );
+}
+
+/// What goes wrong with a machine of a pool that is not the machine's doing is told as it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pool_goes_nowhere_else_for_what_no_other_machine_mends() {
+    let mut bench = Bench::new(json!({"pools": [pool(json!({}))]}));
+    bench.launch.envs = vec![("farm".to_owned(), "broken".to_owned())];
+    bench.launch.admitted.others = vec![("farm".to_owned(), vec!["big".to_owned()])];
+    let spec = bench.launch.spec.clone();
+    let envs = bench.envs.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        let farm = &call["pools"]["farm"]["pool"];
+        let said = json!({"call": call["call"], "pool": farm, "amounts": {}});
+        let why = wire.call("pool.acquire", said).await.unwrap_err();
+        assert_eq!(why.message, "its driver went wrong");
+        assert_eq!(count(&envs.log(), "opened big"), 0);
         Ok(json!({"value": null}))
     });
     ran.await.unwrap();
@@ -477,27 +641,94 @@ proptest! {
     }
 
     /// INV-FLOW-003: two are of one machine exactly where the machine and who is signed in are.
+    /// Where neither says so, they are where they are reached alike, and one that is reached is
+    /// not this one.
     #[test]
     fn machines_are_the_same_where_their_ids_and_users_are(
         all in proptest::collection::vec(
-            (proptest::option::of("[a-c]{1,2}"), proptest::option::of(0u64..3), "[ab]"),
+            (
+                proptest::option::of("[a-c]{1,2}"),
+                proptest::option::of(0u64..3),
+                "[ab]",
+                proptest::option::of("ssh://[ab]"),
+            ),
             2..5,
         ),
     ) {
-        let handles: Vec<_> = all.iter().map(|(id, uid, driver)| {
+        let handles: Vec<_> = all.iter().map(|(id, uid, driver, target)| {
             let mut at = crate::seam::fake::placed("/work");
             at.wire.machine_id.clone_from(id);
             at.wire.uid = *uid;
             at.wire.driver.clone_from(driver);
+            at.wire.anchor = target.clone().map(|target| Anchor {
+                target,
+                workspace: None,
+                remote_path: None,
+                shadow: None,
+                target_paths: None,
+            });
             crate::flow::held::machine(&at)
         }).collect();
         for (one, a) in handles.iter().zip(&all) {
             for (other, b) in handles.iter().zip(&all) {
-                if let ((Some(x), Some(p), _), (Some(y), Some(q), _)) = (a, b) {
-                    prop_assert_eq!(one == other, (x, p) == (y, q));
+                let known = |of: &(Option<String>, Option<u64>, String, Option<String>)| {
+                    of.0.clone().zip(of.1)
+                };
+                match (known(a), known(b)) {
+                    (Some(x), Some(y)) => prop_assert_eq!(one == other, x == y),
+                    (None, None) => {
+                        let alike = a.3 == b.3 && (a.3.is_none() || a.2 == b.2);
+                        prop_assert_eq!(one == other, alike);
+                    }
+                    _ => prop_assert_ne!(one, other),
                 }
                 prop_assert_eq!(one == other, other == one);
             }
         }
     }
+}
+
+/// Every role that takes the run's own workspace names it, from before the flow
+/// runs on, and it goes by no other name then; each thing held is listed once all the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn each_role_of_a_workspace_is_a_name_of_it() {
+    let local = || json!({"local": true, "required": false});
+    let some = ["ShellEnvMixin"];
+    let bench = Bench::new(json!({"envs": [
+        env("one", &some, json!({})), env("code", &some, local()), env("docs", &some, local()),
+    ]}));
+    let spec = bench.launch.spec.clone();
+    let running = bench.loads().await.unwrap();
+    let live = running.clone();
+    let ran = bench.drives(running, Wire::default(), |wire: Wire| async move {
+        let stands = || {
+            let roots = live.roots();
+            let names: Vec<_> = roots.iter().map(|one| one.0.clone()).collect();
+            assert_eq!(names, ["one", "code", "docs"]);
+            assert!(Arc::ptr_eq(&roots[1].1, &roots[2].1));
+            let held: Vec<_> = live.envs().into_iter().map(|one| one.role).collect();
+            assert_eq!(held, ["one", "code"]);
+        };
+        // The flow is told to run, and has not begun its call yet.
+        stands();
+        let call = wire.begins(&spec).await?;
+        stands();
+        wire.ends(&call, true).await?;
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+}
+
+/// A workspace no role takes goes by a name of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workspace_no_role_takes_is_named_for_what_it_is() {
+    let bench = Bench::new(json!({"envs": [env("one", &["ShellEnvMixin"], json!({}))]}));
+    let running = bench.loads().await.unwrap();
+    let live = running.clone();
+    let ran = bench.drives(running, Wire::default(), |_: Wire| async move {
+        let names: Vec<_> = live.roots().into_iter().map(|one| one.0).collect();
+        assert_eq!(names, ["one", "workspace"]);
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
 }

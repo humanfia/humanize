@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,8 +10,9 @@ use async_trait::async_trait;
 use hmz_wire::harness::Anchor;
 use tokio_util::sync::CancellationToken;
 
+use crate::flow::journal::RESUME;
 use crate::seam::Failure;
-use crate::seam::agent::{AgentDriver, AgentSession, Opening};
+use crate::seam::agent::{AgentDriver, AgentSession, Opening, Rung};
 use crate::seam::env::{Command, Entry, EnvDriver, Hardware, Placement, Pty, Ran};
 use crate::seam::fake::{FakeAgent, FakeRecord, placed};
 use crate::seam::flow::{Flows, Found};
@@ -25,15 +26,32 @@ pub struct Opens(
     pub Arc<FakeAgent>,
     pub Arc<Mutex<Vec<Opening>>>,
     pub Arc<Mutex<Vec<Driving>>>,
+    pub Arc<Opened>,
 );
 
-struct Opener(Arc<FakeAgent>, Arc<Mutex<Vec<Opening>>>);
+/// How the agent is opened.
+#[derive(Default)]
+pub struct Opened {
+    /// Whether it is a model called directly, which works in no environment.
+    pub is_direct: AtomicBool,
+    /// What the next session opened waits for before it is.
+    pub waits: Mutex<Option<CancellationToken>>,
+}
+
+struct Opener(Arc<FakeAgent>, Arc<Mutex<Vec<Opening>>>, Arc<Opened>);
+
+impl Opener {
+    fn is_direct(&self) -> bool {
+        self.2.is_direct.load(Ordering::Relaxed)
+    }
+}
 
 #[async_trait]
 impl Agents for Opens {
     async fn open(&self, _: &str, driven: Driving) -> Result<Arc<dyn AgentDriver>, Failure> {
         lock(&self.2).push(driven);
-        Ok(Arc::new(Opener(self.0.clone(), self.1.clone())))
+        let opener = Opener(self.0.clone(), self.1.clone(), self.3.clone());
+        Ok(Arc::new(opener))
     }
 }
 
@@ -43,7 +61,14 @@ impl AgentDriver for Opener {
         self.0.name()
     }
     fn harness(&self) -> &str {
-        self.0.harness()
+        if self.is_direct() {
+            "litellm"
+        } else {
+            self.0.harness()
+        }
+    }
+    fn needs_environment(&self) -> bool {
+        !self.is_direct()
     }
     fn model(&self) -> &str {
         self.0.model()
@@ -58,10 +83,22 @@ impl AgentDriver for Opener {
         self.0.capabilities()
     }
     fn reflective(&self) -> BTreeSet<String> {
-        self.0.reflective()
+        let mut takes = self.0.reflective();
+        takes.retain(|one| !self.is_direct() || one == "mcp");
+        takes
+    }
+    async fn words(&self, effort: &str) -> Result<(), Failure> {
+        self.0.words(effort).await
+    }
+    async fn reaches(&self, asked: &Rung) -> Result<(), Failure> {
+        self.0.reaches(asked).await
     }
     async fn open(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
         lock(&self.1).push(opening.clone());
+        let waits = lock(&self.2.waits).take();
+        if let Some(waits) = waits {
+            waits.cancelled().await;
+        }
         self.0.open(opening).await
     }
     async fn close(&self) {
@@ -314,8 +351,12 @@ pub struct Envs {
     pub hardware: Mutex<Hardware>,
     /// What one of a name has instead.
     pub sized: Mutex<HashMap<&'static str, Hardware>>,
+    /// Those of a name that serve no mixin.
+    pub bare: Mutex<Vec<&'static str>>,
     /// The target every environment but the workspace is reached at.
     pub target: Mutex<Option<String>>,
+    /// The target of one of a name instead.
+    pub targets: Mutex<HashMap<&'static str, &'static str>>,
 }
 
 impl Envs {
@@ -330,7 +371,9 @@ impl Envs {
             capabilities: Mutex::new(ALL.into()),
             hardware: Mutex::default(),
             sized: Mutex::default(),
+            bare: Mutex::default(),
             target: Mutex::default(),
+            targets: Mutex::default(),
         })
     }
 
@@ -358,13 +401,13 @@ impl Envs {
         let sized = lock(&self.sized);
         let sized = sized.iter().find(|one| name.starts_with(*one.0));
         let sized = sized.map(|one| *one.1);
+        let bare = lock(&self.bare).iter().any(|one| name.starts_with(*one));
+        let serves = lock(&self.capabilities).clone();
+        let serves = serves.iter().filter(|_| !bare);
         let one = Dir {
             at,
             target,
-            capabilities: lock(&self.capabilities)
-                .iter()
-                .map(|one| (*one).into())
-                .collect(),
+            capabilities: serves.map(|one| (*one).into()).collect(),
             hardware: sized.unwrap_or(*lock(&self.hardware)),
             shared: self.shared.clone(),
         };
@@ -386,6 +429,7 @@ impl OpensEnvs for Envs {
                 "nowhere cannot be reached",
             ));
         }
+        assert_ne!(spec, "panics", "its driver is broken");
         if spec == "broken" {
             return Err(Failure::new("InternalError", "its driver went wrong"));
         }
@@ -394,8 +438,14 @@ impl OpensEnvs for Envs {
             waits.cancelled().await;
         }
         let count = self.count.fetch_add(1, Ordering::Relaxed);
-        let at = self.under.join(format!("{spec}-{count}"));
-        Ok(self.opens(at, lock(&self.target).clone()))
+        // One that is the same whenever it is opened, as a directory of a machine is.
+        let at = match spec {
+            "same" => self.under.join(spec),
+            _ => self.under.join(format!("{spec}-{count}")),
+        };
+        let own = lock(&self.targets).get(spec).map(|one| (*one).to_owned());
+        let target = own.or_else(|| lock(&self.target).clone());
+        Ok(self.opens(at, target))
     }
 
     async fn open_for(
@@ -442,10 +492,15 @@ impl Records for Kept {
         if begins.task == "unwritable" {
             return Err(Failure::new("InternalError", "No space left on device"));
         }
+        let unjournaled = begins.task == "unjournaled";
         lock(&self.begins).push(begins);
         let mut made = lock(&self.made);
         let at = self.under.join(format!("run-{}", made.len() + 1));
         std::fs::create_dir(&at).unwrap();
+        if unjournaled {
+            // Where its journal would go.
+            std::fs::create_dir(at.join(RESUME)).unwrap();
+        }
         made.push(FakeRecord::at(at));
         Ok(made.last().unwrap().clone())
     }

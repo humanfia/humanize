@@ -163,7 +163,7 @@ Start the flow in the app or `hmz` to see questions appear as the flow runs. See
 
 ## Handle nobody being there
 
-Check `human.away` to see if no person is present to answer. This state can change during a run. A role is away when the epic runs via `hmz run`, when the person enables `/afk` in the terminal or clicks **Away** in the **People** pane, or when the run starts from the SDK without an outworlder driver or from `run_fake` without `outworlder`.
+Check `human.away` to see if no person is present to answer. This state can change during a run. A role is away when the epic runs via `hmz run`, when the person enables `/afk` in the terminal or clicks **Away** in the **People** pane, or when the run starts from the SDK without an outworlder driver.
 
 When the role is away, `run` returns immediately:
 
@@ -302,9 +302,25 @@ Even under `hmz run`, where the epic's person is away, the judge answers the for
 
 ## Test and drive from code
 
-In tests, script the person's responses with `FakeOutworlder` (`from hmz.sdk import fakes`): `fakes.run_fake("@local/approve", ..., outworlder=fakes.FakeOutworlder(reply=[{"keep": True}, "Add discount codes"]))`. See [Test a flow](testing.md).
+Pass an outworlder driver to `Hmz().run(..., outworlder=...)` to receive each question as an `Ask` and return the answer from Python. It receives the same prompt, context, and schema as a person. See [The Python SDK](sdk.md).
 
-Pass an outworlder driver to `Hmz().run(..., outworlder=...)` to receive each question as an `Ask` and return the answer from Python. See [The Python SDK](sdk.md). Both receive the same prompt, context, and schema as a person.
+This one keeps the change of `approve`, and names the commit:
+
+```python
+from hmz.sdk import Ask
+
+
+class Keeps:
+    """Answers the person's questions."""
+
+    def away_for(self, role: str) -> bool:
+        return False
+
+    async def run(self, ask: Ask, role: str) -> str | dict[str, bool]:
+        return "Add discount codes" if ask.schema is None else {"keep": True}
+```
+
+In tests, run the flow with such a driver and a cheap model, under a tight budget. To test what the flow makes of an answer without an agent, put that in a function that takes both roles, and call it with stand-ins. See [Test a flow](testing.md).
 
 ## Good to know
 

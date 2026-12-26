@@ -12,6 +12,7 @@ use super::journal::Past;
 use super::resolving::Installed;
 use super::roles::{agents_serve, are_given};
 use super::running::Flowing;
+use super::workers::Workers;
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::agent::AgentDriver;
@@ -28,6 +29,7 @@ pub struct Epics {
     pub flows: Arc<dyn Flows>,
     /// What starts a worker on another machine, or None where this can start none there.
     pub controller: Option<Arc<dyn Controller>>,
+    pub workers: Arc<Workers>,
 }
 
 /// A refusal before anything ran, as a start is refused. What went wrong here is none.
@@ -111,7 +113,11 @@ impl Epics {
             launch.workspace.clone(),
         );
         let epic = Epic::new(launch, loaded, self.parts.clone(), installed, outworlder);
-        Ok(Flowing::new(epic, self.controller.clone()))
+        Ok(Flowing::new(
+            epic,
+            self.controller.clone(),
+            self.workers.clone(),
+        ))
     }
 }
 

@@ -40,6 +40,55 @@
    "session": "test"
   },
   {
+   "method": "chat.harness.get",
+   "params": {
+    "harness": "claude",
+    "session": "<uuid 1>",
+    "trace": true,
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "began": "<time>",
+    "continuable": true,
+    "harness": "claude",
+    "id": "<uuid 1>",
+    "model": "claude-haiku-4-5",
+    "title": "look at the build",
+    "trace": [
+     {
+      "actions": [
+       {
+        "args": {
+         "text": "it is fine"
+        },
+        "at": "<time>",
+        "category": "message",
+        "name": "say: it is fine",
+        "seconds": "<float>",
+        "start": 1767323045.0
+       },
+       {
+        "args": {
+         "prompt": "look at the build",
+         "prompt_id": null
+        },
+        "at": "<time>",
+        "category": "turn",
+        "name": "turn: look at the build",
+        "seconds": "<float>",
+        "start": 1767323045.0
+       }
+      ],
+      "agent": "claude · claude-haiku-4-5 · 1 session",
+      "key": "claude:<uuid 1>"
+     }
+    ],
+    "updated": "<time>",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
    "error": {
     "code": 404,
     "message": "There is no claude session x of <root>/project."
@@ -156,7 +205,7 @@
    "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"look at the build\", \"workspace\": \"<root>/project\", \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"assistant\"}], \"title\": \"look at the build\", \"adopted\": \"claude:<uuid 1>\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"assistant\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"assistant-claude@local-<uuid 1>\", \"where\": \"sessions/claude\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
   },
   "data/hmz/chats/<root>-project/<stamp 1>/sessions/claude/projects/<root>-project/<uuid 1>.jsonl": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"message\": {\"role\": \"user\", \"content\": \"look at the build\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"message\": {\"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"it is fine\"}]}}\n"
   }
  },

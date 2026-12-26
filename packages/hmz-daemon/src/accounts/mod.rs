@@ -15,6 +15,7 @@ use hmz_wire::harness::{Account, Model, Way};
 use crate::api::{DaemonApp, Part};
 use crate::catalogue::models::{self, Catalogue};
 use crate::places::Places;
+use crate::plugins::drivers::Drivers as Pool;
 use crate::rpc::RpcError;
 use crate::seam::{Failure, reach};
 
@@ -34,7 +35,7 @@ pub struct Accounts {
 
 impl Part for Accounts {
     fn new(app: &DaemonApp) -> Self {
-        Self::over(app.places.clone())
+        Self::over(app.places.clone(), (*app.part::<Pool>()).clone())
     }
 }
 
@@ -56,9 +57,10 @@ impl reach::Models for Accounts {
 }
 
 impl Accounts {
-    pub fn over(places: Places) -> Self {
+    /// Those of this machine, their harnesses asked in the processes of `pool`.
+    pub fn over(places: Places, pool: Pool) -> Self {
         Self {
-            drivers: Drivers::new(places.clone()),
+            drivers: Drivers::new(places.clone(), pool),
             store: Store::new(places.clone()),
             writing: tokio::sync::Mutex::default(),
             places,
@@ -78,13 +80,10 @@ impl Accounts {
     pub async fn harness(&self, name: &str) -> Result<Option<Told>, RpcError> {
         let known = self.known();
         let Some(harness) = known.named(name) else {
-            return Ok(None);
+            let there = known.there(name).map_err(RpcError::bad_request);
+            return there.map(|_| None);
         };
-        let info = self.drivers.info(harness).await?;
-        Ok(Some(Told {
-            harness: harness.clone(),
-            info: Some(info),
-        }))
+        Ok(Some(self.drivers.tell(harness).await?))
     }
 
     /// Asks a harness what it runs as an account, "" for the machine's own, and keeps the answer.

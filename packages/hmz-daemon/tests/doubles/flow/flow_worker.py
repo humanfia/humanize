@@ -1,14 +1,28 @@
-"""The worker of a format 1 flow that declares what the files beside it say, and runs nothing.
+"""The worker of a format 1 flow that declares what the files beside it say, and does its task.
 
 - `spec.json`: its `flow.describe`.
 - `params.json`: its `flow.params`, or `{"refused": [...]}`, the errors of a `ParamsError`.
 
-Every call it takes is kept in `heard.jsonl`.
+A task is what to do: `return`, `raise`, `fail`, or `wait` until it is given up, once
+`waiting` is there. Its agent `worker` is told `echo <task>` first: its answer is the value.
+
+Every call it takes is kept in `heard.jsonl`, and each time it starts its pid in `workers`.
+Where these are there, as when its flow is imported or once it is told to stop:
+
+- `starts`: it starts a program that stays, whose pid is kept in `children`.
+- `hangs`: it goes no further.
+- `lingers`: it does not go.
+- `efforts`: it keeps its agent as it is told of it in `agent.json`, asks for a turn at an effort
+  first, and keeps what is answered in `effort.json`.
+- `keeps`: it keeps its session in `kept.json`, which the next epic carries on.
+- `deaf`: it does not say that its flow was given up, for as long as this is there.
 """
 
 import json
 import os
 import socket
+import subprocess
+import time
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -30,7 +44,18 @@ def answered(method: str, params: dict) -> dict:
     }
 
 
+def keeps(name: str, pid: int) -> None:
+    with (HERE / name).open("a") as kept:
+        kept.write(f"{pid}\n")
+
+
 def main() -> None:
+    if (HERE / "starts").exists():
+        keeps("children", subprocess.Popen(["sleep", "600"]).pid)
+    keeps("workers", os.getpid())
+    if (HERE / "hangs").exists():
+        time.sleep(600)
+
     token, _, at = os.environ["HMZ_FLOW_CALLBACK"].partition(":")
     link = socket.socket(socket.AF_UNIX)
     link.connect(at)
@@ -45,19 +70,89 @@ def main() -> None:
     says("callback.hello", {"token": token})
     number = 0
 
-    def asks(method: str, params: dict) -> dict:
+    def answer(method: str, params: dict) -> dict:
         nonlocal number
         number += 1
         says(method, params, number)
-        return json.loads(lines.readline())["result"]
+        return json.loads(lines.readline())
 
+    def asks(method: str, params: dict) -> dict:
+        return answer(method, params)["result"]
+
+    def works(run: dict) -> dict:
+        """Does the task of a `flow.run`, and gives what it is answered with, if it is yet."""
+        spec = json.loads((HERE / "spec.json").read_text())
+        given = {name: run[name] for name in ("agents", "envs", "pools", "default_env")}
+        call = asks(
+            "call.begin",
+            {
+                "parent": run["call"],
+                "flow": spec,
+                "task": run["task"],
+                "digest": "top",
+                **given,
+            },
+        )
+        agent = call["agents"]["worker"]["agent"]
+        kept = HERE / "kept.json"
+        opens = {"kept": json.loads(kept.read_text())} if kept.exists() else {}
+        session = asks("session.open", {"agent": agent, **opens})["session"]
+        turn = {
+            "agent": agent,
+            "session": session,
+            "prompt": f"echo {run['task']}",
+            "default_env": call["default_env"]["env"],
+        }
+        if (HERE / "efforts").exists():
+            (HERE / "agent.json").write_text(json.dumps(call["agents"]["worker"]))
+            tried = answer("agent.run", {**turn, "effort": "high"})
+            (HERE / "effort.json").write_text(json.dumps(tried))
+        said = asks("agent.run", turn)["text"]
+        if (HERE / "keeps").exists():
+            asked = {"call": call["call"], "session": session}
+            kept.write_text(json.dumps(asks("session.keep", asked)))
+        if run["task"] == "wait":
+            (HERE / "waiting").touch()
+            return {}
+        asks("call.end", {"call": call["call"], "ok": run["task"] == "return"})
+        match run["task"]:
+            case "return":
+                return {"result": {"value": said}}
+            case "raise":
+                kind, code, why = "Raised", -32603, "no such thing"
+            case _:
+                kind, code, why = "FlowNotFound", 404, "it could not"
+        return {"error": {"code": code, "message": why, "data": {"kind": kind}}}
+
+    running = None
     while not (took := asks("worker.take", {"protocol": "1"}))["stop"]:
         for one in took["calls"]:
             with (HERE / "heard.jsonl").open("a") as heard:
                 heard.write(json.dumps(one) + "\n")
-            if "id" in one:
+            if one["method"] == "flow.run":
+                whose = running = one["id"]
+                said = works(one["params"])
+            elif one["method"] == "rpc.cancel" and one["params"]["id"] == running:
+                while (HERE / "deaf").exists():
+                    time.sleep(0.02)
+                data = {"kind": "Cancelled"}
+                said = {
+                    "error": {
+                        "code": -32800,
+                        "message": "It was stopped.",
+                        "data": data,
+                    }
+                }
+                whose = running
+            elif "id" in one:
+                whose = one["id"]
                 said = answered(one["method"], one["params"])
-                asks("worker.done", {"id": one["id"], **said})
+            else:
+                continue
+            if said:
+                asks("worker.done", {"id": whose, **said})
+    if (HERE / "lingers").exists():
+        time.sleep(600)
 
 
 if __name__ == "__main__":

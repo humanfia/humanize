@@ -89,7 +89,7 @@ impl Chat {
                 state.moved = Some(opened);
                 let mut set = Map::new();
                 set.insert("env".into(), json!(said));
-                self.sets(&state, set);
+                self.sets(state, set);
                 return Ok(said);
             }
             Err(why) => why,
@@ -148,7 +148,8 @@ impl Chatting for Chat {
         };
         let grant = under(permission);
         let here = Path::new(local.workdir());
-        self.held(&driver, &grant, &env, here, false).await
+        self.held(&driver, &grant, &env, here, false).await?;
+        Self::held_on(&driver, &grant, &local.placement())
     }
 
     async fn change(&self, change: ChatChange) -> Result<(), Failure> {
@@ -176,7 +177,7 @@ impl Chatting for Chat {
             said.insert("permission".into(), json!(permission));
             state.permission = permission;
         }
-        self.sets(&state, said);
+        self.sets(state, said);
         Ok(())
     }
 

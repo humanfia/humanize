@@ -26,13 +26,14 @@ from hmz.harnessdrivers import (
 )
 
 from . import traces
-from .agent import PiAgent, PiAgentConfig
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
     from hmz.harnessdrivers.engine import Session
+
+    from .agent import PiAgent, PiAgentConfig
 
 #: What pi calls its thinking levels, hardest first. `off` is the model asked not to think at
 #: all, which is an effort like any other here: it is the least of them, not the absence of a
@@ -92,6 +93,7 @@ PROFILE = Profile(
     logs=("sessions/*/*{ident}.jsonl",),
     # A turn, another and a `--fork` write nothing else under this home.
     sessions=("sessions",),
+    counts=("cache_read", "cache_write", "input", "output"),
     efforts=LADDER,
     # Two places, and both are yours: the `skills/` of its own home, and the shared one
     # under yours. Nothing under the workspace, though pi reads `.pi/skills` and
@@ -409,8 +411,20 @@ class PiDriver:
     """The harness driver `hmz.toml` names: pi's profile, its agent and its config."""
 
     profile = PROFILE
-    agent = PiAgent
-    config = PiAgentConfig
+
+    @property
+    def agent(self) -> type[PiAgent]:
+        """The class driving it, imported with the engine it is written on."""
+        from .agent import PiAgent
+
+        return PiAgent
+
+    @property
+    def config(self) -> type[PiAgentConfig]:
+        """What that is built from."""
+        from .agent import PiAgentConfig
+
+        return PiAgentConfig
 
     def listing(self) -> Listing:
         """Pi is asked with `--list-models`, a table of the providers it can reach."""

@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar, cast
 
+from hmz.harnessdrivers.builtin.mimo.mimo_profile import DATABASE
 from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
     OpencodeAgent,
     OpencodeAgentConfig,
@@ -66,7 +67,7 @@ class MimoCodeSession(OpencodeSession):
     # `MIMOCODE_DISABLE_CHANNEL_DB` is on unless set to `0` (0.1.18) -- but an exported
     # `MIMOCODE_DB` still moves it, so it is said here as opencode's is.
     stores: ClassVar[str] = "MIMOCODE_DB"
-    database: ClassVar[str] = "mimocode.db"
+    database: ClassVar[str] = DATABASE
     builtins: ClassVar[tuple[tuple[str, str], ...]] = (
         *OpencodeSession.builtins,
         (

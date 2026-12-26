@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::seam::Failure;
 use crate::seam::agent::{Limits, Said};
-use crate::seam::money::{Counting, Usage, UsageSink};
+use crate::seam::money::{Counting, Usage, UsageSink, spelled};
 use crate::seam::reach::{Clock, Prices};
 use crate::session::lock;
 
@@ -351,7 +351,7 @@ impl Meter {
         }
         let spent = spent
             .into_iter()
-            .map(|(kind, some)| (kind.to_owned(), count(some)));
+            .map(|(kind, some)| (kind.to_owned(), json!(some)));
         said.spent = spent.collect::<Map<_, _>>();
         if !attempt.models.values().any(spends) {
             return said;
@@ -361,7 +361,7 @@ impl Meter {
             said.cost = Some(attempt.cost);
         }
         if whole || attempt.cost > 0.0 {
-            said.money = money(attempt.cost, whole);
+            said.money = spelled(attempt.cost, whole);
         }
         said
     }
@@ -372,32 +372,6 @@ fn spends(tokens: &Tokens) -> bool {
     let tiered = tokens.tiered.iter().flat_map(BTreeMap::values);
     let mut all = tokens.kinds.values().chain(&tokens.hour).chain(tiered);
     all.any(|one| *one > 0.0)
-}
-
-/// A bill as a person reads it: to four places while it is under a cent, and with a `+` where it is
-/// not all that was spent. One that is no number nobody can read.
-fn money(dollars: f64, whole: bool) -> String {
-    if !dollars.is_finite() {
-        return "$?".into();
-    }
-    let more = if whole { "" } else { "+" };
-    if dollars >= 100.0 {
-        let digits = format!("{dollars:.0}");
-        let mut said = String::new();
-        for (at, one) in digits.chars().enumerate() {
-            if at > 0 && (digits.len() - at).is_multiple_of(3) {
-                said.push(',');
-            }
-            said.push(one);
-        }
-        return format!("${said}{more}");
-    }
-    let places = if dollars > 0.0 && dollars < 0.01 {
-        4
-    } else {
-        2
-    };
-    format!("${:.places$}{more}", dollars.max(0.0))
 }
 
 /// A count as Python writes one: a whole number as one.

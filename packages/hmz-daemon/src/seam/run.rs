@@ -12,6 +12,7 @@ use super::agent::Watch;
 use super::env::EnvDriver;
 use super::failure::Failure;
 use super::money::Usage;
+use super::reach::Parts;
 
 /// How a run came to an end of its own.
 #[derive(Debug, Clone, PartialEq)]
@@ -48,9 +49,12 @@ pub fn mono() -> f64 {
 /// One flow call going, as a snapshot of a run lists it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LiveCall {
-    pub id: String,
-    /// The `id` of the call it was made in, or None for the run's own.
-    pub parent: Option<String>,
+    /// Which call of its run it is.
+    pub number: u64,
+    /// What the run's journal knows it by, or 0 where the run keeps none.
+    pub id: u64,
+    /// The `number` of the call it was made in, or None for the run's own.
+    pub parent: Option<u64>,
     /// The flow's canonical ref, and its name.
     pub canonical: String,
     pub name: String,
@@ -68,6 +72,7 @@ pub struct HeldEnv {
     /// The role it was given as, or "".
     pub role: String,
     pub driver: Arc<dyn EnvDriver>,
+    pub derived: Derived,
 }
 
 /// How an environment a run holds came to be, as a frontend's panels label it.
@@ -80,6 +85,19 @@ pub struct Derived {
     pub parent: Option<String>,
     /// The environment mixins its role declares, by the names of `hmz.flows`.
     pub declared: BTreeSet<String>,
+}
+
+/// The first environment of each name.
+pub fn named(
+    all: impl IntoIterator<Item = (String, Arc<dyn EnvDriver>)>,
+) -> Vec<(String, Arc<dyn EnvDriver>)> {
+    let mut named: Vec<(String, Arc<dyn EnvDriver>)> = Vec::new();
+    for one in all {
+        if !named.iter().any(|had| had.0 == one.0) {
+            named.push(one);
+        }
+    }
+    named
 }
 
 /// One run: loaded, and driven once.
@@ -105,13 +123,20 @@ pub trait Running: Send + Sync {
     /// The environments it holds, the oldest first: two roles of one driver each of its own.
     /// It answers them as they last stood until `run` returns.
     fn envs(&self) -> Vec<HeldEnv>;
-    /// How one of them came to be.
-    fn derived(&self, _held: &HeldEnv) -> Derived {
-        Derived::default()
+    /// The environments it holds at its root by the names they are asked for by, the first of
+    /// each name: what a derived one is known by is none. Two roles may name one.
+    fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)> {
+        let held = self.envs().into_iter();
+        let roots = held.filter(|one| one.derived.parent.is_none());
+        named(roots.map(|one| (one.role, one.driver)))
     }
     /// The flow calls going, the oldest first.
     fn calls(&self) -> Vec<LiveCall> {
         Vec::new()
+    }
+    /// The lines it and the person both write on, where it has any.
+    fn board(&self) -> Option<Arc<crate::host::Board>> {
+        None
     }
 
     /// Runs it to its end, telling `told` as it goes. Refused, it wrote nothing down.
@@ -167,6 +192,9 @@ pub trait Person: Send + Sync {
     async fn next(&self, answered: &str) -> String;
     /// Puts a question the assistant asked mid-turn; None where nobody answers it.
     async fn ask(&self, question: &str, options: &[String]) -> Option<String>;
+    /// Has the message last answered with begin a turn once more, the one it began having come to
+    /// nothing.
+    fn again(&self) {}
     /// Shows a `!` command run for the chat, with what it printed.
     fn shell(&self, command: &str, out: &str, err: &str, status: i32);
 }
@@ -195,6 +223,13 @@ pub struct Face {
     pub hash: String,
 }
 
+/// What says of an answer whether it is one of the flow's own model.
+#[async_trait]
+pub trait Checks: Send + Sync {
+    /// Every way a value does not fit, as `{path, message}`: none for one that does.
+    async fn check(&self, value: &Value) -> Result<Vec<Value>, Failure>;
+}
+
 /// Whoever is outside a flow, taking turns as an agent of it.
 #[async_trait]
 pub trait Outworlder: Send + Sync {
@@ -202,6 +237,14 @@ pub trait Outworlder: Send + Sync {
     fn away_for(&self, role: &str) -> bool;
     /// Asks and waits for the answer: `OutworlderAway` where it goes away meanwhile.
     async fn run(&self, ask: Ask, role: &str) -> Result<Value, Failure>;
+    /// Asks as `run` does, taking only an answer that `checks` finds nothing wrong with: any
+    /// other is refused to whoever gave it, and the question goes on waiting.
+    async fn checked(
+        &self,
+        ask: Ask,
+        role: &str,
+        checks: Arc<dyn Checks>,
+    ) -> Result<Value, Failure>;
     /// Shows what nobody is asked to answer.
     fn show(&self, context: Vec<Value>, session: &str, role: &str);
     fn mount(&self, face: Face);
@@ -251,6 +294,10 @@ pub struct EpicSpec {
 /// What makes the runs a host drives.
 #[async_trait]
 pub trait Runs: Send + Sync {
+    /// What opens an agent asked beside a run, or None where none can be.
+    fn parts(&self) -> Option<Parts> {
+        None
+    }
     fn chat(&self, spec: ChatSpec, person: Arc<dyn Person>) -> Result<Arc<dyn Chatting>, Failure>;
     /// The flows a workspace offers by a bare name, each with what it is about. One that
     /// cannot be read is none to name.
@@ -263,4 +310,8 @@ pub trait Runs: Send + Sync {
         spec: EpicSpec,
         outworlder: Arc<dyn Outworlder>,
     ) -> Result<Arc<dyn Running>, Failure>;
+    /// Drives one it made to its end, as [`Running::run`] does.
+    async fn drives(&self, run: Arc<dyn Running>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
+        run.run(told).await
+    }
 }

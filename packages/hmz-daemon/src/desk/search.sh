@@ -39,14 +39,45 @@ if command -v rg >/dev/null 2>&1; then
   set -- "$@" --json --glob '!.git' --
   if [ -n "$named" ]; then
     # Each name is a glob of itself alone, from the working directory. rg trims its lines, so a
-    # space that ends one is a class; the end of a line within one is any character.
-    export LC_ALL=C
-    named=$(printf '%s' "$named" | tr '\n' '?' | sed 's/\\ $/[ ]/')
+    # space that ends one is a class, and characters that are not ASCII, which may be spaces too,
+    # are held in braces. The end of a line within one is \001 here, and a class that has it there.
+    export LC_ALL=C GIT_OPTIONAL_LOCKS=0
+    mark=$(printf '\001') broken=$(printf '[\t-\v]') high=$(printf '[\200-\377]')
+    # As rg reads a glob, the ends of lines at its end are none of it.
+    named=$(printf '%s' "$named")
+    named=$(printf '%s\n' "$named" | tr '\n' '\001' | sed "s/$mark\$//; s/$mark/$broken/g; s/\\\\ \$/[ ]/")
+    # A line for each name that is ignored in a repository. Its settings may be anybody's, an
+    # agent's too: no program they name is run, and nothing is fetched as they say.
+    leaves() {
+      GIT_ALLOW_PROTOCOL='' GIT_NO_LAZY_FETCH=1 git --no-optional-locks \
+        -c core.fsmonitor=false -c core.hooksPath=/dev/null -C "$1" \
+        ls-files -z -oi --exclude-standard --directory |
+        tr '\n\000' '\001\n'
+    }
+    # What a repository within, $1, ignores, by its names from here. It has the next asked too,
+    # up to $2 of them, and their names said before its own, which wait in its pipe: were two to
+    # say theirs at once, a line longer than a pipe takes whole would have another's inside.
+    within() {
+      case $1 in
+      *"$mark"*) leaves "$(printf '%s' "$1" | tr '\001' '\n')" ;;
+      *) leaves "$1" ;;
+      esac </dev/null | {
+        [ "$2" -eq 0 ] || ! IFS= read -r at <&3 || within "$at" $(($2 - 1))
+        while IFS= read -r name; do printf '%s\n' "${1#./}/$name"; done
+      }
+    }
     ignored=$(
-      GIT_OPTIONAL_LOCKS=0 git --no-optional-locks ls-files -z -oi --exclude-standard --directory |
-        tr '\n\000' '\001\n' |
-        sed 's/[][\\*?{} ]/\\&/g; s/\\ $/[ ]/; s/[[:cntrl:]]$/?/; s|^|--glob=!/|' |
-        tr '\001' '?'
+      {
+        leaves .
+        # Git says nothing of what is in the repositories within: they are asked themselves, eight
+        # at a time.
+        rg --no-config --files --null --hidden --no-ignore-dot --glob '**/.git' \
+          --glob '**/.git/HEAD' --glob '!**/.git/*/' -- . | tr '\n\000' '\001\n' |
+          sed 's|/HEAD$||; s|/\.git$||; /^\.$/d' | {
+          while IFS= read -r at <&3; do within "$at" 7; done
+        } 3<&0
+      } | sed -e 's/[][\\*?{} ]/\\&/g; s/\\ $/[ ]/' -e "s/$mark/$broken/g" \
+        -e 's/[[:cntrl:]]$/?/' -e "s/$high$high*\$/{&}/" -e 's|^|--glob=!/|'
     )
     # rg takes no glob that is not UTF-8. It tells such names itself, as those that are not
     # characters from end to end: in them any byte stands for each that is not ASCII.
@@ -64,12 +95,14 @@ if command -v rg >/dev/null 2>&1; then
   fi
 elif git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   echo grep
-  git grep "-$how" -e "$q" -- . ':!.' >/dev/null; [ "$?" -lt 2 ] || exit 2
+  # The repository's settings may name a program that is asked what changed: none is.
+  git -c core.fsmonitor=false grep "-$how" -e "$q" -- . ':!.' >/dev/null
+  [ "$?" -lt 2 ] || exit 2
   set -- -nIz --no-color --untracked --exclude-standard "-$how"
   [ "$case_" = i ] && set -- "$@" -i
   set -- "$@" -e "$q" --; [ -n "$glob" ] && set -- "$@" "$glob"
   export GIT_OPTIONAL_LOCKS=0 GIT_PAGER=cat
-  some git --no-optional-locks -c core.quotepath=off grep "$@"
+  some git --no-optional-locks -c core.quotepath=off -c core.fsmonitor=false grep "$@"
 else
   echo grep
   grep "-$how" -e "$q" /dev/null; [ "$?" -lt 2 ] || exit 2

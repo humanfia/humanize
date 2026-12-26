@@ -5,15 +5,15 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 
-use super::figures::money;
 use crate::epic::{self, Had};
-use crate::hosts::figures::words::{lasting, thousands};
+use crate::seam::money::spelled;
+use crate::watch::said::{lasting, thousands};
 
 /// What a run spent, each figure said in words beside it: a cost not known in none.
 pub fn labelled(spent: &Map<String, Value>) -> Map<String, Value> {
     let number = |name: &str| spent.get(name).and_then(Value::as_f64);
     let complete = spent.get("cost_complete") != Some(&json!(false));
-    let cost = number("cost").map(|cost| money(cost, complete));
+    let cost = number("cost").map(|cost| spelled(cost, complete));
     let mut held = spent.clone();
     held.insert("money".into(), json!(cost.unwrap_or_default()));
     let tokens = number("output_tokens").map(thousands);

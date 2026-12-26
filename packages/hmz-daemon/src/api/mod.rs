@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 use crate::coganchor::CogAnchorClient;
 use crate::hosts::{Hosts, Records};
 use crate::places::Places;
-use crate::rpc::{RpcError, RpcResult};
+use crate::rpc::RpcResult;
 use crate::session::{Session, Sessions, lock};
 use crate::store::files::FileStore;
 
@@ -39,7 +39,7 @@ mod files;
 mod flows;
 mod flowverses;
 mod harnessdrivers;
-mod harnesses;
+pub mod harnesses;
 mod hosts;
 mod hosts_env;
 mod machines;
@@ -68,8 +68,6 @@ pub struct Ask {
     pub session: Arc<Session>,
     pub method: String,
     pub params: Value,
-    /// Whether every whole number sent is in `params` as itself, not as the float nearest to it.
-    pub exact: bool,
     /// Set once the caller gives it up, or its session closes. It is carried out all the same,
     /// but for what only waits.
     pub cancelled: CancellationToken,
@@ -88,32 +86,6 @@ impl Ask {
         self.params.get(name).and_then(Value::as_str)
     }
 
-    /// Refuses a whole number past the 64 bits a TOML file has room for, wherever it is said.
-    pub fn fits(&self) -> Result<(), RpcError> {
-        self.fits_beside(&Value::Null)
-    }
-
-    /// The same, but for one sent back from where `shown` has it in the parameters.
-    pub fn fits_beside(&self, shown: &Value) -> Result<(), RpcError> {
-        fn is_one(said: &Value, shown: &Value) -> bool {
-            match said {
-                Value::Number(one) => one.as_i64().is_some() || !one.is_u64() || said == shown,
-                Value::Array(all) => {
-                    let mut all = all.iter().enumerate();
-                    all.all(|(at, one)| is_one(one, &shown[at]))
-                }
-                Value::Object(all) => all.iter().all(|(name, one)| is_one(one, &shown[name])),
-                _ => true,
-            }
-        }
-        if self.exact && is_one(&self.params, shown) {
-            return Ok(());
-        }
-        let (least, most) = (i64::MIN, i64::MAX);
-        let why = format!("A whole number is from {least} to {most}.");
-        Err(RpcError::bad_request(why))
-    }
-
     pub fn flag(&self, name: &str) -> bool {
         self.params.get(name).and_then(Value::as_bool) == Some(true)
     }
@@ -125,11 +97,6 @@ impl Ask {
             .map(|(name, value)| (name.clone(), value.clone()))
             .collect()
     }
-}
-
-/// Declared in `openrpc.json` and not carried out yet: said, never answered as though done.
-async fn unfinished(ask: Ask) -> RpcResult {
-    Err(RpcError::unfinished(&ask.method))
 }
 
 /// Every method served, by name.
@@ -190,6 +157,7 @@ pub const BEGUN: &[fn(&Arc<DaemonApp>)] = &[
     crate::store::migration::begins,
     crate::nous::scan::begins,
     crate::catalogue::begins,
+    crate::watch::notices::Notices::begins,
     crate::aichan::begins,
 ];
 
