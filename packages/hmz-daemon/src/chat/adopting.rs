@@ -307,8 +307,8 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let home = root.path();
         for file in [
-            "projects/-w-ab1/ab1.jsonl",
             "projects/-w-ab1/ab1/sub/agent.jsonl",
+            "projects/-w-ab1/ab1.jsonl",
             "projects/-w-ab1/ab12.jsonl",
             "projects/other/x-ab1.log",
             "elsewhere/ab1.jsonl",
@@ -321,8 +321,8 @@ mod tests {
         let found = files(home, &globs, "ab1");
         let found: Vec<_> = found.iter().map(|one| one.to_str().unwrap()).collect();
         let own = [
-            "projects/-w-ab1/ab1.jsonl",
             "projects/-w-ab1/ab1/sub/agent.jsonl",
+            "projects/-w-ab1/ab1.jsonl",
             // Its directory is named for it, as its workspace's path is spelled.
             "projects/-w-ab1/ab12.jsonl",
             "projects/other/x-ab1.log",

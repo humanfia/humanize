@@ -76,7 +76,9 @@ fn req_daemon_001_a_conversation_is_made_listed_renamed_and_forgotten() {
 
     // What she is given, and what holds her to it.
     let opened = home.heard().into_iter();
-    let opened = opened.filter(|one| one["method"] == "session.open").last();
+    let opened = opened
+        .filter(|one| one["method"] == "session.open")
+        .next_back();
     let opened = opened.unwrap()["params"].clone();
     let scratch = machine.join("1");
     assert_eq!(opened["placement"]["workdir"], json!(scratch), "{opened}");

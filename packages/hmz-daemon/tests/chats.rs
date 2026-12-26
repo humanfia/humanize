@@ -307,7 +307,9 @@ fn req_daemon_001_a_chat_is_given_another_model() {
     let mut again = Chat::resume(&home, &chat, "recall");
     assert_eq!(again.between(), "echo one");
     let opened = home.heard().into_iter();
-    let last = opened.filter(|one| one["method"] == "session.open").last();
+    let last = opened
+        .filter(|one| one["method"] == "session.open")
+        .next_back();
     assert_eq!(last.unwrap()["params"]["agent"]["model"], json!("n"));
 
     // While it is held: taken up ahead of its next turn, by the harness's own commands.
@@ -350,7 +352,9 @@ fn req_daemon_016_a_permission_is_changed_between_turns() {
     assert_eq!(set["result"], json!({}), "{set}");
     assert_eq!(chat.answered("recall"), "echo one");
     let opened = home.heard().into_iter();
-    let last = opened.filter(|one| one["method"] == "session.open").last();
+    let last = opened
+        .filter(|one| one["method"] == "session.open")
+        .next_back();
     let last = last.unwrap()["params"].clone();
     assert_eq!(last["permission"]["preset"], json!("read-only"));
     assert!(last["carry_on"]["id"].is_string(), "{last}");
@@ -554,6 +558,8 @@ fn req_daemon_001_a_chat_begun_with_a_command_is_moved() {
     chat.between();
     let moved = chat.calls("chat.move", json!({"env": env}));
     assert_eq!(moved["result"], json!({"env": env}), "{moved}");
+    // The first turn is told what the command printed.
+    chat.answered("where");
     assert_eq!(chat.answered("where"), there.to_string_lossy());
 }
 
@@ -609,7 +615,9 @@ fn req_daemon_016_what_a_line_of_a_chat_is() {
     chat.between();
     assert_eq!(chat.answered("/echo hello"), "/echo hello");
     let heard = home.heard().into_iter();
-    let last = heard.filter(|one| one["method"] == "turn.start").last();
+    let last = heard
+        .filter(|one| one["method"] == "turn.start")
+        .next_back();
     assert_eq!(last.unwrap()["params"]["native"], json!(true));
     let mut say = |text: &str| refused(&chat.calls("chat.say", json!({ "text": text })));
     let served = "/login cannot be said here: /login is served only by the harness's own \

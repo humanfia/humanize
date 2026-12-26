@@ -25,9 +25,12 @@ type Stamp = (u64, i64, i64, i64, i64, u64);
 /// The record of an epic, in its directory.
 const JOURNAL: &str = "epic.jsonl";
 
+/// A record as it was last read, and its file as it then was.
+type Read = (Stamp, Option<Arc<Story>>);
+
 pub struct Shelf {
     places: Places,
-    read: Mutex<HashMap<PathBuf, (Stamp, Option<Arc<Story>>)>>,
+    read: Mutex<HashMap<PathBuf, Read>>,
 }
 
 impl Part for Shelf {
