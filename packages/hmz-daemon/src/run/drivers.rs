@@ -293,6 +293,8 @@ pub fn roles<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::harness::Means;
     use crate::plugins::drivers::Drivers as Processes;
@@ -311,13 +313,18 @@ mod tests {
             cache: at("cache"),
             machine: at("run"),
         };
-        for (id, takes) in [("odd", "address = '(?!-)[a-z]+'"), ("none", "")] {
+        for (id, takes) in [
+            ("odd", "address = '(?!-)[a-z]+'"),
+            ("none", ""),
+            ("toy", ""),
+        ] {
             let package = places.data.join("envdrivers").join(id);
             std::fs::create_dir_all(&package).unwrap();
             let said = format!(
                 "format = '1'\ntype = 'env-driver'\nid = '{id}'\nname = 'A'\ndescription = 'A'\n\
                  [exec]\ncommand = ['none']\n[driver]\nenv-mixins = ['cpu']\npool = 'compute'\n\
-                 here-default = false\n{takes}\n"
+                 here-default = {}\n{takes}\n",
+                id == "toy"
             );
             std::fs::write(package.join("hmz.toml"), said).unwrap();
         }
@@ -336,5 +343,15 @@ mod tests {
         );
         let why = read("none@[north]/w").unwrap_err();
         assert!(why.contains("none takes no machine nobody saved"), "{why}");
+
+        // One that is on this machine unless said otherwise needs no provider named.
+        let here = read("toy/x").unwrap();
+        let here = (&*here[0].driver, &*here[0].provider, &*here[0].workdir);
+        assert_eq!(here, ("toy", "", "/x"));
+        // The directory a machine was saved with is one from its root, however it was written.
+        let saved = json!({"machines": {"odd": {"box": {"workdir": "srv"}}}});
+        let saved = Machines::of(&saved);
+        let read = parse_envs(&["a=odd@box".to_owned()], &known, &saved).unwrap();
+        assert_eq!(read[0].workdir, "/srv");
     }
 }
