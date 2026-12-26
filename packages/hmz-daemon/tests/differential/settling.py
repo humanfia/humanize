@@ -41,6 +41,13 @@ _LINE = rf"(?:(?!{_END}).)*{_END}"
 _FRAMES = re.compile(
     rf"(?:  File {_QUOTE}(?!<root>)[^\"\\]*{_QUOTE}, line \d+, in {_LINE}(?:    {_LINE})*)+"
 )
+#: What Python's own asyncio leaves before what a script raised, none of it the script's: that a
+#: run was started from no loop.
+_LOOPLESS = re.compile(
+    rf"Traceback \(most recent call last\):{_END}  <frames>{_END}"
+    rf"RuntimeError: no running event loop{_END}{{2}}"
+    rf"During handling of the above exception, another exception occurred:{_END}{{2}}"
+)
 
 
 class _Settles:
@@ -69,7 +76,7 @@ class _Settles:
     def text(self, said: str) -> str:
         for own, called in self._own:
             said = said.replace(own, called)
-        said = _FRAMES.sub(_framed, said)
+        said = _LOOPLESS.sub("", _FRAMES.sub(_framed, said))
         for kind, name in self._named:
             if name in said:
                 said = said.replace(name, self._label(kind, name))
