@@ -124,7 +124,7 @@ impl AgentDriver for Driver {
             let answer = match self.who.plan(&route) {
                 Some(plan) => {
                     let effort = self.who.rung(&plan, None).await;
-                    admits(&self.who, &plan, &effort, asked).await
+                    admits(&self.who, &plan, (&plan.model, &effort), asked).await
                 }
                 None => {
                     let why = format!("nothing here can take a turn at {}", route.nous);

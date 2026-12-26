@@ -91,7 +91,7 @@ pub struct Who {
 }
 
 /// A rung that says one.
-fn named(effort: &str) -> Option<&str> {
+pub(super) fn named(effort: &str) -> Option<&str> {
     Some(effort).filter(|one| !one.is_empty() && *one != AUTO)
 }
 

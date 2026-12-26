@@ -285,3 +285,50 @@ async fn req_daemon_043_an_entry_with_a_rung_is_not_the_route_without() {
     let notice = &bench.said("notice")[0];
     assert!(notice.ends_with("; carrying on as double/m"), "{notice}");
 }
+
+/// A turn at an effort the agent's own model does not take is not asked of it, and goes on where it
+/// is taken; where that is nowhere, what the agent does run is said with it.
+#[tokio::test]
+async fn a_rung_the_agent_itself_does_not_take_is_passed_over() {
+    let steps = [take("double/m"), take("other/n:low")];
+    let mut bench = Bench::new().walked(book(&[("double/m", &steps)]));
+    bench.means.models = Some(Arc::new(Offers(Offered {
+        models: Vec::new(),
+        asked: String::new(),
+    })));
+    bench.installs("other", |said| said);
+    let agent = bench.agent("double/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    let at = |effort: &str| TurnRequest {
+        effort: Some(effort.into()),
+        ..asks("echo a")
+    };
+    let answer = session.turn(at("odd"), bench.spent.clone()).await;
+    assert_eq!(answer, text("a"));
+    assert!(bench.prompts("double").is_empty());
+    assert_eq!(bench.prompts("other").len(), 1);
+    assert!(bench.said("notice").is_empty());
+
+    let agent = bench.agent("double/k").await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    let chosen = does(json!([{"answer": "at j", "model": "j", "effort": ""}]));
+    assert_eq!(bench.turn(&session, &chosen).await, text("at j"));
+    let failed = session.turn(at("odd"), bench.spent.clone()).await;
+    let failed = failed.unwrap_err();
+    assert_eq!(failed.kind, "HarnessMissing");
+    let said = "double/k names no agent that can take this turn";
+    assert_eq!(failed.message, said);
+    assert_eq!(failed.fields["fault"], "missing");
+    let fix = failed.fields["fix"].as_str().unwrap();
+    assert!(
+        fix.starts_with("this account has not been checked"),
+        "{fix}"
+    );
+    assert_eq!(bench.prompts("double").len(), 1);
+    // It is asked of the model the session runs at now.
+    let checked = bench.asked("double", "agent.check").pop().unwrap();
+    assert_eq!(
+        [&checked["agent"]["model"], &checked["agent"]["effort"]],
+        ["j", "odd"]
+    );
+}

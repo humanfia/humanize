@@ -242,7 +242,7 @@ impl Agents for Arc<Harnesses> {
             network: true,
             granular: None,
         });
-        let told = walk::admits(&who, &who.own, &who.own.effort, &plainly).await;
+        let told = walk::admits(&who, &who.own, (&who.own.model, &who.own.effort), &plainly).await;
         told.map_err(|why| {
             let drives = why.kind == ErrorKind::HarnessUnrecoverable.as_str();
             let message = format!("{spec}: {}", why.message);

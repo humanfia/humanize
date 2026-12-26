@@ -5,12 +5,11 @@ use std::sync::Arc;
 use hmz_wire::harness::{
     AgentCheckParams, AgentCheckResult, ErrorKind, Permission, TurnResult, TurnStartParams, method,
 };
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
-use super::plan::{Plan, Who};
+use super::plan::{Plan, Who, named};
 use super::seat::{From, Seat};
 use super::session::Talk;
-use super::spec::AUTO;
 use super::turn::Flight;
 use super::{answers, hooks, tools};
 use crate::seam::Failure;
@@ -45,16 +44,16 @@ struct At {
     effort: Option<String>,
 }
 
-/// Asks a harness driver whether an agent can be driven so.
+/// Asks a harness driver whether an agent can be driven so, at a model and a rung.
 pub(super) async fn admits(
     who: &Who,
     at: &Plan,
-    effort: &str,
+    (model, effort): (&str, &str),
     asked: &Admission,
 ) -> Result<AgentCheckResult, Failure> {
     let driving = who.harnesses.driving(&at.plugin).await?;
     let asked = AgentCheckParams {
-        agent: who.agent(at, &at.model, effort, None)?,
+        agent: who.agent(at, model, effort, None)?,
         permission: asked.permission.clone(),
         dirs: asked.dirs.iter().map(|one| super::said(one)).collect(),
         elsewhere: asked.elsewhere,
@@ -62,6 +61,11 @@ pub(super) async fn admits(
         probe: asked.probe,
     };
     driving.call(method::AGENT_CHECK, &asked).await
+}
+
+/// Whether a route takes no turn for what it was refused with: one whose driver fails at it does.
+fn bars(why: &Failure) -> bool {
+    why.fields.get("fault").is_none() && why.kind != ErrorKind::HarnessDropped.as_str()
 }
 
 /// What is asked of a route where only the agent's own configuration is in doubt.
@@ -101,7 +105,7 @@ impl Talk {
             let fault = last.as_ref().map(|one| one.1.clone());
             let route = match step {
                 Step::Spent => {
-                    return Err(last.map_or_else(|| answers::nowhere(&skipped), |one| one.0));
+                    return Err(last.map_or_else(|| self.nowhere(&skipped, ask), |one| one.0));
                 }
                 Step::Wait(lasting) => {
                     if let Some((why, fault, at)) = &last {
@@ -163,13 +167,28 @@ impl Talk {
             };
             let plan = &at.seat.plan;
             let why = answers::answered(why, &fault, || {
-                let models = self.who.harnesses.means.models.as_ref();
-                let offered = models.and_then(|one| one.offered(&plan.harness, &plan.provider));
-                Some(answers::catalogue(&at.seat.runs_at().0, offered.as_ref()))
+                Some(self.catalogue(plan, &at.seat.runs_at().0))
             });
             step = walk.next(Some(&fault), false);
             last = Some((why, fault, at.seat));
         }
+    }
+
+    /// What a person does about a model or a rung refused at a route.
+    fn catalogue(&self, at: &Plan, model: &str) -> String {
+        let models = self.who.harnesses.means.models.as_ref();
+        let offered = models.and_then(|one| one.offered(&at.harness, &at.provider));
+        answers::catalogue(model, offered.as_ref())
+    }
+
+    /// What a turn no route could take fails with: for the rung it asked for, where it did.
+    fn nowhere(&self, skipped: &str, ask: &Ask) -> Failure {
+        let why = answers::nowhere(skipped);
+        if ask.effort.as_deref().and_then(named).is_none() {
+            return why;
+        }
+        let own = &self.who.own;
+        why.with("fix", json!(self.catalogue(own, &own.model)))
     }
 
     async fn attempted(
@@ -212,19 +231,25 @@ impl Talk {
                 || answers::spelled(&one.plan.route()) == answers::spelled(&plan.route())
         };
         let held = seats.find(same);
-        if Arc::ptr_eq(&plan, &who.own) {
-            return held.map(|seat| At { seat, effort });
-        }
-        if ask.goal && !plan.capabilities().contains("goal-command") {
+        let own = Arc::ptr_eq(&plan, &who.own);
+        if !own && ask.goal && !plan.capabilities().contains("goal-command") {
             return None;
         }
-        if !tools::takes(&plan.reflective(), &self.opening.tools) {
+        if !own && !tools::takes(&plan.reflective(), &self.opening.tools) {
             return None;
         }
-        if asked.is_some_and(|one| !one.is_empty() && one != AUTO) {
+        if asked.and_then(named).is_some() {
             let plain = plainly(self.opening.permission.clone());
+            let model = held.as_ref().map(|seat| seat.runs_at().0);
+            let model = model.as_ref().unwrap_or(&plan.model);
             let rung = effort.as_deref().unwrap_or_default();
-            admits(who, &plan, rung, &plain).await.ok()?;
+            let told = admits(who, &plan, (model, rung), &plain).await;
+            if told.is_err_and(|why| bars(&why)) {
+                return None;
+            }
+        }
+        if own {
+            return held.map(|seat| At { seat, effort });
         }
         let seat = match held {
             Some(seat) => seat,
@@ -233,11 +258,7 @@ impl Talk {
                 Seat::new(plan, rung, From::Nothing, self.weak())
             }
         };
-        // One that cannot be opened there takes no turn; one whose driver fails at it does.
-        if let Err(why) = seat.opens().await
-            && why.fields.get("fault").is_none()
-            && why.kind != ErrorKind::HarnessDropped.as_str()
-        {
+        if seat.opens().await.is_err_and(|why| bars(&why)) {
             return None;
         }
         if !self.seats().iter().any(|one| Arc::ptr_eq(one, &seat)) {
