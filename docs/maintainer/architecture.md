@@ -229,7 +229,7 @@ Humanize ships as nine PyPI packages, the `hmz-connector` program, `@humanfia/hm
 Humanize Desktop. Installing `hmz` installs `hmz-cli` and `hmz-daemon`, and with the daemon
 what its flows and drivers run on. Its extras are `tui`, `web`, `dsh`, `kimi`, `litellm` and
 `all`; `dsh`, `kimi` and `litellm` are what the driver of that harness needs, declared by
-`hmz-drivers` and handed on by `hmz-daemon` and `hmz`. `SPLIT` and `DEPENDS` in
+`hmz-drivers` and handed on by `hmz`. `SPLIT` and `DEPENDS` in
 `tests/integration/test_core_layering.py` hold which distribution may import which:
 `hmz-drivers` imports `hmz-flowrt` and `hmz-coganchor`, `hmz-cli` imports `hmz-sdk`, and no
 other imports any. A command whose package is not installed exits `4` and says what to install.
@@ -241,9 +241,9 @@ other imports any. A command whose package is not installed exits `4` and says w
 | `hmz-tui` | `packages/hmz-tui/` | `tui` |
 | `hmz-web` | `packages/hmz-web/` | `web` and the page |
 | `hmz-sdk` | `packages/hmz-sdk-python/` | `sdk` |
-| `hmz-daemon` | `packages/hmz-daemon/` | the `hmz-daemon` program, a wheel for each platform and no sdist, and what its Python flows and drivers need: `hmz-flowrt`, `hmz-drivers` and `hmz-coganchor` |
+| `hmz-daemon` | `packages/hmz-daemon/` | the `hmz-daemon` program, a wheel for each platform and no sdist, and what its Python flows need: `hmz-flowrt` and `hmz-coganchor` |
 | `hmz-flowrt` | `packages/hmz-flowrt/` | `flows` |
-| `hmz-drivers` | `packages/hmz-drivers/` | `drivers`, `envdrivers`, `harnessdrivers` |
+| `hmz-drivers` | `packages/hmz-drivers/` | `drivers`, `envdrivers`, `harnessdrivers`; it depends on `hmz-daemon`, which had the last two in 0.5.0-beta.1 |
 | `hmz-coganchor` | `packages/hmz-coganchor/` | `coganchor`, and the `coganchor` program of every platform, as each is shipped to machines of its own |
 | `hmz-connector` | `packages/hmz-connector/` | the `hmz-connector` program, on GitHub Releases alone |
 
@@ -251,6 +251,12 @@ The daemon finds the Python its flows and drivers run on beside itself, so `hmz-
 `hmz-drivers` belong in the environment `hmz-daemon` is installed in. A client finds the daemon
 beside itself, then on `PATH`, then in the checkout's `target/`: `_internal/reach/daemon.py` in
 each of `cli`, `sdk`, `tui` and `web`.
+
+pip upgrades a release's distributions one by one, what is depended on first, and takes the old
+one's files away as it comes to it. So a distribution that takes a file over from another must
+depend on it, or the file is put there and then taken away with its old owner:
+`tests/integration/test_core_upgrade.py`. No order helps who comes from 0.4.5, which was one
+distribution; there `hmz.__main__`, in `hmz` itself, says what puts the files back.
 
 The daemon listens on Unix sockets alone. TCP and P2P listeners are processes of `hmz-connector`
 that terminate TLS 1.3 themselves against `secrets.json`, carry each client to `ingress.sock`
@@ -302,7 +308,7 @@ found as `builtin`:
    run spends as it goes, `CanAdopt`, `CanMirror`, `CanHarnessFlows`, `CanInstall`,
    `CanAccount`, `CanListSkills`. It imports `hmz.harnessdrivers`, `hmz.harnessdrivers.engine`
    and `hmz.drivers._internal`, and nothing else of hmz's. What it needs installed is
-   hmz's extra of its id: `hmz-drivers[<id>]`, which `hmz-daemon[<id>]` and `hmz[<id>]` hand on.
+   hmz's extra of its id: `hmz-drivers[<id>]`, which `hmz[<id>]` hands on.
 2. **Offer it to flows.** A constant of `HarnessKind` in `flows/_internal/kinds.py`, and a protocol
    carrying exactly the mixins its `agent-mixins` names and a row of `HARNESS_AGENTS`, in
    `flows/agents.py`; export the protocol from `flows/__init__.py` and state both in
