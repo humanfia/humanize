@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Any, Final, NoReturn, TextIO, cast
 
 from hmz.cli._internal.words import t
 
-from .parsing import Parser, leading
+from .parsing import Parser, leading, parted
 from .parsing import targets as named_in
 
 if TYPE_CHECKING:
@@ -963,6 +963,7 @@ def _only_common(words: Sequence[str]) -> bool:
 def _runs(argv: Sequence[str], before: Sequence[str]) -> int:
     """Runs a declared command, and says why where it was not done."""
     path, command, rest = named(argv)
+    rest = parted(rest)
     plain = "--no-color" in (*before, *rest)
     reads = _parser(path, command, plain=plain)
     if command.commands:

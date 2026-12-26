@@ -63,6 +63,15 @@ export function patched(box, was, next) {
   return now
 }
 
+/**
+ * Has an element hold one text, written only where it holds another. For what is pressed and
+ * drawn again on its own: WebKit makes no click of a press and its release once the text
+ * pressed on was put in place of another between the two, though it says the same.
+ */
+export function words(el, text) {
+  if (el.textContent !== text) el.textContent = text
+}
+
 /** Puts what is given in place of what an element held. */
 export function fill(el, ...kids) {
   el.replaceChildren()

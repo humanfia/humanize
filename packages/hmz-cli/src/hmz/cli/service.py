@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -88,7 +89,8 @@ def _unit(hmz: Path, locations: dict[str, str | None]) -> bytes:
 
     Only that process is systemd's to end: it ends the connectors and the daemon it started, and
     the runners go on for the next daemon. Where it is ended by force, the connectors end with it,
-    and the next one looks after the daemon.
+    and the next one looks after the daemon. A program of a runner's that the kernel ends for want
+    of memory ends alone: systemd would end the unit it is in, which is this one.
     """
 
     def word(value: str) -> str:
@@ -114,6 +116,7 @@ ExecStart={start}
 Restart=always
 RestartSec=5
 KillMode=process
+OOMPolicy=continue
 
 [Install]
 WantedBy=default.target
@@ -134,16 +137,15 @@ def _service_path() -> tuple[Path, str] | None:
 
 
 def _is_there(at: Path) -> bool:
-    """Whether the service is written down.
+    """Whether the service is written down, rather than masked by a link to /dev/null.
 
     Raises:
       OSError: If nobody here may look.
     """
     try:
-        at.stat()
+        return stat.S_ISREG(at.stat().st_mode)
     except (FileNotFoundError, NotADirectoryError):
         return False
-    return True
 
 
 def _manage(*, install: bool, as_json: bool) -> int:
@@ -155,7 +157,7 @@ def _manage(*, install: bool, as_json: bool) -> int:
             if install
             else [["launchctl", "bootout", f"{domain}/{LABEL}"]]
         )
-        render = _plist
+        render, anew = _plist, None
     elif sys.platform.startswith("linux"):
         from hmz.cli._internal.where import UNIT, configured, unit_path
 
@@ -168,7 +170,7 @@ def _manage(*, install: bool, as_json: bool) -> int:
             if install
             else [["systemctl", "--user", "disable", "--now", UNIT]]
         )
-        render = _unit
+        render, anew = _unit, ["systemctl", "--user", "restart", UNIT]
     else:
         msg = "hmz service runs on macOS and Linux alone"
         if as_json:
@@ -196,6 +198,10 @@ def _manage(*, install: bool, as_json: bool) -> int:
     if install:
         try:
             definition = render(_hmz(), _recorded())
+            # One that runs is as it was written when it started, and is started anew where that
+            # was otherwise: by the unit written now, so that its runners go on.
+            if there and anew and at.read_bytes() != definition:
+                steps.append(anew)
             at.parent.mkdir(parents=True, exist_ok=True)
             at.write_bytes(definition)
         except (OSError, ValueError) as why:
