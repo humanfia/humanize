@@ -926,7 +926,7 @@ def test_turns_check_the_combined_cursor_variant_and_service_tier(
     )
     spawner.answering(_turn())
     session = _cursor(service_tier="fast").new(tmp_path)
-    with pytest.raises(Failed, match="check again"):
+    with pytest.raises(Failed, match="Refresh models"):
         list(session.stream("unlisted tier", effort="high"))
     for level in ("low", "auto", None):
         list(session.stream("go", effort=level))

@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use crate::catalog::git::git_told;
 use crate::flow::descent;
+use crate::lifecycle::apart;
 use crate::session::lock;
 
 /// How often a program is asked whether it ended.
@@ -41,6 +42,7 @@ impl Program {
     }
 
     fn of(mut command: Command) -> Self {
+        apart(&mut command);
         // A group of its own, so that what it started goes with it.
         command.process_group(0).stdin(Stdio::null());
         command.stdout(Stdio::piped()).stderr(Stdio::piped());

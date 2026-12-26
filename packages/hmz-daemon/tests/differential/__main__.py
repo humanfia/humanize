@@ -42,10 +42,12 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import cases
 import macos
-from settling import settled
+from settling import are_shared, settled
 from sides import HAS_PYTHON, SIDES, UMASK, Elsewhere, Side
 
 GOLDEN = Path(__file__).with_name("golden")
+#: How often a case is run at most, for its runs to draw names of their own.
+TRIES = 5
 
 
 def told(case: cases.Case, side: str) -> object:
@@ -53,11 +55,14 @@ def told(case: cases.Case, side: str) -> object:
     if side == "golden":
         recorded = json.loads((GOLDEN / f"{case.name}.json").read_text())
         return macos.recorded(case.name, recorded) if macos.HERE else recorded
-    with Side(side) as on:
-        case.does(on)
-        said = on.told()
-        said = macos.as_recorded(said) if macos.HERE else as_recorded(said)
-        return settled(said, on)
+    for _ in range(TRIES):
+        with Side(side) as on:
+            case.does(on)
+            said = on.told()
+            if not are_shared(said):
+                said = macos.as_recorded(said) if macos.HERE else as_recorded(said)
+                return settled(said, on)
+    raise AssertionError(f"{TRIES} times two runs drew one name")
 
 
 def as_recorded(said: Any) -> Any:

@@ -118,6 +118,36 @@ fn req_daemon_032_a_conversation_lost_between_turns_takes_what_is_said() {
     }
 }
 
+/// REQ-DAEMON-032: a chat carried on whose first turn goes with its harness, and finds its
+/// conversation still had by another process, keeps that and says so: the agent that had the turn
+/// may have acted on it, and no other is given it. One that nobody had is taken in a new one.
+#[test]
+fn req_daemon_032_a_turn_an_agent_had_is_given_to_no_other() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let mut again = Chat::resume(&home, &chat, "die elsewhere");
+    let said = again.between();
+    assert!(said.starts_with("That turn could not be taken: "), "{said}");
+    assert!(!said.contains("in use"), "{said}");
+    assert_eq!(
+        home.prompts(),
+        ["echo one", "die elsewhere", "die elsewhere"]
+    );
+    let heard = home.heard().into_iter();
+    let opens = heard.filter(|one| one["method"] == "session.open");
+    let anew = opens.filter(|one| one["params"]["carry_on"].is_null());
+    assert_eq!(anew.count(), 1);
+    std::fs::remove_file(home.told("elsewhere")).unwrap();
+    assert_eq!(again.answered("recall"), "echo one");
+    again.ends();
+
+    home.told("elsewhere");
+    let mut again = Chat::resume(&home, &chat, "echo two");
+    let anew = "This conversation could not be carried on (It is already in use.), so this is a \
+                new one.\n\ntwo";
+    assert_eq!(again.between(), anew);
+}
+
 /// Has the chat's harness go once it has answered, and waits until it has.
 fn left(home: &Home) {
     let pid = home.env.tmp.path().join(".talker/pid");

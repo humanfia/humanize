@@ -82,6 +82,7 @@ interface, and is refused.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import json
 import re
@@ -146,6 +147,7 @@ if TYPE_CHECKING:
     import os
     from collections.abc import (
         Callable,
+        Generator,
         Iterable,
         Iterator,
         Mapping,
@@ -334,6 +336,8 @@ class CodexSession(SessionBase):
         super().__init__(agent, cwd)
         #: The turn under way, which is what a word put in has to name.
         self._running = _Running()
+        #: What the server is doing that takes no word until it is done, or "".
+        self._closed_to = ""
         #: Where this conversation was last picked up, asked for again by name when the next
         #: turn wants a server: a thread taken to another one is read back off the disk there.
         self._on: _AppServer | None = None
@@ -823,7 +827,17 @@ class CodexSession(SessionBase):
                     if self._included:
                         self._attempting().subscribed()
                 spent_in = (self._attempting(), self.model)
-                yield from server.operate(served.method, params, spent_in)
+                with self._takes_none("it runs a command of its own"):
+                    yield from server.operate(served.method, params, spent_in)
+
+    @contextlib.contextmanager
+    def _takes_none(self, doing: str) -> Generator[None]:
+        """Refuses every word put in meanwhile, which no turn of the thread is open to."""
+        self._closed_to = doing
+        try:
+            yield
+        finally:
+            self._closed_to = ""
 
     def interject(self, text: str) -> None:
         """Steers the turn under way, which the server takes into the turn it is running.
@@ -838,8 +852,11 @@ class CodexSession(SessionBase):
         Raises:
           NotOpenError: If the server is running no turn for it to steer, or none yet: nothing
             of the word is sent.
-          RuntimeError: On a server launched accounted, if a strict cost cap holds the turn.
+          RuntimeError: Where the server takes none in what it is doing, however long that
+            lasts; or, on a server launched accounted, if a strict cost cap holds the turn.
         """
+        if self._closed_to:
+            raise RuntimeError(f"codex takes no word while {self._closed_to}")
         running = self._running
         if running.turn is None or running.thread is None or running.on is None:
             raise NotOpenError("no turn is running to be talked to")
@@ -1192,6 +1209,11 @@ class CodexSession(SessionBase):
 
     def _pursue(self, objective: str) -> Iterator[Event]:
         """Set the thread goal and stream the turns Codex starts until it is met."""
+        with self._takes_none("it pursues a goal"):
+            yield from self._pursued(objective)
+
+    def _pursued(self, objective: str) -> Iterator[Event]:
+        """The turns of a goal, which Codex opens and names itself."""
         server = self._agent._taken(self._on)
         try:
             self._on = server

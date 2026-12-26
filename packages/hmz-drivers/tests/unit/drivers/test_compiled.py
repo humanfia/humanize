@@ -160,6 +160,52 @@ def test_what_is_kept_of_another_source_is_kept_anew(
     assert kept.stat().st_mtime_ns != was
 
 
+@pytest.mark.parametrize("where", ["its own", "elsewhere", "nowhere"])
+def test_nothing_is_compiled_for_workers_where_it_cannot_be_kept(
+    humanize: Path, tmp_path: Path, where: str
+) -> None:
+    """Whoever ends a driver's process waits for it."""
+    keeps = (
+        "from importlib.machinery import SourceFileLoader\n"
+        "from hmz.drivers._internal import compiled\n"
+        "compiled.keeps_own()\n"
+        "was, made = SourceFileLoader.source_to_code, []\n"
+        "def counts(self, data, path, **more):\n"
+        "    made.append(path)\n"
+        "    return was(self, data, path, **more)\n"
+        "SourceFileLoader.source_to_code = counts\n"
+        "compiled.keeps_workers()\n"
+        "print(len(made))"
+    )
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in {"PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX"}
+    }
+    if where == "elsewhere":
+        env["PYTHONPYCACHEPREFIX"] = str(tmp_path / "kept")
+    at = humanize / "hmz" / "flows"
+    every = [one for one in (at, *at.rglob("*")) if one.is_dir()]
+    if where == "nowhere":
+        for one in every:
+            one.chmod(0o555)
+        if os.access(at, os.W_OK):
+            pytest.skip("whoever runs this may write anywhere")
+    try:
+        said = subprocess.run(
+            [sys.executable, "-Pc", keeps],
+            env={**env, "PYTHONPATH": str(humanize)},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    finally:
+        for one in every:
+            one.chmod(0o755)
+
+    assert (int(said) > 0) == (where == "its own")
+
+
 def test_a_bridge_leaves_nothing_beside_its_driver(
     humanize: Path, tmp_path: Path
 ) -> None:
