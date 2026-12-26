@@ -380,15 +380,15 @@ fn one_flow_of_another_source_hides_no_update_of_the_rest() {
     let commit = "a".repeat(40);
     let mut tags = serde_json::Map::new();
     for id in ["moved", "odd", "x"] {
-        let url = format!("https://second@127.0.0.1:1/{id}");
+        let url = format!("https://second@localhost:1/{id}");
         refers(&theirs.join(id), &format!("git+{url}"), "flow");
         let all = serde_json::json!({ "tags": [["v1.0.0", commit], ["v1.1.0", commit]] });
         tags.insert(url, all);
     }
     let kept = held.catalog.kept("theirs");
-    installs(&held, "moved", "git+https://127.0.0.1:1/before", &commit);
+    installs(&held, "moved", "git+https://localhost:1/before", &commit);
     installs(&held, "odd", "./flows", &commit);
-    let url = "git+https://first@127.0.0.1:1/x";
+    let url = "git+https://first@localhost:1/x";
     let (_, x) = installs(&held, "x", url, &commit);
     let tags = serde_json::to_vec(&tags).unwrap();
     fs::write(kept.join(TAGS), tags).unwrap();
@@ -402,7 +402,7 @@ fn one_flow_of_another_source_hides_no_update_of_the_rest() {
     // The version there is already is not fetched, and another is.
     let install = |version: &str| held.catalog.install("@theirs/x", version);
     assert_eq!(install("v1.0.0").unwrap(), x);
-    let why = format!("https://***@127.0.0.1:1/x@{commit} could not be fetched: ");
+    let why = format!("https://***@localhost:1/x@{commit} could not be fetched: ");
     refused(install("v1.1.0"), &why);
     assert_eq!(held.catalog.installed().len(), 3);
 }
