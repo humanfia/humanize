@@ -81,7 +81,7 @@ impl Hosts {
         sub: &Arc<Subscription>,
     ) -> Result<(), RpcError> {
         let key = (workspace.to_owned(), attempt.to_owned());
-        let (hosts, held, mine) = (self.clone(), key.clone(), sub.clone());
+        let (hosts, held, mine) = (self.clone(), key.clone(), Arc::downgrade(sub));
         sub.holding(
             || {
                 let mut state = lock(&self.state);
@@ -89,12 +89,18 @@ impl Hosts {
                     let why = format!("{attempt} is starting already.");
                     return Err(RpcError::conflict(why));
                 }
-                state.attempts.insert(key.clone(), (mine.clone(), false));
+                state.attempts.insert(key.clone(), (sub.clone(), false));
                 Ok(())
             },
             Box::new(move || {
                 let mut state = lock(&hosts.state);
-                if state.attempts.get(&held).is_some_and(|one| !one.1) {
+                // Another's by now, where a start of this one's was refused and it was reserved again.
+                let mine = |of: &Arc<Subscription>| std::ptr::eq(Arc::as_ptr(of), mine.as_ptr());
+                if state
+                    .attempts
+                    .get(&held)
+                    .is_some_and(|one| mine(&one.0) && !one.1)
+                {
                     state.attempts.remove(&held);
                 }
             }),

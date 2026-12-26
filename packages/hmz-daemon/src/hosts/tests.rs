@@ -418,3 +418,23 @@ async fn req_daemon_019_a_reservation_goes_with_its_subscription() {
     let why = hosts.reserves("attempt-2", &two).await.err().unwrap();
     assert_eq!(why.message, "This frontend has gone.");
 }
+
+/// REQ-DAEMON-019: a name reserved again, once a start of it was refused, is not let go of with
+/// whoever reserved it first.
+#[tokio::test]
+async fn req_daemon_019_a_reservation_is_its_own_subscriptions() {
+    let daemon = Daemon::new();
+    let hosts = daemon.hosts();
+    let (_runner, _asked) = daemon.dials("", "9999.0");
+    daemon.record("", &json!({"data": daemon.app.places.data}));
+    let hosted = hosts.get("/work", "").unwrap();
+    let (session, _far, _told) = daemon.session(None);
+    let subscribes = || Subscription::new(hosts, session.clone(), hosted.clone(), false);
+    let (one, two) = (subscribes(), subscribes());
+    hosts.reserves("attempt-1", &one).await.unwrap();
+    drop(hosts.handing("/work", "attempt-1", &one).unwrap());
+    hosts.reserves("attempt-1", &two).await.unwrap();
+    one.end("let go");
+    assert!(hosts.attempted("/work", "attempt-1"));
+    assert!(hosts.handing("/work", "attempt-1", &two).is_ok());
+}
