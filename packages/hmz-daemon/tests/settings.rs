@@ -37,9 +37,11 @@ fn home_with(settings: Option<&str>) -> Home {
     }
     let here = env.workspace.canonicalize().unwrap();
     let here = here.to_string_lossy().into_owned();
-    if let Some(settings) = settings {
-        std::fs::create_dir_all(env.config.join("hmz")).unwrap();
-        std::fs::write(env.settings_toml(), settings.replace("$HERE", &here)).unwrap();
+    match settings {
+        Some(settings) => {
+            std::fs::write(env.settings_toml(), settings.replace("$HERE", &here)).unwrap();
+        }
+        None => std::fs::remove_dir_all(env.config.join("hmz")).unwrap(),
     }
     let daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
@@ -122,7 +124,7 @@ fn settings_are_made_by_the_first_change() {
     assert_eq!(said, by_default(&here));
     assert!(!home.env.settings_toml().exists());
     home.does("settings.set", json!({ "details": true }));
-    assert_eq!(home.kept(), "details = true\nspelling = 2\n");
+    assert_eq!(home.kept(), "spelling = 2\ndetails = true\n");
     let mode = std::fs::metadata(home.env.settings_toml()).unwrap();
     assert_eq!(mode.permissions().mode() & 0o7777, 0o600);
 }
@@ -140,7 +142,7 @@ fn settings_in_yaml_are_left_alone() {
         let said = home.does("settings.get", json!({}));
         assert_eq!(said["details"], json!(false));
         assert_eq!(said["every_epic"], json!(toml.is_some()));
-        home.does("settings.set", json!({ "ai_chan": "x" }));
+        home.does("settings.set", json!({ "ai_chan": "claude/opus" }));
         assert!(!home.kept().contains("details"), "{}", home.kept());
         assert_eq!(std::fs::read_to_string(&yaml).unwrap(), "details: true\n");
         let all = std::fs::read_dir(&dir).unwrap();
@@ -155,13 +157,13 @@ fn settings_in_yaml_are_left_alone() {
 fn settings_of_a_workspace_are_set_over_what_is_none() {
     let mut home = home("");
     let here = home.here.clone();
-    let ask = json!({ "workspace": here, "flow": "ralph" });
+    let ask = json!({ "workspace": here, "flow": "./f.py" });
     for held in [
         "workspaces = \"nothing\"",
         "[workspaces]\n\"$HERE\" = \"nothing\"",
-        "[workspaces.\"$HERE\"]\nflows = [\"ralph\"]",
-        "[workspaces.\"$HERE\".flows]\nralph = \"x\"",
-        "[workspaces.\"$HERE\".flows.ralph]\nparams = [1]\nbudget = 2",
+        "[workspaces.\"$HERE\"]\nflows = [\"./f.py\"]",
+        "[workspaces.\"$HERE\".flows]\n\"./f.py\" = \"x\"",
+        "[workspaces.\"$HERE\".flows.\"./f.py\"]\nparams = [1]\nbudget = 2",
     ] {
         let written = held.replace("$HERE", &here);
         std::fs::write(home.env.settings_toml(), written).unwrap();
@@ -178,7 +180,7 @@ fn settings_of_a_workspace_are_set_over_what_is_none() {
         let mut expected = by_default(&here)["remembered"].clone();
         expected["agents"] = json!({ "builder": "claude/opus:high" });
         assert_eq!(said["remembered"], expected, "{held}");
-        assert_eq!(said["flow"], json!("ralph"), "{held}");
+        assert_eq!(said["flow"], json!("./f.py"), "{held}");
     }
 }
 
@@ -248,21 +250,31 @@ prefer = \"flow\"
 #[test]
 fn settings_written_by_hand_and_none_read_as_none() {
     let mut home = home(
-        "harness_sessions = \"yes\"\n\n[tui]\ntheme = 3\nappearance = \"sideways\"\nlanguage = \"tlh\"\n\n\
+        "[tui]\ntheme = 3\nappearance = \"sideways\"\nlanguage = \"tlh\"\n\n\
          [workspaces.\"$HERE\".flows.\"./f.py\".agents]\n\
-         judge = \"claude/opus:high\"\ncoder = \"claude\"\n\
-         [workspaces.\"$HERE\".flows.\"./f.py\".envs]\n\
-         near = \"local/x\"\nbox = [\"not\", \"one\"]\n",
+         judge = \"claude/opus:high\"\ncoder = \"claude\"\n",
     );
     let at = json!({ "workspace": home.here, "flow": "./f.py" });
     let said = home.does("settings.get", at);
     let none = json!({ "theme": "", "appearance": "auto", "language": "" });
     assert_eq!(said["look"], none);
     assert_eq!(said["remembered"]["agents"], json!({}));
-    assert_eq!(said["remembered"]["envs"], json!({}));
-    assert_eq!(said["harness_sessions"], json!(false));
     let again = home.does("settings.set", json!({ "look": none }));
     assert_eq!(again["look"], none);
+}
+
+/// openrpc.json `Settings`, `Remembered`: what is on is what says true, and environments one of
+/// which is no text are none of a flow's.
+#[test]
+fn settings_of_another_type_read_as_off_and_none() {
+    let mut home = home(
+        "harness_sessions = \"yes\"\n\n[workspaces.\"$HERE\".flows.\"./f.py\".envs]\n\
+         near = \"local/x\"\nbox = [\"not\", \"one\"]\n",
+    );
+    let at = json!({ "workspace": home.here, "flow": "./f.py" });
+    let said = home.does("settings.get", at);
+    assert_eq!(said["harness_sessions"], json!(false));
+    assert_eq!(said["remembered"]["envs"], json!({}));
 }
 
 /// openrpc.json `settings.get`, `settings.forget`: the daemon outlives the directory it was started
