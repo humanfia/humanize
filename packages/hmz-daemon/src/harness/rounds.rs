@@ -108,15 +108,18 @@ impl Talk {
     /// if it was.
     async fn round(&self, flight: &Flight, ask: &mut Ask) -> Result<String, Failure> {
         self.unsays();
-        let (cut, me) = (flight.cut(), self.me());
-        // Cut off while it waits, it takes none: a line taken then would reach no agent.
-        let words = tokio::select! {
-            biased;
-            () = cut.cancelled() => Vec::new(),
-            words = self.opening.watch.waiting(&me) => words,
-        };
-        for one in words {
-            ask.prompt = format!("{}\n\n{one}", ask.prompt);
+        // A command of the harness is only its own line.
+        if !ask.native {
+            let (cut, me) = (flight.cut(), self.me());
+            // Cut off while it waits, it takes none: a line taken then would reach no agent.
+            let words = tokio::select! {
+                biased;
+                () = cut.cancelled() => Vec::new(),
+                words = self.opening.watch.waiting(&me) => words,
+            };
+            for one in words {
+                ask.prompt = format!("{}\n\n{one}", ask.prompt);
+            }
         }
         self.tells("begins", ask.prompt.clone());
         let landed = self.walked(flight, ask).await;

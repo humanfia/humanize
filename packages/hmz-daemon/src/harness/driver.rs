@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, Weak};
 
 use async_trait::async_trait;
-use hmz_wire::harness::ErrorKind;
+use hmz_wire::harness::{DriverInfo, ErrorKind, Nothing, method};
 
 use super::plan::Who;
 use super::seat::{Seat, absent, session_error};
@@ -122,9 +122,16 @@ impl AgentDriver for Driver {
         self.who.own.needs_environment()
     }
 
+    async fn efforts(&self) -> Result<Vec<String>, Failure> {
+        let harnesses = &self.who.harnesses;
+        let info = harnesses.asks(self.harness(), method::DRIVER_INFO, &Nothing {});
+        let info: DriverInfo = info.await?;
+        Ok(info.profile.efforts)
+    }
+
     async fn check(&self, asked: &Admission) -> Result<Vec<Admitted>, Failure> {
         let mut said = Vec::new();
-        for route in self.who.routes()? {
+        for route in self.who.routes().await? {
             let answer = match self.who.plan(&route) {
                 Some(plan) => {
                     let effort = self.who.rung(&plan, None).await;
@@ -182,7 +189,8 @@ impl AgentDriver for Driver {
             // The contract has no driver say which kinds of token its CLI counts.
             counts: Vec::new(),
             forks: own.forks(),
-            kept: super::said(&opening.sessions.join(&harness)),
+            kept: super::kept(&opening.sessions)
+                .map_or(String::new(), |one| super::said(&one.join(&harness))),
             placement: Some(opening.placement.clone()),
             harness: String::new(),
             permission: Some(opening.permission.clone()),

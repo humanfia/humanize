@@ -193,7 +193,8 @@ impl State {
     /// queue again, and so is one refused, unless its turn had ended first: a backend may refuse
     /// a word that went all the same, so that is said to be held, and is not given again.
     ///
-    /// Answers whether its turn had ended, and so whether what it held back may go.
+    /// Answers whether what it held back may go into turns going now: once its turn has ended,
+    /// and where none waits to begin, which is told first and has the rest handed over after.
     fn settles(&mut self, run: u64, id: &str, went: Went) -> bool {
         let Some(at) = self.given.iter().position(|one| one.line.id == id) else {
             self.wakes();
@@ -230,7 +231,7 @@ impl State {
         self.snap_waiting();
         self.listened();
         self.wakes();
-        ended
+        ended && self.folding == 0
     }
 
     /// Takes a word off what is given, its agent having said it has it. Whether it was one.
@@ -336,6 +337,22 @@ impl State {
     }
 }
 
+/// A turn that waits to begin, for as long as it does.
+struct Folding<'a>(&'a Host);
+
+impl<'a> Folding<'a> {
+    fn new(host: &'a Host) -> Self {
+        lock(&host.state).folding += 1;
+        Self(host)
+    }
+}
+
+impl Drop for Folding<'_> {
+    fn drop(&mut self) {
+        lock(&self.0.state).folding -= 1;
+    }
+}
+
 /// Whether a line said to one of these may be put into a turn of this conversation.
 fn is_for(to: &str, agent: &str, key: &str) -> bool {
     to.is_empty() || to == agent || to == key
@@ -412,8 +429,8 @@ impl Host {
             tokio::spawn(async move {
                 let went = session.interject(&text).await;
                 let went = went.map_or_else(Went::from, |()| Went::Written);
-                let ended = lock(&host.state).settles(run, &id, went);
-                if ended {
+                let goes = lock(&host.state).settles(run, &id, went);
+                if goes {
                     host.hands_over();
                 }
             });
@@ -443,11 +460,13 @@ impl Host {
         session: &Arc<dyn AgentSession>,
     ) -> Vec<String> {
         let mut spoke = lock(&self.state).spoke.subscribe();
+        let mut waits = None;
         loop {
             let folded = lock(&self.state).words_for(number, session);
             if let Some(words) = folded {
                 return words;
             }
+            waits.get_or_insert_with(|| Folding::new(self));
             if spoke.changed().await.is_err() {
                 return Vec::new();
             }

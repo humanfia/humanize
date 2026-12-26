@@ -119,6 +119,32 @@ async fn a_word_put_as_its_turn_ends_is_ahead_in_a_turn_going_meanwhile() {
     }
 }
 
+/// REQ-DAEMON-030: a line given back is the turn's that waits to begin for it, and not that of
+/// one going meanwhile.
+#[tokio::test(start_paused = true)]
+async fn a_line_given_back_is_the_turns_that_waits_for_it() {
+    let held = Held::new(Flows::default());
+    let alice = held.client("alice");
+    let run = held.started(&alice).await;
+    let (seat, other) = (run.opens("A").await, run.opens("B").await);
+    run.begins(&seat).await;
+    run.begins(&other).await;
+    said(&alice, "one", "").await;
+    run.says(&seat, "ends", "").await;
+    said(&alice, "two", "").await;
+    said(&alice, "for B", "B").await;
+    let lands = async {
+        settles().await;
+        landing(&seat).1.send(Err(unsent())).unwrap();
+        settles().await;
+        assert!(lock(&other.landing).is_empty() || landing(&other).0 == "for B");
+    };
+    let (words, ()) = tokio::join!(run.begins(&seat), lands);
+    assert_eq!(words, ["one"]);
+    settles().await;
+    assert_eq!(landing(&seat).0, "two");
+}
+
 /// REQ-DAEMON-030: a write that does not return holds nothing back for ever, and a line given
 /// back later still is put into the next turn of its agent.
 #[tokio::test(start_paused = true)]

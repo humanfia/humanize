@@ -92,15 +92,26 @@ impl Home {
         self.client.does("btw.list", about)["asides"].take()
     }
 
-    /// The parameters of every call of a method the double's processes were told.
+    /// The parameters of every call of a method the double's processes were told, but for the
+    /// session beside the chat that gives it a title.
     fn heard(&self, method: &str) -> Vec<Value> {
         let at = self.env.data.join("hmz/harnessdrivers/double/heard.jsonl");
         let said = std::fs::read_to_string(at).unwrap();
-        let said = said
+        let said: Vec<Value> = said
             .lines()
-            .map(|one| serde_json::from_str::<Value>(one).unwrap());
-        said.filter(|one| one["method"] == method)
-            .map(|mut one| one["params"].take())
+            .map(|one| serde_json::from_str(one).unwrap())
+            .collect();
+        let is_title = |one: &&Value| {
+            let name = one["params"]["agent"]["name"].as_str();
+            name.is_some_and(|name| name.starts_with("title-"))
+        };
+        let titles = said.iter().filter(is_title);
+        let titles: Vec<&Value> = titles.map(|one| &one["params"]["session_id"]).collect();
+        said.iter()
+            .filter(|one| one["method"] == method)
+            .map(|one| &one["params"])
+            .filter(|one| !titles.contains(&&one["session_id"]))
+            .cloned()
             .collect()
     }
 

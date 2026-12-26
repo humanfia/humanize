@@ -57,7 +57,7 @@ pub use json::{DEEPEST, loads, text};
 pub use lineage::{ACCOUNTING, certified, first, line, outlay, predecessor};
 pub use listing::{
     ENDINGS, RUNNING, UNFINISHED, attempted, chats, chatted, ending, epics, every, find_chat,
-    found, looked_up, newest, resumed,
+    folded, found, looked_up, newest, resumed,
 };
 pub use making::Making;
 pub use reading::{
