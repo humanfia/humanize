@@ -42,6 +42,14 @@ order of their weight. Code is named by its path under `packages`.
 - **If refused:** Authors learn it only from the refusal of an install.
 - **Advice:** Take it with D1.
 
+### E5 Python keeps what it compiled of Humanize's own code
+
+- **What:** The host of an env driver may leave `__pycache__` beside Humanize's own Python packages, as Python does unless it is told not to. It writes none beside a driver installed from elsewhere, and none at all where the directory is not its user's to write.
+- **Where:** `hmz-drivers/src/hmz/drivers/__main__.py:126`, which tells Python to write none, and would do so only once Humanize's own are imported.
+- **Python daemon:** Yes, undeclared. It was a Python program and left Python's default alone.
+- **If refused:** Every process of a built-in driver compiles the same modules again, so the first machine of a run is opened that much later wherever the installer compiled nothing, as `uv` does not by default. Nothing else changes.
+- **Advice:** Take it.
+
 ## Inbound Contract Diff
 
 E4, `schemas/env-driver.schema.json`, `exec.setup`:
@@ -52,6 +60,13 @@ E4, `schemas/env-driver.schema.json`, `exec.setup`:
 ```
 
 ## Outbound Effects Diff
+
+`filesystem`, where `{python:hmz}` is each directory Humanize's own Python packages are imported from:
+
+```diff
+ E5, write and create
++    - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module of Humanize's own, for the next process; never of a driver's from elsewhere
+```
 
 `subprocess.ipc`:
 

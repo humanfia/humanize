@@ -51,6 +51,14 @@ this daemon replaces, at 3c92922b0.
 - **If refused:** Authors learn it only from the refusal of an install.
 - **Advice:** Take it with D1.
 
+### H6 Python keeps what it compiled of Humanize's own code
+
+- **What:** The host of a harness driver may leave `__pycache__` beside Humanize's own Python packages, as Python does unless it is told not to. It writes none beside a driver installed from elsewhere, and none at all where the directory is not its user's to write.
+- **Where:** `hmz-drivers/src/hmz/drivers/__main__.py:126`, which tells Python to write none, and would do so only once Humanize's own are imported.
+- **Python daemon:** Yes, undeclared. It was a Python program and left Python's default alone.
+- **If refused:** Every process of a built-in driver compiles the same modules again, about a third of the processor time it takes to start. The first list of a daemon starts all 17, so it is that much later on every machine whose installer compiled nothing, as `uv` does not by default. Nothing else changes.
+- **Advice:** Take it.
+
 ## Inbound Contract Diff
 
 H1, `openrpc.json`, `session.open`:
@@ -96,6 +104,13 @@ H5, `schemas/harness-driver.schema.json`, `exec.setup`:
 +    - /proc/sys/kernel/apparmor_restrict_unprivileged_userns  # used by hmz's built-in agy driver, Linux: whether agy's own sandbox can start
 +    - /proc/sys/kernel/unprivileged_userns_clone  # the same
 +    - /proc/sys/user/max_user_namespaces  # the same
+```
+
+`filesystem`, where `{python:hmz}` is each directory Humanize's own Python packages are imported from:
+
+```diff
+ H6, write and create
++    - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module of Humanize's own, for the next process; never of a driver's from elsewhere
 ```
 
 `subprocess.ipc`:
