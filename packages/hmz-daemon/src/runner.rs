@@ -172,6 +172,7 @@ async fn carries(
     telemetry::start(places);
     let shelf = Shelf::new(places);
     let harnesses = Harnesses::new(places.clone(), owner, shelf.means());
+    shelf.nous.asks(&harnesses);
     let env_owner = hmz_wire::env::Owner {
         pid: std::process::id().into(),
         started: started.clone(),

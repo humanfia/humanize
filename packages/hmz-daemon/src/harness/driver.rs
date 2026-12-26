@@ -128,7 +128,7 @@ impl AgentDriver for Driver {
 
     async fn check(&self, asked: &Admission) -> Result<Vec<Admitted>, Failure> {
         let mut said = Vec::new();
-        for route in self.who.routes()? {
+        for route in self.who.routes().await? {
             let answer = match self.who.plan(&route) {
                 Some(plan) => {
                     let effort = self.who.rung(&plan, None).await;
