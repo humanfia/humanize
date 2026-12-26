@@ -164,11 +164,6 @@ impl Clock for Breaks {
 /// A chat whose first turn panics over a secret: how it ended.
 pub(crate) async fn panics() -> Value {
     let machine = Machine::new();
-    let owner = hmz_wire::harness::Owner {
-        pid: std::process::id().into(),
-        started: String::new(),
-        run: None,
-    };
     let clock = Breaks {
         read: AtomicUsize::new(0),
         over: "a secret",
@@ -177,7 +172,7 @@ pub(crate) async fn panics() -> Value {
         clock: Arc::new(clock),
         ..Means::default()
     };
-    let agents = Harnesses::new(machine.places.clone(), owner, means);
+    let agents = Harnesses::new(machine.places.clone(), Drivers::own(), means);
     let (started, ended) = machine.chats(Arc::new(agents)).await;
     started.unwrap_or_else(|no| panic!("it did not begin: {}", no.why));
     ended
