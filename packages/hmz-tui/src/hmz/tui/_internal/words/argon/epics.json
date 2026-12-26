@@ -982,9 +982,9 @@
    "text": "close the epic's host from inside, as one of its frontends"
   },
   {
-   "wants": "paragraph for `hmz epic quit`: attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side conversation; its process exits within 15 seconds. The epic's record is kept. `hmz epic stop` stops the epic and keeps the host. Keep the backticks exactly.",
+   "wants": "paragraph for `hmz epic quit`: attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side conversation; its process exits within 15 seconds. The epic's record is kept. `hmz epic stop` stops the epic, and the host stays only while a frontend is attached to it. Keep the backticks exactly.",
    "where": "paragraph of --help, a few sentences; may be up to 60 words (up to 80 words here)",
-   "text": "Attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side question; its process exits within 15 seconds. The epic's record is kept. `hmz epic stop` stops the epic and keeps the host."
+   "text": "Attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side question; its process exits within 15 seconds. The epic's record is kept. `hmz epic stop` stops the epic, and the host stays only while a frontend is attached to it."
   },
   {
    "wants": "example `hmz epic quit`: close the host of the epic of this folder",

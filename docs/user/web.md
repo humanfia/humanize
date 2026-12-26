@@ -36,7 +36,7 @@ The folder where you run `hmz web` is the folder offered first for new chats and
 
 ### Sign in with the key
 
-The page listens on the local machine only (`127.0.0.1`), at an address ending in a secret key. Open the full address once to set a browser cookie. After that, the plain address, such as `http://127.0.0.1:8420/`, works in that browser until you quit it.
+Unless you pass `--host`, the page listens on the local machine only (`127.0.0.1` and `::1`), at an address ending in a secret key. Open the full address once to set a browser cookie. After that, the plain address, such as `http://127.0.0.1:8420/`, works in that browser until you quit it.
 
 ![The browser opens the address with its key and is handed a cookie; hmz web passes everything you do to the daemon, which holds the chats and epics](/diagrams/user-web-1.svg)
 

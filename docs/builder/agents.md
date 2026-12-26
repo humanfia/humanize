@@ -133,6 +133,7 @@ Add a mixin to a role type for anything the flow does beyond `spawn`, `run`, `fo
 | `AskUserHookAgentMixin` | call `on_ask_user` |
 | `ForkInPlaceAgentMixin` | call `fork`, the fork working where the session last did. See [Branch a conversation](branching.md) |
 | `ForkAgentMixin` | also fork, or move a session's later turn, into another directory |
+| `MemoryAgentMixin` | let the agent use its harness's own memory, kept for this role in this run: `claude`, `codex`, `grok` and `qwen` |
 | `BlockingPreToolUseHookAgentMixin` | rely on `on_pre_tool_use` refusing a tool: only harnesses where it can fill the role. See [Hooks](hooks.md) |
 
 Three mixins bundle ones often needed together: `SubagentHookAgentMixin` (both subagent hooks), `InteractiveAgentMixin` (steering and `on_ask_user`), and `SupervisedAgentMixin` (interactive, `/goal`, and `on_permission_request`). Declaring one declares its parts.
@@ -190,13 +191,14 @@ Prefer `Agent` with mixins so any compatible harness can fill the role. `HARNESS
 
 ## Configure role defaults
 
-Set three class variables on a role type to configure its sessions.
+Set class variables on a role type to configure it.
 
 | Class variable | Default | Sets |
 | --- | --- | --- |
 | `permission` | `Permission()`: change the working directory, read the rest of the machine, use the network | What the agent may touch. See [Skills and permissions](skills.md) |
 | `skills` | `()` | The skills its sessions are given. See [Skills and permissions](skills.md) |
 | `tools` | `()` | Functions of the flow the agent reaches, each a `ReflectiveTool`: an `mcp`-mode one offered as a tool, a `cli`-mode one put on its `PATH`. See [Tools the agent can call](tools.md) |
+| `default_agent` | `None` | The agent you suggest, written as `-a` takes it (`claude/claude-haiku-4-5:low`). A run that gives no agent for the role is still refused, and is told this one |
 
 ## Inspect the assigned agent
 

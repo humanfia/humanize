@@ -41,7 +41,7 @@ With no snapshots, the section says `No snapshots yet.`; if a rewind is refused,
 ## In the terminal
 
 1. Type `/env` and press <kbd>enter</kbd> on an environment, or type `/env workspace` to open the `workspace` role's environment directly.
-2. Press <kbd>shift+tab</kbd> until the top line ends in `snapshots` (<kbd>tab</kbd> cycles the other way through the Shell page, which hands the terminal to a shell).
+2. Press <kbd>shift+tab</kbd> until the top line ends in `snapshots` (<kbd>tab</kbd> cycles the other way through the Terminal page, which hands the terminal to a shell).
 3. Select a snapshot and press <kbd>enter</kbd>.
 4. The page asks `Rewind this environment to refs/hmz/snapshots/round-1?` and says that every change made since is lost. Choose `Rewind`, or choose `Cancel` to keep everything as it is.
 

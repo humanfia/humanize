@@ -113,7 +113,7 @@ Nothing in the flowverse changes. Users see the new version once they fetch the 
 
 Installing copies the flow's directory at that version, and records the commit it came from. It runs none of a Python flow's code. A flow of [format `"1"`](../reference/hmz-toml.md#the-two-formats) whose `hmz.toml` names a `setup` has that command run once in the copy.
 
-### In the terminal
+### From the command line
 
 ```sh
 hmz flow source add git+https://github.com/alex/flowverse --name team
