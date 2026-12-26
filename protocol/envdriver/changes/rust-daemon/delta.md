@@ -50,6 +50,14 @@ order of their weight. Code is named by its path under `packages`.
 - **If refused:** Every process of a built-in driver compiles the same modules again, so the first machine of a run is opened that much later wherever the installer compiled nothing, as `uv` does not by default. Nothing else changes.
 - **Advice:** Take it.
 
+### E6 Lines the manifest lacks
+
+- **What:** The manifest names the docker driver alone for what Humanize's own swarm, slurm and apple-container drivers do as well: ask the coganchor controller about the machine they brought up, and keep a directory of their own for it under the temporary directory.
+- **Where:** `hmz-coganchor/src/hmz/coganchor/machines/swarm.py:445,526`, `slurm.py:329,398`, `apple_container.py:376,394,431`. The controller's record and log are read by `hmz-coganchor/src/hmz/coganchor/controller.py`; `DOCKER_HOST` by `transport.py:198`, to learn whether docker's own daemon is on this machine.
+- **Python daemon:** The same code, undeclared.
+- **If refused:** The manifest says less than is done, and whoever fences by it cannot use these three.
+- **Advice:** Take it. Nothing changes in what is done.
+
 ## Inbound Contract Diff
 
 E4, `schemas/env-driver.schema.json`, `exec.setup`:
@@ -61,11 +69,52 @@ E4, `schemas/env-driver.schema.json`, `exec.setup`:
 
 ## Outbound Effects Diff
 
+An effect that several lines below name is one line in `effects.yaml`, which takes each once: what follows the `#` of those that are taken is joined there, by `; `.
+
 `filesystem`, where `{python:hmz}` is each directory Humanize's own Python packages are imported from:
 
 ```diff
  E5, write and create
 +    - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module of Humanize's own, for the next process; never of a driver's from elsewhere
+```
+
+`filesystem`, E6. In each line below, the drivers named are added to the docker driver the line names today:
+
+```diff
+ read
+-    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # used by hmz's built-in ssh driver: ssh_reuse, whether check's ssh shares a connection; used by hmz's built-in swarm driver: the saved ssh runtimes a manager or a node is reached by; used by hmz's built-in docker driver: the ssh runtime an ssh:<name> endpoint names, and the setting coganchor
++    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # used by hmz's built-in ssh driver: ssh_reuse, whether check's ssh shares a connection; used by hmz's built-in swarm driver: the saved ssh runtimes a manager or a node is reached by; used by hmz's built-in docker driver: the ssh runtime an ssh:<name> endpoint names; used by the docker, swarm, slurm and apple-container drivers: the setting coganchor
+-    - bin/*/coganchor  # used by hmz's built-in docker driver: the build shipped into a container, beside the package hmz.coganchor
++    - bin/*/coganchor  # used by hmz's built-in docker, swarm, slurm and apple-container drivers: the build shipped to a machine, beside the package hmz.coganchor
++    - ${XDG_RUNTIME_DIR}/hmz/**  # used by the same four: the record and the log of the coganchor controller
++    - ${TMPDIR}/hmz-{uid}/**
+ write and create
+-    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in docker driver: a container's private mirror and the --cidfile docker writes
+-    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in docker driver: a container's private mirror and the --cidfile docker writes; used by hmz's built-in slurm driver: the directory a job's anchor keeps its mirror in
++    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in docker and apple-container drivers: a container's private mirror and the --cidfile docker or container writes; used by hmz's built-in swarm and slurm drivers: the mirror of a service or a job
+-    - ${XDG_RUNTIME_DIR}/hmz/**  # used by hmz's built-in docker driver: the coganchor controller it asks a new container of, started where none runs
++    - ${XDG_RUNTIME_DIR}/hmz/**  # used by hmz's built-in docker, swarm, slurm and apple-container drivers: the coganchor controller each asks a new machine of, started where none runs
+ delete
+-    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in docker driver: a container's private mirror, with the container; used by hmz's built-in slurm driver: that directory, as its job is cancelled
++    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in docker, swarm, slurm and apple-container drivers: that directory, with its machine
+ tmpdir
+-  tmpdir: true  # used by hmz's built-in swarm driver: ${TMPDIR}/hmz.* per service, made and removed with it; used by hmz's built-in docker driver: a container's private mirror, hmz.* in it
++  tmpdir: true  # used by hmz's built-in docker, swarm, slurm and apple-container drivers: ${TMPDIR}/hmz.* for each machine, made and removed with it
+```
+
+`env.read`:
+
+```diff
+ E6
++    - DOCKER_HOST  # used by hmz's built-in docker and swarm drivers: whether docker's own daemon is on this machine
+```
+
+`subprocess.exec`:
+
+```diff
+ E6
+-    - coganchor  # used by hmz's built-in docker driver: the controller, started where none runs, which checks a container it brought up
++    - coganchor  # used by hmz's built-in docker, swarm, slurm and apple-container drivers: the controller, started where none runs, which checks a machine it brought up
 ```
 
 `subprocess.ipc`:
@@ -76,6 +125,10 @@ E4, `schemas/env-driver.schema.json`, `exec.setup`:
  E2
 +    - signal://SIGKILL  # to the process group of a docker, squeue, sinfo or container command that asks a platform something: given up, or out of its time
 +    - signal://SIGKILL  # to a docker, sbatch, scancel or container command that makes or removes a machine: out of its time
+ E6
+-    - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock  # used by hmz's built-in docker driver: the coganchor controller, asked to reach a new container
++    - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock  # used by hmz's built-in docker, swarm, slurm and apple-container drivers: the coganchor controller, asked to reach a new machine
++    - unix://${TMPDIR}/hmz-{uid}/coganchor.sock  # the same, where XDG_RUNTIME_DIR is not set
 ```
 
 ## MODIFIED Requirements

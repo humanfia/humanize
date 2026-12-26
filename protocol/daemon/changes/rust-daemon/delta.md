@@ -1,7 +1,7 @@
 # What the Rust daemon does that the contract does not say
 
 Nothing here is in force. Each proposal can be taken or refused by itself, and they are in the
-order of their weight: what a user notices or what touches security comes first. D14 to D16 were
+order of their weight: what a user notices or what touches security comes first. D14 to D18 were
 found later and stand last, D14 and D15 being for the user to choose. Code is named by
 its path under `packages/hmz-daemon/src` unless another package is named; "the Python daemon" is
 the one this daemon replaces, at 3c92922b0.
@@ -112,7 +112,7 @@ the one this daemon replaces, at 3c92922b0.
 
 ### D13 Words that are not exact
 
-- **What:** The header of `effects.yaml` says the temporary directory is `/tmp` where no variable names one, while `/var/tmp` and `/usr/tmp` follow where it cannot be written to; and hmz-daemon(1) says `HUMANIZE_HOME` selects the directories, while it only names an earlier home. The comment beside `"{python}"` in `effects.yaml` names what `-Pc` is run for, but not that it reads a time in any wording dateparser reads, which `openrpc.json` promises for `runs.traced`.
+- **What:** The header of `effects.yaml` says the temporary directory is `/tmp` where no variable names one, while `/var/tmp` and `/usr/tmp` follow where it cannot be written to; and hmz-daemon(1) says `HUMANIZE_HOME` selects the directories, while it only names an earlier home. The comment beside `"{python}"` in `effects.yaml` names what `-Pc`, now `-BPc`, is run for, but not that it reads a time in any wording dateparser reads, which `openrpc.json` promises for `runs.traced`.
 - **Where:** `places.rs:256-265`; `hmz-daemon.1.scd:129-132`; `effects.yaml:212`, `openrpc.json:4918` and `trace/when.rs` (pull request 1620).
 - **Python daemon:** The same, in the first two; it reads such a time with dateparser in its own process.
 - **If refused:** Nothing breaks; the documents stay inexact.
@@ -147,6 +147,22 @@ the one this daemon replaces, at 3c92922b0.
 - **If refused:** Nothing breaks; whoever reads the requirement by itself takes it to ask for another answer than the methods give.
 - **Advice:** Take it.
 
+### D17 What a backup's git started is killed with it
+
+- **What:** Where the `git` of a backup is out of time, or the epic's process has waited for it as long as it does, not only that `git` is killed but also what it started: a hook, Git LFS, `ssh`, a credential helper. To find those the daemon reads the table of processes.
+- **Where:** `store/running.rs` and `flow/descent.rs` on the branch `unit/16c-ends`, held until this is decided. Killed are only descendants of that `git` that are in its process group or in that of the epic's process; no environment is read for it. D6 asks for the `git` itself and D7 for the table; this can be taken without them.
+- **Python daemon:** It killed `git` alone.
+- **If refused:** A hook or an upload that hangs runs on after the backup was given up, with nobody to end it, and each later backup may leave one more.
+- **Advice:** Take it.
+
+### D18 A runner told of a start while it is checked
+
+- **What:** One more call on the link between the daemon and its own runner, `ready`: the daemon says which start is being checked, and the runner starts meanwhile what that start will need. It starts no epic, and a client sees nothing of it.
+- **Where:** `hosts/hosted.rs` and `runner_link/mod.rs` on the branch `unit/04g-ready`, held until this is decided. `openrpc.json` lists every call of that link under `runners.hello`, and this one is not among them.
+- **Python daemon:** No.
+- **If refused:** An epic takes longer to start: its runner starts its flow worker and harness driver only once the daemon's own check is done. With this and the changes that came with it a start took 1.4 s instead of 3.2 s (median, debug builds, a busy machine; the Python daemon 1.4 s). How much of that this call alone gives is not measured yet.
+- **Advice:** Take it.
+
 ## Inbound Contract Diff
 
 D1, `openrpc.json`, at the end of the descriptions of `flowverses.install`, `envdrivers.install` and `harnessdrivers.install`:
@@ -173,6 +189,13 @@ D10, `schemas/runner-record.schema.json`:
 +  }
 ```
 
+D18, `openrpc.json`, the description of `runners.hello`:
+
+```diff
+-`status`; `detach_all` answering {let_go}; the notification `close`)
++`status`; `ready` {client, said} answering {}: an `ask` whose `said` is a start saying the same may follow. The runner may admit it meanwhile, which starts no epic, records nothing and reaches no env; it is given up, with all it started, once the call is cancelled, the link closes or the host is closed. A runner that has no such method changes nothing; `detach_all` answering {let_go}; the notification `close`)
+```
+
 D13, `hmz-daemon.1.scd`, under ENVIRONMENT:
 
 ```diff
@@ -184,6 +207,8 @@ D13, `hmz-daemon.1.scd`, under ENVIRONMENT:
 ```
 
 ## Outbound Effects Diff
+
+An effect that several lines below name is one line in `effects.yaml`, which takes each once: what follows the `#` of those that are taken is joined there, by `; `.
 
 Header comments:
 
@@ -215,6 +240,9 @@ Header comments:
  D8
 +    - "{settings:prices}"  # a price list the settings name by its path
 +    - "{settings:releases}"  # the same, for the news of releases
+ D17
++    - /proc/  # Linux: the process table, listed for what the git of a backup started, where that git is killed
++    - /proc/*/stat  # the same: each process's parent, group and state
 ```
 
 `filesystem.write` and `filesystem.delete`:
@@ -249,6 +277,7 @@ Header comments:
 +    - HTTPS_PROXY
 +    - ALL_PROXY
  D2
++    # http_proxy, https_proxy, all_proxy and no_proxy as well, which this file has no form for: git and what reads the prices take the names in small letters too
 +    - SSH_AUTH_SOCK  # handed to git, for ssh
  D4
 +    - SSL_CERT_FILE
@@ -281,7 +310,7 @@ Header comments:
 +    - "{git:helper}"  # by git: what the user's own configuration names: a credential helper, a filter such as git-lfs, and for a backup a hook, never one held in the tree that is backed up
  D13
 -    - "{python}"  # `-Pm hmz.drivers`, the host of a format 0 or built-in driver; `-Pm hmz.flows.worker`, of a format 0 flow, for an epic or to ask what it declares; and `-Pc`, asking which release is installed now, and the version, implementation and platform `requires-python` and a driver's `site` go by
-+    - "{python}"  # `-Pm hmz.drivers`, the host of a format 0 or built-in driver; `-Pm hmz.flows.worker`, of a format 0 flow, for an epic or to ask what it declares; and `-Pc`, asking which release is installed now, and the version, implementation and platform `requires-python` and a driver's `site` go by, and to read a time in any wording dateparser reads
++    - "{python}"  # `-Pm hmz.drivers`, the host of a format 0 or built-in driver; `-Pm hmz.flows.worker`, of a format 0 flow, for an epic or to ask what it declares; and `-BPc`, asking which release is installed now, and the version, implementation and platform `requires-python` and a driver's `site` go by, and to read a time in any wording dateparser reads
 ```
 
 `subprocess.ipc`, D2 and D6:
@@ -296,6 +325,8 @@ Header comments:
 +    - signal://SIGKILL  # to the same, not gone 20 s after that; to what is left of the group of a runner that died; to a flow worker still there 20 s after it was told to stop, and to what it started in its own group and the runner's; to a command given up in a `local` env; to every process group of the session of a terminal closed or killed
 +    - signal://SIGKILL  # to a program out of time or given up: the login shell, git, a Python asked what it has, a harness asked its version, wslpath, nvidia-smi, systemctl, and the coganchor controller that does not come up
 +    - signal://SIGKILL  # to the process group of a driver process that answers no valid driver.hello; of a harness driver whose turn does not stop, or that is still there 20 s after its input ended
+ D17
++    - signal://SIGKILL  # to the git of a backup out of time or given up, and to what it started that is in its process group or in that of the epic's process
 ```
 
 ## ADDED Requirements
@@ -384,6 +415,15 @@ IF the record of a runner that died says `group_killed`, THEN the daemon SHALL s
 - **GIVEN** a runner that died, whose record says `group_killed` true, and another program that has its number since
 - **WHEN** the next daemon starts
 - **THEN** it settles that runner's epics, and the other program runs on
+
+### Requirement: REQ-DAEMON-050 A backup given up leaves nothing at work
+
+IF the `git` of a backup is out of time or given up, THEN the daemon SHALL kill it and each descendant of it that is in its process group or in that of the epic's process.
+
+#### Scenario: A hook that never ends
+- **GIVEN** a backup target whose push runs a hook that starts a program and never ends
+- **WHEN** the time of that backup is over
+- **THEN** the epic's record says that the backup failed, and neither the hook nor that program is running
 
 ## MODIFIED Requirements
 
