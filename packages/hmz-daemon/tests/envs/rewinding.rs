@@ -680,7 +680,7 @@ fi
 PATH={paths} exec '$0' "$@""#;
 const PROGRAMS: &[&str] = &[
     "git", "awk", "sed", "cat", "rm", "mv", "cp", "ln", "sort", "mktemp", "grep", "uname",
-    "readlink", "find", "xargs", "head", "wc", "cmp", "ls", "id", "chmod", "touch",
+    "readlink", "find", "xargs", "head", "wc", "cmp", "ls", "id", "chmod", "touch", "stat",
 ];
 
 /// A process group a test had begin, which goes as the test does.

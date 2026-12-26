@@ -153,21 +153,21 @@ is_own='
     for (n = 1; n <= many; n++) if (index(name "/", own[n] "/") == 1) return 1
     return 0
   }'
-# Has both indexes have what the rewind that left $1 wrote of its tree, where git ignores it now: it
-# is nobody's, and may be written half way. It is told by what it holds, which is all the tree has
-# there or the beginning of that, and by being no newer than the end of that rewind. Anything else
-# somebody has put there. Of a tree git has thrown away since nothing is told.
-disowns() {
-  read -r _ wrote <"$1"
+# Has $part.ours be what the rewind that left $1 wrote of its tree by the names in $2, as an index
+# lists files: it is nobody's, and may be written half way. It is told by what it holds, which is all
+# the tree has there or the beginning of that, and by being no newer than the end of that rewind,
+# where that is known. Anything else somebody has put there. Of a tree git has thrown away since
+# nothing is told.
+wrote() {
+  : >"$part.ours"
+  wrote=
+  read -r _ wrote <"$1" || :
   $git -c core.quotePath=true ls-tree -r "$wrote" >"$part.wrote" 2>/dev/null || return 0
-  for by in "$held" "$seen"; do
-    GIT_INDEX_FILE=$by $git -c core.quotePath=true ls-files -o -i --exclude-standard
-    [ "$seen" != "$held" ] || break
-  done >"$part.loose"
   keeps "$part.ours" awk '
-    FILENAME == ARGV[1] { loose[$0]; next }
-    { name = $0; sub(/^[^\t]*\t/, "", name); if (name in loose) print }
-  ' "$part.loose" "$part.wrote"
+    FILENAME == ARGV[1] { asked[$0]; next }
+    { name = $0; sub(/^[^\t]*\t/, "", name); sub(/^"/, "", name); sub(/"$/, "", name) }
+    name in asked
+  ' "$2" "$part.wrote"
   [ -s "$part.ours" ] || return 0
   GIT_INDEX_FILE=$part.whose $git read-tree --empty
   GIT_INDEX_FILE=$part.whose $git update-index --index-info <"$part.ours"
@@ -184,14 +184,37 @@ disowns() {
       fi
       printf "%s\0" "$one"
     done' "$part.differ"
-  ended=$1; export ended
-  keeps "$part.newer" each_of '
-    for one do
-      [ ! "./$one" -nt "$ended" ] || printf "%s\0" "$one"
-    done' "$part.same"
-  cat "$part.newer" >>"$part.theirs"
+  case $1 in *.ended.kept)
+    # One may be put there with the time it had elsewhere, but not without its status changed.
+    ended=$1; export ended
+    keeps "$part.newer" each_of '
+      changed() { stat -c %Z -- "$@" 2>/dev/null || stat -f %c -- "$@" 2>/dev/null; }
+      end=$(changed "$ended") && all=$(changed "$@") || end= all=
+      for one do
+        at=${all%%"
+"*} all=${all#*"
+"}
+        case $end$at in
+          "" | *[!0-9]*) ;;
+          *) [ -z "$end" ] || [ "$at" -gt "$end" ] || [ "./$one" -nt "$ended" ] || continue ;;
+        esac
+        printf "%s\0" "$one"
+      done' "$part.same"
+    cat "$part.newer" >>"$part.theirs" ;;
+  esac
   GIT_INDEX_FILE=$part.whose $git update-index -z --force-remove --stdin <"$part.theirs"
   GIT_INDEX_FILE=$part.whose $git -c core.quotePath=true ls-files -s >"$part.ours"
+}
+# Has both indexes have what the rewind that left $1 wrote where git ignores it now. One whose end is
+# not known, as where the machine went down, may have written none of it: it is all spared then.
+disowns() {
+  case $1 in *.ended.kept) ;; *) return 0 ;; esac
+  for by in "$held" "$seen"; do
+    lists "$by" ls-files -o -i --exclude-standard
+    [ "$seen" != "$held" ] || break
+  done >"$part.loose"
+  wrote "$1" "$part.loose"
+  [ -s "$part.ours" ] || return 0
   GIT_INDEX_FILE=$held $git update-index --index-info <"$part.ours"
   [ "$seen" = "$held" ] || GIT_INDEX_FILE=$seen $git update-index --index-info <"$part.ours"
 }
@@ -199,7 +222,8 @@ disowns() {
 # whose index that rewind was to put in place. If it did, what it names may be in that index, and is
 # as it left it where nobody has staged another since.
 adopts() {
-  read -r put _ <"$1"
+  put=
+  read -r put _ <"$1" || :
   keeps "$part.before" sed 1d "$1"
   if GIT_INDEX_FILE=$held $git -c core.quotePath=true diff-index --cached --name-only \
     --no-renames "$put" >"$part.raw" 2>/dev/null
@@ -375,6 +399,20 @@ if [ -z "$lacks" ]; then
       FILENAME != ARGV[ARGC - 1] { marked[$0]; next }
       $0 in marked && !is_own($0)
     ' "$part.assumed" "$part.skipped" "$part.edited"
+    # What a killed rewind wrote there is no edit. The commit has all it holds, so its time is asked
+    # after only where the end of that rewind is known.
+    for one in "$@"; do
+      [ -s "$part.mine" ] || break
+      wrote "$one" "$part.mine"
+      keeps "$part.edits" awk '
+        { name = $0 }
+        FILENAME == ARGV[1] {
+          sub(/^[^\t]*\t/, "", name); sub(/^"/, "", name); sub(/"$/, "", name); ours[name]; next
+        }
+        !(name in ours)
+      ' "$part.ours" "$part.mine"
+      mv -f -- "$part.edits" "$part.mine"
+    done
     cat "$part.mine" >>"$part.found"
   fi
 
@@ -443,7 +481,7 @@ if [ -z "$lacks" ]; then
     keeps "$part.within" lists "$held" ls-files -o -i --exclude-standard
     cat "$part.within" >>"$part.each"
   fi
-  cat "$part.there" "$part.again" "$part.apart" >>"$part.each"
+  cat "$part.there" "$part.again" "$part.apart" "$part.mine" >>"$part.each"
   keeps "$part.crossed" crosses "$part.each"
   keeps "$part.ignored" sorts '!is_own($0)' "$part.each"
   keeps "$part.own" sorts 'is_own($0)' "$part.then"
@@ -499,7 +537,7 @@ forgets() {
     rm -rf -- "$($git rev-parse --git-path "$state")"
     case $state in AUTO_MERGE | MERGE_AUTOSTASH | CHERRY_PICK_HEAD | REVERT_HEAD)
       ! $git rev-parse -q --verify "$state" >/dev/null ||
-        moves "$state" $git update-ref --no-deref -d "$state" ;;
+        moves "$state packed-refs" $git update-ref --no-deref -d "$state" ;;
     esac
   done
 }
@@ -530,7 +568,8 @@ if [ -n "$is_sparse" ] && [ "$staged" != "$tree" ]; then
   # What a snapshot has of the files outside is there too.
   $git -c core.quotePath=true diff-tree -r --no-renames --name-only --diff-filter=d \
     "$staged" "$tree" >"$part.outside"
-  GIT_INDEX_FILE=$cleans $sees checkout-index -f --stdin <"$part.outside"
+  GIT_INDEX_FILE=$part.whole $sees read-tree "$tree"
+  GIT_INDEX_FILE=$part.whole $sees checkout-index -f --stdin <"$part.outside"
 fi
 # Whatever is there: a git before 2.34 looks at the files outside of a sparse checkout otherwise.
 [ "$staged" = "$tree" ] || GIT_INDEX_FILE=$held $git read-tree --reset -i "$staged"

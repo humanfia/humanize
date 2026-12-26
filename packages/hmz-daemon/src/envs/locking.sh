@@ -77,11 +77,13 @@ unmoves() {
     [ ! -f "$one" ] || unlocks "$one"
   done
 }
-# Says of the rewind whose files begin as $1 that it ended half way, and by when: what is newer than its
+# Says of the rewind whose files begin as $1 that it ended half way just now: what is newer than its
 # list of what to spare is not of its making.
-ended() { [ ! -f "$1.kept" ] || touch -- "$1.kept"; }
-# Takes away the lock of a rewind that is gone, and no other. Of one elsewhere, as in a container
-# that has the repository too, nothing tells but its age.
+ended() {
+  [ ! -f "$1.kept" ] || { touch -- "$1.kept" && mv -f -- "$1.kept" "$1.ended.kept"; }
+}
+# Takes away the lock of a rewind that is gone, and no other, told by $1 whether it ended just now. Of
+# one elsewhere, as in a container that has the repository too, nothing tells but its age.
 frees() {
   marked || return 0
   case $said in "hmz-rewind "*) ;; *) return 0 ;; esac
@@ -104,7 +106,7 @@ frees() {
     if [ "$one" = "$claimed" ] || mv -- "$one" "$claimed" 2>/dev/null; then break; fi
   done
   [ -f "$claimed" ] || { [ -z "$is_there" ] && [ -n "$is_old" ]; } || return 0
-  ended "$first"
+  [ -z "${1:-}" ] || ended "$first"
   unmoves
   if marked && [ "$said" = "$left" ]; then rm -f -- "$index.lock"; fi
   rm -f -- "$claimed" 2>/dev/null || :
