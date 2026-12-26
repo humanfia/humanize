@@ -438,7 +438,12 @@ proptest! {
                 assert!(!calls.is_empty(), "a call is left out");
                 for call in calls {
                     assert_eq!(call["id"], json!(waiting[came.len()].id));
-                    let entry = &call["params"]["entry"];
+                    let mut params = call["params"].clone();
+                    if let Some(blob) = params.get("$blob") {
+                        let held = holds(&talk, &speaker, blob).await;
+                        params = serde_json::from_slice(&held).unwrap();
+                    }
+                    let entry = &params["entry"];
                     came.push(match entry.get("$blob") {
                         Some(blob) => {
                             String::from_utf8(holds(&talk, &speaker, blob).await).unwrap()
