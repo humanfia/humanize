@@ -205,6 +205,7 @@ impl Admission {
         let mut own = Vec::new();
         for (_, role, agent) in labelled(&agents, &spec) {
             let check = Check {
+                role: agent.role.clone(),
                 at: turn(agent),
                 strictness: strict.level,
                 permission: permission(&role.permission),
@@ -256,6 +257,7 @@ impl Admission {
             let own = self.own.iter();
             for ((label, role, agent), own) in labelled(&self.agents, &self.spec).zip(own) {
                 let check = Check {
+                    role: agent.role.clone(),
                     at: Turn::default(),
                     strictness: self.strict.level,
                     permission: permission(&role.permission),
@@ -308,6 +310,7 @@ impl Admission {
         let mut said = Vec::new();
         for (label, role, agent) in labelled(&self.agents, &self.spec) {
             let check = Check {
+                role: agent.role.clone(),
                 at: turn(agent),
                 strictness: self.strict.level,
                 permission: permission(&role.permission),

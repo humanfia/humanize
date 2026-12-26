@@ -187,6 +187,7 @@ async fn an_added_harness_is_driven_by_its_protocol() {
 
     // Asked of before any agent is opened, it is the same.
     let asked = Asking {
+        name: "coder".into(),
         harness: "mine".into(),
         model: "m".into(),
         effort: String::new(),

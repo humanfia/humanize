@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -2014,7 +2015,12 @@ fn a_check_takes_a_cli_somebody_added() {
     };
     checks("mine/m").unwrap();
     let asked = acp.asked("agent.check");
-    assert!(!asked.is_empty());
+    // What is refused of one is said of its role.
+    let names = asked.iter().map(|one| one["agent"]["name"].as_str());
+    assert_eq!(
+        names.collect::<BTreeSet<_>>(),
+        [Some("coder"), Some("typed")].into()
+    );
     for one in asked {
         let agent = &one["agent"];
         let command = json!(["mine", "--acp"]);

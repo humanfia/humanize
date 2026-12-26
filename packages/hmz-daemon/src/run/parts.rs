@@ -266,6 +266,7 @@ impl Checks for Asked {
             }
         };
         let asking = Asking {
+            name: check.role,
             harness: check.at.harness,
             model: check.at.model,
             effort: check.at.effort,
@@ -318,6 +319,7 @@ mod tests {
             envs: drives(&places, Means::default()).envs.clone(),
         };
         let check = |model: &str, probe| Check {
+            role: "coder".to_owned(),
             at: Route {
                 harness: "double".to_owned(),
                 model: model.to_owned(),
