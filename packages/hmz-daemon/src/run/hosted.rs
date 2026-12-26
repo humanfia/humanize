@@ -512,12 +512,12 @@ async fn an_end_nobody_saw_waits_for_somebody() {
     assert!(house.host.is_idle());
 }
 
-/// A price that is no number refuses an epic, whatever it may spend; held strictly, before it
-/// starts.
+/// A price that is no number refuses an epic, whatever it may spend: before it starts, or once it
+/// did where the list was read as it should be until then.
 #[tokio::test]
 async fn a_price_list_nobody_can_read_refuses_an_epic() {
     let house = House::new("", "", true);
-    house.bench.unpriced.store(true, Ordering::Relaxed);
+    house.bench.spoils.store(true, Ordering::Relaxed);
     let mut one = house.attaches();
     one.starts(json!({})).await.unwrap();
     let said = one.hears("ended").await;
@@ -529,11 +529,13 @@ async fn a_price_list_nobody_can_read_refuses_an_epic() {
     // Run all the same, stopped, for it to let go of what loading it opened.
     assert_eq!(*lock(&house.run(0).asked), ["stop", "run"]);
 
-    let house = House::new("", STRICT, false);
-    house.bench.unpriced.store(true, Ordering::Relaxed);
-    let no = house.attaches().starts(json!({})).await.unwrap_err();
-    assert_eq!(no.why, why);
-    assert!(lock(&house.stage.loaded).is_empty());
+    for settings in ["", STRICT] {
+        let house = House::new("", settings, false);
+        house.bench.unpriced.store(true, Ordering::Relaxed);
+        let no = house.attaches().starts(json!({})).await.unwrap_err();
+        assert_eq!(no.why, why);
+        assert!(lock(&house.stage.loaded).is_empty());
+    }
 }
 
 /// The epic goes to the backup targets it names, each once, and is priced by the list its start
@@ -571,9 +573,15 @@ async fn what_could_not_be_held_starts_nothing() {
     let said = refused(json!({"agents": {"coder": "claude/unheld"}})).await;
     assert_eq!(said, "one: 'coder': nothing here holds it");
     assert_eq!(house.bench.fetched[0].load(Ordering::Relaxed), 0);
+    // What no list of prices changes is not waited for.
     let said = refused(json!({"agents": {"coder": "codex/x"}, "budget": {"cost": 2}})).await;
     assert!(said.contains("cost=2"), "{said}");
+    assert_eq!(house.bench.fetched[0].load(Ordering::Relaxed), 0);
     // Read once the list there is was brought up to date.
+    *lock(&house.bench.due) = true;
+    let unlisted = json!({"agents": {"coder": "claude/unlisted"}, "budget": {"cost": 2}});
+    let said = refused(unlisted).await;
+    assert!(said.contains("cost=2"), "{said}");
     assert_eq!(house.bench.fetched[0].load(Ordering::Relaxed), 1);
     assert!(lock(&house.stage.loaded).is_empty());
     assert!(house.host.is_idle() || status(&one).await["state"] == "idle");

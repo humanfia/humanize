@@ -7,9 +7,9 @@
 
 Beside this file, `can.json` is what the driver says it is capable of, `refuses` why it refuses
 hello, while there is a `mute` it answers no hello, while there is a `silent` it does not say what
-it is, and while there is a `held` no sandbox is closed. While there is a `closing`, it is closing
-what it opened after its input ended, which it says by a `began`, and it then makes `closed` as the
-last it does.
+it is, while there is an `unopened` no sandbox is opened, and while there is a `held` none is
+closed. While there is a `closing`, it is closing what it opened after its input ended, which it
+says by a `began`, and it then makes `closed` as the last it does.
 
 Every message heard is kept in `heard.jsonl` beside this file, with the process's own pid.
 """
@@ -50,6 +50,8 @@ def tell(message: dict) -> None:
 def opens(number: object, config: dict, request: dict) -> dict:
     says = {"request_id": number, "line": f"bringing up {request['machine'] or 'one'}"}
     tell({"method": "env.progress", "params": says})
+    while Path(__file__).with_name("unopened").exists():
+        time.sleep(0.01)
     does = config.get("does")
     if does in {"wait", "late"}:
         cancelled[number].wait()

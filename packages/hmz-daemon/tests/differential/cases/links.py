@@ -78,8 +78,8 @@ class Played:
         self.link.says({"jsonrpc": "2.0", "method": "told", "params": params})
 
 
-def warned(asked: Any) -> object:
-    """What a runner is asked, with word of the start that is refused before it is asked for it."""
+def asks_itself(asked: Any) -> object:
+    """What a runner is asked, with the start of a flow that there is not, refused after it too."""
     if not isinstance(asked, list):
         return None
     does = [said["said"]["do"] if method == "ask" else "" for method, said in asked]
@@ -87,14 +87,14 @@ def warned(asked: Any) -> object:
         return None
     at = does.index("say")
     start = {"do": "start", "flow": "one", "task": "it"}
-    return [*asked[:at], ["ready", {"client": "c1", "said": start}], *asked[at:]]
+    return [*asked[:at], ["ask", {"client": "c1", "said": start}], *asked[at:]]
 
 
 @case(
     differs={
         r"/calls/33/found": (
-            "openrpc.json, runners.hello: `ready` says that a start may follow",
-            warned,
+            "a runner asks the flow of a start itself, and once",
+            asks_itself,
         )
     }
 )

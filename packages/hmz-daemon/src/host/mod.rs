@@ -116,6 +116,9 @@ impl From<RpcError> for No {
 
 pub type Done = Result<Map<String, Value>, No>;
 
+/// Why nothing is done for a frontend that is not there, or no more.
+pub const UNATTACHED: &str = "this frontend is not attached";
+
 /// The members of a `json!` object.
 fn members(said: Value) -> Map<String, Value> {
     match said {
@@ -339,7 +342,7 @@ impl Host {
             let found = state.frontends.iter().find(|one| one.1.client == client);
             match found {
                 Some((id, one)) => (*id, one.name.clone()),
-                None => return Err(No::new("this frontend is not attached")),
+                None => return Err(No::new(UNATTACHED)),
             }
         };
         let by = By {
