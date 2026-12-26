@@ -358,9 +358,10 @@ impl Catalog {
     }
 
     /// Fetches every flowverse, but for one whose clone somebody changed, or may have, which nobody
-    /// asked to have taken back: that is logged. One that cannot be reached stays as it is, and so does what was known of
-    /// the repositories its refs name. Nobody waits for it: one that somebody fetches or removes
-    /// meanwhile is left to them. What stays so until its user sees to it is logged.
+    /// asked to have taken back: that is logged. One that cannot be reached stays as it is, and so
+    /// does what was known of the repositories its refs name. Nobody waits for it: one that
+    /// somebody fetches or removes meanwhile is left to them. What stays so until its user sees to
+    /// it is logged.
     pub fn fetch_every(&self) {
         for one in self.flowverses() {
             if one.fetched && one.kind() == "git" && !git::is_untouched(&one.at) {
