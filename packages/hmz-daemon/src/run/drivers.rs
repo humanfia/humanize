@@ -14,7 +14,9 @@ use crate::flow_names::known::taken;
 use crate::harness::Harnesses;
 use crate::placement::Machine;
 use crate::places::Places;
-use crate::plugins::{DiscoveredPlugin, Kind, PluginManifest, discover_plugins, load_manifest};
+use crate::plugins::{
+    DiscoveredPlugin, Kind, PluginManifest, discover_plugins, lacks, load_manifest,
+};
 use crate::store::settings::effective_machines;
 
 /// A harness, as far as what a role may ask of it.
@@ -197,7 +199,8 @@ impl Drivers for Installed {
     }
 
     fn uninstalled(&self, env: &str) -> Option<String> {
-        self.project(Kind::Env, env)
+        let lacks = || lacks(Kind::Env, env);
+        self.project(Kind::Env, env).or_else(lacks)
     }
 }
 

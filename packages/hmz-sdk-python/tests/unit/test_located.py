@@ -46,7 +46,7 @@ class _Computed(ModuleType):
     """A module whose class computes its namespace, and fails to."""
 
     @property
-    def __dict__(self) -> dict[str, Any]:  # pyright: ignore[reportIncompatibleVariableOverride]
+    def __dict__(self) -> dict[str, Any]:
         raise RuntimeError("computed")
 
 

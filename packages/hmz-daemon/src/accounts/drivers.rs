@@ -14,11 +14,11 @@ use tokio::sync::Mutex as Slot;
 use tokio::time::Instant;
 
 use super::known::{Harness, Known, Source};
-use super::profile::{UNSAID, program};
+use super::profile::{added, program};
 use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::plugins::drivers::{Drivers as Pool, Stamp};
-use crate::plugins::python;
+use crate::plugins::{Unusable, python};
 use crate::seam::Failure;
 use crate::session::lock;
 
@@ -34,6 +34,11 @@ const ANSWERING: Duration = Duration::from_secs(60);
 pub struct Told {
     pub harness: Harness,
     pub info: Option<Arc<DriverInfo>>,
+    /// Whether there is none only because the driver is still getting ready.
+    pub pending: bool,
+    /// Whether there may be one the next time it is asked: it is getting ready, what it depends on
+    /// is to be installed first, or its process went, where one that will not load never says.
+    pub passing: bool,
 }
 
 impl Told {
@@ -76,16 +81,11 @@ impl Drivers {
         }
     }
 
-    /// A harness as the package it is driven by says it is.
-    pub async fn tell(&self, harness: &Harness) -> Result<Told, Failure> {
+    /// A harness as the package it is driven by, and what that says it is.
+    async fn asked(&self, harness: &Harness) -> (Harness, Result<Arc<DriverInfo>, Unusable>) {
         let nearest = match &harness.source {
             Source::Driver(nearest) => nearest,
-            Source::Added(_) => {
-                return Ok(Told {
-                    harness: harness.clone(),
-                    info: Some(Arc::new(added(&harness.id))),
-                });
-            }
+            Source::Added(_) => return (harness.clone(), Ok(Arc::new(added(&harness.id)))),
         };
         let python = tokio::task::spawn_blocking(python).await;
         let python = python.unwrap_or_else(|why| Err(why.to_string()));
@@ -93,38 +93,62 @@ impl Drivers {
             .pool
             .first(&self.places, nearest, &harness.behind, &python);
         let (one, said) = driven.await;
-        let info = said.map_err(|why| {
+        if let Err(why) = &said {
             let id = &harness.id;
             self.logs(format!("the harness driver {id} cannot be used: {why}"));
-            Failure::new(ErrorKind::HarnessUnrecoverable.as_str(), why.to_string())
+            return (harness.clone(), said);
+        }
+        let harness = Harness {
+            id: harness.id.clone(),
+            source: Source::Driver(Box::new(one.clone())),
+            behind: Vec::new(),
+        };
+        (harness, said)
+    }
+
+    /// A harness as the package it is driven by says it is, or why that does not say.
+    pub async fn tell(&self, harness: &Harness) -> Result<Told, Failure> {
+        let (harness, said) = self.asked(harness).await;
+        let info = said.map_err(|why| match why {
+            Unusable::Pending(_) => unready(&harness.id),
+            why => {
+                let kind = if why.passes() {
+                    ErrorKind::HarnessDropped
+                } else {
+                    ErrorKind::HarnessUnrecoverable
+                };
+                Failure::new(kind.as_str(), why.to_string())
+            }
         })?;
         Ok(Told {
-            harness: Harness {
-                id: harness.id.clone(),
-                source: Source::Driver(Box::new(one.clone())),
-                behind: Vec::new(),
-            },
+            harness,
             info: Some(info),
+            pending: false,
+            passing: false,
         })
     }
 
     /// Every harness, with what its driver says of it, in order.
     pub async fn told(&self, known: &Known) -> Vec<Told> {
         let all = known.iter().map(async |one| {
-            let told = self.tell(one).await;
-            told.unwrap_or_else(|_| Told {
-                harness: one.clone(),
-                info: None,
-            })
+            let (harness, said) = self.asked(one).await;
+            let why = said.as_ref().err();
+            Told {
+                harness,
+                pending: matches!(why, Some(Unusable::Pending(_))),
+                passing: why.is_some_and(Unusable::passes),
+                info: said.ok(),
+            }
         });
         join_all(all).await
     }
 
-    /// Whether the program of a harness is on this machine, or it starts none.
+    /// Whether the program of a harness is on this machine, or it starts none. Of one whose driver
+    /// is still getting ready, that it starts none is not known yet.
     pub fn is_here(&self, one: &Told) -> bool {
         match (&one.harness.source, &one.info) {
             (Source::Added(command), _) => command.first().is_some_and(|one| here(one)),
-            (Source::Driver(_), None) => false,
+            (Source::Driver(_), None) => one.pending && here(one.id()),
             (Source::Driver(_), Some(info)) => {
                 info.install.as_ref().is_some_and(|one| one.programless) || here(one.id())
             }
@@ -209,9 +233,10 @@ impl Drivers {
         })
     }
 
-    /// Whether a turn runs under an account, as the driver says: false where it cannot say.
+    /// Whether a turn runs under an account, as the driver says: nothing is against one whose
+    /// driver has not said what it is.
     pub async fn usable(&self, one: &Told, account: Account) -> bool {
-        let Some(info) = &one.info else { return false };
+        let Some(info) = &one.info else { return true };
         let (Source::Driver(driver), Some(_)) = (&one.harness.source, &info.accounts) else {
             return true;
         };
@@ -233,6 +258,9 @@ impl Drivers {
         account: Option<Account>,
         kept: bool,
     ) -> Result<Option<Vec<Model>>, Failure> {
+        if one.pending {
+            return Err(unready(one.id()));
+        }
         let listed = one.info.as_ref().and_then(|info| info.models.as_ref());
         let (Source::Driver(driver), Some(_)) = (&one.harness.source, listed) else {
             let why = format!("{} has no way of being asked what it runs", one.id());
@@ -252,104 +280,14 @@ impl Drivers {
     }
 }
 
+fn unready(id: &str) -> Failure {
+    let why = format!("The driver {id} is still getting ready.");
+    Failure::new(ErrorKind::HarnessDropped.as_str(), why)
+}
+
 fn here(command: &str) -> bool {
     program(command).is_some()
 }
 
-/// What is known of a CLI added by hand: the protocol it speaks, and nothing of its models,
-/// its accounts or its efforts.
-fn added(name: &str) -> DriverInfo {
-    DriverInfo {
-        profile: Profile {
-            name: name.to_owned(),
-            aliases: vec![name.to_owned()],
-            efforts: vec![UNSAID.to_owned()],
-            resumes: Some(true),
-            forks: Some(true),
-            ..Profile::default()
-        },
-        models: None,
-        accounts: None,
-        mirror: None,
-        adoption: None,
-        tally: None,
-        install: None,
-        traces: false,
-        skills: false,
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use hmz_wire::harness::Installing;
-
-    use super::*;
-
-    fn answers(installed: bool, ready: bool) -> Option<InstallCheckResult> {
-        let missing = if installed { "" } else { "it" };
-        Some(InstallCheckResult {
-            installed,
-            missing: missing.to_owned(),
-            ready,
-        })
-    }
-
-    /// REQ-DAEMON-016 (A driver that does not answer): a driver that fails to say what it needs is
-    /// asked once more in a fresh process, and that it failed is no answer to keep.
-    #[tokio::test]
-    async fn a_driver_that_fails_to_say_what_it_needs_is_asked_again() {
-        let home = tempfile::tempdir().unwrap();
-        let places = Places::under(home.path());
-        let at = places.data.join("harnessdrivers/one");
-        std::fs::create_dir_all(&at).unwrap();
-        let double = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/doubles/told");
-        let program = "harness_driver.py";
-        std::fs::copy(double.join(program), at.join(program)).unwrap();
-        let manifest = "format = \"1\"\ntype = \"harness-driver\"\nid = \"one\"\nname = \"one\"\n\n\
-                        [exec]\ncommand = [\"python3\", \"harness_driver.py\"]\n";
-        std::fs::write(at.join("hmz.toml"), manifest).unwrap();
-        let install = Some(Installing {
-            requirement: "it".to_owned(),
-            programless: true,
-        });
-        let info = DriverInfo {
-            install,
-            ..added("one")
-        };
-        std::fs::write(at.join("info.json"), serde_json::to_string(&info).unwrap()).unwrap();
-        let fails = |all: &str| std::fs::write(at.join("fails.json"), all).unwrap();
-        let asked = || {
-            let heard = std::fs::read_to_string(at.join("heard.jsonl")).unwrap();
-            ["driver.hello", "install.check"].map(|one| heard.matches(one).count())
-        };
-        let drivers = Drivers::new(places.clone(), Pool::own());
-        let known = Known::read(&places);
-        let one = &drivers.told(&known).await[0];
-        let (mine, other) = (Path::new("/mine"), Path::new("/other"));
-        let soon = Duration::from_secs(5);
-
-        // One no answer was ever had of is not installed, which is not kept.
-        fails(r#"["die", "refuse"]"#);
-        let none = drivers.install(one, mine).await.unwrap();
-        assert!(!none.installed && !none.ready);
-        assert_eq!(asked(), [2, 2]);
-        fails(r#"["refuse"]"#);
-        assert_eq!(drivers.install(one, mine).await, answers(true, true));
-        assert_eq!(asked(), [3, 4]);
-
-        // What it said last holds where it fails twice, and is asked again all the same.
-        tokio::time::pause();
-        tokio::time::advance(INSTALLED).await;
-        tokio::time::resume();
-        std::fs::write(at.join("missing"), "").unwrap();
-        fails(r#"["hang", "die"]"#);
-        let said = drivers.install_within(one, mine, soon).await;
-        assert_eq!(said, answers(true, true));
-        fails(r#"["die", "die"]"#);
-        assert_eq!(drivers.install(one, other).await, answers(true, false));
-        for of in [mine, other] {
-            assert_eq!(drivers.install(one, of).await, answers(false, false));
-        }
-        drivers.pool.close().await;
-    }
-}
+mod tests;

@@ -381,7 +381,11 @@ def test_a_harness_is_here_only_with_every_module_it_needs(
 ) -> None:
     said = harnessed.Installing(modules=modules, missing="its extra")
     driver = SimpleNamespace(installing=lambda: said)
-    served = SimpleNamespace(capable=lambda *_: driver)
+
+    def capable(*_: object) -> SimpleNamespace:
+        return driver
+
+    served = SimpleNamespace(capable=capable)
     _, answers = Listing(cast("Any", served)).methods["install.check"]
 
     asked = InstallCheck(workspace=str(tmp_path))
