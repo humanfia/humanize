@@ -16,7 +16,7 @@ from .link import asks, tells
 from .saying import budget_of, number_said, usage_of
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Generator, Mapping
 
     import pydantic
 
@@ -112,7 +112,7 @@ class Run:
         self._asked: set[_Asked] = set()
 
     @contextlib.contextmanager
-    def asked(self, node: Call, id_: int | None = None) -> Iterator[None]:
+    def asked(self, node: Call, id_: int | None = None) -> Generator[None]:
         """Holds that a call waits for a turn, by the id it is asked as, or for its own end."""
         one = _Asked(node, id_)
         self._asked.add(one)
