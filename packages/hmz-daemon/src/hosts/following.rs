@@ -39,8 +39,8 @@ pub struct Left {
 /// What writes down the end of the runs a runner left without one.
 #[async_trait]
 pub trait Settling: Send + Sync {
-    /// Settles what a runner left. Its record stays locked, and its process group is killed
-    /// already. Where it fails it is asked again: what it did settle, it leaves as it is then.
+    /// Settles what a runner left, whose process group is killed already. Where it fails it is
+    /// asked again, by when another may run on that slot: what it did settle, it leaves as it is.
     async fn settles(&self, left: &Left) -> anyhow::Result<()>;
 }
 

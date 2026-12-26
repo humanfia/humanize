@@ -589,6 +589,42 @@ fn what_a_dead_runner_held_is_ended_as_failed() {
     machine.resumes(theirs[0]).unwrap();
 }
 
+/// REQ-DAEMON-026: a record that cannot be read just now may be the dead runner's, and is told of
+/// so that it is tried again, once the others are ended; one that is broken is nobody's.
+#[test]
+fn what_cannot_be_read_is_not_taken_as_settled() {
+    let machine = Machine::new();
+    let made = || machine.epic(machine.begins()).unwrap().path().to_owned();
+    let [unread, broken, free] = [made(), made(), made()];
+    fs::write(epic::journal(&broken), "{\n{\"event\": \"noted\"}\n").unwrap();
+    let settles = || {
+        let workspace = machine.workspace.to_str().unwrap();
+        epic::settles(&machine.places, workspace, std::process::id(), 0.0, None)
+    };
+    let how = |one: &Path| epic::read(&machine.places, one).unwrap().unwrap().how;
+    let may = |at: &Path, mode| fs::set_permissions(at, fs::Permissions::from_mode(mode)).unwrap();
+    let kept = unread.parent().unwrap();
+    // Its record, its lock, itself and the directory of them all.
+    let lock = unread.join(".held");
+    for (at, mode) in [
+        (&*epic::journal(&unread), 0o600),
+        (&*lock, 0o600),
+        (&*unread, 0o700),
+        (kept, 0o700),
+    ] {
+        may(at, 0);
+        let why = settles();
+        may(at, mode);
+        let why = why.expect_err(&at.display().to_string()).to_string();
+        assert!(why.contains(at.to_str().unwrap()), "{why}");
+        assert_eq!(how(&unread), "");
+    }
+    assert_eq!(how(&free), "failed");
+    settles().unwrap();
+    assert_eq!(how(&unread), "failed");
+    assert!(!broken.join("host.log").exists());
+}
+
 /// REQ-DAEMON-029: of processes racing to pick one epic up, one does.
 #[test]
 fn of_processes_racing_to_pick_an_epic_up_one_does() {

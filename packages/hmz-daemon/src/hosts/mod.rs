@@ -63,8 +63,6 @@ struct State {
     /// Every start of an epic reserved, by workspace and what it is called: whose it is, and
     /// whether it is being handed to the host.
     attempts: HashMap<Key, (Arc<Subscription>, bool)>,
-    /// The record of every runner that died whose process group was killed, until it is settled.
-    killed: HashSet<PathBuf>,
     ever: bool,
     /// Whether this daemon is going, and leaves every runner to the next one.
     releasing: bool,
@@ -102,7 +100,7 @@ impl Hosts {
         let _ = self.ai.set(ai);
     }
 
-    /// Has what a dead runner left settled by this: until it is said, its record is kept.
+    /// Has what a dead runner left settled by this: until it is said, that is tried again.
     pub fn settled_by(&self, settling: Arc<dyn Settling>) {
         *lock(&self.settling) = Some(settling);
     }
@@ -192,7 +190,7 @@ impl Hosts {
     }
 
     /// Starts the host of a slot, and its conversation where it is Ai-chan's.
-    async fn comes_up(&self, key: &Key) -> Result<Arc<Hosted>, RpcError> {
+    async fn comes_up(self: &Arc<Self>, key: &Key) -> Result<Arc<Hosted>, RpcError> {
         let Some(ai) = self.ai.get().filter(|_| key.1.starts_with("ai:")) else {
             let said = self.starts(&key.0, &key.1, Vec::new()).await;
             return self.started(key, said);
