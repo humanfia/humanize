@@ -87,11 +87,7 @@ impl Runs for Runner {
         self.epics.epic(spec, outworlder).await
     }
 
-    async fn drives(
-        &self,
-        run: Arc<dyn Running>,
-        told: Arc<dyn Told>,
-    ) -> Result<Outcome, Failure> {
+    async fn drives(&self, run: Arc<dyn Running>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
         // Those its record says too. A chat names none yet, and is backed up nowhere.
         let names = run.about().shift_remove("backup").unwrap_or_default();
         let names = serde_json::from_value(names).unwrap_or_default();

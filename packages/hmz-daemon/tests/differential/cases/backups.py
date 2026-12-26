@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING
 from records import Record, began
 
 from . import case
+from .chat import AGENT, standin
+from .epic import attached
 from .runs import DONE, ONE, SPENT, TWO
 
 if TYPE_CHECKING:
@@ -22,6 +24,42 @@ GIT = {
     r"/calls/\d+/found/.*manifest.json/(python|machine)": "who made it, which is no Python",
     r"/files/.*/manifest\.json/text": "the same, as it is kept",
 }
+
+#: A flow that takes a turn in a session, and then ends as it is told to.
+WORKS = """
+from hmz.flows import Agent, AgentCollection, EnvCollection, FlowParams, LocalEnv, flow
+
+
+class Agents(AgentCollection):
+    worker: Agent
+
+
+class Envs(EnvCollection):
+    workspace: LocalEnv
+
+
+class Params(FlowParams):
+    fails: bool = False
+
+
+@flow(agents=Agents, envs=Envs, params=Params)
+async def works(task, *, agents, envs, params, ctx):
+    session = await agents.worker.spawn()
+    await agents.worker.run(task, session=session)
+    await session.close()
+    if params.fails:
+        raise ValueError("no such thing")
+"""
+
+MANIFEST = """\
+format = "0"
+type = "flow"
+id = "works"
+name = "works"
+
+[entries.works]
+function = "__init__:works"
+"""
 
 
 def git(at: Path, *said: str) -> str:
@@ -93,6 +131,39 @@ def kept(on: Side) -> None:
     client.call("backups.pull", target="own", key=key)
     client.call("runs.get", name=ONE)
     assert chat.at.is_dir()
+
+
+@case(drives=True)
+def as_it_runs(on: Side) -> None:
+    """An epic goes to each target as its policies say, whether it is done or fails."""
+    on.program("claude", standin())
+    named = {"each": "session", "last": "end"}
+    held = {name: repository(on, f"{name}.git") for name in named}
+    on.settings(
+        "".join(
+            target(name, held[name], f'policies = ["{why}"]\n')
+            for name, why in named.items()
+        )
+    )
+    at = on.project / "works"
+    at.mkdir()
+    (at / "__init__.py").write_text(WORKS)
+    (at / "hmz.toml").write_text(MANIFEST)
+    client = on.start()
+    sub = attached(client, str(on.project))
+    for fails in (False, True):
+        client.call(
+            "epic.start", sub=sub, flow="./works:works", task="hi", backup=[*named],
+            agents={"worker": AGENT}, budget={"duration": 60}, params={"fails": fails},
+        )  # fmt: skip
+        name = client.until(lambda one: one["type"] == "ended")["epic"]
+        (record,) = (on.data / "hmz/epics").glob(f"*/{name}/epic.jsonl")
+        until = time.monotonic() + 30
+        while (said := record.read_text()).count('"backed"') < len(named):
+            assert time.monotonic() < until, said
+            time.sleep(0.05)
+    for name, at in held.items():
+        on.says(name, git(at, "log", "--format=%s %an", "main").splitlines())
 
 
 @case()
