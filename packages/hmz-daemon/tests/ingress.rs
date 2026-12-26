@@ -35,7 +35,7 @@ fn put(env: &IsolatedEnv, text: &str) {
 /// A connection to `ingress.sock` that began with `line`, whatever it is.
 fn preamble(env: &IsolatedEnv, line: &str) -> RpcClient {
     let mut client = RpcClient::connect(&env.ingress_sock());
-    client.send_raw(line);
+    client.send_unless_closed(line);
     client
 }
 
@@ -43,9 +43,12 @@ fn device(env: &IsolatedEnv, name: &str) -> RpcClient {
     preamble(env, &json!({"trusted": false, "device": name}).to_string())
 }
 
+fn device_says_hello(env: &IsolatedEnv, name: &str) -> bool {
+    device(env, name).hello().get("result").is_some()
+}
+
 fn closed(client: &mut RpcClient) -> bool {
-    let mut line = String::new();
-    matches!(client.reader.read_line(&mut line), Ok(0)) && line.is_empty()
+    client.is_closed_unanswered()
 }
 
 /// A daemon in the foreground, and all it has logged.
@@ -319,6 +322,60 @@ fn req_daemon_023_a_client_that_reads_nothing_is_closed_too() {
     assert!(answers < 20, "it was served to its end");
 }
 
+/// REQ-DAEMON-023, INV-DAEMON-002: of many who make, replace and remove secrets at once, while
+/// devices come in under them, none undoes what another did, and nothing removed comes back.
+#[test]
+fn req_daemon_023_many_changes_at_once_are_all_kept() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    local(&env).does("secrets.generate", json!({"name": "shared"}));
+    let changes = |nth: usize| {
+        let mut client = local(&env);
+        let mut kept = Vec::new();
+        for one in 0..12 {
+            let name = json!({"name": format!("s{nth}-{one}")});
+            let mut made = client.does("secrets.generate", name.clone());
+            // Its being used is written down as well.
+            let device = name["name"].as_str().unwrap();
+            assert!(device_says_hello(&env, device), "{device}");
+            if one % 2 == 0 {
+                made = client.does("secrets.rotate", name.clone());
+            }
+            if one % 3 == 0 {
+                client.does("secrets.revoke", name);
+            } else {
+                kept.push((device.to_owned(), made["secret"].clone()));
+            }
+            // Until it is removed, whoever does that.
+            let shared = client.call("secrets.rotate", json!({"name": "shared"}));
+            assert!(shared["error"].is_null() || shared["error"]["code"] == 404);
+            if (nth, one) == (0, 6) {
+                client.does("secrets.revoke", json!({"name": "shared"}));
+            }
+        }
+        kept
+    };
+    let mut wanted: Vec<_> = std::thread::scope(|scope| {
+        let changes = &changes;
+        let all: Vec<_> = (0..8)
+            .map(|nth| scope.spawn(move || changes(nth)))
+            .collect();
+        all.into_iter()
+            .flat_map(|one| one.join().unwrap())
+            .collect()
+    });
+    wanted.sort_by(|one, other| one.0.cmp(&other.0));
+    let held = std::fs::read_to_string(file(&env)).unwrap();
+    let held: Value = serde_json::from_str(&held).unwrap();
+    let held = held.as_object().unwrap();
+    let mut held: Vec<_> = held
+        .iter()
+        .map(|(name, one)| (name.clone(), one["secret"].clone()))
+        .collect();
+    held.sort_by(|one, other| one.0.cmp(&other.0));
+    assert_eq!(held, wanted);
+}
+
 /// REQ-DAEMON-004: a first line that is not the preamble as a line is closed with nothing
 /// written, whatever it is; and why is logged.
 #[test]
@@ -345,10 +402,8 @@ fn req_daemon_004_only_the_preamble_as_a_line_admits() {
     });
     let long = format!(r#"{{"trusted":false,"device":"{}"}}"#, "x".repeat(1024));
     let mut client = RpcClient::connect(&env.ingress_sock());
-    client.send_raw(&long);
-    let mut line = String::new();
-    // Reset rather than ended, as it closed with some of the line unread.
-    assert!(!matches!(client.reader.read_line(&mut line), Ok(1..)));
+    client.send_unless_closed(&long);
+    assert!(closed(&mut client));
     eventually("a line too long is logged", || {
         said("its first line is longer than a downgrade preamble (ingress.sock)")
     });
@@ -393,7 +448,7 @@ fn req_daemon_004_a_crowd_awaiting_admission_is_turned_away() {
     eventually("a place is free again", || {
         let mut phone = device(&env, "phone");
         let hello = r#"{"jsonrpc":"2.0","id":1,"method":"hosts.list","params":{}}"#;
-        phone.send_raw(hello);
+        phone.send_unless_closed(hello);
         !closed(&mut phone)
     });
     eventually("how many is logged", || {

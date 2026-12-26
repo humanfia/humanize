@@ -148,6 +148,93 @@ fn req_daemon_021_a_second_hello_changes_nothing() {
     client.does("hosts.list", json!({}));
 }
 
+/// REQ-DAEMON-021; asyncapi.yaml, Call: a client whose hello was refused calls nothing more on
+/// the session, neither what it sent right behind that hello nor another hello.
+#[test]
+fn req_daemon_021_a_refused_client_calls_nothing_more() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let first = json!({"code": -32600, "message": "A client says session.hello first."});
+    let second = json!({"code": -32600, "message": "This session has already said hello."});
+    for (code, protocol, client) in [
+        (426, "3.0.0", json!({"name": "x", "kind": "cli"})),
+        (426, "4.17.0", json!({"name": "x", "kind": "cli"})),
+        (-32602, "four", json!({"name": "x", "kind": "cli"})),
+        (403, "4.16.0", json!({"name": "x", "kind": "ai-chan"})),
+    ] {
+        let mut one = RpcClient::connect(&env.sock());
+        let hello = json!({"protocol": protocol, "client": client});
+        one.send_raw(&format!(
+            "{}\n{}\n{}",
+            request("hello", "session.hello", hello),
+            request("behind", "secrets.generate", json!({"name": "phone"})),
+            request(
+                "again",
+                "session.hello",
+                json!({"protocol": "4.16.0", "client": {"name": "x", "kind": "cli"}})
+            ),
+        ));
+        let said: std::collections::BTreeMap<String, Value> = (0..3)
+            .map(|_| one.read_json())
+            .map(|said| {
+                (
+                    said["id"].as_str().unwrap().to_owned(),
+                    said["error"].clone(),
+                )
+            })
+            .collect();
+        assert_eq!(said["hello"]["code"], code, "{said:?}");
+        assert_eq!(said["behind"], first, "{protocol}");
+        assert_eq!(said["again"], second, "{protocol}");
+        let later = one.call("secrets.generate", json!({"name": "phone"}));
+        assert_eq!(later["error"], first, "{protocol}");
+        assert_eq!(one.hello()["error"], second, "{protocol}");
+    }
+    assert_eq!(local(&env).does("secrets.list", json!({})), json!([]));
+}
+
+/// REQ-DAEMON-021: a hello whose parameters the method does not take is none, and may be said
+/// again.
+#[test]
+fn req_daemon_021_a_hello_that_is_none_may_be_said_again() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    let said = client.call("session.hello", json!({"protocol": "4.16.0"}));
+    assert_eq!(said["error"]["code"], -32602, "{said}");
+    assert!(client.hello().get("result").is_some());
+    client.does("hosts.list", json!({}));
+}
+
+/// REQ-DAEMON-021, REQ-DAEMON-022: calls sent right behind the hello keep the order of those
+/// naming one `sub`, and one of them cancelled is answered once.
+#[test]
+fn req_daemon_021_many_calls_right_behind_the_hello() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    let hello = json!({"protocol": "4.16.0", "client": {"name": "x", "kind": "cli"}});
+    let mut lines = vec![request("hello", "session.hello", hello)];
+    for nth in 0..50 {
+        lines.push(request(nth, "epic.status", json!({"sub": "none"})));
+    }
+    lines.push(request("given up", "hosts.list", json!({})));
+    lines.push(cancel("given up"));
+    client.send_raw(&lines.join("\n"));
+    let (mut order, mut others) = (Vec::new(), Vec::new());
+    for _ in 0..52 {
+        let said = client.read_json();
+        match said["id"].as_i64() {
+            Some(nth) => order.push(nth),
+            None => others.push(said["id"].as_str().unwrap().to_owned()),
+        }
+    }
+    assert_eq!(order, (0..50).collect::<Vec<_>>());
+    others.sort();
+    assert_eq!(others, ["given up", "hello"]);
+    client.does("hosts.list", json!({}));
+}
+
 /// asyncapi.yaml, Lines: what is no call of the protocol is refused with no id, and the session
 /// goes on.
 #[test]

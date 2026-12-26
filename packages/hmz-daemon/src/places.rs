@@ -208,7 +208,7 @@ fn named(machine: &Path) -> Result<String> {
     {
         return Ok(said.trim().to_owned());
     }
-    ensure_private_dir(machine)?;
+    ensure_own_dir(machine)?;
     let made = uuid::Uuid::new_v4().simple().to_string();
     let beside = machine.join(format!(".name.{}.new", &made[..16]));
     let mut file = OpenOptions::new()
@@ -256,7 +256,7 @@ pub fn temporary() -> PathBuf {
 
 /// Makes a directory, or takes one there that is this user's and that nobody else can write: in a
 /// temporary directory anybody may have put one there, to hand this user files of their own.
-fn ensure_own_dir(at: &Path) -> Result<()> {
+pub fn ensure_own_dir(at: &Path) -> Result<()> {
     match fs::DirBuilder::new().mode(0o700).create(at) {
         Err(why) if why.kind() != ErrorKind::AlreadyExists => {
             return Err(why).with_context(|| at.display().to_string());
@@ -309,9 +309,15 @@ impl Drop for Reached {
     }
 }
 
+/// Makes a directory private to this user. One that cannot be made so, on a file system that is
+/// only read say, is taken as it is where nobody else can write it.
 pub fn ensure_private_dir(dir: &Path) -> Result<()> {
     fs::create_dir_all(dir).with_context(|| format!("create dir {}", dir.display()))?;
-    let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+    if let Err(why) = fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+        && !fs::metadata(dir).is_ok_and(|found| found.mode() & 0o022 == 0)
+    {
+        return Err(why).with_context(|| format!("{} is not private", dir.display()));
+    }
     Ok(())
 }
 
@@ -417,6 +423,21 @@ mod tests {
         atomic_write(&file, b"new", 0o600).unwrap();
         assert_eq!(fs::read(&file).unwrap(), b"new");
         assert_eq!(file.metadata().unwrap().mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn a_directory_that_cannot_be_made_private_is_refused() {
+        let shared = Path::new("/tmp");
+        let found = fs::metadata(shared).unwrap();
+        // Another's that anybody can write, which is only so for who may not change it.
+        if nix::unistd::getuid().is_root()
+            || found.uid() == nix::unistd::getuid().as_raw()
+            || found.mode() & 0o022 == 0
+        {
+            return;
+        }
+        let why = ensure_private_dir(shared).unwrap_err().to_string();
+        assert_eq!(why, "/tmp is not private");
     }
 
     #[test]

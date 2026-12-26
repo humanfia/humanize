@@ -5,11 +5,12 @@
 //! one `sub`, which go one after another in the order sent. A write that carries `idem` is
 //! carried out once per device.
 
+mod greeting;
 mod idems;
 mod lanes;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
@@ -18,14 +19,16 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::time::Instant;
 
-use crate::api::{Ask, DaemonApp, served};
+use crate::api::{Ask, DaemonApp, Handler, served};
 use crate::hosts::{Hosted, Subscription};
 use crate::rpc::{RpcError, catalog, validate_params};
+use greeting::{Greeting, Hello};
 use idems::Idems;
 use lanes::Lanes;
 
 /// How much may wait to be sent a session before it is too far behind.
 const BEHIND: usize = 64 << 20;
+const HELLO: &str = "session.hello";
 const TOO_FAR: &str = "too far behind; attach again";
 const TOO_FAR_NOTICES: &str = "too far behind; subscribe again";
 
@@ -72,7 +75,7 @@ pub struct Session {
     pub reach: Option<Reach>,
     app: Weak<DaemonApp>,
     peer: OnceLock<Peer>,
-    greeted: AtomicBool,
+    greeting: Greeting,
     /// The client's name and kind, as `session.hello` said them.
     client: OnceLock<(String, String)>,
     pub subs: Mutex<BTreeMap<String, Arc<Subscription>>>,
@@ -140,15 +143,13 @@ impl Session {
             .ok_or_else(|| RpcError::gone(sub))
     }
 
-    fn refusal(&self, call: &Call) -> Option<RpcError> {
-        const HELLO: &str = "session.hello";
-        let greeted = self.greeted.load(Ordering::Acquire);
-        if !greeted && call.method != HELLO {
+    fn refusal(&self, call: &Call, hello: Hello) -> Option<RpcError> {
+        if call.method != HELLO && hello != Hello::Admitted {
             return Some(RpcError::invalid_request(
                 "A client says session.hello first.",
             ));
         }
-        if greeted && call.method == HELLO {
+        if call.method == HELLO && hello != Hello::Unsaid {
             return Some(RpcError::invalid_request(
                 "This session has already said hello.",
             ));
@@ -172,21 +173,21 @@ impl Session {
                 call.method
             )));
         }
-        if call.method == HELLO {
-            self.greeted.store(true, Ordering::Release);
-        }
         None
     }
 
     /// Carries a call out, on a task of its own and behind those naming its `sub`.
-    fn carries(self: &Arc<Self>, app: Arc<DaemonApp>, call: Call) {
-        if let Some(why) = self.refusal(&call) {
+    fn carries(self: &Arc<Self>, app: Arc<DaemonApp>, call: Call, hello: Hello) {
+        if let Some(why) = self.refusal(&call, hello) {
             return call.fail(why.into());
         }
         let Some(does) = served().get(call.method.as_str()).copied() else {
             let why = RpcError::method_not_found(&call.method);
             return call.fail(why.into());
         };
+        if call.method == HELLO {
+            return self.greets(app, does, call);
+        }
         let apart = call.method == "epic.aside" || call.method.starts_with("env.");
         let sub = call.params.get("sub").and_then(Value::as_str);
         let mut lane = sub.filter(|_| !apart).map(|sub| self.lanes.enter(sub));
@@ -217,7 +218,27 @@ impl Session {
         });
     }
 
-    async fn answers(self: &Arc<Self>, app: Arc<DaemonApp>, does: crate::api::Handler, call: Call) {
+    /// Answers a hello, whether or not it is given up, and then carries out or refuses what was
+    /// sent behind it.
+    fn greets(self: &Arc<Self>, app: Arc<DaemonApp>, does: Handler, call: Call) {
+        self.greeting.begins();
+        let session = self.clone();
+        tokio::spawn(async move {
+            let hello = if session.answers(app.clone(), does, call).await {
+                Hello::Admitted
+            } else {
+                Hello::Refused
+            };
+            while let Some(behind) = session.greeting.ends(hello) {
+                for call in behind {
+                    session.carries(app.clone(), call, hello);
+                }
+            }
+        });
+    }
+
+    /// Carries a call out and answers it: whether it was carried out, rather than refused.
+    async fn answers(self: &Arc<Self>, app: Arc<DaemonApp>, does: Handler, call: Call) -> bool {
         let ask = Ask {
             app: app.clone(),
             session: self.clone(),
@@ -255,10 +276,12 @@ impl Session {
                     .map(ToOwned::to_owned)
             })
             .flatten();
+        let done = outcome.is_ok();
         call.settled(outcome.map_err(Into::into));
         if let Some(sub) = opens.and_then(|sub| lock(&self.subs).get(&sub).cloned()) {
             sub.opened();
         }
+        done
     }
 }
 
@@ -285,7 +308,9 @@ impl Serve for Served {
         match session.app.upgrade() {
             Some(app) => {
                 let _ = session.peer.set(call.peer.clone());
-                session.carries(app, call);
+                if let Some((call, hello)) = session.greeting.meets(call) {
+                    session.carries(app, call, hello);
+                }
             }
             None => call.fail(RpcError::cancelled().into()),
         }
@@ -372,7 +397,7 @@ impl Sessions {
             reach: carried.reach,
             app: Arc::downgrade(app),
             peer: OnceLock::new(),
-            greeted: AtomicBool::new(false),
+            greeting: Greeting::default(),
             client: OnceLock::new(),
             subs: Mutex::default(),
             notices: Mutex::default(),

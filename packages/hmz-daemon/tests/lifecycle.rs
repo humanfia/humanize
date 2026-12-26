@@ -290,6 +290,35 @@ fn req_daemon_015_a_directory_others_can_write_is_refused() {
     assert_eq!(std::fs::read_dir(&env.workspace).unwrap().count(), 0);
 }
 
+/// hmz-daemon(1), FILES: nor does a runner use such a directory, whether another can write it or
+/// it is a link to somewhere else.
+#[test]
+fn a_runner_refuses_a_directory_others_can_write() {
+    let env = IsolatedEnv::new();
+    let at = env.runtime().join("hmz");
+    let refused = || {
+        let mut command = env.cmd();
+        command.args(["runner", "--workspace"]).arg(&env.workspace);
+        let command = command.stdout(Stdio::null()).stderr(Stdio::piped());
+        let mut runner = DaemonGuard(command.spawn().unwrap());
+        assert_eq!(ended(&mut runner.0, Duration::from_secs(5)).code(), Some(1));
+        let mut why = String::new();
+        let mut said = runner.0.stderr.take().unwrap();
+        said.read_to_string(&mut why).unwrap();
+        assert!(why.contains("only this user can write"), "{why}");
+    };
+    std::fs::create_dir(&at).unwrap();
+    std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o777)).unwrap();
+    refused();
+    assert_eq!(std::fs::read_dir(&at).unwrap().count(), 0);
+    std::fs::remove_dir(&at).unwrap();
+    let elsewhere = env.tmp.path().join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &at).unwrap();
+    refused();
+    assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0);
+}
+
 /// asyncapi.yaml, server `socket`: the sockets are where they are said to be however long the
 /// way there is, and a runner reaches it there as well.
 #[test]
