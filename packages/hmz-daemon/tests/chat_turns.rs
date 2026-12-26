@@ -1,0 +1,315 @@
+//! Black-box tests of what a chat goes on in from one turn to the next: what it is held to, what
+//! it is set to, and what is said where its conversation cannot go on.
+
+mod chatting;
+mod common;
+
+use serde_json::{Value, json};
+
+use chatting::{Chat, Home, refused};
+
+const NO_COPY: &str = "This conversation could not be carried on (talker cannot fork a session), \
+                       so this is a new one.";
+
+/// What every conversation of a home was opened with, in order.
+fn opened(home: &Home) -> Vec<Value> {
+    let heard = home.heard().into_iter();
+    let opened = heard.filter(|one| one["method"] == "session.open");
+    opened.map(|one| one["params"].clone()).collect()
+}
+
+/// The lines of a chat's record of an event.
+fn of(home: &Home, chat: &str, event: &str) -> Vec<Value> {
+    let written = home.written(chat).into_iter();
+    written.filter(|one| one["event"] == event).collect()
+}
+
+/// REQ-DAEMON-016: a chat's assistant is opened in its workspace, held to the permission the chat
+/// was started with, with the web and with neither skills nor memory, which is written down only
+/// where it is another than every chat's; and its session is closed as the chat ends.
+#[test]
+fn req_daemon_016_an_assistant_is_held_to_the_chats_permission() {
+    let home = Home::new();
+    for preset in ["", "read-only", "workspace-write", "danger-full-access"] {
+        let mut given = json!({"agent": "talker/m:high", "task": "echo one"});
+        if !preset.is_empty() {
+            given["permission"] = json!(preset);
+        }
+        let mut chat = Chat::with(&home, given);
+        chat.between();
+        let one = opened(&home).pop().unwrap();
+        let usual = matches!(preset, "" | "workspace-write");
+        let preset = if usual { "workspace-write" } else { preset };
+        assert_eq!(
+            one["permission"],
+            json!({"preset": preset, "network": true}),
+            "{one}"
+        );
+        assert_eq!(one["placement"]["workdir"], json!(home.workspace()));
+        assert_eq!(one["skills"], json!([]), "{one}");
+        assert!(
+            one["memory"].is_null() && one["carry_on"].is_null(),
+            "{one}"
+        );
+        let began = &home.written(&chat.chat)[0];
+        let kept = began.get("permission").and_then(Value::as_str);
+        assert_eq!(kept, (!usual).then_some(preset), "{began}");
+        assert_eq!(home.get(&chat.chat)["permission"], json!(preset));
+        chat.ends();
+        let closed = home.last("session.close");
+        assert_eq!(closed["session_id"], one["session_id"]);
+    }
+}
+
+/// REQ-DAEMON-032: a conversation carried on that its harness finds, as its first turn is taken,
+/// cannot go on, is put down for a new one, which takes the same message and says why.
+#[test]
+fn req_daemon_032_a_first_turn_that_cannot_go_on_is_taken_in_a_new_conversation() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let mut again = Chat::resume(&home, &chat, "lost there is none of it");
+    let said = "This conversation could not be carried on (there is none of it), so this is a new \
+                one.\n\nlost there is none of it";
+    assert_eq!(again.between(), said);
+    let [_, carried, anew] = &opened(&home)[..] else {
+        panic!("not three conversations")
+    };
+    assert!(carried["carry_on"].is_object() && anew["carry_on"].is_null());
+    assert_eq!(again.answered("recall"), "lost there is none of it");
+    assert_eq!(again.ends()["how"], json!("stopped"));
+}
+
+/// REQ-DAEMON-001: a chat whose harness has no command to change its model by goes on, once it is
+/// given another, in its conversation opened again at that one.
+#[test]
+fn req_daemon_001_a_model_no_command_changes_is_had_in_the_conversation_opened_again() {
+    let home = Home::new();
+    home.told("plain");
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    let given = json!({"chat": chat.chat, "agent": "talker/n:low"});
+    home.client().does("chat.agent", given);
+    // Written down at once, and by the name its sessions are written down under.
+    let set = of(&home, &chat.chat, "set");
+    let agent = &set[0]["agents"][0];
+    assert_eq!(
+        (&agent["model"], &agent["effort"]),
+        (&json!("n"), &json!("low"))
+    );
+    assert_eq!(agent["name"], of(&home, &chat.chat, "opened")[0]["agent"]);
+    assert_eq!(opened(&home).len(), 1);
+
+    assert_eq!(chat.answered("recall"), "echo one");
+    assert_eq!(chat.answered("echo two"), "two");
+    let [first, second] = &opened(&home)[..] else {
+        panic!("not two conversations")
+    };
+    assert_eq!(second["agent"]["model"], json!("n"));
+    assert_eq!(second["agent"]["effort"], json!("low"));
+    assert!(second["carry_on"]["id"].is_string(), "{second}");
+    let ids = home.heard().into_iter();
+    let closed = ids.filter(|one| one["method"] == "session.close");
+    let closed: Vec<Value> = closed
+        .map(|one| one["params"]["session_id"].clone())
+        .collect();
+    assert_eq!(closed, [first["session_id"].clone()]);
+    assert_eq!(home.prompts(), ["echo one", "recall", "echo two"]);
+    assert_eq!(of(&home, &chat.chat, "set").len(), 1);
+}
+
+/// REQ-DAEMON-001: a chat whose harness carries no conversation on keeps its model and its effort,
+/// and says what to do instead.
+#[test]
+fn req_daemon_001_a_harness_that_forks_nothing_keeps_its_model() {
+    let home = Home::new();
+    home.installs("other", |said| said.replace(", \"fork\"", ""));
+    let given = json!({"agent": "other/m:high", "task": "echo one"});
+    let mut chat = Chat::with(&home, given);
+    chat.between();
+    let gives = |agent: &str| {
+        let given = json!({"chat": chat.chat, "agent": agent});
+        home.client().call("chat.agent", given)
+    };
+    let why = "other cannot carry a conversation on with another model or effort; start a new \
+               chat for another";
+    for agent in ["other/n:high", "other/m:low"] {
+        assert_eq!(refused(&gives(agent)), (409, why.to_owned()));
+    }
+    assert!(gives("other/m:high").get("result").is_some());
+    assert_eq!(home.get(&chat.chat)["agent"], json!("other/m:high"));
+    assert!(of(&home, &chat.chat, "set").is_empty());
+}
+
+/// REQ-DAEMON-016: a permission set before any turn was taken loses no conversation, there being
+/// none yet, and nothing is said of one.
+#[test]
+fn req_daemon_016_a_permission_set_before_a_turn_loses_no_conversation() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "!true");
+    chat.between();
+    let set = chat.calls("chat.set", json!({"permission": "danger-full-access"}));
+    assert_eq!(set["result"], json!({}), "{set}");
+    let answered = chat.answered("hello");
+    // Its harness hears what the command printed, and no more.
+    assert!(answered.starts_with("<bash-input>true"), "{answered}");
+    assert!(answered.ends_with("\nhello"), "{answered}");
+    let all = opened(&home);
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[1]["permission"]["preset"], json!("danger-full-access"));
+}
+
+/// REQ-DAEMON-016: a conversation that cannot go on under the permission the chat is set to is a
+/// new one under that permission, saying why.
+#[test]
+fn req_daemon_016_a_permission_a_conversation_cannot_go_on_under_begins_a_new_one() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    home.told("sole");
+    chat.calls("chat.set", json!({"permission": "danger-full-access"}));
+    assert_eq!(chat.answered("echo two"), format!("{NO_COPY}\n\ntwo"));
+    let last = opened(&home).pop().unwrap();
+    assert_eq!(last["permission"]["preset"], json!("danger-full-access"));
+    assert!(last["carry_on"].is_null(), "{last}");
+    assert_eq!(
+        home.get(&chat.chat)["permission"],
+        json!("danger-full-access")
+    );
+    assert_eq!(chat.answered("recall"), "echo two");
+}
+
+/// REQ-DAEMON-001: a conversation that cannot go on where the chat is moved to is a new one there,
+/// which says why ahead of its first answer.
+#[test]
+fn req_daemon_001_a_conversation_that_cannot_go_where_a_chat_does_is_a_new_one() {
+    let home = Home::new();
+    let there = home.env.workspace.join("there");
+    std::fs::create_dir(&there).unwrap();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    home.told("sole");
+    let env = format!("local{}", there.display());
+    let moved = chat.calls("chat.move", json!({"env": env}));
+    assert_eq!(moved["result"], json!({"env": env}), "{moved}");
+    let said = format!("{NO_COPY}\n\n{}", there.display());
+    assert_eq!(chat.answered("where"), said);
+    assert_eq!(chat.answered("recall"), "where");
+    assert_eq!(home.get(&chat.chat)["env"], json!(env));
+}
+
+/// REQ-DAEMON-016: a chat set to the permission it has is changed in nothing: its record says no
+/// more, and its conversation goes on as it is.
+#[test]
+fn req_daemon_016_a_permission_set_to_what_it_is_changes_nothing() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    let set = chat.calls("chat.set", json!({"permission": "workspace-write"}));
+    assert_eq!(set["result"], json!({}), "{set}");
+    assert_eq!(chat.answered("echo two"), "two");
+    assert_eq!(opened(&home).len(), 1);
+    assert!(of(&home, &chat.chat, "set").is_empty());
+}
+
+/// REQ-DAEMON-016: a model or an effort only asked after leaves a chat's agent as it was, one with
+/// no effort too, and the agent its workspace's next chat is offered.
+#[test]
+fn req_daemon_016_a_model_asked_after_changes_nothing() {
+    let home = Home::new();
+    let given = json!({"agent": "talker/m", "task": "echo one"});
+    let mut chat = Chat::with(&home, given);
+    chat.between();
+    assert_eq!(chat.answered("/model"), "runs m");
+    chat.answered("/effort");
+    assert!(of(&home, &chat.chat, "set").is_empty());
+    assert_eq!(home.get(&chat.chat)["agent"], json!("talker/m:auto"));
+    let settings = std::fs::read_to_string(home.env.settings_toml()).unwrap();
+    assert!(!settings.contains("talker/m"), "{settings}");
+}
+
+/// REQ-DAEMON-032: a chat whose record kept no conversation is gone on with in a new one, which
+/// says so.
+#[test]
+fn req_daemon_032_a_chat_with_no_conversation_kept_goes_on_in_a_new_one() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let record = home.record(&chat).join("chat.jsonl");
+    let kept = std::fs::read_to_string(&record).unwrap();
+    let kept = kept.lines().filter(|one| !one.contains("\"opened\""));
+    let kept: String = kept.map(|one| format!("{one}\n")).collect();
+    std::fs::write(&record, kept).unwrap();
+    let mut again = Chat::resume(&home, &chat, "echo two");
+    let said = "This conversation could not be carried on (it was not kept as it stopped), so \
+                this is a new one.\n\ntwo";
+    assert_eq!(again.between(), said);
+}
+
+/// REQ-DAEMON-032: a chat keeps what it prefers from where it is begun, and carried on; and what it
+/// spent is what every opening of it did.
+#[test]
+fn req_daemon_032_a_chat_carried_on_keeps_its_preference_and_what_it_spent() {
+    let home = Home::new();
+    let given = json!({"agent": "talker/m:high", "task": "echo one", "prefer": "flow"});
+    let mut chat = Chat::with(&home, given);
+    chat.between();
+    assert_eq!(home.written(&chat.chat)[0]["prefer"], json!("flow"));
+    chat.answered("echo two");
+    chat.ends();
+    let row = home.stands(&chat.chat, "resting");
+    assert_eq!(
+        (&row["prefer"], &row["spent"]["output_tokens"]),
+        (&json!("flow"), &json!(6))
+    );
+    let mut again = Chat::resume(&home, &chat.chat, "echo three");
+    again.between();
+    let commands = again.calls("chat.commands", json!({}))["result"].clone();
+    assert_eq!(
+        (&commands["prefer"], &commands["prefer_from"]),
+        (&json!("flow"), &json!("chat"))
+    );
+    again.ends();
+    let row = home.stands(&chat.chat, "resting");
+    assert_eq!(
+        (&row["prefer"], &row["spent"]["output_tokens"]),
+        (&json!("flow"), &json!(9)),
+        "{row}"
+    );
+    assert!(of(&home, &chat.chat, "set").is_empty());
+}
+
+/// REQ-DAEMON-016: a `/model` said first is no turn by which a harness has listed all it takes: a
+/// name it has not listed is said to it as words until one is.
+#[test]
+fn req_daemon_016_a_model_said_first_is_no_turn_to_list_commands_by() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "/model n");
+    assert_eq!(chat.between(), "now n");
+    assert_eq!(chat.answered("/nope now"), "/nope now");
+    let again = chat.calls("chat.say", json!({"text": "/nope again"}));
+    let why = "/nope cannot be said here: no such command: /nope";
+    assert_eq!(refused(&again), (400, why.to_owned()));
+    assert_eq!(home.prompts(), ["/model n", "/nope now"]);
+}
+
+/// REQ-DAEMON-019: the conversation whose turn is open is told as working, and none once it ends.
+/// REQ-DAEMON-030: what is said as a turn begins, before it is at its harness, goes into that turn.
+#[test]
+fn req_daemon_019_the_conversation_in_its_turn_is_told_as_working() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "wait");
+    let mut tells = |working: &dyn Fn(&Value) -> Value| {
+        chat.until("sessions", |one| {
+            one["type"] == "sessions" && one["working"] == working(&one["open"])
+        })
+    };
+    let one = tells(&|open| match open.as_array().unwrap().len() {
+        1 => open.clone(),
+        _ => json!("none is open"),
+    });
+    assert_eq!(one["run"], json!(1), "{one}");
+    chat.say("a word");
+    let over = chat.until("sessions", |said| {
+        said["type"] == "sessions" && said["working"] == json!([])
+    });
+    assert_eq!(over["open"], one["open"]);
+}

@@ -86,7 +86,7 @@ pub fn main(args: FenceArgs) -> i32 {
         );
     }
     // Its own, where the program's are not: of them only the `PATH` is taken for this process's,
-    // which the program is looked up on. What the fence keeps out is found by this one's.
+    // which the program is looked up on. What the fence keeps out is found by both.
     let given = match args.seat.map(crate::fence::seat::handed).transpose() {
         Ok(given) => given,
         Err(why) => {
@@ -98,6 +98,7 @@ pub fn main(args: FenceArgs) -> i32 {
         // SAFETY: before this mode starts any thread, as this process's first acts do.
         unsafe { std::env::set_var("PATH", path) };
     }
+    let _held = (given.clone()).map(|(env, cwd)| crate::fence::seat::hold_beside(env, cwd));
     let (env, cwd) = given.unzip();
     let asked = Sandbox::of(args.sandbox.as_deref());
     let policy = args.policy.unwrap_or_default();
