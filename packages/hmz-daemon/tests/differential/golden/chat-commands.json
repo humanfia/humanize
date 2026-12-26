@@ -57,6 +57,13 @@
    "result": {
     "entries": [
      {
+      "about": "a Claude Code command",
+      "how": "pass",
+      "name": "compact",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
       "about": "change the model this conversation runs on",
       "how": "call",
       "name": "model",
