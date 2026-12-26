@@ -690,6 +690,7 @@ fn supervised_turns_answer_paths_of_their_own_side_by_side() {
 /// with what is kept by then, renewed first by whoever holds the lock beside it where nobody has.
 /// The service gives a new token for the current one alone, and one spent already, presented
 /// again, is the end of the sign-in.
+#[cfg(target_os = "linux")]
 const RENEWS: &str = r#"
 import fcntl, json, os, sys, time
 
