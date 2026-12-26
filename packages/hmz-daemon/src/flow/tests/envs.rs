@@ -209,6 +209,45 @@ async fn one_given_up_as_it_is_made_is_not_left() {
     ran.await.unwrap();
 }
 
+/// REQ-FLOW-017: given up as it is made once more, what was there goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_that_was_there_outlives_whoever_asks_for_it_again() {
+    for resumable in [false, true] {
+        let bench = Bench::new(json!({
+            "resumable": resumable, "envs": [env("one", &["ScratchDirEnvMixin"], json!({}))],
+        }));
+        let spec = bench.launch.spec.clone();
+        let envs = bench.envs.clone();
+        let ran = bench.runs(|wire: Wire| async move {
+            let call = wire.begins(&spec).await?;
+            let how = |id: &str| json!({"kind": "scratch", "id": id});
+            let said = |id: &str| json!({"env": call["envs"]["one"]["env"], "how": how(id)});
+            wire.call("env.derive", said("s")).await?;
+            let making = envs.makes_wait();
+            for id in ["s", "new"] {
+                let (made, ()) = tokio::join!(wire.calls(id, "env.derive", said(id)), async {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    wire.cancels(id).await;
+                });
+                assert_eq!(made.unwrap_err().kind(), "Cancelled");
+            }
+            making.cancel();
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let log = envs.log();
+            assert_eq!(count(&log, "destroyed scratch s"), 0);
+            // What an epic to be picked up made is kept for it, wanted or not.
+            assert_eq!(
+                count(&log, "destroyed scratch new"),
+                usize::from(!resumable)
+            );
+            Ok(json!({"value": null}))
+        });
+        ran.await.unwrap();
+        let left = usize::from(!resumable);
+        assert_eq!(count(&bench.envs.log(), "destroyed scratch s"), left);
+    }
+}
+
 fn pool(more: Value) -> Value {
     let mut whole = json!({
         "name": "farm", "required": true, "max": {"cpu_count": 4}, "total": {"cpu_count": 4},
@@ -265,7 +304,9 @@ async fn a_pool_brings_environments_up_within_its_caps() {
         assert_ne!(second["env"], first["env"]);
         let log = envs.log();
         assert_eq!(count(&log, "made scratch hmz-pool-farm-"), 2);
-        assert_eq!(count(&log, "destroyed scratch hmz-pool-farm-1"), 1);
+        assert_eq!(count(&log, "destroyed scratch hmz-pool-farm-"), 1);
+        // Another epic on the same machine calls its own otherwise.
+        assert_eq!(count(&log, "made scratch hmz-pool-farm-run-1-"), 2);
         wire.ends(&call, true).await?;
         assert_eq!(count(&envs.log(), "destroyed scratch hmz-pool-farm-"), 2);
         Ok(json!({"value": null}))

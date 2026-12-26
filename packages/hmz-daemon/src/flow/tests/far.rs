@@ -3,6 +3,7 @@
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -32,6 +33,8 @@ struct Reaches {
     follows: Mutex<Option<mpsc::UnboundedSender<(String, Value)>>>,
     heard: Mutex<Option<mpsc::UnboundedReceiver<(String, Value)>>>,
     refuses: Option<&'static str>,
+    /// Whether it answers nothing once a worker is started, its machine being out of reach.
+    hangs: std::sync::atomic::AtomicBool,
     closed: CancellationToken,
 }
 
@@ -48,6 +51,7 @@ impl Reaches {
             follows: Mutex::new(Some(follows)),
             heard: Mutex::new(Some(heard)),
             refuses,
+            hangs: Default::default(),
             closed: CancellationToken::new(),
         })
     }
@@ -147,6 +151,9 @@ impl Controller for Opens {
 impl ControllerSession for Session {
     async fn call(&self, method: &str, params: Value) -> Result<Value, Failure> {
         lock(&self.0.called).push((method.to_owned(), params));
+        if method != "flows.start" && self.0.hangs.load(Ordering::Relaxed) {
+            std::future::pending::<()>().await;
+        }
         match method {
             "flows.start" => {
                 if let Some(why) = self.0.refuses {
@@ -182,6 +189,7 @@ impl ControllerSession for Session {
 /// it is asked.
 const UV: &str = r#"#!/bin/sh
 echo "$*" >> "$HOME/uv.log"
+if test -e "$HOME/slow"; then exec sleep 60; fi
 if test -e "$HOME/broken"; then echo "no such package" >&2; exit 1; fi
 if test "$1" = venv; then
   mkdir -p "$4/bin"
@@ -298,12 +306,87 @@ async fn a_worker_on_another_machine_runs_as_one_here_does() {
     assert!(asked.lines().nth(1).unwrap().ends_with(&package));
 }
 
+/// REQ-DAEMON-017: two flows whose files are the same are two directories there.
+#[tokio::test(flavor = "multi_thread")]
+async fn flows_of_the_same_files_are_told_apart_by_name() {
+    let mut bench = Bench::new(json!({}));
+    afar(&mut bench);
+    let far = Far::new(
+        bench.envs.open("base").await.unwrap(),
+        CancellationToken::new(),
+    );
+    let mut put = Vec::new();
+    for name in ["here/one", "here/two", "there-too/one"] {
+        let at = bench.home.path().join(name);
+        std::fs::create_dir_all(&at).unwrap();
+        std::fs::write(at.join("hmz.toml"), "[flows]\n").unwrap();
+        let there = far.puts(&at).await.unwrap();
+        assert!(
+            std::path::Path::new(&there).join("hmz.toml").is_file(),
+            "{there}"
+        );
+        put.push(there);
+    }
+    assert_ne!(put[0], put[1]);
+    assert_eq!(put[0], put[2]);
+}
+
+/// REQ-DAEMON-014, REQ-DAEMON-017: a stop does not wait for what takes minutes there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_cuts_short_what_is_put_there() {
+    let mut bench = Bench::new(json!({}));
+    let there = afar(&mut bench);
+    std::fs::write(there.join("slow"), "").unwrap();
+    bench.launch.flow.format = "0".into();
+    bench.launch.flow.exec = None;
+    let reaches = Reaches::of(&bench, None);
+    bench.controller = Some(Arc::new(Opens(reaches.clone())));
+    let running = bench.loads().await.unwrap();
+    let ran = tokio::spawn(running.clone().run(bench.told.clone()));
+    let stopped = async {
+        while !there.join("uv.log").exists() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        running.stop();
+        ran.await.unwrap().unwrap()
+    };
+    let how = tokio::time::timeout(Duration::from_secs(20), stopped).await;
+    assert_eq!(how.unwrap(), crate::seam::run::Outcome::Stopped);
+    assert!(reaches.called("flows.start").is_empty());
+}
+
+/// REQ-DAEMON-014: a machine that answers nothing any more holds no epic up.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_whose_machine_hangs_is_given_up() {
+    let mut bench = Bench::new(json!({}));
+    afar(&mut bench);
+    let reaches = Reaches::of(&bench, None);
+    reaches.hangs.store(true, Ordering::Relaxed);
+    bench.controller = Some(Arc::new(Opens(reaches.clone())));
+    let running = bench.loads().await.unwrap();
+    let ran = tokio::spawn(running.clone().run(bench.told.clone()));
+    while !bench.launch.flow.at.join("cb").exists() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    running.stop();
+    for seconds in [21, 31, 31] {
+        assert!(!ran.is_finished());
+        bench.passes(seconds).await;
+    }
+    let how = tokio::time::timeout(Duration::from_secs(20), ran).await;
+    let how = how.unwrap().unwrap().unwrap();
+    assert_eq!(how, crate::seam::run::Outcome::Stopped);
+    assert_eq!(reaches.called("closed").len(), 1);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn two_workers_at_once_make_one_python_there() {
     let mut bench = Bench::new(json!({}));
     let there = afar(&mut bench);
     let env = bench.envs.open("base").await.unwrap();
-    let fars: Vec<_> = (0..4).map(|_| Far::new(env.clone())).collect();
+    let fars: Vec<_> = (0..4)
+        .map(|_| Far::new(env.clone(), CancellationToken::new()))
+        .collect();
     let made = futures_util::future::join_all(fars.iter().map(|one| one.python())).await;
     let made: Vec<String> = made.into_iter().map(Result::unwrap).collect();
     assert!(made.iter().all(|one| *one == made[0]));

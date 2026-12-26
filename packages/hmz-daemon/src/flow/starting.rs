@@ -1,6 +1,7 @@
 //! How an epic begins: its worker started, its record made, and its flow's first call handed what
 //! its roles were filled with.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use hmz_wire::flow::{
@@ -44,9 +45,11 @@ impl Flowing {
         let elsewhere = epic.loaded.flow_env.as_ref();
         let elsewhere = elsewhere.filter(|one| one.placement().wire.anchor.is_some());
         let Some(env) = elsewhere else {
-            let workspace = Some(epic.launch.workspace.as_path());
+            let own = epic.loaded.flow_env.as_ref();
+            let own = own.map(|one| Path::new(one.workdir()));
+            let at = own.unwrap_or(&epic.launch.workspace);
             let places = (&epic.installed.places, clock);
-            let worker = Worker::here(flow, workspace, places, with, prints).await?;
+            let worker = Worker::here(flow, Some(at), places, with, prints).await?;
             return Ok((worker, flow.at.to_string_lossy().into_owned()));
         };
         let controller = self.controller.as_deref().ok_or_else(|| {
@@ -55,7 +58,7 @@ impl Flowing {
                  controller to start its worker there"
             ))
         })?;
-        let far = Far::new(env.clone());
+        let far = Far::new(env.clone(), epic.stopping.clone());
         let _ = epic.installed.far.set(far.clone());
         let at = epic.installed.puts(&flow.at).await.map_err(unstarted)?;
         let worker = Worker::far(&far, (flow, &at), (controller, clock), with, prints).await?;

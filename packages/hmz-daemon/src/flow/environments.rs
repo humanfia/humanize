@@ -239,12 +239,13 @@ impl Epic {
         Ok(made.takes())
     }
 
+    /// Makes one, and answers what is to be let go of where nobody waits for it any more.
     async fn makes(
         &self,
         env: &Env,
         how: &Derivation,
         granted: Arc<Granted>,
-    ) -> Result<(EnvHandle, Arc<dyn Releasable>), Failure> {
+    ) -> Result<(EnvHandle, Option<Arc<dyn Releasable>>), Failure> {
         let (view, call) = (&env.view, &env.call);
         let through = &view.place;
         let driver = match how {
@@ -263,6 +264,8 @@ impl Epic {
         };
         let (_, _, step, made) = step(how);
         let known = lock(&self.held).of(&driver);
+        // What was there before goes on, whatever becomes of who asked for it once more.
+        let fresh = known.is_none();
         let place = known.unwrap_or_else(|| {
             lock(&self.derived).push(driver.clone());
             Place::new(self.number(), driver)
@@ -295,6 +298,7 @@ impl Epic {
             }),
         };
         place.is_let_go_by(by.clone());
+        let keeps = made.is_some() && self.journal.get().is_some();
         let held = match (made, self.journal.get()) {
             (None, _) => true,
             // Kept, for the epic to be picked up in.
@@ -320,7 +324,8 @@ impl Epic {
             lets_go(&*by).await;
             call.goes_on()?;
         }
-        Ok((self.hands_env(&derived, call), by))
+        let gives_back = (fresh && !keeps).then_some(by);
+        Ok((self.hands_env(&derived, call), gives_back))
     }
 
     pub async fn destroys(&self, id: &str, kind: Destroyed, name: &str) -> Result<(), Failure> {

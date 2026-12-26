@@ -1,6 +1,7 @@
 //! What a flow declares, asked of a worker started for the question.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use hmz_wire::flow::ErrorKind;
 use serde_json::{Map, Value, json};
@@ -62,6 +63,63 @@ async fn a_worker_started_for_a_question_answers_it_and_goes() {
     let wire = Wire::default().answers("flow.describe", |_| Ok(json!({"no": "spec"})));
     let (said, ()) = tokio::join!(declaring.describe(flow), wire.serves(&flow.at));
     assert_eq!(said.unwrap_err().kind, "FlowRuntimeError");
+}
+
+/// REQ-DAEMON-014: a question that is never answered, and one nobody waits for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_that_does_not_answer_is_ended() {
+    let bench = Bench::new(json!({}));
+    let clock = bench.clock.clone();
+    let flow = bench.launch.flow.clone();
+    let asking = || {
+        let declaring = Declaring {
+            clock: clock.clone(),
+            ..declaring(&bench)
+        };
+        let flow = flow.clone();
+        let _ = std::fs::remove_file(flow.at.join("pid"));
+        tokio::spawn(async move { declaring.describe(&flow).await })
+    };
+    let hangs = || {
+        let wire = Wire::default().answers("flow.describe", |_| {
+            std::thread::sleep(Duration::from_millis(500));
+            Ok(json!({}))
+        });
+        let at = flow.at.clone();
+        let served = wire.clone();
+        tokio::spawn(async move { served.serves(&at).await });
+        wire
+    };
+    let up = || async {
+        while !flow.at.join("pid").exists() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let gone = || async {
+        while bench.is_up() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let asked = asking();
+    hangs().takes("flow.describe").await;
+    bench.passes(301).await;
+    let why = tokio::time::timeout(Duration::from_secs(20), asked).await;
+    let why = why.unwrap().unwrap().unwrap_err();
+    assert_eq!(
+        (why.code, why.message.as_str()),
+        (
+            Some(502),
+            "top: it did not answer flow.describe within 5 min"
+        )
+    );
+    assert!(!bench.is_up());
+
+    let asked = asking();
+    up().await;
+    asked.abort();
+    bench.passes(21).await;
+    let gone = tokio::time::timeout(Duration::from_secs(20), gone()).await;
+    assert!(gone.is_ok(), "it is ended though nobody asks any more");
 }
 
 #[tokio::test(flavor = "multi_thread")]

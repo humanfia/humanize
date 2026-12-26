@@ -427,6 +427,36 @@ async fn a_turn_is_held_to_every_budget_over_it() {
     assert_eq!(asked[1].limits.output_tokens, Some(990));
 }
 
+/// A turn is held to what is known of its own spending, and to nothing a turn before it spent
+/// under no limit.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cost_is_not_uncounted_for_what_no_limit_was_over() {
+    let spent = |counting| Usage {
+        cost: 0.5,
+        output_tokens: 1,
+        counting,
+        ..Usage::default()
+    };
+    let turns = [Counting::Unknown, Counting::Exact, Counting::Unknown];
+    let turns = turns.map(|one| Takes::Answers("ok".into(), spent(one)));
+    let flow = json!({"agents": [agent("worker", json!(null))]});
+    let mut bench = Bench::with(flow, FakeAgent::new("Fake1", turns));
+    bench.launch.strictly_capped = true;
+    let spec = bench.launch.spec.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let top = wire.begins(&spec).await?;
+        let agent = &top["agents"]["worker"]["agent"];
+        let session = wire.opens(agent).await?;
+        let capped = json!({"budget": {"cost": 1.0}});
+        for (more, fails) in [(json!({}), false), (capped.clone(), false), (capped, true)] {
+            let answered = wire.turns(&top, (agent, &session), more).await;
+            assert_eq!(answered.is_err(), fails, "{answered:?}");
+        }
+        Ok(json!({"value": null}))
+    });
+    assert_eq!(ran.await.unwrap(), Outcome::Done(Value::Null));
+}
+
 /// A finite cost no spend could be counted against refuses the epic, whatever the flow made of
 /// it.
 #[tokio::test(flavor = "multi_thread")]

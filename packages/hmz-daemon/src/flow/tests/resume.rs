@@ -260,6 +260,48 @@ async fn files_a_flow_registers_are_kept_once_by_what_is_in_them() {
     ran.await.unwrap();
 }
 
+/// REQ-FLOW-022: calls of one digest begun at once are read back.
+#[tokio::test(flavor = "multi_thread")]
+async fn calls_begun_at_once_are_written_down_in_their_order() {
+    let bench = Bench::new(json!({"resumable": true}));
+    let top = bench.launch.spec.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let call = wire.begins(&top).await?;
+        let begun = (0..60).map(|_| {
+            let (wire, said) = (wire.clone(), begins(&call, "a"));
+            tokio::spawn(async move {
+                let sub = wire.call("call.begin", said).await.unwrap();
+                wire.ends(&sub, true).await.unwrap();
+            })
+        });
+        for one in futures_util::future::join_all(begun).await {
+            one.unwrap();
+        }
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+    let past = Past::of(bench.record().path()).unwrap();
+    assert!((0..60).all(|seq| past.claim(1, "a", seq).is_some()));
+    assert!(past.claim(1, "a", 60).is_none());
+}
+
+#[test]
+fn what_begins_as_no_journal_is_none() {
+    for said in [
+        r#"{"t":"journal","w":1}"#,
+        r#"{"t":"journal","v":2}"#,
+        r#"{"t":"journal"}"#,
+        r#"{"t":"call","v":1}"#,
+        "[]",
+        "journal",
+    ] {
+        assert!(
+            Past::read(format!("{said}\n").as_bytes()).is_err(),
+            "{said}"
+        );
+    }
+}
+
 /// Every JSON value, the numbers Python alone writes included.
 fn jsons() -> impl Strategy<Value = String> {
     let leaf = prop_oneof![
@@ -267,6 +309,11 @@ fn jsons() -> impl Strategy<Value = String> {
         Just("NaN".to_owned()),
         Just("-Infinity".to_owned()),
         Just("Infinity".to_owned()),
+        // More digits, and deeper, than a reader of JSON may take.
+        Just("1".repeat(400)),
+        Just("1e999".to_owned()),
+        Just(r#""\ud800""#.to_owned()),
+        (1..1000usize).prop_map(|deep| "[".repeat(deep) + &"]".repeat(deep)),
         any::<bool>().prop_map(|one| one.to_string()),
         any::<i128>().prop_map(|one| one.to_string()),
         any::<f64>()

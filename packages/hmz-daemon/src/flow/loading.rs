@@ -4,10 +4,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use futures_util::future::try_join_all;
-use hmz_wire::flow::{EnvRole, FlowSpec};
+use futures_util::future::join_all;
+use hmz_wire::flow::{EnvRole, ErrorKind, FlowSpec};
 
 use super::epic::{Epic, Loaded};
+use super::failing::failure;
 use super::journal::Past;
 use super::resolving::{Installed, need};
 use super::roles::{agents_serve, are_given, meets, serves};
@@ -22,6 +23,7 @@ use crate::seam::run::{Outworlder, Running};
 use crate::session::lock;
 
 /// Runs flows, each in a worker process of its own.
+#[derive(Clone)]
 pub struct Epics {
     pub places: Places,
     pub parts: Parts,
@@ -107,7 +109,9 @@ impl Epics {
             let env = self.env(canonical, given, role, (opened, &notices));
             Some(async move { Ok::<_, Failure>((name.clone(), env.await?)) })
         });
-        let envs = try_join_all(opening).await?;
+        // Every one waited for, so that each that came up is there to be closed.
+        let envs = join_all(opening).await;
+        let envs = envs.into_iter().collect::<Result<_, _>>()?;
         let flow_env = match (&launch.flow_env, &spec.flow_env) {
             (Some(given), role) => {
                 let any = EnvRole {
@@ -160,13 +164,12 @@ impl Opened {
     }
 }
 
-#[async_trait]
-impl Engine for Epics {
-    async fn load(
+impl Epics {
+    async fn loads(
         &self,
         launch: Launch,
         outworlder: Arc<dyn Outworlder>,
-    ) -> Result<Arc<dyn Running>, Failure> {
+    ) -> Result<Arc<Flowing>, Failure> {
         let opened = Opened::default();
         let loaded = match self.opens(&launch, &opened).await {
             Ok(loaded) => loaded,
@@ -182,5 +185,22 @@ impl Engine for Epics {
         );
         let epic = Epic::new(launch, loaded, self.parts.clone(), installed, outworlder);
         Ok(Flowing::new(epic, self.controller.clone()))
+    }
+}
+
+#[async_trait]
+impl Engine for Epics {
+    async fn load(
+        &self,
+        launch: Launch,
+        outworlder: Arc<dyn Outworlder>,
+    ) -> Result<Arc<dyn Running>, Failure> {
+        let me = self.clone();
+        // A task of its own: given up, what it opens is opened all the same, and closed.
+        let loads = tokio::spawn(async move { me.loads(launch, outworlder).await });
+        let loaded = loads
+            .await
+            .unwrap_or_else(|why| Err(failure(ErrorKind::InternalError, why.to_string())))?;
+        Ok(loaded)
     }
 }

@@ -189,7 +189,12 @@ impl Flowing {
         }
         // Stopped as it starts, it is let start and ended: dropped halfway, what it had started
         // would be left behind.
-        let (worker, at) = self.starts().await?;
+        let (worker, at) = match self.starts().await {
+            Ok(started) => started,
+            // What was being put on another machine for it was cut short.
+            Err(_) if epic.stopping.is_cancelled() => return Ok(Outcome::Stopped),
+            Err(why) => return Err(why),
+        };
         let ready = async {
             worker.takes().await?;
             self.params(&at).await

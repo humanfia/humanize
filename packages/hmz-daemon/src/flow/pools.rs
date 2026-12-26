@@ -1,7 +1,7 @@
 //! The pools of an epic: environments brought up as a flow acquires them, as many at once as
 //! their caps let there be.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use async_trait::async_trait;
@@ -11,7 +11,7 @@ use tokio::sync::{Notify, oneshot};
 use super::epic::Epic;
 use super::failing::failure;
 use super::held::{Place, View};
-use super::letting::{Handed, lets_go};
+use super::letting::Handed;
 use super::mixins;
 use super::roles::{meets, serves};
 use super::tree::{Call, Releasable};
@@ -27,7 +27,6 @@ pub struct Pool {
     pub spec: String,
     held: Mutex<Amounts>,
     roomier: Notify,
-    numbers: AtomicU64,
 }
 
 /// A pool as one call has it.
@@ -72,7 +71,6 @@ impl Pool {
             spec,
             held: Mutex::default(),
             roomier: Notify::new(),
-            numbers: AtomicU64::new(0),
         })
     }
 
@@ -261,7 +259,7 @@ impl Epic {
             let made = me.brings_up(&name, role, call, share).await;
             let _ = tells.send(made.map(|lease| {
                 let by: Arc<dyn Releasable> = lease.clone();
-                Handed::new(me.clone(), lease, by)
+                Handed::new(me.clone(), lease, Some(by))
             }));
         });
         let lease = told.await.map_err(|_| {
@@ -273,11 +271,11 @@ impl Epic {
         let lease = lease.takes();
         let held: Arc<dyn Releasable> = lease.clone();
         if let Err(why) = view.call.goes_on() {
-            lets_go(&*lease).await;
+            self.gives_back(held).await;
             return Err(why);
         }
         if !view.call.holds(held.clone()) {
-            lets_go(&*lease).await;
+            self.gives_back(held.clone()).await;
             view.call.goes_on()?;
         }
         lease.place.is_let_go_by(held);
@@ -301,8 +299,10 @@ impl Epic {
     ) -> Result<Arc<Lease>, Failure> {
         let pool = share.pool.clone();
         let root = self.opens_for(call.canonical(), &pool.spec, &role).await?;
-        let number = pool.numbers.fetch_add(1, Ordering::Relaxed) + 1;
-        let scratch = format!("hmz-pool-{name}-{number}");
+        // Its machine may be drawn on by another epic, or by another pool of this one.
+        let epic = self.record.get().and_then(|one| one.path().file_name());
+        let epic = epic.map(|one| one.to_string_lossy()).unwrap_or_default();
+        let scratch = format!("hmz-pool-{name}-{epic}-{}", self.number());
         let canonical = call.canonical();
         let made = async {
             serves(canonical, &role, &*root)?;

@@ -62,6 +62,11 @@ impl Epic {
         })
     }
 
+    /// Lets go of something, whether or not this is waited for.
+    pub async fn gives_back(&self, one: Arc<dyn Releasable>) {
+        let _ = self.reaps(async move { lets_go(&*one).await }).await;
+    }
+
     /// Whether the flow itself was called: what it was given met what it declares.
     pub fn is_called(&self) -> bool {
         lock(&self.calls).keys().any(|one| *one > 0)
@@ -81,11 +86,11 @@ impl Epic {
 /// Something made for whoever waits for it, let go of where they gave it up, however late.
 pub struct Handed<T> {
     epic: Arc<Epic>,
-    made: Option<(T, Arc<dyn Releasable>)>,
+    made: Option<(T, Option<Arc<dyn Releasable>>)>,
 }
 
 impl<T> Handed<T> {
-    pub fn new(epic: Arc<Epic>, made: T, by: Arc<dyn Releasable>) -> Self {
+    pub fn new(epic: Arc<Epic>, made: T, by: Option<Arc<dyn Releasable>>) -> Self {
         Self {
             epic,
             made: Some((made, by)),
@@ -99,7 +104,7 @@ impl<T> Handed<T> {
 
 impl<T> Drop for Handed<T> {
     fn drop(&mut self) {
-        if let Some((_, by)) = self.made.take() {
+        if let Some((_, Some(by))) = self.made.take() {
             self.epic.reaps(async move { lets_go(&*by).await });
         }
     }

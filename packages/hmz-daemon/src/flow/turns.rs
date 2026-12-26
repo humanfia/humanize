@@ -156,6 +156,8 @@ impl Epic {
             return refused("the session is over");
         }
         state.busy = true;
+        // What a hook failed with in a turn that was given up is none of this one's.
+        state.failed = None;
         Ok(Busy(session.clone()))
     }
 

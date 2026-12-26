@@ -22,7 +22,7 @@ use crate::seam::agent::Opening;
 use crate::seam::fake::{FakeAgent, FakeClock, FakeOutworlder, FakeRecord, Heard};
 use crate::seam::flow::{Engine, Found, Launch};
 use crate::seam::money::Budget;
-use crate::seam::reach::{Clock, Controller, Parts};
+use crate::seam::reach::{Controller, Parts};
 use crate::seam::run::{Outcome, Running};
 use crate::session::lock;
 

@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::bench::{Bench, Wire, agent, env};
 use crate::seam::Failure;
 use crate::seam::fake::{FakeAgent, Takes};
+use crate::seam::flow::Engine;
 use crate::seam::record::Ending;
 use crate::seam::run::Outcome;
 use crate::session::lock;
@@ -249,6 +250,47 @@ async fn a_worker_that_does_not_go_is_killed() {
     let ran = tokio::time::timeout(Duration::from_secs(20), ran).await;
     assert_eq!(ran.unwrap().unwrap().unwrap(), Outcome::Stopped);
     none_is_left(&bench);
+}
+
+/// What is opened for an epic that is not to be is closed: where another of it cannot be had, and
+/// where nobody waits for it any more.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_opened_for_no_epic_is_closed() {
+    let mut bench = Bench::new(json!({
+        "envs": [env("slow", &[], json!({})), env("other", &[], json!({}))],
+    }));
+    let count = |bench: &Bench, what: &str| {
+        let log = bench.envs.log();
+        log.iter().filter(|one| one.starts_with(what)).count()
+    };
+    for given_up in [false, true] {
+        let making = bench.envs.makes_wait();
+        bench.launch.envs[1].1 = if given_up { "other" } else { "nowhere" }.to_owned();
+        let begun = count(&bench, "opened");
+        let engine = bench.engine();
+        let (launch, person) = (bench.launch.clone(), bench.person.clone());
+        let loads = tokio::spawn(async move { engine.load(launch, person).await.map(drop) });
+        until("the workspace is open", || count(&bench, "opened") > begun).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        if given_up {
+            loads.abort();
+        }
+        assert!(count(&bench, "opened slow") <= usize::from(given_up));
+        making.cancel();
+        let loaded = loads.await;
+        assert_eq!(loaded.is_err(), given_up);
+        if let Ok(loaded) = loaded {
+            assert_eq!(loaded.unwrap_err().kind, "EnvConnectionError");
+        }
+        until("the slow one is open", || {
+            count(&bench, "opened slow") == 1 + usize::from(given_up)
+        })
+        .await;
+        until("all are closed", || {
+            count(&bench, "opened") == count(&bench, "closed")
+        })
+        .await;
+    }
 }
 
 /// Waits, in the time of the machine, until something holds.

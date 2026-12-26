@@ -421,7 +421,7 @@ impl Epic {
         if let Some((parent, turns)) = &parent {
             // Asked again: a turn of the parent begun while the fork was cut may be in it.
             if let Err(why) = session.is_fresh(parent, *turns) {
-                inner.close().await;
+                let _ = self.reaps(async move { inner.close().await }).await;
                 return Err(why);
             }
         }
@@ -436,7 +436,8 @@ impl Epic {
             state.closed
         };
         if closed || !agent.call.holds(session.clone()) {
-            session.closes().await;
+            let session = session.clone();
+            let _ = self.reaps(async move { session.closes().await }).await;
             agent.call.goes_on()?;
             let why = format!("{}: the session is over", agent.role);
             return Err(failure(ErrorKind::SessionError, why));
@@ -466,14 +467,14 @@ impl Epic {
         } else {
             None
         };
-        let skills: Vec<Skill> = owner
-            .grant
-            .skills
-            .iter()
-            .filter_map(|one| owner.brought.get(one))
-            .flatten()
-            .cloned()
-            .collect();
+        // A role may name one twice, or by two names of the repository it is in.
+        let mut skills: Vec<Skill> = Vec::new();
+        let named = owner.grant.skills.iter();
+        for one in named.filter_map(|one| owner.brought.get(one)).flatten() {
+            if skills.iter().all(|held| held.name != one.name) {
+                skills.push(one.clone());
+            }
+        }
         Ok(Opening {
             role: owner.role.clone(),
             placement,

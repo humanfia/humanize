@@ -193,8 +193,8 @@ impl Call {
         })
     }
 
-    /// Counts what was spent in this call and in every one around it, and answers how well what
-    /// each of them spent is known, at the worst.
+    /// Counts what was spent in this call and in every one around it, and answers how well it is
+    /// known: not at all where a sum it is added to is no number of dollars any more.
     pub fn spends(&self, more: Usage) -> Counting {
         let mut worst = more.counting;
         for one in self.around() {
@@ -203,8 +203,8 @@ impl Call {
             live.peak = live.peak.max(live.spent.cost);
             if !live.spent.cost.is_finite() {
                 live.spent.counting = Counting::Unknown;
+                worst = Counting::Unknown;
             }
-            worst = worst.min(live.spent.counting);
         }
         worst
     }

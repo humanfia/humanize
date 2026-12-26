@@ -10,11 +10,14 @@ use std::time::Duration;
 use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use hmz_wire::flow::ErrorKind;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, OnceCell, watch};
+use tokio_util::sync::CancellationToken;
 use walkdir::WalkDir;
 
+use super::failing::failure;
 use super::talk::{Dispatch, Speaker, Talk};
 use super::worker::{PYTHON, Prints, Worker, command, ended, unstarted};
 use crate::seam::Failure;
@@ -63,6 +66,8 @@ printf '%s\n' "$root"
 /// The machine a worker is on, where that is another than this one.
 pub struct Far {
     pub env: Arc<dyn EnvDriver>,
+    /// Cuts short what is put there, once the epic is told to stop.
+    stopping: CancellationToken,
     root: OnceCell<String>,
     /// Where each directory put there is.
     put: Mutex<HashMap<PathBuf, String>>,
@@ -79,15 +84,33 @@ fn quoted(text: &str) -> String {
 }
 
 impl Far {
-    pub fn new(env: Arc<dyn EnvDriver>) -> Arc<Self> {
+    pub fn new(env: Arc<dyn EnvDriver>, stopping: CancellationToken) -> Arc<Self> {
         Arc::new(Self {
             env,
+            stopping,
             root: OnceCell::new(),
             put: Mutex::default(),
         })
     }
 
+    /// Runs a script there, given up where the epic is told to stop.
     async fn does(
+        &self,
+        script: String,
+        args: &[&str],
+        limit: Duration,
+    ) -> Result<String, Failure> {
+        tokio::select! {
+            biased;
+            () = self.stopping.cancelled() => Err(failure(
+                ErrorKind::FlowCancelled,
+                "The run was told to stop.",
+            )),
+            done = self.carries(script, args, limit) => done,
+        }
+    }
+
+    async fn carries(
         &self,
         script: String,
         args: &[&str],
@@ -187,7 +210,8 @@ impl Far {
             self.does(lands, &[], COPYING).await
         };
         if let Err(why) = copies.await {
-            let _ = self.does(format!("rm -rf {made}\n"), &[], COPYING).await;
+            let removes = format!("rm -rf {made}\n");
+            let _ = self.carries(removes, &[], COPYING).await;
             return Err(why);
         }
         Ok(true)
@@ -202,7 +226,11 @@ struct Packed {
 
 impl Packed {
     fn of(home: &Path) -> std::io::Result<Self> {
+        // Its name is a part of where it is put, and so of whether it is there.
+        let name = home.file_name().unwrap_or_default().as_encoded_bytes();
         let mut all = Sha256::new();
+        all.update((name.len() as u64).to_le_bytes());
+        all.update(name);
         let mut pieces = vec![String::new()];
         let mut adds = |line: String| {
             if pieces
@@ -274,9 +302,12 @@ impl There {
             .await;
     }
 
-    pub async fn closes(&self) {
+    pub async fn lets_go(&self) {
         let closed = json!({ "callbacks": self.callbacks });
         let _ = self.session.call("callbacks.close", closed).await;
+    }
+
+    pub fn closes(&self) {
         self.session.close();
     }
 }

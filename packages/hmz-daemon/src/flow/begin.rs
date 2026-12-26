@@ -378,12 +378,11 @@ impl Epic {
             return (0, false, Vec::new());
         };
         let digest = said.digest.as_deref().unwrap_or("");
-        let seq = {
-            let mut live = lock(&parent.live);
-            let count = live.counts.entry(digest.to_owned()).or_default();
-            *count += 1;
-            *count - 1
-        };
+        // Held until it is written down: the calls of one digest are read back in this order.
+        let mut live = lock(&parent.live);
+        let count = live.counts.entry(digest.to_owned()).or_default();
+        let seq = *count;
+        *count += 1;
         let past = self.loaded.past.as_ref();
         let kept = past.and_then(|past| {
             if parent.flow.is_none() {

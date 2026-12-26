@@ -90,6 +90,9 @@ pub async fn brought(
     let own_of = |name: &str| own.iter().find(|one| one.name == name).cloned();
     let mut found = Brought::new();
     for said in &role.skills {
+        if found.contains_key(said) {
+            continue;
+        }
         if !is_remote(said) {
             let one = own_of(said).ok_or_else(|| {
                 bad(format!(

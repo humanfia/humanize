@@ -370,6 +370,10 @@ impl OpensEnvs for Envs {
                 "nowhere cannot be reached",
             ));
         }
+        let waits = lock(&self.shared.makes).clone();
+        if let Some(waits) = waits.filter(|_| spec == "slow") {
+            waits.cancelled().await;
+        }
         let count = self.count.fetch_add(1, Ordering::Relaxed);
         let at = self.under.join(format!("{spec}-{count}"));
         Ok(self.opens(at, lock(&self.target).clone()))

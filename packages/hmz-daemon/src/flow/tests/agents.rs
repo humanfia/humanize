@@ -101,7 +101,7 @@ async fn a_session_is_opened_with_what_its_role_is_granted() {
         {"name": "ship", "about": "Ships.", "mode": "cli"},
     ]);
     let role = json!({
-        "tools": tools, "skills": ["own"], "capabilities": ["MemoryAgentMixin"],
+        "tools": tools, "skills": ["own", "own"], "capabilities": ["MemoryAgentMixin"],
     });
     let bench = Bench::with(
         json!({"agents": [agent("worker", role)]}),
@@ -125,7 +125,7 @@ async fn a_session_is_opened_with_what_its_role_is_granted() {
     let ran = bench.runs_with(wire, |wire: Wire| async move {
         let call = wire.begins(&spec).await?;
         let worker = &call["agents"]["worker"]["agent"];
-        assert_eq!(call["agents"]["worker"]["skills"], json!(["own"]));
+        assert_eq!(call["agents"]["worker"]["skills"], json!(["own", "own"]));
         let read_only = json!({"preset": "read-only", "network": false, "granular": []});
         let derived = |permission: Value, skills: Value| {
             let said = json!({"agent": worker, "permission": permission, "skills": skills});
@@ -149,6 +149,7 @@ async fn a_session_is_opened_with_what_its_role_is_granted() {
         wire.turns(&call, (worker, &narrow), json!(null)).await?;
 
         let opened = lock(&openings).clone();
+        assert_eq!(opened[0].skills.len(), 1);
         assert_eq!(opened[0].skills[0].name, "own");
         assert_eq!(opened[0].skills[0].at, skill);
         assert!(opened[1].skills.is_empty());
@@ -418,6 +419,54 @@ async fn a_turn_given_up_is_interrupted() {
         assert_eq!(why.unwrap_err().kind(), "HarnessError");
         let valued = wire.turns(&call, (worker, &session), json!(null)).await?;
         assert_eq!(valued["text"], r#"{"a":1}"#);
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+}
+
+/// REQ-FLOW-025: what a hook failed with in a turn that was given up fails no other.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hook_that_failed_fails_no_turn_after_its_own() {
+    let bench = Bench::with(
+        json!({"agents": [agent("worker", json!(null))]}),
+        FakeAgent::new("Fake1", [Takes::Waits]),
+    );
+    let spec = bench.launch.spec.clone();
+    let wire = Wire::default().answers("hook.fire", |_| {
+        Err(hmz_wire::flow::ErrorKind::ValueError.fault("the hook's own"))
+    });
+    let (openings, agents) = (bench.openings.clone(), bench.agent.clone());
+    let ran = bench.runs_with(wire, |wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        let worker = &call["agents"]["worker"]["agent"];
+        let hang = json!({"agent": worker, "hook": "stop", "hung": true});
+        wire.call("agent.hook", hang).await?;
+        let session = wire.opens(worker).await?;
+        let turn = json!({
+            "agent": worker, "session": session, "prompt": "p",
+            "default_env": call["default_env"]["env"],
+        });
+        let (turned, ()) = tokio::join!(wire.calls("turn", "agent.run", turn), async {
+            while agents.asked().is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            wire.cancels("turn").await;
+            let opened = lock(&openings)[0].clone();
+            let hook = opened.hooks.get(Hook::Stop).unwrap();
+            let me = FakeAgent::new("Other", []).open(opened).await.unwrap();
+            let stop = Moment::Stop {
+                said: String::new(),
+                again: 0,
+            };
+            hook.fire(me, stop).await.unwrap();
+        });
+        turned.unwrap_err();
+        let mut next = wire.turns(&call, (worker, &session), json!(null)).await;
+        while next.as_ref().is_err_and(|one| one.kind() == "SessionError") {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            next = wire.turns(&call, (worker, &session), json!(null)).await;
+        }
+        next?;
         Ok(json!({"value": null}))
     });
     ran.await.unwrap();

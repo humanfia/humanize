@@ -25,6 +25,8 @@ use crate::seam::reach::Clock;
 const ENDING: Duration = Duration::from_secs(20);
 /// How long one that was started is given to take its first call.
 const STARTING: Duration = Duration::from_secs(120);
+/// How long one on another machine is waited for once it is to be stopped there.
+const LOSING: Duration = Duration::from_secs(30);
 /// How long what one that ended still had to print is waited for.
 const DRAINING: Duration = Duration::from_secs(1);
 /// The most of one printed line that is passed on at once.
@@ -221,12 +223,30 @@ impl Worker {
                     // SAFETY: a plain system call on a group whose leader is not waited for yet.
                     unsafe { libc::killpg(*pid, libc::SIGKILL) };
                 }
-                Process::There(there) => there.stops().await,
+                Process::There(there) => {
+                    // Its machine may answer nothing any more, and is lost then.
+                    let stops = async {
+                        there.stops().await;
+                        let _ = ended.wait_for(|one| *one).await;
+                    };
+                    tokio::select! {
+                        () = stops => {}
+                        () = self.clock.sleep(LOSING) => {}
+                    }
+                }
             }
-            let _ = ended.wait_for(|one| *one).await;
         }
-        if let Process::There(there) = &self.process {
-            there.closes().await;
+        match &self.process {
+            Process::Here(_) => {
+                let _ = ended.wait_for(|one| *one).await;
+            }
+            Process::There(there) => {
+                tokio::select! {
+                    () = there.lets_go() => {}
+                    () = self.clock.sleep(LOSING) => {}
+                }
+                there.closes();
+            }
         }
     }
 }

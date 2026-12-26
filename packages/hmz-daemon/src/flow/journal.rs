@@ -64,7 +64,12 @@ impl Past {
         self.calls.get(under.get(usize::try_from(seq).ok()?)?)
     }
 
-    fn replays(&mut self, line: &str, said: &Map<String, Value>) -> Result<(), String> {
+    fn replays(
+        &mut self,
+        line: &str,
+        said: &Map<String, Value>,
+        value: Option<&str>,
+    ) -> Result<(), String> {
         let number = |name: &str, least: u64| {
             let one = said.get(name).ok_or(format!("it has no {name}"))?;
             let one = one.as_u64().ok_or(format!("{one} is no integer"))?;
@@ -121,7 +126,7 @@ impl Past {
         match kind {
             "set" => {
                 let key = text("key")?;
-                let value = scan::member(line, "value").ok_or("it has no value")?;
+                let value = value.ok_or("it has no value")?;
                 kept.sets(&key, value.to_owned());
             }
             "del" => {
@@ -155,15 +160,14 @@ impl Past {
                 continue;
             }
             let line = std::str::from_utf8(line).map_err(|_| "a line is not a record")?;
-            let Some(Value::Object(said)) = scan::read(line) else {
-                return Err("a line is not a record".to_owned());
-            };
+            let (said, value) = scan::record(line).ok_or("a line is not a record")?;
             if at == 0 {
-                if said.len() != 2 || said.get("t") != Some(&json!("journal")) || said["v"] != 1 {
+                let is = |name: &str, value: Value| said.get(name) == Some(&value);
+                if said.len() != 2 || !is("t", json!("journal")) || !is("v", json!(1)) {
                     return Err("it does not begin as a journal of version 1 does".to_owned());
                 }
             } else {
-                past.replays(line, &said).map_err(|why| {
+                past.replays(line, &said, value).map_err(|why| {
                     let kind = match said.get("t") {
                         Some(Value::String(kind)) => hmz_wire::pyjson::quoted(kind),
                         Some(other) => other.to_string(),

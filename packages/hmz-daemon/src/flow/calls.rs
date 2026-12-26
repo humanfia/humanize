@@ -155,7 +155,7 @@ impl Epic {
             // One line of the journal holds it: a line break in JSON is only ever between two
             // parts of it, where a space says the same.
             let value = value.replace(['\n', '\r'], " ");
-            scan::read(&value).map(|_| value)
+            scan::is_json(&value).then_some(value)
         });
         let value = match value {
             Some(None) => return Err(lost(canonical, format!("the value of {key:?} is no JSON"))),
