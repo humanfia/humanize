@@ -78,8 +78,8 @@ class Mute:
                     one.sendall(json.dumps(answer).encode() + b"\n")
 
     def asked(self) -> list[str]:
-        """What it was asked once hello was said."""
-        return [one for one in self.heard if one != "session.hello"]
+        """What it was asked, but for what the session itself says: its hello, its cancels."""
+        return [one for one in self.heard if not one.startswith("session.")]
 
     def close(self) -> None:
         for one in (self._listening, *self._held):

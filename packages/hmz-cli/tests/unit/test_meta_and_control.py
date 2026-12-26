@@ -116,6 +116,7 @@ def test_doctor_says_which_storage_directories_are_not_there(
     assert "not there yet: config, data, state, machine" in storage
 
     (tmp_path / "data" / "hmz").mkdir(parents=True)
+    (tmp_path / "data" / "hmz").chmod(0o700)
     storage = _checks(capsys)["storage"]["summary"]
     assert "data directory can be used" in storage
     assert "not there yet: config, state, machine" in storage
@@ -298,13 +299,15 @@ def test_doctor_reports_the_harnesses_and_env_drivers_of_the_controller(
     assert "its hmz.toml cannot be read" in said["env-drivers"]["summary"]
 
 
-def test_doctor_says_that_a_controller_did_not_answer_of_its_harnesses(
+def test_doctor_says_that_a_controller_refused_to_answer_of_its_harnesses(
     controller: mock.MagicMock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    controller.harnesses.skills.side_effect = TimeoutError("no answer in 30s")
+    from hmz.sdk import Refused
+
+    controller.harnesses.skills.side_effect = Refused("a driver is broken", code=500)
     said = _checks(capsys)
     assert said["harnesses"]["status"] == "warn"
-    assert "no answer in 30s" in said["harnesses"]["summary"]
+    assert "a driver is broken" in said["harnesses"]["summary"]
     assert said["env-drivers"]["status"] == "ok"
 
 
