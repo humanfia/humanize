@@ -58,7 +58,8 @@ _TASK = "Add a discount code to checkout"
 
 #: `ssh -G`, which reads the person's own config and reaches nothing, answered for the
 #: made-up hosts: the real `ssh` would read the config of whoever runs the suite. Anything
-#: else is the anchor tests' stand-in, which runs it here.
+#: else is the anchor tests' stand-in, which runs it here, and where Claude Code's own home is
+#: on this machine is nothing the server knows.
 _SSH = """#!{python}
 import os, sys
 HOSTS = {{"gpu-box": "10.0.0.12", "build-1": "10.0.0.20"}}
@@ -67,6 +68,7 @@ if "-G" in sys.argv[1:]:
     print("user alex")
     print("port 22")
     sys.exit(0)
+os.environ.pop("CLAUDE_CONFIG_DIR", None)
 os.execv({far!r}, [{far!r}, *sys.argv[1:]])
 """
 
