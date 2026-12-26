@@ -317,6 +317,9 @@ class ScriptedAgent(AgentBase):
         assert isinstance(held, Conversation)
         if not afar(self.config.machine):
             at = pathlib.Path(self.keeps or "", "scripted", session_id)
+            own = self.kept()
+            if not at.exists() and own is not None:
+                at = own / session_id
             if not at.exists():
                 raise RuntimeError(f"scripted: no conversation {session_id} under {at}")
             held.said = json.loads(at.read_text(encoding="utf-8"))

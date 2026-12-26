@@ -184,21 +184,21 @@ class Session:
     ) -> tuple[AgentBase, SessionBase]:
         """An agent of its own where it works, and its conversation there."""
         agent = self.agent
-        # A copy is cut here, where what it is cut from is. One gone on with in its place is
-        # where the harness was: here, if it is found here, or wherever that is decided anew.
-        here = kept is not None and (
-            not self._regains
-            or (
-                placement.harness.kind == "auto"
-                and agent.kind.has(Path(kept.at), kept.id)
-            )
-        )
         cwd = placement.opened_at()
         config = waited(
             lambda: agent.settled(
                 self._permission, placement, self.hung, placement.machine
             ),
             cancelled,
+        )
+        # A copy is cut here, where what it is cut from is. One gone on with in its place is
+        # where the harness was: here, if it is found here, or wherever that is decided anew.
+        here = kept is not None and (
+            not self._regains
+            or (
+                placement.harness.kind == "auto"
+                and self._had_here(kept, config, placement)
+            )
         )
         machine = landing.landed(
             agent,
@@ -226,6 +226,26 @@ class Session:
             cancelled,
             undo=lambda made: _stopped(*made),
         )
+
+    def _had_here(
+        self, kept: params.Kept, config: AgentConfig, placement: Placement
+    ) -> bool:
+        """Whether a CLI here holds a conversation of its run's.
+
+        Among those of the run, as the owner says; or where the CLI keeps its own, as it does
+        where none are kept with the run.
+        """
+        kind = self.agent.kind
+        if kind.has(Path(kept.at), kept.id):
+            return True
+        try:
+            engine = self.agent.asked(config)
+        except ValueError:
+            return False  # which building the session's own says
+        engine.env_vars = dict(placement.harness.env_vars or {})
+        engine.epic = self._epic
+        own = engine.kept()
+        return own is not None and kind.has(own, kept.id)
 
     def _made(
         self,
