@@ -15,6 +15,7 @@ use crate::accounts::Accounts;
 use crate::accounts::drivers::Told;
 use crate::accounts::known::{Known, Source};
 use crate::accounts::profile::program;
+use crate::lifecycle::of_an_index;
 use crate::placement::Nous;
 use crate::plugins::{self, PluginManifest, Python};
 use crate::run::drivers::Harness;
@@ -68,6 +69,9 @@ impl Installed for Agents {
         let known = self.0.known();
         let mut found = Vec::new();
         for one in self.0.drivers.told(&perhaps_here(&known)).await {
+            if one.info.is_none() {
+                continue;
+            }
             if let (Here::Whole { .. }, _) = self.here(&one, workspace).await {
                 found.extend(serves(&known, &one).map(|nous| (one.id().to_owned(), nous)));
             }
@@ -84,10 +88,20 @@ impl Installed for Agents {
             .flatten();
         let (mut clis, mut installable) = (Map::new(), Map::new());
         let (mut adding, mut swarms) = (Map::new(), Vec::new());
+        let mut released = None;
         for one in self.0.drivers.told(&known).await {
+            // One whose driver cannot be used is no coding agent.
+            if one.info.is_none() {
+                continue;
+            }
             let id = one.id().to_owned();
             let (here, missing) = self.here(&one, workspace).await;
-            adding.insert(id.clone(), json!(adds(&one, &missing, python.as_ref())));
+            if let (Some(python), false, None) = (&python, missing.is_empty(), &released) {
+                released = Some(of_an_index(&python.program).await);
+            }
+            let release = released.as_ref().and_then(Option::as_deref);
+            let how = adds(&one, &missing, python.as_ref(), release);
+            adding.insert(id.clone(), json!(how));
             match here {
                 Here::Nothing => continue,
                 Here::Program => {
@@ -163,30 +177,19 @@ fn serves(known: &Known, one: &Told) -> Option<Nous> {
     })
 }
 
-/// How a harness is added to this Humanize.
-fn adds(one: &Told, missing: &str, python: Option<&Python>) -> String {
+/// How a harness is added to this Humanize, which is `released` where it is a release of an index.
+fn adds(one: &Told, missing: &str, python: Option<&Python>, released: Option<&str>) -> String {
     let installing = one.info.as_ref().and_then(|info| info.install.as_ref());
     let (Some(python), Some(installing), false) = (python, installing, missing.is_empty()) else {
         return format!("install {}, then reopen Humanize", one.id());
     };
     // An index has the extra of the very release that is installed from it.
-    let requirement = released(python).map_or_else(
+    let requirement = released.map_or_else(
         || installing.requirement.clone(),
         |version| shell(&format!("hmz[{}]=={version}", one.id())),
     );
     let program = shell(&python.program.to_string_lossy());
     format!("{missing}; run: uv pip install --python {program} {requirement}; then reopen hmz")
-}
-
-/// The version of the `hmz` installed beside Humanize's drivers from an index, or None for one
-/// from anywhere else, which says where in a `direct_url.json` (PEP 610).
-fn released(python: &Python) -> Option<String> {
-    let site = python.harnessdrivers.parent()?.parent()?;
-    std::fs::read_dir(site).ok()?.flatten().find_map(|one| {
-        let name = one.file_name().into_string().ok()?;
-        let version = name.strip_prefix("hmz-")?.strip_suffix(".dist-info")?;
-        (!one.path().join("direct_url.json").exists()).then(|| version.to_owned())
-    })
 }
 
 #[cfg(test)]
@@ -198,12 +201,11 @@ mod tests {
     use crate::places::Places;
     use crate::plugins::{Kind, load_manifest};
 
-    /// A Python with Humanize's drivers under `site`.
-    fn python(site: &Path) -> Python {
+    fn python() -> Python {
         Python {
             program: PathBuf::from("/a venv/bin/python3"),
-            harnessdrivers: site.join("hmz/harnessdrivers"),
-            envdrivers: site.join("hmz/envdrivers"),
+            harnessdrivers: PathBuf::new(),
+            envdrivers: PathBuf::new(),
             version: String::new(),
             implementation: String::new(),
             platform: String::new(),
@@ -305,26 +307,20 @@ mod tests {
             "traces": false, "skills": false,
         });
         let one = told(Some(Arc::new(serde_json::from_value(info).unwrap())));
-        let python = python(root.path());
+        let python = python();
         let generic = "install dsh, then reopen Humanize";
-        assert_eq!(adds(&one, "", Some(&python)), generic);
-        assert_eq!(adds(&one, "It is not here", None), generic);
-        assert_eq!(adds(&told(None), "It is not here", Some(&python)), generic);
+        assert_eq!(adds(&one, "", Some(&python), None), generic);
+        assert_eq!(adds(&one, "It is not here", None, None), generic);
+        let bare = told(None);
+        assert_eq!(adds(&bare, "It is not here", Some(&python), None), generic);
         let said = |requirement: &str| {
             format!(
                 "It is not here; run: uv pip install --python '/a venv/bin/python3' \
                  {requirement}; then reopen hmz"
             )
         };
-        let adds = || adds(&one, "It is not here", Some(&python));
-        assert_eq!(adds(), said("'sdk>=1' other"));
-        // Nor is another package of Humanize's the release itself.
-        std::fs::create_dir_all(root.path().join("hmz_drivers-1.2.3.dist-info")).unwrap();
-        assert_eq!(adds(), said("'sdk>=1' other"));
-        let release = root.path().join("hmz-1.2.3.dist-info");
-        std::fs::create_dir_all(&release).unwrap();
-        assert_eq!(adds(), said("'hmz[dsh]==1.2.3'"));
-        std::fs::write(release.join("direct_url.json"), "{}").unwrap();
-        assert_eq!(adds(), said("'sdk>=1' other"));
+        let adds = |released| adds(&one, "It is not here", Some(&python), released);
+        assert_eq!(adds(None), said("'sdk>=1' other"));
+        assert_eq!(adds(Some("1.2.3")), said("'hmz[dsh]==1.2.3'"));
     }
 }

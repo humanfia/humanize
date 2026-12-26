@@ -18,7 +18,18 @@ fn declaring(bench: &Bench) -> Declaring {
         flows: bench.installed.clone(),
         workspace: bench.launch.workspace.clone(),
         clock: Arc::new(SystemClock),
+        questions: Some(Arc::default()),
     }
+}
+
+async fn gone(bench: &Bench) {
+    let gone = async {
+        while bench.is_up() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let gone = tokio::time::timeout(Duration::from_secs(20), gone).await;
+    assert!(gone.is_ok(), "the worker of a question is still there");
 }
 
 /// REQ-FLOW-013, REQ-FLOW-027.
@@ -39,7 +50,7 @@ async fn a_worker_started_for_a_question_answers_it_and_goes() {
     };
     let (said, (), ()) = tokio::join!(declaring.describe(flow), wire.serves(&flow.at), asks);
     assert_eq!(said.unwrap().description, "It is.");
-    assert!(!bench.is_up());
+    gone(&bench).await;
 
     let wire = Wire::default().answers("flow.params", |said| match &said["params"]["size"] {
         Value::Number(_) => Ok(json!({"params": {"size": 3, "name": "it"}})),
@@ -52,6 +63,7 @@ async fn a_worker_started_for_a_question_answers_it_and_goes() {
         Value::Object(said.unwrap()),
         json!({"size": 3, "name": "it"})
     );
+    gone(&bench).await;
     let params = declaring.params(flow, given(json!("x")));
     let (said, ()) = tokio::join!(params, wire.serves(&flow.at));
     let why = said.unwrap_err();
@@ -59,6 +71,7 @@ async fn a_worker_started_for_a_question_answers_it_and_goes() {
         (why.kind.as_str(), why.message.as_str()),
         ("ParamsError", "local/top:FLOW: size: not a number")
     );
+    gone(&bench).await;
 
     let wire = Wire::default().answers("flow.describe", |_| Ok(json!({"no": "spec"})));
     let (said, ()) = tokio::join!(declaring.describe(flow), wire.serves(&flow.at));
@@ -93,15 +106,9 @@ async fn a_worker_that_does_not_answer_is_ended() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     };
-    let gone = || async {
-        while bench.is_up() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    };
     let asked = asking();
     hangs().takes("flow.describe").await;
     bench.passes(301).await;
-    bench.passes(21).await;
     let why = tokio::time::timeout(Duration::from_secs(20), asked).await;
     let why = why.unwrap().unwrap().unwrap_err();
     assert_eq!(
@@ -111,14 +118,15 @@ async fn a_worker_that_does_not_answer_is_ended() {
             "top: it did not answer flow.describe within 5 min"
         )
     );
-    assert!(!bench.is_up());
+    bench.passes(21).await;
+    gone(&bench).await;
 
     let asked = asking();
     up().await;
     asked.abort();
     bench.passes(21).await;
-    let gone = tokio::time::timeout(Duration::from_secs(20), gone()).await;
-    assert!(gone.is_ok(), "it is ended though nobody asks any more");
+    // It is ended though nobody asks any more.
+    gone(&bench).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

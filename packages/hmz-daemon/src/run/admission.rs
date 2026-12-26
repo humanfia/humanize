@@ -115,11 +115,9 @@ impl Admission {
             .to_owned();
         let found = grounds.flows.find(workspace, &named, None).await;
         let found = found.map_err(turned_down)?;
-        let spec = grounds
-            .declares
-            .describe(&found)
-            .await
-            .map_err(turned_down)?;
+        let params = object(said.get("params"));
+        let both = grounds.declares.both(&found, params).await;
+        let (spec, params) = both.map_err(turned_down)?;
         let settings = Settings::read(&grounds.places);
         let machines = Machines::of(&settings.held);
         // Read once: a nous written meanwhile is the next run's.
@@ -137,12 +135,7 @@ impl Admission {
         let agents = binding.agents(&object(said.get("agents")))?;
         let (envs, more) = binding.envs(&object(said.get("envs")))?;
         others.extend(more);
-        let params = object(said.get("params"));
-        let params = grounds
-            .declares
-            .params(&found, params)
-            .await
-            .map_err(turned_down)?;
+        let params = params.map_err(turned_down)?;
         let asked = match said.get("budget") {
             Some(Value::Object(said)) => budget::read(said)
                 .map_err(|why| refused(format!("the budget is invalid: {why}")))?,

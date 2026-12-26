@@ -52,7 +52,15 @@ pub trait Declares: Send + Sync {
         flow: &Found,
         given: Map<String, Value>,
     ) -> Result<Map<String, Value>, Failure>;
+    /// Both at once, the code of the flow run but once for them.
+    async fn both(&self, flow: &Found, given: Map<String, Value>) -> Result<Both, Failure> {
+        let spec = self.describe(flow).await?;
+        Ok((spec, self.params(flow, given).await))
+    }
 }
+
+/// What a flow declares, and the params of a call or why they are refused.
+pub type Both = (FlowSpec, Result<Map<String, Value>, Failure>);
 
 /// What an epic was admitted with, beside what it was given.
 #[derive(Clone, Default)]

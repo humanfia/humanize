@@ -4,7 +4,7 @@ use hmz_wire::flow::{AgentRole, Amounts, EnvRole, PoolRole};
 use serde_json::{Map, Value, json};
 
 use super::given::kept_agent;
-use super::known::Here;
+use super::known::{Here, Known};
 use crate::placement::{Nous, holds_agent};
 use crate::rpc::RpcError;
 
@@ -17,8 +17,8 @@ pub fn set_agents(
 ) -> Result<Map<String, Value>, RpcError> {
     let read = |role: &str, said: &Value| {
         let kept = said.as_str().and_then(|one| kept_agent(known, one));
-        // A name alone is an agent only where a virtual nous is written under it.
-        let kept = kept.filter(|one| one.contains('/') || known.is_nous(one));
+        // A name alone is an agent only where a virtual nous of that name starts at one.
+        let kept = kept.filter(|one| one.contains('/') || known.nous(one).is_ok());
         kept.map(Value::String).ok_or_else(|| {
             let said = said
                 .as_str()
