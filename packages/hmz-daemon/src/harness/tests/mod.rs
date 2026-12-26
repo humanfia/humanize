@@ -4,6 +4,7 @@ mod agents;
 mod books;
 mod given_up;
 mod limits;
+mod lost;
 mod metering;
 mod orders;
 mod sessions;
