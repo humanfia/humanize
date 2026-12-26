@@ -134,75 +134,94 @@ async fn req_hrndrv_017_one_that_was_kept_is_no_session_s_own() {
     assert_ne!(session.id(), Some("kept".into()));
 }
 
-/// REQ-HRNDRV-017, REQ-HRNDRV-028: a fork of a conversation lost on another machine is cut from it
-/// there, once it is open again.
+/// REQ-HRNDRV-028: one whose harness ran on another machine goes on there. What takes a copy of it
+/// is refused as long as no turn of it has landed since, and leaves it as it is.
 #[tokio::test]
-async fn req_hrndrv_017_a_fork_of_one_lost_afar_is_cut_where_it_is() {
+async fn req_hrndrv_028_a_conversation_goes_on_on_another_machine() {
     let bench = Bench::new();
     let (agent, session) = had_afar(&bench).await;
-    assert!(bench.turn(&session, "die").await.is_err());
-    let forks = Opening {
+    let had = session.id();
+    let forks = || Opening {
         fork_of: Some(session.clone()),
         placement: afar("/work"),
         ..bench.opening()
     };
-    let fork = agent.open(forks).await.unwrap();
-    assert_eq!(bench.turn(&fork, "echo b").await, text("b"));
-    let at = |id, regain| ("/work".to_owned(), id, regain);
-    let all = [at(None, false), at(session.id(), true), at(None, false)];
-    assert_eq!(opened(&bench, "double"), all);
-    let asked = bench.asked("double", "session.open");
-    assert_eq!(asked[2]["fork_of"], asked[1]["session_id"]);
-    assert_eq!(bench.turn(&session, "echo c").await, text("c"));
-    assert_eq!(bench.asked("double", "session.open").len(), 3);
+    assert!(bench.turn(&session, "die").await.is_err());
+    let refused = agent.open(forks()).await.err().unwrap();
+    assert_eq!(refused.kind, "UnsupportedOperation");
+    let refused = session.relocate(afar("/beside")).await.unwrap_err();
+    assert_eq!(
+        (&*refused.kind, refused.lost),
+        ("UnsupportedOperation", None)
+    );
+    assert_eq!(bench.turn(&session, "echo b").await, text("b"));
+    assert_eq!(session.id(), had);
+    let last = opened(&bench, "double").pop().unwrap();
+    assert_eq!(last, ("/work".to_owned(), had, true));
+    assert!(agent.open(forks()).await.is_ok());
+    assert_eq!(session.relocate(afar("/beside")).await, Ok(true));
 }
 
-/// REQ-HRNDRV-025, REQ-HRNDRV-028: a conversation that moved is still where it was until it has had
-/// a turn at the new place. On another machine it is gone on with there and moved again; here it is
-/// copied to the new place, for where it was may be gone.
+/// REQ-HRNDRV-017, REQ-HRNDRV-028: a session that was opened again has had no turn to be forked,
+/// and no other may have a conversation it has open: it is closed for the copy, and opened again.
 #[tokio::test]
-async fn req_hrndrv_025_a_conversation_lost_as_it_moved_is_moved_again() {
-    let again = |bench: Bench, session: Arc<dyn AgentSession>| async move {
-        kills(&bench).await;
-        let was = session.id();
-        loop {
-            match bench.turn(&session, "echo b").await {
-                Err(why) if why.kind == "HarnessDropped" => {}
-                landed => break assert_eq!(landed, text("b")),
-            }
-        }
-        (bench, session, was)
-    };
-
+async fn req_hrndrv_017_a_regained_conversation_is_open_in_one_session() {
     let bench = Bench::new();
-    let (_agent, session) = had_afar(&bench).await;
-    let had = session.id();
-    assert_eq!(session.relocate(afar("/beside")).await, Ok(true));
-    let (bench, session, was) = again(bench, session).await;
-    assert_eq!(was, None);
-    let last = opened(&bench, "double").pop().unwrap();
-    assert_eq!(last, ("/work".to_owned(), had.clone(), true));
-    let moved = bench.asked("double", "session.move");
-    assert_eq!(moved.len(), 2);
-    assert_eq!(moved[1]["placement"], moved[0]["placement"]);
-    assert_eq!(moved[1]["placement"]["workdir"], "/beside");
-    let line = bench.record.sessions().pop().unwrap();
-    assert_eq!((Some(line.ident), Some(line.parent)), (session.id(), had));
-    // Had there, it is regained there.
-    assert!(bench.turn(&session, "die").await.is_err());
-    assert_eq!(bench.turn(&session, "echo c").await, text("c"));
-    let last = opened(&bench, "double").pop().unwrap();
-    assert_eq!(last, ("/beside".to_owned(), session.id(), true));
-
-    let bench = Bench::new();
-    let session = bench.session().await;
+    let agent = bench.agent("double/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
     assert_eq!(bench.turn(&session, "echo a").await, text("a"));
-    let had = session.id();
-    assert_eq!(session.relocate(placed("/beside")).await, Ok(true));
-    let (bench, _session, _) = again(bench, session).await;
-    let last = opened(&bench, "double").pop().unwrap();
-    assert_eq!(last, ("/beside".to_owned(), had, false));
-    assert_eq!(bench.asked("double", "session.move").len(), 1);
+    assert!(bench.turn(&session, "die").await.is_err());
+    assert_eq!(session.natives().await.len(), 1);
+    let forks = Opening {
+        fork_of: Some(session.clone()),
+        ..bench.opening()
+    };
+    let fork = agent.open(forks).await.unwrap();
+    assert_eq!(bench.turn(&fork, "echo b").await, text("b"));
+    assert_eq!(bench.turn(&session, "echo c").await, text("c"));
+    let (work, had) = (bench.at("work"), session.id());
+    let copies = |regain| (work.clone(), had.clone(), regain);
+    let all = [
+        (work.clone(), None, false),
+        copies(true),
+        copies(false),
+        copies(true),
+    ];
+    assert_eq!(opened(&bench, "double"), all);
+    let asked = bench.asked("double", "session.open");
+    let closed = bench.asked("double", "session.close");
+    assert_eq!(closed[0]["session_id"], asked[1]["session_id"]);
+    assert_ne!(fork.id(), had);
+}
+
+/// REQ-HRNDRV-025, REQ-HRNDRV-017: a conversation whose process is lost goes somewhere else in a
+/// copy, or is refused that and goes on where it was.
+#[tokio::test]
+async fn req_hrndrv_025_a_lost_conversation_moves_in_a_copy() {
+    let bench = Bench::new();
+    bench.serving("plain", "[]");
+    let work = bench.at("work");
+    for id in ["double", "plain"] {
+        let agent = bench.agent(&format!("{id}/m")).await;
+        let session = agent.open(bench.opening()).await.unwrap();
+        assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+        let had = session.id();
+        assert!(bench.turn(&session, "die").await.is_err());
+        let moved = session.relocate(placed("/beside")).await;
+        assert_eq!(bench.turn(&session, "echo b").await, text("b"));
+        let last = opened(&bench, id).pop().unwrap();
+        if id == "plain" {
+            assert_eq!(moved.unwrap_err().kind, "UnsupportedOperation");
+            assert_eq!(session.id(), had);
+            assert_eq!(last, (work.clone(), had, true));
+            continue;
+        }
+        assert_eq!(moved, Ok(true));
+        assert_eq!(last, ("/beside".to_owned(), had.clone(), false));
+        let line = bench.record.sessions().pop().unwrap();
+        assert_eq!((Some(line.ident), Some(line.parent)), (session.id(), had));
+        assert!(bench.asked(id, "session.move").is_empty());
+    }
 }
 
 /// REQ-HRNDRV-029: a client is told the kinds of token a CLI reports as its driver says them, and

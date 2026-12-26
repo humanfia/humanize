@@ -318,7 +318,7 @@ def opened(params: dict) -> None:
     of, carried = params.get("fork_of"), params.get("carry_on")
     named = {"turns": 0}
     if params.get("regain"):
-        named = {"turns": 1, "conversation": regained(params)}
+        named["conversation"] = regained(params)
         carried = None
     away = params["placement"]["anchor"] is not None
     bars = ["sole", "afar"] if away else ["sole"]
@@ -326,6 +326,10 @@ def opened(params: dict) -> None:
     if (carried and barred) or (not forks() and (of or carried)):
         why = f"{params['agent']['harness']} cannot fork a session"
         raise RefusedError("UnsupportedOperation", why)
+    if carried and any(
+        one.get("conversation") == carried["id"] for one in sessions.values()
+    ):
+        raise RefusedError("SessionError", f"{carried['id']} is open")
     if of is not None and not sessions.get(of, {}).get("turns"):
         raise RefusedError("SessionError", "It has taken no turn.")
     at = placed(params)
