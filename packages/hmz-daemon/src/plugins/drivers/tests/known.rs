@@ -224,6 +224,30 @@ async fn one_edited_as_it_is_asked_is_asked_again() {
     }
 }
 
+/// REQ-DAEMON-038: a driver edited each time it was asked is looked at still: whichever of its files
+/// is edited next, it is asked again.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_edited_whenever_it_was_asked_is_asked_again_once_edited() {
+    for edited in ["parts/more.py", "parts/more.js", "beside"] {
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
+        let at = places.harnessdrivers_dir().join("one");
+        let (says, asked) = (at.join(edited), root.path().join("asked"));
+        let (file, asked) = (says.display(), asked.display());
+        let edits =
+            format!("echo >> {asked}; test $(wc -l < {asked}) -gt 2 || echo '# more' >> {file}");
+        starts(&at, &["parts/more.py", "parts/more.js", "beside"], &edits);
+        let logs = Reads::at(places, pool(None)).reading();
+        for asked in [2, 3] {
+            for _ in 0..3 {
+                assert!(logs.info("one").await.is_some());
+            }
+            assert_eq!(hellos(&at), asked, "{edited}");
+            std::fs::write(&says, "edited").unwrap();
+        }
+    }
+}
+
 /// REQ-DAEMON-038: a driver that writes a file of its own package each time it starts is not one
 /// edited each time: only what somebody else writes there has it asked again.
 #[tokio::test(flavor = "multi_thread")]
