@@ -154,7 +154,7 @@ pub fn found(had: &Had, went: &str, how: &str, flow: &str, text: &str) -> bool {
 
 /// Text with its letters' cases taken out of it as Unicode's full case folding does: through the
 /// upper case, which alone writes a sharp s and the ligatures out.
-fn folded(said: &str) -> String {
+pub fn folded(said: &str) -> String {
     let mut folded = String::new();
     for one in said.chars() {
         match one {

@@ -1,0 +1,977 @@
+//! Black-box tests of chats beyond their first opening: carried on, kept, listed, changed, moved,
+//! forked, deleted and made from a harness's own sessions.
+
+mod chatting;
+mod common;
+
+use std::path::Path;
+use std::process::Command;
+
+use serde_json::{Value, json};
+
+use chatting::{Chat, Home, eventually, refused};
+
+fn events(written: &[Value]) -> Vec<&str> {
+    let events = written.iter().map(|one| one["event"].as_str().unwrap());
+    events.collect()
+}
+
+fn count(written: &[Value], event: &str) -> usize {
+    events(written).iter().filter(|one| **one == event).count()
+}
+
+/// REQ-DAEMON-032: a chat carried on goes on with what was said before, in the same record, under
+/// the permission it had.
+#[test]
+fn req_daemon_032_a_chat_goes_on_with_what_was_said_before() {
+    let home = Home::new();
+    let given = json!({"agent": "talker/m:high", "task": "echo one", "permission": "read-only"});
+    let mut chat = Chat::with(&home, given);
+    chat.between();
+    assert_eq!(chat.answered("echo two"), "two");
+    chat.ends();
+    let rests = home.stands(&chat.chat, "resting");
+    assert_eq!(rests["slot"], json!(""));
+
+    let mut again = Chat::resume(&home, &chat.chat, "recall");
+    assert_eq!(again.chat, chat.chat);
+    assert_ne!(again.slot, chat.slot);
+    assert_eq!(again.between(), "echo one\necho two");
+    let row = home.get(&chat.chat);
+    assert_eq!(row["state"], json!("going"));
+    assert_eq!(row["slot"], json!(again.slot));
+    assert_eq!(row["permission"], json!("read-only"));
+    assert_eq!(row["earlier"], json!(1), "{row}");
+    assert_eq!(row["task"], json!("echo one"));
+    again.ends();
+
+    let written = home.written(&chat.chat);
+    assert_eq!(count(&written, "began"), 1);
+    assert_eq!(count(&written, "reopened"), 1);
+    assert_eq!(count(&written, "ended"), 2);
+    let opened = home.heard().into_iter();
+    let opened: Vec<_> = opened
+        .filter(|one| one["method"] == "session.open")
+        .map(|one| one["params"].clone())
+        .collect();
+    assert_eq!(opened.len(), 2);
+    assert_eq!(opened[1]["permission"]["preset"], json!("read-only"));
+    assert_eq!(opened[0]["agent"]["name"], opened[1]["agent"]["name"]);
+}
+
+/// REQ-DAEMON-032: a conversation no longer there is not said to go on: a new one says why.
+#[test]
+fn req_daemon_032_a_conversation_lost_says_why_ahead_of_a_new_one() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    std::fs::remove_dir_all(home.record(&chat).join("sessions/talker")).unwrap();
+    let mut again = Chat::resume(&home, &chat, "echo two");
+    let lost = "This conversation could not be carried on (nothing of it is kept), so this is a \
+                new one.\n\ntwo";
+    assert_eq!(again.between(), lost);
+    assert_eq!(again.answered("recall"), "echo two");
+}
+
+/// REQ-DAEMON-032: carried on with nothing said, a chat stands by with nothing of it opened or
+/// written, and the host that holds it is the one whoever carries it on is answered.
+#[test]
+fn req_daemon_032_a_chat_stands_by_until_something_is_said() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let before = home.written(&chat);
+    let mut stands = Chat::resume(&home, &chat, "");
+    assert_eq!(stands.between(), "");
+    assert_eq!(home.written(&chat), before);
+    assert_eq!(home.stands(&chat, "going")["slot"], json!(stands.slot));
+
+    let set = stands.calls("chat.set", json!({"prefer": "flow"}));
+    assert_eq!(set["result"], json!({}), "{set}");
+    assert_eq!(home.written(&chat).last().unwrap()["prefer"], json!("flow"));
+
+    // Nobody starts another host for it.
+    let given = |task: &str| json!({"workspace": home.workspace(), "resume": chat, "task": task});
+    let same = home.client().does("chat.start", given(""));
+    assert_eq!(same, json!({"slot": stands.slot, "chat": chat}));
+    let same = home.client().does("chat.start", given("recall"));
+    assert_eq!(same, json!({"slot": stands.slot, "chat": chat}));
+    assert_eq!(stands.between(), "echo one");
+    assert_eq!(count(&home.written(&chat), "reopened"), 1);
+
+    let (code, why) = refused(&home.client().call("chat.start", given("echo again")));
+    assert_eq!((code, why), (400, format!("{chat} is going on already")));
+}
+
+/// REQ-DAEMON-032: a chat standing by for one agent is carried on with another by a host of its
+/// own, the one that held it ended.
+#[test]
+fn req_daemon_032_a_chat_standing_by_is_carried_on_by_another_agent() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let stands = Chat::resume(&home, &chat, "");
+    let given = json!({"resume": chat, "task": "recall", "agent": "talker/other:low"});
+    let mut again = Chat::with(&home, given);
+    assert_ne!(again.slot, stands.slot);
+    assert_eq!(again.between(), "echo one");
+    assert_eq!(home.get(&chat)["agent"], json!("talker/other:low"));
+}
+
+/// REQ-DAEMON-032: one agent spelled in two ways is one, which the host standing by goes on with.
+#[test]
+fn req_daemon_032_an_agent_spelled_otherwise_is_the_same() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let given = json!({"agent": "talker/o", "chat": chat});
+    home.client().does("chat.agent", given);
+    let mut stands = Chat::resume(&home, &chat, "");
+    let given = json!({"resume": chat, "task": "recall", "agent": "tlk/o:auto"});
+    assert_eq!(Chat::with(&home, given).slot, stands.slot);
+    assert_eq!(stands.between(), "");
+    assert_eq!(stands.between(), "echo one");
+}
+
+/// REQ-DAEMON-032: the first turn of a chat that stood by is a turn going, as any other is.
+#[test]
+fn req_daemon_032_the_turn_that_carries_a_chat_on_is_going() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let mut stands = Chat::resume(&home, &chat, "");
+    stands.between();
+    stands.say("wait");
+    stands.hears("text");
+    let (code, why) = refused(&stands.calls("chat.move", json!({"env": "local/~"})));
+    assert_eq!(code, 409, "{why}");
+    assert!(why.contains("a turn is open"), "{why}");
+    let going = home.client().does("hosts.running", json!({}))["running"].clone();
+    let mut held = going.as_array().unwrap().iter();
+    let held = held.find(|one| one["slot"] == stands.slot);
+    assert_eq!(held.unwrap()["turn"], json!("running"), "{going}");
+    stands.say("a word");
+    assert_eq!(stands.between(), "heard a word");
+}
+
+/// REQ-DAEMON-032: a chat stopped as it is taken to another model takes no turn for what was
+/// said, which said again it does.
+#[test]
+fn req_daemon_032_a_chat_is_stopped_as_its_model_is_changed() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    let given = json!({"chat": chat.chat, "agent": "talker/slow:high"});
+    home.client().does("chat.agent", given);
+    chat.say("echo two");
+    chat.hears("text");
+    assert_eq!(chat.calls("chat.stop", json!({}))["result"], json!({}));
+    assert_eq!(chat.between(), "That turn was stopped.");
+    assert_eq!(home.prompts().last().unwrap(), "/model slow");
+    let given = json!({"chat": chat.chat, "agent": "talker/m:high"});
+    home.client().does("chat.agent", given);
+    assert_eq!(chat.answered("recall"), "echo one");
+}
+
+/// REQ-DAEMON-032: two who carry one chat on at once are answered the one host.
+#[test]
+fn req_daemon_032_two_who_carry_a_chat_on_are_answered_one_host() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let given = json!({"workspace": home.workspace(), "resume": chat, "task": ""});
+    let slots: Vec<Value> = std::thread::scope(|scope| {
+        let asking: Vec<_> = (0..4)
+            .map(|_| {
+                scope.spawn(|| home.client().does("chat.start", given.clone())["slot"].clone())
+            })
+            .collect();
+        asking.into_iter().map(|one| one.join().unwrap()).collect()
+    });
+    assert!(slots.iter().all(|one| *one == slots[0]), "{slots:?}");
+}
+
+/// REQ-DAEMON-032: a chat ended after its host went away is refused what is said to its slot.
+#[test]
+fn req_daemon_032_a_chat_that_ended_takes_nothing_more() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    chat.ends();
+    let says = |chat: &mut Chat| refused(&chat.calls("chat.say", json!({"text": "echo two"})));
+    let ended = "this chat has ended; carry it on with chat.start";
+    assert_eq!(says(&mut chat), (409, ended.to_owned()));
+    chat.leaves(&home);
+    let folded = "this chat has folded away; carry it on with chat.start";
+    assert_eq!(says(&mut chat), (409, folded.to_owned()));
+}
+
+/// REQ-DAEMON-016: what a chat cannot be started with is refused before anything is.
+#[test]
+fn req_daemon_016_a_start_that_cannot_be_is_refused_first() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let mut client = home.client();
+    let mut asks = |more: Value| {
+        let mut given = json!({"workspace": home.workspace(), "task": "echo no"});
+        for (name, one) in more.as_object().unwrap() {
+            given[name] = one.clone();
+        }
+        refused(&client.call("chat.start", given))
+    };
+    let named = |said: &str| said.to_owned();
+    assert_eq!(
+        asks(json!({})),
+        (400, named("an agent for the chat is named"))
+    );
+    let nothing = json!({"task": "", "agent": "talker/m"});
+    assert_eq!(
+        asks(nothing),
+        (400, named("a chat starts with something said"))
+    );
+    let (code, why) = asks(json!({"resume": "nothing"}));
+    assert_eq!(
+        (code, why.as_str()),
+        (
+            404,
+            format!("nothing is not a chat of {}.", home.workspace()).as_str()
+        )
+    );
+    let made = json!({"resume": chat, "worktree": true});
+    assert_eq!(
+        asks(made),
+        (400, named("a chat carried on works where it worked"))
+    );
+    let loose = json!({"agent": "talker/loose", "permission": "read-only"});
+    assert_eq!(asks(loose), (400, named("Nothing holds it to read-only.")));
+    let elsewhere = json!({"agent": "talker/m", "env": "local/no/such/place"});
+    assert_eq!(asks(elsewhere).0, 400);
+    let listed = home.client().does("chat.list", json!({}));
+    assert_eq!(listed["total"], json!(1), "{listed}");
+}
+
+/// REQ-DAEMON-001: chats are listed newest first, by what they are of and say, a page at a time.
+#[test]
+fn req_daemon_001_chats_are_listed_renamed_and_archived() {
+    let home = Home::new();
+    let one = home.had(&["echo one\nand more"]);
+    let two = home.had(&["echo two"]);
+    let list = |more: Value| -> (Vec<String>, i64) {
+        let said = home.client().does("chat.list", more);
+        let chats = said["chats"].as_array().unwrap().iter();
+        let names = chats.map(|one| one["id"].as_str().unwrap().to_owned());
+        (names.collect(), said["total"].as_i64().unwrap())
+    };
+    let (first, second) = (one.clone(), two.clone());
+    assert_eq!(list(json!({})), (vec![second.clone(), first.clone()], 2));
+    assert_eq!(list(json!({"limit": 1})), (vec![second.clone()], 2));
+    assert_eq!(
+        list(json!({"limit": 1, "offset": 1})),
+        (vec![first.clone()], 2)
+    );
+    assert_eq!(list(json!({"q": "AND MORE"})), (vec![first.clone()], 1));
+    assert_eq!(list(json!({"workspace": "/"})), (vec![], 0));
+    assert_eq!(list(json!({"workspace": home.workspace()})).1, 2);
+
+    let row = home.get(&one);
+    assert_eq!(row["title"], json!("echo one"));
+    assert_eq!(row["agent"], json!("talker/m:high"));
+    assert_eq!(row["model"], json!("m"));
+    let workspace = home.workspace();
+    assert_eq!(row["workspace"], json!(workspace));
+    assert_eq!(row["workdir"], json!(workspace));
+    let env = format!("local/{}", workspace.trim_start_matches('/'));
+    assert_eq!(row["env"], json!(env));
+    assert_eq!(row["folderless"], json!(false));
+    assert_eq!(row["permission"], json!("workspace-write"));
+    assert_eq!(row["sessions"].as_array().unwrap().len(), 1);
+    assert_eq!(row["sessions"][0]["backend"], json!("talker"));
+    assert_eq!(row["agents"][0]["role"], json!("assistant"));
+    assert_eq!(row["spent"]["output_tokens"], json!(3), "{row}");
+    assert_eq!(row["spent"]["tokens"], json!("3"));
+
+    let renamed = json!({"chat": one, "title": "  A  better\tname "});
+    let row = home.client().does("chat.rename", renamed);
+    assert_eq!(row["title"], json!("A better name"));
+    let blank = json!({"chat": one, "title": "  "});
+    let blank = refused(&home.client().call("chat.rename", blank));
+    assert_eq!(blank, (400, "A chat's title says something.".to_owned()));
+
+    let row = home.client().does("chat.archive", json!({"chat": one}));
+    assert_eq!(row["archived"], json!(true));
+    let written = home.written(&one).len();
+    home.client().does("chat.archive", json!({"chat": one}));
+    assert_eq!(home.written(&one).len(), written, "archived twice is once");
+    assert_eq!(list(json!({})), (vec![second], 1));
+    assert_eq!(list(json!({"archived": true})), (vec![first], 1));
+    let row = home.client().does("chat.unarchive", json!({"chat": one}));
+    assert_eq!(row["archived"], json!(false));
+
+    for method in ["get", "archive", "unarchive", "fork", "delete", "backup"] {
+        let said = home
+            .client()
+            .call(&format!("chat.{method}"), json!({"chat": "none"}));
+        assert_eq!(
+            refused(&said),
+            (404, "There is no chat none.".to_owned()),
+            "{method}"
+        );
+    }
+}
+
+/// REQ-DAEMON-037: a chat with no target to be backed up to is refused, and never said queued.
+#[test]
+fn req_daemon_037_a_chat_with_no_target_is_not_backed_up() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let said = home.client().call("chat.backup", json!({"chat": chat}));
+    let why = "There is no backup target: add one in Settings.";
+    assert_eq!(refused(&said), (409, why.to_owned()));
+    let to = json!({"chat": chat, "to": ["there", "nope", "there"]});
+    let none = "No backup target is named there, nope.";
+    let said = home.client().call("chat.backup", to);
+    assert_eq!(refused(&said), (400, none.to_owned()));
+}
+
+/// REQ-DAEMON-037: a chat goes to the targets of the settings as each says, once more by hand, and
+/// to those there are now as it is carried on.
+#[test]
+fn req_daemon_037_a_chat_is_backed_up_as_its_targets_say() {
+    let home = Home::new();
+    let target = |name: &str, policies: &str| {
+        let at = home.env.tmp.path().join(format!("{name}.git"));
+        std::fs::create_dir(&at).unwrap();
+        git(&at, &["init", "-q", "--bare"]);
+        format!(
+            "[[backup.targets]]\nname = \"{name}\"\nurl = \"{}\"\npolicies = [{policies}]\n",
+            at.display()
+        )
+    };
+    let (own, other) = (target("own", "\"end\""), target("other", "\"session\""));
+    let sets = |defaults: &str| {
+        let said =
+            format!("[chat]\ntitles = false\n[backup]\ndefaults = [{defaults}]\n{own}{other}");
+        std::fs::write(home.env.settings_toml(), said).unwrap();
+    };
+    let backed = |chat: &str, many: usize| {
+        let said = eventually("backed up", || {
+            let mut said = home.written(chat);
+            said.retain(|one| one["event"] == "backed");
+            (said.len() >= many).then_some(said)
+        });
+        let of = |one: &Value, name: &str| one[name].as_str().unwrap().to_owned();
+        let said = said.iter().map(|one| {
+            assert_eq!(one["ok"], json!(true), "{one}");
+            (of(one, "to"), of(one, "why"))
+        });
+        said.collect::<Vec<_>>()
+    };
+    let went = |to: &str, why: &str| (to.to_owned(), why.to_owned());
+    let kept = |name: &str| home.env.tmp.path().join(format!("{name}.git"));
+    let pushed = |name: &str| !git(&kept(name), &["branch", "--list"]).is_empty();
+    let holds = |name: &str, chat: &str| {
+        git(&kept(name), &["ls-tree", "-r", "--name-only", "main"]).contains(chat)
+    };
+
+    sets("\"own\"");
+    let chat = home.had(&["echo one"]);
+    assert_eq!(home.get(&chat)["backup"], json!(["own"]));
+    assert_eq!(backed(&chat, 1), [went("own", "end")]);
+    assert!(holds("own", &chat) && !pushed("other"));
+
+    let queued = home.client().does("chat.backup", json!({"chat": chat}));
+    assert_eq!(queued, json!({"queued": ["own"]}));
+    assert_eq!(backed(&chat, 2)[1], went("own", "manual"));
+
+    sets("\"other\"");
+    let mut again = Chat::resume(&home, &chat, "echo two");
+    again.between();
+    again.ends();
+    assert_eq!(backed(&chat, 3)[2], went("other", "session"));
+    assert!(holds("other", &chat));
+}
+
+/// REQ-DAEMON-001: a record that cannot be read is said so, and is no chat that is not there.
+#[test]
+fn req_daemon_001_a_record_that_cannot_be_read_is_503() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let record = home.record(&chat).join("chat.jsonl");
+    let said = std::fs::read_to_string(&record).unwrap();
+    std::fs::write(&record, said.replacen("\"usage\"", "\"usage", 1)).unwrap();
+    let said = home.client().call("chat.get", json!({"chat": chat}));
+    assert_eq!(refused(&said).0, 503, "{said}");
+    assert_eq!(said["error"]["data"]["unreadable"], json!(true));
+    let given = json!({"workspace": home.workspace(), "resume": chat, "task": "echo two"});
+    let said = home.client().call("chat.start", given);
+    assert_eq!(refused(&said).0, 503, "{said}");
+    assert_eq!(
+        home.client().does("chat.list", json!({}))["total"],
+        json!(0)
+    );
+}
+
+/// REQ-DAEMON-001: a chat is given another model or effort of its own harness, going or not.
+#[test]
+fn req_daemon_001_a_chat_is_given_another_model() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let gives = |agent: &str| {
+        let given = json!({"chat": chat, "agent": agent});
+        home.client().call("chat.agent", given)
+    };
+    let row = gives("talker/n:low")["result"].clone();
+    assert_eq!(
+        (&row["agent"], &row["model"]),
+        (&json!("talker/n:low"), &json!("n"))
+    );
+    let (code, _) = refused(&gives("nothing/n"));
+    assert_eq!(code, 400);
+
+    let mut again = Chat::resume(&home, &chat, "recall");
+    assert_eq!(again.between(), "echo one");
+    let last = home.last("session.open");
+    assert_eq!(last["agent"]["model"], json!("n"));
+
+    // While it is held: taken up ahead of its next turn, by the harness's own commands.
+    let row = gives("talker/o:high")["result"].clone();
+    assert_eq!(row["agent"], json!("talker/o:high"));
+    assert_eq!(again.answered("echo two"), "two");
+    let prompts = home.prompts();
+    let last = &prompts[prompts.len() - 3..];
+    assert_eq!(last, ["/model o", "/effort high", "echo two"]);
+
+    // As a line of the chat says it, which its record and the next chat here go by.
+    assert_eq!(again.answered("/model p"), "now p");
+    assert_eq!(home.get(&chat)["agent"], json!("talker/p:high"));
+    let settings = std::fs::read_to_string(home.env.settings_toml()).unwrap();
+    assert!(settings.contains("talker/p:high"), "{settings}");
+}
+
+/// REQ-DAEMON-001: a chat whose harness refuses to be moved to a model goes on with its own.
+#[test]
+fn req_daemon_001_a_model_that_cannot_be_opened_is_not_kept() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    // `/effort` is not told no rung at all, so the conversation is opened again.
+    let given = json!({"chat": chat.chat, "agent": "talker/none:auto"});
+    home.client().does("chat.agent", given);
+    let stays = "This chat goes on with m at high: There is no such model.\n\necho one";
+    assert_eq!(chat.answered("recall"), stays);
+    assert_eq!(home.get(&chat.chat)["agent"], json!("talker/m:high"));
+}
+
+/// REQ-DAEMON-016: a permission set is taken up from the next turn on, and one nothing can hold
+/// leaves the chat with the one it had, saying so.
+#[test]
+fn req_daemon_016_a_permission_is_changed_between_turns() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    let set = chat.calls("chat.set", json!({"permission": "read-only"}));
+    assert_eq!(set["result"], json!({}), "{set}");
+    assert_eq!(chat.answered("recall"), "echo one");
+    let last = home.last("session.open");
+    assert_eq!(last["permission"]["preset"], json!("read-only"));
+    assert!(last["carry_on"]["id"].is_string(), "{last}");
+    assert_eq!(home.get(&chat.chat)["permission"], json!("read-only"));
+    assert_eq!(refused(&chat.calls("chat.set", json!({}))).0, 400);
+}
+
+/// REQ-DAEMON-032: a chat standing by is not carried on under a permission nothing can hold it
+/// to, and stands by as it was.
+#[test]
+fn req_daemon_032_what_nothing_could_hold_leaves_a_chat_standing_by() {
+    let home = Home::new();
+    let given = json!({"agent": "talker/loose", "task": "echo one"});
+    let mut chat = Chat::with(&home, given);
+    chat.between();
+    chat.ends();
+    let name = chat.chat.clone();
+    let mut stands = Chat::resume(&home, &name, "");
+    stands.between();
+    stands.calls("chat.set", json!({"permission": "read-only"}));
+    let (code, why) = refused(&stands.calls("chat.say", json!({"text": "recall"})));
+    assert_eq!(
+        (code, why.as_str()),
+        (400, "Nothing holds it to read-only.")
+    );
+    assert_eq!(count(&home.written(&name), "reopened"), 0);
+    let given = json!({
+        "workspace": home.workspace(), "resume": name, "task": "recall",
+        "permission": "workspace-write",
+    });
+    home.client().does("chat.start", given);
+    assert_eq!(stands.between(), "echo one");
+}
+
+/// REQ-DAEMON-001: a fork goes on from a copy of the conversation, and leaves the first as it was.
+#[test]
+fn req_daemon_001_a_chat_is_forked_between_turns() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "wait");
+    chat.hears("text");
+    let named = json!({"chat": chat.chat});
+    let (code, why) = refused(&home.client().call("chat.fork", named.clone()));
+    let open = format!(
+        "Chat {} has a turn open; fork it once it is done.",
+        chat.chat
+    );
+    assert_eq!((code, why), (409, open));
+    chat.say("a word");
+    chat.between();
+
+    let fork = home.client().does("chat.fork", named)["chat"].clone();
+    let fork = fork.as_str().unwrap();
+    let row = home.get(fork);
+    assert_eq!(row["forked"], json!(chat.chat));
+    assert_eq!(row["state"], json!("resting"));
+    assert_eq!(row["spent"]["output_tokens"], json!(0));
+    let mut again = Chat::resume(&home, fork, "recall");
+    assert_eq!(again.between(), "wait");
+    assert_eq!(again.answered("echo more"), "more");
+    assert_eq!(chat.answered("recall"), "wait");
+}
+
+/// REQ-DAEMON-001: a chat between turns is ended and removed for good, and one with a turn open
+/// is left.
+#[test]
+fn req_daemon_001_a_chat_is_deleted_between_turns() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "wait");
+    chat.hears("text");
+    let named = json!({"chat": chat.chat});
+    let (code, why) = refused(&home.client().call("chat.delete", named.clone()));
+    let open = format!(
+        "Chat {} has a turn open; delete it once it is done.",
+        chat.chat
+    );
+    assert_eq!((code, why), (409, open));
+    chat.say("a word");
+    chat.between();
+    let record = home.record(&chat.chat);
+    assert_eq!(home.client().does("chat.delete", named.clone()), json!({}));
+    assert!(!record.exists());
+    assert_eq!(refused(&home.client().call("chat.get", named)).0, 404);
+}
+
+/// REQ-DAEMON-001: the directory made for a folderless chat goes with the last of what is of it.
+#[test]
+fn req_daemon_001_a_folderless_workspace_goes_with_its_chat() {
+    let home = Home::new();
+    let mut client = home.client();
+    let made = client.does("epic.attach", json!({"slot": "chat:", "scratch": true}));
+    let workspace = made["workspace"].as_str().unwrap().to_owned();
+    let mut chat = Chat::follows(&home, &workspace, made["slot"].as_str().unwrap());
+    drop(client);
+    let given = json!({
+        "workspace": workspace, "slot": chat.slot, "agent": "talker/m", "task": "echo one",
+    });
+    let started = home.client().does("chat.start", given);
+    let name = started["chat"].as_str().unwrap();
+    chat.between();
+    assert_eq!(home.get(name)["folderless"], json!(true));
+    chat.ends();
+    chat.leaves(&home);
+    home.client().does("chat.delete", json!({"chat": name}));
+    assert!(!std::path::Path::new(&workspace).exists());
+}
+
+/// REQ-DAEMON-001: a chat moved between turns works there from then on, and one that cannot be
+/// moved stays where it was.
+#[test]
+fn req_daemon_001_a_chat_is_moved_between_turns() {
+    let home = Home::new();
+    let there = home.env.workspace.join("there");
+    std::fs::create_dir(&there).unwrap();
+    let there = there.to_string_lossy().into_owned();
+    let env = format!("local/{}", there.trim_start_matches('/'));
+    let mut chat = Chat::start(&home, "wait");
+    chat.hears("text");
+    let open = chat.calls("chat.move", json!({"env": env}));
+    let why = "a turn is open; move the chat once it is done";
+    assert_eq!(refused(&open), (409, why.to_owned()));
+    chat.say("a word");
+    chat.between();
+
+    let nowhere = format!("{env}/nothing");
+    let (code, _) = refused(&chat.calls("chat.move", json!({"env": nowhere})));
+    assert_eq!(code, 409);
+    assert_eq!(chat.answered("where"), home.workspace());
+
+    let moved = chat.calls("chat.move", json!({"env": env}));
+    assert_eq!(moved["result"], json!({"env": env}), "{moved}");
+    assert_eq!(chat.answered("where"), there);
+    assert_eq!(chat.answered("recall"), "wait\nwhere\nwhere");
+    let row = home.get(&chat.chat);
+    assert_eq!((&row["env"], &row["workdir"]), (&json!(env), &json!(there)));
+    chat.ends();
+
+    // Carried on where it was moved to, or where it is told.
+    let mut again = Chat::resume(&home, &chat.chat, "where");
+    assert_eq!(again.between(), there);
+    again.ends();
+    let mut again = Chat::resume(&home, &chat.chat, "");
+    again.between();
+    let back = format!("local/{}", home.workspace().trim_start_matches('/'));
+    let given = json!({
+        "workspace": home.workspace(), "resume": chat.chat, "task": "where", "env": back,
+    });
+    let said = home.client().does("chat.start", given);
+    assert_eq!(said["slot"], json!(again.slot));
+    assert_eq!(again.between(), home.workspace());
+}
+
+/// REQ-DAEMON-001: a chat that could be opened neither where it was moved nor where it was goes on
+/// once it can be.
+#[test]
+fn req_daemon_001_a_move_that_fails_twice_does_not_end_a_chat() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    let there = home.env.workspace.join("there");
+    std::fs::create_dir(&there).unwrap();
+    let env = format!("local{}", there.display());
+    let shut = home.env.tmp.path().join(".talker/shut");
+    std::fs::create_dir_all(shut.parent().unwrap()).unwrap();
+    std::fs::write(&shut, "").unwrap();
+    let (code, why) = refused(&chat.calls("chat.move", json!({"env": env})));
+    assert_eq!(code, 409);
+    assert!(why.starts_with("The chat stays where it was: "), "{why}");
+    let why = chat.answered("recall");
+    assert_eq!(why, "That turn could not be taken: It is shut.");
+    std::fs::remove_file(shut).unwrap();
+    assert_eq!(chat.answered("recall"), "echo one");
+    assert_eq!(chat.answered("where"), home.workspace());
+}
+
+/// REQ-DAEMON-032: a start refused because the chat is going already does not move it.
+#[test]
+fn req_daemon_032_a_start_refused_moves_nothing() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    let there = home.env.workspace.join("there");
+    std::fs::create_dir(&there).unwrap();
+    let given = json!({
+        "workspace": home.workspace(), "resume": chat.chat, "task": "echo two",
+        "env": format!("local{}", there.display()),
+    });
+    let why = format!("{} is going on already", chat.chat);
+    let said = home.client().call("chat.start", given);
+    assert_eq!(refused(&said), (400, why));
+    assert_eq!(chat.answered("where"), home.workspace());
+}
+
+/// REQ-DAEMON-001: a chat that has only run a command of the person's is between turns.
+#[test]
+fn req_daemon_001_a_chat_begun_with_a_command_is_moved() {
+    let home = Home::new();
+    let there = home.env.workspace.join("there");
+    std::fs::create_dir(&there).unwrap();
+    let env = format!("local{}", there.display());
+    let mut chat = Chat::start(&home, "!pwd");
+    chat.between();
+    let moved = chat.calls("chat.move", json!({"env": env}));
+    assert_eq!(moved["result"], json!({"env": env}), "{moved}");
+    // The first turn is told what the command printed.
+    chat.answered("where");
+    assert_eq!(chat.answered("where"), there.to_string_lossy());
+}
+
+/// REQ-DAEMON-016: what a `!` command printed goes into the next turn of words, past a command of
+/// the harness's own.
+#[test]
+fn req_daemon_016_what_a_command_printed_is_carried_into_the_next_turn() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "!pwd");
+    chat.between();
+    let shell = chat.seen.iter().find(|one| one["type"] == "shell");
+    let shell = shell.unwrap();
+    assert_eq!(shell["command"], json!("pwd"));
+    assert_eq!(shell["status"], json!(0), "{shell}");
+    assert!(home.prompts().is_empty());
+    assert_eq!(chat.answered("/echo first"), "/echo first");
+    chat.answered("echo second");
+    chat.answered("echo third");
+    let prompts = home.prompts();
+    assert_eq!(prompts[0], "/echo first");
+    let ran = format!(
+        "<bash-input>pwd</bash-input>\n<bash-stdout>{}</bash-stdout><bash-stderr></bash-stderr>\n\
+         echo second",
+        home.workspace()
+    );
+    assert_eq!(prompts[1], ran);
+    assert_eq!(prompts[2..], ["echo third"]);
+}
+
+/// REQ-DAEMON-016: a model and a permission given together, neither of which can be, leave the
+/// chat with those it had, saying so of each.
+#[test]
+fn req_daemon_016_a_model_and_a_permission_that_cannot_be_leave_a_chat_as_it_was() {
+    let home = Home::new();
+    let given = json!({"agent": "talker/loose:high", "task": "echo one"});
+    let mut chat = Chat::with(&home, given);
+    chat.between();
+    let given = json!({"chat": chat.chat, "agent": "talker/none:auto"});
+    home.client().does("chat.agent", given);
+    chat.calls("chat.set", json!({"permission": "read-only"}));
+    let said = "This chat goes on with loose at high: There is no such model.\n\n\
+                The permission stays workspace-write: Nothing holds it to read-only.\n\n\
+                echo one";
+    assert_eq!(chat.answered("recall"), said);
+    let row = home.get(&chat.chat);
+    assert_eq!(
+        (&row["agent"], &row["permission"]),
+        (&json!("talker/loose:high"), &json!("workspace-write"))
+    );
+}
+
+/// REQ-DAEMON-016: a line of the chat is the harness's, a frontend's, or words, as its catalogue
+/// says, and one it cannot take is refused.
+#[test]
+fn req_daemon_016_what_a_line_of_a_chat_is() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    assert_eq!(chat.answered("/echo hello"), "/echo hello");
+    let last = home.last("turn.start");
+    assert_eq!(last["native"], json!(true));
+    let mut say = |text: &str| refused(&chat.calls("chat.say", json!({ "text": text })));
+    let served = "/login cannot be said here: /login is served only by the harness's own \
+                  interactive interface";
+    assert_eq!(say("/login"), (400, served.to_owned()));
+    let none = "/nope cannot be said here: no such command: /nope";
+    assert_eq!(say("/nope"), (400, none.to_owned()));
+    let hmz = "/clear is served by the frontend, not said to the chat";
+    assert_eq!(say("/clear"), (400, hmz.to_owned()));
+}
+
+/// REQ-DAEMON-016: a new chat is titled by a conversation of its own beside it, which a title set
+/// outranks.
+#[test]
+fn req_daemon_016_a_title_is_generated_beside_the_chat() {
+    let home = Home::set("");
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    let row = eventually("titled", || {
+        Some(home.get(&chat.chat)).filter(|one| one["title"] != "echo one")
+    });
+    assert_eq!(row["title"], json!("A Generated Title"));
+    assert_eq!(row["sessions"].as_array().unwrap().len(), 1, "{row}");
+    let asked = home.heard().into_iter();
+    let asked: Vec<_> = asked
+        .filter(|one| one["method"] == "session.open")
+        .map(|one| one["params"].clone())
+        .filter(|one| one["permission"]["preset"] == "read-only")
+        .collect();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0]["agent"]["effort"], json!("low"));
+    assert_eq!(
+        asked[0]["agent"]["name"],
+        json!(format!("title-{}", chat.chat))
+    );
+    assert_eq!(asked[0]["sessions"], json!(null));
+    chat.answered("echo two");
+    let sum = chat.ends();
+    assert_eq!(sum["how"], json!("stopped"));
+    let row = home.stands(&chat.chat, "resting");
+    assert_eq!(row["spent"]["output_tokens"], json!(6), "{row}");
+}
+
+/// REQ-DAEMON-001: a session the harness had of its own is listed, and goes on in a chat made
+/// from a copy of it.
+#[test]
+fn req_daemon_001_a_session_of_the_harness_is_made_a_chat() {
+    let home = Home::new();
+    let logs = home.env.tmp.path().join(".talker/logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    let first = json!({"cwd": home.workspace(), "title": "Of its own", "model": "m"});
+    let said = json!({"prompt": "echo before"});
+    std::fs::write(logs.join("own-1.jsonl"), format!("{first}\n{said}\n")).unwrap();
+    let elsewhere = json!({"cwd": "/elsewhere", "title": "Not here"});
+    std::fs::write(logs.join("own-2.jsonl"), format!("{elsewhere}\n")).unwrap();
+
+    let workspace = json!({"workspace": home.workspace()});
+    let listed = home.client().does("chat.harness.list", workspace.clone());
+    assert_eq!(listed["total"], json!(1), "{listed}");
+    let row = &listed["sessions"][0];
+    assert_eq!(
+        (&row["id"], &row["harness"]),
+        (&json!("own-1"), &json!("talker"))
+    );
+    assert_eq!(row["continuable"], json!(true));
+    assert_eq!(row["began"], json!("1970-01-01T00:00:01.500000+00:00"));
+
+    let of = |session: &str| json!({"workspace": home.workspace(), "harness": "talker", "session": session});
+    let got = home.client().does("chat.harness.get", of("own-1"));
+    assert_eq!(&got, row);
+    let (code, why) = refused(&home.client().call("chat.harness.get", of("own-2")));
+    let none = format!("There is no talker session own-2 of {}.", home.workspace());
+    assert_eq!((code, why), (404, none));
+
+    let chat = home.client().does("chat.harness.adopt", of("own-1"))["chat"].clone();
+    let chat = chat.as_str().unwrap();
+    let row = home.get(chat);
+    assert_eq!(row["adopted"], json!("talker:own-1"));
+    assert_eq!(row["title"], json!("Of its own"));
+    assert_eq!(row["agent"], json!("talker/m:auto"));
+    let mut again = Chat::resume(&home, chat, "recall");
+    assert_eq!(again.between(), "echo before");
+    // Of a chat now, and no longer the harness's own.
+    let listed = home.client().does("chat.harness.list", workspace);
+    assert_eq!(listed["total"], json!(0), "{listed}");
+}
+
+/// Git in one directory, by nobody's settings.
+fn git(at: &Path, said: &[&str]) -> String {
+    let mut git = Command::new("git");
+    git.args(["-c", "user.name=Ada", "-c", "user.email=a@example.com"]);
+    git.args(["-c", "commit.gpgsign=false"]);
+    git.env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1");
+    let ran = git.args(said).current_dir(at).output().unwrap();
+    assert!(ran.status.success(), "{said:?}: {ran:?}");
+    String::from_utf8(ran.stdout).unwrap().trim_end().to_owned()
+}
+
+/// REQ-DAEMON-001: a chat started in a worktree works in one of its own, goes on there once it is
+/// carried on, and leaves it where it is once it is deleted.
+#[test]
+fn req_daemon_001_a_chat_in_a_worktree_works_there_and_returns_there() {
+    let home = Home::new();
+    let project = home.env.workspace.clone();
+    git(&project, &["init", "-q", "-b", "main"]);
+    std::fs::write(project.join("kept"), "kept\n").unwrap();
+    git(&project, &["add", "-A"]);
+    git(&project, &["commit", "-q", "-m", "one"]);
+
+    let given = json!({"agent": "talker/m", "task": "where", "worktree": true});
+    let mut chat = Chat::with(&home, given);
+    let worktree = chat.between();
+    let row = home.get(&chat.chat);
+    assert_eq!(row["workdir"], json!(worktree));
+    assert_eq!(row["workspace"], json!(home.workspace()));
+    assert_ne!(worktree, home.workspace());
+    let at = Path::new(&worktree);
+    assert!(at.join("kept").is_file());
+    let head = |at: &Path| git(at, &["rev-parse", "HEAD"]);
+    assert_eq!(head(at), head(&project));
+    assert_eq!(git(at, &["rev-parse", "--abbrev-ref", "HEAD"]), "HEAD");
+    chat.ends();
+    home.stands(&chat.chat, "resting");
+
+    let mut again = Chat::resume(&home, &chat.chat, "where");
+    assert_eq!(again.between(), worktree);
+    again.ends();
+    home.stands(&chat.chat, "resting");
+    let record = home.record(&chat.chat);
+    let gone = home
+        .client()
+        .does("chat.delete", json!({"chat": chat.chat}));
+    assert_eq!(gone, json!({}));
+    assert!(!record.exists());
+    let listed = git(&project, &["worktree", "list", "--porcelain"]);
+    assert_eq!(listed.matches("worktree ").count(), 2, "{listed}");
+    assert!(at.join("kept").is_file());
+}
+
+/// REQ-DAEMON-001: a worktree of what is no repository is refused, with nothing begun.
+#[test]
+fn req_daemon_001_a_worktree_of_no_repository_is_refused() {
+    let home = Home::new();
+    let given = json!({
+        "workspace": home.workspace(), "agent": "talker/m", "task": "echo", "worktree": true,
+    });
+    let (code, why) = refused(&home.client().call("chat.start", given));
+    assert_eq!(code, 400);
+    assert!(why.contains("git"), "{why}");
+    assert_eq!(
+        home.client().does("chat.list", json!({}))["total"],
+        json!(0)
+    );
+    assert!(home.prompts().is_empty());
+}
+
+/// REQ-DAEMON-016: a `!` command opens no turn: while one runs there is none to stop, and the
+/// chat is forked as between any two.
+#[test]
+fn req_daemon_016_a_command_that_runs_is_no_turn() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    chat.say("!touch began; while [ ! -e landed ]; do sleep 0.05; done");
+    let began = home.env.workspace.join("began");
+    eventually("the command run", || began.exists().then_some(()));
+
+    let status = chat.calls("hosts.status", json!({}));
+    assert_eq!(status["result"]["turn"], json!("done"), "{status}");
+    let why = "no turn is open, so there is nothing to stop";
+    let stopped = chat.calls("chat.stop", json!({}));
+    assert_eq!(refused(&stopped), (409, why.to_owned()));
+    let moved = chat.calls("chat.move", json!({"env": "local/"}));
+    assert_eq!(refused(&moved).0, 409);
+    let forked = home.client().does("chat.fork", json!({"chat": chat.chat}));
+    assert_ne!(forked["chat"], json!(chat.chat));
+
+    std::fs::write(home.env.workspace.join("landed"), "").unwrap();
+    chat.between();
+    assert!(chat.answered("still here").ends_with("\nstill here"));
+}
+
+/// REQ-DAEMON-001: a move that cannot be says that the chat stays where it was.
+#[test]
+fn req_daemon_001_a_move_that_cannot_be_says_where_the_chat_is() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    for env in ["local/~nobody/x", "local/no/such/place"] {
+        let moved = chat.calls("chat.move", json!({ "env": env }));
+        let (code, why) = refused(&moved);
+        assert_eq!(code, 409, "{why}");
+        assert!(why.starts_with("The chat stays where it was: "), "{why}");
+    }
+}
+
+/// REQ-DAEMON-001: an account nobody saved is no account to carry a chat on as.
+#[test]
+fn req_daemon_001_an_account_nobody_saved_is_refused() {
+    let home = Home::new();
+    let chat = home.had(&["echo Straße sperren"]);
+    let why = "the chat names no talker account called 'work'; make it on the accounts page of \
+               /settings";
+    let given = json!({"chat": chat, "agent": "talker@work/m"});
+    let said = home.client().call("chat.agent", given);
+    assert_eq!(refused(&said), (400, why.to_owned()));
+    let given = json!({"workspace": home.workspace(), "agent": "talker@work/m", "task": "echo"});
+    let said = home.client().call("chat.start", given);
+    assert_eq!(refused(&said), (400, why.to_owned()));
+    // Found whatever the cases of its letters.
+    let found = home.client().does("chat.list", json!({"q": "STRASSE"}));
+    assert_eq!(found["total"], json!(1), "{found}");
+}
+
+/// REQ-DAEMON-041: a chat is had at a virtual nous by its name: its turns walk it, its record says
+/// where it starts, and the workspace's next chat is offered it.
+#[test]
+fn req_daemon_041_a_chat_is_had_at_a_virtual_nous() {
+    let home = Home::new();
+    let mut client = home.client();
+    let graph = json!(["talker/gone:high", "talker/m:high"]);
+    client.does("nous.set", json!({"name": "smart", "graph": graph}));
+    let set = json!({"workspace": home.workspace(), "chat": "smart", "ai_chan": "smart"});
+    client.does("settings.set", set);
+
+    let mut chat = Chat::with(
+        &home,
+        json!({"agent": "smart", "task": "echo one", "remember": true}),
+    );
+    assert_eq!(chat.between(), "one");
+    assert_eq!(home.get(&chat.chat)["agent"], json!("talker/gone:high"));
+    let of = json!({"workspace": home.workspace()});
+    let kept = client.does("settings.get", of);
+    assert_eq!(kept["chat"], json!("smart"), "{kept}");
+    assert_eq!(kept["ai_chan"], json!("smart"), "{kept}");
+
+    let given = json!({"workspace": home.workspace(), "agent": "nobody", "task": "echo"});
+    let why = "-a 'assistant=nobody': 'nobody' is no nous written down";
+    assert_eq!(
+        refused(&client.call("chat.start", given)),
+        (400, why.to_owned())
+    );
+}

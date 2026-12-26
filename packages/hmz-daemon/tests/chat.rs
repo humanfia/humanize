@@ -19,6 +19,9 @@ struct Home {
 impl Home {
     fn new() -> Self {
         let env = IsolatedEnv::new();
+        // A conversation of its own titles a chat, whose prompt would be among those heard.
+        std::fs::create_dir_all(env.settings_toml().parent().unwrap()).unwrap();
+        std::fs::write(env.settings_toml(), "[chat]\ntitles = false\n").unwrap();
         let daemon = Some(env.spawn_foreground());
         let home = Self { daemon, env };
         let source = double("harness");

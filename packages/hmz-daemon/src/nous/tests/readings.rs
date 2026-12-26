@@ -8,7 +8,9 @@ use hmz_wire::harness::{Model, Usage};
 use super::*;
 use crate::accounts::Accounts;
 use crate::accounts::store::{Saved, Variables};
+use crate::catalogue::models::keep;
 use crate::nous::reading::Reader;
+use crate::nous::routes::starts;
 use crate::seam::Failure;
 use crate::seam::money::Counting;
 use crate::seam::reach::{self, Offered, Prices, Quote};
@@ -50,9 +52,9 @@ impl Home {
         Self { accounts, root }
     }
 
-    async fn reads(&self, roots: &[&str], prices: Option<Arc<dyn Prices>>) -> Reading {
+    async fn reads(&self, roots: &[&str]) -> Reading {
         let reader = Reader::over(self.accounts.clone(), FakeClock::new(true));
-        reader.read(roots, prices).await
+        reader.read(roots).await
     }
 
     fn was_asked(&self, harness: &str) -> bool {
@@ -107,8 +109,8 @@ impl Prices for Live {
 }
 
 /// Every nous a turn that is refused everywhere is taken at.
-fn taken(nous: &dyn reach::Nous, root: &str) -> Vec<String> {
-    let mut walk = nous.walk(root).unwrap();
+fn taken(nous: &dyn reach::Nous, root: &str, prices: Option<Arc<dyn Prices>>) -> Vec<String> {
+    let mut walk = nous.carries(root, &Picked::default(), prices).unwrap();
     let mut fault = None;
     let mut found = Vec::new();
     while let Step::Take(route) = walk.next(fault, false) {
@@ -127,13 +129,15 @@ async fn a_reading_prices_what_it_balances_by_cost() {
     let home = Home::new(CHEAPEST);
     let by_cost = ["two/n:high", "one/m", "two/half"];
     let lists: [Arc<dyn Prices>; 2] = [Arc::new(List), Arc::new(Live)];
+    let reading = home.reads(&["v"]).await;
     for prices in lists {
-        let reading = home.reads(&["v"], Some(prices)).await;
-        assert_eq!(taken(&reading, "v"), by_cost);
+        assert_eq!(taken(&reading, "v", Some(prices)), by_cost);
     }
     // Nothing is known to be cheaper where there is no list.
-    let reading = home.reads(&["v"], None).await;
-    assert_eq!(taken(&reading, "v"), ["one/m", "two/half", "two/n:high"]);
+    assert_eq!(
+        taken(&reading, "v", None),
+        ["one/m", "two/half", "two/n:high"]
+    );
 }
 
 /// Only the drivers a turn may need are asked, those of the roots among them, whatever name a
@@ -141,9 +145,9 @@ async fn a_reading_prices_what_it_balances_by_cost() {
 #[tokio::test]
 async fn a_reading_asks_only_the_drivers_it_needs() {
     let home = Home::new("[nous.v]\ngraph = \"two/n\"\n");
-    home.reads(&["uno@work/m:high"], None).await;
+    home.reads(&["uno@work/m:high"]).await;
     assert!(home.was_asked("one") && !home.was_asked("two"));
-    let reading = home.reads(&["v", "uno@work/m:high"], None).await;
+    let reading = home.reads(&["v", "uno@work/m:high"]).await;
     assert!(home.was_asked("two") && !home.was_asked("three"));
     let routes = reach::Nous::routes(&reading, "uno@work/m:high").unwrap();
     let shown = |one: &reach::Route| {
@@ -152,9 +156,12 @@ async fn a_reading_asks_only_the_drivers_it_needs() {
     };
     let shown: Vec<_> = routes.iter().map(shown).collect();
     assert_eq!(shown, ["one work m high"]);
-    assert_eq!(taken(&reading, "v"), ["two/n"]);
-    let refused = reach::Nous::walk(&reading, "nobody").err().unwrap();
+    assert_eq!(taken(&reading, "v", None), ["two/n"]);
+    let refused = reach::Nous::entry(&reading, "nobody").err().unwrap();
     assert_eq!(refused.message, "'nobody' is no nous written down");
+    // A turn of a conversation whose nous was taken away meanwhile comes to nowhere, as it does
+    // for one that names no agent.
+    assert!(taken(&reading, "nobody", None).is_empty());
 }
 
 /// What a turn is run as, by any name of its harness.
@@ -195,20 +202,38 @@ async fn an_account_is_found_by_whoever_takes_a_turn() {
 #[test]
 fn an_offer_is_what_was_kept_of_the_account() {
     let home = Home::new("");
-    let models: &dyn reach::Models = &home.accounts.catalogue;
+    let models: &dyn reach::Models = &*home.accounts;
     assert_eq!(models.offered("one", "work"), None);
     let said = vec![Model {
         name: "m".to_owned(),
         efforts: vec!["high".to_owned()],
         swarms: Some(false),
     }];
-    home.accounts.catalogue.keep("one", "work", &said).unwrap();
-    let asked = home.accounts.catalogue.asked("one", "work")[..10].to_owned();
+    let places = home.accounts.store.places();
+    let at = std::time::UNIX_EPOCH + Duration::from_secs(1_790_000_000);
+    keep(places, "one", "work", Some(said.clone()), at).unwrap();
     let offered = Offered {
         models: said,
-        asked,
+        asked: "2026-09-21".to_owned(),
     };
     assert_eq!(models.offered("one", "work"), Some(offered));
     assert_eq!(models.offered("one", ""), None);
     assert_eq!(models.offered("two", "work"), None);
+}
+
+/// An agent named by a word alone is the virtual nous written under it, and nothing else is.
+#[test]
+fn a_word_names_the_nous_written_under_it() {
+    let home = Home::new(
+        "[nous.smart]\ngraph = \"on\"\n[nous.on]\ngraph = [\"uno@work/m:high\", \"two/n\"]\n",
+    );
+    let places = home.accounts.store.places();
+    let (name, agent) = starts(places, " smart ").unwrap();
+    assert_eq!(name, "smart");
+    let agent = [agent.harness, agent.provider, agent.model, agent.effort];
+    assert_eq!(agent, ["one", "work", "m", "high"]);
+    for word in ["other", ""] {
+        let why = format!("'{word}' is no nous written down");
+        assert_eq!(starts(places, word), Err(why));
+    }
 }

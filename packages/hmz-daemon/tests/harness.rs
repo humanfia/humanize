@@ -20,6 +20,9 @@ struct Chat {
 
 fn home() -> (IsolatedEnv, DaemonGuard, RpcClient) {
     let env = IsolatedEnv::new();
+    // A conversation of its own titles a chat, whose turn would be among those heard.
+    std::fs::create_dir_all(env.settings_toml().parent().unwrap()).unwrap();
+    std::fs::write(env.settings_toml(), "[chat]\ntitles = false\n").unwrap();
     let daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
     assert!(client.hello().get("result").is_some());
@@ -221,4 +224,34 @@ fn inv_daemon_007_no_driver_runs_in_the_daemon() {
     let all = std::fs::read_dir("/proc").unwrap().flatten();
     let all = all.filter(|one| drives(&one.file_name().to_string_lossy()));
     assert_eq!(all.count(), 1);
+}
+
+/// REQ-DAEMON-041, REQ-DAEMON-043: a nous set between two turns of a chat is what the next one
+/// goes by.
+#[test]
+fn req_daemon_043_a_nous_set_between_two_turns_is_gone_by() {
+    let mut chat = Chat::start("echo hello");
+    assert_eq!(chat.hears("result"), "hello");
+    chat.between();
+    let turns = |chat: &mut Chat, said: &str| {
+        let before = chat.heard("turn.start").len();
+        chat.say(said);
+        chat.hears("failed");
+        chat.between();
+        chat.heard("turn.start").len() - before
+    };
+    let fails =
+        "do [{\"fail\": \"HarnessRefused\", \"why\": \"no\", \"data\": {\"fault\": \"refused\"}}]";
+    assert_eq!(turns(&mut chat, fails), 1);
+    let set = json!({"name": "double/m:high", "tries": 0, "then": ["double/m:low"]});
+    chat.client.does("nous.set", set);
+    assert_eq!(turns(&mut chat, fails), 2);
+    let last = chat.heard("turn.start").pop().unwrap();
+    assert_ne!(
+        last["session_id"],
+        chat.heard("turn.start")[0]["session_id"]
+    );
+    chat.client
+        .does("nous.clear", json!({"name": "double/m:high"}));
+    assert_eq!(turns(&mut chat, fails), 1);
 }
