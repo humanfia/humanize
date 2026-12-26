@@ -98,7 +98,8 @@ async fn req_daemon_043_a_nous_spent_fails_with_the_last_failure() {
     assert_eq!(failed.message, "it was throttled");
     assert_eq!(failed.fields["fault"], "throttled");
     assert!(!failed.fields["fix"].as_str().unwrap().is_empty());
-    assert_eq!(bench.said("failed"), ["it was throttled"]);
+    // Whoever follows the run is not told: a flow may get over it.
+    assert_eq!(bench.said("failed"), [""; 0]);
     assert_eq!(bench.heard.all().last().unwrap().0, "ends");
     // The session is where it was, and takes another.
     assert_eq!(bench.turn(&session, "echo on").await, text("on"));

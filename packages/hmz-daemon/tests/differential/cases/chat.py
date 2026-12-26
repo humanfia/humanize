@@ -177,7 +177,12 @@ def kept(on: Side) -> None:
     client.call("chat.list", workspace=where)
 
 
-@case()
+@case(
+    differs={
+        r"/calls/34/error/(code|message)": "409 where no target is set, whichever is named "
+        "(REQ-DAEMON-037), where Python has 400 for the name"
+    }
+)
 def refused(on: Side) -> None:
     client = on.start()
     where = str(on.project)
@@ -296,6 +301,7 @@ def queued(on: Side) -> None:
     client.call("chat.say", **at, text="first")
     client.call("chat.say", **at, text="second")
     (on.project / "go").touch()
+    client.until(listens)
     client.until(listens)
     client.call("chat.say", **at, text="")
     client.until(ended)
