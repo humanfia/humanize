@@ -222,9 +222,9 @@ async def fenced(env, beside, agents):
 
 
 async def waits(env, beside, agents):
+    Path("up").touch()
     tree = await env.derive_worktree(dir="../tree")
     under = await env.derive_subdir(subdir="sub")
-    Path("up").touch()
     while not Path("go").exists():
         await asyncio.sleep(0.02)
     return [str(tree.workdir), str(under.workdir)]
@@ -373,7 +373,10 @@ def terminals(on: Side) -> None:
     screens = []
     for one in envs:
         at = {"sub": sub, "env": one["id"]}
-        client.call("env.list", **at, path=".")
+        for listed in client.call("env.list", **at, path=".")["entries"]:
+            if listed["kind"] == "dir":
+                # Whatever its file system says of it.
+                listed["size"] = "int"
         client.call("env.git.status", **at)
         term = client.call("env.term.open", **at, cols=90, rows=25)["term"]
         said = 'echo "<$(pwd)|$(stty size)|$TERM|$(tty | cut -c1-8)>"; exit 7\r'
@@ -381,11 +384,11 @@ def terminals(on: Side) -> None:
         client.call("env.term.input", sub=sub, term=term, data=data)
         wrote: list[str] = []
 
-        def over(one: dict[str, Any], wrote: list[str] = wrote) -> bool:
+        def exits(one: dict[str, Any], wrote: list[str] = wrote) -> bool:
             wrote += [one["data"]] if one["type"] == "term" else ()
             return one["type"] == "term_exit"
 
-        client.until(over)
+        client.until(exits)
         screen = b"".join(base64.b64decode(one) for one in wrote).decode()
         screens.append(re.findall(r"^<(/.*)>\r?$", screen, re.MULTILINE))
         client.call("env.term.list", **at)

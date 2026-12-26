@@ -77,7 +77,7 @@
       "kind": "dir",
       "mtime": "<float>",
       "name": "sub",
-      "size": 10
+      "size": 6
      },
      {
       "kind": "file",
@@ -647,21 +647,6 @@
     "board": {
      "items": null,
      "type": "board"
-    },
-    "calls": {
-     "calls": [
-      {
-       "depth": 1,
-       "done": null,
-       "id": 0,
-       "name": "worked",
-       "parent": null,
-       "ref": "worked:worked",
-       "since": "<float>",
-       "total": null
-      }
-     ],
-     "type": "calls"
     },
     "claims": {
      "claims": {},

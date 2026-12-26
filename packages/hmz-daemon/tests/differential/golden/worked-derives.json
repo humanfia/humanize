@@ -621,21 +621,6 @@
      "items": null,
      "type": "board"
     },
-    "calls": {
-     "calls": [
-      {
-       "depth": 1,
-       "done": null,
-       "id": 0,
-       "name": "worked",
-       "parent": null,
-       "ref": "worked:worked",
-       "since": "<float>",
-       "total": null
-      }
-     ],
-     "type": "calls"
-    },
     "claims": {
      "claims": {},
      "type": "claims"
@@ -735,7 +720,7 @@
         "scratch",
         "temp_clone"
        ],
-       "chain": "workspace#worktree(,)",
+       "chain": "workspace#worktree(main,../named)",
        "declared": [
         "files",
         "shell",
@@ -753,13 +738,13 @@
         "gpu_memory": "<int>",
         "memory": "<int>"
        },
-       "id": "1:local@<root>/project#worktree(,)",
+       "id": "1:local@<root>/project#worktree(main,../named)",
        "open": true,
        "parent": "1:local@<root>/project",
        "provider": "",
        "role": "workspace",
        "run": 1,
-       "workdir": "<root>/state/hmz/envs/project-<hex 3>/worktrees/head-<hex 4>"
+       "workdir": "<root>/named"
       }
      ],
      "type": "envs"
