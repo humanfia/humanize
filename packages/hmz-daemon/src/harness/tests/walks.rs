@@ -341,6 +341,31 @@ async fn req_daemon_043_a_harness_not_installed_fails_the_turn_there() {
     }
 }
 
+/// REQ-DAEMON-043: a harness that works nowhere has no shell for a program of the flow's, whether or
+/// not its manifest says so, and takes no turn of an agent offered one.
+#[tokio::test]
+async fn req_daemon_043_a_route_with_no_shell_is_passed_over() {
+    let steps = [take(HERE), take("called/n"), take(HERE)];
+    let mut bench = Bench::new().walked(book(&[(HERE, &steps)]));
+    bench.means.accounts = Some(Arc::new(Saved));
+    bench.installs("called", |said| said + "environment = false\n");
+    let tool = Tool {
+        name: "look".into(),
+        description: String::new(),
+        parameters: json!({}),
+        cli: true,
+        call: Arc::new(turns::Says),
+    };
+    let opening = Opening {
+        tools: vec![tool],
+        ..bench.opening()
+    };
+    let session = bench.agent(HERE).await.open(opening).await.unwrap();
+    let prompt = does(json!([[failing("missing")], [{"say": "after all"}]]));
+    assert_eq!(bench.turn(&session, &prompt).await, text("after all"));
+    assert!(bench.asked("called", "session.open").is_empty());
+}
+
 /// A nous that comes to no agent at all fails as a harness that is missing.
 #[tokio::test]
 async fn a_nous_of_no_agent_here_says_so() {
