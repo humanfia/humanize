@@ -43,7 +43,11 @@ def _says(message: str) -> None:
 
 
 def lost() -> list[str]:
-    """The distributions of Humanize here that have not every module they were installed with.
+    """The distributions of this release that have not every module they were installed with.
+
+    Those of another release than `hmz` are what an upgrade left, as pip leaves whatever is no
+    longer needed: their files are another's now or nobody's, and putting them back would put
+    old ones over those of this release.
 
     One that keeps no record of its files, as Linux distributions install them, is not judged,
     nor is what one put outside `hmz/`: whoever packages it may keep a program elsewhere.
@@ -54,10 +58,16 @@ def lost() -> list[str]:
     import csv
     from importlib.metadata import distributions
 
+    ours = [
+        (name, one)
+        for one in distributions()
+        if (name := one.metadata["Name"] or "") == "hmz" or name.startswith("hmz-")
+    ]
+    # The first, as that is the one imported where there are more.
+    release = next((one.version for name, one in ours if name == "hmz"), None)
     found: set[str] = set()
-    for one in distributions():
-        name = one.metadata["Name"] or ""
-        if name != "hmz" and not name.startswith("hmz-"):
+    for name, one in ours:
+        if release is not None and one.version != release:
             continue
         # Read rather than asked for: `files` leaves out what is missing.
         for at, *_ in csv.reader((one.read_text("RECORD") or "").splitlines()):
@@ -79,6 +89,7 @@ def mends(broken: list[str]) -> str:
     """
     import importlib.util
     import shlex
+    import sysconfig
     from pathlib import Path
 
     prefix = Path(sys.prefix)
@@ -90,6 +101,12 @@ def mends(broken: list[str]) -> str:
         line = [sys.executable, "-m", "pip", "install", "--force-reinstall"]
     else:
         line = ["uv", "pip", "install", "--python", sys.executable, "--reinstall"]
+    # As pip and uv both ask, where the system manages this Python and no environment is made.
+    if (
+        sys.prefix == sys.base_prefix
+        and Path(sysconfig.get_path("stdlib"), "EXTERNALLY-MANAGED").is_file()
+    ):
+        line.append("--break-system-packages")
     return shlex.join([*line, "--no-deps", *broken])
 
 

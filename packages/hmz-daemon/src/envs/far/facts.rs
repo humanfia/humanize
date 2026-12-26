@@ -132,7 +132,7 @@ pub async fn asked(anchor: &Arc<Anchor>) -> Result<String, Trouble> {
         }
     };
     let Ok(ended) = tokio::time::timeout(WITHIN, reading).await else {
-        let _ = exec.kills().await;
+        let _ = exec.signals(libc::SIGKILL).await;
         let why = format!("/bin/sh took longer than {}s", WITHIN.as_secs());
         return Err(Trouble::says(Errno::ETIMEDOUT as i32, why));
     };

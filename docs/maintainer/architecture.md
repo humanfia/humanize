@@ -28,7 +28,7 @@ have the rest.
 | `tests/` | The single root test directory ([where a test goes](tests.md)): `tests/support/` holds shared test infrastructure (`daemons.py`, `homes.py`, `standing.py`, `held.py`, `unit.py`, `integration.py`, `flows/`, doubles); `tests/integration/` holds cross-package integration tests and workspace-level governance tests; `tests/e2e/` holds end-to-end tests (real agents on real tasks, Playwright web tests in `tests/e2e/web/`, docs picture scenes in `tests/e2e/docs/`, example drivers in `tests/e2e/envdrivers/` and `tests/e2e/harnessdrivers/`), never run in CI. Single-package unit and integration tests live inside each `packages/<pkg>/tests/` |
 | `Cargo.toml` | The Cargo workspace of `packages/hmz-coganchor`, `packages/hmz-connector`, `packages/hmz-daemon`, `packages/hmz-wire` and `packages/hmz-desktop/src-tauri`: one `Cargo.lock`, one `target/`, and the profiles each is released with |
 | `docs/` | The documentation site |
-| `tools/` | Scripts: the CLI reference's writer, protocol version sync, and `daemon_wheel.py`, which puts a built `hmz-daemon` into its platform's wheel |
+| `tools/` | Scripts: `cli_reference.py`, the CLI reference's writer; `protocol_versions.py`, protocol version sync; `wire_shapes.py`, which writes what stands where in a contract's messages into the Python that speaks it; and `daemon_wheel.py`, which puts a built `hmz-daemon` into its platform's wheel |
 | `pyproject.toml`, `uv.lock`, `conftest.py` | The uv workspace of the 9 PyPI packages under `packages/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree; and `conftest.py`, which loads `tests/support/{daemons,homes,unit,integration}.py` for `packages/*/tests/` and `tests/` |
 | `package.json`, `pnpm-workspace.yaml` | The pnpm workspace of `packages/hmz-sdk-javascript`, `packages/hmz-web`, `packages/hmz-desktop` and `docs/`, on one `pnpm-lock.yaml` |
 
@@ -379,9 +379,9 @@ stylesheets, served as they are, speaking JSON-RPC to daemons over WebSocket or 
   `i18n/en.json` holds every text the page says, as itself or as its plural forms
   `{ "one": …, "other": … }`, and `i18n/zh-Hans.json` and `i18n/zh-Hant.json` what each is in
   them. A key that begins with `//` is a note to whoever edits the file, which nothing looks up.
-  `i18n.js` fetches English and the page's language as it loads; the command line, daemon, and
-  terminal interface each carry their own private i18n JSON catalogs (`_internal/words`), and
-  `tests/integration/test_core_words.py` holds them to the page's calls. Names stay
+  `i18n.js` fetches English and the page's language as it loads; the command line and the
+  terminal interface each carry JSON catalogs of their own (`_internal/words/`).
+  `tests/integration/test_core_words.py` holds every catalog to what is said. Names stay
   in Latin script: Humanize, Ai-chan, Nous, Epic, Flow, Flowverse, Harness, Daemon, Exomyth,
   Agent, Worktree, and every harness and model. `packages/hmz-web/tests/i18n.test.mjs` holds
   the catalogs to the source.
@@ -390,7 +390,7 @@ stylesheets, served as they are, speaking JSON-RPC to daemons over WebSocket or 
   `packages/hmz-web/src/hmz/web/static/vendor/`, which is committed; the page imports it from `/vendor/`
   only. After changing a version, run `pnpm install && pnpm build` in `packages/hmz-web/` and
   commit what it wrote.
-  CI's `vendor` job fails when the committed files differ. So Dependabot proposes no version
+  CI's `hmz-web` task fails when the committed files differ. So Dependabot proposes no version
   update for these packages, only security updates, which need that rebuild on their branch.
 - **Tests.** `node --test 'packages/hmz-web/tests/*.test.mjs'` for the page modules,
   `node --test 'packages/hmz-sdk-javascript/tests/*.test.mjs'` for `@humanfia/hmz-sdk`. A test imports `./files.mjs` before anything else, so that

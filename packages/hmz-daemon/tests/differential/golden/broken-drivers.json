@@ -313,6 +313,13 @@
     "code": 404,
     "message": "There is no harness driver one."
    }
+  },
+  {
+   "case": "left beside",
+   "found": [
+    "data/hmz/envdrivers/.one.<other>",
+    "data/hmz/harnessdrivers/.one.<other>"
+   ]
   }
  ],
  "files": {

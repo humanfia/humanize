@@ -62,12 +62,20 @@ fn is_answered(env: &IsolatedEnv) -> bool {
     said.contains("\"result\"")
 }
 
+/// Who has the lock of the daemon open, where a program says so.
+fn holders(env: &IsolatedEnv) -> String {
+    let lock = env.runtime().join("hmz/daemon.lock");
+    let mut asked = std::process::Command::new("lsof");
+    let said = asked.arg(lock).output().map(|said| said.stdout);
+    String::from_utf8_lossy(&said.unwrap_or_default()).into_owned()
+}
+
 /// A client that comes: why it was not answered, or by which daemon it was.
 fn comes(env: &IsolatedEnv) -> Result<i64, String> {
     if !is_answered(env) {
         let said = starts(env);
         if !is_answered(env) {
-            return Err(said);
+            return Err(format!("{said}{}", holders(env)));
         }
     }
     Ok(pid(env))

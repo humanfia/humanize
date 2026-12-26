@@ -608,6 +608,51 @@ fn req_daemon_014_a_runner_that_goes_has_its_epic_recorded_to_its_end() {
     );
 }
 
+/// openrpc.json, `hosts.status`: a slot no host holds is 404. The host of an epic stopped with nobody
+/// attached goes in its own time once the epic has ended: until then it says that it is idle, and
+/// from then on it is not found, while the epic is listed all along.
+#[test]
+fn a_host_nobody_is_attached_to_goes_once_its_epic_is_stopped() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let at = json!({"workspace": env.workspace, "slot": ""});
+    let runner = client.does("hosts.open", at.clone())["pid"].as_i64();
+    let runner = i32::try_from(runner.unwrap()).unwrap();
+    let sub = client.does("epic.attach", at.clone())["sub"].clone();
+    client.does("epic.start", tasked(&env, &sub, "wait"));
+    waits(&env);
+    let epic = begun(&mut client, "");
+    client.does("epic.stop", json!({"sub": sub}));
+    client.does("epic.detach", json!({"sub": sub}));
+
+    let (mut seen, until) = (Vec::new(), Instant::now() + Duration::from_secs(60));
+    while seen.last().is_none_or(|one| one != "gone") || is_there(runner) {
+        assert!(Instant::now() < until, "{seen:?}");
+        let runs = client.does("runs.list", json!({"workspace": env.workspace}))["runs"].clone();
+        assert_eq!(runs[0]["name"], json!(epic), "{seen:?}: {runs}");
+        let said = client.call("hosts.status", at.clone());
+        let state = if let Some(status) = said.get("result") {
+            if status["state"] == "idle" {
+                assert_eq!(status["ended"]["how"], "stopped", "{status}");
+            }
+            // One that is going says nothing of itself any more.
+            status["state"].as_str().unwrap_or("silent").to_owned()
+        } else {
+            assert_eq!(said["error"]["code"], 404, "{said}");
+            "gone".to_owned()
+        };
+        if seen.last() != Some(&state) {
+            seen.push(state);
+        }
+    }
+    let order = ["running", "stopping", "idle", "silent", "gone"];
+    let met = seen.iter().map(|one| order.iter().position(|is| is == one));
+    assert!(met.is_sorted(), "{seen:?}");
+    assert_eq!(record(&env, &epic).pop().unwrap()["how"], "stopped");
+}
+
 /// Stops a process of this test's, and waits until it stands still: every thread of it, where the
 /// system says how each is.
 fn halts(pid: i32) {
@@ -873,35 +918,40 @@ fn a_start_after_its_check_starts_the_worker_it_runs_in_alone() {
     client.does("epic.start", start);
 }
 
-/// A flow checked again, as each `hmz run` checks its own, is asked nothing where none of its files
-/// has changed. What was declared then refuses nothing by itself.
+/// A check says what a start would be told now: its flow is asked each time, as what it answers may
+/// have changed where none of its files has. So is a start, though the daemon goes by the check.
 #[test]
-fn a_flow_that_stands_as_it_was_is_checked_with_no_worker() {
+fn a_flow_that_stands_as_it_was_is_asked_again() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
-    let mut asked = checking(&env, &tasked(&env, &json!(""), "return"));
+    let at = json!({"workspace": env.workspace});
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    let start = tasked(&env, &sub, "return");
+    let asked = checking(&env, &start);
     let own = apart(&env, "");
-    let started = || lines(&own.join("workers")).len();
-    let first = client.does("flows.check", asked.clone());
-    for _ in 0..2 {
-        assert_eq!(
-            client.does("flows.check", asked.clone())["declared"],
-            first["declared"]
-        );
-    }
-    assert_eq!(started(), 1);
-    std::fs::write(env.workspace.join("tasked/new.py"), "").unwrap();
     client.does("flows.check", asked.clone());
-    assert_eq!(started(), 2);
 
-    let was = std::fs::read_to_string(own.join("spec.json")).unwrap();
-    let now = was.replace("\"name\":\"worker\"", "\"name\":\"other\"");
-    std::fs::write(own.join("spec.json"), now).unwrap();
-    asked["agents"] = json!({"other": asked["agents"]["worker"]});
-    client.does("flows.check", asked);
-    assert_eq!(started(), 3);
+    let kept = |name: &str| std::fs::read_to_string(own.join(name)).unwrap();
+    let (params, spec) = (kept("params.json"), kept("spec.json"));
+    let gone = json!({"refused": [{"path": ["plan"], "message": "is no file"}]});
+    let other = spec.replace("\"name\":\"worker\"", "\"name\":\"other\"");
+    for (name, was, now, why) in [
+        ("params.json", &params, &gone.to_string(), "refused"),
+        ("spec.json", &spec, &other, "worker"),
+    ] {
+        std::fs::write(own.join(name), now).unwrap();
+        for (method, given, code) in [("epic.start", &start, 409), ("flows.check", &asked, 400)] {
+            let said = client.call(method, given.clone());
+            assert_eq!(said["error"]["code"], code, "{method} {name}: {said}");
+            let told = said["error"]["message"].as_str().unwrap();
+            assert!(told.contains(why), "{method} {name}: {said}");
+        }
+        assert_eq!(recorded(&env), 0);
+        std::fs::write(own.join(name), was).unwrap();
+        client.does("flows.check", asked.clone());
+    }
 }
 
 /// What a process of a start writes down of itself as it starts: what it is, whose it is, and its

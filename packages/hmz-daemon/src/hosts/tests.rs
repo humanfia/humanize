@@ -1448,7 +1448,9 @@ async fn sockets_that_may_be_a_living_runners_stay() {
     assert!(daemon.hosts().settles(&record).await.unwrap());
     assert!(!record.exists() && socket.exists());
 
-    drop(lives);
+    // Let go of for a program another test is starting too, which has it until it runs.
+    // SAFETY: the descriptor is this file's, open for as long as the call.
+    assert_eq!(unsafe { libc::flock(lives.as_raw_fd(), libc::LOCK_UN) }, 0);
     // Its record has gone already, as where somebody else settled it.
     assert!(daemon.hosts().settles(&record).await.unwrap());
     assert!(!socket.exists() && longer.exists() && others.exists());

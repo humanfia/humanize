@@ -67,7 +67,7 @@ Other ways to install or run it:
 | --- | --- |
 | `pipx install hmz` | Installs `hmz` in an isolated environment, like `uv tool`. |
 | `pip install hmz` | Installs into the active Python environment. |
-| `uvx --python '>=3.13' hmz` | Runs `hmz` without installing it. |
+| `uvx --python '>=3.13' hmz run --help` | Runs a command of `hmz` without installing it. With an extra: `uvx --python '>=3.13' --from 'hmz[tui]' hmz tui`. |
 
 With `pipx` or `pip`, use Python 3.13 or newer; on an older Python they install the newest release that Python supports.
 

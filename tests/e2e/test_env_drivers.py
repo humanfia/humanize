@@ -14,12 +14,13 @@ acquires at once. No agent runs, so nothing is paid for.
 The guide prints each example's `hmz.toml` and module whole, and the last test holds it to
 the files here.
 
-Run it by naming it: `uv run pytest e2e/test_env_drivers.py`.
+Run it by naming it: `uv run pytest tests/e2e/test_env_drivers.py`.
 """
 
 from __future__ import annotations
 
 import platform
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -88,6 +89,8 @@ async def probe(task: str, box: Box) -> str:
     async with box.derive_scratch("s") as scratch:
         _, where, _ = await scratch.exec(["pwd"], check=True)
         seen.append("scratch " + ("apart" if where != home else "the workdir itself"))
+    _, name, _ = await box.exec(["uname", "-n"], check=True)
+    seen.append(name.strip())
     return "\\n".join(seen)
 
 
@@ -100,8 +103,7 @@ async def pooled(task: str, cells: Cells) -> str:
             _, name, _ = await cell.exec(["hostname"], check=True)
             return name.strip()
 
-    names = await asyncio.gather(one(), one())
-    return f"{len(set(names))} cells"
+    return "\\n".join(await asyncio.gather(one(), one()))
 '''
 
 MANIFEST = """\
@@ -190,14 +192,19 @@ def docker(tmp_path: Path) -> None:
         setting("coganchor", value=str(shelf / mine / "coganchor"))
 
 
-def _containers() -> list[str]:
-    """Every container of `dexec`'s on the daemon."""
-    return subprocess.run(
+def _left(names: set[str]) -> set[str]:
+    """Which containers are still on the daemon, by the host names they have within.
+
+    Those alone, since another test's are there too where the two run at once.
+    """
+    assert all(re.fullmatch("[0-9a-f]{12}", name) for name in names), names
+    held = subprocess.run(
         ["docker", "ps", "--all", "--quiet", "--filter", "name=dexec-"],
         capture_output=True,
         text=True,
         check=True,
     ).stdout.split()
+    return names.intersection(held)
 
 
 def test_both_examples_are_installed_for_this_user(here: Hmz) -> None:
@@ -209,23 +216,19 @@ def test_both_examples_are_installed_for_this_user(here: Hmz) -> None:
 def test_a_flow_works_in_a_dexec_container(
     docker: None, here: Hmz, tmp_path: Path
 ) -> None:
-    before = set(_containers())
+    *said, name = _exec(here, "probe", "box=dexec/work").splitlines()
 
-    said = _exec(here, "probe", "box=dexec/work")
-
-    assert said.splitlines() == ["Linux", "written there", "scratch apart"]
-    assert set(_containers()) == before, "the container was left behind"
+    assert said == ["Linux", "written there", "scratch apart"]
+    assert not _left({name}), "the container was left behind"
 
 
 def test_a_pool_acquires_two_dexec_containers_at_once(
     docker: None, here: Hmz, tmp_path: Path
 ) -> None:
-    before = set(_containers())
+    names = set(_exec(here, "pooled", "cells=dexec/pool").splitlines())
 
-    said = _exec(here, "pooled", "cells=dexec/pool")
-
-    assert said == "2 cells"
-    assert set(_containers()) == before, "a container was left behind"
+    assert len(names) == 2
+    assert not _left(names), "a container was left behind"
 
 
 def test_a_flow_works_in_a_skybox_sandbox(here: Hmz, tmp_path: Path) -> None:
@@ -237,7 +240,7 @@ def test_a_flow_works_in_a_skybox_sandbox(here: Hmz, tmp_path: Path) -> None:
 
     said = _exec(here, "probe", "box=skybox@lab/~/work")
 
-    kernel, written, scratch = said.splitlines()
+    kernel, written, scratch, _ = said.splitlines()
     assert kernel == platform.system()
     assert written == "written there"
     assert scratch == "scratch apart"

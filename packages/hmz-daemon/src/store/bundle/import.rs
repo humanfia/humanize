@@ -16,7 +16,7 @@ use tar::EntryType;
 
 use super::EXTENSION;
 use super::staging::{Arriving, Member, Refused, one, places, unread, unwalked};
-use crate::epic::{CHATTED, JOURNAL, MANIFEST, loads};
+use crate::epic::{CHATTED, JOURNAL, MANIFEST, loads, why_not};
 use crate::places::Places;
 use crate::store::artifacts::{ARTIFACTS, MOST, MOST_BYTES, MOST_TOTAL, hashed, is_digest};
 use crate::store::epics::{Kind, name_of};
@@ -355,7 +355,8 @@ fn artifacts(name: &str, manifest: &[u8], blobs: &[Blob]) -> Result<(), String> 
 /// The size of each blob a manifest says is carried, by digest, all it says of artifacts
 /// checked.
 fn carried(manifest: &[u8]) -> Result<HashMap<String, u64>, String> {
-    let read = loads(manifest).ok_or("the manifest cannot be read")?;
+    let unread = || format!("the manifest cannot be read ({})", why_not(manifest));
+    let read = loads(manifest).ok_or_else(unread)?;
     let read = read.as_object().ok_or("the manifest is no manifest")?;
     let said = match read.get("artifacts") {
         // One made before runs registered files.

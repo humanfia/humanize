@@ -153,8 +153,8 @@ class _Settles:
     def _as_one_machine(self, stored: list[Any]) -> list[Any]:
         """What several machines stored of one epic, in the order of the names it settles to.
 
-        They are told of by the machine's name, and this one's is another on each. Those that are
-        not are left as they are, to differ.
+        They are told of by the machine's name, the last first, and this one's is another on each.
+        Those that are not are left as they are, to differ.
         """
         found: list[Any] = []
         for _, some in itertools.groupby(
@@ -162,7 +162,7 @@ class _Settles:
         ):
             told = list(some)
             keys = [str(one.get("key", "")) for one in told]
-            if keys == sorted(keys):
+            if keys == sorted(keys, reverse=True):
                 told.sort(key=lambda one: self.text(str(one.get("key", ""))))
             found += told
         return found
@@ -198,6 +198,22 @@ def _framed(said: re.Match[str]) -> str:
 
 def _number(said: str) -> str:
     return "<float>" if "." in said else "<int>"
+
+
+def are_shared(said: dict[str, Any]) -> bool:
+    """Whether two runs drew one name for an agent, of which nothing says whose it is then.
+
+    A name is given once by a process, and each half of the time is one of a few: two processes
+    that run one after the other give the same now and then.
+    """
+    drawn: dict[str, str] = {}
+    for one in itertools.chain.from_iterable(sub["records"] for sub in said["told"]):
+        if one.get("type") != "started":
+            continue
+        for name in one["names"].values():
+            if drawn.setdefault(str(name), one["attempt"]) != one["attempt"]:
+                return True
+    return False
 
 
 def settled(said: dict[str, Any], on: Side) -> Any:

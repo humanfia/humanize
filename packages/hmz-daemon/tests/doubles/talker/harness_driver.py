@@ -7,11 +7,13 @@ What its prompts say beside what the double's do:
 - `where` answers the directory it works in.
 - `tool <name> <argument>...` calls a tool of its PATH, and answers what it printed.
 - `told <name>` answers a variable of its environment.
+- `die <name>` ends its process in the middle of the turn, and leaves a file `~/.talker/<name>`.
 - `leave` takes no word, is answered once there is no file `~/.talker/busy`, and then its process
   ends, whose pid is in `~/.talker/pid`.
-- `fails <kind> <why>` waits to be told a word, and fails.
-- `lost <why>` fails as a conversation that cannot go on, where it is the first turn of one carried
-  on.
+- `fails <kind> <why>` waits to be told a word, and fails before its conversation is named, as one
+  that no agent was given.
+- `lost <why>` fails as a conversation that cannot go on, before it is named, where it is the first
+  turn of one carried on.
 - `title ...` or a prompt for a title is answered with a title, or with what a file
   `~/.talker/title` holds, once there is no file `~/.talker/titling`.
 
@@ -231,8 +233,6 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
 
 
 def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> object:
-    if session["turns"] == 1 and session["said"] and (HOME / "stale").exists():
-        raise base.RefusedError("SessionError", "It is stale.")
     if session["agent"]["model"] == "gone":
         raise base.RefusedError("ModelUnavailable", "It was retired.")
     does, _, rest = prompt.partition(" ")
@@ -248,6 +248,10 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
         return f"now {session['agent'][does[1:]]}"
     if does == "recall":
         return "\n".join(session["said"])
+    if does == "die" and rest:
+        HOME.mkdir(exist_ok=True)
+        (HOME / rest).touch()
+        os._exit(3)
     if does == "leave":
         base.deaf.add(whose)
         HOME.mkdir(exist_ok=True)
@@ -255,10 +259,6 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
         waits("busy")
         threading.Timer(0.2, os._exit, (3,)).start()
         return "gone"
-    if does == "fails":
-        base.turned(*whose, "wait", base.going[whose])
-        kind, _, why = rest.partition(" ")
-        raise base.RefusedError(kind, why)
     if does == "where":
         return session["placement"]["workdir"]
     if does == "told":
@@ -269,8 +269,6 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
         ids = {"session_id": whose[0], "turn_id": whose[1]}
         said = base.ask("tool.invoke", **ids, call=call)
         return f"{said['code']} {said['out']}{said['err']}"
-    if does == "lost" and session["turns"] == 1 and session["said"]:
-        raise base.RefusedError("SessionError", rest)
     if prompt.startswith("Title this conversation"):
         waits("titling")
         title = HOME / "title"
@@ -287,11 +285,23 @@ def start(number: object, params: dict[str, Any]) -> dict[str, Any]:
     if (HOME / "deaf").exists():
         base.deaf.add(whose)
     try:
+        if session["carries"] and (HOME / "elsewhere").exists():
+            raise base.RefusedError("SessionError", "It is already in use.")
         if session["carries"] and (HOME / "missing").exists():
             why = "nothing of it is kept"
             raise base.RefusedError("SessionError", why, lost=True)
+        if session["carries"] and not session["turns"] and (HOME / "stale").exists():
+            raise base.RefusedError("SessionError", "It is stale.")
         if (HOME / "down").exists():
             raise base.RefusedError("HarnessRefused", "It is down.")
+        does, _, rest = params["prompt"].partition(" ")
+        if does == "lost" and not session["turns"] and session["said"]:
+            raise base.RefusedError("SessionError", rest)
+        if does == "fails":
+            if base.going[whose].get() is None:
+                raise base.RefusedError("Cancelled", "The turn was interrupted.")
+            kind, _, why = rest.partition(" ")
+            raise base.RefusedError(kind, why)
         session["turns"] += 1
         if session["turns"] == 1:
             keeps(session, session["said"])

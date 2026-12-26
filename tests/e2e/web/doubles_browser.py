@@ -81,6 +81,7 @@ def opened(
     user_agent: str | None = None,
     init: str | None = None,
     routed: Callable[[Page], object] | None = None,
+    refuses: str | None = None,
 ) -> Generator[Page]:
     """The page, in a browser let in by the address, until the block ends.
 
@@ -96,6 +97,7 @@ def opened(
       user_agent: What the browser says it is, where not its own: as the macOS app's window.
       init: A script run in the page before any of its own.
       routed: Told the page before it is opened, to answer some of its requests itself.
+      refuses: What the browser says of something it is given to refuse, which is no failure.
 
     Yields:
       The page, drawn and with its sidebar up.
@@ -147,6 +149,7 @@ def opened(
                     failed.append(said.text)
                     if said.type == "error"
                     and not re.search(r"status of (4\d\d|50[23])", said.text)
+                    and not (refuses and refuses in said.text)
                     else None
                 ),
             )

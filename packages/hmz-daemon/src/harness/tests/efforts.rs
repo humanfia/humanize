@@ -22,7 +22,7 @@ fn at(bench: &Bench, effort: &str) -> Rung {
 /// How an effort that no route from a nous takes is refused.
 fn unmet(root: &str, effort: &str) -> (String, String) {
     let why = format!(
-        "{root} has no model for effort '{effort}'. Use \"check again\" under the account's \
+        "{root} has no model for effort '{effort}'. Use \"Refresh models\" under the account's \
          models to refresh its catalogue."
     );
     ("HarnessMissing".to_owned(), why)
