@@ -70,7 +70,7 @@ daemon replaces, at 3c92922b0.
 - **What:** The driver tells the daemon which process of this machine coganchor started for a turn, so that `--profile-environment` sees the programs that turn starts.
 - **Where:** coganchor's controller starts a fenced CLI, so it is no child of the driver. The driver knows it: `turns.start` of `protocol/coganchor/openrpc.json` answers `pid`, and `hmz-coganchor/src/hmz/coganchor/controller.py:1172` keeps it. `hmz-daemon/src/trace/own.rs:34-43` has the place for it and leaves it empty. Both halves are still to be written. An agent whose CLI runs on another machine is not covered: this daemon does not see the processes there.
 - **Python daemon:** It sampled them: the agents ran in its own process, which asked the controller for the `pid` itself.
-- **If refused:** A profile of an epic shows the programs of agents without a fence alone. An agent has a fence wherever its CLI cannot hold it to its permission by itself, so for most the profile is empty, and nothing says why.
+- **If refused:** A profile of an epic shows the programs of agents without a fence alone. An agent has a fence wherever its CLI cannot hold it to its permission by itself, which is nearly every agent. So `--profile-environment` shows next to nothing of an ordinary run, and nothing says why; and two tests of the old daemon, taken up again for this one, go on failing.
 - **Advice:** Take it. It is sent only where there is such a process, and is used only where a profile was asked for.
 
 ### H13 A fork or a move right after a driver was lost

@@ -72,6 +72,16 @@ daemon replaces, at 3c92922b0.
 - **If refused:** The answer gets a field with the name, in the code and in `openrpc.json`: a small change that breaks no client. The time and the place are to be corrected in the three requirements all the same.
 - **Advice:** Take it: correct the three requirements. The field can be added the day a program needs it.
 
+### D24 The sign-in `git` already has
+
+- **What:** `git` is handed the variables by which it, and the helpers its user set up for it, find a sign-in that was saved: where the desktop's keyring answers, where `gh`, `gpg` and `pass` keep theirs, a program to ask, a token of GitHub's, and settings of git's own given by variables. That holds for every repository the user named: backups, flows, drivers and flowverses. A backup's commits also bear the name the user gave by `GIT_AUTHOR_*` and `GIT_COMMITTER_*`.
+- **For a skill a flow names:** Less, as the flow's author chose that repository and not the user. It gets what leads a helper to a sign-in kept for that host, and GitHub's tokens only where the repository is GitHub's. It does not get what answers whatever host asks: a program to ask (`GIT_ASKPASS`, `SSH_ASKPASS`), a token for any server other than github.com (`GH_ENTERPRISE_TOKEN`), settings given by `GIT_CONFIG_COUNT`, which may hold a header with a password.
+- **Where:** `hmz-daemon/src/catalog/git.rs:25-35`, the closed list, has none of them. Flows, drivers and flowverses are fetched by it already. `hmz-daemon/src/store/running.rs` still hands a backup's `git` everything, against what is approved; the branch `unit/16e-git` mends that, and waits for this proposal. The code of the proposal is still to be written.
+- **Python daemon:** It handed `git` its whole environment, for skills too.
+- **What is not in it:** `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>` are as many as `GIT_CONFIG_COUNT` says, which `effects.yaml` can only have as a pattern. `GH_HOST` does nothing here: `gh` goes by the host git asks about. Left out, though the old daemon handed them over, are `GCM_*` (Git Credential Manager), `GIT_LFS_*` and `AWS_*` (CodeCommit's helper): nothing in it named them; the first two are settings that git's configuration takes as well, and the last are keys to more than a repository, for which that helper takes a profile instead.
+- **If refused:** A private repository over `https` whose sign-in is in the desktop's keyring, or in a variable alone, can be reached no more: backups to it fail, and flows and drivers in it cannot be fetched, as they cannot today. Over `ssh`, or with a sign-in in a file under the home, nothing changes.
+- **Advice:** Take it.
+
 ## Inbound Contract Diff
 
 D18, `openrpc.json`, the description of `runners.hello`:
@@ -100,6 +110,9 @@ D22, `schemas/runner-record.schema.json`, the description:
 Header comments:
 
 ```diff
+ D24
++# {git:helper-socket} where a helper of git's asks: the desktop's keyring, at DBUS_SESSION_BUS_ADDRESS
++# or under ${XDG_RUNTIME_DIR}, git-credential-cache, under ${XDG_CACHE_HOME}, or gpg's agent.
  D19
 +# {role:skill} the repository of a skill that a role of a flow names, by a URL or a path.
  D21
@@ -134,6 +147,29 @@ Header comments:
 +    # http_proxy, https_proxy, all_proxy and no_proxy as well, which this file has no form for: git and what reads the prices and the news of releases take the names in small letters too
  D21
 +    - GIT_SSL_CAINFO  # handed to git
+ D24, each handed to git for a repository the user named, as XDG_RUNTIME_DIR and XDG_CACHE_HOME are
++    - DBUS_SESSION_BUS_ADDRESS  # where the desktop's keyring answers; for a skill a flow names too, as those two and the next seven are
++    - GNUPGHOME  # by gpg and pass, under a credential helper
++    - PASSWORD_STORE_DIR
++    - GH_CONFIG_DIR  # by gh, as a credential helper
++    - GH_TOKEN  # the same; for a skill only where its repository is on github.com or below ghe.com
++    - GITHUB_TOKEN  # as GH_TOKEN
++    - GIT_CONFIG_GLOBAL  # which files git's settings are in
++    - GIT_CONFIG_SYSTEM
++    - GH_ENTERPRISE_TOKEN  # by gh, for any other host; this and the rest never for a skill
++    - GITHUB_ENTERPRISE_TOKEN
++    - GIT_ASKPASS  # a program that answers for a password
++    - SSH_ASKPASS  # the same, where GIT_ASKPASS is not set
++    - DISPLAY  # without which such a program does not start, though the desktop's wallet has the answer
++    - WAYLAND_DISPLAY
++    - XAUTHORITY
++    - GIT_CONFIG_COUNT  # how many of the next two there are
++    # dynamic env var pattern: GIT_CONFIG_KEY_{n} # a setting of git's
++    # dynamic env var pattern: GIT_CONFIG_VALUE_{n} # what it is set to
++    - GIT_AUTHOR_NAME  # whose a backup's commits are, this and the next three: for a backup alone
++    - GIT_AUTHOR_EMAIL
++    - GIT_COMMITTER_NAME
++    - GIT_COMMITTER_EMAIL
 ```
 
 `subprocess.exec`:
@@ -147,6 +183,8 @@ Header comments:
 `subprocess.ipc`:
 
 ```diff
+ D24
++    - "unix://{git:helper-socket}"  # by a credential helper, for git
  D17
 -    - signal://SIGKILL  # to the same, not gone 20 s after that; to what is left of the group of a runner that died; to a flow worker still there 20 s after it was told to stop, and to what it started in its own group and the runner's; to a command given up in a `local` env; to every process group of the session of a terminal closed or killed; to a program out of time or given up: the login shell, git, a Python asked what it has, a harness asked its version, wslpath, nvidia-smi, systemctl, and the coganchor controller that does not come up; to the process group of a driver process that answers no valid driver.hello; of a harness driver whose turn does not stop, or that is still there 20 s after its input ended
 +    - signal://SIGKILL  # to the same, not gone 20 s after that; to what is left of the group of a runner that died; to a flow worker still there 20 s after it was told to stop, and to what it started in its own group and the runner's; to a command given up in a `local` env; to every process group of the session of a terminal closed or killed; to a program out of time or given up: the login shell, git, a Python asked what it has, a harness asked its version, wslpath, nvidia-smi, systemctl, and the coganchor controller that does not come up; to the process group of a driver process that answers no valid driver.hello; of a harness driver whose turn does not stop, or that is still there 20 s after its input ended; to what the git of a backup out of time or given up started that is in its process group or in that of the epic's process
@@ -171,6 +209,39 @@ WHERE a proxy variable is set in small letters and not in capitals, the daemon S
 - **GIVEN** `https_proxy` naming a proxy, and none of the names in capitals set
 - **WHEN** a client calls `flowverses.fetch` for a `git+https://` flowverse
 - **THEN** the connection is asked of that proxy
+
+### Requirement: REQ-DAEMON-052 A saved sign-in of the user's for git
+
+WHEN the daemon starts `git` for a repository the user named, be it a backup target, a flow, a driver or a flowverse, the daemon SHALL hand it every variable that `effects.yaml` lists for a sign-in of git's, as it has it itself.
+
+#### Scenario: A sign-in in the desktop's keyring
+- **GIVEN** a backup target over `https` that asks for a sign-in, and a credential helper of the user's that answers only where `DBUS_SESSION_BUS_ADDRESS` is set as the daemon has it
+- **WHEN** an epic is backed up
+- **THEN** its `backed` record says `ok`
+
+#### Scenario: A program that answers for the password
+- **GIVEN** a private repository over `https` with a flow, and `GIT_ASKPASS` naming a program that answers with its password
+- **WHEN** a client installs that flow
+- **THEN** it is installed
+
+#### Scenario: What is no part of a sign-in
+- **GIVEN** a daemon with `AWS_SECRET_ACCESS_KEY` and `OPENAI_API_KEY` in its environment
+- **WHEN** it starts `git` for a backup
+- **THEN** that `git` has neither
+
+### Requirement: REQ-DAEMON-053 No sign-in for a host only a flow names
+
+IF a role of a flow names a skill of a repository, THEN the daemon SHALL start `git` for it without `GIT_ASKPASS`, `SSH_ASKPASS`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN` and `GIT_CONFIG_COUNT`, and with `GH_TOKEN` and `GITHUB_TOKEN` only where the host is `github.com` or below `ghe.com`.
+
+#### Scenario: A server that asks for a password
+- **GIVEN** `GIT_ASKPASS` naming a program that answers any question with a token, and a flow that names a skill at `https://elsewhere.example/skills`, whose server asks for a password
+- **WHEN** a client installs that flow
+- **THEN** it is refused, and that server got no token
+
+#### Scenario: A private repository on GitHub
+- **GIVEN** `GH_TOKEN` set, `gh` as the user's credential helper for `https://github.com`, and a flow that names a skill in a private repository there which that token may read
+- **WHEN** a client installs that flow
+- **THEN** it is installed with that skill
 
 ## MODIFIED Requirements
 
