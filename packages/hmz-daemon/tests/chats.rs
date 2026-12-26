@@ -129,6 +129,111 @@ fn req_daemon_032_an_agent_spelled_otherwise_is_the_same() {
     assert_eq!(stands.between(), "echo one");
 }
 
+/// REQ-DAEMON-032: a virtual nous is another agent than the one it starts at: neither goes on in the
+/// host that stands by for the other.
+#[test]
+fn req_daemon_032_a_nous_is_another_agent_than_where_it_starts() {
+    let home = Home::new();
+    let graph = json!(["talker/gone:high", "talker/m:high"]);
+    let set = json!({"name": "smart", "graph": graph});
+    home.client().does("nous.set", set);
+    let chat = home.had(&["echo one"]);
+    let there = home.env.workspace.join("there");
+    std::fs::create_dir(&there).unwrap();
+    let start = "talker/gone:high";
+    for (stands, goes, more) in [
+        (start, "smart", json!({})),
+        ("smart", start, json!({})),
+        (
+            start,
+            "smart",
+            json!({"env": format!("local{}", there.display())}),
+        ),
+    ] {
+        let given = json!({"resume": chat, "task": "", "agent": stands});
+        let mut stands = Chat::with(&home, given);
+        assert_eq!(stands.between(), "");
+        let mut given = json!({"resume": chat, "task": "echo two", "agent": goes});
+        for (name, one) in more.as_object().unwrap() {
+            given[name] = one.clone();
+        }
+        let mut again = Chat::with(&home, given);
+        assert_ne!(again.slot, stands.slot, "{goes}");
+        stands.until("end", |one| one["type"] == "ended");
+        let answered = again.between();
+        if goes == "smart" {
+            // Taken where it walks to, its first refusing every turn.
+            assert_eq!(answered, "two");
+        } else {
+            assert!(answered.contains("It was retired."), "{answered}");
+        }
+        again.ends();
+    }
+}
+
+/// REQ-DAEMON-032: a chat that stands by for a nous goes on there for whoever names that nous.
+#[test]
+fn req_daemon_032_a_chat_that_stands_by_for_a_nous_goes_on_there() {
+    let home = Home::new();
+    let set = json!({"name": "smart", "graph": ["talker/gone:high", "talker/m:high"]});
+    home.client().does("nous.set", set);
+    let chat = home.had(&["echo one"]);
+    let given = |task: &str| json!({"resume": chat, "task": task, "agent": "smart"});
+    let mut stands = Chat::with(&home, given(""));
+    stands.between();
+    assert_eq!(Chat::with(&home, given("echo two")).slot, stands.slot);
+    assert_eq!(stands.between(), "two");
+}
+
+/// REQ-DAEMON-032: from the line that carries a chat on, its turn is going, however long its
+/// conversation takes to open.
+#[test]
+fn req_daemon_032_a_chat_that_is_being_carried_on_is_in_its_turn() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let mut stands = Chat::resume(&home, &chat, "");
+    stands.between();
+    let slow = home.told("slow");
+    let opened = || {
+        let heard = home.heard().into_iter();
+        heard.filter(|one| one["method"] == "session.open").count()
+    };
+    let before = opened();
+    stands.say("recall");
+    eventually("being opened", || (opened() > before).then_some(()));
+    let status = stands.calls("hosts.status", json!({}));
+    assert_eq!(status["result"]["turn"], json!("running"), "{status}");
+    for method in ["chat.fork", "chat.delete"] {
+        let said = home.client().call(method, json!({ "chat": chat }));
+        assert_eq!(refused(&said).0, 409, "{method}: {said}");
+    }
+    std::fs::remove_file(slow).unwrap();
+    assert_eq!(stands.between(), "echo one");
+}
+
+/// REQ-DAEMON-016: a turn is over once it answers, and its answer is shown, though the harness
+/// never says which commands it takes.
+#[test]
+fn req_daemon_016_an_answer_waits_on_no_list_of_commands() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    let mute = home.told("mute");
+    chat.say("echo two");
+    chat.hears("ends");
+    let why = "no turn is open, so there is nothing to stop";
+    eventually("the turn over", || {
+        let stopped = home.client().call("chat.stop", chat.slot());
+        let over = stopped["error"]["message"] == why;
+        over.then_some(())
+    });
+    assert_eq!(chat.between(), "two");
+    assert!(mute.exists());
+    // Those it had stand.
+    let listed = chat.calls("chat.commands", json!({}));
+    assert!(listed.to_string().contains("It is to pass."), "{listed}");
+}
+
 /// REQ-DAEMON-032: the first turn of a chat that stood by is a turn going, as any other is.
 #[test]
 fn req_daemon_032_the_turn_that_carries_a_chat_on_is_going() {
@@ -627,9 +732,7 @@ fn req_daemon_001_a_move_that_fails_twice_does_not_end_a_chat() {
     let there = home.env.workspace.join("there");
     std::fs::create_dir(&there).unwrap();
     let env = format!("local{}", there.display());
-    let shut = home.env.tmp.path().join(".talker/shut");
-    std::fs::create_dir_all(shut.parent().unwrap()).unwrap();
-    std::fs::write(&shut, "").unwrap();
+    let shut = home.told("shut");
     let (code, why) = refused(&chat.calls("chat.move", json!({"env": env})));
     assert_eq!(code, 409);
     assert!(why.starts_with("The chat stays where it was: "), "{why}");
@@ -946,8 +1049,9 @@ fn req_daemon_001_an_account_nobody_saved_is_refused() {
     assert_eq!(found["total"], json!(1), "{found}");
 }
 
-/// REQ-DAEMON-041: a chat is had at a virtual nous by its name: its turns walk it, its record says
-/// where it starts, and the workspace's next chat is offered it.
+/// REQ-DAEMON-041: a chat is had at a virtual nous by its name: its turns walk it, and its record
+/// says where it starts, which is what the workspace's next chat is offered: there still once the
+/// nous is not.
 #[test]
 fn req_daemon_041_a_chat_is_had_at_a_virtual_nous() {
     let home = Home::new();
@@ -965,7 +1069,7 @@ fn req_daemon_041_a_chat_is_had_at_a_virtual_nous() {
     assert_eq!(home.get(&chat.chat)["agent"], json!("talker/gone:high"));
     let of = json!({"workspace": home.workspace()});
     let kept = client.does("settings.get", of);
-    assert_eq!(kept["chat"], json!("smart"), "{kept}");
+    assert_eq!(kept["chat"], json!("talker/gone:high"), "{kept}");
     assert_eq!(kept["ai_chan"], json!("smart"), "{kept}");
 
     let given = json!({"workspace": home.workspace(), "agent": "nobody", "task": "echo"});

@@ -11,17 +11,26 @@ What its prompts say beside what the double's do:
 It takes `/model` and `/effort` itself, unless its model is `fixed`, waiting to be told a word or
 stopped before it is moved to the model `slow`; refuses to be opened at the
 model `none`, or while there is a file `~/.talker/shut`; at the model `loose` holds nothing to
-`read-only`; and at the model `gone` takes no turn, as one that was retired.
+`read-only`; and at the model `gone` takes no turn, as one that was retired. While there is a file
+`~/.talker/slow` it opens no conversation, and while there is one `~/.talker/mute` it lists no
+commands, until that is gone.
 """
 
 import json
 import shlex
+import time
 from pathlib import Path
 from typing import Any
 
 import base
 
 HOME = Path.home() / ".talker"
+
+
+def waits(name: str) -> None:
+    """Waits for as long as a file is there."""
+    while (HOME / name).exists():
+        time.sleep(0.02)
 
 
 def keeps(session: dict[str, Any], prompts: list[str]) -> None:
@@ -130,6 +139,7 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
             counted = {"counting": "exact", "uncounted": "", "prediction": None}
             return {**counted, "unheld": unheld(params)}
         case "session.open":
+            waits("slow")
             return opened(params)
         case "session.move":
             session = base.sessions[params["session_id"]]
@@ -138,6 +148,7 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
             session["placement"] = params["placement"]
             return {"renamed": False}
         case "session.natives":
+            waits("mute")
             return natives()
         case "session.fence":
             return {"fence": None}
