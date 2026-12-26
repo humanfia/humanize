@@ -34,7 +34,10 @@ enum Step {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Ends {
+    /// Killed.
     Daemon,
+    /// Told to go, as when it is replaced.
+    Replaced,
     Runner,
     Worker,
     Driver,
@@ -68,7 +71,8 @@ fn is_uncertain(state: &Value) -> bool {
 impl Home {
     fn new() -> Self {
         let env = IsolatedEnv::new();
-        settings(&env, "[runtimes.double.one]\n");
+        // Asked whether it can answer the paths of a CLI, the machine keeps a coganchor for a while.
+        settings(&env, "sessions_in_epic = false\n[runtimes.double.one]\n");
         let start = tasked(&env, &json!(null), "return");
         let box_at = env.data.join("hmz/envdrivers/double");
         std::fs::create_dir_all(&box_at).unwrap();
@@ -284,10 +288,9 @@ impl Home {
 fn comes_to(step: Step, ends: Ends) -> (&'static str, Option<i64>) {
     let is_asked = matches!(step, Step::Asked | Step::Driven);
     match ends {
-        // The subscription it was asked on went with the daemon, not what was admitted by then.
-        Ends::Daemon if is_asked => ("nowhere", Some(410)),
-        Ends::Daemon => ("done", Some(410)),
-        // Nobody is there to start it for, or it goes on without him.
+        // The subscription it was asked on went with the daemon, not what its host does.
+        Ends::Daemon | Ends::Replaced => ("done", Some(410)),
+        // He left while it could still be given up, or it goes on without him.
         Ends::Client if is_asked => ("nowhere", Some(409)),
         Ends::Client => ("done", None),
         // A run is answered before its environments are up, and recorded after.
@@ -323,6 +326,12 @@ fn cut(step: Step, ends: Ends, usual: &BTreeSet<String>) {
             home.daemon.kill();
             home.daemon = home.env.spawn_foreground();
         }
+        Ends::Replaced => {
+            let pid = nix::unistd::Pid::from_raw(home.daemon.0.id() as i32);
+            nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGTERM).unwrap();
+            home.daemon.ends();
+            home.daemon = home.env.spawn_foreground();
+        }
         Ends::Runner => kills(runner),
         Ends::Worker => kills(home.noted("runner-worker").unwrap()),
         Ends::Driver => kills(home.noted("runner-driver").unwrap()),
@@ -331,9 +340,16 @@ fn cut(step: Step, ends: Ends, usual: &BTreeSet<String>) {
             end.shutdown(std::net::Shutdown::Both).unwrap();
         }
     }
+    if matches!(ends, Ends::Daemon | Ends::Replaced) && matches!(step, Step::Asked | Step::Driven) {
+        let named = json!({"workspace": home.env.workspace, "attempt": ATTEMPT});
+        let mut next = home.client();
+        within("the next daemon does not find it pending", || {
+            (next.does("runs.attempt", named.clone())["state"] == "pending").then_some(())
+        });
+    }
     std::thread::sleep(Duration::from_millis(500));
     std::fs::remove_file(holding).unwrap();
-    let is_left = matches!(ends, Ends::Daemon | Ends::Client);
+    let is_left = matches!(ends, Ends::Daemon | Ends::Replaced | Ends::Client);
     let first = (!is_left).then(|| {
         within("it is not answered", || {
             Some(client.read_json()).filter(|one| one["id"] == "start")
@@ -416,8 +432,13 @@ fn cuts(ends: Ends, steps: &[Step]) {
 }
 
 #[test]
-fn a_start_whose_daemon_is_killed_is_nowhere_or_goes_on() {
+fn req_daemon_025_a_start_whose_daemon_is_killed_goes_on() {
     cuts(Ends::Daemon, &STEPS);
+}
+
+#[test]
+fn req_daemon_025_a_start_whose_daemon_is_replaced_goes_on() {
+    cuts(Ends::Replaced, &STEPS);
 }
 
 #[test]

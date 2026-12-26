@@ -148,6 +148,12 @@ impl Session {
         }
     }
 
+    /// Whether this daemon goes, and ends every session with it.
+    pub fn is_abandoned(&self) -> bool {
+        let app = self.app.upgrade();
+        app.is_none_or(|app| app.sessions.is_closed())
+    }
+
     /// Closes it, from when on it is served no call: one still being admitted too.
     pub fn close(&self) {
         *lock(&self.closed) = true;

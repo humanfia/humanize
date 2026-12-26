@@ -31,6 +31,7 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 use tokio::sync::watch;
 use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
 
 use crate::desk::Desk;
 use crate::places::Places;
@@ -180,6 +181,8 @@ struct State {
     /// How many runs there have been.
     numbered: u64,
     starting: bool,
+    /// Who asked for an epic that is not admitted yet, and what gives that up.
+    admitting: Option<(String, CancellationToken)>,
     /// Every start whose run has neither put its epic in place nor ended, by what it is called:
     /// its run, or None while its flow loads.
     unsettled: Vec<(String, Option<u64>)>,
@@ -247,6 +250,7 @@ impl Host {
             last: None,
             numbered: 0,
             starting: false,
+            admitting: None,
             unsettled: Vec::new(),
             ended: None,
             keeps: false,
@@ -418,6 +422,7 @@ impl Host {
                 for one in state.frontends.keys().copied().collect::<Vec<_>>() {
                     state.lets_go(one, "the host was closed");
                 }
+                state.gives_up(None);
                 state.closed = true;
                 state.wakes();
             }

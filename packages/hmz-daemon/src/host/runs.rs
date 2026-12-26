@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use hmz_wire::flow::Num;
 use serde_json::{Map, Value, json};
 use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
 
 use super::questions::Outside;
 use super::{By, Done, FOLD, Host, No, State, UNATTACHED, members};
@@ -193,6 +194,14 @@ impl State {
         self.held
             .retain(|number, run| run.going || kept.contains(&Some(*number)));
     }
+
+    /// Gives up an epic that is not admitted yet, asked for by `client` or by anybody.
+    pub fn gives_up(&self, client: Option<&str>) {
+        let asked = self.admitting.as_ref();
+        if let Some((_, left)) = asked.filter(|one| client.is_none_or(|client| one.0 == client)) {
+            left.cancel();
+        }
+    }
 }
 
 impl Host {
@@ -220,10 +229,11 @@ impl Host {
             if !why.is_empty() {
                 return Err(No::new(why));
             }
-            let Some(front) = state.frontends.get(&by.id) else {
+            if !state.frontends.contains_key(&by.id) {
                 return Err(No::new(UNATTACHED));
-            };
-            let left = front.left.0.clone();
+            }
+            let left = CancellationToken::new();
+            state.admitting = Some((by.client.clone(), left.clone()));
             state.starting = true;
             if !attempt.is_empty() {
                 state.unsettled.push((attempt.clone(), None));
@@ -483,6 +493,7 @@ impl<'a> Starting<'a> {
 
     fn ends(&self, state: &mut State) {
         state.starting = false;
+        state.admitting = None;
         state.unsettled.retain(|one| one.0 != self.attempt);
     }
 

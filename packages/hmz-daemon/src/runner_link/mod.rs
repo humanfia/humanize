@@ -304,7 +304,7 @@ impl Link {
             peer.closed().await;
             // That daemon has gone: what it attached goes with it.
             self.peer = None;
-            carrier.host.detach_all();
+            carrier.host.loses_all();
         }
         tokio::time::sleep_until(self.next.into()).await;
         let dialled = tokio::time::timeout(DIALING, self.dials(carrier)).await;
@@ -380,7 +380,7 @@ impl Drop for Dialled<'_> {
     fn drop(&mut self) {
         if !self.2 {
             self.0.close();
-            self.1.host.detach_all();
+            self.1.host.loses_all();
         }
     }
 }

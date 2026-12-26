@@ -300,7 +300,7 @@ pub struct EpicSpec {
     pub said: Map<String, Value>,
     /// Whether it is started in a conversation of Ai-chan's.
     pub ai: bool,
-    /// Cancelled once whoever starts it has gone: it is not started then, unless it was admitted.
+    /// Cancelled once it is given up: it is not started then, unless it was admitted.
     pub left: CancellationToken,
 }
 

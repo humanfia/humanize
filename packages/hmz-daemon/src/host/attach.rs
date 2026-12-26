@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use super::bus::{Frontend, Heard, Left, Since};
+use super::bus::{Frontend, Heard, Since};
 use super::{Host, State};
 use crate::rpc::PROTOCOL_VERSION;
 use crate::session::lock;
@@ -73,7 +73,6 @@ impl Host {
             name: named,
             kind: kind.to_owned(),
             heard: heard.clone(),
-            left: Left::default(),
         };
         // Everybody else hears of it now, and this one with the rest of the state.
         state.frontends.insert(id, frontend);
@@ -85,8 +84,9 @@ impl Host {
         Some(client)
     }
 
-    /// Lets one frontend go.
+    /// Lets one frontend go, which gives up the start it asked for where that is not admitted yet.
     pub fn detach(&self, client: &str) {
+        lock(&self.state).gives_up(Some(client));
         self.lets_go(client, "let go");
     }
 
@@ -99,12 +99,24 @@ impl Host {
         self.desk.lets_go(client);
     }
 
-    /// Lets every frontend go, and answers how many there were.
+    /// Lets every frontend go as [`Self::detach`] does, and answers how many there were.
     pub fn detach_all(&self) -> usize {
+        self.lets_all_go(true)
+    }
+
+    /// Lets every frontend go whose daemon went, not they: what they had started goes on.
+    pub fn loses_all(&self) {
+        self.lets_all_go(false);
+    }
+
+    fn lets_all_go(&self, is_asked: bool) -> usize {
         let mut state = lock(&self.state);
         let of = |(id, one): (&u64, &Frontend)| (*id, one.client.clone());
         let every: Vec<_> = state.frontends.iter().map(of).collect();
-        for (id, _) in &every {
+        for (id, client) in &every {
+            if is_asked {
+                state.gives_up(Some(client));
+            }
             state.lets_go(*id, "let go");
         }
         drop(state);
