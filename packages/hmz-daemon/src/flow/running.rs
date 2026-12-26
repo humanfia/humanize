@@ -14,10 +14,11 @@ use tokio_util::sync::CancellationToken;
 use super::calls::REAP;
 use super::declares::reads;
 use super::epic::Epic;
-use super::failing::{answered, failure, is_spent};
+use super::failing::{answered, failure};
 use super::loading::refused;
 use super::starting::labeled;
 use super::tree::Call;
+use crate::run::ending::ending;
 use crate::seam::Failure;
 use crate::seam::money::{Counting, Usage};
 use crate::seam::reach::Controller;
@@ -251,22 +252,22 @@ impl Flowing {
                     worker.ends().await;
                 }
                 if let Some(record) = epic.record.get() {
-                    let _ = record.end(Ending::Failed(why.kind.clone()));
+                    let _ = record.end(recorded(&Err(why.clone())));
                 }
                 return Err(why);
             }
         };
         let record = epic.record.get().expect("begun");
         told.began(record.path());
-        let ran = match at {
-            None => Ok(Outcome::Stopped),
-            Some(at) => match self.flows(at).await {
-                // Told to stop, it went without a word, or was signalled with this process's group.
-                Err(_) if epic.stopping.is_cancelled() && epic.talk.is_lost() => {
-                    Ok(Outcome::Stopped)
-                }
-                ran => ran,
-            },
+        let ran = match (at, &epic.up().lacks) {
+            (None, _) => Ok(Outcome::Stopped),
+            (Some(_), Some(why)) => Err(why.clone()),
+            (Some(at), None) => self.flows(at).await,
+        };
+        let ran = match ran {
+            // Told to stop, it went without a word, or was signalled with this process's group.
+            Err(_) if epic.stopping.is_cancelled() && epic.talk.is_lost() => Ok(Outcome::Stopped),
+            ran => ran,
         };
         self.settles().await;
         if let Some(worker) = worker {
@@ -283,18 +284,22 @@ impl Flowing {
         let settled = *lock(&epic.turning) == 0;
         epic.says_spent("usage", settled);
         epic.accounted_for.store(true, Ordering::Relaxed);
-        let how = match &ran {
-            Ok(Outcome::Done(_)) => Ending::Done,
-            Ok(Outcome::Stopped) => Ending::Stopped,
-            // Stopped by what it was allowed to spend, and not by any fault of its own.
-            Err(why) if is_spent(why) => Ending::Exceeded(why.kind.clone()),
-            Err(why) if why.kind == "InternalError" => Ending::Failed(String::new()),
-            Err(why) => Ending::Failed(why.kind.clone()),
-        };
-        if let Err(why) = record.end(how) {
+        if let Err(why) = record.end(recorded(&ran)) {
             eprintln!("hmz-daemon: how the run ended could not be written down: {why}");
         }
         ran.map_err(|why| self.judged(why))
+    }
+}
+
+/// How a record says a run ended: as whoever watches it is told, by the same reading.
+fn recorded(ran: &Result<Outcome, Failure>) -> Ending {
+    let end = ending(ran.clone());
+    match end.how {
+        "done" => Ending::Done,
+        "stopped" => Ending::Stopped,
+        // Stopped by what it was allowed to spend, and not by any fault of its own.
+        "budget" => Ending::Exceeded(end.error),
+        _ => Ending::Failed(end.error),
     }
 }
 

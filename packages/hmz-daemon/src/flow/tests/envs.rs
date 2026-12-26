@@ -16,7 +16,7 @@ async fn kind(said: impl Future<Output = Said>) -> String {
     said.await.unwrap_err().kind().to_owned()
 }
 
-fn count(log: &[String], what: &str) -> usize {
+pub fn count(log: &[String], what: &str) -> usize {
     log.iter().filter(|one| one.starts_with(what)).count()
 }
 
@@ -313,40 +313,6 @@ async fn a_pool_brings_environments_up_within_its_caps() {
     });
     ran.await.unwrap();
     let log = bench.envs.log();
-    assert_eq!(count(&log, "opened"), count(&log, "closed"), "{log:?}");
-}
-
-/// REQ-DAEMON-012: a role nobody gave an environment has the first of those there are for it that
-/// is what it asks for, and what fell short is let go of. One that was given has no other.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_role_nobody_gave_anything_has_the_first_that_will_do() {
-    let role = env("one", &[], json!({"amounts": {"cpu_count": 4}}));
-    let mut bench = Bench::new(json!({"envs": [role]}));
-    // It never comes to a worker.
-    let running = bench.loads().await.unwrap();
-    let why = running.run(bench.told.clone()).await.unwrap_err();
-    assert_eq!(why.kind, "ResourceUnmet");
-    bench.launch.admitted.others = vec![("one".to_owned(), vec!["small".into(), "big".into()])];
-    let envs = bench.envs.clone();
-    lock(&envs.sized).insert(
-        "big",
-        Hardware {
-            cpus: 4,
-            ..Hardware::default()
-        },
-    );
-    let spec = bench.launch.spec.clone();
-    let ran = bench.runs(|wire: Wire| async move {
-        let call = wire.begins(&spec).await?;
-        let at = call["envs"]["one"]["env"].clone();
-        let status = wire.call("env.status", json!({"env": at})).await?;
-        assert_eq!(status["available"], true);
-        Ok(json!({"value": null}))
-    });
-    ran.await.unwrap();
-    let log = envs.log();
-    let opened = |name: &str| count(&log, &format!("opened {name}"));
-    assert_eq!((opened("one"), opened("small"), opened("big")), (2, 1, 1));
     assert_eq!(count(&log, "opened"), count(&log, "closed"), "{log:?}");
 }
 
