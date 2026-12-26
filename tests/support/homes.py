@@ -445,17 +445,17 @@ def _humanize_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _keeps_git_off_github(_humanize_home: None) -> None:
-    """Fails a test whose home would let a daemon it starts fetch from GitHub.
+def _keeps_git_on_this_machine(_humanize_home: None) -> None:
+    """Fails a test whose home would let a daemon it starts fetch from another machine.
 
-    Read as that daemon's `git` reads it, from the settings of the home (:func:`off_github`):
-    the variables that say the same are not handed on to it.
+    Read as that daemon's `git` reads it, from the settings of the home
+    (:func:`off_github`): variables that say the same are not handed on to it.
     """
     at = Path(os.environ["XDG_CONFIG_HOME"]) / "git" / "config"
-    said = at.read_text() if at.is_file() else ""
-    if "insteadOf = https://github.com/" not in said:
+    said = at.read_text().splitlines() if at.is_file() else []
+    if left := [one for one in _ELSEWHERE if f"\tinsteadOf = {one}" not in said]:
         pytest.fail(
-            f"{at} does not send https://github.com/ elsewhere: begin the home with "
+            f"{at} lets git reach {left}: begin the home with "
             "`tests.support.homes.off_github`",
             pytrace=False,
         )
@@ -534,18 +534,33 @@ def quieted(under: Path) -> None:
     off_github(under / "config")
 
 
-def off_github(config: Path) -> None:
-    """Tells `git` that GitHub is a directory that is not there, in what `XDG_CONFIG_HOME` names.
+#: How `git` begins the address of each repository on another machine.
+_ELSEWHERE = ("https://", "http://", "git://", "ssh://", "git@")
 
-    A daemon fetches every flowverse as it starts. By git's own settings, as it hands `git` few
-    of the variables it was started with.
+#: And of one this machine serves, as a test may: the longer beginning is the one git goes by.
+_SERVED_HERE = ("http://127.0.0.1", "http://localhost", "http://[::1]")
+
+
+def off_github(config: Path) -> None:
+    """Tells `git` that GitHub, and every other machine, is a directory that is not there.
+
+    In what `XDG_CONFIG_HOME` names: `no-github` there for GitHub, `no-network` for the rest. A
+    daemon fetches every flowverse as it starts. By git's own settings, as it hands `git` few of
+    the variables it was started with.
     """
     at = config / "git" / "config"
-    if not at.exists():
-        at.parent.mkdir(parents=True, exist_ok=True)
-        at.write_text(
-            f'[url "{config / "no-github"}/"]\n\tinsteadOf = https://github.com/\n'
-        )
+    if at.exists():
+        return
+    said = [
+        f'[url "{to}"]\n\tinsteadOf = {one}\n'
+        for to, one in [
+            (f"{config / 'no-github'}/", "https://github.com/"),
+            *((f"{config / 'no-network'}/", one) for one in _ELSEWHERE),
+            *((one, one) for one in _SERVED_HERE),
+        ]
+    ]
+    at.parent.mkdir(parents=True, exist_ok=True)
+    at.write_text("".join(said))
 
 
 def rehome(monkeypatch: pytest.MonkeyPatch, under: Path) -> None:
