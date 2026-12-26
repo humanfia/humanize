@@ -178,3 +178,65 @@ fn a_result_says_what_its_attempt_spent() {
     meter.unknown("t0");
     assert_eq!(meter.result("lost".into(), Some("t0")).cost, None);
 }
+
+/// What an attempt came to is said as a person reads it: whole, with a `+` where some of it has no
+/// price or was not counted, `$?` where the list cannot be read, and not at all where nothing of it
+/// could be priced.
+#[test]
+fn a_result_says_what_was_paid_as_a_person_reads_it() {
+    let told = |spent: &[(&str, f64)], counting| {
+        let of = |some: f64| Tokens {
+            kinds: BTreeMap::from([("output".to_owned(), some)]),
+            ..Tokens::default()
+        };
+        let models = spent
+            .iter()
+            .map(|(model, some)| ((*model).to_owned(), of(*some)));
+        let charge = Charge {
+            models: models.collect(),
+            counting,
+            ..charge(&(0, 0, 0, 0, 0, false))
+        };
+        let (meter, _) = metered(Some(Arc::new(List)));
+        meter.charged(charge);
+        let said = meter.result("done".into(), Some("t0"));
+        (said.cost, said.money)
+    };
+    // What the Python daemon says of the same dollars.
+    let table = [
+        (0.000_04, "$0.0000"),
+        (0.0042, "$0.0042"),
+        (0.00995, "$0.0100"),
+        (0.01, "$0.01"),
+        (0.12, "$0.12"),
+        (0.125, "$0.12"),
+        (0.375, "$0.38"),
+        (99.994, "$99.99"),
+        (99.999, "$100.00"),
+        (100.0, "$100"),
+        (100.5, "$100"),
+        (101.5, "$102"),
+        (1_234_567.4, "$1,234,567"),
+    ];
+    for (dollars, said) in table {
+        let whole = told(&[("m", dollars)], Told::Exact);
+        assert_eq!(whole, (Some(dollars), said.to_owned()));
+        for (spent, counting) in [
+            (&[("m", dollars), ("free", 3.0)][..], Told::Exact),
+            (&[("m", dollars)], Told::Unknown),
+        ] {
+            assert_eq!(told(spent, counting), (None, format!("{said}+")));
+        }
+    }
+    let none = (None, String::new());
+    assert_eq!(told(&[("free", 3.0)], Told::Exact), none);
+    assert_eq!(told(&[("m", 0.0)], Told::Exact), none);
+    assert_eq!(told(&[], Told::Exact), none);
+    for unread in ["broken", "odd"] {
+        let said = told(&[("m", 3.0), (unread, 3.0)], Told::Exact);
+        assert_eq!(said, (None, "$?".to_owned()));
+    }
+    let (meter, _) = metered(None);
+    meter.charged(charge(&(0, 3, 0, 1, 0, false)));
+    assert_eq!(meter.result("done".into(), Some("t0")).money, "");
+}
