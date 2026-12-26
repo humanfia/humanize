@@ -464,10 +464,14 @@ pub struct Heard {
     all: Mutex<Vec<(String, String)>>,
     /// What the next turn is told besides its prompt.
     pub lines: Mutex<Vec<String>>,
+    /// The kind of thing the next of which has it panic.
+    pub panics: Mutex<Option<&'static str>>,
 }
 
 impl Heard {
     fn hears(&self, kind: &str, text: &str) {
+        let panics = lock(&self.panics).take_if(|one| *one == kind);
+        assert!(panics.is_none(), "{kind} is not to be heard");
         lock(&self.all).push((kind.to_owned(), text.to_owned()));
     }
 
