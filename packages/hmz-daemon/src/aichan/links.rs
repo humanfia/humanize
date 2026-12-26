@@ -71,6 +71,13 @@ fn missing(slot: &str) -> RpcError {
     RpcError::not_found(format!("There is no Ai-chan conversation {slot}."))
 }
 
+/// The name of the chat a host holds, as it says how it stands, once it has one.
+fn recorded(status: &Value) -> Option<&str> {
+    let named = ["chat", "epic"].into_iter();
+    let mut named = named.filter_map(|one| status[one].as_str());
+    named.find(|one| !one.is_empty())
+}
+
 impl Links {
     /// Has the sessions of every link be of a daemon.
     pub fn serves(&self, app: &Arc<DaemonApp>) {
@@ -147,6 +154,32 @@ impl Links {
         Ok(None)
     }
 
+    /// Closes a host whose conversation was forgotten without it, which nobody else would, and
+    /// keeps its chat off every list of chats, whose name may come only as it goes.
+    pub async fn ends(&self, hosted: &Arc<Hosted>) {
+        let mut status = hosted.status().await;
+        hosted.stop();
+        let (kept, hosted) = (self.kept.clone(), hosted.clone());
+        tokio::spawn(async move {
+            loop {
+                if let Some(record) = recorded(&status) {
+                    if let Err(why) = kept.hides(record) {
+                        logs(format_args!(
+                            "the chat of {} stays listed: {why:#}",
+                            hosted.slot
+                        ));
+                    }
+                    return;
+                }
+                if hosted.peer.is_closed() {
+                    return;
+                }
+                let _ = tokio::time::timeout(NAMING, hosted.peer.closed()).await;
+                status = hosted.status().await;
+            }
+        });
+    }
+
     /// Writes down what a host says of a conversation, for as long as it is up: the name of its
     /// chat, and what she last answered with, each time she has.
     fn follows(&self, hosted: &Arc<Hosted>, of: u64, mut named: bool) {
@@ -158,11 +191,7 @@ impl Links {
             while !hosted.peer.is_closed() {
                 let status = hosted.status().await;
                 let mut said = Entry::new();
-                let record = ["chat", "epic"]
-                    .into_iter()
-                    .filter_map(|one| status[one].as_str());
-                let record = record.into_iter().find(|one| !one.is_empty());
-                if let (false, Some(record)) = (named, record) {
+                if let (false, Some(record)) = (named, recorded(&status)) {
                     said.insert("record".into(), json!(record));
                     named = true;
                 }
@@ -226,6 +255,13 @@ impl Keeps for Links {
     }
 
     async fn again(&self, hosted: &Arc<Hosted>) -> anyhow::Result<()> {
+        if self.kept.lacks(&hosted.slot)? {
+            // Forgotten while its runner was between two daemons, or as the start of it was lost
+            // with the last one. A conversation is kept before its host is started, so that this
+            // is never one still to be written down.
+            self.ends(hosted).await;
+            return Err(anyhow::Error::from(missing(&hosted.slot)).context("its host is closed"));
+        }
         let one = self.kept.of(&hosted.slot);
         let one = one.ok_or_else(|| missing(&hosted.slot))?;
         let listens = self.listens(&one);

@@ -1274,6 +1274,215 @@ async fn a_conversation_that_cannot_be_forgotten_keeps_its_host() {
     assert!(forgetting.asked.try_recv().is_err(), "it is told nothing");
 }
 
+/// Ai-chan's conversations as a daemon keeps them, each of whose runners is on its way as it is
+/// started, with the lock that says so.
+struct Coming(Arc<crate::aichan::Links>, Places, Mutex<Vec<File>>);
+
+#[async_trait]
+impl Conversations for Coming {
+    async fn before(&self, workspace: &str, slot: &str) -> Result<Vec<(String, String)>, RpcError> {
+        let record = self.1.host_record(workspace, slot);
+        fs::write(&record, left("running", Value::Null).to_string()).unwrap();
+        let held = File::create(format!("{}.lock", record.display())).unwrap();
+        runs(&held);
+        lock(&self.2).push(held);
+        self.0.before(workspace, slot).await
+    }
+    async fn after(&self, hosted: &Arc<Hosted>) -> anyhow::Result<()> {
+        self.0.after(hosted).await
+    }
+    async fn again(&self, hosted: &Arc<Hosted>) -> anyhow::Result<()> {
+        self.0.again(hosted).await
+    }
+    fn went(&self, slot: &str) {
+        self.0.went(slot);
+    }
+}
+
+impl Daemon {
+    /// Follows conversations as a daemon does.
+    fn converses(&self) -> Arc<crate::aichan::Conversations> {
+        let links = self.app.part::<crate::aichan::Links>();
+        links.serves(&self.app);
+        let coming = Coming(links, self.app.places.clone(), Mutex::default());
+        self.hosts().converses(Arc::new(coming));
+        crate::aichan::kept(&self.app)
+    }
+
+    /// Dials as the runner of a slot, whose calls the test answers.
+    fn dialled(&self, workspace: &str, slot: &str) -> (Peer, mpsc::UnboundedReceiver<Call>) {
+        let (near, far) = tokio::io::duplex(1 << 20);
+        let near = tokio::io::split(near);
+        let session = Sessions::admit(&self.app, near, Carried::local(), || true).unwrap();
+        let (asks, asked) = mpsc::unbounded_channel();
+        let (from, to) = tokio::io::split(far);
+        let runner = Peer::new(from, to, PeerConfig::SESSION, Arc::new(Asks(asks)));
+        let said = json!({
+            "workspace": workspace, "slot": slot, "pid": 1, "started": "", "protocol": "4.16.0",
+            "version": "9999.0",
+        });
+        self.hosts().hello(&session, &said).unwrap();
+        (runner, asked)
+    }
+
+    /// Calls a method as a client, on a task of its own.
+    async fn calls(
+        &self,
+        method: &'static str,
+        params: Value,
+    ) -> tokio::task::JoinHandle<Result<Value, hmz_wire::peer::CallError>> {
+        let (session, client, told) = self.session(None);
+        let hello = json!({"protocol": "4.16.0", "client": {"name": "one", "kind": "cli"}});
+        client.call("session.hello", hello).await.unwrap();
+        tokio::spawn(async move {
+            let _open = (session, told);
+            client.call(method, params).await
+        })
+    }
+}
+
+/// The next call of a runner, which is of this method.
+async fn next(asked: &mut mpsc::UnboundedReceiver<Call>, method: &str) -> Call {
+    let next = tokio::time::timeout(Duration::from_secs(10), asked.recv()).await;
+    let call = next.expect("it is asked").expect("its link is open");
+    assert_eq!(call.method, method);
+    call
+}
+
+/// The runner is told to close, however it is asked before how it stands: its chat is `hers`.
+async fn is_closed(asked: &mut mpsc::UnboundedReceiver<Call>) {
+    let told = async {
+        while let Some(call) = asked.recv().await {
+            match call.method.as_str() {
+                "close" => return true,
+                _ => call.answer(json!({"chat": "hers"})),
+            }
+        }
+        false
+    };
+    let told = tokio::time::timeout(Duration::from_secs(10), told).await;
+    assert_eq!(told, Ok(true), "nobody closes it");
+}
+
+fn entry(slot: &str) -> crate::aichan::Entry {
+    let said = json!({"slot": slot, "workspace": "/work"});
+    said.as_object().unwrap().clone()
+}
+
+/// openrpc.json `aichan.forget`: the host of a conversation forgotten before its runner dialled
+/// the next daemon is closed as it does, and its chat stays off every list of chats, though it is
+/// named only then. One still kept is followed.
+#[tokio::test]
+async fn the_runner_of_a_forgotten_conversation_is_closed_as_it_dials() {
+    let daemon = Daemon::new();
+    let kept = daemon.converses();
+    kept.made(entry("ai:0a")).unwrap();
+    kept.made(entry("ai:0b")).unwrap();
+    let said = daemon.calls("aichan.forget", json!({"id": 1})).await;
+    assert_eq!(said.await.unwrap().unwrap(), json!({}));
+
+    let (_far, mut asked) = daemon.dialled("/work", "ai:0a");
+    next(&mut asked, "status").await.answer(json!({}));
+    next(&mut asked, "close").await;
+    let named = json!({"chat": "hers"});
+    next(&mut asked, "status").await.answer(named);
+    waits(|| kept.holds("hers")).await;
+
+    let (_far, mut asked) = daemon.dialled("/work", "ai:0b");
+    for _ in 0..3 {
+        next(&mut asked, "status").await.answer(json!({}));
+    }
+}
+
+/// openrpc.json `aichan.forget`: so is one whose runner dials just as its conversation is
+/// forgotten, and was taken up for that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_runner_that_dials_as_its_conversation_is_forgotten_is_closed() {
+    let daemon = Daemon::new();
+    let kept = daemon.converses();
+    kept.made(entry("ai:0a")).unwrap();
+    let (stalled, is_stalled) = std::sync::mpsc::channel();
+    let (goes_on, going) = std::sync::mpsc::channel::<()>();
+    let stalling = kept.clone();
+    let stalls = std::thread::spawn(move || {
+        let _held = stalling.stalls();
+        stalled.send(()).unwrap();
+        let _ = going.recv();
+    });
+    is_stalled.recv().unwrap();
+    let said = daemon.calls("aichan.forget", json!({"id": 1})).await;
+    // By when it has looked for a host, found none, and waits to write. Had it not, it would find
+    // the host there is by then, and close it all the same.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (_far, mut asked) = daemon.dialled("/work", "ai:0a");
+    next(&mut asked, "status").await.answer(json!({}));
+    goes_on.send(()).unwrap();
+    stalls.join().unwrap();
+    is_closed(&mut asked).await;
+    assert_eq!(said.await.unwrap().unwrap(), json!({}));
+    assert!(kept.of("ai:0a").is_none());
+}
+
+/// A runner is left alone where nothing says that its conversation was forgotten: what keeps them
+/// cannot be read, or is gone.
+#[tokio::test]
+async fn a_runner_whose_conversation_nobody_knows_of_goes_on() {
+    let daemon = Daemon::new();
+    let kept = crate::aichan::kept(&daemon.app);
+    let links = daemon.app.part::<crate::aichan::Links>();
+    // Taken on with nobody to follow it, so that it is what is done here alone that it hears.
+    let (_far, mut asked) = daemon.dialled("/work", "ai:0a");
+    let hosted = daemon.hosts().get("/work", "ai:0a").unwrap();
+    assert!(links.again(&hosted).await.is_err());
+    kept.made(entry("ai:0b")).unwrap();
+    fs::write(kept.at.join("conversations.yaml"), "- {").unwrap();
+    assert!(links.again(&hosted).await.is_err());
+    assert!(!hosted.is_closing());
+    assert!(asked.try_recv().is_err(), "it is told nothing");
+}
+
+/// openrpc.json `aichan.create`: one that fails as the daemon goes makes no conversation, and its
+/// runner, which that daemon has let go of, is closed by the next.
+#[tokio::test]
+async fn a_conversation_not_made_as_the_daemon_goes_leaves_no_runner() {
+    let daemon = Daemon::new();
+    let double = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/doubles/talker/hmz.toml");
+    let at = daemon.app.places.harnessdrivers_dir().join("talker");
+    fs::create_dir_all(&at).unwrap();
+    fs::copy(double, at.join("hmz.toml")).unwrap();
+    let kept = daemon.converses();
+    let given = json!({"scope": "daemon", "nous": "talker/m:high", "task": "hello"});
+    let said = daemon.calls("aichan.create", given).await;
+    let hosts = daemon.hosts();
+    waits(|| {
+        assert!(
+            !said.is_finished(),
+            "it is refused before its host is started"
+        );
+        !lock(&hosts.state).waiting.is_empty()
+    })
+    .await;
+    let made = kept.all().remove(0);
+    let text = |name: &str| made[name].as_str().unwrap().to_owned();
+    let (workspace, slot) = (text("workspace"), text("slot"));
+    let (far, mut asked) = daemon.dialled(&workspace, &slot);
+    next(&mut asked, "status").await.answer(json!({}));
+    let start = next(&mut asked, "chat").await;
+    assert_eq!(start.params["said"]["do"], "start");
+    assert!(hosts.release_all().is_empty());
+    far.closed().await;
+    drop(start);
+    assert!(said.await.unwrap().is_err());
+    assert!(kept.all().is_empty());
+
+    let app = DaemonApp::new(Places::under(daemon.root.path()));
+    let next = Daemon { app, ..daemon };
+    let kept = next.converses();
+    let (_far, mut asked) = next.dialled(&workspace, &slot);
+    is_closed(&mut asked).await;
+    waits(|| kept.holds("hers")).await;
+}
+
 /// Whether a child has ended, having had the time to.
 fn ended(one: &mut std::process::Child) -> bool {
     for _ in 0..50 {
