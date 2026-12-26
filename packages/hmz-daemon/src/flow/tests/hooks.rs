@@ -436,6 +436,7 @@ async fn a_call_has_ended_once_what_hears_its_sessions_end_answered() {
         json!({"agents": [agent("worker", json!(null))]}),
         FakeAgent::new("Fake1", []),
     );
+    bench.agent.tells_its_end();
     let spec = bench.launch.spec.clone();
     let heard = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let hears = heard.clone();

@@ -173,6 +173,7 @@ mod tests {
         passes(Duration::from_secs(28)).await;
         assert!(!told.is_finished());
         passes(Duration::from_secs(3)).await;
+        until("it is waited for still", || told.is_finished()).await;
 
         let said = told.await.unwrap();
         assert_eq!(said["schema"], Value::Null);

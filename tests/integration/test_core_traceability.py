@@ -31,9 +31,6 @@ ROOT = Path(__file__).resolve().parents[2]
 #: the test that names it.
 AWAITED: frozenset[str] = frozenset(
     {
-        "REQ-DAEMON-051",
-        "REQ-DAEMON-052",
-        "REQ-DAEMON-053",
         "REQ-FLOW-035",
         "REQ-FLOW-036",
         "REQ-HRNDRV-030",
@@ -41,9 +38,6 @@ AWAITED: frozenset[str] = frozenset(
         "REQ-HRNDRV-032",
     }
 )
-
-#: What the contract no longer states and a test still names. It may only shrink too.
-LEFT: frozenset[str] = frozenset({"INV-COGANCHOR-006"})
 
 #: How few draws a property may be held by.
 TRIALS = 100
@@ -264,12 +258,10 @@ def test_an_id_awaited_is_one_no_test_names() -> None:
 
     assert sorted(AWAITED - known) == [], "awaited, and in no contract"
     assert sorted(AWAITED & named) == [], "named by a test now: take them out"
-    assert sorted(LEFT & known) == [], "left, and in the contract"
-    assert sorted(LEFT - named) == [], "named by no test any more: take them out"
 
 
 def test_every_id_named_is_one_of_the_contract() -> None:
-    known = _stated().keys() | LEFT
+    known = _stated().keys()
     strange = {
         f"{file.relative_to(ROOT).as_posix()}: {one}"
         for file in _sources()
