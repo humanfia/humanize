@@ -94,9 +94,10 @@ impl Lab {
     }
 
     /// The login shell of whoever runs this: a Mac's own would have the system's `ssh` before the
-    /// one here.
+    /// one here. Started for anything but one command, it says what with.
     fn shell(&self) -> String {
-        let does = "[ \"$1\" = -ilc ] && exec /bin/sh -c \"$2\"\nexec /bin/sh \"$@\"";
+        let does = "[ \"$1\" = -ilc ] && exec /bin/sh -c \"$2\"\n\
+                    echo \"a shell given $*\"\nexec /bin/sh \"$@\"";
         self.home.script("shell", does).display().to_string()
     }
 
@@ -282,12 +283,13 @@ async fn ends(pid: &Path) {
     .await;
 }
 
-/// A terminal of this machine opened with no program is a login shell, typed at.
+/// A terminal of this machine opened with no program is the login shell of whoever runs this, as
+/// one that is logged in to, typed at.
 async fn shell(lab: &Lab, envs: &Environments) {
     let at = PathBuf::from(lab.home.dir("here"));
     let env = envs.local(&at).await.unwrap();
     let pty = env.pty(None, 200, 24).await.unwrap();
-    pty.write(b"echo \"$0 in $(pwd) is $((40 + 2))\"; exit 5\n")
+    pty.write(b"echo \"in $(pwd) is $((40 + 2))\"; exit 5\n")
         .await;
     let mut said = String::new();
     loop {
@@ -297,6 +299,7 @@ async fn shell(lab: &Lab, envs: &Environments) {
         }
         said.push_str(&String::from_utf8_lossy(&read));
     }
+    assert!(said.contains("a shell given -l\r\n"), "{said}");
     assert!(
         said.contains(&format!("in {} is 42", at.display())),
         "{said}"

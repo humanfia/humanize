@@ -1,9 +1,9 @@
 use super::*;
 
-/// REQ-DAEMON-026: a folderless workspace is kept while a host starts or stands in it, though
+/// A folderless workspace is kept while a host starts or stands in it, though
 /// nothing of it is recorded yet, and is nobody's once that host is gone.
 #[tokio::test]
-async fn req_daemon_026_a_folderless_workspace_is_its_hosts() {
+async fn a_folderless_workspace_is_its_hosts() {
     let daemon = Daemon::new();
     let hosts = daemon.hosts();
     let at = daemon.app.places.nofolder().unwrap();

@@ -41,7 +41,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import shut
 from asks import Went, plays
 from contract import METHODS, is_miswritten
-from drawn import Asked, is_slow, request, sequence
+from drawn import OF_A_PERSON, Asked, is_slow, of_a_person, request, sequence
 from scene import PROLOGUES
 from sides import UMASK
 
@@ -49,7 +49,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 #: The prologues, as often as each is drawn: one with an agent or a flow takes the longest to begin.
-OFTEN = ["nothing"] * 3 + ["host"] * 4 + ["chat"] * 2 + ["flow"] * 2
+OFTEN = ["nothing"] * 3 + ["host"] * 4 + ["chat"] * 2 + ["flow"] * 2 + ["asks"] * 3
 #: How often a sequence that went differently is asked again, for it to be more than its timing.
 AGAIN = 2
 
@@ -62,6 +62,8 @@ class Drawn:
     prologue: str
     asked: list[Asked]
     together: bool = False
+    #: Whether nothing of it may be refused.
+    taken: bool = False
 
     def but(self, asked: list[Asked]) -> Drawn:
         return Drawn(self.name, self.prologue, asked, self.together)
@@ -72,8 +74,8 @@ class Drawn:
 
 
 def drawn(seed: str, many: int, most: int, *, oracle: bool) -> list[Drawn]:
-    """Every method by itself, and so many sequences."""
-    found = []
+    """Every method by itself, what is never refused, and so many sequences."""
+    found = [Drawn(f"{seed}/taken", "asks", of_a_person(), taken=True)]
     chance = random.Random(f"{seed}/alone")  # noqa: S311 -- requests to a test's own daemon
     alone = [request(chance, one, n % 2) for n, one in enumerate([*METHODS] * 2)]
     chance.shuffle(alone)
@@ -85,7 +87,7 @@ def drawn(seed: str, many: int, most: int, *, oracle: bool) -> list[Drawn]:
     for n in range(many):
         chance = random.Random(f"{seed}/{n}")  # noqa: S311
         kind = chance.choice(OFTEN)
-        asked = sequence(chance, most, hosted=kind != "nothing")
+        asked = sequence(chance, most, kind)
         together = not oracle and n % 3 == 0
         found.append(Drawn(f"{seed}/{n}", kind, asked, together))
     if oracle:
@@ -173,7 +175,15 @@ def _broken(went: Went) -> set[str]:
 def checked(one: Drawn, *, shrinks: bool) -> tuple[Drawn, list[str], Went]:
     """What a sequence shows to be wrong, and the fewest requests that do."""
     went = plays("rust", one.prologue, one.asked, together=one.together)
-    if not went.wrong or not shrinks:
+    if one.taken:
+        went.wrong += [
+            f"step {at}: {step.method}: refused with {code}: {why}"
+            for at, (step, code, why) in enumerate(
+                zip(one.asked, went.answers, went.said, strict=True)
+            )
+            if code != "ok"
+        ]
+    if not went.wrong or not shrinks or one.taken:
         return one, went.wrong, went
     wants = next(iter(sorted(_broken(went))))
 
@@ -252,6 +262,7 @@ def main() -> int:
     does = compared if asked.oracle else checked
     began, wrong = time.monotonic(), 0
     codes: Counter[str] = Counter()
+    took_in: Counter[str] = Counter()
     slow: Counter[str] = Counter()
     with concurrent.futures.ThreadPoolExecutor(asked.jobs) as pool:
         waiting = [pool.submit(does, one, shrinks=not asked.whole) for one in chosen]
@@ -259,6 +270,11 @@ def main() -> int:
             least, whys, went = one.result()
             if went is not None:
                 codes.update(went.answers)
+                took_in.update(
+                    step.method
+                    for step, code in zip(least.asked, went.answers, strict=False)
+                    if code == "ok" and step.method in OF_A_PERSON
+                )
                 for step, took in zip(least.asked, went.took, strict=False):
                     slow[step.method] = max(slow[step.method], round(took * 1000))
             if not whys:
@@ -272,7 +288,8 @@ def main() -> int:
                 with asked.found.open("a") as kept_at:
                     kept_at.write(json.dumps({**least.told(), "wrong": whys}) + "\n")
     print(f"{len(chosen)} sequences, {wrong} wrong, in {time.monotonic() - began:.0f}s; "
-        f"answers: {dict(codes.most_common())}; slowest: {slow.most_common(5)} ms")  # fmt: skip
+        f"answers: {dict(codes.most_common())}; of a person: {dict(took_in)}; "
+        f"slowest: {slow.most_common(5)} ms")  # fmt: skip
     return 1 if wrong else 0
 
 

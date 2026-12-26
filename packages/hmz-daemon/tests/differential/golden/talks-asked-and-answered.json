@@ -421,17 +421,6 @@
      "workspace": "<root>/project"
     },
     {
-     "client": "c2",
-     "epoch": "<hex 4>",
-     "kind": "cli",
-     "name": "other",
-     "pid": "<int>",
-     "protocol": "4.16.0",
-     "slot": "",
-     "type": "welcome",
-     "workspace": "<root>/project"
-    },
-    {
      "agents": {
       "worker": "claude/claude-haiku-4-5"
      },
@@ -470,6 +459,131 @@
      "seq": 1,
      "task": "it",
      "type": "started"
+    },
+    {
+     "context": [
+      {
+       "kind": "markdown",
+       "text": "**read** this",
+       "title": "First"
+      },
+      {
+       "kind": "code",
+       "language": "python",
+       "text": "x = 1\n"
+      },
+      {
+       "kind": "diff",
+       "patch": "--- a\n+++ b\n@@ -1 +1 @@\n-x\n+y\n"
+      },
+      {
+       "columns": [
+        "one",
+        "two"
+       ],
+       "kind": "table",
+       "rows": [
+        [
+         1,
+         "a"
+        ],
+        [
+         2.5,
+         null
+        ]
+       ]
+      },
+      {
+       "alt": "a picture",
+       "data": "iVBORw==",
+       "kind": "image",
+       "mime": "image/png"
+      },
+      {
+       "kind": "json",
+       "value": {
+        "a": [
+         1,
+         null,
+         true
+        ]
+       }
+      },
+      {
+       "kind": "chart",
+       "spec": {
+        "mark": "bar"
+       },
+       "title": "Last"
+      }
+     ],
+     "role": "human",
+     "run": 1,
+     "seq": 2,
+     "session": "human/1",
+     "type": "shown"
+    },
+    {
+     "context": [
+      {
+       "kind": "markdown",
+       "text": "**read** this",
+       "title": "First"
+      },
+      {
+       "kind": "code",
+       "language": "python",
+       "text": "x = 1\n"
+      }
+     ],
+     "face": {
+      "hash": "<hex 2>",
+      "title": "Review"
+     },
+     "key": "",
+     "mode": "ask",
+     "options": [],
+     "question": "q1",
+     "role": "human",
+     "run": 1,
+     "schema": {
+      "description": "What becomes of it.",
+      "properties": {
+       "notes": {
+        "default": "none",
+        "title": "Notes",
+        "type": "string"
+       },
+       "verdict": {
+        "enum": [
+         "merge",
+         "leave"
+        ],
+        "title": "Verdict",
+        "type": "string"
+       }
+      },
+      "required": [
+       "verdict"
+      ],
+      "title": "Verdict",
+      "type": "object"
+     },
+     "seq": 3,
+     "session": "human/1",
+     "text": "Merge?",
+     "type": "asked"
+    },
+    {
+     "client": "c2",
+     "epoch": "<hex 4>",
+     "kind": "cli",
+     "name": "other",
+     "pid": "<int>",
+     "protocol": "4.16.0",
+     "slot": "",
+     "type": "welcome",
+     "workspace": "<root>/project"
     },
     {
      "agents": {
@@ -676,120 +790,6 @@
      "seq": 7,
      "type": "ended",
      "why": ""
-    },
-    {
-     "context": [
-      {
-       "kind": "markdown",
-       "text": "**read** this",
-       "title": "First"
-      },
-      {
-       "kind": "code",
-       "language": "python",
-       "text": "x = 1\n"
-      },
-      {
-       "kind": "diff",
-       "patch": "--- a\n+++ b\n@@ -1 +1 @@\n-x\n+y\n"
-      },
-      {
-       "columns": [
-        "one",
-        "two"
-       ],
-       "kind": "table",
-       "rows": [
-        [
-         1,
-         "a"
-        ],
-        [
-         2.5,
-         null
-        ]
-       ]
-      },
-      {
-       "alt": "a picture",
-       "data": "iVBORw==",
-       "kind": "image",
-       "mime": "image/png"
-      },
-      {
-       "kind": "json",
-       "value": {
-        "a": [
-         1,
-         null,
-         true
-        ]
-       }
-      },
-      {
-       "kind": "chart",
-       "spec": {
-        "mark": "bar"
-       },
-       "title": "Last"
-      }
-     ],
-     "role": "human",
-     "run": 1,
-     "seq": 2,
-     "session": "human/1",
-     "type": "shown"
-    },
-    {
-     "context": [
-      {
-       "kind": "markdown",
-       "text": "**read** this",
-       "title": "First"
-      },
-      {
-       "kind": "code",
-       "language": "python",
-       "text": "x = 1\n"
-      }
-     ],
-     "face": {
-      "hash": "<hex 2>",
-      "title": "Review"
-     },
-     "key": "",
-     "mode": "ask",
-     "options": [],
-     "question": "q1",
-     "role": "human",
-     "run": 1,
-     "schema": {
-      "description": "What becomes of it.",
-      "properties": {
-       "notes": {
-        "default": "none",
-        "title": "Notes",
-        "type": "string"
-       },
-       "verdict": {
-        "enum": [
-         "merge",
-         "leave"
-        ],
-        "title": "Verdict",
-        "type": "string"
-       }
-      },
-      "required": [
-       "verdict"
-      ],
-      "title": "Verdict",
-      "type": "object"
-     },
-     "seq": 3,
-     "session": "human/1",
-     "text": "Merge?",
-     "type": "asked"
     },
     {
      "by": "test",
