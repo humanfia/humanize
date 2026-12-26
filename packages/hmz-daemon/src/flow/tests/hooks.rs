@@ -7,6 +7,7 @@ use serde_json::{Map, json};
 
 use super::agents::{EVERYTHING, kind};
 use super::bench::{Bench, Wire, agent};
+use super::ending::until;
 use crate::seam::agent::AgentDriver;
 use crate::seam::fake::{FakeAgent, Takes};
 use crate::session::lock;
@@ -327,6 +328,8 @@ async fn a_hook_that_does_not_return_is_given_up_after_fifteen_minutes() {
 
         at_once(&wire, &call, &session).await;
 
+        let lasting = Duration::from_secs(900);
+        until("all five are waited for", || clock.waiting(lasting) == 5).await;
         clock.passes(Duration::from_secs(899));
         tokio::time::sleep(Duration::from_millis(50)).await;
         for (kind, held, _) in &fired {

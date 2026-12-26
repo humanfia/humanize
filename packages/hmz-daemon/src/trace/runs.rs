@@ -15,12 +15,14 @@ use super::drivers::Drivers;
 use super::record;
 use super::timeline::Timeline;
 use super::{chrome, profile, timeline, when};
+use crate::api::runs::Recorded;
 use crate::api::{DaemonApp, Part};
-use crate::epic::{self, Had, Kept, TRACES, strerror};
+use crate::epic::{self, Had, Kept, TRACES};
 use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
 use crate::session::lock;
+use crate::store::epics;
 
 /// How many epics' transcripts are kept read, and how many timelines laid out.
 const KEPT: usize = 4;
@@ -59,6 +61,8 @@ impl<T> Last<T> {
 /// What is drawn of the epics, read again only where their records have changed.
 pub struct Runs {
     places: Places,
+    /// The epics as last read: a long record is not read again for each thing drawn of it.
+    epics: Arc<epics::Runs>,
     drivers: Arc<Drivers>,
     transcripts: Mutex<Last<Value>>,
     timelines: Mutex<Last<Timeline>>,
@@ -76,6 +80,7 @@ impl Part for Runs {
     fn new(app: &DaemonApp) -> Self {
         Self {
             places: app.places.clone(),
+            epics: app.part::<Recorded>().epics.clone(),
             drivers: app.part(),
             transcripts: Mutex::default(),
             timelines: Mutex::default(),
@@ -97,18 +102,9 @@ async fn apart<T: Send + 'static>(
 
 impl Runs {
     /// An epic by its name, of whichever workspace it ran in.
-    pub async fn named(&self, name: &str) -> Result<Had, RpcError> {
-        let (places, of) = (self.places.clone(), name.to_owned());
-        let found = apart(move || record::find(&places, &of));
-        match found.await? {
-            Ok(Some(ran)) => Ok(ran),
-            Ok(None) => Err(RpcError::not_found(format!("There is no epic {name}."))),
-            Err(why) => {
-                let why = strerror(&why);
-                let why = format!("The record of epic {name} cannot be read: {why}.");
-                Err(RpcError::with_data(503, why, json!({"unreadable": true})))
-            }
-        }
+    pub async fn named(&self, name: &str) -> Result<Arc<Had>, RpcError> {
+        let (epics, of) = (self.epics.clone(), name.to_owned());
+        apart(move || epics.named(&of)).await?
     }
 
     /// An epic's trace, of the times asked for, and whether no harness was left out of it.

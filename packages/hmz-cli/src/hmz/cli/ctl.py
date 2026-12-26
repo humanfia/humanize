@@ -89,8 +89,9 @@ def _probed() -> dict[str, Any]:
         try:
             where.connects(at, 1.0).close()
             running = True
-        except TimeoutError:
-            raise
+        except (BlockingIOError, TimeoutError) as why:
+            # Linux does not wait for one that takes no more connections: it is told at once.
+            raise TimeoutError from why
         except OSError:
             running = False
     return {
@@ -99,6 +100,14 @@ def _probed() -> dict[str, Any]:
         "socket": str(at / where.SOCKET),
         "version": info.get("version") if running else None,
     }
+
+
+def _is_there() -> bool:
+    """Whether this machine's controller has yet to stop, whether or not it answers."""
+    try:
+        return bool(_probed()["running"])
+    except TimeoutError:
+        return True
 
 
 def _status(argv: list[str]) -> int:
@@ -162,7 +171,7 @@ def _stop(argv: list[str]) -> int:
         return fails(REFUSED, 500, str(why))
 
     deadline = time.monotonic() + 5.0
-    while _probe_local()["running"]:
+    while _is_there():
         if time.monotonic() > deadline:
             message = f"local controller (pid {pid}) did not stop in time"
             return fails(UNREACHED, 504, message)

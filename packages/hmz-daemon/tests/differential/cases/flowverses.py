@@ -10,7 +10,7 @@ import subprocess
 import tarfile
 from typing import TYPE_CHECKING
 
-from . import case
+from . import UNREAD, case
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -95,7 +95,7 @@ def life(on: Side) -> None:
     client.call("flowverses.list")
 
 
-@case()
+@case(differs=UNREAD)
 def versions(on: Side) -> None:
     """Refs ahead of the flows they name: their tags, the default, a switch and an update."""
     held = on.root / "srv/flows"
@@ -131,7 +131,7 @@ def versions(on: Side) -> None:
     client.call("flowverses.install", flow="@theirs/x")
 
 
-@case()
+@case(differs=UNREAD)
 def unreachable(on: Side) -> None:
     """A repository of a ref that is not there: said in each listing until the next fetch."""
     flows = verse(on.root / "theirs")

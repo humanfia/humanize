@@ -341,6 +341,35 @@ async fn req_hrndrv_014_a_session_given_up_as_it_opens_is_closed() {
     assert_eq!(ids("session.open").len(), 3);
 }
 
+/// REQ-HRNDRV-014: nor is one left open that is given up once it is, while its driver is still
+/// asked what it is, as one whose package was changed is again.
+#[tokio::test]
+async fn req_hrndrv_014_a_session_given_up_once_it_is_open_is_closed() {
+    let bench = Bench::new();
+    let agent = bench.agent("double/m").await;
+    let package = bench.package("double");
+    std::fs::write(package.join("dumb"), "").unwrap();
+    let manifest = std::fs::read(package.join("hmz.toml")).unwrap();
+    std::fs::write(package.join("hmz.toml"), manifest).unwrap();
+    let before = bench.asked("double", "driver.info").len();
+    let opening = bench.opening();
+    let opened = tokio::spawn(async move { agent.open(opening).await.map(drop) });
+    let asked = || bench.asked("double", "driver.info").len() > before;
+    waited("driver being asked again", asked).await;
+    let ids = |method: &str| {
+        let asked = bench.asked("double", method);
+        let ids = asked.iter().map(|one| one["session_id"].clone());
+        ids.collect::<Vec<_>>()
+    };
+    assert_eq!(ids("session.open").len(), 1);
+    assert!(ids("session.close").is_empty() && !opened.is_finished());
+    opened.abort();
+    assert!(opened.await.unwrap_err().is_cancelled());
+    let closed = || ids("session.close") == ids("session.open");
+    waited("session closed", closed).await;
+    std::fs::remove_file(package.join("dumb")).unwrap();
+}
+
 /// Has a turn go on for ever, and cuts it off: until its driver is no longer waited for.
 async fn stuck(
     bench: &Bench,

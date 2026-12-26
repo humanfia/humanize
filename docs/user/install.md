@@ -148,7 +148,7 @@ This asks the daemon, which checks PyPI at most once a day, for the newest relea
 
 A `uv tool` installation made on an older Python stays on the newest release that Python supports, and `hmz update` cannot move it. Reinstall it on Python 3.13 or newer with `uv tool install --force --python '>=3.13' hmz`, adding the extras you used, such as `'hmz[all]'`. For `pipx` or `pip`, uninstall it and install again with Python 3.13 or newer.
 
-After upgrading from 0.5.0-beta.1 or earlier with `pipx` or `pip`, install Humanize once more with `pipx reinstall hmz` or `pip install --force-reinstall hmz`, naming the extras you use. Those tools remove each old package after they install the new ones, and with it the files that moved from one package to another. `uv` does not need this.
+After upgrading from 0.4.5 or earlier with `pip`, or with a `pipx` that uses `pip`, install Humanize once more. `hmz` prints the command that does it. `pip` removes the old package after it installs the new ones, and with it the files that moved from one package to another. `uv` does not need this.
 
 ![The command hmz update saying the installed version is the newest release](/shots/user-install-update.svg)
 

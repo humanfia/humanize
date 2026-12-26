@@ -92,6 +92,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+from hmz.drivers._internal.steering import NotOpenError
 from hmz.harnessdrivers.builtin.codex import accounted
 from hmz.harnessdrivers.builtin.codex.ledger import LIVE, Ledger
 from hmz.harnessdrivers.builtin.codex.server import (
@@ -835,12 +836,13 @@ class CodexSession(SessionBase):
         the `userMessage` item the turn plays back, which is a `took` event.
 
         Raises:
-          RuntimeError: If no turn is running, so there is none for the server to steer; or,
-            on a server launched accounted, if a strict cost cap holds the turn.
+          NotOpenError: If the server is running no turn for it to steer, or none yet: nothing
+            of the word is sent.
+          RuntimeError: On a server launched accounted, if a strict cost cap holds the turn.
         """
         running = self._running
         if running.turn is None or running.thread is None or running.on is None:
-            raise RuntimeError("no turn is running to be talked to")
+            raise NotOpenError("no turn is running to be talked to")
         if running.on.ledger is not None:
             # Put in while a response may be in flight, which Codex may then leave
             # unrecorded: refused before it is sent where a strict cost cap holds the turn --

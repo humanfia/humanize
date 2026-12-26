@@ -128,13 +128,8 @@ fn masked(env: &IsolatedEnv, umask: u32) -> DaemonGuard {
     env.spawns(command)
 }
 
-/// Has a daemon write in each directory of its home, and answers the folderless workspace it made.
-fn writes(env: &IsolatedEnv, client: &mut RpcClient) -> PathBuf {
-    client.does("settings.set", json!({"details": true}));
-    client.does("secrets.generate", json!({"name": "phone"}));
-    let key = json!({"cli": "one", "name": "key", "way": "key", "answers": {"ONE_KEY": "sk-1"}});
-    client.does("accounts.create", key);
-    client.does("files.create", json!({"name": "sent", "size": 1}));
+/// An archive of an empty flowverse called `theirs`.
+fn theirs(env: &IsolatedEnv) -> PathBuf {
     let packed = env.tmp.path().join("theirs.tar");
     let mut tar = tar::Builder::new(std::fs::File::create(&packed).unwrap());
     let text = "format = \"0\"\ntype = \"flowverse\"\nname = \"Theirs\"\nflows = \".\"\n";
@@ -144,7 +139,17 @@ fn writes(env: &IsolatedEnv, client: &mut RpcClient) -> PathBuf {
     head.set_cksum();
     let put = tar.append_data(&mut head, "hmz.toml", text.as_bytes());
     put.and_then(|()| tar.finish()).unwrap();
-    client.does("flowverses.add", json!({"url": packed}));
+    packed
+}
+
+/// Has a daemon write in each directory of its home, and answers the folderless workspace it made.
+fn writes(env: &IsolatedEnv, client: &mut RpcClient) -> PathBuf {
+    client.does("settings.set", json!({"details": true}));
+    client.does("secrets.generate", json!({"name": "phone"}));
+    let key = json!({"cli": "one", "name": "key", "way": "key", "answers": {"ONE_KEY": "sk-1"}});
+    client.does("accounts.create", key);
+    client.does("files.create", json!({"name": "sent", "size": 1}));
+    client.does("flowverses.add", json!({"url": theirs(env)}));
     let attached = client.does("epic.attach", json!({"slot": "chat:", "scratch": true}));
     PathBuf::from(attached["workspace"].as_str().unwrap())
 }
@@ -176,6 +181,23 @@ fn directories_that_are_there_keep_their_modes() {
     keeps("once a daemon has started");
     writes(&env, &mut client(&env));
     keeps("once it has written there");
+}
+
+/// secrets.schema.json: the data directory is its user's alone where a daemon makes it, whatever is
+/// written there first, a runner's epics and chats among it, and however few modes are masked.
+#[test]
+fn a_data_directory_made_new_is_private() {
+    let env = IsolatedEnv::new();
+    let data = env.data.join("hmz");
+    assert!(!data.exists());
+    let _daemon = masked(&env, 0o022);
+    let mut client = client(&env);
+    client.does("flowverses.add", json!({"url": theirs(&env)}));
+    assert_eq!(mode(&data), 0o700);
+
+    std::fs::remove_dir_all(&data).unwrap();
+    client.does("epic.attach", json!({"slot": "chat:", "scratch": true}));
+    assert_eq!(mode(&data), 0o700, "of a runner");
 }
 
 /// What only its user may read is so by its own mode, in a home others may look into and however

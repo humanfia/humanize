@@ -180,6 +180,11 @@ def stands(client: Session, **at: str) -> str:
     return sub
 
 
+def let_go(told: dict[str, Any]) -> bool:
+    """Whether every environment a run held is told to be closed."""
+    return told["type"] == "envs" and not any(one["open"] for one in told["envs"])
+
+
 def follows(on: Side, client: Session, slot: str, workspace: Path) -> None:
     """Attaches to the chat she started until it waits, its agent given a name of its own.
 
@@ -189,6 +194,8 @@ def follows(on: Side, client: Session, slot: str, workspace: Path) -> None:
     sub = stands(client, workspace=str(workspace), slot=slot)
     client.call("chat.say", workspace=str(workspace), slot=slot, text="")
     client.until(ended, sub)
+    # Told of after the end, and by no host that is stopped.
+    client.until(let_go, sub)
     client.call("hosts.stop", workspace=str(workspace), slot=slot)
     client.until(lambda one: one["type"] == "gone")
     name = next(

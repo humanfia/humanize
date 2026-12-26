@@ -20,6 +20,14 @@ fn loses(bench: &Bench, found: &str) {
     std::fs::write(bench.package("plain").join(found), "").unwrap();
 }
 
+/// Ends the process a harness is driven in.
+async fn kills(bench: &Bench, id: &str) {
+    let pid = std::fs::read_to_string(bench.package(id).join("pid")).unwrap();
+    let pid = Pid::from_raw(pid.parse().unwrap());
+    kill(pid, Signal::SIGKILL).unwrap();
+    waited("end of the driver", || kill(pid, None).is_err()).await;
+}
+
 /// A bench whose harness `plain` finds no conversation again, for an agent walked along these steps.
 fn bench(root: &'static str, steps: &[Step], found: &str) -> Bench {
     let mut roots = HashMap::new();
@@ -182,6 +190,49 @@ async fn req_daemon_043_a_turn_goes_on_where_its_conversation_is_lost() {
     }
 }
 
+/// REQ-DAEMON-043: a route that begins anew within a turn is the one the turn is at already, which
+/// is said to go on there once, as it comes to it.
+#[tokio::test]
+async fn req_daemon_043_a_route_begun_anew_is_come_to_once() {
+    let steps = [take("double/m:high"), take(PLAIN), wait(0), take(PLAIN)];
+    let bench = bench("double/m:high", &steps, "missing");
+    let agent = bench.agent("double/m:high").await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    let onward = "double was refused the credentials (that account needs signing in again); \
+                  carrying on as plain/m:high";
+    let mut said = 0;
+    let mut told = || {
+        let all = bench.said("notice").split_off(said);
+        said += all.len();
+        all
+    };
+    let goes = async |plain| {
+        let prompt = does(json!({"double": [failing("refused")], "plain": plain}));
+        assert_eq!(bench.turn(&session, &prompt).await, text("done"));
+    };
+
+    // Lost as it is tried again there.
+    goes(json!([[{"die": 1}], [{"say": "done"}]])).await;
+    let [come, waits, anew] = &told()[..] else {
+        panic!("{:?}", bench.said("notice"));
+    };
+    assert_eq!(come, onward);
+    assert!(waits.contains("; trying again in 0s"), "{waits}");
+    assert!(anew.ends_with("; beginning anew there"), "{anew}");
+
+    // And as it is first tried in a turn, of a session that was had elsewhere since.
+    let there = does(json!({"double": [{"say": "there"}]}));
+    assert_eq!(bench.turn(&session, &there).await, text("there"));
+    assert_eq!(told(), Vec::<String>::new());
+    kills(&bench, "plain").await;
+    goes(json!([{"say": "done"}])).await;
+    let [come, anew] = &told()[..] else {
+        panic!("{:?}", bench.said("notice"));
+    };
+    assert_eq!(come, onward);
+    assert!(anew.ends_with("; beginning anew there"), "{anew}");
+}
+
 /// REQ-DAEMON-043, REQ-DAEMON-032: one lost between turns fails the next, wherever it was had, and
 /// no other route answers it with nothing of what was said.
 #[tokio::test]
@@ -201,10 +252,7 @@ async fn req_daemon_043_a_turn_with_nothing_tried_fails_where_its_conversation_i
             "plain"
         };
         std::fs::write(bench.package(at).join("sole"), "").unwrap();
-        let pid = std::fs::read_to_string(bench.package(at).join("pid")).unwrap();
-        let pid = Pid::from_raw(pid.parse().unwrap());
-        kill(pid, Signal::SIGKILL).unwrap();
-        waited("end of the driver", || kill(pid, None).is_err()).await;
+        kills(&bench, at).await;
         let asked = || ["plain", "other"].map(|id| bench.prompts(id).len());
         let before = asked();
         // Which its owner knows once it can be asked nothing.
@@ -226,13 +274,9 @@ async fn req_hrndrv_017_a_fork_of_a_lost_conversation_fails() {
     let session = agent.open(bench.opening()).await.unwrap();
     assert_eq!(bench.turn(&session, "echo a").await, text("a"));
     let pid = std::fs::read_to_string(bench.package("plain").join("pid")).unwrap();
-    // SAFETY: a plain system call, of a process of this test.
-    assert_eq!(
-        unsafe { libc::kill(pid.parse().unwrap(), libc::SIGKILL) },
-        0
-    );
-    let process = Path::new("/proc").join(pid);
-    waited("end of the driver", || !process.exists()).await;
+    let pid = Pid::from_raw(pid.parse().unwrap());
+    kill(pid, Signal::SIGKILL).unwrap();
+    waited("end of the driver", || kill(pid, None).is_err()).await;
     let forks = Opening {
         fork_of: Some(session.clone()),
         ..bench.opening()

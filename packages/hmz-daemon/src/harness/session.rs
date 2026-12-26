@@ -390,13 +390,8 @@ impl Talk {
         if flight.is_interrupted() {
             return Err(interrupted());
         }
-        let said = said?;
-        if request.output_schema.is_none() {
-            return Ok(Answer::Text(said));
-        }
-        // Whoever asked checks it against the schema: what is no JSON is its text, which fits none.
-        let value = serde_json::from_str(&said);
-        Ok(value.map_or(Answer::Text(said), Answer::Value))
+        // One to a schema too: whoever asked for it reads the value out of it.
+        said.map(Answer::Text)
     }
 
     fn steerable(&self) -> Result<(), Failure> {

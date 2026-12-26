@@ -7,7 +7,9 @@ process too, out of a directory that nothing here writes to.
 
 from __future__ import annotations
 
+import contextlib
 import os
+import struct
 import sys
 from importlib.machinery import (
     BYTECODE_SUFFIXES,
@@ -18,14 +20,16 @@ from importlib.machinery import (
     SourceFileLoader,
     SourcelessFileLoader,
 )
+from importlib.util import MAGIC_NUMBER, cache_from_source
 from typing import TYPE_CHECKING
 
 import hmz
+import hmz.flows
 
 if TYPE_CHECKING:
     from _typeshed import ReadableBuffer
 
-__all__ = ["keeps_own"]
+__all__ = ["keeps_own", "keeps_workers"]
 
 
 def keeps_own() -> None:
@@ -52,3 +56,37 @@ def keeps_own() -> None:
     # Before Python's own, which it refuses the same paths as: an archive goes to the next.
     sys.path_hooks.insert(0, finds)
     sys.path_importer_cache.clear()
+
+
+def keeps_workers() -> None:
+    """Keeps what is not kept yet of what the worker of every flow imports of Humanize.
+
+    A worker writes nothing into what was installed, and would compile all of it each time.
+    To be called once :func:`keeps_own` was.
+    """
+    if sys.dont_write_bytecode:
+        return
+    import pkgutil
+
+    for one in pkgutil.walk_packages(hmz.flows.__path__, "hmz.flows."):
+        found = one.module_finder.find_spec(one.name, None)
+        loader = None if found is None else found.loader
+        if isinstance(loader, SourceFileLoader) and not _is_kept(loader.path):
+            # Which writes it, as an import does.
+            with contextlib.suppress(OSError):
+                loader.get_code(one.name)
+
+
+def _is_kept(source: str) -> bool:
+    """Whether what is kept of a module is of its source as it is now, as Python tells it."""
+    try:
+        with open(cache_from_source(source), "rb") as kept:  # noqa: PTH123
+            head = kept.read(16)
+        said = os.stat(source)  # noqa: PTH116
+    except OSError:
+        return False
+    is_of = struct.pack(
+        "<II", int(said.st_mtime) & 0xFFFFFFFF, said.st_size & 0xFFFFFFFF
+    )
+    # One that is not told by when its source was written says so in between.
+    return head[:4] == MAGIC_NUMBER and (any(head[4:8]) or head[8:] == is_of)

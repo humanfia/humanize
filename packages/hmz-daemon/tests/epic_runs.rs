@@ -608,6 +608,32 @@ fn req_daemon_014_a_runner_that_goes_has_its_epic_recorded_to_its_end() {
     );
 }
 
+/// Stops a process of this test's, and waits until it stands still: every thread of it, where the
+/// system says how each is.
+fn halts(pid: i32) {
+    // SAFETY: a plain system call, on what the daemon of this test started.
+    unsafe { libc::kill(pid, libc::SIGSTOP) };
+    let still = || match std::fs::read_dir(format!("/proc/{pid}/task")) {
+        Ok(tasks) => tasks.flatten().all(|task| {
+            // One that is not there any more does nothing either.
+            let said = std::fs::read_to_string(task.path().join("stat"));
+            said.map_or(true, |said| {
+                said.rsplit(") ").next().unwrap().starts_with('T')
+            })
+        }),
+        Err(_) => {
+            let asked = ["-o", "state=", "-p", &pid.to_string()];
+            let said = Command::new("ps").args(asked).output().unwrap();
+            said.stdout.trim_ascii().starts_with(b"T")
+        }
+    };
+    let until = Instant::now() + Duration::from_secs(20);
+    while !still() {
+        assert!(Instant::now() < until, "it was not stopped");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 /// A start is nowhere only where every host of the workspace has said so. While
 /// one does not answer it is not known where the start is, or a client would make it again.
 #[test]
@@ -627,8 +653,7 @@ fn inv_daemon_002_a_start_is_not_absent_while_a_host_is_silent() {
     };
     let absent = json!({"state": "absent", "epic": "", "why": ""});
     assert_eq!(find(), absent);
-    // SAFETY: the runner is of this test's own daemon.
-    unsafe { libc::kill(runner, libc::SIGSTOP) };
+    halts(runner);
     let silent = find();
     // SAFETY: as above.
     unsafe { libc::kill(runner, libc::SIGCONT) };
@@ -831,9 +856,10 @@ fn a_start_after_its_check_starts_the_worker_it_runs_in_alone() {
         assert_eq!(said["error"]["code"], 409, "{in_the_flow}: {said}");
         let why = said["error"]["message"].as_str().unwrap();
         assert!(why.contains("worker"), "{in_the_flow}: {said}");
-        // Where the daemon can see it, it asks the flow again, and else the run's own worker tells.
+        // Where the daemon can see it, it asks the flow again, and else the run's own worker tells:
+        // the one it was admitted in ahead, and as what that refused may be over, another.
         if !in_the_flow {
-            assert_eq!(started(), before + 1);
+            assert_eq!(started(), before + 2);
         }
         assert_eq!(recorded(&env), 1);
     }
@@ -845,6 +871,37 @@ fn a_start_after_its_check_starts_the_worker_it_runs_in_alone() {
     let mut start = start.clone();
     start["agents"] = json!({"other": start["agents"]["worker"]});
     client.does("epic.start", start);
+}
+
+/// A flow checked again, as each `hmz run` checks its own, is asked nothing where none of its files
+/// has changed. What was declared then refuses nothing by itself.
+#[test]
+fn a_flow_that_stands_as_it_was_is_checked_with_no_worker() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let mut asked = checking(&env, &tasked(&env, &json!(""), "return"));
+    let own = apart(&env, "");
+    let started = || lines(&own.join("workers")).len();
+    let first = client.does("flows.check", asked.clone());
+    for _ in 0..2 {
+        assert_eq!(
+            client.does("flows.check", asked.clone())["declared"],
+            first["declared"]
+        );
+    }
+    assert_eq!(started(), 1);
+    std::fs::write(env.workspace.join("tasked/new.py"), "").unwrap();
+    client.does("flows.check", asked.clone());
+    assert_eq!(started(), 2);
+
+    let was = std::fs::read_to_string(own.join("spec.json")).unwrap();
+    let now = was.replace("\"name\":\"worker\"", "\"name\":\"other\"");
+    std::fs::write(own.join("spec.json"), now).unwrap();
+    asked["agents"] = json!({"other": asked["agents"]["worker"]});
+    client.does("flows.check", asked);
+    assert_eq!(started(), 3);
 }
 
 /// What a process of a start writes down of itself as it starts: what it is, whose it is, and its
@@ -906,6 +963,48 @@ fn a_start_asks_its_flow_and_its_driver_side_by_side() {
     let mut kinds: Vec<&str> = all.iter().map(|one| &one[..6]).collect();
     kinds.sort_unstable();
     assert_eq!(kinds, ["driver", "driver", "worker", "worker"], "{all:?}");
+}
+
+/// So is what `flows.check` asks of them.
+#[test]
+fn a_check_asks_its_flow_and_its_driver_side_by_side() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let asked = checking(&env, &tasked(&env, &json!(""), "return"));
+    let started = env.tmp.path().join("started");
+    let meets = |kind: &str| {
+        let (notes, at) = (notes(kind, &started), started.display());
+        format!(
+            "{notes}; n=0\n\
+             until [ $(wc -l < '{at}') -ge 2 ]; do\n\
+             n=$((n + 1)); [ $n -lt 400 ] || exit 3; sleep 0.05; done"
+        )
+    };
+    apart(&env, &meets("worker"));
+    let driver = env.data.join("hmz/harnessdrivers/double");
+    runs_after(&driver, &meets("driver"), "python3 harness_driver.py");
+    client.does("flows.check", asked);
+    assert_eq!(lines(&started).len(), 2, "{:?}", lines(&started));
+}
+
+/// A runner has asked which Python there is before anything is started in it.
+#[test]
+fn a_runner_asks_for_python_as_it_comes_up() {
+    let env = IsolatedEnv::new();
+    let (python, asked) = (env.tmp.path().join("python3"), env.tmp.path().join("asked"));
+    let says = format!("#!/bin/sh\n{}\nexit 1\n", notes("python", &asked));
+    std::fs::write(&python, says).unwrap();
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(&python, mode).unwrap();
+    let mut command = env.cmd();
+    command.env("HMZ_PYTHON", &python);
+    let daemon = env.spawns(command);
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    client.does("epic.attach", json!({"workspace": env.workspace}));
+    assert!(noted(&asked, "python", daemon.0.id(), false) > 0);
 }
 
 /// What a flow refuses is told before anything of the driver, and without waiting for it; and the

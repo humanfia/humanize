@@ -85,9 +85,9 @@ impl Epics {
         }
         let readied = self.readied.takes(&spec.said).await;
         let (printed, admission) = match readied {
-            // Refused or not, by a flow and settings that are as they were.
-            Some((Some(was), printed, admitted)) if was.stands(&self.grounds).await => {
-                (printed, admitted)
+            // By a flow and settings that are as they were. What refused one may be over by now.
+            Some((Some(was), printed, Ok(admitted))) if was.stands(&self.grounds).await => {
+                (printed, Ok(admitted))
             }
             _ => {
                 let printed = Arc::default();

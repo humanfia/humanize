@@ -112,11 +112,16 @@ def update(argv: list[str]) -> int:
     )
     if done.returncode:
         return _fail(500, f"{how[0]} exited {done.returncode}")
-    now = _installed()
+    now, mends = _installed()
     if now != newest:
         return _fail(
             500,
             f"{how[0]} left hmz at {now or 'an unknown version'}, not {newest}",
+        )
+    if mends:
+        return _fail(
+            500,
+            f"{how[0]} left files of hmz {newest} missing; put them back with: {mends}",
         )
     pid = _daemon()
     if args.json:
@@ -270,7 +275,7 @@ def _brings(installed: Distribution, extra: str) -> list[Requirement]:
 def _there(need: Requirement) -> bool:
     """Whether what is needed is installed beside this, with what each extra it names brings.
 
-    An extra of hmz may be another package's: `dsh` is `hmz-daemon[dsh]`, and `hmz-daemon` is
+    An extra of hmz may be another package's: `dsh` is `hmz-drivers[dsh]`, and `hmz-drivers` is
     always there.
     """
     try:
@@ -293,16 +298,26 @@ def _running() -> str:
     return version("hmz")
 
 
-def _installed() -> str:
-    """The version of hmz installed now, asked of a fresh interpreter, or "" where none says."""
+#: Asked of the release that was just installed: what it is, and what puts back the files of it
+#: that are missing, which it says itself (`hmz.__main__`).
+_ASKS = """
+from importlib.metadata import version
+print(version("hmz"))
+from hmz.__main__ import lost, mends
+broken = lost()
+print(mends(broken) if broken else "")
+"""
+
+
+def _installed() -> tuple[str, str]:
+    """What a fresh interpreter says is installed now.
+
+    Returns:
+      The version of hmz, "" where none says; and the line that puts back files it has lost, ""
+      where it has them all.
+    """
     said = subprocess.run(
-        [
-            sys.executable,
-            "-Pc",
-            "from importlib.metadata import version; print(version('hmz'))",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
+        [sys.executable, "-Pc", _ASKS], capture_output=True, text=True, check=False
     )
-    return said.stdout.strip() if said.returncode == 0 else ""
+    now, _, mends = said.stdout.partition("\n")
+    return now.strip(), mends.strip()

@@ -71,6 +71,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.drivers._internal.model.accounts import AUTO, SWARM
+from hmz.drivers._internal.steering import NotOpenError
 from hmz.harnessdrivers.engine import (
     BACKGROUND_CLEANUP as _DEFAULT_BACKGROUND_CLEANUP,
 )
@@ -1124,12 +1125,13 @@ class KimiCodeCLISession(SessionBase):
           text: What to say to the agent.
 
         Raises:
-          RuntimeError: If no turn is running, so there is none to steer it into.
+          NotOpenError: If the server is running no turn to steer it into, or none yet:
+            nothing of the word is sent.
           subprocess.CalledProcessError: If the daemon refuses either call.
         """
         running = self._running
         if running.session is None:
-            raise RuntimeError("no turn is running to be talked to")
+            raise NotOpenError("no turn is running to be talked to")
         # Named by its own words: Kimi mints a fresh id for a steered prompt, so the id it
         # answers with is not the one it took, and the words are what both ends have.
         self.steering(text, ticket=text)

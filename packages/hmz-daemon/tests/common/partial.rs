@@ -76,17 +76,26 @@ impl Partial {
     }
 }
 
-/// Puts in `tools` a git that knows nothing of `GIT_NO_LAZY_FETCH`, as one before 2.45 does not.
+/// Puts in `tools` a git that knows nothing of `GIT_NO_LAZY_FETCH`, as one before 2.45 does not, nor
+/// what a sparse checkout keeps, as one before 2.41 does not.
 pub fn older(tools: &Path) {
     fs::create_dir_all(tools).unwrap();
     let does = "#!/bin/sh
 unset GIT_NO_LAZY_FETCH
 for one do
   [ \"$one\" != --no-lazy-fetch ] || { echo \"unknown option: $one\" >&2; exit 129; }
+  [ \"$one\" != check-rules ] || { echo \"unknown subcommand: $one\" >&2; exit 129; }
 done
 PATH=/usr/bin:/bin exec git \"$@\"
 ";
     program(&tools.join("git"), does);
+}
+
+/// Whether the git there is here can be told to fetch nothing, as one before 2.45 cannot.
+pub fn is_told_to_fetch_nothing() -> bool {
+    let mut asked = Command::new("git");
+    let said = asked.args(["--no-lazy-fetch", "version"]).output();
+    said.unwrap().status.success()
 }
 
 fn program(at: &Path, does: &str) {

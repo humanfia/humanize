@@ -145,7 +145,7 @@ async fn attends(
                 if let Some(exec) = screen.exec() {
                     // The program's group. Whatever is in the terminal's foreground is hung up
                     // on as the program, which leads its session, goes.
-                    tokio::spawn(async move { exec.kills().await });
+                    tokio::spawn(async move { exec.signals(libc::SIGKILL).await });
                 }
                 deadline = Some(Instant::now() + KILLED_WITHIN);
             }

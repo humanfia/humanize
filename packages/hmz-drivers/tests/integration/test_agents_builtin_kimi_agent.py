@@ -28,6 +28,7 @@ from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.agents.tools import Toolbox
 from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.accounts import Model
+from hmz.drivers._internal.steering import NotOpenError
 from hmz.harnessdrivers.builtin.kimi.kimi_agent import (
     LOG_LEVELS,
     READABLE,
@@ -1234,6 +1235,35 @@ def test_a_word_put_in_with_no_turn_running_is_refused(
 ) -> None:
     with pytest.raises(RuntimeError, match="no turn"):
         made().new(tmp_path).interject("hold on")
+
+
+@pytest.mark.parametrize("asked", ["/sessions", f"/sessions/{_SESSION}/profile"])
+def test_a_word_put_in_before_the_turn_is_open_is_the_next_one_s(
+    made: Callable[..., KimiCodeCLIAgent],
+    daemon: _Daemon,
+    server: list[Process],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    asked: str,
+) -> None:
+    """REQ-HRNDRV-015: nothing of it is sent, and it can be put in once the turn is open."""
+    del server
+    session = made().new(tmp_path)
+    early: list[str] = []
+    answer = daemon.answer
+
+    def answers(method: str, route: str, body: Any) -> Any:
+        if (method, route) == ("POST", asked):
+            try:
+                session.interject("too early")
+            except RuntimeError as why:
+                early.append(type(why).__name__)
+        return answer(method, route, body)
+
+    monkeypatch.setattr(daemon, "answer", answers)
+    _turn(session, "hi")
+    assert set(early) == {NotOpenError.__name__}
+    assert "too early" not in json.dumps(daemon.posted(f"/sessions/{_SESSION}/prompts"))
 
 
 def test_the_catalog_is_compact_and_the_skills_a_person_may_activate(

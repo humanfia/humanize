@@ -121,7 +121,7 @@ async fn a_worker_that_is_killed_takes_what_it_started_with_it() {
     let (worker, child) = (numbered(&at.join("up")), numbered(&at.join("child")));
     let away = numbered(&at.join("away"));
     running.stop();
-    bench.passes(21).await;
+    bench.runs_out(20).await;
     let ran = tokio::time::timeout(Duration::from_secs(20), ran).await;
     assert_eq!(ran.unwrap().unwrap().unwrap(), Outcome::Stopped);
     until("both are gone", || !runs(worker) && !runs(child)).await;
@@ -154,7 +154,7 @@ async fn a_worker_in_a_group_of_its_own_is_killed() {
         let (worker, child) = (numbered(&at.join("up")), numbered(&at.join("child")));
         running.stop();
         running.force();
-        bench.passes(21).await;
+        bench.runs_out(20).await;
         let ran = tokio::time::timeout(Duration::from_secs(5), ran).await;
         let left: Vec<i32> = [worker, child]
             .into_iter()

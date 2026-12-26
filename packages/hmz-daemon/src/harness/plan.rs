@@ -1,8 +1,8 @@
 //! The routes an agent's turns may take, each made out as the harness, account and model there.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use futures_util::future::join_all;
 use hmz_wire::harness::{Account, Agent, Profile, Strictness};
@@ -15,6 +15,7 @@ use super::spec::AUTO;
 use crate::plugins::{DiscoveredPlugin, Wanted};
 use crate::seam::Failure;
 use crate::seam::reach::{Driving as How, Nous, Prices, Route};
+use crate::session::lock;
 
 /// What a rung taken by a fleet of agents at once is written after.
 const SWARM: &str = "swarm";
@@ -101,6 +102,9 @@ pub struct Who {
     pub nous: Option<Arc<dyn Nous>>,
     /// The price list as it stood when the agent was opened.
     pub prices: Option<Arc<dyn Prices>>,
+    /// The account its turns were last taken as at each other route, which is its own to go on as
+    /// even once it is removed.
+    pub taken_as: Mutex<HashMap<String, Account>>,
 }
 
 /// A rung that says one.
@@ -139,6 +143,7 @@ impl Who {
             own,
             nous: self.nous.clone(),
             prices: self.prices.clone(),
+            taken_as: Mutex::default(),
             ..*self
         }
     }
@@ -234,15 +239,32 @@ impl Who {
         let found = self.harnesses.finds(&route.harness, Wanted::Driven).await;
         let (plugin, command, _) = found?.ok_or(None)?;
         let account = self.harnesses.account(&route.harness, &route.provider);
-        Ok(Arc::new(Plan {
+        let mut plan = Plan {
             plugin,
             harness: route.harness,
             command,
-            account: account.map_err(|_| None)?,
+            account: None,
             provider: route.provider,
             model: route.model,
             effort: named(&route.effort).unwrap_or_default().to_owned(),
-        }))
+        };
+        plan.account = match account {
+            Ok(account) => account,
+            Err(_) => Some(self.took(&plan).ok_or(None)?),
+        };
+        Ok(Arc::new(plan))
+    }
+
+    /// Notes the account a turn is to be taken as at a route.
+    pub fn takes(&self, at: &Plan) {
+        if let Some(account) = &at.account {
+            lock(&self.taken_as).insert(at.route().nous, account.clone());
+        }
+    }
+
+    /// The account a turn was last taken as at a route.
+    fn took(&self, at: &Plan) -> Option<Account> {
+        lock(&self.taken_as).get(&at.route().nous).cloned()
     }
 
     /// The rung a turn is pinned to by a route made out as `plan`. The entry of a nous is held to
