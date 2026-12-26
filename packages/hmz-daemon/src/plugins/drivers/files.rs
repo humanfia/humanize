@@ -1,5 +1,6 @@
 //! The files a package is of, as they stand.
 
+use std::collections::{HashMap, HashSet};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -7,8 +8,9 @@ use std::sync::Arc;
 use hmz_wire::harness::{DriverInfo, ErrorKind, method};
 use serde_json::json;
 
-use super::telling::{Answer, DESCRIBING};
+use super::telling::{Answer, DESCRIBING, Telling};
 use super::{Drivers, unanswered};
+use crate::catalog::manifest::FILE;
 use crate::harness::Driving;
 use crate::plugins::DiscoveredPlugin;
 use crate::plugins::driven::agrees;
@@ -17,7 +19,7 @@ use crate::session::lock;
 
 /// Each by where it is, which file it is, how long, and when it was last written: another where the
 /// package was installed again, or edited where it is.
-pub(super) type Files = Vec<(PathBuf, FileStamp)>;
+pub(super) type Files = HashMap<PathBuf, FileStamp>;
 type FileStamp = (u64, u64, (i64, i64));
 
 /// How a file stands, or what a link leads to; None where nothing is there.
@@ -30,16 +32,15 @@ fn stamp(at: &Path) -> Option<FileStamp> {
     })
 }
 
-/// The files of a package, taken before its driver was asked, but for what that wrote beside its
-/// program meanwhile. The program itself no driver writes: that was edited as it was asked.
-pub(super) fn shipped(plugin: &DiscoveredPlugin, files: Files) -> Files {
-    let command = plugin.manifest.exec.iter().flat_map(|exec| &exec.command);
-    let command: Vec<PathBuf> = command.map(|one| plugin.root.join(one)).collect();
-    let is_program = |at: &PathBuf| at.extension() == Some("py".as_ref()) || command.contains(at);
-    let kept = files
-        .into_iter()
-        .filter(|(at, was)| is_program(at) || stamp(at) == Some(*was));
-    kept.collect()
+/// The files of a package that were written, made or taken away since they were as `was`.
+pub(super) fn written(root: &Path, was: &Files) -> HashSet<PathBuf> {
+    let now = files(root);
+    let differs = |at: &&PathBuf| was.get(*at) != now.get(*at);
+    was.keys()
+        .chain(now.keys())
+        .filter(differs)
+        .cloned()
+        .collect()
 }
 
 /// Whether nothing of what a package was asked as was edited since. A file that was not there then
@@ -48,13 +49,16 @@ fn are_so(files: &Files) -> bool {
     files.iter().all(|(at, was)| stamp(at) == Some(*was))
 }
 
-/// The files of the package in a directory, but for what Python makes of it as it runs.
+/// The files of the package in a directory, but for what Python makes of it as it runs, and for its
+/// manifest: one of another manifest is another package, which a [`Stamp`](super::Stamp) tells.
 pub(super) fn files(root: &Path) -> Files {
-    let within = walkdir::WalkDir::new(root).sort_by_file_name().into_iter();
+    let within = walkdir::WalkDir::new(root).into_iter();
     let within = within.filter_entry(|one| one.file_name() != "__pycache__");
+    let manifest = root.join(FILE);
     let files = within
         .flatten()
-        .filter(|one| !one.file_type().is_dir() || one.depth() == 0);
+        .filter(|one| !one.file_type().is_dir() || one.depth() == 0)
+        .filter(|one| one.path() != manifest);
     let one = |one: walkdir::DirEntry| stamp(one.path()).map(|now| (one.into_path(), now));
     files.filter_map(one).collect()
 }
@@ -90,7 +94,10 @@ impl Drivers {
             // That a process died once says nothing of the edit.
             said = self.asks_apart(plugin).await;
         }
-        let answer = Answer::now(plugin, of, said);
+        let told = || lock(&self.0.told).get(root).and_then(Telling::written);
+        let before = edited.get(root).map(|one| one.written.clone());
+        let before = before.or_else(told).unwrap_or_default();
+        let answer = Answer::now(root, of, said, &before);
         let said = answer.said.clone();
         edited.insert(root.clone(), answer);
         said

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from sides import PATIENCE
 
-from . import case, puts
+from . import case, puts, why_ended
 from .chat import AGENT, standin
 from .flows import NO_VALUES
 
@@ -293,7 +293,18 @@ def unfilled(on: Side) -> None:
     client.call("epic.status", sub=sub)
 
 
-@case()
+@case(
+    differs={
+        **why_ended(1, "budget: works:works: its budget's duration is spent"),
+        **why_ended(
+            3,
+            "crashed: Traceback (most recent call last):\n  <frames>\n"
+            '  File "<root>/project/works/__init__.py", line 40, in works\n'
+            '    raise ValueError("no such thing")\nValueError: no such thing',
+        ),
+        **why_ended(4, "failed: FlowNotFound: it could not"),
+    }
+)
 def ends(on: Side) -> None:
     on.program("claude", standin())
     client = on.start()

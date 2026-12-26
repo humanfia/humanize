@@ -28,9 +28,9 @@ _PATHS = (
 )
 _WORDS = "a Mac's grep and git say it in other words"
 _LATIN = "a Mac's grep and git take text that is no UTF-8 the other way round"
-_STORES = (
-    "the fence of a Mac makes each store it protects that is missing",
-    r'.*"name": "\.hmz".*"name": "Library".*',
+_SETTINGS = (
+    "a program of a Mac's own makes the directory of its settings in the home",
+    r'(?!.*"name": "\.hmz").*"name": "Library".*',
 )
 _OWN = "a Mac answers no path of a CLI's, whose sessions stay in its own home"
 _SCREENS = "a terminal of a Mac is /dev/ttysNNN"
@@ -39,7 +39,7 @@ _SCREENS = "a terminal of a Mac is /dev/ttysNNN"
 _MEANT: dict[str, dict[str, tuple[str, str]]] = {
     "accounts-kept": {"/calls/5/error/message": _PATHS},
     "accounts-refused": {"/calls/24/error/message": _PATHS},
-    "desk-files": {"/calls/(13|20)/found/entries": _STORES},
+    "desk-files": {"/calls/(13|20)/found/entries": _SETTINGS},
     "desk-outside": {
         "/calls/45/found/error/message": (_WORDS, "grep: parentheses not balanced"),
         "/calls/46/found/error/message": (
