@@ -87,7 +87,7 @@ os.execv({real!r}, ["docker", *sys.argv[1:]])
 
 #: Goes before a stand-in: it holds, refuses, or never ends, what a test has it.
 BETWEEN = """#!{python}
-import os, pathlib, sys, time
+import os, pathlib, subprocess, sys, time
 at = pathlib.Path({at!r})
 said = " ".join([{tool!r}, *sys.argv[1:]])
 def held():
@@ -117,6 +117,9 @@ if told("stuck"):
         print(os.getpid(), file=pids)
     while True:
         time.sleep(0.05)
+if told("failed"):
+    subprocess.run([{real!r}, *sys.argv[1:]], check=True)
+    sys.exit("it did not start")
 os.execv({real!r}, [{tool!r}, *sys.argv[1:]])
 """
 
@@ -139,6 +142,10 @@ class Between:
         (self.at / "holding").unlink(missing_ok=True)
         (self.at / "new").write_text(f"{said}\n{after}\n")
         (self.at / "new").replace(self.at / "held")
+
+    def fails(self, said: str) -> None:
+        """Has each command holding these words do what it does, and fail."""
+        (self.at / "failed").write_text(f"{said}\n")
 
     def is_holding(self) -> bool:
         return (self.at / "holding").exists()
@@ -946,7 +953,6 @@ def test_what_an_open_behind_a_close_leaves_up_is_taken_down(
 ) -> None:
     """REQ-ENVDRV-012, REQ-ENVDRV-020."""
     asked = request(workdir=_work(tmp_path))
-    tool = platform.TOOLS[platform.id][0][0]
     with starts(platform.id) as owner:
         box = owner.call("env.open", config={"name": "m"}, request=asked)
         platform.between.holds(platform.removing)
@@ -954,11 +960,11 @@ def test_what_an_open_behind_a_close_leaves_up_is_taken_down(
         until(platform.between.is_holding)
         opening = owner.asks("env.open", config={"name": "m"}, request=asked)
         assert not opening.answered.wait(1)
-        # The first goes, and the next comes up as far as what it is asked first.
-        platform.between.holds(f"{tool} exec")
+        platform.between.holds("run --detach")
         assert closing.answer() == {}
         until(platform.between.is_holding)
-        platform.between.refuses(platform.removing, f"{tool} exec")
+        platform.between.fails("run --detach")
+        platform.between.refuses(platform.removing)
         platform.between.lets_go()
 
         assert opening.refusal().kind in ("EnvConnectionError", "EnvUnavailable")
@@ -977,11 +983,12 @@ def test_a_container_is_not_taken_for_the_one_before_it_that_did_not_go(
     with starts("docker") as owner:
         box = owner.call("env.open", config={"name": "m"}, request=asked)
         (name,) = daemon.names()
-        between.refuses("rm --force", "docker exec")
+        between.refuses("rm --force")
         assert owner.refused("env.close", sandbox=box).kind == "EnvConnectionError"
         # Down after all, though nobody was told.
         kept = daemon.fakes.kept / f"{name}.json"
         kept.unlink()
+        between.fails("run --detach")
 
         refused = owner.refused("env.open", config={"name": "m"}, request=asked)
 
