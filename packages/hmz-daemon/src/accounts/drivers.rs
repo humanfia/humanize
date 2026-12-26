@@ -5,6 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::os::unix::fs::MetadataExt;
+use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, SystemTime};
 
@@ -15,7 +16,7 @@ use hmz_wire::harness::{
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use tokio::sync::{Mutex as Slot, OwnedRwLockReadGuard, RwLock};
+use tokio::sync::{Mutex as Slot, OwnedRwLockReadGuard, RwLock, watch};
 use tokio::time::Instant;
 
 use super::known::{Harness, Known, Source};
@@ -37,7 +38,11 @@ const FAILED: Duration = Duration::from_secs(10);
 const INSTALLED: Duration = Duration::from_secs(10);
 /// How long a CLI is given to say what it runs: a coding agent starts up for it.
 const LISTING: Duration = Duration::from_secs(200);
-/// How long a driver is given for what it answers out of itself.
+/// How long a driver is given to say what it is, which may install what it depends on first: wheels
+/// of a few hundred megabytes over a slow link.
+const PREPARING: Duration = Duration::from_secs(900);
+/// How long a driver is given for what it answers out of itself, and whoever asks what one is waits
+/// for it to say so.
 const ANSWERING: Duration = Duration::from_secs(60);
 
 /// A harness, and what its driver says it is: None for one whose driver cannot be used.
@@ -60,10 +65,15 @@ impl Told {
 /// What a package was as it was asked: another is asked anew.
 type Stamp = (std::path::PathBuf, Option<u64>, Option<SystemTime>);
 
+/// What a driver said it is, and when: None while it has not.
+type Said = Option<(Instant, Result<Arc<DriverInfo>, Failure>)>;
+
 #[derive(Default)]
 struct Held {
-    said: Option<(Stamp, Instant, Result<Arc<DriverInfo>, Failure>)>,
-    installed: Option<(Instant, bool)>,
+    /// Of which package it was asked, and where what it says is put once it does.
+    said: Option<(Stamp, watch::Receiver<Said>)>,
+    /// What it needs beside its program, by the workspace it was asked of.
+    installs: HashMap<String, (Instant, InstallCheckResult)>,
 }
 
 /// The processes questions are asked of now.
@@ -189,8 +199,17 @@ impl Drivers {
         lock(&self.held).entry(id.to_owned()).or_default().clone()
     }
 
-    /// What the driver of a harness says it is. Kept for as long as its package is as it was.
+    /// What the driver of a harness says it is. Kept for as long as its package is as it was. One
+    /// that is not ready to say is let get ready, and whoever asks next waits for the same answer.
     pub async fn info(&self, harness: &Harness) -> Result<Arc<DriverInfo>, Failure> {
+        self.info_within(harness, ANSWERING).await
+    }
+
+    async fn info_within(
+        &self,
+        harness: &Harness,
+        patience: Duration,
+    ) -> Result<Arc<DriverInfo>, Failure> {
         let plugin = match &harness.source {
             Source::Driver(plugin) => plugin,
             Source::Added(_) => return Ok(Arc::new(added(&harness.id))),
@@ -201,35 +220,58 @@ impl Drivers {
         let written = manifest.and_then(|one| one.modified()).ok();
         let stamp = (plugin.root.clone(), which, written);
         let slot = self.slot(&harness.id);
-        let mut held = slot.lock().await;
-        if let Some((was, at, said)) = &held.said
-            && *was == stamp
-            && (said.is_ok() || at.elapsed() < FAILED)
-        {
-            return said.clone();
-        }
-        // The process that runs is of the package as it was.
-        if held.said.as_ref().is_some_and(|(was, ..)| *was != stamp) {
-            self.renews(&mut lock(&self.processes));
-            held.installed = None;
-        }
-        let params = Nothing {};
-        let said = self.ask::<DriverInfo>(plugin, method::DRIVER_INFO, &params, ANSWERING);
-        let said = said.await.and_then(|info| {
-            let name = &info.profile.name;
-            if *name == harness.id {
-                return Ok(Arc::new(info));
+        let mut said = {
+            let mut held = slot.lock().await;
+            let kept = held.said.as_ref().filter(|(was, _)| *was == stamp);
+            match kept.filter(|(_, said)| !failed(said)) {
+                Some((_, said)) => said.clone(),
+                None => {
+                    // The process that runs is of the package as it was.
+                    if held.said.as_ref().is_some_and(|(was, _)| *was != stamp) {
+                        self.renews(&mut lock(&self.processes));
+                        held.installs.clear();
+                    }
+                    let said = self.tells(plugin, &harness.id);
+                    held.said = Some((stamp, said.clone()));
+                    said
+                }
             }
-            let why = format!("The driver {} says it is {name}.", harness.id);
-            Err(Failure::new("HarnessUnrecoverable", why))
+        };
+        let waited = tokio::time::timeout(patience, said.wait_for(Option::is_some)).await;
+        let not_yet = || {
+            let why = format!("The driver {} is still getting ready.", harness.id);
+            Failure::new("HarnessDropped", why)
+        };
+        match waited {
+            Ok(Ok(said)) => said.as_ref().expect("waited for").1.clone(),
+            Ok(Err(_)) | Err(_) => Err(not_yet()),
+        }
+    }
+
+    /// Has a driver say what it is, whoever waits for that.
+    fn tells(&self, plugin: &DiscoveredPlugin, id: &str) -> watch::Receiver<Said> {
+        let (tells, said) = watch::channel(None);
+        let own = self.own.upgrade().expect("held by whoever asks");
+        let (plugin, id) = (plugin.clone(), id.to_owned());
+        tokio::spawn(async move {
+            let params = Nothing {};
+            let said = own.ask::<DriverInfo>(&plugin, method::DRIVER_INFO, &params, PREPARING);
+            let said = said.await.and_then(|info| {
+                let name = &info.profile.name;
+                if *name == id {
+                    return Ok(Arc::new(info));
+                }
+                let why = format!("The driver {id} says it is {name}.");
+                Err(Failure::new("HarnessUnrecoverable", why))
+            });
+            if let Err(why) = &said {
+                let line = format!("the harness driver {id} cannot be used: {why}");
+                if lock(&own.logged).insert(line.clone()) {
+                    eprintln!("hmz-daemon: {line}");
+                }
+            }
+            tells.send_replace(Some((Instant::now(), said)));
         });
-        if let Err(why) = &said {
-            let line = format!("the harness driver {} cannot be used: {why}", harness.id);
-            if lock(&self.logged).insert(line.clone()) {
-                eprintln!("hmz-daemon: {line}");
-            }
-        }
-        held.said = Some((stamp, Instant::now(), said.clone()));
         said
     }
 
@@ -239,42 +281,58 @@ impl Drivers {
         let all: Vec<_> = known
             .iter()
             .cloned()
-            .map(|one| tells(own.clone(), one))
+            .map(|one| told(own.clone(), one))
             .collect();
         stream::iter(all).buffered(AT_ONCE).collect().await
     }
 
+    /// Whether the program of a harness is on this machine, or it starts none.
+    pub fn is_here(&self, one: &Told) -> bool {
+        match (&one.harness.source, &one.info) {
+            (Source::Added(command), _) => command.first().is_some_and(|one| here(one)),
+            (Source::Driver(_), None) => false,
+            (Source::Driver(_), Some(info)) => {
+                info.install.as_ref().is_some_and(|one| one.programless) || here(one.id())
+            }
+        }
+    }
+
     /// Whether the program of a harness is on this machine, and all its driver needs with it.
     pub async fn installed(&self, one: &Told) -> bool {
-        let Some(info) = &one.info else { return false };
-        let command = match &one.harness.source {
-            Source::Added(command) => return command.first().is_some_and(|one| here(one)),
-            Source::Driver(_) => one.id(),
-        };
-        let Some(install) = &info.install else {
-            return here(command);
-        };
-        if !install.programless && !here(command) {
-            return false;
-        }
+        self.is_here(one)
+            && self
+                .install(one, Path::new("/"))
+                .await
+                .is_none_or(|one| one.installed)
+    }
+
+    /// What the driver of a harness says there is of what it needs beside its program, and
+    /// whether it may be chosen in a workspace by nobody. None for one that needs nothing more;
+    /// one that cannot say has nothing.
+    pub async fn install(&self, one: &Told, workspace: &Path) -> Option<InstallCheckResult> {
         let Source::Driver(plugin) = &one.harness.source else {
-            return true;
+            return None;
         };
+        one.info.as_ref()?.install.as_ref()?;
+        let workspace = workspace.to_string_lossy().into_owned();
         let slot = self.slot(one.id());
         let mut held = slot.lock().await;
-        if let Some((at, said)) = held.installed
-            && at.elapsed() < INSTALLED
-        {
-            return said;
+        held.installs.retain(|_, (at, _)| at.elapsed() < INSTALLED);
+        if let Some((_, said)) = held.installs.get(&workspace) {
+            return Some(said.clone());
         }
         let params = InstallCheckParams {
-            workspace: "/".to_owned(),
+            workspace: workspace.clone(),
         };
-        let said =
-            self.ask::<InstallCheckResult>(plugin, method::INSTALL_CHECK, &params, ANSWERING);
-        let said = said.await.is_ok_and(|one| one.installed);
-        held.installed = Some((Instant::now(), said));
-        said
+        let said = self.ask(plugin, method::INSTALL_CHECK, &params, ANSWERING);
+        let said = said.await.unwrap_or_else(|_| InstallCheckResult {
+            installed: false,
+            missing: String::new(),
+            ready: false,
+        });
+        held.installs
+            .insert(workspace, (Instant::now(), said.clone()));
+        Some(said)
     }
 
     /// Whether a turn runs under an account, as the driver says: false where it cannot say.
@@ -311,7 +369,15 @@ impl Drivers {
     }
 }
 
-async fn tells(drivers: Arc<Drivers>, harness: Harness) -> Told {
+/// Whether a driver is to be asked again what it is, as it could not say a while ago.
+fn failed(said: &watch::Receiver<Said>) -> bool {
+    match &*said.borrow() {
+        Some((at, said)) => said.is_err() && at.elapsed() >= FAILED,
+        None => said.has_changed().is_err(),
+    }
+}
+
+async fn told(drivers: Arc<Drivers>, harness: Harness) -> Told {
     let info = drivers.info(&harness).await.ok();
     Told { harness, info }
 }
@@ -340,5 +406,47 @@ fn added(name: &str) -> DriverInfo {
         install: None,
         traces: false,
         skills: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WITHIN: Duration = Duration::from_secs(30);
+
+    /// One that installs what it needs first is not ready meanwhile, and is not asked twice.
+    #[tokio::test]
+    async fn a_driver_that_takes_its_time_is_waited_for() {
+        let home = tempfile::tempdir().unwrap();
+        let places = Places::under(home.path());
+        let at = places.data.join("harnessdrivers/slow");
+        std::fs::create_dir_all(&at).unwrap();
+        let double = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/doubles/told");
+        std::fs::copy(
+            double.join("harness_driver.py"),
+            at.join("harness_driver.py"),
+        )
+        .unwrap();
+        let manifest = "format = \"1\"\ntype = \"harness-driver\"\nid = \"slow\"\nname = \"slow\"\n\n\
+                        [exec]\ncommand = [\"python3\", \"harness_driver.py\"]\n";
+        std::fs::write(at.join("hmz.toml"), manifest).unwrap();
+        let info = serde_json::to_string(&added("slow")).unwrap();
+        std::fs::write(at.join("info.json"), info).unwrap();
+        std::fs::write(at.join("info.wait"), "").unwrap();
+
+        let drivers = Drivers::new(places.clone());
+        let known = Known::read(&places);
+        let slow = known.iter().next().unwrap();
+        let soon = Duration::from_millis(300);
+        for _ in 0..2 {
+            let why = drivers.info_within(slow, soon).await.unwrap_err();
+            assert_eq!(why.message, "The driver slow is still getting ready.");
+        }
+        std::fs::remove_file(at.join("info.wait")).unwrap();
+        let said = drivers.info_within(slow, WITHIN).await.unwrap();
+        assert_eq!(said.profile.name, "slow");
+        let heard = std::fs::read_to_string(at.join("heard.jsonl")).unwrap();
+        assert_eq!(heard.matches("driver.info").count(), 1);
     }
 }

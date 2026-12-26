@@ -312,6 +312,8 @@ pub struct Envs {
     count: AtomicU64,
     pub capabilities: Mutex<Vec<&'static str>>,
     pub hardware: Mutex<Hardware>,
+    /// What one of a name has instead.
+    pub sized: Mutex<HashMap<&'static str, Hardware>>,
     /// The target every environment but the workspace is reached at.
     pub target: Mutex<Option<String>>,
 }
@@ -327,6 +329,7 @@ impl Envs {
             count: AtomicU64::new(0),
             capabilities: Mutex::new(ALL.into()),
             hardware: Mutex::default(),
+            sized: Mutex::default(),
             target: Mutex::default(),
         })
     }
@@ -351,6 +354,10 @@ impl Envs {
 
     fn opens(&self, at: PathBuf, target: Option<String>) -> Arc<dyn EnvDriver> {
         std::fs::create_dir_all(&at).unwrap();
+        let name = at.file_name().unwrap().to_string_lossy().into_owned();
+        let sized = lock(&self.sized);
+        let sized = sized.iter().find(|one| name.starts_with(*one.0));
+        let sized = sized.map(|one| *one.1);
         let one = Dir {
             at,
             target,
@@ -358,7 +365,7 @@ impl Envs {
                 .iter()
                 .map(|one| (*one).into())
                 .collect(),
-            hardware: *lock(&self.hardware),
+            hardware: sized.unwrap_or(*lock(&self.hardware)),
             shared: self.shared.clone(),
         };
         one.says("opened", &one.named());

@@ -8,15 +8,16 @@ use hmz_wire::flow::FlowSpec;
 use serde_json::{Map, Value, json};
 use tokio::task::spawn_blocking;
 
-use super::fetching::Pins;
-use super::finding::{Finding, Place, about};
+use super::finding::{Place, about};
 use super::forking;
 use super::given::{parse_agents, parse_envs};
 use super::known::{HERE, Here, Known};
 use super::naming::{plain, stripped};
+use super::package::{self, Kind};
 use super::roles::{agent_role, env_role, pool_role, set_agents};
 use super::setups::{self, Setup};
-use super::shelves::{Manifest, OnDisk, Shelves};
+use crate::catalog::Catalog;
+use crate::epic;
 use crate::placement::{Nous, holds_flow_env, read_flow_env};
 use crate::places::Places;
 use crate::rpc::RpcError;
@@ -28,15 +29,9 @@ use crate::store::settings::read_settings_json;
 #[async_trait]
 pub trait Installed: Send + Sync {
     /// Each CLI a workspace may use here, by name, with what its harness serves.
-    fn clis(&self, workspace: &Path) -> Vec<(String, Nous)>;
+    async fn clis(&self, workspace: &Path) -> Vec<(String, Nous)>;
     /// `clis`, `installable`, `adding` and `swarms` of `flows.backends`.
-    async fn backends(&self, workspace: &Path) -> Result<Map<String, Value>, RpcError>;
-}
-
-/// The epics of this machine.
-pub trait Resumable: Send + Sync {
-    /// The epic a flow is picked up from in a workspace, by name, and whether it can be now.
-    fn resumed(&self, workspace: &Path, flow: &str) -> Option<(String, bool)>;
+    async fn backends(&self, workspace: &Path) -> Map<String, Value>;
 }
 
 /// Everything a start checks but whether an environment is reached.
@@ -60,14 +55,13 @@ pub struct Start {
 #[derive(Clone)]
 pub struct Serving {
     pub places: Places,
-    pub shelves: Arc<dyn Shelves>,
     pub flows: Arc<dyn Flows>,
-    /// What of the daemon has yet to be put in place is None, and what needs it refused.
-    pub declares: Option<Arc<dyn Declares>>,
-    pub installed: Option<Arc<dyn Installed>>,
-    pub epics: Option<Arc<dyn Resumable>>,
-    pub admission: Option<Arc<dyn Admission>>,
+    pub declares: Loads,
+    pub installed: Arc<dyn Installed>,
 }
+
+/// What asks the flows a workspace may use what they declare.
+pub type Loads = Arc<dyn Fn(&Path) -> Arc<dyn Declares> + Send + Sync>;
 
 /// The workspace a call is about, and whether its own flows are on offer in it.
 #[derive(Debug, Clone)]
@@ -77,36 +71,15 @@ pub struct Whose {
 }
 
 impl Serving {
-    pub fn new(places: &Places) -> Self {
-        let shelves: Arc<dyn Shelves> = Arc::new(OnDisk::new(places));
-        Self {
-            places: places.clone(),
-            flows: Arc::new(Finding {
-                shelves: shelves.clone(),
-                pins: Pins::new(places),
-            }),
-            shelves,
-            declares: None,
-            installed: None,
-            epics: None,
-            admission: None,
-        }
-    }
-
     /// Reads files away from whatever waits on nothing.
     async fn reads<T: Send + 'static>(
         &self,
         workspace: &Path,
         what: impl FnOnce(&Self, Place<'_>) -> T + Send + 'static,
     ) -> T {
-        let (serving, workspace) = (self.clone(), workspace.to_owned());
-        let read = spawn_blocking(move || {
-            let place = Place {
-                shelves: &*serving.shelves,
-                workspace: &workspace,
-            };
-            what(&serving, place)
-        });
+        let serving = self.clone();
+        let catalog = Catalog::new(&self.places, Some(workspace.to_owned()));
+        let read = spawn_blocking(move || what(&serving, Place { catalog: &catalog }));
         read.await.expect("reading of flows does not panic")
     }
 
@@ -129,7 +102,7 @@ impl Serving {
             });
             json!({
                 "flows": flows.collect::<Vec<_>>(),
-                "flow": setups::flow(&serving.settings(), place.workspace),
+                "flow": setups::flow(&serving.settings(), &place.catalog.workspace),
                 "skipped": skipped.collect::<Vec<_>>(),
                 "running": [],
             })
@@ -141,7 +114,7 @@ impl Serving {
     pub async fn got(&self, whose: Whose, name: &str) -> Result<Value, RpcError> {
         self.is_offered(&whose, name).await?;
         let loaded = self.loaded(&whose.workspace, name).await?;
-        self.declared(&whose.workspace, name, &loaded).await
+        Ok(self.declared(&whose.workspace, name, &loaded).await)
     }
 
     async fn is_offered(&self, whose: &Whose, name: &str) -> Result<(), RpcError> {
@@ -156,18 +129,12 @@ impl Serving {
     async fn loaded(&self, workspace: &Path, name: &str) -> Result<(Found, FlowSpec), RpcError> {
         self.described(workspace, name)
             .await
-            .map_err(|why| match why {
-                Loading::Failed(why) => cannot(name, &why),
-                Loading::Unfinished(why) => why,
-            })
+            .map_err(|why| cannot(name, &why))
     }
 
-    async fn described(&self, workspace: &Path, name: &str) -> Result<(Found, FlowSpec), Loading> {
-        let found = self.flows.find(workspace, name, None).await;
-        let found = found.map_err(Loading::Failed)?;
-        let declares = self.declares.as_ref();
-        let declares = declares.ok_or_else(|| Loading::Unfinished(not_yet("Loading a flow")))?;
-        let spec = declares.describe(&found).await.map_err(Loading::Failed)?;
+    async fn described(&self, workspace: &Path, name: &str) -> Result<(Found, FlowSpec), Failure> {
+        let found = self.flows.find(workspace, name, None).await?;
+        let spec = (self.declares)(workspace).describe(&found).await?;
         Ok((found, spec))
     }
 
@@ -176,49 +143,47 @@ impl Serving {
         workspace: &Path,
         name: &str,
         (found, spec): &(Found, FlowSpec),
-    ) -> Result<Value, RpcError> {
-        let installed = self.installed.as_ref();
-        let installed = installed.ok_or_else(|| not_yet("Listing the coding agents installed"))?;
-        let mut clis = installed.clis(workspace);
+    ) -> Value {
+        let mut clis = self.installed.clis(workspace).await;
         clis.sort_by(|one, other| one.0.cmp(&other.0));
-        let resumed = match &self.epics {
-            _ if !spec.resumable => None,
-            Some(epics) => epics.resumed(workspace, &spec.r#ref),
-            None => return Err(not_yet("Finding the epic a flow is picked up from")),
-        };
+        let picked = spec.resumable.then(|| spec.r#ref.clone());
         let (said, at, entry) = (name.to_owned(), found.at.clone(), found.entry.clone());
         let read = self.reads(workspace, move |serving, place| {
-            let line = match place.shelves.read(&at) {
-                Ok(Manifest::Flow(flow)) => about(&flow, &entry).to_owned(),
+            let line = match package::read(&at) {
+                Ok(Kind::Flow(flow)) => about(&flow, &entry).to_owned(),
                 _ => String::new(),
             };
-            let known = Here::new(&serving.places, place.workspace);
+            let (places, workspace) = (&serving.places, &place.catalog.workspace);
+            let known = Here::new(places, workspace);
             let settings = serving.settings();
-            (
-                line,
-                setups::remembered(&known, &settings, place.workspace, &said),
-            )
+            let remembered = setups::remembered(&known, &settings, workspace, &said);
+            let picked = picked.and_then(|flow| epic::resumed(places, &flow, workspace));
+            let picks_up = picked
+                .as_ref()
+                .is_some_and(|one| epic::picks_up(places, one));
+            let picked = picked.map_or_else(String::new, |one| epic::name_of(&one));
+            (line, remembered, picked, picks_up)
         });
-        let (line, remembered) = read.await;
+        let (line, remembered, resumed, resumes) = read.await;
         let agents = spec.agents.iter().map(|role| agent_role(role, &clis));
         let envs = spec
             .envs
             .iter()
             .map(env_role)
             .chain(spec.pools.iter().map(pool_role));
-        Ok(json!({
+        json!({
             "name": name,
             "ref": spec.r#ref,
             // The flow's own line only where its `hmz.toml` gives none.
             "description": if line.is_empty() { &spec.description } else { &line },
             "resumable": spec.resumable,
-            "resumes": resumed.as_ref().is_some_and(|one| one.1),
-            "resumed": resumed.map_or(String::new(), |one| one.0),
+            "resumes": resumes,
+            "resumed": resumed,
             "agents": agents.collect::<Vec<_>>(),
             "envs": envs.collect::<Vec<_>>(),
             "params": spec.params,
             "remembered": remembered,
-        }))
+        })
     }
 
     /// Checks what a workspace is to run a flow with. Nothing is written before
@@ -299,7 +264,7 @@ impl Serving {
     ) -> Result<Value, RpcError> {
         let ((flow, setup), loaded) = self.sets_up(workspace, said).await?;
         self.remember(workspace, &flow, setup)?;
-        self.declared(workspace, &flow, &loaded).await
+        Ok(self.declared(workspace, &flow, &loaded).await)
     }
 
     /// Checks an epic as its start would, starting nothing.
@@ -307,6 +272,7 @@ impl Serving {
         &self,
         workspace: &Path,
         said: &Map<String, Value>,
+        admission: &dyn Admission,
     ) -> Result<Value, RpcError> {
         let flow = said.get("flow").and_then(Value::as_str).unwrap_or("");
         // Read as a ref is, spaces around it aside: a check reaches no other machine.
@@ -340,15 +306,10 @@ impl Serving {
         let known = Here::new(&self.places, workspace);
         let flow_env = read_flow_env(&known, flow_env).map_err(RpcError::bad_request)?;
         let loaded = self.described(workspace, flow).await;
-        let loaded = loaded.map_err(|why| match why {
-            Loading::Failed(why) => RpcError::bad_request(why.message),
-            Loading::Unfinished(why) => why,
-        })?;
+        let loaded = loaded.map_err(|why| RpcError::bad_request(why.message))?;
         if let (Some(role), Some(given)) = (&loaded.1.flow_env, &flow_env) {
             holds_flow_env(flow, role, given).map_err(RpcError::bad_request)?;
         }
-        let admission = self.admission.as_ref();
-        let admission = admission.ok_or_else(|| not_yet("Checking what an epic is given"))?;
         let start = Start {
             workspace: workspace.to_owned(),
             flow: loaded.0.clone(),
@@ -358,7 +319,7 @@ impl Serving {
         let mut answer = admission.check(start).await?;
         answer.insert("flow".into(), json!(flow));
         answer.insert("ref".into(), json!(loaded.1.r#ref));
-        let declared = self.declared(workspace, flow, &loaded).await?;
+        let declared = self.declared(workspace, flow, &loaded).await;
         answer.insert("declared".into(), declared);
         Ok(Value::Object(answer))
     }
@@ -372,9 +333,10 @@ impl Serving {
     ) -> Result<Value, RpcError> {
         self.is_offered(&whose, name).await?;
         let (found, _) = self.loaded(&whose.workspace, name).await?;
-        let declares = self.declares.as_ref();
-        let declares = declares.ok_or_else(|| not_yet("Loading a flow"))?;
-        match declares.params(&found, given).await {
+        match (self.declares)(&whose.workspace)
+            .params(&found, given)
+            .await
+        {
             Ok(params) => Ok(json!({ "params": params })),
             Err(why) if why.kind == "ParamsError" => Err(RpcError::bad_request(first_of(&why))),
             Err(why) => Err(cannot(name, &why)),
@@ -383,9 +345,7 @@ impl Serving {
 
     /// The coding agents, and what an environment may be put on.
     pub async fn backends(&self, workspace: &Path) -> Result<Value, RpcError> {
-        let installed = self.installed.as_ref();
-        let installed = installed.ok_or_else(|| not_yet("Listing the coding agents installed"))?;
-        let mut answer = installed.backends(workspace).await?;
+        let mut answer = self.installed.backends(workspace).await;
         let known = Here::new(&self.places, workspace);
         let mut envs: Vec<String> = known.drivers().into_keys().collect();
         // Those of Humanize's own in the order they are told of, then what was added.
@@ -404,7 +364,7 @@ impl Serving {
     ) -> Result<Value, RpcError> {
         let (agents, envs) = (texts(said, "agents")?, texts(said, "envs")?);
         self.reads(workspace, move |serving, place| {
-            let known = Here::new(&serving.places, place.workspace);
+            let known = Here::new(&serving.places, &place.catalog.workspace);
             let agents = parse_agents(&known, &agents).map_err(RpcError::bad_request)?;
             let envs = parse_envs(&known, &envs).map_err(RpcError::bad_request)?;
             let agents = agents.into_iter().map(|one| {
@@ -444,16 +404,6 @@ impl Serving {
         let at = at.to_string_lossy();
         Ok(json!({"said": format!("copied {flow} to {at}"), "at": at, "name": name}))
     }
-}
-
-/// Why a flow was not loaded.
-enum Loading {
-    Failed(Failure),
-    Unfinished(RpcError),
-}
-
-fn not_yet(what: &str) -> RpcError {
-    RpcError::internal(format!("{what} is not implemented yet."))
 }
 
 fn cannot(name: &str, why: &Failure) -> RpcError {

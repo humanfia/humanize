@@ -202,7 +202,7 @@ async fn an_account_is_found_by_whoever_takes_a_turn() {
 #[test]
 fn an_offer_is_what_was_kept_of_the_account() {
     let home = Home::new("");
-    let models: &dyn reach::Models = &home.accounts.store;
+    let models: &dyn reach::Models = &*home.accounts;
     assert_eq!(models.offered("one", "work"), None);
     let said = vec![Model {
         name: "m".to_owned(),

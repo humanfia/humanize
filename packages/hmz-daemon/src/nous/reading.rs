@@ -20,7 +20,6 @@ use crate::accounts::known::Known;
 use crate::api::{DaemonApp, Part};
 use crate::harness;
 use crate::harness::spec::{AUTO, parted};
-use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::reach::{self, Clock, Picked, Prices, Route, SystemClock};
 use crate::session::lock;
@@ -65,19 +64,13 @@ impl Reader {
         }
     }
 
-    /// One for a process of its own, which reads the accounts itself.
-    pub fn of(places: Places) -> Self {
-        Self::over(Arc::new(Accounts::over(places)), Arc::new(SystemClock))
-    }
-
     /// What agents are driven by in this process: the book, the accounts and what those were
     /// offered, each as it stands when it is asked.
     pub fn means(self: &Arc<Self>) -> harness::Means {
-        let kept = Arc::new(self.accounts.store.clone());
         harness::Means {
             nous: Some(self.clone()),
-            accounts: Some(kept.clone()),
-            models: Some(kept),
+            accounts: Some(self.accounts.clone()),
+            models: Some(self.accounts.clone()),
             clock: self.clock.clone(),
             ..harness::Means::default()
         }

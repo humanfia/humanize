@@ -18,20 +18,20 @@ use tokio::signal::unix::{SignalKind, signal};
 
 use crate::catalogue::PriceList;
 use crate::chat::Chat;
+use crate::coganchor::{CogAnchorClient, Kind};
 use crate::envs::Environments;
 use crate::epic::Making;
-use crate::harness::{Harnesses, Means};
+use crate::harness::Harnesses;
 use crate::host::Host;
 use crate::hosts::{holding, recorded};
 use crate::lifecycle::telemetry;
-use crate::nous::reading::Reader;
 use crate::places::{Places, atomic_write, ensure_own_dir, ensure_private_dir};
 use crate::rpc::PROTOCOL_VERSION;
 use crate::run::epic::Epics;
-use crate::run::parts::epics;
+use crate::run::parts::{Shelf, epics};
 use crate::runner_link::{Carrier, Link};
 use crate::seam::Failure;
-use crate::seam::reach::{Parts, SystemClock};
+use crate::seam::reach::{Controller, Parts, SystemClock};
 use crate::seam::run::{ChatSpec, Chatting, EpicSpec, Outworlder, Person, Running, Runs};
 use crate::store::secrets::utc_stamp;
 
@@ -66,6 +66,10 @@ impl Runs for Runner {
             spec,
             person,
         )?)
+    }
+
+    async fn flows(&self, workspace: &Path) -> Vec<(String, String)> {
+        self.epics.grounds.flows.offered(workspace).await
     }
 
     async fn epic(
@@ -159,31 +163,28 @@ async fn carries(
         run: None,
     };
     telemetry::start(places);
-    let prices = PriceList::new(places.clone(), Arc::new(SystemClock));
-    let reader = Arc::new(Reader::of(places.clone()));
-    let means = Means {
-        prices: Some(prices.reads()),
-        ..reader.means()
-    };
-    let harnesses = Harnesses::new(places.clone(), owner, means);
-    reader.asks(&harnesses);
+    let shelf = Shelf::new(places);
+    let harnesses = Harnesses::new(places.clone(), owner, shelf.means());
+    shelf.nous.asks(&harnesses);
     let env_owner = hmz_wire::env::Owner {
         pid: std::process::id().into(),
         started: started.clone(),
         run: None,
     };
-    // Other machines are reached through the controller, which nothing here opens yet.
-    let envs = Environments::new(places.clone(), env_owner, None);
+    let controller: Arc<dyn Controller> =
+        Arc::new(CogAnchorClient::of(places.clone(), Kind::Worker));
+    let envs = Environments::new(places.clone(), env_owner, Some(controller.clone()));
+    let parts = Parts {
+        agents: Arc::new(harnesses.clone()),
+        envs: Arc::new(envs.clone()),
+        records: Arc::new(Making(places.clone())),
+        clock: Arc::new(SystemClock),
+    };
     let runs = Runner {
         places: places.clone(),
-        parts: Parts {
-            agents: Arc::new(harnesses.clone()),
-            envs: Arc::new(envs.clone()),
-            records: Arc::new(Making(places.clone())),
-            clock: Arc::new(SystemClock),
-        },
-        prices,
-        epics: epics(places, workspace, &harnesses, reader),
+        epics: epics(&shelf, workspace, &harnesses, parts.clone(), controller),
+        parts,
+        prices: shelf.prices,
     };
     let named = workspace.to_string_lossy().into_owned();
     let host = Host::new(places.clone(), &named, slot, Arc::new(runs));

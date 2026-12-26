@@ -3,11 +3,16 @@
 use hmz_wire::harness::Profile;
 
 use super::*;
+use crate::accounts::Accounts;
 use crate::accounts::store::Saved;
 use crate::nous::reading::Reader;
 
 const BOTH: &str = "[nous.both.graph]\nstart = \"a\"\n[nous.both.graph.nodes.a]\n\
                     balance = \"usage\"\namong = { \"double/m\" = 1, \"other/m\" = 1 }\n";
+
+fn reader(places: Places) -> Reader {
+    Reader::over(Arc::new(Accounts::over(places)), Arc::new(SystemClock))
+}
 
 /// A bench with the drivers `double` and `other`, driven by what is written in its home.
 fn written(settings: &str) -> Bench {
@@ -16,7 +21,7 @@ fn written(settings: &str) -> Bench {
     let places = Places::under(bench.home.path());
     std::fs::create_dir_all(&places.config).unwrap();
     std::fs::write(places.settings_toml(), settings).unwrap();
-    let reader = Arc::new(Reader::of(places));
+    let reader = Arc::new(self::reader(places));
     let (prices, clock) = (bench.means.prices.clone(), bench.means.clock.clone());
     bench.means = Means {
         prices,
@@ -123,7 +128,7 @@ async fn an_agent_starts_one_process_of_each_driver_it_needs() {
 async fn req_daemon_043_each_turn_is_walked_by_the_book_as_it_stands() {
     let to = |id: &str| format!("[nous.v]\ngraph = \"{id}/m\"\n");
     let bench = written(&to("double"));
-    let reader = Reader::of(Places::under(bench.home.path()));
+    let reader = self::reader(Places::under(bench.home.path()));
     let run = How {
         nous: Some(Books::read(&reader, &["v".to_owned()]).await.unwrap()),
         ..How::default()

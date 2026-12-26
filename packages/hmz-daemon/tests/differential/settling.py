@@ -51,7 +51,13 @@ _LOOPLESS = re.compile(
 
 
 class _Settles:
-    def __init__(self, on: Side, names: list[str], attempts: list[str]) -> None:
+    def __init__(
+        self,
+        on: Side,
+        names: list[str],
+        attempts: list[str],
+        handles: list[str],
+    ) -> None:
         self._seen: dict[str, str] = {}
         self._counts: dict[str, int] = {}
         self._own = [(str(on.root), "<root>"), (socket.gethostname(), "<host>")]
@@ -71,6 +77,7 @@ class _Settles:
         self._named = [
             *(("agent", one) for one in names),
             *(("attempt", one) for one in attempts),
+            *(("handle", one) for one in handles),
         ]
 
     def _label(self, kind: str, value: str) -> str:
@@ -129,16 +136,19 @@ def settled(said: dict[str, Any], on: Side) -> Any:
     """What a side did, as it is compared."""
     names: list[str] = []
     attempts: list[str] = []
+    handles: list[str] = []
     for one in said["calls"]:
         result = one.get("result")
         if isinstance(result, dict) and result.get("attempt"):
             attempts.append(result["attempt"])
+        if isinstance(result, dict) and result.get("handle"):
+            handles.append(result["handle"])
     for sub in said["told"]:
         for one in sub["records"]:
             if one.get("type") == "opened" and one["agent"] not in names:
                 names.append(one["agent"])
             if one.get("type") == "started":
                 names += [name for name in one["names"].values() if name not in names]
-    settles = _Settles(on, names, attempts)
+    settles = _Settles(on, names, attempts, handles)
     # The calls first: what is first named by an answer is numbered there.
     return {key: settles.value(said[key]) for key in ("calls", "told", "files")}
