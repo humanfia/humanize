@@ -1,11 +1,16 @@
 //! `epic.*`: an attached frontend, and what it asks.
 
+use std::sync::Arc;
+
 use serde_json::{Value, json};
 
-use super::{Ask, workspace};
+use super::{Ask, DaemonApp, workspace};
 use crate::hosts::{CLOSED, Subscription, checked};
 use crate::rpc::{RpcError, RpcResult};
+use crate::run::parts::Shelf;
 use crate::session::lock;
+use crate::trace::drivers::Drivers;
+use crate::watch::following::Following;
 
 methods! {
     "epic.attach" => attach,
@@ -25,6 +30,13 @@ methods! {
     "epic.status" => asks,
     "epic.detach" => asks,
     "epic.quit" => asks,
+}
+
+/// What an epic's figures are worked out of: the logs its harnesses keep, and the prices this
+/// machine does.
+fn figuring(app: &DaemonApp) -> Following {
+    let logs = Arc::new(app.part::<Drivers>().reading());
+    Following::new(logs, app.part::<Shelf>().prices.clone())
 }
 
 async fn attach(ask: Ask) -> RpcResult {
@@ -51,8 +63,8 @@ async fn attach(ask: Ask) -> RpcResult {
     };
     let sub = loop {
         let hosted = app.hosts.opened(&workspace, &slot).await?;
-        let figures = ask.flag("figures");
-        let sub = Subscription::new(&app.hosts, ask.session.clone(), hosted.clone(), figures);
+        let figures = ask.flag("figures").then(|| figuring(app));
+        let sub = Subscription::new(ask.session.clone(), hosted.clone(), figures);
         let replay = ask.params.get("replay") != Some(&json!(false));
         let since = ask.params.get("since").filter(|one| one.is_object());
         let Err(why) = hosted.attach(&sub, replay, since, &app.places.user()).await else {

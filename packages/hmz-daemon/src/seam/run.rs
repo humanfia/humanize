@@ -287,4 +287,8 @@ pub trait Runs: Send + Sync {
         spec: EpicSpec,
         outworlder: Arc<dyn Outworlder>,
     ) -> Result<Arc<dyn Running>, Failure>;
+    /// Drives one it made to its end, as [`Running::run`] does.
+    async fn drives(&self, run: Arc<dyn Running>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
+        run.run(told).await
+    }
 }

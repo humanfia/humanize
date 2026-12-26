@@ -33,10 +33,10 @@ async fn a_run_that_ends_after_its_worker_and_every_driver_is_waited_for() {
     assert_eq!(began.elapsed().as_secs(), 23);
 }
 
-/// REQ-DAEMON-026: a run that waits for a driver that hangs has the driver ended meanwhile, in
-/// time for the runner to go by itself.
+/// REQ-DAEMON-026: a chat, which has no worker, that waits for a driver that hangs has the driver
+/// ended meanwhile, in time for the runner to go by itself.
 #[tokio::test(start_paused = true)]
-async fn a_run_that_waits_for_a_driver_that_hangs_holds_nothing_up() {
+async fn a_chat_that_waits_for_a_driver_that_hangs_holds_nothing_up() {
     let one = flow("attempt-1", false);
     let held = held("", [one.clone()]);
     let (client, _) = held.attach(None);
@@ -51,11 +51,12 @@ async fn a_run_that_waits_for_a_driver_that_hangs_holds_nothing_up() {
     assert_eq!(began.elapsed().as_secs(), 35);
 }
 
-/// REQ-DAEMON-026: a run that never ends is given up in time for the runner to go by itself,
-/// however late its worker went and however often it was told to close.
+/// REQ-DAEMON-026, REQ-DAEMON-028: a run that never ends is given up in time for the runner to go
+/// by itself, however often it was told to close; and it has a while to say how it ended, however
+/// late its worker went.
 #[tokio::test(start_paused = true)]
 async fn a_run_that_never_ends_is_given_up_in_time() {
-    for late in [0, 20, 34] {
+    for (late, over) in [(0, 35), (20, 35), (34, 39), (60, 65)] {
         let held = held("", [flow("attempt-1", false)]);
         let (client, _) = held.attach(None);
         held.starts(&client, "attempt-1").await;
@@ -68,6 +69,6 @@ async fn a_run_that_never_ends_is_given_up_in_time() {
         });
         held.host.close().await;
         lets_go(&held.host, &workers, sleep(secs(1))).await;
-        assert_eq!(began.elapsed().as_secs(), 35, "{late}");
+        assert_eq!(began.elapsed().as_secs(), over, "{late}");
     }
 }

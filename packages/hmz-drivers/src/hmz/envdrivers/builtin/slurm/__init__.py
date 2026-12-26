@@ -50,7 +50,7 @@ from hmz.envdrivers import (
     hints,
     sharing,
 )
-from hmz.envdrivers._leaving import LeftUpError
+from hmz.envdrivers._leaving import taken_down
 from hmz.envdrivers._threads import over, to_its_end
 
 if TYPE_CHECKING:
@@ -308,14 +308,15 @@ class SlurmDriver:
         except BaseException as error:
             if slurm is not None:
                 # Whether it was given up on or failed: a job left waiting holds its share.
-                why = await asyncio.shield(asyncio.to_thread(slurm.stop))
-                if why is not None:
-                    box = Sandbox(
-                        handle=f"{slurm.job}:{name}",
-                        target=f"slurm://{slurm.job}",
-                        workdir=workdir,
-                    )
-                    raise LeftUpError(box, why, error) from error
+                job = slurm.job
+                left = f"{job}:{name}"
+                await taken_down(
+                    slurm.stop,
+                    lambda: Sandbox(
+                        handle=left, target=f"slurm://{job}", workdir=workdir
+                    ),
+                    error,
+                )
             raise
         given: dict[str, int] = {"gpu_count": req.gpu_count}
         if cpus is not None:

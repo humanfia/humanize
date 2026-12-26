@@ -69,7 +69,7 @@ impl Reaching for Hosting {
         // No client's: nobody is served by it, and it keeps the daemon from nothing.
         app.sessions.forget(&session);
         session.named(NAME, NAME);
-        let sub = Subscription::new(&app.hosts, session.clone(), hosted.clone(), false);
+        let sub = Subscription::new(session.clone(), hosted.clone(), None);
         let link = Attached { session, sub };
         hosted
             .attach(&link.sub, true, None, &app.places.user())

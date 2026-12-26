@@ -40,6 +40,55 @@
    "session": "test"
   },
   {
+   "method": "chat.harness.get",
+   "params": {
+    "harness": "claude",
+    "session": "<uuid 1>",
+    "trace": true,
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "began": "<time>",
+    "continuable": true,
+    "harness": "claude",
+    "id": "<uuid 1>",
+    "model": "claude-haiku-4-5",
+    "title": "look at the build",
+    "trace": [
+     {
+      "actions": [
+       {
+        "args": {
+         "text": "it is fine"
+        },
+        "at": "<time>",
+        "category": "message",
+        "name": "say: it is fine",
+        "seconds": "<float>",
+        "start": 1767323045.0
+       },
+       {
+        "args": {
+         "prompt": "look at the build",
+         "prompt_id": null
+        },
+        "at": "<time>",
+        "category": "turn",
+        "name": "turn: look at the build",
+        "seconds": "<float>",
+        "start": 1767323045.0
+       }
+      ],
+      "agent": "claude · claude-haiku-4-5 · 1 session",
+      "key": "claude:<uuid 1>"
+     }
+    ],
+    "updated": "<time>",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
    "error": {
     "code": 404,
     "message": "There is no claude session x of <root>/project."
