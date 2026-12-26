@@ -392,7 +392,7 @@
        "declared": [],
        "driver": "local",
        "facts": {
-        "cpu": 16,
+        "cpu": "<int>",
         "gpu_count": 0,
         "gpu_memory": 0,
         "memory": "<int>"
