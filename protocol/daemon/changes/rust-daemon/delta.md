@@ -111,9 +111,9 @@ the one this daemon replaces, at 3c92922b0.
 
 ### D13 Words that are not exact
 
-- **What:** The header of `effects.yaml` says the temporary directory is `/tmp` where no variable names one, while `/var/tmp` and `/usr/tmp` follow where it cannot be written to; and hmz-daemon(1) says `HUMANIZE_HOME` selects the directories, while it only names an earlier home.
-- **Where:** `places.rs:256-265`; `hmz-daemon.1.scd:129-132`.
-- **Python daemon:** The same, in both.
+- **What:** The header of `effects.yaml` says the temporary directory is `/tmp` where no variable names one, while `/var/tmp` and `/usr/tmp` follow where it cannot be written to; and hmz-daemon(1) says `HUMANIZE_HOME` selects the directories, while it only names an earlier home. The comment beside `"{python}"` in `effects.yaml` names what `-Pc` is run for, but not that it reads a time in any wording dateparser reads, which `openrpc.json` promises for `runs.traced`.
+- **Where:** `places.rs:256-265`; `hmz-daemon.1.scd:129-132`; `effects.yaml:212`, `openrpc.json:4918` and `trace/when.rs` (pull request 1620).
+- **Python daemon:** The same, in the first two; it reads such a time with dateparser in its own process.
 - **If refused:** Nothing breaks; the documents stay inexact.
 
 ## Inbound Contract Diff
@@ -248,6 +248,9 @@ Header comments:
 +    - "{plugin:setup}"  # the [exec].setup of a format 1 package, as it is installed, in the copy that is installed
  D3
 +    - "{git:helper}"  # by git: what the user's own configuration names: a credential helper, a filter such as git-lfs, and for a backup a hook, never one held in the tree that is backed up
+ D13
+-    - "{python}"  # `-Pm hmz.drivers`, the host of a format 0 or built-in driver; `-Pm hmz.flows.worker`, of a format 0 flow, for an epic or to ask what it declares; and `-Pc`, asking which release is installed now, and the version, implementation and platform `requires-python` and a driver's `site` go by
++    - "{python}"  # `-Pm hmz.drivers`, the host of a format 0 or built-in driver; `-Pm hmz.flows.worker`, of a format 0 flow, for an epic or to ask what it declares; and `-Pc`, asking which release is installed now, and the version, implementation and platform `requires-python` and a driver's `site` go by, and to read a time in any wording dateparser reads
 ```
 
 `subprocess.ipc`, D2 and D6:
