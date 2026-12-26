@@ -471,6 +471,16 @@ def test_what_is_compiled_into_a_debug_binary_is_in_the_key_of_their_cache() -> 
                     assert any(one.fullmatch(at) for one in hashed), f"{source}: {at}"
 
 
+def test_what_the_tests_import_is_compiled_before_any_is_run() -> None:
+    for workflow in (PR_CHECK, FULL_CHECK):
+        steps = yaml.safe_load(workflow.read_text())["jobs"]["run"]["steps"]
+        ran = [str(step.get("run", "")) for step in steps]
+        synced = ran.index(".github/scripts/ci-run-task.sh sync")
+        assert not any("uv sync" in one for one in ran)
+        assert not any("ci-run-task.sh" in one for one in ran[:synced])
+    assert "uv sync --frozen --all-extras --compile-bytecode" in CI_RUN_TASK.read_text()
+
+
 def test_the_golden_records_are_a_check_beside_the_daemon_s() -> None:
     """`hmz-daemon` leaves them out: whatever selects it selects what they are run by."""
     steps = yaml.safe_load(PR_CHECK.read_text())["jobs"]["dispatch"]["steps"]

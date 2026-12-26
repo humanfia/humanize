@@ -576,7 +576,7 @@ jobs:
 
       - name: uv sync
         if: ${{ matrix.needs_uv && matrix.task != 'static' }}
-        run: uv sync --frozen --all-extras
+        run: .github/scripts/ci-run-task.sh sync
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ matrix.needs_static_caches }}

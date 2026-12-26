@@ -2,10 +2,12 @@
 # Shared atomic CI task runner for both `pr-check.yml` and `full-check.yml`.
 #
 # Usage:
+#   .github/scripts/ci-run-task.sh sync
 #   .github/scripts/ci-run-task.sh run <task>
 #   .github/scripts/ci-run-task.sh build <task>
 #   .github/scripts/ci-run-task.sh report --runtime <id> --os <os> --out <json> <task>...
 #
+# In `sync` mode, makes `.venv` as `uv.lock` pins it, with every module in it compiled.
 # In `run` mode, executes one atomic task and exits with its exit code.
 # In `build` mode, does what of a task needs no static musl debug binary, for `run` to find done.
 # In `report` mode, executes every task in order WITHOUT stopping on failure (`set +e`),
@@ -51,6 +53,14 @@ ensure_linux_userns_open() {
   if [[ "$(uname -s)" == Linux ]]; then
     sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 >/dev/null 2>&1 || true
   fi
+}
+
+# uv compiles nothing, of Python's own library neither, and the worker of a flow writes nothing down:
+# each process the tests start would compile all it imports again.
+sync_python() {
+  uv sync --frozen --all-extras --compile-bytecode
+  .venv/bin/python -m compileall -q -j 0 packages/*/src \
+    "$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')"
 }
 
 task_static() {
@@ -619,6 +629,9 @@ main() {
   local mode="${1:-}"
   shift || true
   case "$mode" in
+    sync)
+      sync_python
+      ;;
     run)
       if (($# != 1)); then
         echo "Usage: $0 run <task>" >&2
@@ -637,7 +650,7 @@ main() {
       cmd_report "$@"
       ;;
     *)
-      echo "Usage: $0 <run|build|report> ..." >&2
+      echo "Usage: $0 <sync|run|build|report> ..." >&2
       exit 2
       ;;
   esac
