@@ -24,6 +24,7 @@ from hmz.coganchor import backends, launch, models
 from hmz.coganchor._internal.model.accounts import STALE, Model
 from hmz.coganchor._internal.places import machine
 from hmz.coganchor.providers import lent
+from tests.support.loopback import answering
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -507,6 +508,29 @@ def test_an_account_naming_an_endpoint_is_answered_by_it(
     (sent,) = endpoint.sent
     assert sent.full_url == "https://gw.example/v1/models"
     assert sent.get_header("Authorization") == "Bearer sk-test"
+
+
+def test_an_endpoint_of_this_machine_is_asked_past_any_proxy(
+    backend: Callable[..., Ran], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A proxy is handed the key of no endpoint on loopback, and is asked of every other."""
+    backend()
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    said = {"data": [{"id": "one"}]}
+    with answering(said) as served, answering(said) as proxy:
+        for name in ("http_proxy", "HTTP_PROXY"):
+            monkeypatch.setenv(name, proxy.address)
+        for name in ("no_proxy", "NO_PROXY"):
+            monkeypatch.delenv(name, raising=False)
+
+        monkeypatch.setenv("ANTHROPIC_BASE_URL", served.address)
+        assert [one.name for one in models.ask("claude")] == ["one"]
+        assert served.heard == [("/v1/models", "Bearer sk-test")]
+        assert proxy.heard == []
+
+        monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://gw.example")
+        assert [one.name for one in models.ask("claude")] == ["one"]
+        assert proxy.heard == [("http://gw.example/v1/models", "Bearer sk-test")]
 
 
 def test_an_endpoint_with_its_version_is_asked_under_it(

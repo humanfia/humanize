@@ -207,6 +207,16 @@ impl Who {
         }))
     }
 
+    /// The rung a turn is pinned to by a route made out as `plan`. The entry of a nous is held to
+    /// the one it now names, whatever its conversation was opened at.
+    pub fn pins<'a>(&self, plan: &'a Arc<Plan>, route: &'a Route) -> &'a str {
+        if self.written && Arc::ptr_eq(plan, &self.own) {
+            &route.effort
+        } else {
+            &plan.effort
+        }
+    }
+
     /// The rung a turn at a route is taken at, "" for the harness's own: the one the route is
     /// `pinned` to, else the agent's, else the one asked for this turn, in the words of the harness
     /// there.
@@ -227,7 +237,7 @@ impl Who {
         rung(self.profile(&self.own).await.as_ref(), &now, level)
     }
 
-    async fn profile(&self, of: &Plan) -> Option<Profile> {
+    pub async fn profile(&self, of: &Plan) -> Option<Profile> {
         let info = self.harnesses.info(&of.plugin).await?;
         Some(info.profile.clone())
     }
@@ -284,7 +294,7 @@ impl Who {
 }
 
 /// Whether a harness has a word for a rung.
-fn takes(at: &Profile, effort: &str) -> bool {
+pub(super) fn takes(at: &Profile, effort: &str) -> bool {
     let swarms = at.swarms == Some(true);
     let bare = effort.strip_prefix(SWARM).filter(|_| swarms);
     let bare = bare.unwrap_or(effort);

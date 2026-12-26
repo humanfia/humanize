@@ -9,6 +9,8 @@ mod common;
 mod files;
 #[path = "desk/golden.rs"]
 mod golden;
+#[path = "desk/grepping.rs"]
+mod grepping;
 #[path = "desk/machine.rs"]
 mod machine;
 #[path = "desk/outsiders.rs"]
@@ -253,6 +255,23 @@ async fn environments_of_one_chain_are_told_apart() {
     doing.drops(1);
     let left = client.envs(|envs| envs.len() == 2).await;
     assert_eq!(left[1], envs[2]);
+}
+
+/// What derives from a root that was itself derived elsewhere is labelled from that root on.
+#[tokio::test]
+async fn what_derives_from_a_derived_root_is_labelled_by_its_role() {
+    let root = tempfile::tempdir().unwrap();
+    let (doing, client) = going(Machine::at(root.path())).await;
+    let first = "local@/elsewhere#worktree(a,)";
+    let below = format!("{first}#subdir(s)");
+    doing.holds("code", first, None, Machine::at(root.path()));
+    doing.holds("code", &below, Some(first), Machine::at(root.path()));
+    let envs = client.envs(|envs| envs.len() == 3).await;
+    assert_eq!(
+        (&envs[1]["chain"], &envs[2]["chain"]),
+        (&json!("code"), &json!("code#subdir(s)"))
+    );
+    assert_eq!(envs[2]["parent"], envs[1]["id"]);
 }
 
 /// A workspace is named by the role that takes it once one does.

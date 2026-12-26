@@ -11,7 +11,7 @@ use super::plan::{Plan, Who, named};
 use super::seat::{From, Seat};
 use super::session::Talk;
 use super::turn::Flight;
-use super::{answers, hooks, tools};
+use super::{answers, efforts, hooks, tools};
 use crate::seam::Failure;
 use crate::seam::agent::Admission;
 use crate::seam::reach::{Route, Step, Walk};
@@ -68,7 +68,7 @@ pub(super) async fn admits(
 }
 
 /// Whether a route takes no turn for what it was refused with: one whose driver fails at it does.
-fn bars(why: &Failure) -> bool {
+pub(super) fn bars(why: &Failure) -> bool {
     why.fields.get("fault").is_none() && why.kind != ErrorKind::HarnessDropped.as_str()
 }
 
@@ -256,25 +256,13 @@ impl Talk {
         let who = &self.who;
         let plan = who.plan(route, begins).await.ok_or(None)?;
         let own = Arc::ptr_eq(&plan, &who.own);
-        // The entry is held to the rung it now names, whatever its conversation was opened at.
-        let pin = if own && who.written {
-            &route.effort
-        } else {
-            &plan.effort
-        };
+        let pin = who.pins(&plan, route);
         let asked = ask.effort.as_deref();
         let effort = match asked {
             Some(asked) => Some(who.rung(&plan, pin, Some(asked)).await),
             None => None,
         };
-        let mut seats = self.seats().into_iter();
-        let same = |one: &Arc<Seat>| {
-            Arc::ptr_eq(&one.plan, &plan)
-                // Its own conversation is the entry's alone, whatever rung that was opened at.
-                || !Arc::ptr_eq(&one.plan, &who.own)
-                    && answers::spelled(&one.plan.route()) == answers::spelled(&plan.route())
-        };
-        let held = seats.find(same);
+        let held = efforts::held(who, &self.seats(), &plan);
         if held
             .as_ref()
             .zip(gone)
@@ -289,12 +277,8 @@ impl Talk {
             return Err(None);
         }
         if asked.and_then(named).is_some() {
-            let plain = plainly(self.opening.permission.clone());
-            let model = held.as_ref().map(|seat| seat.runs_at().0);
-            let model = model.as_ref().unwrap_or(&plan.model);
-            let rung = effort.as_deref().unwrap_or_default();
-            let told = admits(who, &plan, (model, rung), &plain).await;
-            if told.is_err_and(|why| bars(&why)) {
+            let at = (held.as_ref(), effort.as_deref().unwrap_or_default());
+            if !efforts::is_taken(who, &plan, at, &self.opening.permission).await {
                 return Err(None);
             }
         }

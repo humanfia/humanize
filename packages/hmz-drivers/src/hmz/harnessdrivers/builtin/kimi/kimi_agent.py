@@ -597,6 +597,11 @@ _COMPACT = NativeCommand(
 )
 
 
+#: What calls the daemon. It listens on this machine's loopback, where no proxy the environment
+#: names has a part: one would be told every prompt, and the token that lets it in.
+_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 class _AppServer:
     """A `kimi web` daemon of our own, and the calls one turn of a session is made of."""
 
@@ -745,7 +750,7 @@ class _AppServer:
             },
         )
         try:
-            with urllib.request.urlopen(request, timeout=seconds) as response:  # noqa: S310
+            with _DIRECT.open(request, timeout=seconds) as response:
                 said: dict[str, Any] = json.load(response)
         except urllib.error.HTTPError as refused:
             raise Failed(

@@ -1,6 +1,7 @@
 //! `settings.toml`: everything Humanize was told, in the one file it is told it in.
 //!
-//! A reading is a JSON object, its keys in the order of the file, a date or a time as its text.
+//! A reading is a JSON object, its keys in the order of the file; what JSON has no form for, a date
+//! or a number it has no room for, is its text.
 //! [`read`] is for whoever asks what is set, and answers nothing set for a file that cannot be
 //! read; [`read_settings_json`] refuses that one. [`at`], [`switched`], [`number`], [`text`] and
 //! [`source`] take one setting out of a reading. [`update_settings`] is the only way to write.
@@ -20,6 +21,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 
+use super::backups;
+pub use super::document::restored;
 use super::document::{self, Document};
 use crate::lifecycle::logs;
 use crate::places::{atomic_write, ensure_private_dir};
@@ -33,7 +36,13 @@ const PATIENCE: Duration = Duration::from_secs(30);
 pub fn read_settings_json(path: &Path) -> Result<Value, RpcError> {
     let mut held = reading(path)?.map_or_else(Map::new, |(_, held)| held);
     fixed::fix(&mut held);
-    Ok(document::plain(Value::Object(held)))
+    Ok(as_read(Value::Object(held)))
+}
+
+/// What the settings hold as they are read and shown.
+pub fn as_read(mut held: Value) -> Value {
+    backups::fits(&mut held);
+    document::plain(held)
 }
 
 /// What the settings hold: nothing where there is no file, or none that can be read.
@@ -74,8 +83,23 @@ pub fn source<'a>(held: &'a Value, keys: &[&str], otherwise: &'a str) -> &'a str
 
 /// Makes one change to what the file holds now, and to nothing else in it: every other part keeps
 /// its comments and its layout. Refused, and nothing written, where the file cannot be read or
-/// `change` refuses. A part made null is one taken out.
-pub fn update_settings<F, R>(path: &Path, change: F) -> Result<R, RpcError>
+/// `change` refuses. A part made null is one taken out. What JSON has no form for is there as an
+/// object `change` may move about, [`as_read`] what it is shown as, and [`restored`] what a client
+/// sent in place of a part of it.
+///
+/// It may wait for another writer, and does so beside whatever else the daemon does.
+pub async fn update_settings<F, R>(path: &Path, change: F) -> Result<R, RpcError>
+where
+    F: FnOnce(&mut Value) -> Result<R, RpcError> + Send + 'static,
+    R: Send + 'static,
+{
+    let path = path.to_owned();
+    let done = tokio::task::spawn_blocking(move || updates(&path, change)).await;
+    done.map_err(|why| RpcError::internal(why.to_string()))?
+}
+
+/// The same on this thread, which a lock may keep for as long as [`PATIENCE`]: for nobody else.
+fn updates<F, R>(path: &Path, change: F) -> Result<R, RpcError>
 where
     F: FnOnce(&mut Value) -> Result<R, RpcError>,
 {
@@ -92,7 +116,7 @@ where
     held.insert(fixed::SPELLED.to_owned(), json!(fixed::SPELLING));
     let mut held = Value::Object(held);
     let answer = change(&mut held)?;
-    let Value::Object(held) = whole(held) else {
+    let Value::Object(held) = document::settled(held) else {
         return Err(failed("holds a table".to_owned()));
     };
     let text = written(&kept, &was, &held).ok_or_else(|| {
@@ -143,41 +167,24 @@ fn written(kept: &Document, was: &Map<String, Value>, held: &Map<String, Value>)
 
 /// Whether what a file reads as is what it was to hold, but for the tables a change emptied: those
 /// may go with the last of what was in them.
-pub(in crate::store) fn says(
-    read: &Map<String, Value>,
-    was: &Map<String, Value>,
-    held: &Map<String, Value>,
-) -> bool {
+fn says(read: &Map<String, Value>, was: &Map<String, Value>, held: &Map<String, Value>) -> bool {
     let none = Map::new();
     let of = |key: &str| was.get(key).and_then(Value::as_object).unwrap_or(&none);
     read.keys().all(|key| held.contains_key(key))
         && held.iter().all(|(key, one)| match (read.get(key), one) {
             (Some(Value::Object(read)), Value::Object(one)) => says(read, of(key), one),
             (Some(read), one) => read == one,
-            (None, one) => is_hollow(one) && was.get(key).is_some_and(|was| was != one),
+            (None, one) => is_emptied(one, was.get(key)),
         })
 }
 
-/// Whether there is nothing in a table but tables with nothing in them.
-fn is_hollow(one: &Value) -> bool {
-    one.as_object()
-        .is_some_and(|all| all.values().all(is_hollow))
-}
-
-/// What is left with every null taken out, which TOML has none of.
-fn whole(held: Value) -> Value {
-    match held {
-        Value::Object(all) => all
-            .into_iter()
-            .filter(|(_, one)| !one.is_null())
-            .map(|(key, one)| (key, whole(one)))
-            .collect(),
-        Value::Array(all) => {
-            let all = all.into_iter().filter(|one| !one.is_null());
-            all.map(whole).collect()
-        }
-        other => other,
-    }
+/// Whether a table held something and holds nothing now, but for tables of which that is so too.
+fn is_emptied(one: &Value, was: Option<&Value>) -> bool {
+    let (Value::Object(one), Some(Value::Object(was))) = (one, was) else {
+        return false;
+    };
+    let mut all = one.iter();
+    !was.is_empty() && all.all(|(name, one)| is_emptied(one, was.get(name)))
 }
 
 /// The lock every writer of the file takes, held until it is dropped.
@@ -268,7 +275,7 @@ pub fn migrate_runtimes_to_machines(held: &mut Value) -> &mut Map<String, Value>
 /// The table under a key, made where there is none.
 pub fn table<'a>(held: &'a mut Map<String, Value>, key: &str) -> &'a mut Map<String, Value> {
     let one = held.entry(key).or_insert_with(|| json!({}));
-    if document::as_table(one).is_none() {
+    if !one.is_object() {
         *one = json!({});
     }
     one.as_object_mut().expect("made one")
