@@ -1060,6 +1060,92 @@ fn req_coganchor_011_a_fence_keeps_the_stores_of_a_relative_home() {
     client.ok("callbacks.close", json!({"callbacks": callbacks}));
 }
 
+/// A proxy that opens every tunnel, by where it is, and what was asked of it.
+#[cfg(target_os = "linux")]
+fn upstream() -> (String, std::sync::mpsc::Receiver<String>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = format!("http://{}", listener.local_addr().unwrap());
+    let (tells, told) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for one in listener.incoming() {
+            let mut one = one.unwrap();
+            let mut line = String::new();
+            let mut reader = BufReader::new(one.try_clone().unwrap());
+            reader.read_line(&mut line).unwrap();
+            if tells.send(line.trim_end().to_owned()).is_err() {
+                return;
+            }
+            while reader.read_line(&mut line).unwrap() > 2 {}
+            one.write_all(b"HTTP/1.1 200 Opened\r\n\r\n").unwrap();
+        }
+    });
+    (at, told)
+}
+
+// REQ-COGANCHOR-011: what a worker's fence lets out of a cut network goes on through the proxy the
+// worker's environment names, as it would go without a fence: through none where it names none,
+// whatever its node's does. A worker given no environment has its node's.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_011_a_fence_goes_on_through_the_proxy_of_its_worker() {
+    let does = "import os, socket, urllib.parse\n\
+                at = urllib.parse.urlsplit(os.environ['https_proxy'])\n\
+                one = socket.create_connection((at.hostname, at.port))\n\
+                one.sendall(b'CONNECT api.example.invalid:443 HTTP/1.1\\r\\n\\r\\n')\n\
+                print(one.makefile('rb').readline().decode().split()[1])\n";
+    let (nodes, of_node) = upstream();
+    let (workers, of_worker) = upstream();
+    for node in ["", &nodes] {
+        let machine = Machine::new();
+        let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+        // The lower case is what counts where both are there.
+        let env = [("https_proxy", node), ("all_proxy", ""), ("no_proxy", "")];
+        let env = env.map(|(name, value)| (name, Path::new(value)));
+        let started =
+            StartedController::start_with(ctrl_dir.path(), &machine.runtime, &machine.state, &env);
+        let mut client = RpcClient::connect(&started.socket);
+        client.hello();
+        let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+        let given = |more: Value| {
+            let mut env = json!({"PATH": "/usr/bin:/bin"});
+            let more = more.as_object().unwrap().clone();
+            env.as_object_mut().unwrap().extend(more);
+            env
+        };
+        for (env, node_asked, worker_asked) in [
+            (given(json!({"HTTPS_PROXY": workers})), false, true),
+            (given(json!({})), false, false),
+            (Value::Null, !node.is_empty(), false),
+        ] {
+            let flow = client.ok(
+                "flows.start",
+                json!({
+                    "target": "local", "argv": ["/usr/bin/python3", "-c", does], "env": env,
+                    "fence": {"read": ["/"], "online": false, "hosts": ["api.example.invalid"]},
+                    "callbacks": callbacks,
+                }),
+            );
+            let sub = flow["sub"].as_str().unwrap();
+            client.told_until(sub, "flows.exited");
+            // No such host is there to be reached otherwise.
+            let opened = node_asked || worker_asked;
+            let said = written(&mut client, sub, usize::MAX);
+            assert_eq!(
+                said,
+                if opened { "200\n" } else { "502\n" },
+                "{node:?} {env}"
+            );
+            let asked = [&of_node, &of_worker].map(|one| one.try_iter().collect::<Vec<_>>());
+            let expected = [node_asked, worker_asked].map(|asked| {
+                let line = "CONNECT api.example.invalid:443 HTTP/1.1".to_owned();
+                Vec::from_iter(asked.then_some(line))
+            });
+            assert_eq!(asked, expected, "{node:?} {env}");
+        }
+        client.ok("callbacks.close", json!({"callbacks": callbacks}));
+    }
+}
+
 // REQ-COGANCHOR-011, REQ-COGANCHOR-012: the socket of a fenced worker is named to its fence,
 // which excepts it alone from the machine directory it keeps the worker out of, and nothing
 // the fence was given to write in outlives a flow that is stopped.
