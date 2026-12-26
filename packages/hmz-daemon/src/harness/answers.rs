@@ -324,15 +324,19 @@ mod tests {
             }],
             asked: asked.into(),
         };
-        assert!(catalogue("m", None).starts_with("this account has not been checked"));
+        assert_eq!(
+            catalogue("m", None),
+            "this account has not been checked for models; the \"Refresh models\" button under \
+             its models checks it"
+        );
         assert_eq!(
             catalogue("m", Some(&offered("2026-09-09"))),
             "the 1 models this account was last offered (asked 2026-09-09) still list it, so \
-             that list is stale; the \"check again\" button under its models checks again"
+             that list is stale; the \"Refresh models\" button under its models checks again"
         );
         assert_eq!(
             catalogue("n", Some(&offered(""))),
-            "it is not among the 1 models this account was last offered; the \"check again\" \
+            "it is not among the 1 models this account was last offered; the \"Refresh models\" \
              button under its models checks again, and lists what it can run"
         );
     }
