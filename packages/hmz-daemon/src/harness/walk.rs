@@ -320,6 +320,7 @@ impl Talk {
             return Err(why.lost.is_some().then(|| Box::new((why, seat))));
         }
         if !self.seats().iter().any(|one| Arc::ptr_eq(one, &seat)) {
+            who.takes(&seat.plan);
             self.holds(&seat);
         }
         Ok(At { seat, effort })

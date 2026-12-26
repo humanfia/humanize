@@ -1,5 +1,7 @@
 //! Turns whose attempts fail, walked along the nous of their agent.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use super::*;
 use crate::seam::reach::Clock as _;
 
@@ -109,6 +111,47 @@ async fn req_daemon_043_a_turn_goes_on_at_another_route() {
     assert_eq!(bench.prompts("double").len(), 2);
     let onward = bench.asked("other", "turn.start");
     assert_eq!([&onward[0]["onward"], &onward[1]["onward"]], [false, false]);
+}
+
+/// The accounts there are, until they are removed.
+#[derive(Default)]
+struct Removable(AtomicBool);
+
+impl Accounts for Removable {
+    fn find(&self, harness: &str, name: &str) -> Result<Option<Account>, Failure> {
+        let is_there = !self.0.load(Ordering::Relaxed);
+        Ok(Saved.find(harness, name)?.filter(|_| is_there))
+    }
+}
+
+/// REQ-DAEMON-043: an account removed after an agent took a turn as it is still that agent's, there
+/// as at its own route, and no other's.
+#[tokio::test]
+async fn req_daemon_043_an_agent_goes_on_as_an_account_removed_since() {
+    let steps = [take(HERE), take("other@work/n:low")];
+    let mut bench = Bench::new().walked(book(&[(HERE, &steps)]));
+    let accounts = Arc::new(Removable::default());
+    bench.means.accounts = Some(accounts.clone());
+    bench.installs("other", |said| said);
+    let script = json!({"double": [failing("refused")], "other": [{"say": "from there"}]});
+    let prompt = does(script);
+    let agent = bench.agent(HERE).await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    assert_eq!(bench.turn(&session, &prompt).await, text("from there"));
+
+    accounts.0.store(true, Ordering::Relaxed);
+    assert_eq!(bench.turn(&session, &prompt).await, text("from there"));
+    assert_eq!(bench.asked("other", "session.open").len(), 1);
+    let another = agent.open(bench.opening()).await.unwrap();
+    assert_eq!(bench.turn(&another, &prompt).await, text("from there"));
+    let opened = bench.asked("other", "session.open").pop().unwrap();
+    assert_eq!(opened["agent"]["account"]["name"], "work");
+
+    let later = bench.agent(HERE).await;
+    let later = later.open(bench.opening()).await.unwrap();
+    let failed = bench.turn(&later, &prompt).await.unwrap_err();
+    assert_eq!(failed.fields["fault"], "refused");
+    assert_eq!(bench.prompts("other").len(), 3);
 }
 
 /// What the fence of a session takes away is said of it once, not at each route again, and again
