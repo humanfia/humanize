@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::Lane;
 use super::books::Books;
 use super::dice::Dice;
-use super::hand::{Answer, Done, Hand, is_late};
+use super::hand::{Answer, Hand, is_late};
 
 /// What a client may do.
 #[derive(Clone, Copy)]
