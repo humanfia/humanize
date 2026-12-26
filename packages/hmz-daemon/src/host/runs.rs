@@ -6,11 +6,13 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use async_trait::async_trait;
+use hmz_wire::flow::Num;
 use serde_json::{Map, Value, json};
 use tokio::time::Instant;
 
 use super::questions::Outside;
 use super::{By, Done, FOLD, Host, No, State, members};
+use crate::lifecycle::telemetry::{self, Crash};
 use crate::run::ending::{End, ending};
 use crate::seam::Failure;
 use crate::seam::agent::{AgentSession, Opened, Said, Watch};
@@ -129,6 +131,23 @@ const STARTED: [&str; 21] = [
 ];
 
 impl State {
+    /// Why this takes no start of an epic now, or "" where it does.
+    fn takes_a_start(&self) -> &'static str {
+        if self.closed {
+            "this host has closed"
+        } else if self.slot.starts_with("chat:") {
+            "a chat is started with chat.start"
+        } else if self.current.is_some() {
+            "a flow is already running"
+        } else if self.starting {
+            "a flow is already starting"
+        } else if self.slot.starts_with("exec:") && self.numbered > 0 {
+            "an exec host runs one epic"
+        } else {
+            ""
+        }
+    }
+
     /// Folds a chat away that has been between turns with nobody attached for long enough, as
     /// an empty next message ends it.
     pub fn folds(&mut self) {
@@ -174,6 +193,25 @@ impl State {
 }
 
 impl Host {
+    /// Has an epic made ready that a frontend is to start once it is checked, where it could be
+    /// started now, for as long as this is waited for.
+    pub async fn readies(&self, client: &str, mut said: Map<String, Value>) {
+        said.shift_remove("do");
+        let spec = {
+            let state = lock(&self.state);
+            let is_there = state.frontends.values().any(|one| one.client == client);
+            if !is_there || !state.takes_a_start().is_empty() {
+                return;
+            }
+            EpicSpec {
+                workspace: state.workspace.clone().into(),
+                said,
+                ai: state.slot.starts_with("ai:"),
+            }
+        };
+        self.runs.readies(spec).await;
+    }
+
     /// Loads a flow and starts it.
     pub(super) async fn start(self: &Arc<Self>, by: &By, mut said: Map<String, Value>) -> Done {
         said.shift_remove("do");
@@ -194,20 +232,9 @@ impl Host {
         }
         let (number, workspace, ai) = {
             let mut state = lock(&self.state);
-            let why = if state.closed {
-                "this host has closed"
-            } else if state.slot.starts_with("chat:") {
-                "a chat is started with chat.start"
-            } else if state.current.is_some() {
-                "a flow is already running"
-            } else if state.starting {
-                "a flow is already starting"
-            } else if state.slot.starts_with("exec:") && state.numbered > 0 {
-                "an exec host runs one epic"
-            } else if !state.frontends.contains_key(&by.id) {
-                "this frontend is not attached"
-            } else {
-                ""
+            let why = match state.takes_a_start() {
+                "" if !state.frontends.contains_key(&by.id) => "this frontend is not attached",
+                why => why,
             };
             if !why.is_empty() {
                 return Err(No::new(why));
@@ -309,7 +336,12 @@ impl Host {
         // On a task of its own, so that one that panics has ended too.
         let (runs, driven) = (self.runs.clone(), run.clone());
         let said = tokio::spawn(async move { runs.drives(driven, telling).await }).await;
-        let said = said.unwrap_or_else(|why| Err(Failure::new("InternalError", why.to_string())));
+        let said = said.unwrap_or_else(|why| {
+            Err(Failure {
+                told: why.is_panic(),
+                ..Failure::new("InternalError", why.to_string())
+            })
+        });
         let failed = said.as_ref().err().cloned();
         let End {
             how,
@@ -318,6 +350,10 @@ impl Host {
             fields,
             result,
         } = ending(said);
+        if let Some(why) = failed.as_ref().filter(|why| how == "crashed" && !why.told) {
+            let doing = format!("a {}", run.kind());
+            telemetry::crash(&Crash::from(why), &[("doing", &doing)]);
+        }
         let (usage, budget) = (run.usage(), run.budget().unwrap_or(Value::Null));
         let mut state = lock(&self.state);
         let is_exec = state.slot.starts_with("exec:");
@@ -501,7 +537,7 @@ impl Watch for Telling {
     }
 
     fn said(&self, session: &Arc<dyn AgentSession>, said: &Said) {
-        let (ident, (model, _)) = (session.id().unwrap_or_default(), session.runs_at());
+        let (ident, model) = (session.id().unwrap_or_default(), session.set_to());
         let mut state = lock(&self.host.state);
         let ours = state.current == Some(self.run);
         let run = state.held.get_mut(&self.run);
@@ -519,7 +555,7 @@ impl Watch for Telling {
             "cli": seat.about.cli,
             "model": if model.is_empty() { &seat.about.model } else { &model },
             "ident": ident, "kind": said.kind, "text": said.text, "whose": said.whose,
-            "tokens": said.tokens, "spent": said.spent, "cost": said.cost,
+            "tokens": said.tokens, "spent": said.spent, "cost": said.cost.map(Num),
             "money": said.money, "at": wall(), "mono": mono(),
         });
         state.records("event", said_so);

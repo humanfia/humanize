@@ -7,7 +7,7 @@ use hmz_wire::flow::{AgentRole, EnvRole, FlowSpec, Mode};
 use hmz_wire::pyjson::quoted;
 use serde_json::{Map, Value};
 
-use super::drivers::{AMOUNTS, Drivers, EnvKind, Harness, Machines, roles};
+use super::drivers::{AMOUNTS, Drivers, EnvKind, Harness, Machines, roles, shell_quoted};
 use super::specs::{AgentSpec, EnvSpec, parse_agents, parse_envs};
 use crate::flow_names::known::HERE;
 use crate::placement::place_env;
@@ -72,6 +72,15 @@ fn unserved(role: &AgentRole, harness: &Harness) -> Option<String> {
     }
     (has(Mode::Cli) && !takes("cli"))
         .then(|| format!("declares cli-mode tools, and {id} has no shell to run them"))
+}
+
+/// The `-a` that takes the agent the author of a flow meant for a role, as a shell reads it: who
+/// pays names it, and nothing fills it by itself. None where the author named none, or what would
+/// not show as it is.
+fn meant(role: &AgentRole) -> Option<String> {
+    let agent = role.default_agent.as_deref()?.trim();
+    let shows = !agent.is_empty() && !agent.chars().any(char::is_control);
+    shows.then(|| format!("-a {}", shell_quoted(&format!("{}={agent}", role.name))))
 }
 
 impl Binding<'_> {
@@ -159,7 +168,7 @@ impl Binding<'_> {
         first.ok_or_else(|| refused(format!("-e {name}=: names no environment")))
     }
 
-    pub fn agents(&self, given: &Map<String, Value>) -> Result<Agents, Failure> {
+    pub async fn agents(&self, given: &Map<String, Value>) -> Result<Agents, Failure> {
         let named = self.named;
         let mut held = Agents::new();
         for (name, said) in given {
@@ -192,27 +201,36 @@ impl Binding<'_> {
             if said.is_empty() && role.required {
                 continue;
             }
-            let read = said.into_iter().map(|one| self.agent(role, one));
-            held.push((name.clone(), read.collect::<Result<_, _>>()?));
+            let mut read = Vec::new();
+            for one in said {
+                read.push(self.agent(role, one).await?);
+            }
+            held.push((name.clone(), read));
         }
-        let missing: Vec<&str> = self
+        let missing: Vec<&AgentRole> = self
             .spec
             .agents
             .iter()
             .filter(|one| one.required && !one.outworlder)
             .filter(|one| !held.iter().any(|(name, _)| *name == one.name))
-            .map(|one| one.name.as_str())
             .collect();
         if !missing.is_empty() {
+            let names = roles(missing.iter().map(|one| one.name.as_str()));
+            let meant: Vec<String> = missing.into_iter().filter_map(meant).collect();
+            let meant = if meant.is_empty() {
+                String::new()
+            } else {
+                format!("; its author suggests {}", meant.join(" "))
+            };
             return Err(refused(format!(
-                "{named} needs an agent for {}; specify each with -a ROLE=CLI/MODEL:EFFORT",
-                roles(missing)
+                "{named} needs an agent for {names}; specify each with \
+                 -a ROLE=CLI/MODEL:EFFORT{meant}"
             )));
         }
         Ok(held)
     }
 
-    fn agent(&self, role: &AgentRole, said: &Value) -> Result<AgentSpec, Failure> {
+    async fn agent(&self, role: &AgentRole, said: &Value) -> Result<AgentSpec, Failure> {
         let (named, own) = (self.named, quoted(&role.name));
         let Some(said) = said.as_str() else {
             return Err(refused("agents is each role's spec, as text."));
@@ -220,7 +238,8 @@ impl Binding<'_> {
         let given = [format!("{}={said}", role.name)];
         let read = parse_agents(&given, self.drivers, self.book).map_err(refused)?;
         let read = read.into_iter().next();
-        let read = read.ok_or_else(|| refused(format!("-a {}=: names no agent", role.name)))?;
+        let mut read = read.ok_or_else(|| refused(format!("-a {}=: names no agent", role.name)))?;
+        read.harness = self.drivers.driven(read.harness).await;
         let harness = &read.harness;
         if let Some(bound) = role.harness.as_ref().filter(|one| **one != harness.id) {
             return Err(refused(format!(
@@ -319,10 +338,7 @@ impl Binding<'_> {
         for (name, role) in missing {
             let mut all = self.falls_to(name, role)?.into_iter();
             held.extend(all.next());
-            // Each environment of a pool is brought up on the one machine the pool is on.
-            if !spec.pools.iter().any(|one| one.name == *name) {
-                others.extend(all);
-            }
+            others.extend(all);
         }
         Ok((held, others))
     }

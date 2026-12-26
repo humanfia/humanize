@@ -60,13 +60,13 @@
       "kind": "dir",
       "mtime": "<float>",
       "name": ".git",
-      "size": 135
+      "size": "<size>"
      },
      {
       "kind": "dir",
       "mtime": "<float>",
       "name": "src",
-      "size": 26
+      "size": "<size>"
      },
      {
       "kind": "file",
@@ -802,9 +802,7 @@
      "type": "run"
     },
     "sessions": {
-     "open": [
-      "<agent 1>/1"
-     ],
+     "open": [],
      "run": 1,
      "type": "sessions",
      "working": []

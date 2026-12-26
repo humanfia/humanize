@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING
 
 from hmz.harnessdrivers import Adoption, Listing, Mirroring
 from hmz.harnessdrivers.builtin.devin import devin_traces
-from hmz.harnessdrivers.builtin.devin.devin_agent import DevinAgent, DevinAgentConfig
 from hmz.harnessdrivers.builtin.devin.devin_listed import DATABASE, FILE_GLOB, listed
 from hmz.harnessdrivers.builtin.devin.devin_listing import catalogue
 from hmz.harnessdrivers.builtin.devin.devin_profile import PROFILE
@@ -23,6 +22,10 @@ from hmz.harnessdrivers.builtin.devin.devin_profile import PROFILE
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from hmz.harnessdrivers.builtin.devin.devin_agent import (
+        DevinAgent,
+        DevinAgentConfig,
+    )
     from hmz.harnessdrivers.engine import Session
 
 __all__ = ["PROFILE", "DevinDriver"]
@@ -69,8 +72,20 @@ class DevinDriver:
     """Devin CLI: its profile, agent, config, and optional capabilities."""
 
     profile = PROFILE
-    agent = DevinAgent
-    config = DevinAgentConfig
+
+    @property
+    def agent(self) -> type[DevinAgent]:
+        """The class driving it, imported with the engine it is written on."""
+        from hmz.harnessdrivers.builtin.devin.devin_agent import DevinAgent
+
+        return DevinAgent
+
+    @property
+    def config(self) -> type[DevinAgentConfig]:
+        """What that is built from."""
+        from hmz.harnessdrivers.builtin.devin.devin_agent import DevinAgentConfig
+
+        return DevinAgentConfig
 
     def listing(self) -> Listing:
         """How Devin CLI is asked which models it runs: `devin models list --format json`."""

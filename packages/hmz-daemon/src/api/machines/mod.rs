@@ -12,9 +12,9 @@ use serde_json::{Map, Value, json};
 use sysinfo::{MemoryRefreshKind, RefreshKind, System};
 
 use self::asking::Asking;
-use super::workspace::{self, aside};
+use super::workspace;
 use super::{Ask, DaemonApp};
-use crate::plugins::{DiscoveredPlugin, Kind, discover_plugins};
+use crate::plugins::{DiscoveredPlugin, Kind, discover_plugins, lacks};
 use crate::rpc::{RpcError, RpcResult};
 use crate::store::machines::{self, Machine, is_own};
 use crate::store::settings;
@@ -137,13 +137,15 @@ async fn described(plugin: DiscoveredPlugin) -> Value {
 /// Starts the driver of an id, or says there is none.
 async fn driving(app: &DaemonApp, driver: &str) -> Result<Asking, String> {
     let found = discover_plugins(&app.places, Kind::Env).remove(driver);
-    let plugin = found.ok_or_else(|| format!("there is no env driver {driver}"))?;
+    let plugin = found.ok_or_else(|| {
+        let none = || format!("there is no env driver {driver}");
+        lacks(Kind::Env, driver).unwrap_or_else(none)
+    })?;
     Asking::start(&plugin).await
 }
 
 /// The machine a call describes, which its driver takes, and which is written nowhere.
 async fn described_by(ask: &Ask) -> Result<Machine, RpcError> {
-    ask.fits()?;
     let (driver, name) = (ask.text("driver"), ask.text("name"));
     let mut fields = match ask.params.get("config") {
         Some(Value::Object(config)) => config.clone(),
@@ -191,7 +193,7 @@ pub async fn set(ask: Ask) -> RpcResult {
     within(&ask)?;
     let one = described_by(&ask).await?;
     let (settings, replace) = (ask.app.places.settings_toml(), ask.flag("replace"));
-    aside(move || machines::write(&settings, &one, replace)).await??;
+    machines::write(&settings, one, replace).await?;
     Ok(listed(&ask.app, ask.method.starts_with("runtimes.")))
 }
 
@@ -200,7 +202,7 @@ pub async fn remove(ask: Ask) -> RpcResult {
     // A file that cannot be read says nothing of whether there is one.
     settings::read_settings_json(&settings)?;
     let one = saved(&ask)?;
-    aside(move || machines::remove(&settings, &one.driver, &one.name)).await??;
+    machines::remove(&settings, one).await?;
     Ok(listed(&ask.app, ask.method.starts_with("runtimes.")))
 }
 
@@ -298,4 +300,44 @@ pub async fn discover(ask: Ask) -> RpcResult {
     };
     let found: Vec<Value> = looked.into_iter().map(offered).collect();
     Ok(json!({ "found": found }))
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio_util::sync::CancellationToken;
+
+    use super::*;
+    use crate::places::Places;
+    use crate::session::{Carried, Sessions};
+
+    /// REQ-DAEMON-008: a driver that never answers is given up after its time, and the check says
+    /// that it was. No time passes: with nothing else to do, the clock goes to the end of it.
+    #[tokio::test(start_paused = true)]
+    async fn a_check_says_that_a_driver_did_not_answer() {
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
+        let at = places.data.join("envdrivers/mute");
+        std::fs::create_dir_all(&at).unwrap();
+        let manifest = "format = \"1\"\ntype = \"env-driver\"\nid = \"mute\"\nname = \"Mute\"\n\
+                        [exec]\ncommand = [\"sleep\", \"600\"]\n";
+        std::fs::write(at.join("hmz.toml"), manifest).unwrap();
+        std::fs::create_dir_all(&places.config).unwrap();
+        std::fs::write(places.settings_toml(), "[machines.mute.box]\n").unwrap();
+        let app = DaemonApp::new(places);
+        let pipe = tokio::io::split(tokio::io::duplex(64).0);
+        let session = Sessions::admit(&app, pipe, Carried::local(), || true).unwrap();
+        let ask = Ask {
+            app,
+            session,
+            method: "machines.check".into(),
+            params: json!({"driver": "mute", "name": "box"}),
+            cancelled: CancellationToken::new(),
+            answered: CancellationToken::new(),
+        };
+        let from = tokio::time::Instant::now();
+        let said = check(ask).await.unwrap();
+        assert_eq!(said["reached"], json!(false));
+        assert_eq!(said["said"], json!("it did not answer within 30s"));
+        assert_eq!(from.elapsed().as_secs(), 35);
+    }
 }

@@ -69,13 +69,14 @@ pub trait Envs: Send + Sync {
     /// The environment an `-e` spells, on the machine it names and no other.
     async fn open(&self, spec: &str) -> Result<Arc<dyn EnvDriver>, Failure>;
     /// The environment an `-e` spells for a role, opened on the first machine that can hold it:
-    /// the one named, and then each it falls back to, which `moved` is told of in a line.
+    /// the one named, and then each it falls back to, which `moved` is told of in a line, with
+    /// what an `-e` of it spells.
     /// Dropped before it answers, it leaves nothing open.
     async fn open_for(
         &self,
         spec: &str,
         _need: &Need,
-        _moved: &(dyn Fn(String) + Send + Sync),
+        _moved: &(dyn Fn(String, String) + Send + Sync),
     ) -> Result<Arc<dyn EnvDriver>, Failure> {
         self.open(spec).await
     }
@@ -158,7 +159,18 @@ pub trait Walk: Send {
 #[derive(Debug, Clone, Default)]
 pub struct Picked(pub Arc<Mutex<HashMap<String, String>>>);
 
+/// Somewhere a turn at a nous may be taken.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reached {
+    pub route: Route,
+    /// Whether the driver there has not said what it is, still getting ready or having failed in a
+    /// way that passes, so that nothing is known of what it takes.
+    pub unsaid: bool,
+}
+
 /// The nous book, as it was once read: a run holds one reading, and a chat reads it for each turn.
+/// Only [`Nous::routes`] asks a harness driver anything.
+#[async_trait]
 pub trait Nous: Send + Sync {
     /// The walk of the first turn of a conversation.
     fn walk(&self, root: &str) -> Result<Box<dyn Walk>, Failure>;
@@ -172,23 +184,19 @@ pub trait Nous: Send + Sync {
     ) -> Result<Box<dyn Walk>, Failure> {
         self.walk(root)
     }
-    /// Every route a turn at a nous may take.
-    fn routes(&self, root: &str) -> Result<Vec<Route>, Failure>;
+    /// Everywhere a turn at each of these nous may be taken, for which each driver there is asked
+    /// what it is: all of them at once, so that those not ready are waited for only once.
+    async fn routes(&self, roots: &[String]) -> Vec<Result<Vec<Reached>, Failure>>;
+    /// The routes a turn at a nous comes to where none of them can take it, in that order.
+    fn candidates(&self, root: &str) -> Result<Vec<Route>, Failure>;
     /// Where an agent configured at a nous starts: the first route its walk names, whatever has
     /// been seen to fail.
-    fn entry(&self, root: &str) -> Result<Route, Failure> {
-        let first = self.routes(root)?.into_iter().next();
-        let named = hmz_wire::pyjson::quoted(root);
-        first.ok_or_else(|| Failure::refused(400, format!("{named} names no nous to start at")))
-    }
+    fn entry(&self, root: &str) -> Result<Route, Failure>;
 }
 
 /// Reads the nous book as it now stands.
-#[async_trait]
 pub trait Books: Send + Sync {
-    /// For turns at `roots`, each a nous by its name or as `-a` spells an agent: the drivers of
-    /// the harnesses they may come to are asked what those are.
-    async fn read(&self, roots: &[String]) -> Result<Arc<dyn Nous>, Failure>;
+    fn read(&self) -> Result<Arc<dyn Nous>, Failure>;
 }
 
 /// What some tokens came to.

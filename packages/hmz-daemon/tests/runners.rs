@@ -6,6 +6,7 @@ mod common;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -591,7 +592,8 @@ fn req_daemon_025_a_second_runner_is_refused() {
 }
 
 /// REQ-DAEMON-025: a runner of another release or protocol is attached to, and is given no start
-/// it could not carry out as this daemon says it will.
+/// it could not carry out as this daemon says it will: neither while its epic goes on, nor once
+/// that has ended as it would have.
 #[test]
 fn req_daemon_025_an_earlier_runner_is_given_no_start() {
     let home = Home::new();
@@ -668,15 +670,40 @@ fn req_daemon_025_an_earlier_runner_is_given_no_start() {
         said.as_object_mut()
             .unwrap()
             .retain(|_, one| !one.is_null());
-        let runner = Played::dials(&home, "runner", said, idle(json!({}))).unwrap();
+        let over = Arc::new(AtomicBool::new(false));
+        let is_over = over.clone();
+        let going = idle(json!({"state": "running", "run": 1}));
+        let done = idle(json!({"run": 1, "ended": {"how": "done", "why": ""}}));
+        let answers: Answers = Box::new(move |played, method, params| {
+            let as_it_is = if is_over.load(Ordering::SeqCst) {
+                &done
+            } else {
+                &going
+            };
+            as_it_is(played, method, params)
+        });
+        let runner = Played::dials(&home, "runner", said, answers).unwrap();
         let at = json!({"workspace": workspace, "slot": slot});
-        let sub = client.does("epic.attach", at)["sub"].clone();
-        refused(
-            &client.call("epic.start", json!({"sub": sub, "flow": FETCHED})),
-            409,
-            &why,
-        );
-        assert!(runner.was_asked("ask").is_none(), "the runner was asked");
+        let sub = client.does("epic.attach", at.clone())["sub"].clone();
+        for (state, ended) in [
+            ("running", Value::Null),
+            ("idle", json!({"how": "done", "why": ""})),
+        ] {
+            over.store(state == "idle", Ordering::SeqCst);
+            let start = json!({"sub": sub, "flow": FETCHED});
+            refused(&client.call("epic.start", start), 409, &why);
+            if why.starts_with("The host") {
+                // It would start an agent there as well.
+                let aside = json!({"sub": sub, "runs": "double/m:low"});
+                refused(&client.call("epic.aside", aside), 409, &why);
+            }
+            let status = client.does("hosts.status", at.clone());
+            assert_eq!(status["state"], json!(state), "{status}");
+            assert_eq!(status["ended"], ended, "{status}");
+        }
+        for method in ["ask", "stop"] {
+            assert!(runner.was_asked(method).is_none(), "it was asked {method}");
+        }
         client.does("epic.detach", json!({"sub": sub}));
     }
 }
@@ -1004,6 +1031,39 @@ fn req_daemon_019_claims_and_away() {
     refused(&late.call("epic.force", json!({"sub": third})), 409, none);
 }
 
+/// openrpc.json, `epic.face`: a face is answered with its html and its title, as whoever holds the
+/// epic has them.
+#[test]
+fn a_face_is_read_of_whoever_holds_the_epic() {
+    let home = Home::new();
+    let hash = "ab".repeat(32);
+    let known = hash.clone();
+    let others = idle(json!({}));
+    let runner = Played::dials(
+        &home,
+        "runner",
+        hello(&home, "", json!({})),
+        Box::new(move |played, method, params| {
+            if method != "ask" {
+                return others(played, method, params);
+            }
+            let asked = json!({"do": "face", "hash": known});
+            assert_eq!(params["said"], asked);
+            Some(json!({"ok": true, "html": "<p>pick</p>", "title": "Pick"}))
+        }),
+    )
+    .unwrap();
+    let mut client = home.client();
+    let at = json!({"workspace": home.workspace()});
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    let face = client.does("epic.face", json!({"sub": sub, "hash": hash}));
+    assert_eq!(
+        (&face["html"], &face["title"]),
+        (&json!("<p>pick</p>"), &json!("Pick"))
+    );
+    assert!(runner.was_asked("ask").is_some());
+}
+
 /// REQ-DAEMON-019: who asked for figures is told them as they change, and nobody else is.
 #[test]
 fn req_daemon_019_figures_are_told_who_asked() {
@@ -1081,6 +1141,49 @@ fn req_daemon_019_figures_are_told_who_asked() {
     assert!(said["elapsed"].as_f64().unwrap() >= 60.0, "{said}");
     let heard = until(&mut plain, &without["sub"], |one| one["seq"] == json!(4));
     assert!(heard.iter().all(|one| one["type"] != "figures"));
+}
+
+/// REQ-DAEMON-025: a daemon whose program was replaced, as an upgrade does, goes on starting
+/// runners, which are of its own release.
+#[test]
+fn req_daemon_025_a_replaced_program_starts_runners() {
+    let env = IsolatedEnv::new();
+    let program = env.tmp.path().join("hmz-daemon");
+    std::fs::copy(common::daemon_bin(), &program).unwrap();
+    let mut command = std::process::Command::new(&program);
+    let set = env.cmd();
+    command.envs(set.get_envs().filter_map(|(name, to)| Some((name, to?))));
+    let daemon = Some(env.spawns(command));
+    let home = Home { daemon, env };
+    for replaced in [false, true] {
+        let _ = std::fs::remove_file(&program);
+        if replaced {
+            std::fs::write(&program, "no program").unwrap();
+        }
+        let slot = format!("exec:{}", u8::from(replaced));
+        let given = json!({"workspace": home.workspace(), "slot": slot});
+        let said = home.client().call("hosts.open", given);
+        assert!(said["result"]["pid"].is_number(), "{said}");
+    }
+}
+
+/// REQ-DAEMON-025: a runner is told the temporary directory its daemon found, where others look
+/// for this machine's files.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_daemon_025_a_runner_has_the_temporary_directory_of_its_daemon() {
+    let env = IsolatedEnv::new();
+    let temporary = env.tmp.path().join("temporary");
+    std::fs::create_dir(&temporary).unwrap();
+    let mut command = env.cmd();
+    command.env("TMPDIR", "nowhere").env("TEMP", &temporary);
+    let daemon = Some(env.spawns(command));
+    let home = Home { daemon, env };
+    let given = json!({"workspace": home.workspace(), "slot": ""});
+    let pid = home.client().does("hosts.open", given)["pid"].clone();
+    let environ = std::fs::read_to_string(format!("/proc/{pid}/environ")).unwrap();
+    let said = environ.split('\0').find(|one| one.starts_with("TMPDIR="));
+    assert_eq!(said, Some(&*format!("TMPDIR={}", temporary.display())));
 }
 
 /// What figures say was spent on each of `models` models, once they say so: of a run whose one

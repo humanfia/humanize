@@ -10,8 +10,9 @@ use crate::nous::reading::Reader;
 const BOTH: &str = "[nous.both.graph]\nstart = \"a\"\n[nous.both.graph.nodes.a]\n\
                     balance = \"usage\"\namong = { \"double/m\" = 1, \"other/m\" = 1 }\n";
 
-fn reader(places: Places) -> Reader {
-    Reader::over(Arc::new(Accounts::over(places)), Arc::new(SystemClock))
+fn reader(places: Places, bench: &Bench) -> Reader {
+    let accounts = Accounts::over(places, bench.drivers.clone());
+    Reader::over(Arc::new(accounts), Arc::new(SystemClock))
 }
 
 /// A bench with the drivers `double` and `other`, driven by what is written in its home.
@@ -21,15 +22,26 @@ fn written(settings: &str) -> Bench {
     let places = Places::under(bench.home.path());
     std::fs::create_dir_all(&places.config).unwrap();
     std::fs::write(places.settings_toml(), settings).unwrap();
-    let reader = Arc::new(self::reader(places));
+    let reader = Arc::new(self::reader(places, &bench));
     let (prices, clock) = (bench.means.prices.clone(), bench.means.clock.clone());
     bench.means = Means {
         prices,
         clock,
         ..reader.means()
     };
-    reader.asks(&bench.harnesses());
     bench
+}
+
+/// REQ-HRNDRV-020: an agent given a nous is refused under that name, wherever it was to go first.
+#[tokio::test]
+async fn a_refusal_names_the_nous_an_agent_was_given() {
+    let bench = written(
+        "[nous.held.graph]\nstart = \"a\"\n[nous.held.graph.nodes.a]\n\
+         balance = \"usage\"\namong = { \"double/unfenced\" = 1 }\n",
+    );
+    let agent = bench.agent("held").await;
+    let why = agent.open(bench.opening()).await.err().unwrap();
+    assert_eq!(why.message, "worker=held: cannot put the fence up here");
 }
 
 fn rewrites(bench: &Bench, settings: &str) {
@@ -86,7 +98,7 @@ async fn req_daemon_043_a_conversation_stays_where_it_landed() {
 async fn req_daemon_043_an_agent_runs_as_a_saved_account() {
     let bench = written("");
     let places = Places::under(bench.home.path());
-    let accounts = crate::accounts::Accounts::over(places);
+    let accounts = crate::accounts::Accounts::over(places, bench.drivers.clone());
     let saved = Saved {
         cli: "double".into(),
         name: "work".into(),
@@ -104,8 +116,8 @@ async fn req_daemon_043_an_agent_runs_as_a_saved_account() {
     assert_eq!(refused.unwrap().message, why);
 }
 
-/// A driver is asked what it is in the process that takes its turns, and one no turn at the nous
-/// comes to is not started.
+/// A driver is asked what it is in the process that takes its turns, and not before a turn is taken
+/// there or everywhere one may be is asked for. One no turn at the nous comes to is not started.
 #[tokio::test]
 async fn an_agent_starts_one_process_of_each_driver_it_needs() {
     let bench = written(BOTH);
@@ -113,10 +125,12 @@ async fn an_agent_starts_one_process_of_each_driver_it_needs() {
     let session = bench.session().await;
     assert_eq!(bench.turn(&session, "echo a").await, text("a"));
     assert_eq!(bench.asked("double", "driver.hello").len(), 1);
+    let both = bench.agent("both").await;
     for id in ["other", "third"] {
         assert!(!bench.package(id).join("heard.jsonl").exists(), "{id}");
     }
-    bench.agent("both").await;
+    let plain = walk::plainly(bench.opening().permission);
+    assert_eq!(both.check(&plain).await.unwrap().len(), 2);
     assert_eq!(bench.asked("double", "driver.hello").len(), 1);
     assert_eq!(bench.asked("other", "driver.hello").len(), 1);
     assert!(!bench.package("third").join("heard.jsonl").exists());
@@ -128,9 +142,9 @@ async fn an_agent_starts_one_process_of_each_driver_it_needs() {
 async fn req_daemon_043_each_turn_is_walked_by_the_book_as_it_stands() {
     let to = |id: &str| format!("[nous.v]\ngraph = \"{id}/m\"\n");
     let bench = written(&to("double"));
-    let reader = self::reader(Places::under(bench.home.path()));
+    let reader = self::reader(Places::under(bench.home.path()), &bench);
     let run = How {
-        nous: Some(Books::read(&reader, &["v".to_owned()]).await.unwrap()),
+        nous: Some(Books::read(&reader).unwrap()),
         ..How::default()
     };
     let run = bench.harnesses().open("v", run).await.unwrap();
@@ -199,9 +213,41 @@ async fn req_daemon_043_the_cheapest_is_by_the_list_there_is() {
     }
     assert_eq!(at(), [0, 2]);
     *lock(&kept) = Arc::new(Dear("n"));
+    // What a token costs is by the list there was as its agent was opened.
     for agent in [&run, &chat] {
         let session = agent.open(bench.opening()).await.unwrap();
-        assert_eq!(bench.turn(&session, "echo b").await, text("b"));
+        let before = bench.spent().cost;
+        assert_eq!(bench.turn(&session, &spends(1)).await, text("ok"));
+        assert_eq!(bench.spent().cost - before, 9.0);
     }
     assert_eq!(at(), [1, 3]);
+}
+
+/// REQ-DAEMON-043: a conversation goes on where its nous begins, at whatever rung that now is: as
+/// hard as it was opened to think, and a turn that asks for a rung of its own at the nous's.
+#[tokio::test]
+async fn req_daemon_043_another_rung_of_the_entry_is_the_same_conversation() {
+    let at = |rung: &str| format!("[nous.v]\ngraph = \"double/m{rung}\"\n");
+    let bench = written(&at(":high"));
+    let chat = bench.agent("v").await;
+    let chat = chat.open(bench.opening()).await.unwrap();
+    assert_eq!(bench.turn(&chat, "echo a").await, text("a"));
+    for rung in [":low", ""] {
+        rewrites(&bench, &at(rung));
+        assert_eq!(bench.turn(&chat, "echo b").await, text("b"));
+        let asked = TurnRequest {
+            effort: Some("high".into()),
+            ..asks("echo c")
+        };
+        assert_eq!(chat.turn(asked, bench.spent.clone()).await, text("c"));
+    }
+    assert_eq!(bench.asked("double", "session.open").len(), 1);
+    let turns = bench.asked("double", "turn.start");
+    assert!(
+        turns
+            .iter()
+            .all(|one| one["session_id"] == turns[0]["session_id"])
+    );
+    let efforts: Vec<_> = turns.iter().map(|one| one["effort"].as_str()).collect();
+    assert_eq!(efforts, [None, None, Some("low"), None, Some("high")]);
 }

@@ -7,14 +7,17 @@ mod doubles;
 pub mod figures;
 #[cfg(test)]
 mod golden;
+mod holding;
 mod keeping;
 mod lines;
+mod losing;
 mod placing;
 pub mod rows;
 pub mod shelf;
 mod shell;
 mod shifting;
 mod talk;
+mod telling;
 mod titling;
 mod turns;
 
@@ -101,7 +104,8 @@ pub fn assistant(places: &Places, said: &str) -> Result<Spec, String> {
 /// is opened at, the agent being only where the first turn of it goes.
 fn named(places: &Places, said: &str) -> Result<(String, Spec), String> {
     let known = |name: &str| known(places, name);
-    let within = |why: String| format!("-a {}: {why}", quoted(&format!("{ASSISTANT}={said}")));
+    let whole = format!("{ASSISTANT}={}", said.trim_end());
+    let within = |why: String| format!("-a {}: {why}", quoted(&whole));
     let said = said.trim();
     let bare = !said.is_empty() && !said.contains(['/', '@', ':', ',']);
     let (nous, mut read) = if bare && !known(said).map_err(within)? {
@@ -278,13 +282,14 @@ fn migrated(name: &str) -> String {
 }
 
 /// Has a new chat of a workspace talk to an agent, from now on.
-pub fn remember(places: &Places, workspace: &Path, agent: &str) -> Result<(), RpcError> {
+pub async fn remember(places: &Places, workspace: &Path, agent: &str) -> Result<(), RpcError> {
     // Never by a nous's name, which names nothing once that nous is renamed or cleared.
     let agent = assistant(places, agent).map_err(RpcError::bad_request)?;
     let agent = agent.recorded(ASSISTANT, "").spec();
-    update_settings(&places.settings_toml(), |held| {
+    let workspace = workspace.to_string_lossy().into_owned();
+    update_settings(&places.settings_toml(), move |held| {
         let mut at = held;
-        for key in ["workspaces", &workspace.to_string_lossy(), "chat"] {
+        for key in ["workspaces", &workspace, "chat"] {
             let within = at.as_object_mut();
             let within = within.ok_or_else(|| RpcError::internal("settings hold no table"))?;
             let next = within.entry(key).or_insert_with(|| json!({}));
@@ -296,4 +301,5 @@ pub fn remember(places: &Places, workspace: &Path, agent: &str) -> Result<(), Rp
         at["agent"] = json!(agent);
         Ok(())
     })
+    .await
 }

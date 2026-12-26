@@ -152,8 +152,8 @@ impl HookTable {
 /// What an agent said as it worked, `begins` to `ends`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Said {
-    /// `begins`, `ends`, `result` and `failed`, which bracket a turn, or a kind of the
-    /// contract's `Event`.
+    /// `begins`, `ends` and `result`, which bracket a turn, or a kind of the contract's `Event`.
+    /// `failed` is a chat's to say: a turn of a flow's may be got over.
     pub kind: String,
     pub text: String,
     /// The CLI's id of the subagent it is about, or "".
@@ -194,7 +194,7 @@ pub struct Opened {
 /// Whoever follows the sessions of a run as they work.
 ///
 /// Told in the order things happen, from whichever task they happen on: only [`Watch::waiting`]
-/// may wait.
+/// may wait. No method has a body of its own, which one that hands them on would miss unseen.
 #[async_trait]
 pub trait Watch: Send + Sync {
     /// A session was opened, before its first turn.
@@ -204,13 +204,11 @@ pub trait Watch: Send + Sync {
     fn said(&self, session: &Arc<dyn AgentSession>, said: &Said);
 
     /// A session was closed: it says nothing more.
-    fn closed(&self, _session: &Arc<dyn AgentSession>) {}
+    fn closed(&self, session: &Arc<dyn AgentSession>);
 
     /// What people said meanwhile that the turn about to start is to be told too, asked once per
     /// turn before its `begins`: each goes after the prompt, a blank line between.
-    async fn waiting(&self, _session: &Arc<dyn AgentSession>) -> Vec<String> {
-        Vec::new()
-    }
+    async fn waiting(&self, session: &Arc<dyn AgentSession>) -> Vec<String>;
 }
 
 /// Nobody.
@@ -220,6 +218,10 @@ pub struct Unwatched;
 impl Watch for Unwatched {
     fn opened(&self, _session: &Arc<dyn AgentSession>, _about: &Opened) {}
     fn said(&self, _session: &Arc<dyn AgentSession>, _said: &Said) {}
+    fn closed(&self, _session: &Arc<dyn AgentSession>) {}
+    async fn waiting(&self, _session: &Arc<dyn AgentSession>) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// What one conversation is opened with.
@@ -248,7 +250,8 @@ pub struct Opening {
 
 /// One conversation with a coding agent.
 ///
-/// A session takes one turn at a time; a second asked meanwhile waits its turn.
+/// A session takes one turn at a time; a second asked meanwhile waits its turn. No method has a
+/// body of its own, as with [`Watch`].
 #[async_trait]
 pub trait AgentSession: Send + Sync {
     /// What its CLI calls the conversation, or None before it has said.
@@ -267,9 +270,7 @@ pub trait AgentSession: Send + Sync {
 
     /// Puts words into what the CLI is doing now, and nowhere else: refused with the contract's
     /// `refusal` where they did not go in, which leaves whoever said them to keep them.
-    async fn interject(&self, text: &str) -> Result<(), Failure> {
-        self.steer(text, true).await
-    }
+    async fn interject(&self, text: &str) -> Result<(), Failure>;
 
     /// Copies the conversation as it stands under `sessions`, for another session to carry on.
     async fn keep(&self, sessions: &Path) -> Result<Kept, Failure>;
@@ -284,12 +285,20 @@ pub trait AgentSession: Send + Sync {
     /// The model and effort it now runs at, which a native command may have changed.
     fn runs_at(&self) -> (String, String);
 
+    /// The model its agent is set to, wherever its last turn went.
+    fn set_to(&self) -> String;
+
+    /// Whether it can be forked as it stands now: the harness that answered it last copies a
+    /// conversation.
+    fn forks(&self) -> bool;
+
+    /// Another agent like the one this is a session of, called `name`, at the model and rung it
+    /// has got to there: one that may fork this session, closed or not.
+    fn copies(&self, name: &str) -> Arc<dyn AgentDriver>;
+
     /// What confines what this session runs, as the coganchor controller takes it, or None where
     /// it is held to nothing. A session that cannot say refuses, which is never no fence.
-    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
-        let why = "what holds this session cannot be said";
-        Err(Failure::new("UnsupportedOperation", why))
-    }
+    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure>;
 
     /// Stops the turn in flight, if any, which then fails.
     fn interrupt(&self);
@@ -318,6 +327,21 @@ pub struct Admitted {
     pub route: Route,
     /// The harness driver's answer to `agent.check`, or why the agent cannot be configured there.
     pub said: Result<AgentCheckResult, Failure>,
+}
+
+/// A turn at an effort of its own, as it is asked about before anything is opened for it.
+#[derive(Clone)]
+pub struct Rung {
+    pub effort: String,
+    pub prompt: String,
+    pub permission: Permission,
+    /// How the tools of its role are offered: `mcp`, `cli`, both or neither.
+    pub modes: BTreeSet<String>,
+    /// The session it is a turn of, or the one that one is yet to be forked from; None where
+    /// neither is open.
+    pub session: Option<Arc<dyn AgentSession>>,
+    /// Whether that is the one to be forked.
+    pub forking: bool,
 }
 
 /// One coding agent, which sessions are opened of.
@@ -355,6 +379,23 @@ pub trait AgentDriver: Send + Sync {
     async fn check(&self, _asked: &Admission) -> Result<Vec<Admitted>, Failure> {
         let why = format!("{} says nothing before it is started.", self.harness());
         Err(Failure::new("UnsupportedOperation", why))
+    }
+
+    /// Refuses an effort its harness has no word for, saying which it has.
+    async fn words(&self, _effort: &str) -> Result<(), Failure> {
+        Ok(())
+    }
+
+    /// Refuses a turn at an effort that no route of its nous could take it at. Starts no session
+    /// and spends nothing.
+    async fn reaches(&self, _asked: &Rung) -> Result<(), Failure> {
+        Ok(())
+    }
+
+    /// The same of where its first turn is taken alone, which waits for no other harness.
+    async fn starts(&self, asked: &Admission) -> Result<Admitted, Failure> {
+        let first = self.check(asked).await?.into_iter().next();
+        first.ok_or_else(|| Failure::new("InternalError", "An agent has a route of its own."))
     }
 
     /// Opens a conversation. The leaf of `HarnessError` says why one cannot be.

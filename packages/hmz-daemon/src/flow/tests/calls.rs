@@ -3,12 +3,14 @@
 
 use std::time::Duration;
 
+use hmz_wire::harness::Preset;
 use serde_json::{Value, json};
 
 use super::bench::{Bench, Wire, agent, env, spec};
 use crate::seam::fake::{FakeAgent, Takes};
 use crate::seam::money::{Budget, Limit};
 use crate::seam::record::Ending;
+use crate::session::lock;
 
 /// What `call.begin` is said for a flow called with little.
 pub fn begins(parent: &Value, flow: Value, more: Value) -> Value {
@@ -51,6 +53,10 @@ async fn a_subflow_is_a_call_of_its_own_until_it_ends() {
         // Of a flow that keeps no journal.
         assert_eq!((calls[0].id, calls[1].id), (0, 0));
         assert_eq!((calls[1].done, calls[1].total), (Some(4.0), Some(8.0)));
+        let at = json!({"call": sub["call"], "done": 5.0, "total": 9.0});
+        wire.call("call.progress", at).await?;
+        let calls = live.calls();
+        assert_eq!((calls[1].done, calls[1].total), (Some(5.0), Some(9.0)));
         wire.ends(&sub, false).await?;
         assert_eq!(live.calls().len(), 1);
         let why = wire.ends(&sub, true).await.unwrap_err();
@@ -199,6 +205,52 @@ async fn a_callee_is_handed_no_more_than_its_caller_holds() {
         Ok(json!({"value": null}))
     });
     ran.await.unwrap();
+}
+
+/// What a role is not asked to do it may not do, though whoever called its flow may; and it is
+/// offered the tools of its own role, and none of the caller's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_callee_works_with_what_its_own_role_has() {
+    let tool = |name: &str| json!([{"name": name, "about": "Does it.", "mode": "mcp"}]);
+    let full = json!({"preset": "danger-full-access", "network": true, "granular": []});
+    let role = json!({"permission": full, "tools": tool("callers")});
+    let bench = Bench::new(json!({"agents": [agent("worker", role)]}));
+    let spec = bench.launch.spec.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let top = wire.begins(&spec).await?;
+        let worker = &top["agents"]["worker"]["agent"];
+        let less = json!({"preset": "read-only", "network": false, "granular": []});
+        let role = agent("a", json!({"permission": less, "tools": tool("own")}));
+        let given = json!({"agents": {"a": worker}});
+        let sub = begins(&top, json!({"agents": [role]}), given);
+        let sub = wire.call("call.begin", sub).await?;
+        for (call, agent) in [(&sub, &sub["agents"]["a"]["agent"]), (&top, worker)] {
+            let session = wire.opens(agent).await?;
+            wire.turns(call, (agent, &session), json!({})).await?;
+        }
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+    let openings = lock(&bench.openings);
+    let opened: Vec<_> = openings
+        .iter()
+        .map(|one| {
+            let tools = one.tools.iter().map(|one| one.name.as_str());
+            (
+                one.role.as_str(),
+                one.permission.preset,
+                one.permission.network,
+                tools.collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        opened,
+        [
+            ("a", Preset::ReadOnly, false, vec!["own"]),
+            ("worker", Preset::DangerFullAccess, true, vec!["callers"]),
+        ]
+    );
 }
 
 /// REQ-FLOW-030: a subflow that goes on after its caller.

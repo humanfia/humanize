@@ -11,6 +11,7 @@ use super::bench::Bench;
 use super::ending::until;
 use crate::epic::{Making, events, journal};
 use crate::flow::Declaring;
+use crate::run::ending::ending;
 use crate::seam::Failure;
 use crate::seam::fake::{FakeAgent, Takes};
 use crate::seam::flow::Declares;
@@ -137,14 +138,28 @@ async def blocks(task, *, agents: AgentCollection, envs: EnvCollection, params: 
 @flow
 async def raises(task, *, agents: AgentCollection, envs: EnvCollection, params: FlowParams, ctx):
     raise ValueError("mine")
+
+def failed():
+    error = EnvCommandFailed("it did not work")
+    error.returncode = 7
+    return error
+
+@flow
+async def refuses(task, *, agents: AgentCollection, envs: EnvCollection, params: FlowParams, ctx):
+    from hmz.sdk import Refused
+    class Stop(Refused, CostExceeded): ...
+    if task == "stops": raise Stop("declined")
+    if task == "alone": raise Refused("declined")
+    causes = {"over": CostExceeded("over"), "busy": HarnessThrottled("busy"), "command": failed()}
+    raise Refused("declined") from causes[task]
 "#;
 
-const ENTRIES: [&str; 7] = [
-    "main", "waits", "outer", "catches", "hard", "blocks", "raises",
+const ENTRIES: [&str; 8] = [
+    "main", "waits", "outer", "catches", "hard", "blocks", "raises", "refuses",
 ];
 
 /// One case, given no longer than a minute: one that hangs fails, and holds up nobody.
-async fn limited<T>(case: impl Future<Output = T>) -> T {
+pub async fn limited<T>(case: impl Future<Output = T>) -> T {
     let ran = tokio::time::timeout(Duration::from_secs(60), case).await;
     ran.expect("it ends within 60 s")
 }
@@ -153,18 +168,17 @@ fn agent(turns: Vec<Takes>) -> Arc<FakeAgent> {
     FakeAgent::serving("Fake1", &["steering", "fork-in-place"], turns)
 }
 
-/// An epic of one of the flows above, declared and its params written by the worker itself, on
-/// the interpreter of this repository.
-async fn bench(entry: &str, takes: Vec<Takes>) -> Bench {
-    let mut bench = Bench::with(json!({}), agent(takes));
+/// Makes the flow of a bench a package of a source, run by the worker Humanize brings on the
+/// interpreter of this repository, with records made as the daemon makes them.
+pub fn packs(bench: &mut Bench, source: &str, entries: &[&str], entry: &str) -> Declaring {
     let at = bench.launch.flow.at.clone();
     let mut manifest =
         "format = \"1\"\ntype = \"flow\"\nid = \"demo\"\nname = \"demo\"\n".to_owned();
-    for one in ENTRIES {
+    for one in entries {
         manifest += &format!("[entries.{one}]\nfunction = \"__init__:{one}\"\n");
     }
     std::fs::write(at.join("hmz.toml"), manifest).unwrap();
-    std::fs::write(at.join("__init__.py"), FLOW).unwrap();
+    std::fs::write(at.join("__init__.py"), source).unwrap();
     let python = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.venv/bin/python");
     assert!(
         Path::new(python).exists(),
@@ -173,13 +187,20 @@ async fn bench(entry: &str, takes: Vec<Takes>) -> Bench {
     let command = [python, "-Pm", "hmz.flows.worker"];
     bench.launch.flow.exec = Some(command.map(str::to_owned).into());
     entry.clone_into(&mut bench.launch.flow.entry);
-    let declaring = Declaring {
+    bench.records = Some(Arc::new(Making(bench.places())));
+    Declaring {
         places: bench.places(),
         flows: bench.installed.clone(),
         workspace: bench.launch.workspace.clone(),
         clock: Arc::new(SystemClock),
         workers: Arc::default(),
-    };
+    }
+}
+
+/// An epic of one of the flows above, declared and its params written by the worker itself.
+async fn bench(entry: &str, takes: Vec<Takes>) -> Bench {
+    let mut bench = Bench::with(json!({}), agent(takes));
+    let declaring = packs(&mut bench, FLOW, &ENTRIES, entry);
     bench.launch.spec = declaring.describe(&bench.launch.flow).await.unwrap();
     let given = match entry {
         "main" => json!({"size": 5}),
@@ -189,14 +210,13 @@ async fn bench(entry: &str, takes: Vec<Takes>) -> Bench {
     let params = declaring.params(&bench.launch.flow, given.clone()).await;
     assert_eq!(params.unwrap(), given);
     bench.launch.params = given;
-    if entry != "blocks" && entry != "raises" {
+    if !["blocks", "raises", "refuses"].contains(&entry) {
         bench.launch.agents = vec![("coder".into(), vec!["fake/model".into()])];
     }
-    bench.records = Some(Arc::new(Making(bench.places())));
     bench
 }
 
-fn printed(bench: &Bench) -> Vec<String> {
+pub fn printed(bench: &Bench) -> Vec<String> {
     let all = bench.told.all().into_iter();
     all.filter(|one| one.0 == "printed")
         .map(|one| one.1)
@@ -204,7 +224,7 @@ fn printed(bench: &Bench) -> Vec<String> {
 }
 
 /// How the record of an epic says it ended, and the class it names.
-fn ended(at: &Path) -> [Value; 2] {
+pub fn ended(at: &Path) -> [Value; 2] {
     let all = events(&journal(at));
     let last = all.into_iter().rfind(|one| one["event"] == "ended");
     let last = last.expect("it says how it ended");
@@ -351,6 +371,35 @@ async fn a_flow_that_raises_is_stopped_or_blocks_ends_as_it_did() {
             assert_eq!(ran.unwrap(), Outcome::Stopped, "{entry}");
             assert_eq!(ended, [json!("stopped"), json!(null)]);
             assert_eq!(printed(&bench), [prints]);
+        })
+        .await;
+    }
+}
+
+/// REQ-FLOW-034: an epic whose flow refuses it ends as refused, whatever else its class is, and
+/// names what of the flow API it was refused for.
+#[tokio::test(flavor = "multi_thread")]
+async fn req_flow_034_a_flow_that_refuses_ends_its_epic_as_refused() {
+    for (task, error, fields) in [
+        ("stops", "", json!({})),
+        ("alone", "", json!({})),
+        ("over", "", json!({})),
+        ("busy", "HarnessThrottled", json!({})),
+        ("command", "EnvCommandFailed", json!({"returncode": 7})),
+    ] {
+        limited(async {
+            let mut bench = bench("refuses", Vec::new()).await;
+            bench.launch.task = task.into();
+            let running = bench.loads().await.unwrap();
+            let ran = running.clone().run(bench.told.clone()).await;
+            let end = ending(ran);
+            assert_eq!(
+                (end.how, end.error.as_str(), end.why.as_str()),
+                ("refused", error, "declined"),
+                "{task}"
+            );
+            assert_eq!(json!(end.fields), fields, "{task}");
+            assert_eq!(ended(&running.at().unwrap())[0], "failed", "{task}");
         })
         .await;
     }

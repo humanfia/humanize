@@ -455,6 +455,52 @@ mod tests {
         assert!(keeps(&at, "a", b"").unwrap_err().contains("256"));
     }
 
+    /// One file is bounded, and the whole counts bytes once however often they are registered.
+    #[test]
+    fn the_bytes_of_a_run_are_bounded() {
+        let (_root, at) = epic();
+        let much = vec![0; MOST_BYTES as usize + 1];
+        let why = keeps(&at, "a", &much).unwrap_err();
+        assert!(why.contains(&MOST_BYTES.to_string()), "{why}");
+        assert!(listed(&at).is_empty() && !at.join(ARTIFACTS).exists());
+        keeps(&at, "a", b"made").unwrap();
+        let mut left = MOST_TOTAL - 4;
+        for one in 0_u8.. {
+            let size = left.min(MOST_BYTES);
+            let digest = hex::encode([one; 32]);
+            let said = json!({"event": "artifact", "name": "b", "size": size, "digest": digest});
+            appended(&at.join("epic.jsonl"), &said, false, false).unwrap();
+            left -= size;
+            if left == 0 {
+                break;
+            }
+        }
+        assert!(keeps(&at, "c", b"c").unwrap_err().contains("past that"));
+        keeps(&at, "c", b"made").unwrap();
+    }
+
+    /// Of a run whose records say one digest at two sizes, nothing says which bytes it is of.
+    #[test]
+    fn one_digest_is_never_recorded_at_two_sizes() {
+        let digest = hex::encode(Sha256::digest(b"made"));
+        let line =
+            |size: u64| json!({"event": "artifact", "name": "a", "size": size, "digest": digest});
+        for (sizes, name, bytes, why) in [
+            (&[5][..], "b", b"made", "already kept at 5 bytes"),
+            (&[4, 5], "b", b"else", "recorded at two sizes"),
+        ] {
+            let (_root, at) = epic();
+            for size in sizes {
+                appended(&at.join("epic.jsonl"), &line(*size), false, false).unwrap();
+            }
+            let before = std::fs::read(at.join("epic.jsonl")).unwrap();
+            let refused = keeps(&at, name, bytes).unwrap_err();
+            assert!(refused.contains(why), "{refused}");
+            assert_eq!(std::fs::read(at.join("epic.jsonl")).unwrap(), before);
+            assert!(!at.join(ARTIFACTS).exists());
+        }
+    }
+
     #[test]
     fn registrations_at_once_are_each_counted() {
         let (_root, at) = epic();

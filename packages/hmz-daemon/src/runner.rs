@@ -2,12 +2,14 @@
 //!
 //! What the two say over that link is said in [`runner_link`](crate::runner_link).
 
+mod heir;
+
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, bail};
@@ -28,6 +30,7 @@ use crate::host::Host;
 use crate::hosts::{holding, recorded};
 use crate::lifecycle::{logs, telemetry};
 use crate::places::{Places, atomic_write, ensure_own_dir, ensure_private_dir};
+use crate::plugins::drivers::Drivers;
 use crate::rpc::PROTOCOL_VERSION;
 use crate::run::epic::Epics;
 use crate::run::parts::{Shelf, epics};
@@ -39,14 +42,20 @@ use crate::seam::run::{
 };
 use crate::store::secrets::utc_stamp;
 
+use heir::Heir;
+
 /// How often this looks at whether it is still wanted.
 const TICK: Duration = Duration::from_millis(500);
 /// How long one nobody has reached yet waits for somebody to.
 const GRACE: Duration = Duration::from_secs(60);
 /// How often the record is marked as used, which no cleaner of old files then takes.
 const RETOUCH: Duration = Duration::from_secs(3600);
-/// How long what it says last may take to go out.
+/// How long what is over as it goes is waited for.
 const LEAVING: Duration = Duration::from_secs(5);
+/// How long the driver processes are given to end once the link has closed: less than the start of
+/// another runner waits for this one's record, and more than one of a harness has before it is
+/// killed.
+const CLOSING: Duration = Duration::from_secs(22);
 /// How long a backup still going is let finish, which nothing else waits on, before it is given up.
 const BACKING: Duration = Duration::from_secs(15);
 
@@ -84,6 +93,10 @@ impl Runs for Runner {
 
     async fn flows(&self, workspace: &Path) -> Vec<(String, String)> {
         self.epics.grounds.flows.offered(workspace).await
+    }
+
+    async fn readies(&self, spec: EpicSpec) {
+        self.epics.readies(spec).await;
     }
 
     async fn epic(
@@ -191,9 +204,10 @@ async fn carries(
         run: None,
     };
     telemetry::start(places);
-    let shelf = Shelf::new(places);
-    let harnesses = Harnesses::new(places.clone(), owner, shelf.means());
-    shelf.nous.asks(&harnesses);
+    // One process of each driver, whether for a turn or to say what it is, until this one ends.
+    let drivers = Drivers::of(owner, None);
+    let shelf = Shelf::new(places, drivers.clone());
+    let harnesses = Harnesses::new(places.clone(), drivers.clone(), shelf.means());
     let env_owner = hmz_wire::env::Owner {
         pid: std::process::id().into(),
         started: started.clone(),
@@ -209,16 +223,16 @@ async fn carries(
         clock: Arc::new(SystemClock),
     };
     let workers = shelf.workers.clone();
-    let backups = Backups::of(places);
+    let backups = Backups::of(places, drivers.clone());
     let runs = Runner {
         places: places.clone(),
-        epics: epics(
+        epics: telemetry::watched(epics(
             &shelf,
             workspace,
             &harnesses,
             parts.clone(),
             controller.clone(),
-        ),
+        )),
         parts,
         prices: shelf.prices,
         backups: backups.clone(),
@@ -227,7 +241,7 @@ async fn carries(
     let named = workspace.to_string_lossy().into_owned();
     let host = Host::new(places.clone(), &named, slot, Arc::new(runs));
     ready();
-    keeps(places, Arc::downgrade(&host))?;
+    keeps(places, &host)?;
 
     let own = json!({
         "pid": std::process::id(), "workspace": named, "slot": slot, "started": started,
@@ -259,16 +273,37 @@ async fn carries(
     }
     drop(linked);
     // Closed by whoever asked it to, and here once more, which waits for the runs to let go.
-    lets_go(&host, &workers, harnesses.close()).await;
-    envs.close().await;
-    telemetry::flushed(LEAVING).await;
-    // How it stood as it goes, which nobody can ask of it after.
-    if let Some(peer) = link.taken() {
-        let _ = peer.notify("went", carrier.status());
-        peer.flush_then_close();
-        let _ = tokio::time::timeout(LEAVING, peer.closed()).await;
-    }
-    let _ = tokio::task::spawn_blocking(move || backups.leaves(BACKING)).await;
+    let closes = async {
+        lets_go(&host, &workers, harnesses.close()).await;
+        envs.close().await;
+    };
+    // How it stood as it goes, which nobody can ask of it after: once its runs have ended, and
+    // before their drivers have. Until its link closes the daemon answers for the slot with this
+    // host, which refuses everything; whoever is started on it next waits for its record.
+    let says = async {
+        host.close().await;
+        host.settles().await;
+        if let Some(peer) = link.taken() {
+            carrier.leaves(&peer).await;
+        }
+    };
+    tokio::pin!(closes, says);
+    let closed = tokio::select! {
+        () = &mut says => false,
+        () = &mut closes => true,
+    };
+    let ends = async {
+        if closed {
+            says.await;
+        } else {
+            // No run is left that a harness driver has any more to say of: each has its whole time
+            // to end from here on, and is killed after, however long a worker takes.
+            let all = futures_util::future::join(closes, harnesses.close());
+            let _ = tokio::time::timeout(CLOSING, all).await;
+        }
+    };
+    let backs = tokio::task::spawn_blocking(move || backups.leaves(BACKING));
+    let _ = tokio::join!(ends, backs, telemetry::flushed(LEAVING));
     Ok(())
 }
 
@@ -299,9 +334,11 @@ fn touches(record: &Path) {
 }
 
 /// Has everything this process and what it starts write to a terminal go into the log beside
-/// the record of the run held here, and into the daemon's while there is none.
-fn keeps(places: &Places, host: Weak<Host>) -> anyhow::Result<()> {
-    let (mut reading, writing) = std::io::pipe()?;
+/// the record of the run held here as it is read, and into the daemon's while there is none. What
+/// is written once this process is gone goes into the last of them.
+fn keeps(places: &Places, host: &Arc<Host>) -> anyhow::Result<()> {
+    let (reading, writing) = std::io::pipe()?;
+    let heir = Heir::of(&reading);
     for fd in [1, 2] {
         // SAFETY: a plain system call on two descriptors this process has open.
         if unsafe { libc::dup2(writing.as_raw_fd(), fd) } < 0 {
@@ -309,18 +346,90 @@ fn keeps(places: &Places, host: Weak<Host>) -> anyhow::Result<()> {
         }
     }
     drop(writing);
+    let heir = heir
+        .inspect_err(|why| logs(format_args!("nobody reads this log on from here: {why}")))
+        .ok();
     let log = places.machine.join("daemon.log");
+    let mut changes = host.changes();
+    let host = Arc::downgrade(host);
+    let record = {
+        let log = log.clone();
+        Arc::new(move || {
+            let mut run = None;
+            let mut now = || {
+                run = host.upgrade().and_then(|host| host.record());
+                beside(run.as_deref(), &log)
+            };
+            match &heir {
+                Some(heir) => heir.tells(now),
+                None => now(),
+            };
+            run
+        })
+    };
+    let tells = record.clone();
+    tokio::spawn(async move {
+        loop {
+            tells();
+            if changes.changed().await.is_err() {
+                return;
+            }
+        }
+    });
     std::thread::Builder::new()
         .name("kept".to_owned())
         .spawn(move || {
-            let mut some = [0; 1 << 16];
-            while let Ok(read @ 1..) = reading.read(&mut some) {
-                let run = host.upgrade().and_then(|host| host.record());
-                let into = run.map_or_else(|| log.clone(), |run| run.join(HOST_LOG));
-                let mut open = OpenOptions::new();
-                let open = open.append(true).create(true).mode(0o600).open(into);
-                let _ = open.and_then(|mut into| into.write_all(&some[..read]));
-            }
+            kept(reading, &log, || record());
         })?;
     Ok(())
+}
+
+/// The log beside the record of a run, or `log` where there is none.
+fn beside(record: Option<&Path>, log: &Path) -> PathBuf {
+    record.map_or_else(|| log.to_owned(), |run| run.join(HOST_LOG))
+}
+
+/// Puts what is read into the log beside `record`, or into `log` while there is none, to the end
+/// of it. What cannot be written is lost, and the reading goes on: a pipe nobody reads would
+/// stop the run once it was full.
+fn kept(mut reading: impl Read, log: &Path, record: impl Fn() -> Option<PathBuf>) {
+    let mut some = [0; 1 << 16];
+    while let Ok(read @ 1..) = reading.read(&mut some) {
+        let into = beside(record().as_deref(), log);
+        let mut open = OpenOptions::new();
+        let open = open.append(true).create(true).mode(0o600).open(into);
+        let _ = open.and_then(|mut into| into.write_all(&some[..read]));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    /// A read answers one piece, however much there is room for.
+    struct Pieces<'a>(std::vec::IntoIter<&'a [u8]>);
+
+    impl Read for Pieces<'_> {
+        fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+            self.0.next().map_or(Ok(0), |mut one| one.read(into))
+        }
+    }
+
+    #[test]
+    fn what_is_written_goes_beside_the_run_there_is() {
+        let at = tempfile::tempdir().unwrap();
+        let (log, run) = (at.path().join("daemon.log"), at.path().join("run"));
+        std::fs::create_dir(&run).unwrap();
+        let said: Vec<&[u8]> = vec![b"early\n", b"lost\n", b"in the run\n", b"late\n"];
+        let records = [None, Some(at.path().join("gone")), Some(run.clone()), None];
+        let asked = Cell::new(0);
+        kept(Pieces(said.into_iter()), &log, || {
+            records[asked.replace(asked.get() + 1)].clone()
+        });
+        assert_eq!(std::fs::read(&log).unwrap(), b"early\nlate\n");
+        assert_eq!(std::fs::read(run.join(HOST_LOG)).unwrap(), b"in the run\n");
+        assert!(!at.path().join("gone").exists());
+    }
 }

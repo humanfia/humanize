@@ -48,6 +48,29 @@ The web server SHALL attach the exact Content-Security-Policy header declared in
 - **WHEN** the server returns the HTML page
 - **THEN** the HTTP response includes the Content-Security-Policy header specified in `protocol/web/openapi.yaml`
 
+### Requirement: REQ-WEB-005 Python of a daemon it starts
+
+WHEN the web client starts this machine's daemon, installed with the Python that the web client runs on, and `HMZ_PYTHON` is not set, the web client SHALL start it with `HMZ_PYTHON` naming that Python.
+
+#### Scenario: Installed for one user
+- **GIVEN** `hmz-daemon` and the packages of Humanize installed by `pip install --user`, `HMZ_PYTHON` not set, and no daemon running
+- **WHEN** the web client connects to the local daemon
+- **THEN** a flow of format 0 can be run through that daemon
+
+#### Scenario: Named by the user
+- **GIVEN** `HMZ_PYTHON` set to a Python of the user's choice, and no daemon running
+- **WHEN** the web client connects to the local daemon
+- **THEN** that daemon has `HMZ_PYTHON` as the user set it
+
+### Requirement: REQ-WEB-006 Routes of kind p2p through the connector
+
+WHEN a route of kind `p2p` is dialled, `hmz web` SHALL leave finding the daemon and the connection to it to `hmz-connector`, and open no connection of its own for it.
+
+#### Scenario: What the program itself connects to
+- **GIVEN** a daemon that is reached by `p2p` alone
+- **WHEN** the page opens that daemon
+- **THEN** the daemon answers, and every connection that leads off this machine is one of `hmz-connector`'s
+
 ## Invariants
 
 ### Invariant: INV-WEB-001 OpenAPI contract compliance

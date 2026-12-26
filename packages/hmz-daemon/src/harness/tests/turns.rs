@@ -59,9 +59,15 @@ async fn a_turn_is_bracketed_by_its_hooks() {
         })
     });
     let ended = bench.hangs(HookKind::SessionEnd, |_| Ok(Verdict::SessionEnd {}));
-    let session = bench.session().await;
+    let agent = bench.agent("double/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
     assert!(lock(&started.asked).is_empty());
-    assert_eq!(bench.turn(&session, "go").await, text("more 1"));
+    let go = TurnRequest {
+        effort: Some("low".into()),
+        ..asks("go")
+    };
+    let landed = session.turn(go, bench.spent.clone()).await;
+    assert_eq!(landed, text("more 1"));
     assert_eq!(
         bench.prompts("double"),
         ["before\n\ngo\n\nafter", "more 0", "more 1"]
@@ -82,6 +88,10 @@ async fn a_turn_is_bracketed_by_its_hooks() {
     let onward = bench.asked("double", "turn.start");
     let onward: Vec<_> = onward.iter().map(|one| one["onward"].clone()).collect();
     assert_eq!(onward, [false, true, true]);
+    // What a hook adds goes at the effort of its turn.
+    let efforts = bench.asked("double", "turn.start").into_iter();
+    let efforts: Vec<_> = efforts.map(|one| one["effort"].clone()).collect();
+    assert_eq!(efforts, ["low", "low", "low"]);
     assert_eq!(bench.count("begins"), 3);
     assert_eq!(bench.count("ends"), 3);
 
@@ -92,6 +102,33 @@ async fn a_turn_is_bracketed_by_its_hooks() {
     session.close().await;
     assert_eq!(lock(&ended.asked).len(), 1);
     assert_eq!(bench.heard.all().last().unwrap().0, "closed");
+}
+
+/// A round its Stop hook adds is thought about as hard as the turn was asked to be, and the turn
+/// after it as hard as the agent is.
+#[tokio::test]
+async fn a_round_a_hook_adds_is_at_the_effort_of_its_turn() {
+    let bench = Bench::new();
+    bench.hangs(HookKind::Stop, |moment| {
+        let Moment::Stop { again, .. } = moment else {
+            panic!("{moment:?}")
+        };
+        Ok(stop(if again == 0 { "now the tests" } else { "" }))
+    });
+    // One given an effort of its own is held to that instead.
+    let agent = bench.agent("double/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    let hard = TurnRequest {
+        effort: Some("max".into()),
+        ..asks("fix it")
+    };
+    let answered = session.turn(hard, bench.spent.clone()).await;
+    assert_eq!(answered, text("now the tests"));
+    assert_eq!(bench.turn(&session, "on").await, text("now the tests"));
+    let asked = bench.asked("double", "turn.start").into_iter();
+    let efforts: Vec<_> = asked.map(|one| one.get("effort").cloned()).collect();
+    let max = Some(json!("max"));
+    assert_eq!(efforts, [max.clone(), max, None, None]);
 }
 
 /// A session that took no turn has none to bracket.
@@ -473,6 +510,22 @@ async fn a_turn_the_harness_cut_off_is_told_of() {
     assert_eq!(bench.turn(&session, &cut).await, text("so far"));
     assert_eq!(bench.said("notice"), ["turn cut off: too long"]);
     assert_eq!(bench.said("result"), ["so far "]);
+}
+
+/// One whose driver says by itself that it was cut off is told of once.
+#[tokio::test]
+async fn a_turn_its_driver_says_was_cut_off_is_told_of_once() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    let said = "turn cut off: too long";
+    let cut =
+        does(json!([{"event": "notice", "text": said}, {"answer": "so far", "cut": "too long"}]));
+    bench.turn(&session, &cut).await.unwrap();
+    assert_eq!(bench.said("notice"), [said]);
+    // The next one is told of all the same.
+    let cut = does(json!([{"answer": "so far", "cut": "too long"}]));
+    bench.turn(&session, &cut).await.unwrap();
+    assert_eq!(bench.said("notice"), [said; 2]);
 }
 
 /// A turn steered before any agent had its prompt goes on with both.

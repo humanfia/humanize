@@ -1,6 +1,8 @@
 //! REQ: `protocol/daemon/effects.yaml`, `observability.endpoints`: crash and halt reports, once
 //! the user says yes. Sent to a server of the test's own.
 
+mod runs;
+
 use std::collections::BTreeMap;
 use std::io::{BufRead, Read as _};
 use std::path::Path;
@@ -216,6 +218,15 @@ async fn a_run_that_stands_still_is_reported_once() {
         sent[0][2]["tags"],
         json!({"doing": "a flow", "still": "301"})
     );
+    // Only crashes are held back for being the same: another run that halts is told of as well.
+    let _again = on.reports.still("a flow");
+    settles().await;
+    on.clock.passes(HALT + Duration::from_secs(1));
+    settles().await;
+    let sent = on.sent().await;
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[1][2]["message"], sent[0][2]["message"]);
+    assert_eq!(sent[1][2]["tags"], sent[0][2]["tags"]);
 }
 
 #[tokio::test]
@@ -285,6 +296,21 @@ fn a_text_is_made_plain_as_python_made_it() {
     assert!(seen >= 100);
     let nested = json!([{"a": "/home/x/y"}, 1, null]);
     assert_eq!(plainly(nested), json!([{"a": "~/y"}, 1, null]));
+}
+
+/// A credential that stands alone in a text, with no name before it that says it is one.
+#[test]
+fn a_credential_standing_alone_is_struck_out() {
+    for key in [
+        "ghs_abcdefghijklmnop",
+        "glpat-abcdefghijklmnop",
+        "hf_abcdefghijklmnopqr",
+        "AIzaabcdefghijklmnopqrst",
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N",
+    ] {
+        let said = format!("failed with {key} here");
+        assert_eq!(plainer(&said), "failed with … here", "{key}");
+    }
 }
 
 /// A panic names where it was in what this was built from, and is said to be caught by nobody.
@@ -402,6 +428,12 @@ fn a_process() {
                     held = crate::runner::holds(root, "", || {}) => held.unwrap(),
                     _ = over => panic!("the end"),
                 }
+            }
+            "crashes" => runs::crashes().await,
+            "names" => {
+                assert!(is_on);
+                assert_eq!(runs::names().await, ["code", "docs"]);
+                panic!("the end");
             }
             _ => panic!("the end"),
         }

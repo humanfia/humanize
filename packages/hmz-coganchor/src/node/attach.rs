@@ -4,7 +4,8 @@
 //! The node listens on `<kind>.sock` in the machine directory
 //! ([`crate::transport::road::machine`]), its record `<kind>.json` beside it
 //! ([`crate::node::daemon`]). One of this very build (the record's `digest` is this
-//! program's, [`crate::transport::ship::own`]) is spliced to at once. One of another build is
+//! program's, [`crate::transport::ship::own`]) is spliced to at once, or refused where it was
+//! started without a capability that is asked for. One of another build is
 //! told `SIGUSR1`, to drain: it stops listening and gives up its lock, serving the channels it
 //! has to their end, while this starts one of its own build in its place. Where none listens,
 //! one is started (`coganchor <kind> --listen unix:… --record … --idle …`, held apart from
@@ -124,13 +125,26 @@ fn run_attach(kind: Kind, cap: Option<String>, idle: f64, log_level: Option<&str
                 // Connected, so the record is that of the node holding the lock: it is written
                 // before the socket is bound.
                 match running(&record) {
-                    (Some(digest), _) if digest == mine => return splice(stream),
-                    (_, Some(pid)) => {
+                    (Some(digest), _, offered) if digest == mine => {
+                        let lacks: Vec<&str> = (cap.iter().flat_map(|cap| cap.split(',')))
+                            .filter(|one| !offered.iter().any(|cap| cap == one))
+                            .collect();
+                        if lacks.is_empty() {
+                            return splice(stream);
+                        }
+                        return exit::failed(format!(
+                            "the {} that listens on {} was started without --cap {}",
+                            kind.name(),
+                            socket.display(),
+                            lacks.join(",")
+                        ));
+                    }
+                    (_, Some(pid), _) => {
                         drop(stream);
                         drain(pid, &mut drained);
                     }
                     // A record not readable yet: asked again.
-                    (_, None) => drop(stream),
+                    (_, None, _) => drop(stream),
                 }
             }
             Err(error) if none_listens(&error) => {
@@ -162,8 +176,8 @@ fn none_listens(error: &io::Error) -> bool {
     )
 }
 
-/// What the record says of the node: the digest of its build and its pid.
-fn running(record: &Path) -> (Option<String>, Option<i32>) {
+/// What the record says of the node: the digest of its build, its pid and its capabilities.
+fn running(record: &Path) -> (Option<String>, Option<i32>, Vec<String>) {
     let said = std::fs::read(record)
         .ok()
         .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok())
@@ -177,7 +191,11 @@ fn running(record: &Path) -> (Option<String>, Option<i32>) {
         .and_then(serde_json::Value::as_i64)
         .and_then(|pid| i32::try_from(pid).ok())
         .filter(|pid| *pid > 1);
-    (digest, pid)
+    let offered = said
+        .get("capabilities")
+        .and_then(|listed| serde_json::from_value(listed.clone()).ok())
+        .unwrap_or_default();
+    (digest, pid, offered)
 }
 
 /// Tells the node `pid` to drain, once.

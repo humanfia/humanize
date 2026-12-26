@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use super::calls::REAP;
 use super::epic::Epic;
 use super::tree::{Call, Releasable};
 use crate::lifecycle::logs;
@@ -62,6 +63,40 @@ impl Epic {
             let _reaped = Reaped(me);
             work.await;
         })
+    }
+
+    /// Ends every call still going, and waits for what they made to be let go of and for their
+    /// turns, whose spending is not all known before.
+    pub async fn settles(&self) {
+        let root = self.root.get().expect("begun");
+        lock(&root.live).ended = true;
+        root.moved.notify_waiters();
+        self.ending.cancel();
+        for call in self.going() {
+            if self.ended(&call) {
+                self.closes_out(&call, false, None);
+                let me = self.own();
+                self.reaps(async move { me.over(&call).await });
+            }
+        }
+        self.changed();
+        let reaped = async {
+            loop {
+                let reaped = self.reaped.notified();
+                tokio::pin!(reaped);
+                reaped.as_mut().enable();
+                if *lock(&self.reaping) == 0 && *lock(&self.turning) == 0 {
+                    return;
+                }
+                reaped.await;
+            }
+        };
+        tokio::select! {
+            () = reaped => {}
+            () = self.parts.clock.sleep(REAP) => {
+                logs("cleaning up after a run took longer than 30 s");
+            }
+        }
     }
 
     /// Lets go of something, whether or not this is waited for.
@@ -135,5 +170,38 @@ pub async fn releases(all: Vec<Arc<dyn Releasable>>) {
 pub async fn lets_go(one: &dyn Releasable) {
     if let Err(why) = one.release().await {
         logs(format_args!("cleaning up after a flow failed: {why}"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use async_trait::async_trait;
+
+    use super::*;
+    use crate::seam::Failure;
+
+    /// What a call opened, which writes down that it was let go of.
+    struct Opened(&'static str, Arc<Mutex<Vec<&'static str>>>);
+
+    #[async_trait]
+    impl Releasable for Opened {
+        async fn release(&self) -> Result<(), Failure> {
+            lock(&self.1).push(self.0);
+            match self.0 {
+                "broken" => Err(Failure::new("SessionError", "it does not close")),
+                _ => Ok(()),
+            }
+        }
+    }
+
+    /// REQ-DAEMON-028: one session that goes wrong in closing keeps none after it open.
+    #[tokio::test]
+    async fn what_goes_wrong_in_closing_keeps_nothing_after_it_open() {
+        let closed = Arc::default();
+        let opened = |name| Arc::new(Opened(name, Arc::clone(&closed))) as Arc<dyn Releasable>;
+        releases(["one", "broken", "two"].map(opened).into()).await;
+        assert_eq!(*lock(&closed), ["one", "broken", "two"]);
     }
 }

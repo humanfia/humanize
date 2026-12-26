@@ -453,6 +453,14 @@ fn a_bundle_is_made_whole_or_not_at_all() {
         said
     };
     assert!(carried("1/sessions/a-1/1.jsonl") == long, "cut short");
+    use std::os::unix::fs::PermissionsExt;
+    let mode = fs::metadata(&archive).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600, "whoever made it alone reads it");
+    let none = at.with_file_name("none");
+    fs::create_dir(&none).unwrap();
+    let why = laid_out(&with, &none, &out.path().join("none")).unwrap_err();
+    assert!(why.to_string().ends_with("is not a run"), "{why}");
+    fs::remove_dir(out.path().join("none")).unwrap();
     fs::write(at.join(JOURNAL), "no record\n").unwrap();
     assert!(bundle(&with, &at, out.path(), false).is_err());
     assert!(carried("1/epic.jsonl").contains("ralph"));
@@ -523,10 +531,16 @@ proptest! {
     }
 
     /// REQ-DAEMON-036: a bundle brought in where its epic is not is that epic, but for what is
-    /// said of where it came from.
+    /// said of where it came from. A credential is struck, so none is drawn: of the shapes one has,
+    /// `//who@` alone is short enough to come up by chance.
     #[test]
     fn a_bundle_brings_the_epic_it_was_made_of(
-        tasks in prop::collection::vec("[ -~\u{e9}\u{4e2d}\n]{0,20}", 1..5),
+        tasks in prop::collection::vec(
+            "[ -~\u{e9}\u{4e2d}\n]{0,20}".prop_filter("who signs in to a URL is struck", |one| {
+                one.split_once("//").is_none_or(|(_, after)| !after.contains('@'))
+            }),
+            1..5,
+        ),
         logs in prop::collection::btree_map("[a-z]{1,8}\\.jsonl", "[a-z ]{0,40}\n", 0..4),
     ) {
         let (from, to) = (here(), here());

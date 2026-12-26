@@ -1,6 +1,7 @@
 //! `hosts.env.*`: a run's environments, for whoever is not attached to it.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -230,6 +231,69 @@ async fn a_workdir_under_a_home_is_looked_into_where_it_is() {
             code(&no),
             (400, format!("{path} is outside the env repo.").as_str())
         );
+    }
+}
+
+/// A path under a tilde is one of the workdir, though the workdir is itself said under one; and an
+/// absolute path is in it by its own name and by where its links lead, whatever is done with it.
+#[tokio::test]
+async fn a_path_in_a_workdir_under_a_home_is_one_in_it() {
+    let home = tempfile::tempdir().unwrap();
+    let whole = home.path().canonicalize().unwrap();
+    put(&whole, "disk/w/a.txt", "in\n");
+    put(&whole, "x", "of the home\n");
+    std::os::unix::fs::symlink("disk/w", whole.join("w")).unwrap();
+    let mut machine = Machine::homely(&whole, "w");
+    // As a command that is run in it is told where it is.
+    let told = whole.join("w").display().to_string();
+    machine.env.push(("PWD".to_owned(), told));
+    let (_doing, client) = going(machine).await;
+    let asks = async |does: &str, mut said: Value| {
+        said["env"] = json!("repo");
+        let said = client.outside(does, said).await;
+        assert_eq!(said["ok"], true, "{said}");
+        said
+    };
+    asks("write", json!({"path": "~/x", "text": "needle\n"})).await;
+    let held = |name: &str| std::fs::read_to_string(whole.join(name)).unwrap();
+    assert_eq!(held("disk/w/~/x"), "needle\n");
+    assert_eq!(held("x"), "of the home\n");
+    assert_eq!(
+        asks("read", json!({"path": "~/x"})).await["text"],
+        "needle\n"
+    );
+    let line = json!([{"path": "~/x", "line": 1, "text": "needle"}]);
+    for path in ["~", "~/x"] {
+        let said = json!({"path": path, "pattern": "."});
+        assert_eq!(asks("grep", said).await["matches"], line, "{path}");
+    }
+    for top in ["w", "disk/w"] {
+        let at = whole.join(top);
+        assert_eq!(
+            asks("read", json!({"path": at.join("a.txt")})).await["text"],
+            "in\n"
+        );
+        asks("write", json!({"path": at.join("new"), "text": top})).await;
+        assert_eq!(held("disk/w/new"), top);
+        for path in [at.join("~"), at.join("~/x")] {
+            let said = json!({"path": path, "pattern": "needle"});
+            assert_eq!(asks("grep", said).await["matches"], line, "{path:?}");
+        }
+    }
+}
+
+/// A command is given two minutes where nobody says how long.
+#[tokio::test]
+async fn a_command_has_two_minutes_unless_it_is_said() {
+    let root = tempfile::tempdir().unwrap();
+    let (doing, client) = going(Machine::at(root.path())).await;
+    for (said, given) in [(json!({}), 120), (json!({"seconds": 7}), 7)] {
+        let mut said = said;
+        said["env"] = json!("repo");
+        said["argv"] = json!(["true"]);
+        assert_eq!(client.outside("exec", said).await["code"], 0);
+        let limits = doing.machine(0).limits.lock().unwrap().clone();
+        assert_eq!(limits.last(), Some(&Some(Duration::from_secs(given))));
     }
 }
 

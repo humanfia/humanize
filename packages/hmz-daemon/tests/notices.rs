@@ -123,7 +123,7 @@ fn what_a_chat_comes_to_is_told_of_once() {
 }
 
 /// REQ-DAEMON-039: a client coming back hears what it missed first, and then what is new; one
-/// that unsubscribed hears nothing more.
+/// that names no notice hears what is new alone; one that unsubscribed hears nothing more.
 #[test]
 fn coming_back_after_an_id() {
     let home = Home::new();
@@ -139,8 +139,13 @@ fn coming_back_after_an_id() {
     let sub = back.does("notices.subscribe", json!({"after": one["id"]}));
     assert_eq!(sub["last"], two["id"]);
     assert_eq!(notice(&mut back, &sub["sub"]), two);
+    let mut fresh = home.client();
+    let new = fresh.does("notices.subscribe", json!({}));
+    assert_eq!(new["last"], two["id"]);
+    quiet(&mut fresh);
     say(&mut client, &chat, "echo three");
     let three = notice(&mut back, &sub["sub"]);
+    assert_eq!(notice(&mut fresh, &new["sub"]), three);
     assert!(three["id"].as_i64() > two["id"].as_i64());
 
     assert_eq!(
@@ -174,6 +179,7 @@ fn a_daemon_starting_tells_only_of_what_is_new() {
     home.restart();
     let mut client = home.client();
     let sub = client.does("notices.subscribe", json!({"after": 0}));
+    assert_eq!(sub["last"], asked["id"], "it goes on from there");
     quiet(&mut client);
     assert_eq!(client.does("notices.list", json!({}))["notices"], json!([]));
     // When it was asked is between a runner and its daemon alone.

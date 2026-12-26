@@ -83,7 +83,7 @@ WHEN `coganchor controller` answers `targets.check` or `anchors.open`, the contr
 
 ### Requirement: REQ-COGANCHOR-007 Runtime control-channel deduplication by machine identity
 
-WHEN two distinct target routes reach a node reporting the same `(machine_id, uid)` pair, `coganchor controller` SHALL merge both routes onto one pooled control channel and return the same canonical `machine_id`.
+WHEN two distinct target routes, neither of them `tcp://`, reach a node reporting the same `(machine_id, uid)` pair, `coganchor controller` SHALL merge both routes onto one pooled control channel and return the same canonical `machine_id`.
 
 #### Scenario: Distinct target routes to the same host and user share one pooled channel
 - **GIVEN** two distinct target route strings `T1` and `T2` that resolve to the same host and OS user
@@ -95,6 +95,11 @@ WHEN two distinct target routes reach a node reporting the same `(machine_id, ui
 - **GIVEN** two target routes reaching the same host under different OS user IDs `U1` and `U2`
 - **WHEN** a client opens anchors on both routes
 - **THEN** `coganchor controller` maintains two separate pooled control channels keyed by `(machine_id, U1)` and `(machine_id, U2)`
+
+#### Scenario: Two anchors that listen on one machine
+- **GIVEN** `coganchor anchor --control tcp:...` started twice by one user on one machine, with `--export /a` and with `--export /b`
+- **WHEN** a client opens an anchor on each of the two `tcp://` targets
+- **THEN** each is served by the anchor of its own address, the first with `/a` and the second with `/b`
 
 ### Requirement: REQ-COGANCHOR-008 Unified node and attach CLI modes with compatibility shims
 
@@ -115,6 +120,11 @@ WHEN `coganchor` is invoked in `node` or `attach node` mode with `--cap`, the bi
 - **WHEN** `--cap unknown` is passed on the command line
 - **THEN** the binary writes a diagnostic to `stderr` and exits with status `2`
 
+#### Scenario: A node without a capability asked for
+- **GIVEN** a node of the same build listening on `<machine>/node.sock`, whose record has `capabilities: ["work"]`
+- **WHEN** a caller invokes `coganchor attach node --cap flow`
+- **THEN** the binary writes a diagnostic that names `flow` to `stderr` and exits with status `1`, and the node goes on
+
 ### Requirement: REQ-COGANCHOR-009 Capability-based node.configure and unified node.sock
 
 WHEN `coganchor controller` calls `node.configure` on a unified node control channel over `<machine>/node.sock`, the node SHALL accept `capabilities` from `["work", "harness", "flow"]` or a legacy `role` parameter and enable the corresponding handlers on that channel.
@@ -134,19 +144,24 @@ WHEN `coganchor controller` calls `node.configure` on a unified node control cha
 - **WHEN** the controller calls `node.configure` again with an incompatible capability or mismatched `role`
 - **THEN** the node rejects the call with error code `409`
 
-### Requirement: REQ-COGANCHOR-010 Shared node channel routing for controller RPCs
+### Requirement: REQ-COGANCHOR-010 Shared channels for controller RPCs
 
-WHEN a client invokes `turns.*`, `anchors.*`, `fs.*`, `exec.*`, or `tunnel.*` targeting the same `(machine_id, uid)`, `coganchor controller` SHALL route all of those RPCs over the single shared `node` control channel pooled for that `(machine_id, uid)`.
+WHEN a client invokes `anchors.*`, `fs.*`, `exec.*`, or `tunnel.*` for the same `(machine_id, uid)` by targets other than `tcp://` and `slurm://`, `coganchor controller` SHALL route them over one pooled channel for that pair, all `turns.*` to it over a second, and all `flows.*` to it over a third.
 
-#### Scenario: Concurrent anchor scope and harness turn share one node control channel
-- **GIVEN** a target machine whose `node.hello` reports `(M1, U1)` with capabilities `["work", "harness"]`
-- **WHEN** a client calls `anchors.open` followed by `fs.stat`, `exec.start`, `tunnel.open`, and `turns.start` targeting `(M1, U1)`
-- **THEN** `coganchor controller` routes every work RPC and turn RPC over the single pooled `node` control channel for `(M1, U1)` without opening a separate `cog` or `anchor` channel
+#### Scenario: Work, turns and flows on one machine
+- **GIVEN** a target machine whose nodes report `(M1, U1)`
+- **WHEN** a client calls `anchors.open` followed by `fs.stat`, `exec.start`, `tunnel.open`, two `turns.start` and two `flows.start` targeting `(M1, U1)`
+- **THEN** `coganchor controller` holds three channels to `(M1, U1)`: one for the work RPCs, one for both turns and one for both flows
 
-#### Scenario: Closing an anchor handle leaves concurrent turns on the same node channel active
-- **GIVEN** an active anchor scope and an active turn sharing the pooled `node` control channel for `(M1, U1)`
+#### Scenario: Closing an anchor handle leaves concurrent turns active
+- **GIVEN** an active anchor scope and an active turn on `(M1, U1)`
 - **WHEN** the client calls `anchors.close` for the anchor handle
 - **THEN** only that anchor scope closes while the active turn continues running and emitting `turns.output` unaffected
+
+#### Scenario: Two anchors in one job of a cluster
+- **GIVEN** a `slurm://` target, whose job runs as `(M1, U1)`
+- **WHEN** a client calls `anchors.open` twice for it
+- **THEN** each anchor is a program of its own in the job, with a channel of its own, and ending one leaves the other as it is
 
 ### Requirement: REQ-COGANCHOR-011 Fenced flow worker supervision with isolated callback socket
 
@@ -190,19 +205,48 @@ WHEN a supervised flow worker sends a control callback message over `HMZ_FLOW_CA
 - **WHEN** the worker writes a callback line exceeding `65536` bytes
 - **THEN** the node rejects the message with error `413`, closes the callback connection, and forwards zero bytes of the oversized payload onto the control channel
 
-### Requirement: REQ-COGANCHOR-014 Scoped NodeFlow-to-NodeWork data edge routing
+### Requirement: REQ-COGANCHOR-014 Scope grants of a running flow
 
-WHEN `flows.grant_scope` grants a running flow worker access to a target `Env` on `NodeWork`, `coganchor controller` SHALL establish a scoped node-to-node TLS 1.3 PSK data edge (`NodeFlow <-> NodeWork`, direct TCP, WebRTC, or Relay) so all `env.exec`, `env.read`, `env.write`, and bulk file/stream transfers traverse only that gRPC (`coganchor.v1`) and S3 data edge.
+WHEN `flows.grant_scope` names a running flow and an open anchor, `coganchor controller` SHALL bring up a TLS 1.3 PSK data edge between the flow's node and the anchor's node, note the grant on the flow's node, and give both up once the flow is stopped.
 
-#### Scenario: Granting a target Env establishes direct NodeFlow-to-NodeWork data edge
-- **GIVEN** a running flow on `NodeFlow` and an open target `Env` scope on `NodeWork`
-- **WHEN** the daemon calls `flows.grant_scope` linking the flow handle to the `NodeWork` scope
-- **THEN** `coganchor controller` brokers a TLS 1.3 PSK data edge between `NodeFlow` and `NodeWork`, calls `flow.grant_scope` on `NodeFlow`, and routes subsequent `env.exec`, `env.read`, and `env.write` operations directly over that `coganchor.v1` gRPC and S3 edge
+#### Scenario: Granting a scope
+- **GIVEN** a running flow on `NodeFlow` and an open anchor on `NodeWork`
+- **WHEN** a client calls `flows.grant_scope` with the two handles
+- **THEN** `coganchor controller` brings up an edge between the two nodes, over direct TCP, WebRTC or a relay, calls `flow.grant_scope` on `NodeFlow`, and answers `{grant, edge, scope, authority}`
 
-#### Scenario: Revoking or stopping a flow terminates its data-edge scope access
-- **GIVEN** a flow granted access to a `NodeWork` scope over a `NodeFlow <-> NodeWork` data edge
-- **WHEN** `flows.stop` is called for that flow
-- **THEN** `NodeFlow` revokes the granted scope so further `env.exec`, `env.read`, or `env.write` requests for that grant fail immediately without touching `NodeWork`
+#### Scenario: A handle nobody has
+- **GIVEN** a session without the flow or the anchor that is named
+- **WHEN** a client calls `flows.grant_scope`
+- **THEN** it is answered with error `404` naming that handle, and no edge is brought up
+
+#### Scenario: A flow that is stopped
+- **GIVEN** a flow with a grant
+- **WHEN** `flows.stop` is called for it
+- **THEN** its node forgets the grant and the controller lets go of the edge
+
+#### Scenario: A flow that reads a file
+- **GIVEN** a flow on another machine, and an env of it on that machine
+- **WHEN** the flow reads a file of that env
+- **THEN** the daemon session gets the call as `flows.callback`, and what the file holds reaches the flow in answers to such calls, each line of at most 65536 bytes
+
+### Requirement: REQ-COGANCHOR-015 Callback given up by its worker
+
+WHEN a flow worker closes a callback connection whose line has not been answered, the node and the controller SHALL tell the daemon session that was called, by `session.cancel` with the id of that call.
+
+#### Scenario: A worker hangs up while a turn runs
+- **GIVEN** a flow worker on another machine that called for a turn, not answered yet
+- **WHEN** the worker closes that connection and goes on running
+- **THEN** the daemon session gets `session.cancel` with the id of that `flows.callback`
+
+#### Scenario: Another connection of the same worker
+- **GIVEN** two callback connections of one worker, each with a call that waits
+- **WHEN** the worker closes one of them
+- **THEN** only the call of that one is given up, and the other is answered
+
+#### Scenario: Answered already
+- **GIVEN** a callback connection whose every line was answered
+- **WHEN** the worker closes it
+- **THEN** no `session.cancel` is sent
 
 ## Invariants
 
@@ -222,22 +266,16 @@ The coganchor crate SHALL compile against the exact `protocol/coganchor/node.pro
 - **Category:** `idempotency`
 - **Verification:** `pbt`
 
-The `coganchor controller` SHALL maintain at most one active pooled control channel per `(machine_id, uid)` pair and return an identical `machine_id` for all scopes across routes resolving to that pair.
+The `coganchor controller` SHALL, over targets other than `tcp://` and `slurm://`, maintain at most one active pooled control channel per `(machine_id, uid)` pair for each of work, turns and flows, and return an identical `machine_id` for all scopes across routes resolving to that pair. A `tcp://` target has one for each address and secret, and a `slurm://` target one for each anchor.
 
-### Invariant: INV-COGANCHOR-004 Single unified node socket and channel per machine and user
+### Invariant: INV-COGANCHOR-004 One node per machine, user and kind of work
 - **Category:** `idempotency`
 - **Verification:** `pbt`
 
-The `coganchor controller` and `coganchor attach node` SHALL converge every combination of `work` and `harness` requests for a given `(machine_id, uid)` onto at most one shared `node.sock` listener and at most one active pooled control channel.
+The `coganchor controller` and `coganchor attach` SHALL converge all requests of one kind, `work`, `harness` or `flow`, for a given `(machine_id, uid)` onto at most one shared listener and at most one active pooled control channel, except the anchors of `tcp://` targets, each a listener of its owner's, and of `slurm://` targets, each a program of its own.
 
 ### Invariant: INV-COGANCHOR-005 Control channel bounded payload and zero direct daemon path
 - **Category:** `security`
 - **Verification:** `contract`
 
 The `coganchor controller` and `coganchor node` SHALL carry only bounded control messages (at most `65536` bytes per `flow.callback`) over the control channel and SHALL NEVER require or establish a direct network or RPC connection from any execution machine to `hmz daemon`.
-
-### Invariant: INV-COGANCHOR-006 Data-plane isolation across NodeFlow-to-NodeWork edges
-- **Category:** `boundary`
-- **Verification:** `pbt`
-
-The `coganchor node` SHALL route all `env.exec`, `env.read`, `env.write`, and bulk file or stream transfers exclusively over controller-authorized `NodeFlow <-> NodeWork` TLS 1.3 PSK gRPC (`coganchor.v1`) and S3 data edges, never detouring through the control channel or `hmz daemon`.

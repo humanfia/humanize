@@ -11,7 +11,6 @@ use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::keeping::{recorded, unwritten};
-use super::placing::absolute;
 use super::shelf::unreadable;
 use super::turns::Conversation;
 use super::{ASSISTANT, PERMISSION, Place, assigned, migrated, preset, runs};
@@ -19,14 +18,17 @@ use crate::api::workspace::resolved;
 use crate::backup::{Backups, Keeping};
 use crate::epic::{Agent, Had, Liveness, historical, liveness, read_chat};
 use crate::flow_names::given::place;
+use crate::host::Board;
 use crate::places::Places;
 use crate::seam::Failure;
-use crate::seam::agent::{Admission, AgentDriver, AgentSession};
+use crate::seam::agent::{AgentDriver, AgentSession};
 use crate::seam::env::EnvDriver;
 use crate::seam::money::{Usage, UsageSink};
 use crate::seam::reach::{Controller, Driving, Parts};
 use crate::seam::record::{Ending, Record};
-use crate::seam::run::{ChatSpec, Chatting, Derived, HeldEnv, Outcome, Person, Running, Told};
+use crate::seam::run::{
+    ChatSpec, Chatting, Derived, HeldEnv, LiveCall, Outcome, Person, Running, Told, rooted,
+};
 use crate::session::lock;
 
 /// How many times over a chat's lock is tried for again, held by somebody only looking at it.
@@ -223,52 +225,6 @@ impl Chat {
         Ok(Some(story))
     }
 
-    /// Refuses an assistant nothing could hold to a permission where it is to work: `env`, or
-    /// `here` where that is "", or a worktree `made` of either.
-    pub(super) async fn held(
-        &self,
-        driver: &Arc<dyn AgentDriver>,
-        permission: &Permission,
-        env: &str,
-        here: &Path,
-        made: bool,
-    ) -> Result<(), Failure> {
-        let mut asked = Admission {
-            permission: permission.clone(),
-            dirs: Vec::new(),
-            elsewhere: false,
-            fenceless: false,
-            probe: true,
-        };
-        let at = if env.is_empty() {
-            Some(here.to_owned())
-        } else {
-            let Ok(place) = Place::read(&self.places, env) else {
-                // Refused as it is opened, in the words that refuse it.
-                return Ok(());
-            };
-            let at = place.here();
-            asked.elsewhere = at.is_none();
-            if at.is_none() && place.rooted(&self.places) {
-                asked.dirs.push("/".into());
-            }
-            at
-        };
-        if let Some(at) = at.filter(|_| !made) {
-            asked.dirs.push(absolute(&at));
-        }
-        let own = match driver.check(&asked).await {
-            Ok(routes) => routes.into_iter().next(),
-            // Only opening a session of it says.
-            Err(why) if why.kind == "UnsupportedOperation" => None,
-            Err(why) => return Err(why),
-        };
-        match own.map(|one| one.said).transpose()? {
-            Some(said) if !said.unheld.is_empty() => Err(Failure::refused(400, said.unheld)),
-            _ => Ok(()),
-        }
-    }
-
     /// Opens where it works: its role's directory, the environment said now or as its record
     /// last gave it, or a directory of this machine, in a new worktree of it where asked.
     async fn placed(&self, env: String, here: &Path) -> Result<String, Failure> {
@@ -426,8 +382,16 @@ impl Running for Chat {
         "chat"
     }
 
+    fn flow(&self) -> &str {
+        ""
+    }
+
     fn about(&self) -> Map<String, Value> {
         Map::new()
+    }
+
+    fn budget(&self) -> Option<Value> {
+        None
     }
 
     fn usage(&self) -> Usage {
@@ -453,10 +417,24 @@ impl Running for Chat {
         held.collect()
     }
 
+    fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)> {
+        rooted(self.envs())
+    }
+
+    fn calls(&self) -> Vec<LiveCall> {
+        Vec::new()
+    }
+
+    fn board(&self) -> Option<Arc<Board>> {
+        None
+    }
+
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
         let ended = tokio::select! {
-            had = self.had(&told) => had,
+            // The stop first, so that one stopped before it began opens and writes nothing.
+            biased;
             () = self.ends.cancelled() => Ok(()),
+            had = self.had(&told) => had,
         };
         // What it runs is let go of before its record says it is over.
         self.lets_go().await;
@@ -481,5 +459,9 @@ impl Running for Chat {
 
     fn stop(&self) {
         self.ends.cancel();
+    }
+
+    fn force(&self) {
+        self.stop();
     }
 }

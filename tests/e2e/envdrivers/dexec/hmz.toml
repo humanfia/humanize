@@ -1,14 +1,11 @@
-format = "1"
+format = "0"
 type = "env-driver"
 id = "dexec"
 name = "Docker exec"
 description = "A container of its own per environment, reached through `docker exec -i`."
 
-[exec]
-command = ["python3", "dexec_driver.py"]
-exec-command = ["python3", "dexec_driver.py", "exec"]
-
 [driver]
+object = "dexec_driver:DexecDriver"
 env-mixins = ["cpu", "memory", "image"]
 pool = "compute"
 here-default = true

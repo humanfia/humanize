@@ -2,14 +2,13 @@
 
 use std::time::Duration;
 
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, Interest};
+use tokio::net::UnixStream;
+use tokio::time::{sleep, timeout};
 
 use crate::net::psk;
 use crate::paths;
 use crate::secrets::SecretsStore;
-
-/// How long an unread client has to drain daemon bytes once `ingress.sock` closes.
-const DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Formats the mandatory first-line JSON downgrade preamble for `ingress.sock`.
 pub fn preamble(device: &str) -> Vec<u8> {
@@ -62,36 +61,150 @@ where
     splice_no_half_close(secured, ingress).await;
 }
 
-/// Splices two bidirectional async streams without half-close: when either direction reaches EOF
-/// or errors, the other direction is allowed up to `DRAIN_TIMEOUT` (only when ingress ends first)
-/// or immediately cancelled, and both sides are shut down.
-pub async fn splice_no_half_close<A, B>(a: A, b: B)
+/// How often it is looked whether the daemon is still there while a client takes nothing.
+const LOOKS: Duration = Duration::from_millis(250);
+
+/// How long an end that is still there may take over what is left once the other is gone.
+pub(crate) const PARTING: Duration = Duration::from_secs(5);
+
+/// Until the other end of `stream` is found closed, though what it said last is still unread.
+async fn closed(stream: &UnixStream) {
+    loop {
+        match stream.ready(Interest::READABLE).await {
+            Ok(ready) if !ready.is_read_closed() => sleep(LOOKS).await,
+            _ => return,
+        }
+    }
+}
+
+/// Reads away what a client goes on saying, until it ends: closed over what is unread, its
+/// connection would be reset, and what it was told last lost.
+async fn unheard(client: &mut (impl AsyncRead + Unpin)) {
+    let _ = tokio::io::copy(client, &mut tokio::io::sink()).await;
+}
+
+/// Splices a client to the daemon without half-close: once either ends, both are closed. What
+/// either said last is passed on: the client's to its end, though it takes no more itself, and the
+/// daemon's for as long as the client takes it. One that takes nothing is closed soon after the
+/// daemon, whose end would else never be read up to.
+pub async fn splice_no_half_close<A>(client: A, daemon: UnixStream)
 where
     A: AsyncRead + AsyncWrite + Unpin,
-    B: AsyncRead + AsyncWrite + Unpin,
 {
-    let (mut a_read, mut a_write) = tokio::io::split(a);
-    let (mut b_read, mut b_write) = tokio::io::split(b);
+    let (mut client_read, mut client_write) = tokio::io::split(client);
+    let (mut daemon_read, mut daemon_write) = daemon.into_split();
 
-    let a_to_b = async {
-        let _ = tokio::io::copy(&mut a_read, &mut b_write).await;
-        let _ = b_write.shutdown().await;
-    };
-    let b_to_a = async {
-        let _ = tokio::io::copy(&mut b_read, &mut a_write).await;
-        let _ = a_write.shutdown().await;
-    };
-
-    tokio::pin!(a_to_b);
-    tokio::pin!(b_to_a);
-
-    tokio::select! {
-        () = &mut a_to_b => {
-            // Client ended: close both sides immediately.
+    let inwards = async {
+        let mut held = vec![0; 16 * 1024];
+        while let Ok(read @ 1..) = client_read.read(&mut held).await {
+            if daemon_write.write_all(&held[..read]).await.is_ok() {
+                continue;
+            }
+            // What the daemon said last may be on its way still, which ends as that has gone
+            // out; one that is there and only reads no more has half-closed.
+            let stays = async {
+                let gone = closed(daemon_write.as_ref());
+                if timeout(PARTING, gone).await.is_ok() {
+                    std::future::pending::<()>().await;
+                }
+            };
+            return tokio::select! {
+                () = unheard(&mut client_read) => {}
+                () = stays => {}
+            };
         }
-        () = &mut b_to_a => {
-            // Ingress ended: give a brief drain window then close.
-            let _ = tokio::time::timeout(DRAIN_TIMEOUT, &mut a_to_b).await;
+    };
+
+    let outwards = async {
+        let mut held = vec![0; 16 * 1024];
+        while let Ok(read @ 1..) = daemon_read.read(&mut held).await {
+            let passes = async {
+                client_write.write_all(&held[..read]).await?;
+                client_write.flush().await
+            };
+            let given_up = async {
+                closed(daemon_read.as_ref()).await;
+                sleep(PARTING).await;
+            };
+            tokio::select! {
+                biased;
+                passed = passes => if passed.is_err() {
+                    // It has gone, and what it said before may still be on its way: the daemon is
+                    // read on, which would else wait to be, and read no more itself.
+                    while let Ok(1..) = daemon_read.read(&mut held).await {}
+                    return false;
+                },
+                () = given_up => return false,
+            }
         }
+        matches!(timeout(PARTING, client_write.shutdown()).await, Ok(Ok(())))
+    };
+
+    let told = tokio::select! {
+        () = inwards => false,
+        told = outwards => told,
+    };
+    drop((daemon_read, daemon_write));
+    if told {
+        let _ = timeout(PARTING, unheard(&mut client_read)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A revoked device is closed by the daemon, and must be by this too: one that reads nothing
+    /// would else keep its connection for as long as it liked.
+    #[tokio::test(start_paused = true)]
+    async fn a_client_that_reads_nothing_is_closed_once_the_daemon_is_gone() {
+        let (mut client, ours) = tokio::io::duplex(64);
+        let (theirs, mut daemon) = UnixStream::pair().unwrap();
+        let splicing = tokio::spawn(splice_no_half_close(ours, theirs));
+        client.write_all(b"in\n").await.unwrap();
+        let mut said = [0; 3];
+        daemon.read_exact(&mut said).await.unwrap();
+        daemon.write_all(&[b'x'; 4096]).await.unwrap();
+        drop(daemon);
+        tokio::time::timeout(PARTING * 3, splicing)
+            .await
+            .expect("it is still open")
+            .unwrap();
+    }
+
+    /// One that reads, though slowly, is given all the daemon said before its end.
+    #[tokio::test(start_paused = true)]
+    async fn a_client_that_reads_is_given_what_the_daemon_said_last() {
+        let (mut client, ours) = tokio::io::duplex(1024);
+        let (theirs, mut daemon) = UnixStream::pair().unwrap();
+        let splicing = tokio::spawn(splice_no_half_close(ours, theirs));
+        daemon.write_all(&[b'x'; 65536]).await.unwrap();
+        drop(daemon);
+        let (mut said, mut held) = (0, [0; 1024]);
+        while let read @ 1.. = client.read(&mut held).await.unwrap() {
+            said += read;
+            sleep(LOOKS / 50).await;
+        }
+        assert_eq!(said, 65536);
+        splicing.await.unwrap();
+    }
+
+    /// A client that leaves while the daemon still talks to it is heard to its last word.
+    #[tokio::test]
+    async fn what_a_client_said_last_reaches_a_daemon_that_goes_on_talking() {
+        const SAID: usize = 1024 * 1024;
+        let (mut client, ours) = tokio::io::duplex(64 * 1024);
+        let (theirs, daemon) = UnixStream::pair().unwrap();
+        tokio::spawn(splice_no_half_close(ours, theirs));
+        let (mut hears, mut talks) = daemon.into_split();
+        tokio::spawn(async move { while talks.write_all(&[b'x'; 4096]).await.is_ok() {} });
+        tokio::spawn(async move { client.write_all(&[b'y'; SAID]).await });
+        let (mut heard, mut held) = (0, vec![0; 16 * 1024]);
+        while let Ok(read @ 1..) = hears.read(&mut held).await {
+            heard += read;
+            // So that some of it always waits to be read.
+            sleep(LOOKS / 250).await;
+        }
+        assert_eq!(heard, SAID);
     }
 }

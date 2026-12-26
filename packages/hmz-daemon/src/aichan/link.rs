@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use hmz_wire::peer::{CallError, Nothing};
 use hmz_wire::{Peer, PeerConfig};
@@ -14,6 +15,10 @@ use tokio_util::sync::CancellationToken;
 use crate::places::reached;
 use crate::rpc::{PROTOCOL_VERSION, catalog};
 use crate::seam::Failure;
+use crate::server::is_own;
+
+/// How long the daemon may take to say hello, during which no other tool of hers is called.
+const OPENING: Duration = Duration::from_secs(30);
 
 pub struct Link {
     at: PathBuf,
@@ -71,8 +76,7 @@ impl Link {
         };
         let way = reached(&self.at).map_err(|why| no(std::io::Error::other(why)))?;
         let stream = UnixStream::connect(&way.at).await.map_err(no)?;
-        let uid = nix::unistd::geteuid().as_raw();
-        if stream.peer_cred().map_err(no)?.uid() != uid {
+        if !is_own(&stream).map_err(no)? {
             let why = format!("{} is another user's.", self.at.display());
             return Err(Failure::new("PermissionError", why));
         }
@@ -81,7 +85,15 @@ impl Link {
         let hello = json!({
             "protocol": PROTOCOL_VERSION, "client": {"name": "", "kind": super::KIND},
         });
-        peer.call("session.hello", hello).await.map_err(failed)?;
+        let answered = tokio::time::timeout(OPENING, peer.call("session.hello", hello)).await;
+        let answered = answered.map_or_else(
+            |_| Err(no(std::io::Error::other("it said no hello in 30 seconds"))),
+            |said| said.map_err(failed),
+        );
+        if let Err(why) = answered {
+            peer.close();
+            return Err(why);
+        }
         *held = Some(peer.clone());
         Ok(peer)
     }
@@ -219,6 +231,47 @@ mod tests {
             assert_eq!(heard.last().unwrap(), "epic.detach", "{heard:?}");
             let said = heard.iter().any(|one| one == "epic.say");
             assert_eq!(said, given_up_at == "epic.say", "{heard:?}");
+        }
+    }
+
+    /// What listens on her link as another user is told nothing.
+    #[tokio::test]
+    async fn another_user_at_the_other_end_of_her_link_is_told_nothing() {
+        let held = tempfile::tempdir().unwrap();
+        let at = held.path().join("l");
+        let listener = UnixListener::bind(&at).unwrap();
+        let link = Link::new(at.clone(), String::new());
+        let _strangers = crate::server::strangers::Strangers::all();
+        let why = link.call("runs.list", Map::new()).await.unwrap_err();
+        assert_eq!(why.kind, "PermissionError");
+        assert_eq!(why.message, format!("{} is another user's.", at.display()));
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut heard = String::new();
+        let read = tokio::io::AsyncReadExt::read_to_string(&mut stream, &mut heard);
+        read.await.unwrap();
+        assert_eq!(heard, "");
+    }
+
+    /// REQ-DAEMON-001: a daemon that takes her link up and says nothing fails the tool that waits
+    /// on it, and the next is called over another session.
+    #[tokio::test(start_paused = true)]
+    async fn a_daemon_that_says_no_hello_is_not_waited_on_for_ever() {
+        let held = tempfile::tempdir().unwrap();
+        let at = held.path().join("l");
+        let listener = UnixListener::bind(&at).unwrap();
+        let link = Link::new(at, String::new());
+        for _ in 0..2 {
+            let called = link.call("runs.list", Map::new());
+            let why = tokio::time::timeout(OPENING * 2, called).await;
+            let why = why.expect("it is given up").unwrap_err();
+            assert_eq!(why.kind, "ConnectionError");
+            let says = "The daemon cannot be reached: it said no hello in 30 seconds.";
+            assert_eq!(why.message, says);
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut heard = String::new();
+            let read = tokio::io::AsyncReadExt::read_to_string(&mut stream, &mut heard);
+            read.await.unwrap();
+            assert_eq!(heard.lines().count(), 1, "{heard}");
         }
     }
 }

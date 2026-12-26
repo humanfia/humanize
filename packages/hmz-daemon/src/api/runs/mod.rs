@@ -7,11 +7,11 @@ mod rows;
 
 use std::sync::Arc;
 
-use serde_json::{Value, json};
+use serde_json::json;
 use time::OffsetDateTime;
 
 use super::files::{aside, within};
-use super::{Ask, DaemonApp, Part, workspace};
+use super::{Ask, DaemonApp, Part, backups, workspace};
 use crate::backup::Kept;
 use crate::epic::strerror;
 use crate::rpc::{RpcError, RpcResult};
@@ -145,31 +145,10 @@ async fn bundled(ask: Ask) -> RpcResult {
 }
 
 async fn backup(ask: Ask) -> RpcResult {
-    let backups = ask.app.part::<Kept>().0.clone();
     aside(move || {
-        let to = match ask.params.get("to").and_then(Value::as_array) {
-            None => None,
-            Some(to) => {
-                let to: Option<Vec<String>> = to
-                    .iter()
-                    .map(|one| Some(one.as_str()?.to_owned()))
-                    .collect();
-                Some(to.ok_or_else(|| {
-                    RpcError::invalid_params("runs.backup takes to as array of strings.")
-                })?)
-            }
-        };
+        let to = backups::to(&ask)?;
         let ran = ask.app.part::<Recorded>().epics.named(ask.text("name"))?;
-        let own = Some(&ran.backup).filter(|own| !own.is_empty());
-        let picked = backups.chosen(to.as_ref().or(own).map(Vec::as_slice));
-        let picked = picked.map_err(|why| RpcError::bad_request(sentence(&why)))?;
-        if picked.is_empty() {
-            let why = "There is no backup target: add one in Settings.";
-            return Err(RpcError::conflict(why));
-        }
-        // How it went is read off the epic, as it is asked for again.
-        backups.push(&ran.at, &picked, "manual");
-        Ok(json!({"queued": picked}))
+        backups::queued(&ask, &ran.at, to.as_deref(), &ran.backup)
     })
     .await
 }

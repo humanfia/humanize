@@ -43,6 +43,10 @@ async def main(task, *, agents: Agents, envs: Envs, params: FlowParams, ctx):
 """
 
 
+#: What a refusal raised from a throttled harness says.
+HELD_UP = {"refused": "HarnessThrottled"}
+
+
 def flow(at: Path, body: str, *rest: str, **entries: Any) -> Path:
     """A flow of these roles whose function does this."""
     lines = body.strip("\n").splitlines()
@@ -132,7 +136,7 @@ def test_a_worker_stuck_in_an_import_ends_once_its_daemon_is_gone(
         daemon.call("flow.describe", at=str(at), entry="main")
         waited(lambda: "importing" in worker.log)
         daemon.close()
-        assert worker.ends(40) == 1
+        assert worker.ends(60) == 1
 
 
 def test_a_flow_that_blocks_as_its_daemon_goes_still_tidies_up(tmp_path: Path) -> None:
@@ -154,6 +158,30 @@ finally:
         daemon.until("agent.run")
         daemon.close()
         assert worker.ends() == 1
+        assert "tidied" in worker.log
+
+
+def test_a_flow_that_hears_late_of_its_daemon_has_all_its_time(tmp_path: Path) -> None:
+    """REQ-FLOW-016: counted from when it is cancelled, and not from when the daemon went."""
+    at = flow(
+        tmp_path,
+        """
+import time
+ctx.state["blocking"] = True
+time.sleep(12)
+try:
+    await asyncio.sleep(3600)
+finally:
+    await asyncio.sleep(6)
+    print("tidied")
+""",
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
+        started(daemon, at, agents={"coder": "a0"})
+        daemon.until("state.set")
+        time.sleep(0.2)
+        daemon.close()
+        assert worker.ends(60) == 1
         assert "tidied" in worker.log
 
 
@@ -193,6 +221,35 @@ import os; os.write(1, b'{"jsonrpc":"2.0"}\\n')
         assert worker.ends() == 0
         assert "out\\udc80" in worker.log
         assert "err\n" in worker.log
+
+
+def test_what_is_written_straight_to_a_descriptor_is_not_printed(
+    tmp_path: Path,
+) -> None:
+    """REQ-FLOW-013: what Python prints is the standard output, and the rest the error."""
+    at = flow(
+        tmp_path,
+        """
+import logging, os, subprocess, sys
+print("to out")
+print("to err", file=sys.stderr)
+logging.warning("a warning")
+os.write(1, b"straight to 1\\n")
+os.write(2, b"straight to 2\\n")
+subprocess.run(["/bin/sh", "-c", "echo another to 1; echo another to 2 >&2"], check=True)
+""",
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
+        started(daemon, at, agents={"coder": "a0"}).result()
+        daemon.stop()
+        assert worker.ends() == 0
+        assert worker.printed == "to out\nto err\nWARNING:root:a warning\n"
+        assert worker.raw.splitlines() == [
+            "straight to 1",
+            "straight to 2",
+            "another to 1",
+            "another to 2",
+        ]
 
 
 def test_a_thread_a_flow_leaves_does_not_keep_the_worker(tmp_path: Path) -> None:
@@ -705,6 +762,123 @@ def test_what_a_flow_raises_is_said_as_the_class_it_is(
         assert "raise " in failed.value.data["traceback"]
 
 
+@pytest.mark.parametrize(
+    ("body", "kind", "says"),
+    [
+        ("raise Stop('no')", "CostExceeded", {"refused": ""}),
+        ("raise Refused('no') from HarnessThrottled('busy')", "Raised", HELD_UP),
+        ("raise Refused('no') from Stuck('busy')", "Raised", HELD_UP),
+        ("raise Refused('no') from CostExceeded('over')", "Raised", {"refused": ""}),
+        ("raise Refused('no') from KeyError('x')", "Raised", {"refused": ""}),
+        ("raise Refused('no')", "Raised", {"refused": ""}),
+        (
+            "raise Refused('no') from failed(7)",
+            "Raised",
+            {"refused": "EnvCommandFailed", "returncode": 7},
+        ),
+        ("raise HarnessThrottled('busy') from Refused('no')", "HarnessThrottled", None),
+        ("raise Alike('no')", "Raised", None),
+    ],
+)
+def test_a_refusal_of_a_flows_own_names_what_it_was_raised_from(
+    tmp_path: Path, body: str, kind: str, says: dict[str, Any] | None
+) -> None:
+    """REQ-FLOW-034."""
+    classes = (
+        "from hmz.sdk import Refused",
+        "class Stop(Refused, CostExceeded): ...",
+        "class Stuck(HarnessThrottled): ...",
+        "class Alike(ValueError): ...",
+        "Alike.__name__ = 'Refused'",
+        "def failed(code):",
+        "    error = EnvCommandFailed('it did not work')",
+        "    error.returncode = code",
+        "    return error",
+    )
+    at = flow(tmp_path, body, *classes)
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        run = started(daemon, at, agents={"coder": "a0"})
+        with pytest.raises(Failed) as failed:
+            run.result()
+    data = failed.value.data
+    assert failed.value.kind == kind
+    said = {one: data[one] for one in ("refused", "returncode") if one in data}
+    assert said == (says or {})
+
+
+@pytest.mark.parametrize(
+    ("body", "cause"),
+    [
+        ("return 1", None),
+        ("raise CostExceeded('over')", "spent"),
+        ("raise Over('over')", "spent"),
+        ("raise asyncio.CancelledError", "cancelled"),
+        ("await asyncio.sleep(3600)", "cancelled"),
+        ("raise SessionError('lost')", "raised"),
+        ("raise KeyError('x')", "raised"),
+        (
+            "try: raise CostExceeded('over')\n    except CostExceeded: raise KeyError('x')",
+            "raised",
+        ),
+    ],
+)
+def test_a_called_flow_that_did_not_return_says_why(
+    tmp_path: Path, body: str, cause: str | None
+) -> None:
+    """REQ-FLOW-030."""
+    at = flow(
+        tmp_path,
+        """
+called = asyncio.create_task(load(":inner")("x", agents={}, envs={}, params={}))
+await asyncio.wait([called], timeout=0.5)
+called.cancel()
+await asyncio.wait([called])
+""",
+        "class Over(SessionError, CostExceeded): ...",
+        "@flow",
+        "async def inner(task, *, agents: AgentCollection, envs: EnvCollection, "
+        "params: FlowParams):",
+        f"    {body}",
+        main="__init__:main",
+        inner="__init__:inner",
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        started(daemon, at, agents={"coder": "a0"}).result()
+        inner, outer = daemon.seen("call.end")
+    assert (inner["ok"], inner.get("cause")) == (cause is None, cause)
+    assert outer["ok"] is True
+    assert "cause" not in outer
+
+
+def test_a_called_flow_closed_where_it_stood_was_cancelled(tmp_path: Path) -> None:
+    """REQ-FLOW-030."""
+    at = flow(
+        tmp_path,
+        """
+called = load(":inner")("x", agents={}, envs={}, params={})
+while True:
+    waits = called.send(None)
+    if BEGAN: break
+    waits._asyncio_future_blocking = False
+    await asyncio.wait([waits])
+called.close()
+""",
+        "BEGAN = []",
+        "@flow",
+        "async def inner(task, *, agents: AgentCollection, envs: EnvCollection, "
+        "params: FlowParams):",
+        "    BEGAN.append(task)",
+        "    await asyncio.sleep(3600)",
+        main="__init__:main",
+        inner="__init__:inner",
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        started(daemon, at, agents={"coder": "a0"}).result()
+        waited(lambda: len(daemon.seen("call.end")) == 2)
+        ended = [(one["ok"], one.get("cause")) for one in daemon.seen("call.end")]
+    assert sorted(ended, key=str) == [(False, "cancelled"), (True, None)]
+
+
 # --------------------------------------------------------------------- deadlines and the end
 
 
@@ -739,8 +913,10 @@ return said
             daemon.tells("call.expire", call=call, message=f"60 s are up {count}")
         assert run.result() == {"value": ["60 s are up 2", "60 s are up 4", 0]}
         # A call whose beginning was given up is ended behind the back of the one that made it.
-        ended = [one["ok"] for one in daemon.seen("call.end")]
-        assert sorted(ended) == [False] * 4 + [True]
+        ended = daemon.seen("call.end")
+        assert sorted(one["ok"] for one in ended) == [False] * 4 + [True]
+        causes = [one["cause"] for one in ended if not one["ok"]]
+        assert set(causes) == {"spent", "cancelled"}
         # One that names a call which has ended changes nothing.
         assert daemon.seen("call.begin")[1]["budget"]["duration"] == 60
 

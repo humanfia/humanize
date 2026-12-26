@@ -378,16 +378,28 @@ token, at = os.environ["HMZ_FLOW_CALLBACK"].split(":", 1)
 one = socket.socket(socket.AF_UNIX)
 one.connect(at)
 hello = {"jsonrpc": "2.0", "method": "callback.hello", "params": {"token": token}}
-call = {"jsonrpc": "2.0", "id": 1, "method": "worker.take", "params": {"at": at, "env": os.environ.get("A")}}
+def kept(look):
+    try:
+        return not look()
+    except OSError:
+        return True
+machine = os.path.dirname(os.path.dirname(os.path.dirname(at)))
+out = kept(lambda: open(machine + "/node.json")) and kept(lambda: os.listdir(machine))
+said = {"at": at, "env": os.environ.get("A"), "own": os.environ.get("XDG_RUNTIME_DIR"), "out": out}
+call = {"jsonrpc": "2.0", "id": 1, "method": "worker.take", "params": said}
 one.sendall((json.dumps(hello) + "\n" + json.dumps(call) + "\n").encode())
 print(one.makefile().readline().strip(), flush=True)
 time.sleep(600)
 "#;
 
-// REQ-DAEMON-014, INV-DAEMON-006, REQ-COGANCHOR-012, REQ-COGANCHOR-013
+// REQ-DAEMON-014, INV-DAEMON-006, REQ-COGANCHOR-011, REQ-COGANCHOR-012, REQ-COGANCHOR-013: its
+// fence keeps it out of the machine directory of the node there, which its own environment does
+// not name, and leaves none where that environment would have it.
 #[tokio::test]
 async fn a_worker_on_another_machine_calls_back_through_the_controller() {
     let home = Home::real();
+    let unnamed = std::path::PathBuf::from(format!("/tmp/hmz-{}", nix::unistd::getuid()));
+    let before = unnamed.exists();
     let session = home.session();
     let (command, far) = home.far("box");
     let runner = Arc::new(Runner(Mutex::default()));
@@ -417,6 +429,12 @@ async fn a_worker_on_another_machine_calls_back_through_the_controller() {
     let at = said["result"]["at"].as_str().unwrap();
     assert!(at.starts_with(far.to_str().unwrap()), "{at}");
     assert_eq!(said["result"]["env"], "b");
+    assert_eq!(said["result"]["own"], Value::Null);
+    assert!(far.join("run/hmz/node.json").exists());
+    assert_eq!(
+        said["result"]["out"], true,
+        "it reads the machine directory"
+    );
     let heard = runner.0.lock().unwrap().clone();
     assert_eq!(heard, [(worker.id().to_owned(), "flow".to_owned())]);
     assert_eq!(worker.machine.1, nix::unistd::getuid().as_raw());
@@ -429,11 +447,67 @@ async fn a_worker_on_another_machine_calls_back_through_the_controller() {
     worker.stop().await.unwrap();
     assert_eq!(within(worker.wait()).await, Status::Stopped);
     worker.stop().await.unwrap();
+    assert_eq!(unnamed.exists(), before, "{} is left", unnamed.display());
 
     let params = json!({ "callbacks": callbacks });
     session.call("callbacks.close", params).await.unwrap();
     let why = Worker::start(&session, starting).await.err().unwrap();
     assert_eq!(why.code, Some(404), "{why}");
+}
+
+/// Answers no call before whoever made it waits for it no more, and says so then.
+struct Patient(tokio::sync::mpsc::UnboundedSender<String>);
+
+#[async_trait]
+impl Answers for Patient {
+    async fn answer(&self, asked: Asked) -> Result<Option<String>, Failure> {
+        asked.cancelled.cancelled().await;
+        let _ = self.0.send(asked.line);
+        Ok(None)
+    }
+}
+
+const LEAVES: &str = r#"
+import json, os, socket, time
+token, at = os.environ["HMZ_FLOW_CALLBACK"].split(":", 1)
+one = socket.socket(socket.AF_UNIX)
+one.connect(at)
+hello = {"jsonrpc": "2.0", "method": "callback.hello", "params": {"token": token}}
+one.sendall((json.dumps(hello) + "\nasked\n").encode())
+time.sleep(1)
+one.close()
+time.sleep(600)
+"#;
+
+// REQ-COGANCHOR-015: what it asked is given up as it closes the connection, though it goes on
+// running.
+#[tokio::test]
+async fn a_worker_on_another_machine_that_hung_up_is_told_of() {
+    let home = Home::real();
+    let session = home.session();
+    let (command, _) = home.far("box");
+    let (told, mut given_up) = tokio::sync::mpsc::unbounded_channel();
+    let callbacks = session.answers(Arc::new(Patient(told))).await.unwrap();
+    let starting = Starting {
+        target: target::exec("box", &[command.to_str().unwrap().to_owned()], false),
+        token: None,
+        argv: ["/usr/bin/python3", "-c", LEAVES].map(str::to_owned).into(),
+        cwd: Some("/".into()),
+        env: None,
+        fence: Fence {
+            rules: Vec::new(),
+            online: true,
+            hosts: Vec::new(),
+        }
+        .told(),
+        callbacks: callbacks.clone(),
+    };
+    let worker = Worker::start(&session, starting).await.unwrap();
+    assert_eq!(within(given_up.recv()).await.unwrap(), "asked");
+    assert_eq!(worker.status(), None, "the worker goes on");
+    worker.stop().await.unwrap();
+    let params = json!({ "callbacks": callbacks });
+    session.call("callbacks.close", params).await.unwrap();
 }
 
 #[tokio::test]

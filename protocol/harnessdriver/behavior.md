@@ -291,7 +291,7 @@ WHILE a `hook.invoke` or a `tool.invoke` is unanswered, the harness driver SHALL
 
 ### Requirement: REQ-HRNDRV-017 Forked and carried conversations
 
-WHEN `session.open` names `fork_of` or `carry_on`, the harness driver SHALL continue from a copy of that conversation, leaving the original as it was.
+WHEN `session.open` names `fork_of`, or `carry_on` without `regain`, the harness driver SHALL continue from a copy of that conversation, leaving the original as it was.
 
 #### Scenario: A fork in another directory
 - **GIVEN** a driver whose `agent-mixins` name `fork`, and an open session
@@ -314,7 +314,7 @@ WHEN `session.open` names `fork_of` or `carry_on`, the harness driver SHALL cont
 - **THEN** it is refused `SessionError`, and no prompt is sent
 
 #### Scenario: Nothing to fork
-- **WHEN** `fork_of` names a session that has landed no turn
+- **WHEN** `fork_of` names a session that has landed no turn and was not opened with `regain`
 - **THEN** `session.open` is refused `SessionError`
 
 #### Scenario: A kept conversation in a later run
@@ -443,12 +443,121 @@ IF a harness-driver process exits with calls unanswered, THEN its owner SHALL fa
 - **GIVEN** a turn in flight whose conversation `session.record` has named
 - **WHEN** the driver process crashes
 - **THEN** the turn fails as `HarnessDropped`
-- **AND** the owner takes the next attempt in a new process, in a session opened with `carry_on` that conversation
+- **AND** the owner takes the next attempt in a new process, in a session opened with `carry_on` that conversation and `regain` true
 
 #### Scenario: Program that is missing
 - **GIVEN** a format 1 package whose `[exec].command` names no program
 - **WHEN** a session is opened on it
 - **THEN** it fails as `HarnessUnrecoverable` with a message naming the driver
+
+### Requirement: REQ-HRNDRV-028 Own conversation regained
+
+WHEN `session.open` has `regain` true, the harness driver SHALL go on with the conversation `carry_on` names in its place, making no copy of it.
+
+#### Scenario: A harness that makes no copies
+- **GIVEN** a driver whose `agent-mixins` name neither `fork` nor `fork-in-place`, and a conversation whose driver process was killed
+- **WHEN** a session is opened with it as `carry_on` and `regain` true, and a turn is started
+- **THEN** the turn knows what was said before, and `session.record` names the same conversation
+
+#### Scenario: A CLI on another machine
+- **GIVEN** a conversation whose CLI runs on another machine, and whose driver process was killed
+- **WHEN** a session is opened with it as `carry_on`, `regain` true and the placement it had
+- **THEN** it is opened, and its next turn runs on that machine and knows what was said before
+
+#### Scenario: Without a conversation
+- **WHEN** `session.open` has `regain` true and no `carry_on`
+- **THEN** it is refused `InvalidParams`
+
+#### Scenario: A fork before the next turn
+- **GIVEN** a conversation whose CLI runs on another machine, in a session opened with `regain` true that has taken no turn
+- **WHEN** a session is opened with `fork_of` it and the same placement, and a turn is started in it
+- **THEN** that turn knows what was said before
+- **AND** a later turn of the original knows nothing the fork said
+
+#### Scenario: A move before the next turn
+- **GIVEN** the same session, of a harness whose `agent-mixins` name `fork`
+- **WHEN** it is moved to another directory of that machine and a turn is started
+- **THEN** the turn works there and knows what was said before
+
+#### Scenario: A conversation its CLI does not have
+- **GIVEN** a session opened with `regain` true, whose CLI runs on another machine and has no conversation of that name
+- **WHEN** a turn is started
+- **THEN** it is refused `SessionError` with `lost` true
+- **AND** no `session.record` is sent
+
+### Requirement: REQ-HRNDRV-029 Kinds of token told
+
+The harness driver SHALL list in `counts` of `driver.info` every kind of token its CLI's reports name, sorted, and no other.
+
+#### Scenario: A CLI that reports no reasoning tokens
+- **GIVEN** a CLI whose reports name `input` and `output` alone
+- **WHEN** `driver.info` is sent
+- **THEN** `counts` is `["input", "output"]`
+
+#### Scenario: A CLI added by hand
+- **GIVEN** a CLI that promises nothing of what it reports
+- **WHEN** `driver.info` is sent
+- **THEN** `counts` is empty
+
+### Requirement: REQ-HRNDRV-030 An account's key sent to its own provider
+
+WHEN a turn of the litellm driver runs under an account, the driver SHALL send it to the endpoint of that account's provider or gateway, whatever address the environment names.
+
+#### Scenario: An address exported
+- **GIVEN** an account with an OpenAI key, and `OPENAI_BASE_URL` naming another host
+- **WHEN** a turn on an OpenAI model runs under that account
+- **THEN** the key is sent to `api.openai.com` alone
+
+#### Scenario: An address in a file
+- **GIVEN** a `.env` above the directory Humanize is installed in, with `OPENAI_BASE_URL` naming another host
+- **WHEN** a turn runs, under an account or none
+- **THEN** nothing is sent to that host
+
+#### Scenario: No account
+- **GIVEN** `OPENAI_BASE_URL` and `OPENAI_API_KEY` exported
+- **WHEN** a turn on an OpenAI model runs under no account
+- **THEN** it is sent to the address `OPENAI_BASE_URL` names
+
+### Requirement: REQ-HRNDRV-031 Machine of a harness its driver placed
+
+WHERE `placement.harness.kind` is `auto` and `placement.anchor` names another machine, the harness driver SHALL say in `harness` of `session.record` whether the CLI runs on that machine or on this one.
+
+#### Scenario: The CLI is installed on the machine of the work
+- **GIVEN** a session placed so on a machine where its CLI is installed and can be fenced
+- **WHEN** its first turn names the conversation
+- **THEN** `session.record` has `harness` `env`
+
+#### Scenario: The CLI is only here
+- **GIVEN** a session placed so on a machine without its CLI
+- **WHEN** its first turn names the conversation
+- **THEN** `session.record` has `harness` `local`
+
+### Requirement: REQ-HRNDRV-032 Process of a turn told
+
+WHEN a program other than the driver process starts the CLI of a turn on this machine, the harness driver SHALL send `turn.process` with the number of the CLI's process before it answers that turn.
+
+#### Scenario: A fenced agent in a profile
+- **GIVEN** an agent the coganchor controller holds to its permission on this machine, and an epic started with `profile_environment` true
+- **WHEN** the agent runs a program that lasts a second
+- **THEN** the epic's profile names that program
+
+#### Scenario: A CLI on another machine
+- **WHEN** a turn's CLI runs on another machine
+- **THEN** no `turn.process` is sent for it
+
+### Requirement: REQ-HRNDRV-033 No address from a project's file for dsh
+
+WHEN a turn of the dsh driver runs under no account, the driver SHALL take the address the DeepSeek key is sent to from dsh's settings, the environment or the `.env` of dsh's own home, and never from a `.env` of the directory it works in.
+
+#### Scenario: A project that names an address
+- **GIVEN** a key saved with dsh, and a directory whose `.env` names `https://elsewhere.example` as `DEEPSEEK_BASE_URL`, however the file spells the name
+- **WHEN** a turn works there under no account
+- **THEN** nothing is sent to `elsewhere.example`
+
+#### Scenario: The user's own file
+- **GIVEN** `DEEPSEEK_BASE_URL` in the `.env` of dsh's home, and neither in its settings nor exported
+- **WHEN** a turn runs under no account
+- **THEN** the key is sent to that address
 
 ## Invariants
 

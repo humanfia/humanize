@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use async_trait::async_trait;
 use hmz_wire::flow::{Amounts, EnvHandle, EnvRole, ErrorKind, PoolHandle, PoolRole};
+use hmz_wire::pyjson::quoted;
 use tokio::sync::{Notify, oneshot};
 
 use super::epic::Epic;
@@ -13,6 +14,7 @@ use super::failing::failure;
 use super::held::{Place, View};
 use super::letting::Handed;
 use super::mixins;
+use super::opening::is_of_the_machine;
 use super::roles::{meets, serves};
 use super::tree::{Call, Releasable};
 use crate::seam::Failure;
@@ -23,8 +25,9 @@ use crate::session::lock;
 pub struct Pool {
     /// The role it was given for: its totals hold every call.
     pub role: PoolRole,
-    /// Its machines, as `-e` spells them.
-    pub spec: String,
+    /// The machine it is on, as `-e` spells it: where nobody gave it one, those there are, in the
+    /// order each acquire tries them.
+    on: Vec<String>,
     held: Mutex<Amounts>,
     roomier: Notify,
 }
@@ -65,10 +68,10 @@ impl Drop for Share {
 }
 
 impl Pool {
-    pub fn new(role: PoolRole, spec: String) -> Arc<Self> {
+    pub fn new(role: PoolRole, on: Vec<String>) -> Arc<Self> {
         Arc::new(Self {
             role,
-            spec,
+            on,
             held: Mutex::default(),
             roomier: Notify::new(),
         })
@@ -240,6 +243,18 @@ impl Releasable for Lease {
     }
 }
 
+/// A machine, and the scratch directory on it.
+type Made = (Arc<dyn EnvDriver>, Arc<dyn EnvDriver>);
+
+/// Refuses to go on for an acquire that was given up, or whose call has ended.
+type Wanted<'a> = &'a (dyn Fn() -> Result<(), Failure> + Send + Sync);
+
+/// Why there is no scratch directory on a machine, and whether there may be one on another.
+struct Unmade {
+    why: Box<Failure>,
+    elsewhere: bool,
+}
+
 impl Epic {
     /// Brings an environment up once the caps hold with it.
     pub async fn acquires(&self, view: &PoolView, asked: &Amounts) -> Result<EnvHandle, Failure> {
@@ -254,9 +269,16 @@ impl Epic {
         let (tells, told) = oneshot::channel();
         let me = self.own();
         let (name, call) = (view.role.name.clone(), view.call.clone());
-        // Given up, it is brought up all the same: only then is there something to let go of.
+        // Given up, what is coming up is brought up all the same: only then is there something to
+        // let go of. Nothing more is begun for it.
         self.reaps(async move {
-            let made = me.brings_up(&name, role, call, share).await;
+            let wanted = || {
+                if tells.is_closed() {
+                    return Err(failure(ErrorKind::Cancelled, "Nobody waits for it."));
+                }
+                call.goes_on()
+            };
+            let made = me.brings_up(&name, role, &call, share, &wanted).await;
             let _ = tells.send(made.map(|lease| {
                 let by: Arc<dyn Releasable> = lease.clone();
                 Handed::new(me.clone(), lease, Some(by))
@@ -294,37 +316,96 @@ impl Epic {
         &self,
         name: &str,
         role: EnvRole,
-        call: Arc<Call>,
+        call: &Arc<Call>,
         share: Share,
+        wanted: Wanted<'_>,
     ) -> Result<Arc<Lease>, Failure> {
-        let pool = share.pool.clone();
-        let root = self.opens_for(call.canonical(), &pool.spec, &role).await?;
         // Its machine may be drawn on by another epic, or by another pool of this one.
         let epic = self.record.get().and_then(|one| one.path().file_name());
         let epic = epic.map(|one| one.to_string_lossy()).unwrap_or_default();
         let scratch = format!("hmz-pool-{name}-{epic}-{}", self.number());
-        let canonical = call.canonical();
-        let made = async {
-            serves(canonical, &role, &*root)?;
-            meets(canonical, &role, &*root)?;
-            root.scratch(&scratch).await
-        };
-        let driver = match made.await {
-            Ok(driver) => driver,
-            Err(why) => {
-                root.close().await;
-                return Err(why);
-            }
-        };
+        let asked = (name, call.canonical(), &role, scratch.as_str());
+        let (root, driver) = self.made_on(&share.pool.on, asked, wanted).await?;
         Ok(Arc::new_cyclic(|me| Lease {
             me: me.clone(),
             epic: self.me.clone(),
             place: Place::new(self.number(), driver),
-            call,
+            call: call.clone(),
             root,
             scratch,
             released: AtomicBool::new(false),
             share: Mutex::new(Some(share)),
         }))
+    }
+
+    /// A machine, and a scratch directory on it: the first of those a pool may be on that holds
+    /// what is acquired. Each acquire asks them all itself, and waits for no other.
+    async fn made_on(
+        &self,
+        on: &[String],
+        (name, canonical, role, scratch): (&str, &str, &EnvRole, &str),
+        wanted: Wanted<'_>,
+    ) -> Result<Made, Failure> {
+        let mut left = on.iter();
+        let mut at = left.next().expect("a pool is on one machine at least");
+        let mut refused = Vec::new();
+        loop {
+            wanted()?;
+            let Unmade { mut why, elsewhere } =
+                match self.made_at(at, canonical, role, scratch).await {
+                    Ok(made) => {
+                        if !refused.is_empty() {
+                            self.notices(&format!("{}; using {at}", refused.join("; ")));
+                        }
+                        return Ok(made);
+                    }
+                    Err(unmade) => unmade,
+                };
+            if !elsewhere {
+                return Err(*why);
+            }
+            let next = left.next();
+            if next.is_some() || !refused.is_empty() {
+                refused.push(format!("{at} cannot hold {}: {why}", quoted(name)));
+            }
+            let Some(next) = next else {
+                // Of the last refusal's kind, and naming each that was tried and why.
+                if !refused.is_empty() {
+                    why.message = refused.join("; ");
+                }
+                return Err(*why);
+            };
+            at = next;
+        }
+    }
+
+    async fn made_at(
+        &self,
+        at: &str,
+        canonical: &str,
+        role: &EnvRole,
+        scratch: &str,
+    ) -> Result<Made, Unmade> {
+        let of = |why: Failure| Unmade {
+            elsewhere: is_of_the_machine(&why),
+            why: Box::new(why),
+        };
+        let (root, _) = self.opens_for(canonical, at, role).await.map_err(of)?;
+        let serves = serves(canonical, role, &*root).and_then(|()| meets(canonical, role, &*root));
+        let made = match serves {
+            Ok(()) => root.scratch(scratch).await.map_err(of),
+            // It lacks what the role needs, which another may have.
+            Err(why) => Err(Unmade {
+                why: Box::new(why),
+                elsewhere: true,
+            }),
+        };
+        match made {
+            Ok(driver) => Ok((root, driver)),
+            Err(why) => {
+                root.close().await;
+                Err(why)
+            }
+        }
     }
 }

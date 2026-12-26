@@ -2,7 +2,7 @@
 
 use super::*;
 
-fn book(roots: &[(&'static str, &[Step])]) -> Book {
+pub(super) fn book(roots: &[(&'static str, &[Step])]) -> Book {
     let roots = roots.iter().map(|(root, steps)| (*root, steps.to_vec()));
     Book {
         roots: roots.collect(),
@@ -77,6 +77,7 @@ async fn req_daemon_043_a_turn_goes_on_at_another_route() {
     );
     assert_eq!(session.id().as_ref(), Some(&there.ident));
     assert_eq!(session.runs_at(), ("n".into(), "low".into()));
+    assert_eq!(session.set_to(), "m");
 
     assert_eq!(bench.turn(&session, &prompt).await, text("from there"));
     assert_eq!(bench.asked("double", "session.open").len(), 1);
@@ -84,6 +85,31 @@ async fn req_daemon_043_a_turn_goes_on_at_another_route() {
     assert_eq!(bench.prompts("double").len(), 2);
     let onward = bench.asked("other", "turn.start");
     assert_eq!([&onward[0]["onward"], &onward[1]["onward"]], [false, false]);
+}
+
+/// What the fence of a session takes away is said of it once, not at each route again, and again
+/// where it is moved to.
+#[tokio::test]
+async fn what_a_fence_takes_away_is_said_once() {
+    let steps = [take(HERE), take("other/n")];
+    let bench = Bench::new().walked(book(&[(HERE, &steps)]));
+    bench.installs("other", |said| said);
+    let session = bench.session().await;
+    let fenced = json!({"event": "notice", "text": "Landlock holds this fence without them."});
+    let own = json!({"event": "notice", "text": "Another model answered."});
+    let here = json!([fenced, own, failing("refused")]);
+    let prompt = does(json!({"double": here, "other": [fenced, own, {"say": "there"}]}));
+    let said = || {
+        let all = bench.said("notice").into_iter();
+        let all = all.filter(|one| !one.contains("carrying on"));
+        all.map(|one| one.split(' ').next().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(bench.turn(&session, &prompt).await, text("there"));
+    assert_eq!(said(), ["Landlock", "Another", "Another"]);
+    session.relocate(placed("/elsewhere")).await.unwrap();
+    bench.turn(&session, &prompt).await.unwrap();
+    assert_eq!(said()[3..], ["Landlock", "Another", "Another"]);
 }
 
 /// REQ-DAEMON-043: the last failure is the turn's, with what a person does about it.
@@ -98,7 +124,8 @@ async fn req_daemon_043_a_nous_spent_fails_with_the_last_failure() {
     assert_eq!(failed.message, "it was throttled");
     assert_eq!(failed.fields["fault"], "throttled");
     assert!(!failed.fields["fix"].as_str().unwrap().is_empty());
-    assert_eq!(bench.said("failed"), ["it was throttled"]);
+    // Whoever follows the run is not told: a flow may get over it.
+    assert_eq!(bench.said("failed"), [""; 0]);
     assert_eq!(bench.heard.all().last().unwrap().0, "ends");
     // The session is where it was, and takes another.
     assert_eq!(bench.turn(&session, "echo on").await, text("on"));
@@ -331,4 +358,38 @@ async fn a_rung_the_agent_itself_does_not_take_is_passed_over() {
         [&checked["agent"]["model"], &checked["agent"]["effort"]],
         ["j", "odd"]
     );
+}
+
+/// REQ-DAEMON-032, REQ-DAEMON-043: a conversation lost at a route the turns have come back from is
+/// begun from nothing there alone: the one they are taken in is not lost with it.
+#[tokio::test]
+async fn a_conversation_lost_at_another_route_leaves_the_one_there_is() {
+    let steps = [take(HERE), take("other/n:low")];
+    let bench = Bench::new().walked(book(&[(HERE, &steps)]));
+    bench.installs("other", |said| said);
+    let session = bench.session().await;
+    let away = |there| does(json!({"double": [failing("throttled")], "other": [there]}));
+    let there = away(json!({"say": "there"}));
+    assert_eq!(bench.turn(&session, &there).await, text("there"));
+    assert_eq!(bench.turn(&session, "echo back").await, text("back"));
+    let ident = session.id();
+    std::fs::write(bench.package("other").join("sole"), "").unwrap();
+    for _ in 0..2 {
+        let died = bench.turn(&session, &away(json!({"die": 1}))).await;
+        assert_eq!(died.unwrap_err().lost, None);
+    }
+    let failed = bench.turn(&session, &away(failing("refused"))).await;
+    assert_eq!(failed.unwrap_err().lost, None);
+    assert_eq!(session.id(), ident);
+    assert_eq!(bench.turn(&session, "echo on").await, text("on"));
+    assert_eq!(session.id(), ident);
+    assert_eq!(bench.asked("double", "session.open").len(), 1);
+
+    // It is lost where that is the one they are taken in.
+    let there = away(json!({"say": "again"}));
+    assert_eq!(bench.turn(&session, &there).await, text("again"));
+    let died = bench.turn(&session, &away(json!({"die": 1}))).await;
+    assert_eq!(died.unwrap_err().lost, None);
+    let lost = bench.turn(&session, &there).await.unwrap_err();
+    assert!(lost.lost.is_some(), "{lost:?}");
 }

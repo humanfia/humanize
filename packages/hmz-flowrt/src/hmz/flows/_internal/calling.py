@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.flows.agents import Budget
 from hmz.flows.errors import (
+    BudgetExceeded,
     CapabilityMissing,
     FlowCancelled,
     FlowRuntimeError,
@@ -256,7 +258,15 @@ async def called(
         "default_env": default_env(parent).id,
     }
     return await _runs(
-        flow, parent.run, parent, task, checked, said, made=given.made, here=here
+        flow,
+        parent.run,
+        parent,
+        task,
+        checked,
+        said,
+        made=given.made,
+        here=here,
+        budget=budget,
     )
 
 
@@ -292,33 +302,39 @@ async def _runs(
     *,
     made: Mapping[tuple[str, int], Made],
     here: str | None,
+    budget: Budget | None = None,
 ) -> Any:
     """Begins a call, runs its function, and ends it."""
-    begun = await link.calls(
-        "call.begin",
-        said,
-        undo=lambda late: ("call.end", {"call": late["call"], "ok": False}),
-    )
-    node = Call(run, parent, flow, begun["call"], resumed=begun["resumed"])
+    began = run.loop.time()
+
+    def undo(late: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+        return "call.end", {"call": late["call"], "ok": False, "cause": "cancelled"}
+
+    if parent is None:
+        begun = await link.calls("call.begin", said, undo=undo)
+    else:
+        begun = await run.at_once(parent, "call.begin", said, undo=undo)
+    node = Call(run, parent, flow, begun["call"], began, resumed=begun["resumed"])
+    if budget is not None:
+        node.limited(budget)
     node.default = EnvView(node, begun["default_env"])
     node.here = node.default.chain if here is None else here
     value: Any = None
     raised: BaseException | None = None
     try:
-        run.begins(node)
+        await run.begins(node)
         value = await _function(node, task, params, begun, made)
     except GeneratorExit as gone:
         # Closed where it stood, and so with nothing to wait on.
         node.settles(gone)
-        link.daemon().loosens("call.end", {"call": node.id, "ok": False})
+        link.daemon().loosens("call.end", _ended(node, gone))
         run.closes(node)
         raise
     except BaseException as error:  # noqa: BLE001 -- raised again below, once it is ended
         raised = error
     came = node.settles(raised)
     try:
-        async with run.asked(node):
-            await link.calls("call.end", {"call": node.id, "ok": came is None})
+        await run.at_once(node, "call.end", _ended(node, came))
     except Exception as error:
         if came is None:
             raise
@@ -335,6 +351,21 @@ async def _runs(
         # Held here, it would be in a cycle with its own traceback, and keep what the frames it
         # passed through hold until a collection.
         del came, raised
+
+
+def _ended(node: Call, came: BaseException | None) -> dict[str, Any]:
+    """What the end of a call is said with, by what its function came to."""
+    said: dict[str, Any] = {"call": node.id, "ok": came is None}
+    match came:
+        case None:
+            pass
+        case BudgetExceeded():
+            said["cause"] = "spent"
+        case asyncio.CancelledError() | GeneratorExit():
+            said["cause"] = "cancelled"
+        case _:
+            said["cause"] = "raised"
+    return said
 
 
 async def _function(

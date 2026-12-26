@@ -112,12 +112,15 @@ session = await coder.spawn()
 said = await coder.run("hi", session=session, effort="low",
     budget=Budget(cost=2.5, output_tokens=9))
 plan = await coder.run("plan", session=session, output_schema=Plan)
+bare = await coder.run("bare", session=session, output_schema=Plan)
 return [str(coder.harness), coder.provider, coder.model, coder.effort, coder.role, said,
-        plan.steps, session.usage.output_tokens]
+        plan.steps, bare.steps, session.usage.output_tokens]
 """,
     )
 
     def turns(ask: Ask) -> Any:
+        if ask.params.get("prompt") == "bare":
+            return {"text": 'It is {"steps": ["b"]}, as you asked.'}
         if "output_schema" in ask.params:
             return {"text": 'Here:\n```json\n{"steps": ["a"]}\n```\nDone.'}
         return daemon.model.answers(ask)
@@ -133,9 +136,10 @@ return [str(coder.harness), coder.provider, coder.model, coder.effort, coder.rol
             "coder",
             "said hi",
             ["a"],
+            ["b"],
             3,
         ]
-        first, second = daemon.seen("agent.run")
+        first, second, _ = daemon.seen("agent.run")
         assert first["effort"] == "low"
         assert first["budget"]["cost"] == 2.5
         assert "duration" not in first["budget"]
@@ -332,6 +336,40 @@ return [*said, await refused(coder.run("four", session=second))]
         daemon.on["agent.run"] = turns
         said = started(daemon, at, agents=GIVEN).result()["value"]
         assert said == [kind, kind, "said two", "SessionError"]
+
+
+def test_an_effort_is_refused_before_where_the_turn_works(tmp_path: Path) -> None:
+    """REQ-FLOW-001."""
+    at = flow(
+        tmp_path,
+        """
+session = await coder.spawn()
+await coder.run("one", session=session)
+child = await coder.fork(session)
+said = []
+for effort in ("unmet", "high", "auto", None):
+    for where in ({"env": 3}, {"harness_env": 3}, {"env": 3, "harness_env": 4}):
+        said.append(await refused(coder.run("bad", session=session, effort=effort, **where)))
+return [*said, await coder.run("two", session=child)]
+""",
+    )
+
+    def turns(ask: Ask) -> Any:
+        if ask.params["prompt"] != "bad":
+            return daemon.model.answers(ask)
+        if ask.params["effort"] == "unmet":
+            raise Refused("HarnessMissing", "no model for it")
+        assert ask.params["default_env"] not in {
+            ask.params.get(one) for one in ("env", "harness_env")
+        }
+        raise Refused("NotFound", "There is no such environment.")
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        daemon.on["agent.run"] = turns
+        said = started(daemon, at, agents=GIVEN).result()["value"]
+        assert said == [*["HarnessMissing"] * 3, *["TypeError"] * 9, "said two"]
+        # Only one that names an effort has the daemon to ask.
+        assert len(daemon.seen("agent.run")) == 1 + 6 + 1
 
 
 def test_a_session_nothing_holds_is_closed_while_the_flow_goes_on(
@@ -576,6 +614,45 @@ except Stop as error:
         daemon.on["agent.run"] = turns
         assert started(daemon, at, agents=GIVEN).result() == {"value": True}
     assert seen[0].kind == ("Raised" if own else "SessionError")
+
+
+def test_a_deadline_a_hook_let_out_is_raised_by_the_turn_at_once(
+    tmp_path: Path,
+) -> None:
+    """REQ-FLOW-025: it is that of a flow the hook called, and no cancel is to come."""
+    at = flow(
+        tmp_path,
+        """
+async def stop(params): raise DurationExceeded("another's")
+coder.on_stop(stop)
+loop, session = asyncio.get_running_loop(), await coder.spawn()
+before, said = loop.time(), []
+for _ in range(5):
+    try:
+        await coder.run("x", session=session)
+    except DurationExceeded as error:
+        said.append(str(error))
+return [said, loop.time() - before]
+""",
+    )
+    graces = {"duration": False, "cost": True, "output_tokens": True}
+    status = {"budget": {"duration": 60, "graceful": graces}, "usage": usage()}
+
+    def turns(ask: Ask) -> Any:
+        moment = {"hook": "stop", "said": "s", "again": 0}
+        with pytest.raises(Failed) as failed:
+            daemon.call(
+                "hook.fire", session=ask.params["session"], moment=moment
+            ).result()
+        raised = failed.value.data["raised"]
+        raise Refused("DurationExceeded", failed.value.message, raised=raised)
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        daemon.on["agent.run"] = turns
+        daemon.on["call.status"] = lambda _: status
+        said, took = started(daemon, at, agents=GIVEN).result()["value"]
+        assert said == ["another's"] * 5
+        assert took < 5
 
 
 def test_a_hook_given_up_is_cancelled_and_the_turn_goes_on(tmp_path: Path) -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.coganchor import harnessed
+from hmz.drivers.harnessdriving.kinds import reported
 
 if TYPE_CHECKING:
     from hmz.coganchor.harnessed import HarnessDriver
@@ -56,6 +57,7 @@ _PLAIN = (
 def described(driver: HarnessDriver) -> dict[str, Any]:
     """The whole of what a driver says it is, a capability it lacks being null or false."""
     return {
+        "counts": reported(driver),
         "profile": profiled(driver.profile),
         "models": (
             {"advisory": list(driver.listing().advisory)}

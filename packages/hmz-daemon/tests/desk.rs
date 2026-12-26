@@ -9,6 +9,8 @@ mod common;
 mod files;
 #[path = "desk/golden.rs"]
 mod golden;
+#[path = "desk/grepping.rs"]
+mod grepping;
 #[path = "desk/machine.rs"]
 mod machine;
 #[path = "desk/outsiders.rs"]
@@ -255,6 +257,23 @@ async fn environments_of_one_chain_are_told_apart() {
     assert_eq!(left[1], envs[2]);
 }
 
+/// What derives from a root that was itself derived elsewhere is labelled from that root on.
+#[tokio::test]
+async fn what_derives_from_a_derived_root_is_labelled_by_its_role() {
+    let root = tempfile::tempdir().unwrap();
+    let (doing, client) = going(Machine::at(root.path())).await;
+    let first = "local@/elsewhere#worktree(a,)";
+    let below = format!("{first}#subdir(s)");
+    doing.holds("code", first, None, Machine::at(root.path()));
+    doing.holds("code", &below, Some(first), Machine::at(root.path()));
+    let envs = client.envs(|envs| envs.len() == 3).await;
+    assert_eq!(
+        (&envs[1]["chain"], &envs[2]["chain"]),
+        (&json!("code"), &json!("code#subdir(s)"))
+    );
+    assert_eq!(envs[2]["parent"], envs[1]["id"]);
+}
+
 /// A workspace is named by the role that takes it once one does.
 #[tokio::test]
 async fn a_workspace_is_labelled_by_the_role_that_takes_it() {
@@ -383,4 +402,62 @@ fn req_daemon_033_a_paired_device_opens_no_terminal() {
         "hosts.stop",
         json!({"workspace": env.workspace.to_string_lossy()}),
     );
+}
+
+/// REQ-DAEMON-033: a terminal is all that is kept from a session admitted by a secret: every other
+/// `env.*` is answered it as it is the user on this machine.
+#[test]
+fn req_daemon_033_a_paired_device_reaches_all_but_terminals() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut local = RpcClient::connect(&env.sock());
+    local.hello();
+    local.does("secrets.generate", json!({"name": "phone"}));
+    let mut paired = RpcClient::connect(&env.ingress_sock());
+    paired.send_raw(r#"{"trusted":false,"device":"phone"}"#);
+    paired.hello();
+    let at = json!({"workspace": env.workspace.to_string_lossy()});
+    let subs = [&mut local, &mut paired]
+        .map(|client| client.does("epic.attach", at.clone())["sub"].clone());
+    let given = |sub: &Value, params: &Value| {
+        let needed = params.as_array().unwrap().iter();
+        let needed = needed.filter(|one| one["required"] == true).map(|one| {
+            let name = one["name"].as_str().unwrap();
+            let value = match name {
+                "sub" => sub.clone(),
+                "env" => json!("1:x"),
+                "term" => json!("t1"),
+                "data" => json!(b64("x")),
+                "paths" => json!(["x"]),
+                "cols" | "rows" | "bytes" => json!(1),
+                _ => json!("x"),
+            };
+            (name.to_owned(), value)
+        });
+        Value::Object(needed.collect())
+    };
+    let methods = local.does("rpc.discover", json!({}))["methods"].clone();
+    // And that it names no subscription is what it is told first of one of a terminal.
+    for name in ["env.term.open", "env.term.input"] {
+        let mut all = methods.as_array().unwrap().iter();
+        let method = all.find(|one| one["name"] == name).unwrap();
+        let no = paired.call(name, given(&json!("s9"), &method["params"]));
+        let why = "There is no subscription s9.";
+        assert_eq!(no["error"], json!({"code": 410, "message": why}), "{name}");
+    }
+    let mut asked = 0;
+    for method in methods.as_array().unwrap() {
+        let name = method["name"].as_str().unwrap();
+        if !name.starts_with("env.") || ["env.term.open", "env.term.input"].contains(&name) {
+            continue;
+        }
+        let here = local.call(name, given(&subs[0], &method["params"]));
+        let there = paired.call(name, given(&subs[1], &method["params"]));
+        for of in ["result", "error"] {
+            assert_eq!(there.get(of), here.get(of), "{name}");
+        }
+        asked += 1;
+    }
+    assert_eq!(asked, 22);
+    local.does("hosts.stop", at);
 }

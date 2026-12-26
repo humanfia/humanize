@@ -6,15 +6,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use hmz_daemon::host::{Host, answered};
+use hmz_daemon::host::{Board, Host, answered};
 use hmz_daemon::places::Places;
 use hmz_daemon::seam::Failure;
-use hmz_daemon::seam::agent::{AgentSession, Answer, Opened, Said, TurnRequest};
+use hmz_daemon::seam::agent::{AgentDriver, AgentSession, Answer, Opened, Said, TurnRequest};
 use hmz_daemon::seam::env::{EnvDriver, Placement};
 use hmz_daemon::seam::money::{Usage, UsageSink};
 use hmz_daemon::seam::run::{
-    ChatSpec, Chatting, Derived, EpicSpec, HeldEnv, Outcome, Outworlder, Person, Running, Runs,
-    Told,
+    ChatSpec, Chatting, Derived, EpicSpec, HeldEnv, LiveCall, Outcome, Outworlder, Person, Running,
+    Runs, Told, rooted,
 };
 use hmz_wire::harness::{Kept, NativeCommand};
 use serde_json::{Map, Value, json};
@@ -119,8 +119,14 @@ impl Running for Doing {
     fn kind(&self) -> &'static str {
         "flow"
     }
+    fn flow(&self) -> &str {
+        ""
+    }
     fn about(&self) -> Map<String, Value> {
         Map::new()
+    }
+    fn budget(&self) -> Option<Value> {
+        None
     }
     fn usage(&self) -> Usage {
         Usage::default()
@@ -132,6 +138,15 @@ impl Running for Doing {
         let held = self.held.lock().unwrap();
         held.iter().map(|one| one.0.clone()).collect()
     }
+    fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)> {
+        rooted(self.envs())
+    }
+    fn calls(&self) -> Vec<LiveCall> {
+        Vec::new()
+    }
+    fn board(&self) -> Option<Arc<Board>> {
+        None
+    }
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
         told.changed();
         *self.told.lock().unwrap() = Some(told);
@@ -141,6 +156,9 @@ impl Running for Doing {
     }
     fn stop(&self) {
         self.ends();
+    }
+    fn force(&self) {
+        self.stop();
     }
 }
 
@@ -173,6 +191,9 @@ impl AgentSession for Idle {
     async fn steer(&self, _: &str, _: bool) -> Result<(), Failure> {
         Ok(())
     }
+    async fn interject(&self, text: &str) -> Result<(), Failure> {
+        self.steer(text, true).await
+    }
     async fn keep(&self, _: &Path) -> Result<Kept, Failure> {
         unreachable!("it is not kept")
     }
@@ -184,6 +205,19 @@ impl AgentSession for Idle {
     }
     fn runs_at(&self) -> (String, String) {
         Default::default()
+    }
+    fn set_to(&self) -> String {
+        self.runs_at().0
+    }
+    fn forks(&self) -> bool {
+        false
+    }
+    fn copies(&self, _: &str) -> Arc<dyn AgentDriver> {
+        unreachable!("nothing is asked beside it")
+    }
+    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
+        let why = "what holds this session cannot be said";
+        Err(Failure::new("UnsupportedOperation", why))
     }
     fn interrupt(&self) {}
     async fn close(&self) {}

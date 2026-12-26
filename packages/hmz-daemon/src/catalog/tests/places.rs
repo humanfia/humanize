@@ -1,3 +1,5 @@
+use std::io;
+
 use super::*;
 use crate::catalog::names::{LOCAL, OFFICIAL, USER};
 use crate::catalog::source::Source;
@@ -180,7 +182,13 @@ fn every_flowverse_is_fetched_but_for_one_written_into() {
     verse(&theirs.0, "flows");
     let first = theirs.commit();
     // Written into as well, so that nothing outside this machine is asked for the official one.
-    for (name, edited) in [(OFFICIAL, true), ("clean", false), ("edited", true)] {
+    let all = [
+        (OFFICIAL, true),
+        ("clean", false),
+        ("edited", true),
+        ("committed", false),
+    ];
+    for (name, edited) in all {
         if name != OFFICIAL {
             let url = format!("git+{}", theirs.url());
             refers(&held.mine(name), &url, "flowverse");
@@ -194,9 +202,16 @@ fn every_flowverse_is_fetched_but_for_one_written_into() {
     let gone = format!("git+file://{}", held.at("nowhere").display());
     refers(&held.mine("aside"), &gone, "flowverse");
     let second = theirs.commit();
+    let own = Repository(named(&held, "committed").at);
+    own.write("mine", "mine");
+    let own = own.commit();
     held.catalog.fetch_every();
     let stands = |name: &str| git::standing(&named(&held, name).at);
-    assert_eq!(stands("clean"), second);
+    assert_eq!([stands("clean"), stands("committed")], [second, own]);
+    // Once more, over what a fetch and not a clone left.
+    let third = theirs.commit();
+    held.catalog.fetch_every();
+    assert_eq!(stands("clean"), third);
     assert_eq!([stands("edited"), stands(OFFICIAL)], [first.clone(), first]);
     assert!(!named(&held, "aside").fetched);
 }
@@ -229,6 +244,7 @@ fn what_is_no_flowverse_is_not_added_and_leaves_nothing() {
     for (url, name, why) in [
         ("  ".to_owned(), "", "no flowverse to add"),
         ("ftp://x.test/v".to_owned(), "", "is not git+<url>"),
+        ("git+http://x.test/v".to_owned(), "", "git+http is refused"),
         (
             "owner/repo".to_owned(),
             "",
@@ -297,6 +313,53 @@ fn what_cannot_be_fetched_says_why() {
     ] {
         has(held.catalog.fetch(name), why);
     }
+}
+
+/// One in an archive is had again as it is fetched, and what cannot be leaves the one there is.
+#[test]
+fn an_archive_is_downloaded_again_as_it_is_fetched() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let _within = runtime.enter();
+    let held = Fixture::new();
+    refers(
+        &held.mine("team"),
+        "https://u:tok@localhost:1/v.tar",
+        "flowverse",
+    );
+    let at = named(&held, "team").at;
+    fs::create_dir_all(at.parent().unwrap()).unwrap();
+    fs::write(&at, "before").unwrap();
+    assert!(named(&held, "team").fetched);
+    has(
+        held.catalog.fetch("team"),
+        "https://***@localhost:1/v.tar could not be downloaded: ",
+    );
+    assert_eq!(fs::read_to_string(&at).unwrap(), "before");
+}
+
+/// A flow kept in an archive is found by its id, and what only is called one is passed over.
+#[test]
+fn a_flow_in_an_archive_is_one_of_its_place() {
+    let held = Fixture::new();
+    fs::create_dir_all(held.mine("")).unwrap();
+    let file = fs::File::create(held.mine("x.zip")).unwrap();
+    let mut packed = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default();
+    packed.start_file(manifest::FILE, options).unwrap();
+    io::Write::write_all(&mut packed, flow_text("x", &["main"]).as_bytes()).unwrap();
+    packed.finish().unwrap();
+    fs::write(held.mine("junk.zip"), "no archive").unwrap();
+    let user = named(&held, USER);
+    let offers = held.catalog.offers(&user);
+    let names: Vec<&str> = offers.iter().map(|one| one.name.as_str()).collect();
+    assert_eq!(names, ["@user/x"]);
+    let at = held.catalog.within(&user, "x").unwrap();
+    let text = fs::read_to_string(at.join(manifest::FILE)).unwrap();
+    assert_eq!(text, flow_text("x", &["main"]));
+    let passed = held.catalog.flows_of(&user).skipped;
+    let passed: Vec<PathBuf> = passed.into_iter().map(|one| one.at).collect();
+    assert_eq!(passed, [held.mine("junk.zip")]);
+    assert_eq!(held.catalog.within(&user, "junk"), None);
 }
 
 #[test]

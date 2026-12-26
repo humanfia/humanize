@@ -26,13 +26,13 @@ import sys
 import tempfile
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.tui._internal import where
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
     from hmz.tui._internal.reach.link import Link
 
@@ -533,7 +533,8 @@ def _spawns(said: Sequence[str], seconds: float) -> None:
     `hmz-daemon` in a session of its own, which is what keeps a hangup from reaching it, with
     nothing to read and the daemon's log to write to. It says down a pipe that it is listening,
     or why it could not be, and this waits for that. It runs in this process's environment: the
-    daemon's first client's.
+    daemon's first client's. One installed with this client is told to run flows and drivers on
+    the Python this is, which are installed here too: there need be none beside it.
 
     Args:
       said: What it is, as `hmz-daemon` reads it before `--ready-fd` and the descriptor it says
@@ -546,6 +547,16 @@ def _spawns(said: Sequence[str], seconds: float) -> None:
     from hmz.tui._internal.reach import daemon as daemon_bin
 
     binary = daemon_bin.here()
+    # The daemon's directory is in the temporary directory, which the process started has to
+    # find where this one did.
+    env = {**os.environ, "TMPDIR": tempfile.gettempdir()}
+    # A program that has Python inside it says itself here, and runs nothing for the daemon.
+    if (
+        Path(sys.executable or "").name.lower().startswith("python")
+        and not env.get("HMZ_PYTHON")
+        and binary == daemon_bin.installed()
+    ):
+        env["HMZ_PYTHON"] = sys.executable
     reading, telling = os.pipe()
     try:
         # Before the process: one buffered here and not yet flushed would be written after
@@ -564,9 +575,7 @@ def _spawns(said: Sequence[str], seconds: float) -> None:
                 stderr=log,
                 pass_fds=(telling,),
                 start_new_session=True,
-                # The daemon's directory is in the temporary directory, which the process
-                # started has to find where this one did.
-                env={**os.environ, "TMPDIR": tempfile.gettempdir()},
+                env=env,
             )
         finally:
             os.close(log)

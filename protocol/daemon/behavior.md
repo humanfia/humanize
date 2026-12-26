@@ -154,21 +154,31 @@ WHEN a client invokes `epic.start` or `flows.check` with an optional `flow_env` 
 
 ### Requirement: REQ-DAEMON-011 Layer 1 hard-requirement validation for placement
 
-IF any candidate or selected binding for `flow_env`, an environment role, or an agent role fails a flow's declared driver, mixin, or resource hard requirements, THEN the daemon SHALL refuse placement with `ResourceUnmet` or `CapabilityMissing` before execution starts.
+IF the binding given or selected for `flow_env`, an environment role, or an agent role fails a flow's declared driver, mixin, or resource hard requirements, THEN the daemon SHALL refuse the start with a message naming the role and what is lacking, or, where bringing the environment up is what tells it, end the epic `refused`, with the `error` `ResourceUnmet` or `CapabilityMissing`, before its flow is called.
 
 #### Scenario: Refusing a machine that fails resource requirements
-- **GIVEN** a flow declaring `GPUEnvMixin` with `gpu_count = 2` and a candidate machine with `0` GPUs
-- **WHEN** placement evaluates that machine for `flow_env` or an environment role
-- **THEN** the daemon refuses placement with `ResourceUnmet` before running the flow
+- **GIVEN** a flow whose environment role `train` declares `GPUEnvMixin` with `gpu_count = 2`, and a machine with `0` GPUs given for it
+- **WHEN** the epic brings that environment up
+- **THEN** the epic ends `refused` before its flow is called, with `error` `ResourceUnmet` and a message that names `train`, the `2` GPUs it needs and the `0` there are
 
-#### Scenario: Refusing a machine or agent missing a declared capability
-- **GIVEN** a flow declaring a driver binding or mixin capability absent from the candidate binding
-- **WHEN** placement evaluates that candidate binding
-- **THEN** the daemon refuses placement with `CapabilityMissing` before running the flow
+#### Scenario: Refusing an agent missing a declared capability
+- **GIVEN** a flow whose agent role `worker` declares a mixin that the harness given for it does not support
+- **WHEN** a client calls `epic.start`
+- **THEN** it is answered with error `409` whose message names `worker`, the mixin and the harness, and no epic is made
+
+#### Scenario: Refusing an environment on another driver
+- **GIVEN** a flow whose environment role `box` is typed as the `docker` driver's own
+- **WHEN** a client calls `epic.start` with `envs: {"box": "ssh@lab/srv"}`
+- **THEN** it is answered with error `409` whose message names `box`, `docker` and `ssh`, and no epic is made
+
+#### Scenario: Refusing a machine missing a declared capability
+- **GIVEN** a flow whose environment role `box` declares a mixin that the machine given for it cannot serve
+- **WHEN** the epic brings that environment up
+- **THEN** the epic ends `refused` before its flow is called, with `error` `CapabilityMissing` and a message that names `box` and the mixin
 
 ### Requirement: REQ-DAEMON-012 Layer 2 flow defaults and opt-in auto-selection
 
-WHEN no explicit override is given for `flow_env`, an environment role, or an agent role, the daemon SHALL resolve the binding using flow soft defaults and auto-selection restricted exclusively to machines with `auto` set to `true` and default or opt-in nous.
+WHEN no explicit override is given for `flow_env` or an environment role, the daemon SHALL resolve the binding using flow soft defaults and auto-selection restricted exclusively to machines with `auto` set to `true`, and to the daemon's own machine for a `flow_env` that none of them will do for. No default fills an agent role: a start that leaves a required one unfilled is refused, naming the role.
 
 #### Scenario: Auto-selecting an opt-in machine when role binding is omitted
 - **GIVEN** a saved machine `machines.ssh.gpu-box` with `auto: true` that satisfies the flow's Layer 1 hard requirements
@@ -176,9 +186,24 @@ WHEN no explicit override is given for `flow_env`, an environment role, or an ag
 - **THEN** the daemon selects an eligible opt-in machine matching the flow's soft defaults and hard requirements
 
 #### Scenario: Excluding non-opt-in machines from auto-selection
-- **GIVEN** a saved machine `machines.ssh.prod-box` with `auto: false` or omitted `auto` and no other eligible machine
-- **WHEN** `epic.start` omits `flow_env` or an environment role binding requiring that machine's resources
-- **THEN** the daemon does not select `prod-box` and refuses placement with `ResourceUnmet`
+- **GIVEN** a saved machine `machines.ssh.prod-box` with `auto: false` or omitted `auto` and no other saved machine
+- **WHEN** `epic.start` omits the binding of a required environment role
+- **THEN** the daemon does not select `prod-box` and answers `409` with a message that names the role
+
+#### Scenario: No opted-in machine for the flow itself
+- **GIVEN** a flow that declares what its `flow_env` needs, which the daemon's own machine has, and no saved machine with `auto: true` that will do
+- **WHEN** `epic.start` omits `flow_env`
+- **THEN** the flow runs on the daemon's own machine
+
+#### Scenario: Nor the daemon's own machine
+- **GIVEN** a flow whose `flow_env` declares `gpu_count = 1`, no saved machine with `auto: true`, and a daemon's own machine with `0` GPUs
+- **WHEN** `epic.start` omits `flow_env`
+- **THEN** the epic ends `refused` before its flow is called, with `error` `ResourceUnmet`
+
+#### Scenario: An agent role nobody filled
+- **GIVEN** a flow whose required role `coder` declares `default_agent` `claude/opus:high`
+- **WHEN** `epic.start` gives no agent for `coder`
+- **THEN** the daemon answers `409` naming `coder` and the flow's `claude/opus:high`, and no agent is started
 
 ### Requirement: REQ-DAEMON-013 Layer 3 explicit override precedence with Layer 1 enforcement
 
@@ -190,9 +215,9 @@ WHEN a caller supplies an explicit `flow_env`, `-e`, or `-a` override, the daemo
 - **THEN** the daemon selects `prod-box` despite `auto: false`
 
 #### Scenario: Explicit override failing Layer 1 is refused without fallback
-- **GIVEN** an eligible `auto: true` machine exists and the caller explicitly passes `flow_env` pointing to a machine lacking required resources
-- **WHEN** `epic.start` validates placement
-- **THEN** the daemon refuses placement with `ResourceUnmet` or `CapabilityMissing` without falling back to auto-selection
+- **GIVEN** an eligible `auto: true` machine exists and the caller explicitly passes a machine lacking required resources
+- **WHEN** the epic brings that machine up
+- **THEN** the epic ends as REQ-DAEMON-011 says, with `error` `ResourceUnmet`, and no environment is brought up on the `auto: true` machine
 
 ### Requirement: REQ-DAEMON-014 Flow worker execution
 
@@ -590,9 +615,14 @@ WHEN clients call `epic.start` with `resume` naming one ended epic, the daemon S
 - **THEN** the daemon answers `409` with `data.unsaved` true and the epic is left as it was
 
 #### Scenario: Its record cannot be read
-- **GIVEN** an epic whose journal is damaged
+- **GIVEN** an ended epic whose record, `epic.jsonl`, cannot be read whole
 - **WHEN** a client resumes it
 - **THEN** the daemon answers `503` with `data.unreadable` true and the files are left as they were
+
+#### Scenario: Its saved progress cannot be read
+- **GIVEN** an ended epic whose record can be read and whose saved progress, `resume.jsonl`, is damaged
+- **WHEN** a client resumes it
+- **THEN** the daemon answers `409` saying that its saved progress cannot be read, with neither `data.unreadable` nor `data.unsaved`, and the files are left as they were
 
 ### Requirement: REQ-DAEMON-030 Line queue and steering
 
@@ -890,7 +920,7 @@ WHEN an attempt of a turn fails, the daemon SHALL take the turn again as the nou
 
 ### Requirement: REQ-DAEMON-044 Spending counted and limited
 
-WHEN a harness driver sends `turn.usage`, the daemon SHALL price it by the epic's price list, count it in place of the attempt's last one on the turn, its flow call and every call around it, and cancel the turn at once where a limit that is not graceful is reached.
+WHEN a harness driver sends `turn.usage`, the daemon SHALL price it by the epic's price list, count it in place of the attempt's last one on the turn, its flow call and every call around it, and cancel the turn at once where a limit that is not graceful is reached, on the turn or on any call around it, whatever a tighter graceful limit has left.
 
 #### Scenario: A limit reached in a turn
 - **GIVEN** a flow call with a `cost` limit that is not graceful
@@ -916,6 +946,172 @@ WHEN a harness driver sends `turn.usage`, the daemon SHALL price it by the epic'
 - **GIVEN** a turn whose driver process died
 - **WHEN** the flow reads the usage of its session
 - **THEN** `cost_complete` is false
+
+#### Scenario: A hard limit around a tighter graceful one
+- **GIVEN** an epic with a `cost` limit of 5 that is not graceful, and in it a flow call with a graceful `cost` limit of 1
+- **WHEN** one turn in that call brings what the epic spent to 5
+- **THEN** that turn's `turn.start` is cancelled and `agent.run` is answered with `CostExceeded`
+
+### Requirement: REQ-DAEMON-045 Lists fetched as the daemon starts
+
+WHEN the daemon has started to serve, the daemon SHALL fetch every flowverse nobody has edited and, unless `scan_harnesses` is `false`, ask every installed harness not asked before for its models, once, while it answers calls as it does otherwise.
+
+#### Scenario: A flow has a newer version
+- **GIVEN** an installed flow of a flowverse that has offered a newer version since it was last fetched
+- **WHEN** the daemon starts and the flowverse can be reached
+- **THEN** `flowverses.list` tells of the newer version, with no client having called `flowverses.fetch`
+
+#### Scenario: No network
+- **GIVEN** a flowverse that cannot be reached
+- **WHEN** the daemon starts
+- **THEN** it answers calls without waiting for the fetch
+- **AND** `flowverses.list` answers what was fetched last
+
+#### Scenario: A flowverse somebody edited
+- **GIVEN** a fetched flowverse whose files a person has changed
+- **WHEN** the daemon starts
+- **THEN** its files are as that person left them
+
+#### Scenario: The scan is turned off
+- **GIVEN** `scan_harnesses = false` in `settings.toml`, and an installed harness nobody has asked for its models
+- **WHEN** the daemon starts
+- **THEN** that harness is not asked
+
+### Requirement: REQ-DAEMON-046 Setup command of a package
+
+WHEN a format 1 package with an `[exec].setup` is installed or updated, the daemon SHALL run that command once in the copy to be installed, before the rename of REQ-DAEMON-042.
+
+#### Scenario: A package that is built
+- **GIVEN** a format 1 flow whose `[exec].setup` writes a program into its directory
+- **WHEN** a client installs it
+- **THEN** the installed flow holds that program
+
+#### Scenario: Setup fails
+- **GIVEN** an installed version of a package, and an update whose `[exec].setup` exits with status 1
+- **WHEN** a client updates it
+- **THEN** the daemon answers `400` with what the command wrote last, and the installed version is as it was
+
+#### Scenario: What it leaves cannot be moved
+- **GIVEN** an `[exec].setup` that writes a script whose first line names the directory it ran in
+- **WHEN** a client installs the package
+- **THEN** the daemon answers `400` naming that file, and installs nothing
+
+#### Scenario: What it is told
+- **GIVEN** a daemon whose environment holds `ANTHROPIC_API_KEY`
+- **WHEN** an `[exec].setup` runs
+- **THEN** its environment does not hold that variable
+
+#### Scenario: A driver whose setup leaves a link
+- **GIVEN** a driver package whose `[exec].setup` leaves a symbolic link in its directory
+- **WHEN** a client installs it
+- **THEN** the daemon answers `400` and installs nothing
+
+### Requirement: REQ-DAEMON-047 Repositories over protected connections only
+
+IF a flowverse, a flow or a driver is named by a `git+` URL, or a skill to be fetched by a URL, whose scheme is not `https`, `ssh` or `file`, THEN the daemon SHALL refuse it, naming the scheme, and start no `git`. A skill named as `<user>@<host>:<path>` is of the scheme `ssh`, and one named by a path of the scheme `file`.
+
+#### Scenario: Plain http
+- **WHEN** a client calls `envdrivers.install` with the source `git+http://example.com/driver`
+- **THEN** the daemon answers `400` naming `http`, and installs nothing
+
+#### Scenario: Over ssh with a key an agent holds
+- **GIVEN** a repository that only a key held by the user's ssh agent can read
+- **WHEN** a client calls `envdrivers.install` with its `git+ssh://` URL
+- **THEN** the driver is installed
+
+#### Scenario: A skill over plain http
+- **GIVEN** a flow with a role that names the skill `http://example.com/skills#one`
+- **WHEN** a client installs that flow, or starts an epic of it where it is not installed
+- **THEN** it is refused naming `http`, and no `git` is started for it
+
+#### Scenario: A flow installed before with such a skill
+- **GIVEN** an installed flow that names the skill `http://example.com/skills#one` and holds it since it was installed
+- **WHEN** a client starts an epic of it
+- **THEN** the agent of that role has the skill, and no `git` is started for it
+
+#### Scenario: A skill of a repository on this machine
+- **GIVEN** a role that names the skill `/srv/skills#one`, `/srv/skills` being a repository that holds `skills/one`
+- **WHEN** an epic of that flow starts
+- **THEN** the agent of that role has the skill
+
+#### Scenario: A skill of a private repository
+- **GIVEN** a role that names a skill by an `ssh://` URL or as `git@<host>:<path>#<skill>`, of a repository that only a key held by the user's ssh agent can read
+- **WHEN** an epic of that flow starts
+- **THEN** the agent of that role has the skill
+
+### Requirement: REQ-DAEMON-048 Hooks of a backed up tree
+
+WHEN the daemon pushes a backup, the daemon SHALL run no git hook that is held inside the tree backed up, whatever the user's git configuration names.
+
+#### Scenario: Hooks among the files of the repository
+- **GIVEN** a user whose `core.hooksPath` is a relative path, and a backup repository holding a `pre-push` at that path
+- **WHEN** a backup is pushed
+- **THEN** that `pre-push` is not run
+
+#### Scenario: A target that keeps large files by Git LFS
+- **GIVEN** a target whose `.gitattributes` has files kept by Git LFS, and `git-lfs` installed for the user
+- **WHEN** a backup with such a file is pushed and its `backed` record says `ok`
+- **THEN** the bytes of that file are on the server
+
+### Requirement: REQ-DAEMON-049 A dead runner's group killed once
+
+IF the record of a runner that died says `group_killed`, THEN the daemon SHALL send no signal to the process group of its number.
+
+#### Scenario: The daemon ended while it settled a runner
+- **GIVEN** a runner that died, whose record says `group_killed` true, and another program that has its number since
+- **WHEN** the next daemon starts
+- **THEN** it settles that runner's epics, and the other program runs on
+
+### Requirement: REQ-DAEMON-050 A backup given up leaves nothing at work
+
+IF the `git` of a backup is out of time or given up, THEN the daemon SHALL kill it and each descendant of it that is in its process group or in that of the epic's process.
+
+#### Scenario: A hook that never ends
+- **GIVEN** a backup target whose push runs a hook that starts a program and never ends
+- **WHEN** the time of that backup is over
+- **THEN** the epic's record says that the backup failed, and neither the hook nor that program is running
+
+### Requirement: REQ-DAEMON-051 Proxies named in small letters
+
+WHERE a proxy variable is set in small letters and not in capitals, the daemon SHALL take it as it takes the one in capitals for every `git` it starts, for the price list and for the news of releases.
+
+#### Scenario: Only the small name is set
+- **GIVEN** `https_proxy` naming a proxy, and none of the names in capitals set
+- **WHEN** a client calls `flowverses.fetch` for a `git+https://` flowverse
+- **THEN** the connection is asked of that proxy
+
+### Requirement: REQ-DAEMON-052 A saved sign-in of the user's for git
+
+WHEN the daemon starts `git` for a repository the user named, be it a backup target, a flow, a driver or a flowverse, the daemon SHALL hand it every variable that `effects.yaml` lists for a sign-in of git's, as it has it itself.
+
+#### Scenario: A sign-in in the desktop's keyring
+- **GIVEN** a backup target over `https` that asks for a sign-in, and a credential helper of the user's that answers only where `DBUS_SESSION_BUS_ADDRESS` is set as the daemon has it
+- **WHEN** an epic is backed up
+- **THEN** its `backed` record says `ok`
+
+#### Scenario: A program that answers for the password
+- **GIVEN** a private repository over `https` with a flow, and `GIT_ASKPASS` naming a program that answers with its password
+- **WHEN** a client installs that flow
+- **THEN** it is installed
+
+#### Scenario: What is no part of a sign-in
+- **GIVEN** a daemon with `AWS_SECRET_ACCESS_KEY` and `OPENAI_API_KEY` in its environment
+- **WHEN** it starts `git` for a backup
+- **THEN** that `git` has neither
+
+### Requirement: REQ-DAEMON-053 No sign-in for a host only a flow names
+
+IF a role of a flow names a skill of a repository, THEN the daemon SHALL start `git` for it without `GIT_ASKPASS`, `SSH_ASKPASS`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN` and `GIT_CONFIG_COUNT`, with `core.askPass` empty, and with `GH_TOKEN` and `GITHUB_TOKEN` only where the host is `github.com` or below `ghe.com`.
+
+#### Scenario: A server that asks for a password
+- **GIVEN** `GIT_ASKPASS`, or `core.askPass` in the user's git configuration, naming a program that answers any question with a token, no credential helper, and a flow that names a skill at `https://elsewhere.example/skills`, whose server asks for a password
+- **WHEN** a client installs that flow
+- **THEN** it is refused, and that server got no token
+
+#### Scenario: A private repository on GitHub
+- **GIVEN** `GH_TOKEN` set, `gh` as the user's credential helper for `https://github.com`, and a flow that names a skill in a private repository there which that token may read
+- **WHEN** a client installs that flow
+- **THEN** it is installed with that skill
 
 ## Invariants
 

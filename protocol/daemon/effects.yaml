@@ -1,11 +1,17 @@
 # ${NAME} is an environment variable; ${XDG_*_HOME} and ${TMPDIR} stand for their defaults
-# ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; /tmp) where unset.
+# ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; the first of /tmp,
+# /var/tmp and /usr/tmp that can be written to) where unset.
 # {source:name} is a value known only at run time: {settings:<key>} a key of settings.toml,
 # {env:...}, {flow:...}, {harness:...}, {account:...} what an env, a flow, a harness or an account names;
 # {flowverse:url} the url of a flowverse's hmz.toml or of a ref to a flowverse; {ref:url} the url of a ref
 # (`type = "ref"`) to a flow, an env driver or a harness driver; {env-driver:source} the source `envdrivers.install` names;
 # {harness-driver:source} the source `harnessdrivers.install` names;
 # {uv:index} a package index uv's own configuration (uv.toml, UV_INDEX_URL) names.
+# {git:helper} a program the user's own git configuration names; {git:lfs} the Git LFS server of a
+# backup target; {tls:ca} the certificates this system trusts, or SSL_CERT_FILE, SSL_CERT_DIR and, for git, GIT_SSL_CAINFO name.
+# {git:helper-socket} where a helper of git's asks: the desktop's keyring, at DBUS_SESSION_BUS_ADDRESS
+# or under ${XDG_RUNTIME_DIR}, git-credential-cache, under ${XDG_CACHE_HOME}, or gpg's agent.
+# {role:skill} the repository of a skill that a role of a flow names, by a URL or a path.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 # {route:tmpdir} is TMPDIR or /tmp on the destination of the ssh or WSL stdio carrier
 # in asyncapi.yaml. Its csh login file is unlinked before any exports are written.
@@ -62,9 +68,23 @@ filesystem:
     - ${XDG_DATA_HOME}/uv/python/**  # by `uv`: a Python it downloads for a remote flow worker, there
     - "{env-driver:source}/**"  # a directory or archive `envdrivers.install` names by its path
     - "{harness-driver:source}/**"  # a directory or archive `harnessdrivers.install` names by its path
+    - "{tls:ca}"
+    - /proc/  # Linux: the process table, listed for what is left of a closed terminal's session or of a dead flow worker, for what the git of a backup started, where that git is killed, and for a trace
+    - /proc/*/stat  # the same: each process's parent, group and state; for a trace, its processor time
+    - /proc/*/environ  # the same: of the processes in the group of this runner or of a flow worker it kills, whether HMZ_FLOW_CALLBACK is that worker's
+    - /proc/self/fd/*  # Linux: a socket whose path is too long for the system, through its directory held open
+    - /proc/stat  # for a trace: when the machine started, and its processor time
+    - /proc/*/cmdline  # for a trace: what a process is
+    - /proc/*/task/*/stat  # for a trace: the processor time of its threads
+    - /etc/localtime  # for a trace: a time written without its zone
+    - /usr/share/zoneinfo/**  # the same
+    - "{settings:prices}"  # a price list the settings name by its path
+    - "{settings:releases}"  # the same, for the news of releases
+    - "{role:skill}/**"  # by git: a repository on this machine a role names a skill of, cloned
   write:
     - "{route:tmpdir}/hmz-login.*"
     - ${XDG_CONFIG_HOME}/hmz/settings.toml
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.hmz-tmp  # what settings.toml is written as first, then renamed over it; deleted where that fails
     - ${XDG_DATA_HOME}/hmz/**
     - ${XDG_STATE_HOME}/hmz/**  # includes the one migration check and its status
     - ${XDG_RUNTIME_DIR}/hmz/**
@@ -101,6 +121,7 @@ filesystem:
     - "{env:path:parent}/.*.hmz-tmp"  # that temporary, where it could not be renamed over the file
     - "{env:path}"  # a file, link or directory a person removes, or moves elsewhere, in its panels
     - "{env:path}.part.gone.*/**"  # that directory moved aside, removed whole
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.hmz-tmp  # what settings.toml is written as first, then renamed over it; deleted where that fails
     - ${XDG_DATA_HOME}/hmz/**
     - ${XDG_CACHE_HOME}/hmz/archives/.*/**  # a flow archive half unpacked
     - ${XDG_CACHE_HOME}/hmz/envdrivers/.downloads/**  # an archive half downloaded
@@ -122,15 +143,22 @@ network:
     - https://{settings:prices}
     - https://o4511914126344192.ingest.us.sentry.io:443
     - git+https://github.com:443/humanfia/flowverse  # the official flowverse: git ls-remote, clone, fetch
-    - https://github.com:443/{owner}/{repo}  # a flow's repository, or a skill a flow names
+    - https://github.com:443/{owner}/{repo}  # a flow's repository
+    - "https://{role:skill}"  # by git: a skill a role names, cloned shallow, fetched
+    - "ssh://{role:skill}"
     - "git+https://{flowverse:url}"  # git+<repository> (ls-remote, shallow clone, fetch) or an https:// archive, downloaded through no proxy
+    - "git+ssh://{flowverse:url}"
     - "https://{flowverse:url}"
     - "git+https://{ref:url}"  # git+<repository> (ls-remote --tags, clone of the version installed) or an https:// archive
+    - "git+ssh://{ref:url}"
     - "https://{ref:url}"
     - "git+https://{flow:repository}"
+    - "git+ssh://{flow:repository}"
     - "git+https://{env-driver:source}"  # git+<repository> (ls-remote, clone) or an https:// archive, downloaded through no proxy
+    - "git+ssh://{env-driver:source}"
     - "https://{env-driver:source}"
     - "git+https://{harness-driver:source}"  # the same, for `harnessdrivers.install`
+    - "git+ssh://{harness-driver:source}"
     - "https://{harness-driver:source}"
     - https://pypi.org:443/simple/**  # by `uv` or `pip`, for the environment of a remote flow worker
     - https://files.pythonhosted.org:443/**  # the same
@@ -138,6 +166,7 @@ network:
     - "https://{uv:index}"  # by `uv`: an index its own configuration names
     - "git+https://{settings:backup}"  # each backup target
     - "git+ssh://{settings:backup}"  # the same, where its url is an ssh one
+    - "https://{git:lfs}"  # by git-lfs, for a backup
   listen:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/ai-*.sock
@@ -172,8 +201,42 @@ env:
     - NO_PROXY
     - USER
     - LOGNAME
+    - LANG  # handed to a package's [exec].setup
+    - LC_ALL
+    - LC_CTYPE
+    - HTTP_PROXY
+    - HTTPS_PROXY
+    - ALL_PROXY
+    - SSH_AUTH_SOCK  # handed to git, for ssh
+    - SSL_CERT_FILE
+    - SSL_CERT_DIR
+    - TZ  # for a trace: a time written without its zone
     # dynamic env var pattern: {harness:home-var} # each harness's home variable, as its driver's profile names it
     # dynamic env var pattern: {account:variables} # the variables the ways in of each harness name, an account's `env`
+    # http_proxy, https_proxy, all_proxy and no_proxy as well, which this file has no form for: git and what reads the prices and the news of releases take the names in small letters too
+    - GIT_SSL_CAINFO  # handed to git
+    - DBUS_SESSION_BUS_ADDRESS  # where the desktop's keyring answers; for a skill a flow names too, as those two and the next seven are
+    - GNUPGHOME  # by gpg and pass, under a credential helper
+    - PASSWORD_STORE_DIR
+    - GH_CONFIG_DIR  # by gh, as a credential helper
+    - GH_TOKEN  # the same; for a skill only where its repository is on github.com or below ghe.com
+    - GITHUB_TOKEN  # as GH_TOKEN
+    - GIT_CONFIG_GLOBAL  # which files git's settings are in
+    - GIT_CONFIG_SYSTEM
+    - GH_ENTERPRISE_TOKEN  # by gh, for any other host; this and the rest never for a skill
+    - GITHUB_ENTERPRISE_TOKEN
+    - GIT_ASKPASS  # a program that answers for a password
+    - SSH_ASKPASS  # the same, where GIT_ASKPASS is not set
+    - DISPLAY  # without which such a program does not start, though the desktop's wallet has the answer
+    - WAYLAND_DISPLAY
+    - XAUTHORITY
+    - GIT_CONFIG_COUNT  # how many of the next two there are
+    # dynamic env var pattern: GIT_CONFIG_KEY_{n} # a setting of git's
+    # dynamic env var pattern: GIT_CONFIG_VALUE_{n} # what it is set to
+    - GIT_AUTHOR_NAME  # whose a backup's commits are, this and the next three: for a backup alone
+    - GIT_AUTHOR_EMAIL
+    - GIT_COMMITTER_NAME
+    - GIT_COMMITTER_EMAIL
   write:
     # dynamic env var pattern: {login:variable} # importing the login environment for serve or the destination's connect
     # The caller's locations, including absent values, when importing the login environment.
@@ -199,6 +262,15 @@ env:
     - GIT_COMMITTER_EMAIL
     - GIT_ALLOW_PROTOCOL  # empty, for git looking at the workspace of a run imported here: no transport allowed
     - GIT_NO_LAZY_FETCH  # the same: nothing a partial clone left out fetched
+    - TERM  # in a terminal
+    - COLUMNS  # removed there
+    - LINES  # removed there
+    - GIT_DIR  # this and the next five: removed from git for a backup and for a run's own files
+    - GIT_WORK_TREE
+    - GIT_INDEX_FILE
+    - GIT_OBJECT_DIRECTORY
+    - GIT_COMMON_DIR
+    - GIT_NAMESPACE
 
 subprocess:
   exec:
@@ -209,14 +281,16 @@ subprocess:
     - rm  # unlink that file on its destination
     - getconf  # its PATH query supplies the standard search path on a csh/tcsh stdio destination
     - hmz-daemon  # itself: the detached daemon, and each `runner`, in a session of its own
-    - "{python}"  # `-Pm hmz.drivers`, the host of a format 0 or built-in driver; `-Pm hmz.flows.worker`, of a format 0 flow, for an epic or to ask what it declares; and `-Pc`, asking which release is installed now, and the version, implementation and platform `requires-python` and a driver's `site` go by
+    - "{python}"  # `-Pm hmz.drivers`, the host of a format 0 or built-in driver; `-Pm hmz.flows.worker`, of a format 0 flow, for an epic or to ask what it declares; and `-Pc` or `-BPc`, asking which release is installed now, and the version, implementation and platform `requires-python` and a driver's `site` go by, and to read a time in any wording dateparser reads
     - "{plugin:exec}"  # the [exec].command of a format 1 env driver, harness driver or flow
+    - "{plugin:setup}"  # the [exec].setup of a format 1 package, as it is installed, in the copy that is installed
     - "{env:argv}"  # in a `local` env: what a flow or a person runs there
     - coganchor  # the controller, for every other machine and every fence
     - "{harness:program}"  # `--version` alone, for a bundle's manifest; its driver's host starts it for a turn
     - env  # serve reads NUL-delimited exports, and a csh/tcsh stdio carrier starts a clean shell
     - git
     - ssh  # by `git`, for a repository or backup target reached over ssh
+    - "{git:helper}"  # by git: what the user's own configuration names: a credential helper, a filter such as git-lfs, and for a backup a hook, never one held in the tree that is backed up
     - uv  # `uv venv` and `uv pip install`, for a remote flow worker: there, through coganchor
     - python3  # `-m venv` and its pip, the same where that machine has no uv
     - nvidia-smi  # this machine's GPUs, where an environment here is asked for them
@@ -225,13 +299,15 @@ subprocess:
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock  # a flow runner dials it, says `runners.hello`, and redials once the daemon has gone
+    - unix://${SSH_AUTH_SOCK}  # by ssh, for git: the user's ssh agent
     - "pipe://hmz-daemon"  # readiness pipe for detached daemon and runner startup
     - "pipe://{python}"  # the standard input and output of a driver host
     - "pipe://plugin"  # the same, of a format 1 package's process
-    - signal://0  # to a runner's recorded pid: whether it still runs, nothing sent
-    - signal://SIGTERM  # to a runner's process group, not gone 20 s after it was closed
-    - signal://SIGKILL  # to the same, not gone 20 s after that; to what is left of the group of a runner that died; to a flow worker still there 20 s after it was told to stop; to a command given up in a `local` env
+    - signal://0  # to a runner's recorded pid, and to a command given up in a `local` env: whether it still runs, nothing sent; a runner is asked by pidfd_open(2) as well
+    - signal://SIGTERM  # to a runner's process group, not gone 20 s after it was closed; to the process group of a git or an [exec].setup given up or out of time
+    - signal://SIGKILL  # to the same, not gone 20 s after that; to what is left of the group of a runner that died; to a flow worker still there 20 s after it was told to stop, and to what it started in its own group and the runner's; to a command given up in a `local` env; to every process group of the session of a terminal closed or killed; to a program out of time or given up: the login shell, git, a Python asked what it has, a harness asked its version, wslpath, nvidia-smi, systemctl, and the coganchor controller that does not come up; to the process group of a driver process that answers no valid driver.hello; of a harness driver whose turn does not stop, or that is still there 20 s after its input ended; to what the git of a backup out of time or given up started that is in its process group or in that of the epic's process
     - signal://SIGHUP  # ignored
+    - "unix://{git:helper-socket}"  # by a credential helper, for git
 
 system:
   clock: true

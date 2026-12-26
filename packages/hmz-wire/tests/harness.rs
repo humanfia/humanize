@@ -385,6 +385,7 @@ fn driver_info() -> Value {
         "install": {"requirement": "acme>=1", "programless": true},
         "traces": true,
         "skills": false,
+        "counts": ["input", "output"],
     })
 }
 
@@ -434,6 +435,7 @@ fn samples() -> Vec<Sample> {
                 "final": true,
                 "said": "So far.",
                 "refusal": "between-turns",
+                "lost": true,
             }),
         ),
         sample::<ErrorData>(Schema("ErrorData"), json!({"kind": "NotFound"})),
@@ -525,6 +527,10 @@ fn samples() -> Vec<Sample> {
         sample::<Event>(Params(method::TURN_EVENT), event()),
         sample::<Event>(Params(method::TURN_EVENT), bare_event()),
         sample::<Charge>(Params(method::TURN_USAGE), charge()),
+        sample::<TurnProcess>(
+            Params(method::TURN_PROCESS),
+            json!({"session_id": "s", "turn_id": "t", "pid": 1}),
+        ),
         // The driver and what it answers of itself.
         sample::<DriverHelloParams>(
             Params(method::DRIVER_HELLO),
@@ -669,6 +675,23 @@ fn samples() -> Vec<Sample> {
                 "clis": [],
                 "sessions": null,
                 "prices": {},
+                "carry_on": kept(),
+                "regain": true,
+            }),
+        ),
+        sample::<SessionOpenParams>(
+            Params(method::SESSION_OPEN),
+            json!({
+                "session_id": "s",
+                "agent": bare_agent(),
+                "placement": bare_placement(),
+                "permission": bare_permission(),
+                "skills": [],
+                "hooks": [],
+                "tools": [],
+                "clis": [],
+                "sessions": null,
+                "prices": {},
             }),
         ),
         sample::<Nothing>(Answer(method::SESSION_OPEN), json!({})),
@@ -757,6 +780,14 @@ fn samples() -> Vec<Sample> {
             Params(method::SESSION_RECORD),
             json!({"session_id": "s", "conversation": "c1", "holder": null}),
         ),
+        sample::<SessionRecordParams>(
+            Params(method::SESSION_RECORD),
+            json!({"session_id": "s", "conversation": "c1", "holder": null, "harness": "env"}),
+        ),
+        sample::<SessionRecordParams>(
+            Params(method::SESSION_RECORD),
+            json!({"session_id": "s", "conversation": "c1", "holder": null, "harness": "local"}),
+        ),
         sample::<Nothing>(Answer(method::SESSION_RECORD), json!({})),
         // Blobs.
         sample::<BlobCreateParams>(
@@ -823,7 +854,12 @@ const METHODS: &[&str] = &[
     method::BLOB_CLOSE,
 ];
 
-const NOTIFICATIONS: &[&str] = &[method::RPC_CANCEL, method::TURN_EVENT, method::TURN_USAGE];
+const NOTIFICATIONS: &[&str] = &[
+    method::RPC_CANCEL,
+    method::TURN_EVENT,
+    method::TURN_USAGE,
+    method::TURN_PROCESS,
+];
 
 /// The schemas that have a type.
 const SCHEMAS: &[&str] = &[
@@ -1174,6 +1210,18 @@ fn what_the_document_does_not_allow_is_refused() {
             Schema("ErrorData"),
             json!({"kind": "SessionError", "refusal": "no_turn"}),
         ),
+        sample::<ErrorData>(
+            Schema("ErrorData"),
+            json!({"kind": "SessionError", "lost": null}),
+        ),
+        sample::<TurnProcess>(
+            Params(method::TURN_PROCESS),
+            json!({"session_id": "s", "turn_id": "t", "pid": 0}),
+        ),
+        sample::<SessionRecordParams>(
+            Params(method::SESSION_RECORD),
+            json!({"session_id": "s", "conversation": "c1", "holder": null, "harness": "auto"}),
+        ),
         sample::<Moment>(Schema("Moment"), json!({"hook": "turn_end"})),
         sample::<Moment>(
             Schema("Moment"),
@@ -1256,6 +1304,7 @@ fn the_words_are_the_documents() {
     let typed: BTreeMap<Vec<&str>, &str> = of![
         ErrorKind Trouble Refusal Format Seam Ways FenceBackend Strictness HarnessAt Preset Access
         HookKind Counting Billing EventKind Sigil How HolderKind Limit Side Whose Category Predicted
+        HarnessRan
     ]
     .into_iter()
     .collect();

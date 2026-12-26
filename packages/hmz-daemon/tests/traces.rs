@@ -5,6 +5,7 @@ mod common;
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -212,7 +213,36 @@ fn a_trace_looked_at_is_not_kept() {
     let named = trace["traceEvents"][0]["args"]["name"].as_str();
     assert_eq!(named, Some("ada · m · 2 sessions"));
     assert_eq!(home.held(), before);
+    // Written out for the one that reads it alone, it goes from the disk as its handle does.
+    let written = || fs::read_dir(home.env.tmp.path().join("cache/hmz/files")).unwrap();
+    assert_eq!(written().count(), 1);
     client.does("files.close", json!({"handle": traced["handle"]}));
+    assert_eq!(written().count(), 0);
+}
+
+/// REQ-DAEMON-038: a session logged in its CLI's own home, as one that went on there is, is in the
+/// trace with those kept in the epic, and one in both is read once.
+#[test]
+fn a_session_in_the_clis_own_home_is_in_the_trace() {
+    let home = Home::new();
+    let mut client = home.client();
+    let own = home.env.tmp.path().join(".logged");
+    let turn = |at: f64| action("turn", "turn 1", (at, at + 1.0), json!({}));
+    log(&own, "three", None, vec![turn(110.0)]);
+    log(&own, "one", None, vec![turn(10.0)]);
+    let mut record = fs::OpenOptions::new()
+        .append(true)
+        .open(home.epic().join("epic.jsonl"))
+        .unwrap();
+    let opened = json!({"event": "opened", "at": "2026-01-01T00:01:50+00:00", "agent": "ada",
+        "backend": "logged", "provider": "local", "session": "three", "name": "ada-two",
+        "where": ""});
+    writeln!(record, "{opened}").unwrap();
+    let traced = client.does("runs.traced", json!({"name": EPIC, "keep": false}));
+    let trace: Value = serde_json::from_slice(&whole(&mut client, &traced)).unwrap();
+    let mut held = sessions(&trace);
+    held.sort_unstable();
+    assert_eq!(held, ["logged:one", "logged:three", "logged:two"]);
 }
 
 /// REQ-DAEMON-038: a trace kept is under `traces/` of the epic, where `at` says, and is the one

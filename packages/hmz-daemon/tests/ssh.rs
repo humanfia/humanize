@@ -272,15 +272,14 @@ async fn environments(lab: &Lab) {
         "{why}"
     );
     let said = std::sync::Mutex::new(Vec::new());
-    let told = |one: String| said.lock().unwrap().push(one);
+    let told = |one: String, at: String| said.lock().unwrap().push((one, at));
     let need = Need::default();
     let moved = envs.open_for("ssh@moves/~/work", &need, &told);
     let env = within(moved).await.unwrap();
     assert_eq!(env.provider(), "box");
-    assert!(
-        said.lock().unwrap()[0].ends_with("; using ssh:box"),
-        "{said:?}"
-    );
+    let (line, at) = said.lock().unwrap().remove(0);
+    assert!(line.ends_with("; using ssh:box"), "{line}");
+    assert_eq!(at, "ssh@box/~/work");
     within(env.close()).await;
     let why = refused(&envs, "ssh@[-oProxyCommand=x]/work").await;
     assert_eq!(why.kind, "Refused", "{why}");
@@ -292,7 +291,10 @@ async fn environments(lab: &Lab) {
 
 /// `machines.*` of the daemon, which asks the driver what it finds there.
 fn checks(lab: &Lab) {
-    let env = IsolatedEnv::new();
+    let mut env = IsolatedEnv::new();
+    // Beneath the lab, which ends the controller started here by the record that is in it.
+    assert!(env.tmp.path().starts_with(lab.home.root.path()));
+    env.tmp.disable_cleanup(true);
     std::fs::create_dir_all(env.settings_toml().parent().unwrap()).unwrap();
     std::fs::copy(lab.home.places.settings_toml(), env.settings_toml()).unwrap();
     let mut daemon = env.cmd();
@@ -321,6 +323,34 @@ fn checks(lab: &Lab) {
     assert_eq!(there["reached"], true, "{there}");
     assert!(there["cpus"].as_f64().unwrap() > 0.0, "{there}");
     assert_eq!(there["home"].as_str(), lab.far.to_str());
+    // A directory there by its whole path, as a client goes from the home to what is above it.
+    let far = lab.far.to_str().unwrap();
+    std::fs::create_dir_all(lab.far.join("work/deep")).unwrap();
+    for (at, whole, holds) in [
+        ("", far, "work"),
+        ("~", far, "work"),
+        ("~/work", &format!("{far}/work"), "deep"),
+    ] {
+        let there = client.does("paths.list", json!({"env": "ssh@box", "at": at}));
+        assert_eq!(
+            (&there["at"], &there["whole"]),
+            (&json!(whole), &json!(whole))
+        );
+        let named = |name| json!({"name": name, "dir": true});
+        assert!(
+            there["entries"].as_array().unwrap().contains(&named(holds)),
+            "{there}"
+        );
+        let up = Path::new(whole).parent().unwrap().to_str().unwrap();
+        assert_eq!(there["up"], up);
+        let above = client.does("paths.list", json!({"env": "ssh@box", "at": up}));
+        assert_eq!(above["whole"], up);
+        let from = Path::new(whole).file_name().unwrap().to_str().unwrap();
+        assert!(
+            above["entries"].as_array().unwrap().contains(&named(from)),
+            "{above}"
+        );
+    }
     let there = client.does("machines.check", json!({"driver": "ssh", "name": "lost"}));
     assert_eq!(there["reached"], false, "{there}");
     let said = there["said"].as_str().unwrap();

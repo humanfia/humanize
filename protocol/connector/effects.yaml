@@ -15,6 +15,7 @@ filesystem:
   read:
     - ${XDG_RUNTIME_DIR}/hmz/daemon.json  # stdio: presence and protocol version check for local daemon
     - ${TMPDIR}/hmz-{uid}/daemon.json
+    - /proc/self/fd/*  # Linux: a daemon's socket whose path is too long for the system, through its directory held open
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # ice_servers (p2p) and route resolution (stdio)
     - ${XDG_DATA_HOME}/hmz/secrets.json  # read-only: secret presence, p2p rooms, signal keys, TLS 1.3 PSK verification
     - ${HOME}/.ssh/config  # stdio: when `--route ssh://...` is given
@@ -72,7 +73,6 @@ network:
 
 env:
   read:
-    - HUMANIZE_HOME
     - XDG_CONFIG_HOME
     - XDG_DATA_HOME
     - XDG_STATE_HOME
@@ -93,6 +93,7 @@ env:
     - HTTPS_PROXY
     - ALL_PROXY
     - NO_PROXY
+    # http_proxy, https_proxy, all_proxy and no_proxy, which this file has no form for: each read where the same name in capitals is not set
   write: []
 
 subprocess:

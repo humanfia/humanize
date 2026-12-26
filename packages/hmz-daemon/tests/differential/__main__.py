@@ -86,7 +86,7 @@ def run(case: cases.Case, left: str, right: str) -> tuple[str, str]:
         return "broke", traceback.format_exc()
     differs, said = "same", []
     for at, mine, theirs in differences(one, other):
-        meant = case.meant(at)
+        meant = case.meant(at, theirs)
         if meant is not None:
             said.append(f"  {at}: meant to differ: {meant}")
             continue
@@ -116,7 +116,12 @@ def main() -> int:
     if not chosen:
         parser.error("no such case")
     if asked.record:
-        for one in chosen:
+        # What reads the files another holds is recorded after it, and never left as it was.
+        names = {one.name for one in chosen}
+        chosen += [
+            one for one in cases.every() if one.reads in names and one.name not in names
+        ]
+        for one in sorted(chosen, key=lambda one: bool(one.reads)):
             if one.unrecorded:
                 print(f"skipped {one.name}: {one.unrecorded}")
                 continue

@@ -6,11 +6,14 @@ use proptest::prelude::*;
 use tokio::sync::Notify;
 
 use super::*;
+use crate::seam::env::EnvDriver;
 use crate::seam::money::{Counting, Usage};
 use crate::seam::run::{
     ChatSpec, Chatting, EpicSpec, HeldEnv, LiveCall, Outcome, Outworlder, Person, Running, Told,
     mono,
 };
+
+mod telling;
 
 /// A flow that goes until it is told to end, however it is stopped.
 pub(super) struct Flow {
@@ -52,8 +55,14 @@ impl Running for Flow {
     fn envs(&self) -> Vec<HeldEnv> {
         Vec::new()
     }
+    fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)> {
+        Vec::new()
+    }
     fn calls(&self) -> Vec<LiveCall> {
         lock(&self.calls).clone()
+    }
+    fn board(&self) -> Option<Arc<Board>> {
+        None
     }
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
         *lock(&self.told) = Some(told);
@@ -65,6 +74,9 @@ impl Running for Flow {
         if self.heeds {
             self.ends.notify_one();
         }
+    }
+    fn force(&self) {
+        self.stop();
     }
 }
 
@@ -224,8 +236,47 @@ async fn req_daemon_019_a_start_is_said_until_it_is_settled() {
     assert_eq!(starting(), json!([]));
 }
 
+/// REQ-DAEMON-019: how far a call is is said as its flow said it, as text where it is no finite
+/// number: null is of one that has said nothing.
+#[tokio::test(start_paused = true)]
+async fn req_daemon_019_how_far_a_call_is_is_said_whatever_it_is() {
+    let one = flow("attempt-1", false);
+    let far = |done: Option<f64>, total: Option<f64>| LiveCall {
+        done,
+        total,
+        ..LiveCall::default()
+    };
+    // A flow may count towards what it knows no end of, and may have said nothing.
+    *lock(&one.calls) = vec![
+        far(Some(1.0), Some(f64::INFINITY)),
+        far(Some(f64::NEG_INFINITY), Some(f64::NAN)),
+        far(Some(2.5), None),
+        far(None, None),
+    ];
+    let held = held("", [one.clone()]);
+    let (client, told) = held.attach(None);
+    held.starts(&client, "attempt-1").await;
+    tokio::time::sleep(TICK * 2).await;
+    let snapped = of(&told, "calls").pop().unwrap();
+    for calls in [&held.host.status()["calls"], &snapped["calls"]] {
+        let calls = calls.as_array().unwrap().iter();
+        let said: Vec<Value> = calls
+            .map(|one| json!([one["done"], one["total"]]))
+            .collect();
+        assert_eq!(
+            json!(said),
+            json!([
+                [1.0, "Infinity"],
+                ["-Infinity", "NaN"],
+                [2.5, null],
+                [null, null]
+            ])
+        );
+    }
+}
+
 /// REQ-DAEMON-019: the calls of every run still going are said, the oldest run's first, each
-/// naming the one it is of by its place among them all.
+/// naming the one it is of by its place among them all, and how far it says it is.
 #[tokio::test(start_paused = true)]
 async fn req_daemon_019_every_call_going_is_said() {
     // Of a run that keeps no journal, every call is told as 0.
@@ -241,7 +292,15 @@ async fn req_daemon_019_every_call_going_is_said() {
     };
     let (one, two) = (flow("attempt-1", false), flow("attempt-2", false));
     let now = mono();
-    *lock(&one.calls) = vec![call(1, 0, None, now), call(2, 0, Some(1), now)];
+    let done = |done, total, one| LiveCall {
+        done: Some(done),
+        total,
+        ..one
+    };
+    *lock(&one.calls) = vec![
+        done(7.0, Some(f64::INFINITY), call(1, 0, None, now)),
+        done(f64::NAN, None, call(2, 0, Some(1), now)),
+    ];
     *lock(&two.calls) = vec![
         call(1, 4, None, now),
         call(2, 5, Some(1), now),
@@ -270,6 +329,9 @@ async fn req_daemon_019_every_call_going_is_said() {
     };
     assert_eq!(each("parent"), json!([null, 0, null, 2, 3]));
     assert_eq!(each("id"), json!([0, 0, 4, 5, 6]));
+    // A number JSON has none for is said by its name.
+    assert_eq!(each("done"), json!([7.0, "NaN", null, null, null]));
+    assert_eq!(each("total"), json!(["Infinity", null, null, null, null]));
     assert_eq!(
         status["flows"],
         json!(["local/1", "local/2", "local/1", "local/2", "local/3"])

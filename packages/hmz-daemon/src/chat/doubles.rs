@@ -11,8 +11,9 @@ use hmz_wire::harness::{Kept, NativeCommand};
 use serde_json::{Map, Value};
 
 use crate::seam::Failure;
-use crate::seam::agent::{AgentSession, Answer, TurnRequest};
+use crate::seam::agent::{AgentDriver, AgentSession, Answer, TurnRequest};
 use crate::seam::env::{Command, Entry, EnvDriver, Hardware, Placement, Pty, Ran};
+use crate::seam::fake::FakeAgent;
 use crate::seam::money::{Usage, UsageSink};
 use crate::session::lock;
 
@@ -37,6 +38,9 @@ impl AgentSession for Fenced {
     async fn steer(&self, _: &str, _: bool) -> Result<(), Failure> {
         unserved()
     }
+    async fn interject(&self, text: &str) -> Result<(), Failure> {
+        self.steer(text, true).await
+    }
     async fn keep(&self, _: &Path) -> Result<Kept, Failure> {
         unserved()
     }
@@ -48,6 +52,15 @@ impl AgentSession for Fenced {
     }
     fn runs_at(&self) -> (String, String) {
         <(String, String)>::default()
+    }
+    fn set_to(&self) -> String {
+        self.runs_at().0
+    }
+    fn forks(&self) -> bool {
+        false
+    }
+    fn copies(&self, name: &str) -> Arc<dyn AgentDriver> {
+        FakeAgent::serving(name, &[], Vec::new())
     }
     async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
         self.0.clone()

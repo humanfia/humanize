@@ -99,6 +99,17 @@ impl Session {
         lock(&self.agent.line.sessions).retain(|one| !std::ptr::eq(one.as_ptr(), self));
     }
 
+    /// The conversation its next turn goes on from, and whether that is one yet to be forked.
+    pub fn goes_on_from(&self) -> (Option<Arc<dyn AgentSession>>, bool) {
+        let (inner, parent) = {
+            let state = lock(&self.state);
+            (state.inner.clone(), state.parent.clone())
+        };
+        let forked = parent.and_then(|one| lock(&one.0.state).inner.clone());
+        let forking = inner.is_none() && forked.is_some();
+        (inner.or(forked), forking)
+    }
+
     /// Refuses a fork whose parent has taken a turn since it was forked.
     fn is_fresh(&self, parent: &Self, turns: u64) -> Result<(), Failure> {
         let role = self.role();

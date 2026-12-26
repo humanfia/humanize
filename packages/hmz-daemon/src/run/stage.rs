@@ -11,20 +11,24 @@ use tokio::sync::{Semaphore, mpsc, watch};
 use super::bench::{Bench, flow};
 use super::doubles::Book;
 use super::epic::Epics;
-use crate::host::{Done, Host};
+use super::readied::Readied;
+use crate::host::{Board, Done, Host};
+use crate::lifecycle::telemetry;
 use crate::places::Places;
 use crate::seam::Failure;
+use crate::seam::env::EnvDriver;
 use crate::seam::flow::{Engine, Launch};
 use crate::seam::money::Usage;
 use crate::seam::run::{
-    ChatSpec, Chatting, EpicSpec, HeldEnv, Outcome, Outworlder, Person, Running, Runs, Told,
+    ChatSpec, Chatting, EpicSpec, HeldEnv, LiveCall, Outcome, Outworlder, Person, Running, Runs,
+    Told, apart, rooted,
 };
 use crate::session::lock;
 
 /// One run: loaded, and ending as the test has it end.
 pub struct Acting {
     pub launch: Launch,
-    /// How it ends, once a test has said.
+    /// How it ends, once a test has said: a failure of the kind `Panicked` is a panic.
     ends: watch::Sender<Option<Result<Outcome, Failure>>>,
     /// Whether it unwinds of itself as it is stopped.
     pub unwinds: bool,
@@ -34,6 +38,10 @@ pub struct Acting {
     pub asked: Mutex<Vec<&'static str>>,
     /// The environments it holds.
     pub held: Mutex<Vec<HeldEnv>>,
+    /// The flow calls going in it.
+    pub calling: Mutex<Vec<LiveCall>>,
+    /// More names than those of what it holds.
+    pub named: Mutex<Vec<(String, Arc<dyn EnvDriver>)>>,
 }
 
 impl Acting {
@@ -83,13 +91,31 @@ impl Running for Acting {
     fn envs(&self) -> Vec<HeldEnv> {
         lock(&self.held).clone()
     }
+    fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)> {
+        let mut roots = rooted(self.envs());
+        roots.extend(lock(&self.named).iter().cloned());
+        roots
+    }
+    fn calls(&self) -> Vec<LiveCall> {
+        lock(&self.calling).clone()
+    }
+    fn board(&self) -> Option<Arc<Board>> {
+        None
+    }
 
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
         lock(&self.asked).push("run");
         *lock(&self.told) = Some(told);
         let mut ends = self.ends.subscribe();
-        let said = ends.wait_for(Option::is_some).await.unwrap();
-        said.clone().unwrap()
+        apart(async move {
+            let said = ends.wait_for(Option::is_some).await.unwrap();
+            let said = said.clone().unwrap();
+            if let Err(why) = &said {
+                assert_ne!(why.kind, "Panicked", "{}", why.message);
+            }
+            said
+        })
+        .await
     }
     fn stop(&self) {
         self.stops("stop");
@@ -128,6 +154,8 @@ impl Engine for Stage {
             at: Mutex::default(),
             asked: Mutex::default(),
             held: Mutex::default(),
+            calling: Mutex::default(),
+            named: Mutex::default(),
         });
         lock(&self.loaded).push(run.clone());
         Ok(run)
@@ -141,6 +169,9 @@ struct Made(Epics);
 impl Runs for Made {
     fn chat(&self, _: ChatSpec, _: Arc<dyn Person>) -> Result<Arc<dyn Chatting>, Failure> {
         unreachable!("no chat is started here")
+    }
+    async fn readies(&self, spec: EpicSpec) {
+        self.0.readies(spec).await;
     }
     async fn epic(
         &self,
@@ -228,10 +259,11 @@ impl House {
             unwinds,
             refuses: Mutex::default(),
         });
-        let runs = Made(Epics {
+        let runs = Made(telemetry::watched(Epics {
             grounds: bench.grounds(&places),
             engine: stage.clone(),
-        });
+            readied: Readied::default(),
+        }));
         let workspace = root.path().canonicalize().unwrap();
         let workspace = workspace.to_string_lossy();
         let host = Host::new(places, &workspace, slot, Arc::new(runs));
@@ -308,10 +340,13 @@ pub fn bench() -> Arc<Bench> {
                 ]),
             ),
         ],
-        book: Book(vec![
-            ("fast", vec!["claude/opus:high", "codex/m"]),
-            ("slow", vec!["codex/n"]),
-        ]),
+        book: Book(
+            vec![
+                ("fast", vec!["claude/opus:high", "codex/m"]),
+                ("slow", vec!["codex/n"]),
+            ],
+            Vec::new(),
+        ),
         broken: vec!["broken"],
         ..Bench::default()
     })

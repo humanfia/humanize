@@ -200,8 +200,8 @@ struct State {
     claimed_lines: HashSet<String>,
     /// Whether the turn about to start is a line's own, and takes none said to the run at large.
     handed: bool,
-    /// How many turns wait to begin for a line that may be given back yet.
-    folding: usize,
+    /// The turns that wait to begin for a line that may be given back yet.
+    folding: Vec<lines::Waiting>,
 
     asides: Asides,
 
@@ -258,7 +258,7 @@ impl Host {
             saying: 0,
             claimed_lines: HashSet::new(),
             handed: false,
-            folding: 0,
+            folding: Vec::new(),
             asides: Asides::default(),
             alone: None,
             folded: false,
@@ -316,6 +316,11 @@ impl Host {
         let state = lock(&self.state);
         let shown = state.current.or(state.stopping).or(state.last)?;
         state.held.get(&shown)?.driven.running().at()
+    }
+
+    /// Moves on when [`Host::record`] may be another, and at whatever else a wait may be on.
+    pub fn changes(&self) -> watch::Receiver<u64> {
+        lock(&self.state).spoke.subscribe()
     }
 
     /// Does what one frontend asked, and answers it.
@@ -405,11 +410,11 @@ impl Host {
                 state.closed = true;
                 state.wakes();
             }
-            state.asides.lets_go(None);
+            let sides = state.asides.ends();
             let until = *state
                 .letting_go
                 .get_or_insert_with(|| Instant::now() + LETTING_GO);
-            (runs, until, state.asides.closed())
+            (runs, until, sides)
         };
         for one in runs {
             one.force();

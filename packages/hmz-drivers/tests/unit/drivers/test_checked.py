@@ -1,0 +1,148 @@
+"""Whether anything could hold an agent to a permission, asked before any session of it opens.
+
+What this machine can fence is stood in for, so that each says the same wherever it runs.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from hmz.coganchor import fence
+from hmz.drivers._internal.peer import Cancelled
+from hmz.drivers.harnessdriving import params
+from hmz.drivers.harnessdriving.checking import checked
+from tests.support.harness_here import scripted, serving
+from tests.support.harness_owner import BUILTIN
+from tests.support.harness_talk import agent, allowed, homed
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+CLOSED = {"preset": "workspace-write", "network": False}
+OPEN = {"preset": "workspace-write", "network": True}
+
+
+@pytest.fixture(autouse=True)
+def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A machine that fences nothing, and supervises nothing either."""
+
+    def none(**_: object) -> bool:
+        return False
+
+    monkeypatch.setattr(fence, "enforceable", none)
+    monkeypatch.setattr(fence, "landlocked", none)
+    return homed(tmp_path, monkeypatch, "claude", "qwen")
+
+
+def asks(
+    harness: str,
+    grant: dict[str, Any],
+    *,
+    dirs: tuple[str, ...] = ("/w/desk",),
+    root: Path | None = None,
+    said: dict[str, Any] | None = None,
+    **over: bool,
+) -> dict[str, Any]:
+    known = {"harness": harness, "model": "m", "effort": "", **(said or {})}
+    asked = {
+        "agent": agent(**known),
+        "permission": grant,
+        "dirs": list(dirs),
+        "elsewhere": False,
+        "fenceless": False,
+        "probe": True,
+        **over,
+    }
+    with serving(root or BUILTIN / harness, harness) as host:
+        return checked(
+            host.served, params.AgentCheck.model_validate(asked), Cancelled()
+        )
+
+
+def test_a_grant_held_nowhere_here_is_said_to_be_so_only_where_it_matters() -> None:
+    """REQ-HRNDRV-020."""
+    said = asks("claude", CLOSED)
+    assert "cannot be held to its permission on this machine" in said["unheld"]
+    assert said["prediction"] == {"holder": "start", "why": ""}
+    # Nothing asks it to be held, or it was not to be found out.
+    assert asks("claude", allowed())["unheld"] == ""
+    assert asks("claude", CLOSED, probe=False)["unheld"] == ""
+    # In one of the directories it may work in, its fence holds nothing.
+    assert asks("claude", OPEN, dirs=("/w/desk", "/"))["unheld"] == ""
+
+
+def test_a_grant_that_may_be_held_on_another_machine_waits_to_be_placed() -> None:
+    """REQ-HRNDRV-020."""
+    said = asks("claude", CLOSED, elsewhere=True)
+    assert said == {
+        **said,
+        "unheld": "",
+        "prediction": {"holder": "placement", "why": ""},
+    }
+
+    nowhere = asks("claude", CLOSED, elsewhere=True, fenceless=True)
+    here, elsewhere = nowhere["unheld"].split("; ", 1)[0], nowhere["unheld"]
+    assert "on this machine" in here
+    assert "every runtime it may be put on says its machines cannot fence" in elsewhere
+    assert nowhere["prediction"]["holder"] == "start"
+
+
+def test_a_harness_that_stays_here_is_asked_whether_it_could_be_supervised() -> None:
+    """One that keeps its own memory out only here never runs natively on the work's machine."""
+    said = asks("qwen", CLOSED, elsewhere=True)["unheld"]
+    assert "cannot be held to its permission on this machine" in said
+    assert "it is supervised on this machine" in said
+    # With its memory left as it is, it may run natively there.
+    left = asks("qwen", CLOSED, elsewhere=True, said={"memory": True})
+    assert left["unheld"] == ""
+
+
+def test_a_grant_a_cli_refuses_anywhere_says_why() -> None:
+    """REQ-HRNDRV-020, whatever machine fences it."""
+    said = asks(
+        "cursor-agent",
+        CLOSED,
+        root=BUILTIN / "cursor_agent",
+        elsewhere=True,
+        probe=False,
+    )
+    assert said["unheld"]
+    assert said["prediction"] == {"holder": "refused", "why": said["unheld"]}
+
+
+def test_a_harness_somebody_added_is_not_answered_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It may hold one grant and not another, which nothing here says before it opens."""
+    package = scripted(tmp_path / "added", monkeypatch)
+    said = asks("scripted", CLOSED, root=package, said={"model": "counted-one"})
+    assert said["unheld"] == ""
+    assert said["counting"] == "exact"
+
+
+def test_an_agent_no_fence_can_be_drawn_for_is_predicted_nothing_of(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Which is said as its session opens."""
+
+    def refuses(**_: object) -> object:
+        raise ValueError("no such scope")
+
+    monkeypatch.setattr(fence.Fence, "of", refuses)
+    said = asks("claude", CLOSED)
+    assert (said["unheld"], said["prediction"]) == ("", None)
+    assert said["counting"]
+
+
+def test_a_narrower_grant_that_would_hold_says_nothing_of_a_wider_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Where the network can be cut here and paths cannot be held, say."""
+
+    def nets(*, net: bool) -> bool:
+        return net
+
+    monkeypatch.setattr(fence, "enforceable", nets)
+    assert asks("claude", OPEN)["unheld"] == ""

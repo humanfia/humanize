@@ -241,6 +241,16 @@ fn named(machine: &Path) -> Result<String> {
     Ok(said.trim().to_owned())
 }
 
+/// What this machine is called: its host name, up to the first dot.
+pub fn machine_name() -> String {
+    let whole = nix::unistd::gethostname().unwrap_or_default();
+    up_to_a_dot(&whole.to_string_lossy()).to_owned()
+}
+
+fn up_to_a_dot(whole: &str) -> &str {
+    whole.split('.').next().unwrap_or("")
+}
+
 fn resolve_machine_dir() -> PathBuf {
     match runtime_dir() {
         Some(at) => at.join("hmz"),
@@ -331,7 +341,21 @@ fn write_beside(at: &Path, bytes: &[u8], mode: u32) -> Result<()> {
 
 /// Exclusive advisory `flock(2)` guard.
 pub struct FileLock {
-    _file: File,
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(dead_code, reason = "the lock is held for as long as it is open")
+    )]
+    file: File,
+}
+
+/// The whole of a file, for a record lock.
+#[cfg(target_os = "linux")]
+fn whole() -> libc::flock {
+    // SAFETY: plain numbers, of which none at all is right.
+    let mut whole: libc::flock = unsafe { std::mem::zeroed() };
+    whole.l_type = libc::F_WRLCK as libc::c_short;
+    whole.l_whence = libc::SEEK_SET as libc::c_short;
+    whole
 }
 
 impl FileLock {
@@ -348,7 +372,7 @@ impl FileLock {
         let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
         let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
         if rc == 0 {
-            Ok(Some(Self { _file: file }))
+            Ok(Some(Self { file }))
         } else {
             let err = std::io::Error::last_os_error();
             if err.raw_os_error() == Some(libc::EWOULDBLOCK) {
@@ -378,13 +402,143 @@ impl FileLock {
                 std::io::Error::last_os_error()
             );
         }
-        Ok(Self { _file: file })
+        Ok(Self { file })
+    }
+
+    /// Has the lock said to be this process's, which [`FileLock::owner`] tells. The `flock` is
+    /// held by a child that is not exec'd yet too, whatever becomes of this process, and a
+    /// record lock by no child. The process loses that one as it closes any descriptor of the
+    /// file: nothing of it may open the file again.
+    #[cfg(target_os = "linux")]
+    pub fn owns(&self) {
+        let whole = whole();
+        // SAFETY: a plain system call, on a descriptor open here and a record it reads.
+        let had = unsafe { libc::fcntl(self.file.as_raw_fd(), libc::F_SETLK, &raw const whole) };
+        if had < 0 {
+            let why = std::io::Error::last_os_error();
+            crate::lifecycle::logs(format_args!("the lock is not said to be this one's: {why}"));
+        }
+    }
+
+    /// Nothing says so but on Linux, where the two kinds of lock do not exclude each other.
+    #[cfg(not(target_os = "linux"))]
+    pub fn owns(&self) {}
+
+    /// The process that has said the lock of a file to be its own, and is there. Never asked by
+    /// one that has the lock.
+    #[cfg(target_os = "linux")]
+    pub fn owner(path: &Path) -> Option<i32> {
+        let file = File::open(path).ok()?;
+        let mut held = whole();
+        // SAFETY: a plain system call, on a descriptor open here and a record that is its own.
+        let asked = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETLK, &raw mut held) };
+        (asked == 0 && held.l_type != libc::F_UNLCK as libc::c_short).then_some(held.l_pid)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn owner(_path: &Path) -> Option<i32> {
+        None
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Writes what it finds where it runs: the test below runs it, with variables of its own.
+    #[test]
+    #[ignore = "run by the test below"]
+    fn says_where_the_places_are() {
+        let at = Places::resolve();
+        let all = [at.config, at.data, at.state, at.cache, at.machine];
+        let all = all.map(|one| one.to_string_lossy().into_owned());
+        fs::write("found", all.join("\n")).unwrap();
+    }
+
+    /// The directories of a process are in the bases the variables name, where those are whole
+    /// paths, and else where the home has them; and the machine's own is in the runtime
+    /// directory, or, where that is none, under the user's number in the temporary one.
+    #[test]
+    fn the_places_are_where_the_variables_say_and_else_in_the_home() {
+        let root = tempfile::tempdir().unwrap();
+        let at = |name: &str| root.path().join(name).to_string_lossy().into_owned();
+        for one in ["run", "tmp"] {
+            fs::create_dir(root.path().join(one)).unwrap();
+        }
+        let bases = ["CONFIG", "DATA", "STATE", "CACHE"].map(|one| format!("XDG_{one}_HOME"));
+        let resolves = |base: Option<&dyn Fn(&str) -> String>, runtime: Option<&str>| {
+            let mut again = std::process::Command::new(env::current_exe().unwrap());
+            again
+                .args([
+                    "--ignored",
+                    "--exact",
+                    "places::tests::says_where_the_places_are",
+                ])
+                .current_dir(root.path())
+                .env_clear()
+                .env("HOME", at("home"))
+                .env("TMPDIR", at("tmp"));
+            for one in &bases {
+                if let Some(base) = base {
+                    again.env(one, base(one));
+                }
+            }
+            if let Some(runtime) = runtime {
+                again.env("XDG_RUNTIME_DIR", runtime);
+            }
+            let ran = again.output().unwrap();
+            assert!(ran.status.success(), "{ran:?}");
+            let found = fs::read_to_string(at("found")).unwrap();
+            fs::remove_file(at("found")).unwrap();
+            found.lines().map(ToOwned::to_owned).collect::<Vec<_>>()
+        };
+        let beside = at(&format!("tmp/hmz-{}", nix::unistd::getuid()));
+        let homes = ["config", "local/share", "local/state", "cache"];
+        let homes = homes.map(|one| at(&format!("home/.{one}/hmz")));
+        let of_home = |machine: &str| [&homes[..], &[machine.to_owned()]].concat();
+        for base in [None, Some(""), Some("relative/base")] {
+            let base = base.map(|base| move |_: &str| base.to_owned());
+            let base = base.as_ref().map(|one| one as &dyn Fn(&str) -> String);
+            for runtime in [None, Some(""), Some("run"), Some(&*at("none"))] {
+                assert_eq!(resolves(base, runtime), of_home(&beside), "{runtime:?}");
+            }
+        }
+        assert_eq!(resolves(None, Some(&at("run"))), of_home(&at("run/hmz")));
+        let named = resolves(Some(&|one| at(one)), None);
+        let bases = bases.each_ref().map(|one| at(&format!("{one}/hmz")));
+        assert_eq!(named, [&bases[..], &[beside]].concat());
+    }
+
+    /// openrpc.json, `session.hello`, `machine`: the domain a host name may say after it is none
+    /// of the name.
+    #[test]
+    fn a_machine_is_called_by_its_name_up_to_the_first_dot() {
+        for (whole, name) in [
+            ("lab", "lab"),
+            ("lab.example.com", "lab"),
+            ("a-b.c", "a-b"),
+            ("", ""),
+        ] {
+            assert_eq!(up_to_a_dot(whole), name);
+        }
+        let whole = nix::unistd::gethostname().unwrap();
+        assert_eq!(machine_name(), up_to_a_dot(&whole.to_string_lossy()));
+    }
+
+    /// openrpc.json, `epic.start`: a workspace of no folder is a new directory each time, for
+    /// its user alone.
+    #[test]
+    fn a_folderless_workspace_is_new_and_private() {
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
+        let made = [(); 2].map(|()| places.nofolder().unwrap());
+        assert_ne!(made[0], made[1]);
+        for one in &made {
+            let found = fs::symlink_metadata(one).unwrap();
+            assert!(found.is_dir());
+            assert_eq!(found.mode() & 0o777, 0o700, "{one}");
+        }
+    }
 
     #[test]
     fn a_file_that_cannot_be_put_in_place_leaves_nothing_beside_it() {
@@ -427,6 +581,30 @@ mod tests {
         fs::rename(&places.machine, &elsewhere).unwrap();
         std::os::unix::fs::symlink(&elsewhere, &places.machine).unwrap();
         refused();
+    }
+
+    /// openrpc.json, `session.hello`, `daemon`: however many name a machine directory at once,
+    /// it has the name of one of them, which all are told, and nothing is left beside it.
+    #[test]
+    fn a_machine_directory_named_by_many_at_once_has_one_name() {
+        for _ in 0..50 {
+            let root = tempfile::tempdir().unwrap();
+            let at = root.path().join("hmz");
+            let begins = std::sync::Barrier::new(8);
+            let names: Vec<String> = std::thread::scope(|scope| {
+                let naming = [(); 8].map(|()| {
+                    scope.spawn(|| {
+                        begins.wait();
+                        named(&at).unwrap()
+                    })
+                });
+                naming.map(|one| one.join().unwrap()).into()
+            });
+            let kept = fs::read_to_string(at.join("name")).unwrap();
+            assert!(!kept.trim().is_empty());
+            assert!(names.iter().all(|one| one == kept.trim()), "{names:?}");
+            assert_eq!(fs::read_dir(&at).unwrap().count(), 1);
+        }
     }
 
     #[test]

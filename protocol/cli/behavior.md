@@ -142,6 +142,38 @@ WHEN `hmz run` is invoked with `-e ROLE=SPEC` targeting a flow's `LocalEnv` role
 - **WHEN** `hmz run -f demo -e local=ssh@box1/a -e local=ssh@box2/b "run task"` is executed
 - **THEN** the CLI writes a usage diagnostic to `stderr` and exits with status `2`
 
+### Requirement: REQ-CLI-011 Python of a daemon it starts
+
+WHEN a command starts this machine's daemon, installed with the Python that the command runs on, and `HMZ_PYTHON` is not set, the CLI SHALL start it with `HMZ_PYTHON` naming that Python.
+
+#### Scenario: Installed for one user
+- **GIVEN** `hmz-daemon` and the packages of Humanize installed by `pip install --user`, `HMZ_PYTHON` not set, and no daemon running
+- **WHEN** `hmz run` is given a flow of format 0
+- **THEN** the flow runs
+
+#### Scenario: Named by the user
+- **GIVEN** `HMZ_PYTHON` set to a Python of the user's choice, and no daemon running
+- **WHEN** a command starts the daemon
+- **THEN** that daemon has `HMZ_PYTHON` as the user set it
+
+### Requirement: REQ-CLI-012 Connectors end with hmz serve
+
+WHERE the system is Linux, the connectors that `hmz serve` started SHALL end when that `hmz serve` ends, by whatever cause.
+
+#### Scenario: hmz serve is killed
+- **GIVEN** `hmz serve` with a `tcp` connector listening on a port
+- **WHEN** `hmz serve` is sent `SIGKILL`
+- **THEN** the connector ends, and another `hmz serve` can listen on that port
+
+### Requirement: REQ-CLI-013 Routes of kind p2p through the connector
+
+WHEN a route of kind `p2p` is dialled, the CLI SHALL leave finding the daemon and the connection to it to `hmz-connector`, and open no connection of its own for it.
+
+#### Scenario: What the program itself connects to
+- **GIVEN** a daemon that is reached by `p2p` alone
+- **WHEN** a command is run on it
+- **THEN** the daemon answers, and every connection that leads off this machine is one of `hmz-connector`'s
+
 ## Invariants
 
 ### Invariant: INV-CLI-001 Stdout data purity

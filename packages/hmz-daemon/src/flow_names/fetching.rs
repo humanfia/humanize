@@ -9,6 +9,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::naming::plain;
 use crate::catalog::{git, offloaded};
+use crate::epic::whole;
 use crate::places::{Places, ensure_private_dir};
 use crate::seam::Failure;
 
@@ -53,10 +54,18 @@ impl Pins {
 /// it where there is none: in a temporary directory everybody shares, one is somebody else's way
 /// of handing this user a checkout to trust.
 fn owned(machine: &Path) -> io::Result<()> {
-    if !machine.exists() {
-        ensure_private_dir(machine).map_err(io::Error::other)?;
+    if !machine.exists()
+        && let Err(why) = ensure_private_dir(machine)
+    {
+        match why.downcast_ref::<io::Error>() {
+            // Something is there that is no directory: a link that leads nowhere, say.
+            Some(why) if why.kind() == io::ErrorKind::AlreadyExists => {}
+            Some(why) => return Err(io::Error::other(whole(why, machine))),
+            None => return Err(io::Error::other(why)),
+        }
     }
-    let found = std::fs::symlink_metadata(machine)?;
+    let found = std::fs::symlink_metadata(machine);
+    let found = found.map_err(|why| io::Error::other(whole(&why, machine)))?;
     let is_mine = found.is_dir() && found.uid() == nix::unistd::geteuid().as_raw();
     if is_mine && found.mode() & 0o022 == 0 {
         return Ok(());

@@ -8,9 +8,8 @@ use serde_json::{Map, Value, json};
 use super::budget;
 use crate::harness::spec::{AUTO, parted};
 use crate::store::backups;
-use crate::store::document::resent;
 use crate::store::machines::spelled;
-use crate::store::settings::table;
+use crate::store::settings::{restored, table};
 
 /// Whether a word is a harness's name.
 type Known<'a> = &'a dyn Fn(&str) -> bool;
@@ -178,10 +177,11 @@ impl SetUp {
         let mut kept = Map::new();
         kept.insert("agents".into(), Value::Object(self.agents.clone()));
         for name in ["envs", "params", "budget"] {
-            let one = match self.under.get(name) {
-                Some(one) => resent(one.clone(), &was[name]),
-                None => was[name].clone(),
-            };
+            let given = self.under.get(name);
+            let one = given.map_or_else(
+                || was[name].clone(),
+                |one| restored(one.clone(), &was[name]),
+            );
             if one.as_object().is_some_and(|one| !one.is_empty()) {
                 kept.insert(name.into(), one);
             }
@@ -210,5 +210,31 @@ impl SetUp {
             kept.insert("backup".into(), json!(once));
         }
         flows.insert(flow.to_owned(), Value::Object(kept));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_no_agent_is_none() {
+        let known = |name: &str| name == "claude";
+        let agents =
+            |given: Value| shown(&json!({"agents": {"a": given}}), &known)["agents"].clone();
+        assert_eq!(agents(json!("claude/m")), json!({"a": "claude/m:auto"}));
+        for given in [
+            json!(null),
+            json!(1),
+            json!({"b": 1}),
+            json!([1]),
+            json!([null]),
+            // No harness's name, nor what a nous may be called.
+            json!("2fast"),
+            json!("smart@work"),
+            json!("smart:high"),
+        ] {
+            assert_eq!(agents(given.clone()), json!({}), "{given}");
+        }
     }
 }

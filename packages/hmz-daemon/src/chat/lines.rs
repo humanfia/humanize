@@ -135,5 +135,9 @@ mod tests {
         let said = resolve("!ls -l", &catalog, &[], "native", true);
         assert_eq!((said.name.as_str(), said.rest.as_str()), ("", "ls -l"));
         assert_eq!(resolve("/nope", &[], &[], "native", true).kind, Kind::Prose);
+        // In the harness's words, of what it serves itself alone.
+        let shell = [entry(Sigil::Bang, "", How::Refuse)];
+        let said = resolve("!ls", &shell, &[], "native", true).kind;
+        assert_eq!(said, Kind::Refused("about it".into()));
     }
 }

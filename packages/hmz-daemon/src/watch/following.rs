@@ -4,6 +4,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use hmz_wire::flow::Num;
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 
@@ -123,14 +124,11 @@ impl Following {
         tokio::spawn(async move {
             loop {
                 let over = tokio::time::timeout(EVERY, counting.over.cancelled()).await;
-                // Once more as it ends, for what the last turn wrote on its way out.
                 if over.is_ok() {
-                    tally.asks_again();
+                    // Once more, for what the last turn wrote on its way out.
+                    return tally.ends(&*logs, &counting.bill, mono).await;
                 }
                 tally.reads(&*logs, &counting.bill, mono).await;
-                if over.is_ok() {
-                    return;
-                }
             }
         });
     }
@@ -227,7 +225,7 @@ impl Following {
         let spent = spending.iter().map(|one| {
             json!({
                 "model": one.model, "tokens": one.tokens, "rate": tenths(one.rate),
-                "dollars": one.dollars.map(finite), "money": one.dollars.map_or(String::new(), |one| spelled(one, true)),
+                "dollars": one.dollars.map(Num), "money": one.dollars.map_or(String::new(), |one| spelled(one, true)),
                 "kinds": one.kinds,
             })
         });
@@ -271,15 +269,6 @@ impl Drop for Following {
     }
 }
 
-/// A sum of money as every message says one.
-fn finite(dollars: f64) -> Value {
-    if dollars.is_finite() {
-        json!(dollars)
-    } else {
-        json!("Infinity")
-    }
-}
-
 /// Counts what a turn spent, by the model it was spent on.
 fn spends(state: &mut State, said: &Value, agent: &str, session: Option<&str>, now: f64) {
     let counted = |of: &Map<String, Value>| -> Vec<(String, f64)> {
@@ -317,6 +306,10 @@ fn spends(state: &mut State, said: &Value, agent: &str, session: Option<&str>, n
         lock(&state.bill).told(&model, count, kinds, now);
     }
 }
+
+#[cfg(test)]
+#[path = "failing_tests.rs"]
+mod failing;
 
 #[cfg(test)]
 #[path = "following_tests.rs"]

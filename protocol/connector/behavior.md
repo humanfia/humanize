@@ -91,6 +91,39 @@ WHEN `hmz-connector tcp` or `hmz-connector p2p` receives `SIGINT` or `SIGTERM`, 
 - **WHEN** `SIGTERM` is delivered to the process
 - **THEN** the connector closes its listeners and active carriers and exits with status `0`
 
+### Requirement: REQ-CON-007 Sockets with long paths
+
+WHERE the system is Linux, the connector SHALL reach a daemon's socket whatever the length of its path.
+
+#### Scenario: A deep machine directory
+- **GIVEN** a daemon whose socket has a path of 150 bytes
+- **WHEN** `hmz-connector stdio` is started with the same environment
+- **THEN** it reaches that daemon
+
+### Requirement: REQ-CON-008 Proxies named in small letters
+
+WHERE a proxy variable is set in small letters and not in capitals, the connector SHALL take it for every signaling medium as it takes the one in capitals, but leave aside, with one line of warning, one that names neither an `http` nor an `https` proxy.
+
+#### Scenario: Only the small name is set
+- **GIVEN** `https_proxy` naming a proxy, and none of the names in capitals set
+- **WHEN** `hmz-connector` looks for the other side over nostr, WebTorrent and IPFS
+- **THEN** each of its `https` and `wss` connections is asked of that proxy
+
+#### Scenario: Both names are set
+- **GIVEN** `HTTPS_PROXY` and `https_proxy` naming two proxies
+- **WHEN** such a connection is made
+- **THEN** it is asked of the one `HTTPS_PROXY` names
+
+#### Scenario: A small name of a socks proxy
+- **GIVEN** `all_proxy=socks5://127.0.0.1:1080` and no other proxy variable set
+- **WHEN** `hmz-connector` looks for the other side over nostr, WebTorrent and IPFS
+- **THEN** its connections go straight, and its log has one line of warning that names `all_proxy` and not its value
+
+#### Scenario: A socks proxy named in capitals
+- **GIVEN** `ALL_PROXY=socks5://127.0.0.1:1080` and no other proxy variable set
+- **WHEN** a connection of nostr, WebTorrent or IPFS is to be made
+- **THEN** it is refused, saying that only http and https proxies are supported, and none goes straight
+
 ## Invariants
 
 ### Invariant: INV-CON-001 Stdout framing integrity

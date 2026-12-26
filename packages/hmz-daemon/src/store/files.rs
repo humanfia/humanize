@@ -377,6 +377,20 @@ mod tests {
         std::fs::read_dir(root.path().join("files")).map_or(0, Iterator::count)
     }
 
+    /// What a handle carries is in a directory nobody else can look into.
+    #[test]
+    fn a_scratch_directory_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_root, _clock, store) = store();
+        let held = store.scratch().unwrap();
+        let name = held.path().file_name().unwrap().to_str().unwrap();
+        assert!(name.len() > 4 && name.starts_with("hmz."), "{name}");
+        for one in [held.path(), held.path().parent().unwrap()] {
+            let mode = one.metadata().unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700, "{}", one.display());
+        }
+    }
+
     /// REQ-DAEMON-035: a handle lasts as long as it is used, and ten minutes more.
     #[tokio::test]
     async fn a_handle_unused_is_gone() {

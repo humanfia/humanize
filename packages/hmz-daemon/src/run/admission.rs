@@ -2,6 +2,7 @@
 //! the same of it, through [`check`].
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use hmz_wire::flow::FlowSpec;
@@ -19,7 +20,9 @@ use super::roles::{Agents, Binding, labelled, openable, refused};
 use super::routes::Routes;
 use super::setting::{Settings, Strict, backup};
 use super::specs::EnvSpec;
+use super::waking::beside;
 use crate::flow::Ready;
+use crate::flow_names::refs::unprotected;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
 use crate::seam::flow::{Admitted, Found, Launch};
@@ -82,18 +85,18 @@ pub struct Admission {
     pricing: Mutex<()>,
 }
 
-/// Every nous agents were given, as they were spelled.
-pub fn roots(agents: Option<&Value>) -> Vec<String> {
-    let given = agents.and_then(Value::as_object).into_iter().flatten();
-    let each = given.flat_map(|(_, said)| match said {
-        Value::Array(all) => all.iter().collect(),
-        one => vec![one],
-    });
-    each.filter_map(Value::as_str).map(str::to_owned).collect()
-}
-
 fn object(said: Option<&Value>) -> Map<String, Value> {
     said.and_then(Value::as_object).cloned().unwrap_or_default()
+}
+
+/// How a flow is asked what it declares.
+#[derive(Clone, Copy)]
+enum Asks<'a> {
+    /// In the worker its epic runs in, where that is in the workspace.
+    Stays,
+    Afresh,
+    /// As it said when it was checked last, where nothing seen has changed since, which sets this.
+    Again(&'a AtomicBool),
 }
 
 /// A flow that cannot be found, loaded or called so, as a start is refused.
@@ -111,7 +114,7 @@ impl Admission {
         workspace: &Path,
         said: Map<String, Value>,
     ) -> Result<Self, Failure> {
-        Self::admits(grounds, workspace, said, false).await
+        Self::admits(grounds, workspace, said, Asks::Afresh).await
     }
 
     /// The same, of an epic that starts here: it runs in the worker its flow was asked in, where
@@ -121,14 +124,14 @@ impl Admission {
         workspace: &Path,
         said: Map<String, Value>,
     ) -> Result<Self, Failure> {
-        Self::admits(grounds, workspace, said, true).await
+        Self::admits(grounds, workspace, said, Asks::Stays).await
     }
 
     async fn admits(
         grounds: Grounds,
         workspace: &Path,
         said: Map<String, Value>,
-        starts: bool,
+        asks: Asks<'_>,
     ) -> Result<Self, Failure> {
         let named = said
             .get("flow")
@@ -139,16 +142,22 @@ impl Admission {
         let found = found.map_err(turned_down)?;
         let params = object(said.get("params"));
         let declares = &grounds.declares;
-        let asked = if starts {
-            declares.stays(&found, params).await
-        } else {
-            declares.both(&found, params).await.map(|both| (both, None))
+        let asked = match asks {
+            Asks::Stays => declares.stays(&found, params).await,
+            Asks::Afresh => declares.both(&found, params).await.map(|both| (both, None)),
+            Asks::Again(told) => match declares.told(&found, &params).await {
+                Some(both) => {
+                    told.store(true, Ordering::Relaxed);
+                    Ok((both, None))
+                }
+                None => declares.both(&found, params).await.map(|both| (both, None)),
+            },
         };
         let ((spec, params), ready) = asked.map_err(turned_down)?;
         let settings = Settings::read(&grounds.places);
         let machines = Machines::of(&settings.held);
         // Read once: a nous written meanwhile is the next run's.
-        let book = grounds.books.read(&roots(said.get("agents"))).await?;
+        let book = grounds.books.read()?;
         let binding = Binding {
             workspace,
             named: &named,
@@ -159,7 +168,7 @@ impl Admission {
             machines: &machines,
         };
         let (flow_env, mut others) = binding.flow_env(said.get("flow_env"))?;
-        let agents = binding.agents(&object(said.get("agents")))?;
+        let agents = binding.agents(&object(said.get("agents"))).await?;
         let (envs, more) = binding.envs(&object(said.get("envs")))?;
         others.extend(more);
         let ready = ready.filter(|_| flow_env.is_none());
@@ -205,10 +214,11 @@ impl Admission {
         let mut own = Vec::new();
         for (_, role, agent) in labelled(&agents, &spec) {
             let check = Check {
+                role: agent.role.clone(),
                 at: turn(agent),
                 strictness: strict.level,
                 permission: permission(&role.permission),
-                reach: reach.clone(),
+                reach: reach.of(&agent.harness),
                 probe: false,
             };
             own.push(grounds.checks.agent(check).await.map_err(turned_down)?);
@@ -254,17 +264,23 @@ impl Admission {
         let asked = self.routes.get_or_try_init(|| async {
             let mut all = Routes::default();
             let own = self.own.iter();
-            for ((label, role, agent), own) in labelled(&self.agents, &self.spec).zip(own) {
+            let roots = labelled(&self.agents, &self.spec).map(|(_, _, agent)| agent.root());
+            let roots: Vec<String> = roots.collect();
+            let reached = self.book.routes(&roots).await;
+            let each = labelled(&self.agents, &self.spec).zip(own).zip(reached);
+            for (((label, role, agent), own), reached) in each {
                 let check = Check {
+                    role: agent.role.clone(),
                     at: Turn::default(),
                     strictness: self.strict.level,
                     permission: permission(&role.permission),
-                    reach: self.reach.clone(),
+                    reach: self.reach.of(&agent.harness),
                     probe: false,
                 };
                 let checks = &*self.grounds.checks;
-                let read = all.add(&label, agent, own, check, &*self.book, checks);
-                read.await.map_err(|why| self.of(&label, &why.message))?;
+                let read = async { all.add(&label, agent, own, check, reached?, checks).await };
+                read.await
+                    .map_err(|why: Failure| self.of(&label, &why.message))?;
             }
             Ok(all)
         });
@@ -308,10 +324,11 @@ impl Admission {
         let mut said = Vec::new();
         for (label, role, agent) in labelled(&self.agents, &self.spec) {
             let check = Check {
+                role: agent.role.clone(),
                 at: turn(agent),
                 strictness: self.strict.level,
                 permission: permission(&role.permission),
-                reach: self.reach.clone(),
+                reach: self.reach.of(&agent.harness),
                 probe: true,
             };
             let told = self.grounds.checks.agent(check).await;
@@ -535,12 +552,25 @@ pub async fn check(
 ) -> Result<(Map<String, Value>, Admission), RpcError> {
     let flow = said.get("flow").and_then(Value::as_str).unwrap_or("");
     if flow.starts_with("git+") {
-        return Err(RpcError::bad_request(format!(
-            "{flow} is fetched from another machine; check it once fetched."
-        )));
+        let why = unprotected(flow).unwrap_or_else(|| {
+            format!("{flow} is fetched from another machine; check it once fetched.")
+        });
+        return Err(RpcError::bad_request(why));
     }
-    let admission = Admission::new(grounds.clone(), workspace, said.clone()).await;
-    let admission = admission.map_err(checked)?;
-    let answer = admission.check().await.map_err(checked)?;
-    Ok((answer, admission))
+    let once = async |asks: Asks<'_>| {
+        let admission = Admission::admits(grounds.clone(), workspace, said.clone(), asks).await?;
+        Ok((admission.check().await?, admission))
+    };
+    let told = AtomicBool::new(false);
+    let admits = async {
+        let first = once(Asks::Again(&told)).await;
+        // It may declare otherwise by now for what changed where nobody looks.
+        if first.is_err() && told.load(Ordering::Relaxed) {
+            return once(Asks::Afresh).await;
+        }
+        first
+    };
+    beside(admits, grounds.wakes(said, true))
+        .await
+        .map_err(checked)
 }

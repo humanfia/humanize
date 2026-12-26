@@ -3,8 +3,9 @@
 - `spec.json`: its `flow.describe`.
 - `params.json`: its `flow.params`, or `{"refused": [...]}`, the errors of a `ParamsError`.
 
-A task is what to do: `return`, `raise`, `fail`, or `wait` until it is given up, once
-`waiting` is there. Its agent `worker` is told `echo <task>` first: its answer is the value.
+A task is what to do: `return`, `raise`, `fail`, `print`, which writes to its standard error
+too, or `wait` until it is given up, once `waiting` is there; `catch` waits so too, and returns
+as it is given up. Its agent `worker` is told `echo <task>` first: its answer is the value.
 
 Every call it takes is kept in `heard.jsonl`, and each time it starts its pid in `workers`.
 Where these are there, as when its flow is imported or once it is told to stop:
@@ -15,12 +16,14 @@ Where these are there, as when its flow is imported or once it is told to stop:
 - `efforts`: it keeps its agent as it is told of it in `agent.json`, asks for a turn at an effort
   first, and keeps what is answered in `effort.json`.
 - `keeps`: it keeps its session in `kept.json`, which the next epic carries on.
+- `deaf`: it does not say that its flow was given up, for as long as this is there.
 """
 
 import json
 import os
 import socket
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -110,12 +113,18 @@ def main() -> None:
         if (HERE / "keeps").exists():
             asked = {"call": call["call"], "session": session}
             kept.write_text(json.dumps(asks("session.keep", asked)))
-        if run["task"] == "wait":
-            (HERE / "waiting").touch()
+        if run["task"] in ("wait", "catch"):
+            (HERE / "waiting").write_text(run["task"])
             return {}
-        asks("call.end", {"call": call["call"], "ok": run["task"] == "return"})
+        if run["task"] == "print":
+            sys.stdout.buffer.write(b"  said \t\n\n" + b"x" * 70_000 + b"\n")
+            sys.stdout.buffer.flush()
+            os.write(2, b"written\n")
+            subprocess.run(["/bin/sh", "-c", "echo by another >&2"], check=True)
+        returns = run["task"] in ("return", "print")
+        asks("call.end", {"call": call["call"], "ok": returns})
         match run["task"]:
-            case "return":
+            case "return" | "print":
                 return {"result": {"value": said}}
             case "raise":
                 kind, code, why = "Raised", -32603, "no such thing"
@@ -132,6 +141,8 @@ def main() -> None:
                 whose = running = one["id"]
                 said = works(one["params"])
             elif one["method"] == "rpc.cancel" and one["params"]["id"] == running:
+                while (HERE / "deaf").exists():
+                    time.sleep(0.02)
                 data = {"kind": "Cancelled"}
                 said = {
                     "error": {
@@ -140,7 +151,14 @@ def main() -> None:
                         "data": data,
                     }
                 }
+                if (HERE / "waiting").read_text() == "catch":
+                    said = {"result": {"value": "caught"}}
                 whose = running
+            elif one["method"] == "call.expire" and running:
+                data = {"kind": "DurationExceeded"}
+                why = one["params"]["message"]
+                said = {"error": {"code": 409, "message": why, "data": data}}
+                whose, running = running, None
             elif "id" in one:
                 whose = one["id"]
                 said = answered(one["method"], one["params"])

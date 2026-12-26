@@ -129,7 +129,7 @@ impl Home {
 
     /// The environment a role is given, asked for on a machine of the double's.
     pub async fn settles(&self, machine: &str, need: &Need) -> Result<Arc<dyn EnvDriver>, Failure> {
-        let moved = |_: String| ();
+        let moved = |_: String, _: String| ();
         self.envs.open_for(&self.spec(machine), need, &moved).await
     }
 
@@ -174,6 +174,18 @@ pub async fn says(pty: &Arc<dyn Pty>, what: &str) -> String {
         said.push_str(&String::from_utf8_lossy(&read));
     }
     said
+}
+
+/// Reads a terminal to its end.
+pub async fn reads(pty: &Arc<dyn Pty>) -> Vec<u8> {
+    let mut held = Vec::new();
+    loop {
+        let read = pty.read().await;
+        if read.is_empty() {
+            return held;
+        }
+        held.extend(read);
+    }
 }
 
 /// What something comes to, which it does within seconds or not at all.

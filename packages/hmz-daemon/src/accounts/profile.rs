@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::env;
 use std::path::{Component, Path, PathBuf};
 
-use hmz_wire::harness::{Accounting, Ask, Profile, Way, Ways};
+use hmz_wire::harness::{Accounting, Ask, DriverInfo, Profile, Way, Ways};
 
 use super::store::Variables;
 use crate::harness::spec::AUTO;
@@ -156,4 +156,28 @@ pub fn program(command: &str) -> Option<PathBuf> {
     let usual = ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin"].map(PathBuf::from);
     let within = env::split_paths(&path).chain([local]).chain(usual);
     within.map(|one| one.join(command)).find(runs)
+}
+
+/// What is known of a CLI added by hand: the protocol it speaks, and nothing of its models,
+/// its accounts or its efforts.
+pub fn added(name: &str) -> DriverInfo {
+    DriverInfo {
+        profile: Profile {
+            name: name.to_owned(),
+            aliases: vec![name.to_owned()],
+            efforts: vec![UNSAID.to_owned()],
+            resumes: Some(true),
+            forks: Some(true),
+            ..Profile::default()
+        },
+        models: None,
+        accounts: None,
+        mirror: None,
+        adoption: None,
+        tally: None,
+        install: None,
+        traces: false,
+        skills: false,
+        counts: None,
+    }
 }

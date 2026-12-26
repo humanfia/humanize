@@ -187,7 +187,7 @@ impl Host {
         if said.get("remember") == Some(&json!(true)) {
             // Once the start is taken, so that one refused leaves the agent there was.
             let kept = chat::remember(&self.places, at.as_ref(), &checked.agent);
-            if let Err(why) = kept {
+            if let Err(why) = kept.await {
                 logs(format_args!(
                     "the agent of {at} cannot be remembered: {why}"
                 ));

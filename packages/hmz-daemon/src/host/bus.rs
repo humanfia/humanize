@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use hmz_wire::flow::Num;
 use serde_json::{Map, Value, json};
 
 use super::{Host, State, members};
@@ -9,7 +10,7 @@ use crate::seam::money::Usage;
 use crate::session::lock;
 
 /// How long one text in a message may be, in characters, before the rest is counted instead.
-const LONGEST: usize = 256 * 1024;
+pub(super) const LONGEST: usize = 256 * 1024;
 /// How much of a run is kept for a frontend that arrives late, in bytes as it is written.
 const KEPT: usize = 32 << 20;
 
@@ -57,13 +58,6 @@ fn shows(kind: &str) -> bool {
 
 /// What was spent as a message says it: `usage`, and what is said of it beside.
 pub(super) fn spending(usage: Option<Usage>) -> Map<String, Value> {
-    let dollars = |said: f64| {
-        if said.is_finite() {
-            json!(said)
-        } else {
-            json!("Infinity")
-        }
-    };
     members(match usage {
         None => json!({
             "usage": null, "cost_complete": null, "cost_accounted": null,
@@ -74,13 +68,13 @@ pub(super) fn spending(usage: Option<Usage>) -> Map<String, Value> {
             let known = |least| usage.counting >= least && usage.cost.is_finite();
             json!({
                 "usage": {
-                    "cost": dollars(usage.cost),
+                    "cost": Num(usage.cost),
                     "output_tokens": usage.output_tokens,
                     "duration": lasting(usage.duration),
                 },
                 "cost_complete": known(Counting::Exact),
                 "cost_accounted": known(Counting::Accounted),
-                "api_equivalent": dollars(usage.api_equivalent),
+                "api_equivalent": Num(usage.api_equivalent),
             })
         }
     })

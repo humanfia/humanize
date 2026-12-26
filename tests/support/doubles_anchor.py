@@ -456,6 +456,8 @@ tool = os.path.basename(sys.argv[0])
 note(tool)
 state = os.environ["FAKE_SLURM"]
 args = sys.argv[1:]
+# Beside what `--export` lets through: where the machine directory is, which is the test's own.
+kept = {one: os.environ[one] for one in ("TMPDIR", "XDG_RUNTIME_DIR") if one in os.environ}
 
 def held(job):
     try:
@@ -482,11 +484,13 @@ if tool == "sbatch":
         made = subprocess.Popen(
             ["/bin/sh", "-c", flags["--wrap"] if "--wrap" in flags else sys.stdin.read()],
             cwd=flags["--chdir"] if os.path.isdir(flags.get("--chdir", "")) else None,
-            env={"HOME": os.environ["FAKE_HOME"], "USER": "me", "PATH": "/usr/bin:/bin"},
+            env={"HOME": os.environ["FAKE_HOME"], "USER": "me", "PATH": "/usr/bin:/bin", **kept},
             stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True,
         )
-    with open(os.path.join(state, job + ".json"), "w", encoding="utf-8") as one:
+    written = os.path.join(state, job)
+    with open(written, "w", encoding="utf-8") as one:
         json.dump({"pid": made.pid, "comment": flags.get("--comment", "")}, one)
+    os.replace(written, written + ".json")  # there once it can be read whole
     print(job)
 elif tool == "squeue":
     asked = args[args.index("--jobs") + 1] if "--jobs" in args else ""
@@ -511,7 +515,7 @@ elif tool == "srun":
     fail_if_asked(tool)
     while args and args[0].startswith("--"):
         args.pop(0)
-    env = {"HOME": os.environ["FAKE_HOME"], "USER": "me"}
+    env = {"HOME": os.environ["FAKE_HOME"], "USER": "me", **kept}
     argv = rooted(args)
     os.execve(argv[0], argv, env)
 """

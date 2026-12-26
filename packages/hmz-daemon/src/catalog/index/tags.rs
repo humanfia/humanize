@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -112,22 +112,79 @@ impl Tags {
             one.bad.extend(found.bad);
             one.refs.extend(found.refs);
         }
-        let text = serde_json::to_vec_pretty(&kept).expect("text and lists of it");
-        let aside = self
-            .at
-            .with_extension(uuid::Uuid::new_v4().simple().to_string());
-        // One of a directory of somebody's own has none here until something is kept.
-        let put = fs::create_dir_all(self.at.parent().unwrap_or(&self.at))
-            .and_then(|()| fs::write(&aside, &text))
-            .and_then(|()| fs::rename(&aside, &self.at));
-        if put.is_err() {
-            let _ = fs::remove_file(&aside);
-        }
+        writes(&self.at, &kept);
     }
 }
 
-fn read(at: &PathBuf) -> Kept {
+/// Asks every repository there is something kept of for its tags again. What is kept of one that
+/// does not answer stays.
+pub fn renews(at: &Path) {
+    let asked = read(at).into_keys();
+    let said = asked.filter_map(|url| Some((git::tags(&url).ok()?, url)));
+    let said: Vec<_> = said.collect();
+    if said.is_empty() {
+        return;
+    }
+    let Ok(_turn) = Turn::at(at) else {
+        return;
+    };
+    let mut kept = read(at);
+    for (tags, url) in said {
+        let one = kept.entry(url).or_default();
+        let bad = std::mem::take(&mut one.bad);
+        // A ref may be at another commit by now than at the one that held nothing.
+        let holds = |commit: &str| !bad.keys().any(|key| key.starts_with(commit));
+        one.refs.retain(|_, commit| holds(commit));
+        one.tags = Some(tags);
+        one.error.clear();
+    }
+    writes(at, &kept);
+}
+
+fn writes(at: &Path, kept: &Kept) {
+    let text = serde_json::to_vec_pretty(kept).expect("text and lists of it");
+    let aside = at.with_extension(uuid::Uuid::new_v4().simple().to_string());
+    // One of a directory of somebody's own has none here until something is kept.
+    let put = fs::create_dir_all(at.parent().unwrap_or(at))
+        .and_then(|()| fs::write(&aside, &text))
+        .and_then(|()| fs::rename(&aside, at));
+    if put.is_err() {
+        let _ = fs::remove_file(&aside);
+    }
+}
+
+fn read(at: &Path) -> Kept {
     let held = fs::read(at).ok();
     held.and_then(|held| serde_json::from_slice(&held).ok())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::git::tests::Repository;
+
+    #[test]
+    fn what_is_found_while_a_listing_asks_is_kept_beside_what_that_learned() {
+        let root = tempfile::tempdir().unwrap();
+        let theirs = Repository::new(&root.path().join("theirs"));
+        let commit = theirs.commit();
+        theirs.git(&["tag", "v1"]);
+        let (url, at) = (theirs.url(), root.path().join("kept/tags.json"));
+        let mut lists = Tags::new(at.clone());
+        let mut installs = Tags::new(at.clone());
+        let all = lists.of(&url, true).unwrap();
+        installs.mark(&url, &commit, "x", "it holds none");
+        installs.resolve(&url, "main", &commit);
+        installs.save();
+        lists.save();
+        // It is not asked again.
+        fs::remove_dir_all(&theirs.0).unwrap();
+        let mut kept = Tags::new(at);
+        assert_eq!(kept.of(&url, true).unwrap(), all);
+        assert_eq!(all, [("v1".to_owned(), commit.clone())]);
+        assert_eq!(kept.bad(&url, &commit, "x"), Some("it holds none"));
+        assert_eq!(kept.bad(&url, &commit, "y"), None);
+        assert_eq!(kept.resolved(&url, "main"), commit);
+    }
 }

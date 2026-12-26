@@ -29,13 +29,14 @@ from hmz.harnessdrivers import (
 )
 
 from . import qwen_traces
-from .qwen_agent import QwenCodeAgent, QwenCodeAgentConfig
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
     from hmz.harnessdrivers.engine import Session
+
+    from .qwen_agent import QwenCodeAgent, QwenCodeAgentConfig
 
 #: What Qwen Code calls its reasoning levels, hardest first. It has no flag for them -- they
 #: are a setting of its own `settings.json`, which is why a turn is pointed at one of ours.
@@ -342,8 +343,20 @@ class QwenDriver:
     """The harness driver its `hmz.toml` names: Qwen Code's profile, agent and config."""
 
     profile = PROFILE
-    agent = QwenCodeAgent
-    config = QwenCodeAgentConfig
+
+    @property
+    def agent(self) -> type[QwenCodeAgent]:
+        """The class driving it, imported with the engine it is written on."""
+        from .qwen_agent import QwenCodeAgent
+
+        return QwenCodeAgent
+
+    @property
+    def config(self) -> type[QwenCodeAgentConfig]:
+        """What that is built from."""
+        from .qwen_agent import QwenCodeAgentConfig
+
+        return QwenCodeAgentConfig
 
     def listing(self) -> Listing:
         """How Qwen Code is asked which models it runs: it is not, and offers its two."""

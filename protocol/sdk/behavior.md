@@ -86,6 +86,29 @@ The `hmz.sdk` package SHALL preserve `Runtimes` and `Hmz.runtimes` as backward-c
 - **WHEN** a caller invokes `hmz_client.runtimes.remove(driver, name)`
 - **THEN** the machine is deleted and `hmz_client.machines.find(driver, name)` returns `None`
 
+### Requirement: REQ-SDK-007 Python of a daemon it starts
+
+WHEN the SDK starts this machine's daemon, installed with the Python that the SDK runs on, and `HMZ_PYTHON` is not set, the SDK SHALL start it with `HMZ_PYTHON` naming that Python.
+
+#### Scenario: Installed for one user
+- **GIVEN** `hmz-daemon` and the packages of Humanize installed by `pip install --user`, `HMZ_PYTHON` not set, and no daemon running
+- **WHEN** a program connects to the local daemon through the SDK
+- **THEN** a flow of format 0 can be run through that daemon
+
+#### Scenario: Named by the user
+- **GIVEN** `HMZ_PYTHON` set to a Python of the user's choice, and no daemon running
+- **WHEN** a program connects to the local daemon through the SDK
+- **THEN** that daemon has `HMZ_PYTHON` as the user set it
+
+### Requirement: REQ-SDK-008 Routes of kind p2p through the connector
+
+WHEN a route of kind `p2p` is dialled, the SDK SHALL leave finding the daemon and the connection to it to `hmz-connector`, and open no connection of its own for it.
+
+#### Scenario: What the program itself connects to
+- **GIVEN** a daemon that is reached by `p2p` alone
+- **WHEN** a program opens a client on it
+- **THEN** the daemon answers, and every connection that leads off this machine is one of `hmz-connector`'s
+
 ## Invariants
 
 ### Invariant: INV-SDK-001 Default-deny outbound effects

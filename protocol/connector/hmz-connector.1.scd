@@ -105,7 +105,7 @@ and both survive *hmz ctl* restarts.
 
 # ENVIRONMENT
 
-*HUMANIZE_HOME*, *XDG_CONFIG_HOME*, *XDG_DATA_HOME*, *XDG_STATE_HOME*, *XDG_CACHE_HOME*, *XDG_RUNTIME_DIR*
+*XDG_CONFIG_HOME*, *XDG_DATA_HOME*, *XDG_STATE_HOME*, *XDG_CACHE_HOME*, *XDG_RUNTIME_DIR*
 	Select this machine's configuration directory _CONFIG_, data directory
 	_DATA_, and machine directory _MDIR_.
 
@@ -126,7 +126,9 @@ and both survive *hmz ctl* restarts.
 	session TLS 1.3 External PSK.
 
 *HTTP_PROXY*, *HTTPS_PROXY*, *ALL_PROXY*, *NO_PROXY*
-	Proxy settings respected by signaling medium HTTP/WebSocket clients.
+	Proxy settings respected by signaling medium HTTP/WebSocket clients. The
+	same names in small letters are read where these are not set; one of those
+	that names neither an http nor an https proxy is left aside with a warning.
 
 # FILES
 

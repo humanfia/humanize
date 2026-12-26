@@ -188,6 +188,9 @@
        "package": "text"
       }
      },
+     "counts": {
+      "item": "text"
+     },
      "install": {
       "members": {
        "requirement": "text"
@@ -616,6 +619,7 @@
    "params": {
     "members": {
      "conversation": "text",
+     "harness": "text",
      "holder": {
       "members": {
        "backend": "text",
@@ -767,6 +771,14 @@
      "text": "text",
      "turn_id": "text",
      "whose": "text"
+    }
+   }
+  },
+  "turn.process": {
+   "params": {
+    "members": {
+     "session_id": "text",
+     "turn_id": "text"
     }
    }
   },

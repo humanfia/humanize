@@ -87,37 +87,55 @@ pub struct Derived {
     pub declared: BTreeSet<String>,
 }
 
+/// The first environment of each name.
+pub fn named(
+    all: impl IntoIterator<Item = (String, Arc<dyn EnvDriver>)>,
+) -> Vec<(String, Arc<dyn EnvDriver>)> {
+    let mut named: Vec<(String, Arc<dyn EnvDriver>)> = Vec::new();
+    for one in all {
+        if !named.iter().any(|had| had.0 == one.0) {
+            named.push(one);
+        }
+    }
+    named
+}
+
+/// The environments of a run at its root, by the role each was given as: what a run answers
+/// [`Running::roots`] with where no two of its roles share one.
+pub fn rooted(held: Vec<HeldEnv>) -> Vec<(String, Arc<dyn EnvDriver>)> {
+    let roots = held.into_iter().filter(|one| one.derived.parent.is_none());
+    named(roots.map(|one| (one.role, one.driver)))
+}
+
 /// One run: loaded, and driven once.
+///
+/// None of its methods has a body of its own: one that hands on what another answers would miss it
+/// unseen.
 #[async_trait]
 pub trait Running: Send + Sync {
     /// `flow` or `chat`.
     fn kind(&self) -> &'static str;
     /// The flow as it was asked for, or "".
-    fn flow(&self) -> &str {
-        ""
-    }
+    fn flow(&self) -> &str;
     /// What its `started` says beside what a host knows: `ref`, `attempt`, `roles`, `names`,
     /// `outworlders`, `agents`, `envs`, `params`, `profile_flow`, `profile_environment`,
     /// `backup` and `resume`.
     fn about(&self) -> Map<String, Value>;
     /// What it may spend, as JSON, or None.
-    fn budget(&self) -> Option<Value> {
-        None
-    }
+    fn budget(&self) -> Option<Value>;
     fn usage(&self) -> Usage;
     /// The directory of its record, once it is in place.
     fn at(&self) -> Option<PathBuf>;
     /// The environments it holds, the oldest first: two roles of one driver each of its own.
     /// It answers them as they last stood until `run` returns.
     fn envs(&self) -> Vec<HeldEnv>;
+    /// The environments it holds at its root by the names they are asked for by, the first of
+    /// each name: what a derived one is known by is none. Two roles may name one.
+    fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)>;
     /// The flow calls going, the oldest first.
-    fn calls(&self) -> Vec<LiveCall> {
-        Vec::new()
-    }
+    fn calls(&self) -> Vec<LiveCall>;
     /// The lines it and the person both write on, where it has any.
-    fn board(&self) -> Option<Arc<crate::host::Board>> {
-        None
-    }
+    fn board(&self) -> Option<Arc<crate::host::Board>>;
 
     /// Runs it to its end, telling `told` as it goes. Refused, it wrote nothing down.
     ///
@@ -128,9 +146,19 @@ pub trait Running: Send + Sync {
     /// Has it end as soon as it can; `run` then answers `Stopped`.
     fn stop(&self);
     /// Has it end without waiting for the turns going to be closed out.
-    fn force(&self) {
-        self.stop();
-    }
+    fn force(&self);
+}
+
+/// Carries a run out on a task of its own, which goes on to its end where whoever waits for it is
+/// gone. One that panics is a panic of whoever waits for it too: told of once, by its hook.
+pub async fn apart(
+    run: impl Future<Output = Result<Outcome, Failure>> + Send + 'static,
+) -> Result<Outcome, Failure> {
+    let ran = tokio::spawn(run).await;
+    ran.unwrap_or_else(|why| match why.try_into_panic() {
+        Ok(panic) => std::panic::resume_unwind(panic),
+        Err(why) => Err(Failure::new("InternalError", why.to_string())),
+    })
 }
 
 /// How a chat is changed between its turns.
@@ -172,6 +200,9 @@ pub trait Person: Send + Sync {
     async fn next(&self, answered: &str) -> String;
     /// Puts a question the assistant asked mid-turn; None where nobody answers it.
     async fn ask(&self, question: &str, options: &[String]) -> Option<String>;
+    /// Has the message last answered with begin a turn once more, the one it began having come to
+    /// nothing.
+    fn again(&self) {}
     /// Shows a `!` command run for the chat, with what it printed.
     fn shell(&self, command: &str, out: &str, err: &str, status: i32);
 }
@@ -281,6 +312,8 @@ pub trait Runs: Send + Sync {
     async fn flows(&self, _workspace: &Path) -> Vec<(String, String)> {
         Vec::new()
     }
+    /// Has an epic that may start next made ready to, for as long as this is waited for.
+    async fn readies(&self, _spec: EpicSpec) {}
     /// Loads a flow and checks all it is given, before anything of it runs.
     async fn epic(
         &self,

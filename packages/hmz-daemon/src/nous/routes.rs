@@ -22,23 +22,30 @@ const UNTHINKING: [&str; 2] = ["off", "none"];
 
 /// What the drivers of some harnesses say of them, by the harness's own name.
 #[derive(Debug, Clone, Default)]
-pub struct Profiles(pub HashMap<String, Arc<DriverInfo>>);
+pub struct Profiles {
+    pub known: HashMap<String, Arc<DriverInfo>>,
+    /// Those whose driver has not said, and may yet: a turn may be taken there once it does.
+    pub unsaid: HashSet<String>,
+}
 
 impl Profiles {
     pub fn get(&self, harness: &str) -> Option<&Profile> {
-        self.0.get(harness).map(|one| &one.profile)
+        self.known.get(harness).map(|one| &one.profile)
     }
 }
 
 /// The concrete nous a turn at `name` is first taken at, by the first of every node.
 pub fn entry(book: &Book, known: &Known, name: &str) -> Result<String, String> {
-    let unwritten = || format!("{} is no nous written down", quoted(name));
+    let unwritten = |at: &str| {
+        let none = || format!("{} is no nous written down", quoted(name));
+        book.lacks(known, at).unwrap_or_else(none)
+    };
     let mut seen = HashSet::new();
     let mut at = reads(known, name).unwrap_or_else(|| name.to_owned());
     while !at.contains('/') {
-        let graph = book.ruled(&at).graph.ok_or_else(unwritten)?;
-        if !seen.insert(at) {
-            return Err(unwritten());
+        let graph = book.ruled(&at).graph.ok_or_else(|| unwritten(&at))?;
+        if !seen.insert(at.clone()) {
+            return Err(unwritten(&at));
         }
         let first = graph.node(&graph.start);
         let first = first.and_then(|one| one.names().first().map(|one| (*one).to_owned()));
@@ -56,7 +63,7 @@ pub fn starts(places: &Places, said: &str) -> Result<(String, Spec), String> {
     let known = Known::of(places, &settings);
     let name = said.trim();
     let first = entry(&Book::read(&settings, &known), &known, name)?;
-    let read = Spec::read(&first, &|harness| Ok(known.named(harness).is_some()))?;
+    let read = Spec::read(&first, &|harness| known.there(harness))?;
     Ok((name.to_owned(), read))
 }
 
@@ -100,7 +107,8 @@ fn rung(was: Option<&Profile>, now: &Profile, effort: &str) -> String {
 }
 
 /// Every concrete nous a turn at `root` may be taken at, in the order a walk comes to them, each
-/// at the effort it is taken at. One of a harness there is none of is none.
+/// at the effort it is taken at. One of a harness there is none of is none, and one of a harness
+/// whose driver has not said what it is, and may yet, may be taken at the effort named.
 pub fn reachable(
     book: &Book,
     known: &Known,
@@ -224,17 +232,77 @@ impl Reaching<'_> {
     fn stands(&self, name: &str) -> Option<String> {
         let name = reads(self.known, name)?;
         let one = parts(&name);
-        let now = self.profiles.get(one.harness)?;
         let own = parts(&self.own);
+        if self.profiles.unsaid.contains(one.harness) {
+            let level = if matches!(one.effort, "" | AUTO) {
+                own.effort
+            } else {
+                one.effort
+            };
+            return Some(spec(one.harness, one.model, one.account, level));
+        }
+        let now = self.profiles.get(one.harness)?;
         let was = self.profiles.get(own.harness);
         let level = level(was, now, one.effort, own.effort);
         takes(now, &level).then(|| spec(one.harness, one.model, one.account, &level))
     }
 }
 
-/// Every harness a turn at any of `roots` may come to.
-pub fn harnesses(book: &Book, known: &Known, roots: &[&str]) -> BTreeSet<String> {
-    let mut left: Vec<String> = roots.iter().filter_map(|root| reads(known, root)).collect();
+/// Every concrete nous a turn at `root` comes to where none of them can take it, once each, in
+/// that order: no try is made again, no member of a balance node is passed over, and what each
+/// node goes on to is what it does of a harness that is missing.
+pub fn passed(book: &Book, known: &Known, root: &str) -> Vec<String> {
+    let mut passing = Passing {
+        book,
+        been: HashMap::new(),
+        routes: Vec::new(),
+    };
+    let root = reads(known, root).unwrap_or_else(|| root.to_owned());
+    passing.nous(&root, 0);
+    passing.routes
+}
+
+struct Passing<'a> {
+    book: &'a Book,
+    /// How deep each nous was come to: one come to again finds nothing new unless less deep.
+    been: HashMap<String, usize>,
+    routes: Vec<String>,
+}
+
+impl Passing<'_> {
+    fn nous(&mut self, name: &str, depth: usize) {
+        if depth >= DEEPEST || self.been.get(name).is_some_and(|had| *had <= depth) {
+            return;
+        }
+        self.been.insert(name.to_owned(), depth);
+        let held = self.book.ruled(name);
+        match &held.graph {
+            Some(graph) => self.graph(graph, depth + 1),
+            None if !name.contains('/') => return,
+            None if self.routes.iter().any(|one| one == name) => {}
+            None => self.routes.push(name.to_owned()),
+        }
+        if let Some(then) = &held.then {
+            self.graph(then, depth + 1);
+        }
+    }
+
+    fn graph(&mut self, graph: &Graph, depth: usize) {
+        let mut at = graph.node(&graph.start);
+        // One longer than the graph comes round.
+        for _ in 0..graph.nodes.len() {
+            let Some(node) = at else { return };
+            for one in node.names() {
+                self.nous(one, depth);
+            }
+            at = node.after("missing").and_then(|to| graph.node(to));
+        }
+    }
+}
+
+/// Every harness a turn at `root` may come to.
+pub fn harnesses(book: &Book, known: &Known, root: &str) -> BTreeSet<String> {
+    let mut left = Vec::from_iter(reads(known, root));
     let (mut been, mut found) = (HashSet::new(), BTreeSet::new());
     while let Some(name) = left.pop() {
         if !been.insert(name.clone()) {

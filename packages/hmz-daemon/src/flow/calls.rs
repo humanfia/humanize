@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hmz_wire::flow::{
-    ArtifactAddParams, CallEndParams, CallExpireParams, CallProgressParams, ErrorKind,
+    ArtifactAddParams, CallEndParams, CallExpireParams, CallProgressParams, Cause, ErrorKind,
     ProfileWriteParams, WorkerCall,
 };
 use serde_json::{Map, json};
@@ -34,7 +34,7 @@ pub async fn away<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, Failure> {
     let done = tokio::task::spawn_blocking(work).await;
-    done.map_err(|why| failure(ErrorKind::InternalError, why.to_string()))
+    done.map_err(|why| Failure::unanswered(&why))
 }
 
 /// How deep a value kept may be nested: within the line that holds it, no deeper than whoever
@@ -49,10 +49,14 @@ impl Epic {
             return Err(failure(ErrorKind::Conflict, why));
         };
         if !self.ended(&call) {
+            if self.ending.is_cancelled() {
+                // Ended for the flow, as the run was: it is as the worker asks.
+                return Ok(());
+            }
             let why = format!("{}: the call has ended already", flow.canonical);
             return Err(failure(ErrorKind::Conflict, why));
         }
-        self.closes_out(&call, said.ok);
+        self.closes_out(&call, said.ok, said.cause);
         self.changed();
         let (me, ended) = (self.own(), call.clone());
         let releasing = self.reaps(async move {
@@ -69,17 +73,34 @@ impl Epic {
         Ok(())
     }
 
-    /// Writes down that a call is over.
-    pub fn closes_out(&self, call: &Call, ok: bool) {
+    /// Writes down that a call is over, and what one that did not return ended by: as its worker
+    /// says, or else by what is known of it here.
+    pub fn closes_out(&self, call: &Call, ok: bool, cause: Option<Cause>) {
         if let Some(journal) = self.journal.get() {
             journal.end(call.journaled, ok);
+        }
+        let out = !ok
+            && cause.map_or_else(
+                || {
+                    let live = lock(&call.live);
+                    live.expired || live.spent_out
+                },
+                |cause| cause == Cause::Spent,
+            );
+        let gave_up = match cause {
+            None => self.stopping.is_cancelled(),
+            Some(cause) => cause == Cause::Cancelled,
+        };
+        // Whoever called it meets the same, and ends by it where nothing of its own catches it.
+        if let Some(above) = call.parent.as_ref().filter(|_| out) {
+            above.runs_out();
         }
         let Writes::Own(record) = lock(&call.writes).clone() else {
             return;
         };
         let how = if ok {
             Ending::Done
-        } else if lock(&call.live).expired || self.stopping.is_cancelled() {
+        } else if out || gave_up {
             Ending::Stopped
         } else {
             // What it raised is the worker's own, which says only that it did.

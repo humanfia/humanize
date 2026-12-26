@@ -1,37 +1,28 @@
-# ${NAME} is an environment variable; ${TMPDIR} stands for the temporary directory as Python's
-# tempfile finds it (TMPDIR, TEMP or TMP, else /tmp, /var/tmp or /usr/tmp).
 # {source:name} is a value known only at run time: {flow:dir} the directory of a flow's own
 # files, as the daemon placed them on the worker's machine (`at` in openrpc.json),
-# {env:HMZ_FLOW_CALLBACK} the socket that variable names, {arg:at} the directory a flow passes
-# `hmz.scratch`, {arg:at:ancestor} each directory above it. These are the effects of a flow
+# {env:HMZ_FLOW_CALLBACK} the socket that variable names. These are the effects of a flow
 # worker, the process the daemon starts for the flows of one run: hmz's Python host for a
 # format 0 flow, which is what is declared here; what a format 1 worker or a flow's own code does
 # beyond it is that flow's, and is in no manifest of hmz's. What a flow's envs, agents and
 # sessions do is done by the daemon and is in protocol/daemon/effects.yaml, as are starting the
-# worker, placing the files and installing what the worker needs. What the package `hmz` hands
-# through (hmz/__init__.pyi) does when a flow calls it is the flow's, and is here; under a private
-# daemon of the SDK the directories it answers are that daemon's, which protocol/sdk/effects.yaml
-# declares.
+# worker, placing the files and installing what the worker needs.
+# What is marked `script` is done by no worker, but by a program of the user's that asks what a
+# flow it loaded declares; {workspace} is then its working directory, and {flowverse:url} the
+# directory a ref to a flowverse names by its path.
 version: 1
 unit: flow
 
 filesystem:
   read:
     - "{flow:dir}/**"  # its hmz.toml, its modules, imported, and `Face.file`, a relative path from the flow's own directory
-    - ${XDG_RUNTIME_DIR}/  # `hmz.machine()` and `hmz.location_environment()`: whether it is a directory of this user's
-    - ${XDG_RUNTIME_DIR}/hmz/  # `hmz.machine()`: whether the machine directory is a directory of this user's that nobody else can write
-    - ${TMPDIR}/hmz-{uid}/  # the same, where XDG_RUNTIME_DIR names no directory of this user's
-    - "{arg:at}/"  # `hmz.scratch(at)`: whether it is there already
+    - "{workspace}/.hmz/flows/**"  # script: the project's flows
+    - ${XDG_DATA_HOME}/hmz/flows/**  # script: the user's own flows, and refs to flowverses
+    - ${XDG_DATA_HOME}/hmz/flowverses/**  # script: installed flows
+    - "{flowverse:url}/**"  # script: a flowverse read in place
   write: []
-  create:
-    - ${XDG_RUNTIME_DIR}/hmz/  # `hmz.machine()`, of mode 0700, where it is not there
-    - ${TMPDIR}/hmz-{uid}/  # the same, where XDG_RUNTIME_DIR names no directory of this user's
-    - ${TMPDIR}/hmz.*/  # `hmz.scratch()`, of mode 0700, which its caller removes
-    - "{arg:at}/"  # `hmz.scratch(at)`: `at`, of mode 0700, where it is not there
-    - "{arg:at:ancestor}/"  # each directory missing above it, of the default mode, as mkdir -p makes them
-    - "{arg:at}/hmz.*/"  # `hmz.scratch(at)`, of mode 0700, in `at`
+  create: []
   delete: []
-  tmpdir: true  # `hmz.scratch()`, and `hmz.machine()` where XDG_RUNTIME_DIR names no directory of this user's
+  tmpdir: false
 
 network:
   outbound: []
@@ -40,16 +31,8 @@ network:
 env:
   read:
     - HMZ_FLOW_CALLBACK  # the token and socket the worker reaches the daemon by
-    - HOME  # the base of `hmz.config()`, `hmz.data()`, `hmz.state()` and `hmz.cache()` where their variables name no absolute path, and of `hmz.former_homes()`
-    - XDG_CONFIG_HOME  # `hmz.config()`; and `hmz.location_environment()`, as the rest of these
-    - XDG_DATA_HOME  # `hmz.data()`
-    - XDG_STATE_HOME  # `hmz.state()`
-    - XDG_CACHE_HOME  # `hmz.cache()`
-    - XDG_RUNTIME_DIR  # `hmz.machine()`
-    - HUMANIZE_HOME  # `hmz.former_homes()`
-    - TMPDIR  # the temporary directory, as Python's tempfile finds it: `hmz.scratch()`, `hmz.machine()`
-    - TEMP
-    - TMP
+    - XDG_DATA_HOME  # script: where those are
+    - HOME  # the same, and for a path that begins with `~`
   write: []
 
 subprocess:
@@ -59,7 +42,7 @@ subprocess:
 
 system:
   clock: true  # timeouts, and what `profile_flow` samples
-  random: true  # the name of a directory `hmz.scratch()` makes
+  random: false
   hardware: []
 
 observability:

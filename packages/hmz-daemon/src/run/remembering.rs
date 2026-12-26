@@ -4,7 +4,7 @@ use hmz_wire::flow::FlowSpec;
 use hmz_wire::pyjson::quoted;
 use serde_json::{Map, Value, json};
 
-use super::admission::{Grounds, roots};
+use super::admission::Grounds;
 use super::budget;
 use super::drivers::Drivers;
 use super::setting::missing;
@@ -15,7 +15,7 @@ use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::seam::money::lasting;
 use crate::seam::reach::Nous;
-use crate::store::settings::{read_settings_json, update_settings};
+use crate::store::settings::{read_settings_json, restored, update_settings};
 use std::path::Path;
 
 /// A set-up that was checked, to be written down.
@@ -114,7 +114,7 @@ pub async fn remembers(
         },
     };
     let roles = spec.map_err(|why| unset(why.message))?.agents;
-    let book = grounds.books.read(&roots(said.get("agents"))).await?;
+    let book = grounds.books.read()?;
     let one = |role: &str, said: &Value| {
         let read = said
             .as_str()
@@ -205,9 +205,9 @@ fn within<'a>(held: &'a mut Value, name: &str) -> &'a mut Value {
 impl Setup {
     /// Writes it down as what the workspace is set up to run. What it does not say is read back
     /// out of the file as this writes it.
-    pub fn write(&self, places: &Places, workspace: &Path) -> Result<(), RpcError> {
+    pub async fn write(self, places: &Places, workspace: &Path) -> Result<(), RpcError> {
         let own = resolved(workspace);
-        update_settings(&places.settings_toml(), |held| {
+        update_settings(&places.settings_toml(), move |held| {
             if !held.is_object() {
                 let named = quoted("workspaces");
                 return Err(RpcError::internal(format!("The settings hold no {named}.")));
@@ -226,7 +226,7 @@ impl Setup {
             ] {
                 let one = given.or_else(|| was[name].as_object());
                 if let Some(one) = one.filter(|one| !one.is_empty()) {
-                    kept.insert(name.into(), json!(one));
+                    kept.insert(name.into(), restored(json!(one), &was[name]));
                 }
             }
             for (name, on) in ["profile_flow", "profile_environment"]
@@ -253,5 +253,6 @@ impl Setup {
             flows[&self.flow] = Value::Object(kept);
             Ok(())
         })
+        .await
     }
 }

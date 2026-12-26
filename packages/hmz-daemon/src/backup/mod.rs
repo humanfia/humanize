@@ -18,6 +18,7 @@ use serde_json::{Map, json};
 use crate::api::{DaemonApp, Part};
 use crate::epic::{MANIFEST, journal, note, strerror};
 use crate::places::Places;
+use crate::plugins::drivers::Drivers;
 use crate::session::lock;
 use crate::store::backends::Backends;
 use crate::store::beneath;
@@ -62,15 +63,17 @@ pub struct Kept(pub Arc<Backups>);
 
 impl Part for Kept {
     fn new(app: &DaemonApp) -> Self {
-        Self(Backups::of(&app.places))
+        let drivers = (*app.part::<Drivers>()).clone();
+        Self(Backups::of(&app.places, drivers))
     }
 }
 
 impl Backups {
-    /// Those of this process, laid out by the harnesses installed, on the runtime it is called on.
-    pub fn of(places: &Places) -> Arc<Self> {
+    /// Those of this process, laid out by the harnesses installed, which are asked in the
+    /// processes of `drivers`, on the runtime it is called on.
+    pub fn of(places: &Places, drivers: Drivers) -> Arc<Self> {
         let runtime = tokio::runtime::Handle::current();
-        let harnesses = Backends::new(places.clone(), runtime);
+        let harnesses = Backends::new(places.clone(), drivers, runtime);
         Self::new(places.clone(), Arc::new(harnesses))
     }
 

@@ -43,6 +43,68 @@ async fn req_hrndrv_020_an_agent_is_refused_before_it_runs() {
     assert_eq!(agent.reflective(), ["cli", "mcp"].map(str::to_owned).into());
 }
 
+/// REQ-HRNDRV-020: a refusal of its driver names an agent as whoever gave it knows it: by its role,
+/// as `-a` spells it.
+#[tokio::test]
+async fn a_refusal_names_an_agent_by_its_role() {
+    let bench = Bench::new();
+    let refuses = async |spec: &str, role: &str| {
+        let opening = Opening {
+            role: role.into(),
+            ..bench.opening()
+        };
+        let why = bench.agent(spec).await.open(opening).await.err().unwrap();
+        assert_eq!(why.kind, "HarnessSandboxed");
+        why.message
+    };
+    let no = "cannot put the fence up here";
+    let whole = format!("worker=double/unfenced:high: {no}");
+    assert_eq!(refuses("double/unfenced:high", "worker").await, whole);
+    assert_eq!(refuses("double/unfenced:high", "worker[1]").await, whole);
+    assert_eq!(
+        refuses("double/unfenced:high", "").await,
+        format!("Ada=double/unfenced:high: {no}")
+    );
+
+    let session = bench.session().await;
+    let failed = bench
+        .turn(&session, "fail HarnessError Ada=double/m:high: no")
+        .await;
+    assert_eq!(why(failed).1, "worker=double/m:high: no");
+}
+
+/// REQ-HRNDRV-008: its driver is told that it keeps no memory of its own unless it is to, and how
+/// the fence of its turns is put up where that is pinned, as it is for a chat.
+#[tokio::test]
+async fn an_agent_is_opened_with_its_memory_off_and_its_fence_as_it_is_pinned() {
+    let bench = Bench::new();
+    let told = async |how: How| {
+        let agent = bench.harnesses().open("double/m", how).await.unwrap();
+        agent.open(bench.opening()).await.unwrap();
+        let one = |method: &str| bench.asked("double", method).pop().unwrap()["agent"].clone();
+        let of = |said: serde_json::Value| [said["memory"].clone(), said["fence_backend"].clone()];
+        assert_eq!(of(one("agent.check")), of(one("session.open")));
+        of(one("session.open"))
+    };
+    assert_eq!(told(How::default()).await, [json!(false), json!(null)]);
+    let pinned = How {
+        fence: "bwrap".into(),
+        memory: true,
+        ..How::default()
+    };
+    assert_eq!(told(pinned).await, [json!(true), json!("bwrap")]);
+    let wrong = How {
+        fence: "moat".into(),
+        ..How::default()
+    };
+    let agent = bench.harnesses().open("double/m", wrong).await;
+    let opened = match agent {
+        Ok(agent) => agent.open(bench.opening()).await.map(drop),
+        Err(why) => Err(why),
+    };
+    assert_eq!(opened.unwrap_err().message, "moat puts up no fence.");
+}
+
 /// An account is found by its name, and one nobody saved is not run as another.
 #[tokio::test]
 async fn an_agent_runs_as_its_account() {
@@ -89,14 +151,43 @@ async fn req_hrndrv_020_every_route_is_asked() {
     assert!(bench.asked("double", "session.open").is_empty());
 }
 
-/// Adds harnesses of these names by hand, each `<name> --acp`, with the driver of their protocol.
+/// REQ-HRNDRV-020: an agent whose own harness works nowhere has no turn of it work on another
+/// machine, and one whose harness does has them all.
+#[tokio::test]
+async fn a_route_is_asked_where_the_agent_works() {
+    let mut roots = HashMap::new();
+    for (own, other) in [
+        ("double/m:high", "called/m:high"),
+        ("called/m:high", "double/m:high"),
+    ] {
+        roots.insert(own, vec![take(own), take(other)]);
+    }
+    let bench = Bench::new().walked(Book {
+        roots,
+        ..Book::default()
+    });
+    bench.installs("called", |said| said + "environment = false\n");
+    for (own, elsewhere) in [("double/m:high", true), ("called/m:high", false)] {
+        let agent = bench.agent(own).await;
+        agent.check(&admission()).await.unwrap();
+        for harness in ["double", "called"] {
+            let asked = bench.asked(harness, "agent.check").pop().unwrap();
+            assert_eq!(asked["elsewhere"], elsewhere, "{own} at {harness}");
+        }
+    }
+}
+
+/// Adds harnesses of these names by hand, each `run-<name> --acp`, with the driver of their
+/// protocol, in place of any added before.
 fn adds(bench: &Bench, names: &[&str]) {
-    bench.installs("acp", |said| said);
+    if !bench.package("acp").exists() {
+        bench.installs("acp", |said| said);
+    }
     let settings = Places::under(bench.home.path()).settings_toml();
     std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
     let mut said = "[clis]\n".to_owned();
     for one in names {
-        said += &format!("{one} = [\"{one}\", \"--acp\"]\n");
+        said += &format!("{one} = [\"run-{one}\", \"--acp\"]\n");
     }
     std::fs::write(settings, said).unwrap();
 }
@@ -151,6 +242,23 @@ async fn a_conversation_an_added_harness_kept_is_carried_on() {
     assert_eq!(refused.message, "acp cannot be steered");
 }
 
+/// An agent of a harness somebody added goes on with it as it was opened, though it is taken out of
+/// the settings, or those cannot be read, while a session is had.
+#[tokio::test]
+async fn an_added_harness_taken_away_is_gone_on_with() {
+    let bench = Bench::new();
+    adds(&bench, &["mine"]);
+    let agent = bench.agent("mine/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    adds(&bench, &["renamed"]);
+    assert_eq!(bench.turn(&session, "echo b").await, text("b"));
+    let settings = Places::under(bench.home.path()).settings_toml();
+    std::fs::write(settings, "[clis").unwrap();
+    assert_eq!(bench.turn(&session, "echo c").await, text("c"));
+    assert_eq!(bench.asked("acp", "session.open").len(), 1);
+}
+
 /// A harness somebody added is run by the driver of its protocol, with the command they gave.
 #[tokio::test]
 async fn an_added_harness_is_driven_by_its_protocol() {
@@ -161,12 +269,13 @@ async fn an_added_harness_is_driven_by_its_protocol() {
     let session = agent.open(bench.opening()).await.unwrap();
     let told = &bench.asked("acp", "session.open")[0]["agent"];
     assert_eq!(told["harness"], "mine");
-    assert_eq!(told["command"], json!(["mine", "--acp"]));
+    assert_eq!(told["command"], json!(["run-mine", "--acp"]));
     assert_eq!(bench.turn(&session, "echo a").await, text("a"));
     assert_eq!(bench.record.sessions()[0].backend, "mine");
 
     // Asked of before any agent is opened, it is the same.
     let asked = Asking {
+        name: "coder".into(),
         harness: "mine".into(),
         model: "m".into(),
         effort: String::new(),
@@ -181,7 +290,7 @@ async fn an_added_harness_is_driven_by_its_protocol() {
     bench.harnesses().check(asked).await.unwrap();
     let checked = &bench.asked("acp", "agent.check").pop().unwrap()["agent"];
     assert_eq!(checked["harness"], "mine");
-    assert_eq!(checked["command"], json!(["mine", "--acp"]));
+    assert_eq!(checked["command"], json!(["run-mine", "--acp"]));
 }
 
 /// REQ-HRNDRV-026: a harness is told the models its account was last offered, which a refusal of
@@ -257,4 +366,27 @@ while True:
         let ended = tokio::time::timeout(Duration::from_secs(10), ended).await;
         ended.unwrap_or_else(|_| panic!("{id} is still there"));
     }
+}
+
+/// REQ-HRNDRV-029: a client is told the kinds of token a CLI reports as its driver says them, and
+/// none where it says nothing of them.
+#[tokio::test]
+async fn req_hrndrv_029_what_a_cli_counts_is_told_as_its_driver_says_it() {
+    let bench = Bench::new();
+    bench.installs("plain", |said| said);
+    let counts = json!(["input", "output"]);
+    std::fs::write(
+        bench.package("plain").join("counts.json"),
+        counts.to_string(),
+    )
+    .unwrap();
+    for id in ["double", "plain"] {
+        let agent = bench.agent(&format!("{id}/m")).await;
+        agent.open(bench.opening()).await.unwrap();
+    }
+    let counted = lock(&bench.heard.counts).clone();
+    assert_eq!(
+        counted,
+        [vec![], vec!["input".to_owned(), "output".to_owned()]]
+    );
 }

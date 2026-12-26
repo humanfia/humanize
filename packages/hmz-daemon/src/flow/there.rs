@@ -1,11 +1,11 @@
 //! What a controller holds of a worker on another machine: the session it is held in, and what is
 //! told of it from there.
 
+use std::io::Write as _;
 use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use futures_util::future::join_all;
 use hmz_wire::flow::ErrorKind;
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
@@ -13,7 +13,7 @@ use tokio::sync::{oneshot, watch};
 
 use super::failing::failure;
 use super::talk::Talk;
-use super::worker::{DRAINING, PRINTED, Prints, ended, passes};
+use super::worker::{DRAINING, Prints, ended, passes};
 use crate::seam::Failure;
 use crate::seam::reach::{Controller, ControllerSession};
 
@@ -76,23 +76,24 @@ pub async fn followed(
     tells: watch::Sender<bool>,
 ) {
     // Read as what a worker here prints is.
-    let streams = [(); 2].map(|()| {
-        let (to, from) = tokio::io::duplex(PRINTED);
-        (to, tokio::spawn(passes(Some(from), prints.clone())))
-    });
-    let (mut printing, printed): (Vec<_>, Vec<_>) = streams.into_iter().unzip();
-    let mut ends = [true; 2];
+    let (mut printing, from) = tokio::io::duplex(1 << 16);
+    let printed = tokio::spawn(passes(Some(from), prints));
+    let mut ends = true;
     let mut how = "as its machine was lost".to_owned();
     while let Some((method, said)) = heard.recv().await {
         match method.as_str() {
             "flows.output" => {
                 let data = said["data"].as_str().map(|one| STANDARD.decode(one));
                 let data = data.and_then(Result::ok).unwrap_or_default();
-                let at = usize::from(said["stream"] == 2);
-                if let Some(last) = data.last() {
-                    ends[at] = *last == b'\n';
+                if said["stream"] == 2 {
+                    // Into the log of this process, as that of a worker here goes.
+                    let _ = std::io::stderr().write_all(&data);
+                    continue;
                 }
-                let _ = printing[at].write_all(&data).await;
+                if let Some(last) = data.last() {
+                    ends = *last == b'\n';
+                }
+                let _ = printing.write_all(&data).await;
             }
             "flows.exited" => {
                 how = match (said["exit_code"].as_i64(), said["signal"].as_i64()) {
@@ -106,12 +107,11 @@ pub async fn followed(
             _ => {}
         }
     }
-    for (at, mut one) in printing.into_iter().enumerate() {
-        if !ends[at] {
-            let _ = one.write_all(b"\n").await;
-        }
+    if !ends {
+        let _ = printing.write_all(b"\n").await;
     }
-    let _ = tokio::time::timeout(DRAINING, join_all(printed)).await;
+    drop(printing);
+    let _ = tokio::time::timeout(DRAINING, printed).await;
     talk.gone(Failure::new("FlowRuntimeError", ended(&how)));
     let _ = tells.send(true);
 }

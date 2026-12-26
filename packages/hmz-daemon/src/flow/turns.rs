@@ -6,14 +6,15 @@ use std::time::Instant;
 use hmz_wire::flow::{AgentRunParams, AgentSteerParams, ErrorKind};
 use serde_json::{Value, json};
 
-use super::budget::{self, Cap, Held};
+use super::budget::{self, Held};
+use super::cutting::Bound;
 use super::epic::{Agent, Epic};
 use super::failing::{failure, is_spent};
 use super::held::machine;
-use super::mixins;
 use super::sessions::Session;
 use super::talk::Speaker;
 use super::tree::Call;
+use super::{efforts, mixins};
 use crate::seam::Failure;
 use crate::seam::agent::{Limits, TurnRequest};
 use crate::seam::money::{Budget, Counting, Usage, UsageSink};
@@ -22,23 +23,14 @@ use crate::session::lock;
 /// Where one turn's spending goes: onto its call and every one around it, at once.
 struct Sink {
     epic: Arc<Epic>,
-    call: Arc<Call>,
-    cap: Option<Arc<Cap>>,
+    turn: Arc<Bound>,
 }
 
 impl UsageSink for Sink {
     fn add(&self, more: Usage) {
-        let stopped = {
-            let capped = lock(&self.epic.capped);
-            let worst = self.call.spends(more);
-            let cap = self.cap.as_ref().filter(|_| worst < self.epic.strict);
-            cap.map(|cap| capped.fires(cap))
-        };
-        if let Some((why, stopping)) = stopped {
+        let uncounted = lock(&self.epic.bound).spends(&self.turn, more, self.epic.strict);
+        if let Some(why) = uncounted {
             self.epic.uncountable(why);
-            for one in stopping {
-                one.interrupt();
-            }
         }
     }
 }
@@ -55,14 +47,12 @@ impl Drop for Busy {
 /// A turn under way, whose end is seen to however it ends.
 struct UnderWay {
     epic: Arc<Epic>,
-    cap: Option<Arc<Cap>>,
+    turn: Arc<Bound>,
 }
 
 impl Drop for UnderWay {
     fn drop(&mut self) {
-        if let Some(cap) = &self.cap {
-            lock(&self.epic.capped).drops(cap);
-        }
+        lock(&self.epic.bound).drops(&self.turn);
         if !self.epic.turn_ends() {
             self.epic.loses_count();
         }
@@ -77,16 +67,6 @@ fn is_command(prompt: &str, word: &str) -> bool {
 
 fn unsupported(why: String) -> Failure {
     failure(ErrorKind::UnsupportedOperation, why)
-}
-
-/// The effort of one turn as it is asked for, None for the agent's own.
-fn effort(agent: &Agent, said: Option<String>) -> Result<Option<String>, Failure> {
-    let said = said.filter(|one| !one.is_empty());
-    if agent.driver.harness() != "acp" || said.as_deref().is_none_or(|one| one == "auto") {
-        return Ok(said.filter(|_| agent.driver.harness() != "acp"));
-    }
-    let why = format!("{}: no per-turn reasoning effort", agent.role);
-    Err(unsupported(why))
 }
 
 /// Refuses what a harness that works nowhere cannot be given.
@@ -133,16 +113,23 @@ fn whose(call: &Call, why: Failure, budget: Option<&Budget>, now: Instant) -> Fa
 }
 
 impl Epic {
-    /// What a turn of a call may spend now: a cost that could not count what was spent is kept
-    /// for the end of the epic to say.
+    /// What a turn of a call may spend now.
     pub fn limits(&self, call: &Call, budget: Option<&Budget>) -> Result<Held, Failure> {
         let held = call.limits(budget, self.parts.clock.now(), self.strict);
         held.map_err(|why| {
-            if why.kind == ErrorKind::CostUnknown.as_str() {
-                return self.uncountable(why);
+            if is_spent(&why) {
+                call.runs_out();
             }
-            why
+            self.told_of(why)
         })
+    }
+
+    /// Keeps what could not be counted for the end of the epic to say.
+    fn told_of(&self, why: Failure) -> Failure {
+        if why.kind == ErrorKind::CostUnknown.as_str() {
+            return self.uncountable(why);
+        }
+        why
     }
 
     fn takes(&self, agent: &Agent, session: &Arc<Session>) -> Result<Busy, Failure> {
@@ -170,7 +157,7 @@ impl Epic {
     ) -> Result<String, Failure> {
         let agent = self.agent(&said.agent)?;
         let session = self.session_of(&agent, &said.session)?;
-        let effort = effort(&agent, said.effort.take())?;
+        let effort = efforts::asked(&agent, said.effort.take()).await?;
         let command = said.prompt.trim_start();
         for (word, mixin) in [("/goal", mixins::GOAL), ("/loop", mixins::LOOP)] {
             if is_command(command, word) {
@@ -182,14 +169,19 @@ impl Epic {
         let call = &agent.call;
         let busy = self.takes(&agent, &session)?;
         self.accounted(call.canonical())?;
+        call.asks_more();
         let asked = self.limits(call, budget)?;
+        let works = agent.driver.needs_environment();
+        if !works {
+            takes_nowhere(&agent, &said)?;
+        }
+        efforts::is_met(&session, effort.as_deref(), &said.prompt).await?;
         let env = said.env.as_deref().map(|id| self.env(id)).transpose()?;
         let harness_env = said.harness_env.as_deref();
         let harness_env = harness_env.map(|id| self.env(id)).transpose()?;
-        let env = if agent.driver.needs_environment() {
+        let env = if works {
             Some(env.map_or_else(|| self.env(&said.default_env), Ok)?)
         } else {
-            takes_nowhere(&agent, &said)?;
             None
         };
         let at = (env.as_ref(), harness_env.as_ref());
@@ -206,28 +198,20 @@ impl Epic {
             ..self.limits(call, budget)?.limits
         };
         lock(&session.state).turns += 1;
-        let cap = (self.strict > Counting::Unknown && limits.cost.is_some())
-            .then(|| {
-                let inner = inner.clone();
-                let interrupts = Box::new(move || inner.interrupt());
-                Cap::of(call, budget, &agent.role, interrupts)
-            })
-            .flatten();
+        let bound = Bound::new(call, budget, &agent.role, limits, self.strict);
         speaker.holds(call.turns());
         let told = self.turn_begins();
         let under_way = UnderWay {
             epic: self.own(),
-            cap: cap.clone(),
+            turn: bound.clone(),
         };
         if !told {
             self.loses_count();
             self.accounted(call.canonical())?;
         }
-        if let Some(cap) = &cap {
-            lock(&self.capped).holds(call, cap, self.strict);
-            if cap.fired() {
-                return Err(self.uncountable(cap.failure()));
-            }
+        lock(&self.bound).holds(&bound, self.strict);
+        if let Some(why) = bound.failure() {
+            return Err(self.told_of(why));
         }
         let request = TurnRequest {
             prompt: said.prompt,
@@ -238,8 +222,7 @@ impl Epic {
         };
         let sink = Arc::new(Sink {
             epic: self.own(),
-            call: call.clone(),
-            cap: cap.clone(),
+            turn: bound.clone(),
         });
         let turn = inner.turn(request, sink);
         tokio::pin!(turn);
@@ -248,11 +231,12 @@ impl Epic {
             .map(|cut| cut.saturating_duration_since(self.parts.clock.now()));
         let answered = tokio::select! {
             biased;
-            answered = &mut turn => Some(answered),
-            () = self.parts.clock.sleep(left.unwrap_or_default()), if left.is_some() => None,
+            answered = &mut turn => Ok(answered),
+            () = bound.is_cut() => Err(false),
+            () = self.parts.clock.sleep(left.unwrap_or_default()), if left.is_some() => Err(true),
         };
-        let cut = answered.is_none();
-        let answered = if let Some(answered) = answered {
+        let cut = matches!(answered, Err(true));
+        let answered = if let Ok(answered) = answered {
             answered
         } else {
             inner.interrupt();
@@ -262,11 +246,12 @@ impl Epic {
         let failed = std::mem::take(&mut lock(&session.state).failed);
         let failed = answered.as_ref().err().filter(|why| failed.contains(why));
         let failed = failed.cloned();
-        let capped = cap.filter(|one| one.fired());
+        let stopped = bound.failure();
+        let uncounted = stopped.clone().filter(|why| why.kind == "CostUnknown");
         let now = self.parts.clock.now();
         let text = match answered {
-            Err(why) if capped.is_some() && why.kind == "CostUnknown" => Err(why),
-            _ if let Some(cap) = &capped => Err(self.uncountable(cap.failure())),
+            Err(why) if uncounted.is_some() && why.kind == "CostUnknown" => Err(why),
+            _ if let Some(why) = uncounted => Err(self.uncountable(why)),
             _ if let Some(failed) = failed => Err(failed),
             Err(why) if cut && (why.is_cancelled() || why.kind == "SessionError") => {
                 let why = format!("{}: the turn ran to a hard deadline over it", agent.role);
@@ -274,6 +259,7 @@ impl Epic {
                 Err(whose(call, why, budget, now))
             }
             Err(why) if is_spent(&why) => Err(whose(call, why, budget, now)),
+            _ if let Some(why) = stopped => Err(whose(call, why, budget, now)),
             Err(why) if why.is_cancelled() => {
                 call.goes_on()?;
                 let why = format!("{}: the turn was interrupted", agent.role);
@@ -283,6 +269,9 @@ impl Epic {
             // One that lands once the call is over reaches no code of the flow's.
             Ok(answer) => call.goes_on().map(|()| answer.text()),
         };
+        if text.as_ref().is_err_and(is_spent) {
+            call.runs_out();
+        }
         drop(under_way);
         drop(busy);
         text

@@ -174,7 +174,7 @@ fn req_daemon_016_a_chat_from_start_to_end() {
     assert_eq!(chat.hears("text")["text"], json!("hello"));
     let result = chat.hears("result");
     assert_eq!(result["text"], json!("hello"), "{result}");
-    assert_eq!(result["spent"], json!({"input": 10, "output": 3}));
+    assert_eq!(result["spent"], json!({"input": 10.0, "output": 3.0}));
     chat.hears("ends");
     chat.between();
 
@@ -386,4 +386,105 @@ fn req_daemon_016_failures_and_long_answers() {
     chat.say("big 9000000");
     let said = chat.hears("result")["text"].as_str().unwrap().to_owned();
     assert!(said.starts_with("xxx") && said.ends_with(" more characters)"));
+}
+
+/// Has the installed double do this as its standard input ends, before it goes, and gives the file
+/// that is there once it has: one the double itself never writes.
+fn ends_by(home: &Home, does: &str) -> PathBuf {
+    let at = home.env.data.join("hmz/harnessdrivers/double");
+    let program = at.join("harness_driver.py");
+    let mut said = std::fs::read_to_string(&program).unwrap();
+    said.push_str(does);
+    said.push_str("    Path(__file__).with_name('took_down').touch()\n");
+    std::fs::write(program, said).unwrap();
+    at.join("took_down")
+}
+
+/// A chat whose driver runs, and the pid of its runner.
+fn talking(home: &Home, client: &mut RpcClient) -> (Value, i32) {
+    let given = json!({"workspace": home.workspace(), "agent": "double/m:high", "task": "wait"});
+    let slot = client.does("chat.start", given)["slot"].clone();
+    let at = json!({"workspace": home.workspace(), "slot": slot});
+    client.does("epic.attach", at.clone());
+    let until = Instant::now() + Duration::from_secs(20);
+    let heard = home.env.data.join("hmz/harnessdrivers/double/heard.jsonl");
+    while !std::fs::read_to_string(&heard).is_ok_and(|said| said.contains("turn.start")) {
+        assert!(Instant::now() < until, "no turn is heard");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let pid = client.does("hosts.open", at.clone())["pid"].as_i64();
+    (at, pid.unwrap() as i32)
+}
+
+/// REQ-DAEMON-026: a host that has closed is let go of at once, though its drivers take their
+/// time to end: while it was held its slot would be answered for by it. Its runner waits for
+/// them.
+#[test]
+fn req_daemon_026_a_closed_host_is_let_go_of_before_its_drivers_end() {
+    let home = Home::new();
+    let took_down = ends_by(&home, "    time.sleep(4)\n");
+    let mut client = home.client();
+    let (at, pid) = talking(&home, &mut client);
+    client.does("hosts.stop", at);
+    let until = Instant::now() + Duration::from_secs(3);
+    while client.does("hosts.list", json!({})) != json!({"held": []}) {
+        assert!(
+            Instant::now() < until,
+            "it is held for as long as its driver ends"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!took_down.exists());
+    let pid = nix::unistd::Pid::from_raw(pid);
+    assert!(nix::sys::signal::kill(pid, None).is_ok());
+    let until = Instant::now() + Duration::from_secs(15);
+    while nix::sys::signal::kill(pid, None).is_ok() {
+        assert!(Instant::now() < until, "the runner stays");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(took_down.exists(), "it did not wait for its driver");
+}
+
+/// REQ-DAEMON-026: a driver whose runner was killed takes down what it opened, whatever it prints
+/// as it does, which is in the log of the chat it was of, and in no other.
+#[test]
+fn req_daemon_026_a_driver_prints_though_its_runner_was_killed() {
+    let home = Home::new();
+    let prints = "    time.sleep(0.5)\n    print('taking it down', file=sys.stderr, flush=True)\n";
+    let took_down = ends_by(&home, prints);
+    let mut client = home.client();
+    let (_, pid) = talking(&home, &mut client);
+    let pid = nix::unistd::Pid::from_raw(pid);
+    nix::sys::signal::killpg(pid, nix::sys::signal::Signal::SIGKILL).unwrap();
+    let until = Instant::now() + Duration::from_secs(10);
+    let waits = |what: &str| {
+        assert!(Instant::now() < until, "{what}");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    while !took_down.exists() {
+        waits("it went as it printed");
+    }
+    let said = |at: &PathBuf| {
+        let said = std::fs::read_to_string(at).unwrap_or_default();
+        said.contains("taking it down")
+    };
+    let logs = || {
+        let all = walk(&home.env.data.join("hmz/chats"));
+        all.into_iter().filter(|one| one.ends_with("host.log"))
+    };
+    while !logs().any(|one| said(&one)) {
+        waits("no chat's log has it");
+    }
+    assert!(!said(&home.env.runtime().join("hmz/daemon.log")));
+}
+
+/// Every file under a directory.
+fn walk(at: &std::path::Path) -> Vec<PathBuf> {
+    let under = std::fs::read_dir(at).into_iter().flatten().flatten();
+    under
+        .flat_map(|one| match one.path() {
+            at if at.is_dir() => walk(&at),
+            at => vec![at],
+        })
+        .collect()
 }

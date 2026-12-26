@@ -1,8 +1,10 @@
 //! Public Nostr relays signaling medium (NIP-01 ephemeral kind 29333, BIP-340 Schnorr).
 
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use anyhow::bail;
+use anyhow::Context as _;
 use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -10,41 +12,50 @@ use futures_util::{SinkExt, StreamExt};
 use k256::schnorr::{Signature, SigningKey, VerifyingKey};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use tokio::sync::broadcast;
 use tokio::task::JoinSet;
 use tokio_tungstenite::tungstenite::Message;
 
+use crate::p2p::dialing::{dialed, dialed_at_last};
 use crate::p2p::media::{AnswerFn, Medium, OpensFn, SeedFn};
 
 pub const RELAYS: &[&str] = &[
     "wss://relay.damus.io",
     "wss://nos.lol",
     "wss://relay.primal.net",
-    "wss://relay.nostr.band",
     "wss://nostr.mom",
     "wss://relay.snort.social",
-    "wss://nostr.bitcoiner.social",
-    "wss://purplepag.es",
     "wss://offchain.pub",
+    "wss://relay.nostr.net",
+    "wss://relay.nos.social",
+    "wss://relay.coinos.io",
 ];
 
 pub const KIND: u64 = 29333;
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long until what may have been lost is said again, and until a relay that went is dialed.
+const AGAIN_AFTER: Duration = Duration::from_secs(5);
+/// How many answers stand.
+const STANDING: usize = 16;
 
 pub struct Nostr {
     relays: Vec<String>,
+    /// What became of each relay last, by its URL.
+    trouble: Arc<Mutex<BTreeMap<String, String>>>,
 }
 
 impl Default for Nostr {
     fn default() -> Self {
-        Self {
-            relays: RELAYS.iter().map(|s| (*s).to_owned()).collect(),
-        }
+        Self::new(RELAYS.iter().map(|s| (*s).to_owned()).collect())
     }
 }
 
 impl Nostr {
     pub fn new(relays: Vec<String>) -> Self {
-        Self { relays }
+        Self {
+            relays,
+            trouble: Arc::default(),
+        }
     }
 }
 
@@ -110,108 +121,148 @@ fn verify_event(event: &Value, expected_pubkey: &str) -> Option<(String, Vec<u8>
     Some((id.to_owned(), blob))
 }
 
-async fn serve_relay(url: String, room: [u8; 20], answer: AnswerFn, seed: SeedFn) {
-    let key = signing_key(&seed);
-    let pubkey = hex::encode(key.verifying_key().to_bytes());
-    let tag = hex::encode(room);
-    loop {
-        let Ok(Ok((ws, _))) =
-            tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(&url)).await
-        else {
-            tokio::time::sleep(Duration::from_secs(5)).await;
-            continue;
-        };
-        let (mut tx, mut rx) = ws.split();
-        let sub_id = hex::encode(rand::random::<[u8; 8]>());
-        let req = json!(["REQ", sub_id, {"kinds": [KIND], "#t": [tag]}]);
-        if tx
-            .send(Message::Text(req.to_string().into()))
-            .await
-            .is_err()
-        {
-            tokio::time::sleep(Duration::from_secs(5)).await;
-            continue;
+/// The event a frame of a relay tells of, as one signed by this room's key.
+fn told(frame: Message, pubkey: &str) -> Option<(String, Vec<u8>)> {
+    let text = match frame {
+        Message::Text(text) => text.to_string(),
+        Message::Binary(bytes) => String::from_utf8(bytes.to_vec()).ok()?,
+        _ => return None,
+    };
+    let Ok(Value::Array(said)) = serde_json::from_str::<Value>(&text) else {
+        return None;
+    };
+    if said.len() < 3 || said[0] != "EVENT" {
+        return None;
+    }
+    verify_event(&said[2], pubkey)
+}
+
+/// The latest answers of a room. No relay keeps one, and one that drops this end as it answers, or
+/// the peer, would lose it: each is said to every relay, and again to each that is come back to.
+struct Standing {
+    latest: Mutex<VecDeque<String>>,
+    says: broadcast::Sender<String>,
+}
+
+impl Standing {
+    fn new() -> Self {
+        Self {
+            latest: Mutex::default(),
+            says: broadcast::Sender::new(STANDING),
         }
-        while let Some(Ok(frame)) = rx.next().await {
-            let text = match frame {
-                Message::Text(t) => t.to_string(),
-                Message::Binary(b) => String::from_utf8(b.to_vec()).unwrap_or_default(),
-                Message::Close(_) => break,
-                _ => continue,
-            };
-            let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(&text) else {
-                continue;
-            };
-            if arr.first().and_then(|v| v.as_str()) != Some("EVENT") || arr.len() < 3 {
-                continue;
-            }
-            let Some((event_id, blob)) = verify_event(&arr[2], &pubkey) else {
-                continue;
-            };
-            let Some(reply_blob) = answer(blob).await else {
-                continue;
-            };
-            let reply_event = build_event(
-                &key,
-                json!([["t", tag], ["e", event_id]]),
-                &BASE64.encode(&reply_blob),
-            );
-            let msg = json!(["EVENT", reply_event]);
-            if tx
-                .send(Message::Text(msg.to_string().into()))
-                .await
-                .is_err()
-            {
-                break;
-            }
+    }
+
+    fn say(&self, event: String) {
+        let mut latest = self.latest.lock().unwrap();
+        if latest.len() == STANDING {
+            latest.pop_front();
         }
-        tokio::time::sleep(Duration::from_secs(5)).await;
+        latest.push_back(event.clone());
+        // Nobody hears it where no relay is there: it stands until one is.
+        let _ = self.says.send(event);
+    }
+
+    /// The latest, and what tells of each after them.
+    fn heard(&self) -> (Vec<String>, broadcast::Receiver<String>) {
+        let latest = self.latest.lock().unwrap();
+        (latest.iter().cloned().collect(), self.says.subscribe())
     }
 }
 
-async fn ask_relay(
+async fn serve_relay(
     url: String,
+    room: [u8; 20],
+    answer: AnswerFn,
+    seed: SeedFn,
+    standing: Arc<Standing>,
+) {
+    let key = signing_key(&seed);
+    let pubkey = hex::encode(key.verifying_key().to_bytes());
+    let tag = hex::encode(room);
+    // Kept as the relay is lost: what is being answered is said by the others.
+    let mut answering = JoinSet::new();
+    loop {
+        let mut socket = dialed_at_last(&url).await;
+        let sub_id = hex::encode(rand::random::<[u8; 8]>());
+        let req = json!(["REQ", sub_id, {"kinds": [KIND], "#t": [tag]}]);
+        let (latest, mut says) = standing.heard();
+        let mut sent = socket.send(Message::text(req.to_string())).await;
+        for event in latest {
+            if sent.is_ok() {
+                sent = socket.send(Message::text(event)).await;
+            }
+        }
+        while sent.is_ok() {
+            tokio::select! {
+                frame = socket.next() => {
+                    let Some(Ok(frame)) = frame else { break };
+                    let Some((event_id, blob)) = told(frame, &pubkey) else {
+                        continue;
+                    };
+                    while answering.try_join_next().is_some() {}
+                    let (answer, standing) = (answer.clone(), Arc::clone(&standing));
+                    let (key, tags) = (key.clone(), json!([["t", tag], ["e", event_id]]));
+                    answering.spawn(async move {
+                        if let Some(reply) = answer(blob).await {
+                            let event = build_event(&key, tags, &BASE64.encode(&reply));
+                            standing.say(json!(["EVENT", event]).to_string());
+                        }
+                    });
+                }
+                event = says.recv() => match event {
+                    Ok(event) => sent = socket.send(Message::text(event)).await,
+                    // Too far behind: it comes back to the latest.
+                    Err(_) => break,
+                },
+            }
+        }
+        tokio::time::sleep(AGAIN_AFTER).await;
+    }
+}
+
+/// Offers by one relay until it is answered: again and again, since the machine may not be
+/// listening yet, or the relay go away meanwhile. What goes wrong is told beside.
+async fn ask_relay(
+    url: &str,
     room: [u8; 20],
     offer: Vec<u8>,
     seed: SeedFn,
     opens: OpensFn,
-) -> anyhow::Result<Vec<u8>> {
+    wrong: impl Fn(String),
+) -> Vec<u8> {
     let key = signing_key(&seed);
     let pubkey = hex::encode(key.verifying_key().to_bytes());
     let tag = hex::encode(room);
-    let (ws, _) = tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(&url))
-        .await
-        .map_err(|_| anyhow::anyhow!("{url}: timed out connecting"))??;
-    let (mut tx, mut rx) = ws.split();
-    let offer_event = build_event(&key, json!([["t", tag]]), &BASE64.encode(&offer));
-    let offer_event_id = offer_event["id"].as_str().unwrap_or_default().to_owned();
+    // One event however often it is said, which a machine answers once.
+    let offer = build_event(&key, json!([["t", tag]]), &BASE64.encode(&offer));
     let sub_id = hex::encode(rand::random::<[u8; 8]>());
-    let req = json!(["REQ", sub_id, {"kinds": [KIND], "#t": [tag], "#e": [offer_event_id]}]);
-    tx.send(Message::Text(req.to_string().into())).await?;
-    let publish = json!(["EVENT", offer_event]);
-    tx.send(Message::Text(publish.to_string().into())).await?;
-
-    while let Some(msg) = rx.next().await {
-        let frame = msg?;
-        let text = match frame {
-            Message::Text(t) => t.to_string(),
-            Message::Binary(b) => String::from_utf8(b.to_vec()).unwrap_or_default(),
-            Message::Close(_) => break,
-            _ => continue,
+    let req = json!(["REQ", sub_id, {"kinds": [KIND], "#t": [tag], "#e": [offer["id"]]}]);
+    let (req, offer) = (req.to_string(), json!(["EVENT", offer]).to_string());
+    loop {
+        let asked = async {
+            let mut socket = dialed(url).await?;
+            socket.send(Message::text(req.as_str())).await?;
+            let mut again = tokio::time::interval(AGAIN_AFTER);
+            loop {
+                tokio::select! {
+                    _ = again.tick() => socket.send(Message::text(offer.as_str())).await?,
+                    frame = socket.next() => {
+                        let frame = frame.context("closed without an answer")??;
+                        if let Some((_, blob)) = told(frame, &pubkey)
+                            && opens(&blob)
+                        {
+                            return anyhow::Ok(blob);
+                        }
+                    }
+                }
+            }
         };
-        let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(&text) else {
-            continue;
-        };
-        if arr.first().and_then(|v| v.as_str()) != Some("EVENT") || arr.len() < 3 {
-            continue;
+        match asked.await {
+            Ok(blob) => return blob,
+            Err(why) => wrong(format!("{url}: {why:#}")),
         }
-        if let Some((_, blob)) = verify_event(&arr[2], &pubkey)
-            && opens(&blob)
-        {
-            return Ok(blob);
-        }
+        tokio::time::sleep(AGAIN_AFTER).await;
     }
-    bail!("{url}: closed without an answer")
 }
 
 #[async_trait]
@@ -222,12 +273,10 @@ impl Medium for Nostr {
 
     async fn serve(&self, room: [u8; 20], answer: AnswerFn, seed: SeedFn) {
         let mut set = JoinSet::new();
+        let standing = Arc::new(Standing::new());
         for url in self.relays.clone() {
-            let ans = answer.clone();
-            let seed_c = seed.clone();
-            set.spawn(async move {
-                serve_relay(url, room, ans, seed_c).await;
-            });
+            let (answer, seed) = (answer.clone(), seed.clone());
+            set.spawn(serve_relay(url, room, answer, seed, Arc::clone(&standing)));
         }
         while set.join_next().await.is_some() {}
     }
@@ -241,22 +290,18 @@ impl Medium for Nostr {
     ) -> anyhow::Result<Vec<u8>> {
         let mut set = JoinSet::new();
         for url in self.relays.clone() {
-            let offer_c = offer.clone();
-            let seed_c = seed.clone();
-            let opens_c = opens.clone();
-            set.spawn(async move { ask_relay(url, room, offer_c, seed_c, opens_c).await });
+            let (offer, seed, opens) = (offer.clone(), seed.clone(), opens.clone());
+            let trouble = Arc::clone(&self.trouble);
+            set.spawn(async move {
+                let wrong = |why| drop(trouble.lock().unwrap().insert(url.clone(), why));
+                ask_relay(&url, room, offer, seed, opens, wrong).await
+            });
         }
-        let mut errors = Vec::new();
-        while let Some(res) = set.join_next().await {
-            match res {
-                Ok(Ok(blob)) => {
-                    set.abort_all();
-                    return Ok(blob);
-                }
-                Ok(Err(e)) => errors.push(e.to_string()),
-                Err(e) => errors.push(e.to_string()),
-            }
-        }
-        bail!("No Nostr relay answered ({})", errors.join("; "))
+        let first = set.join_next().await.context("no Nostr relay is named")?;
+        Ok(first?)
+    }
+
+    fn trouble(&self) -> Vec<String> {
+        self.trouble.lock().unwrap().values().cloned().collect()
     }
 }
