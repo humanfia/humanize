@@ -242,7 +242,9 @@ class Session:
         while any(self._open.get(sub) for sub in self._over):
             seen = len(self._kept)
             self.until(lambda one: one.get("type") == "sessions")
-            del self._kept[seen:-1]
+            told = self._kept[seen:-1]
+            # But for that what it held is closed, which may be told before it.
+            self._kept[seen:-1] = [one for one in told if one["told"]["type"] == "envs"]
 
     def lets_go(self) -> None:
         """Takes in that what a run held is closed, which is told of now and then after its end.
