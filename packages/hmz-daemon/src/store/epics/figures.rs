@@ -1,56 +1,21 @@
-//! Tokens, time and money, as every frontend says them.
+//! A bill of runs of which not everything may be priced, as every frontend says it.
 
-/// A count of tokens, short enough for a status line.
-pub(super) fn thousands(count: f64) -> String {
-    if count < 1e3 {
-        format!("{count:.0}")
-    } else if count < 1e6 {
-        format!("{:.1}k", count / 1e3)
-    } else {
-        format!("{:.2}M", count / 1e6)
-    }
-}
-
-/// How long something went on, cut to the second.
-pub(super) fn lasting(seconds: f64) -> String {
-    let whole = seconds as u64;
-    let (hours, minutes) = (whole / 3600, whole / 60);
-    if minutes == 0 {
-        format!("{whole}s")
-    } else if hours == 0 {
-        format!("{minutes}m{:02}s", whole % 60)
-    } else {
-        format!("{hours}h{:02}m", minutes % 60)
-    }
-}
+use crate::hosts::figures::words;
 
 /// A bill: `complete` where it is all of it, rather than what of it could be counted.
 pub(super) fn money(dollars: f64, complete: bool) -> String {
-    if !dollars.is_finite() || !complete && dollars <= 0.0 {
-        return "$?".to_owned();
-    }
-    let said = if dollars >= 100.0 {
-        let whole = format!("{dollars:.0}");
-        let mut said = String::new();
-        for (at, one) in whole.chars().enumerate() {
-            if at > 0 && (whole.len() - at).is_multiple_of(3) {
-                said.push(',');
-            }
-            said.push(one);
-        }
-        format!("${said}")
-    } else if dollars >= 0.01 {
-        format!("${dollars:.2}")
-    } else if dollars > 0.0 {
-        format!("${dollars:.4}")
+    if complete {
+        words::money(dollars)
+    } else if !dollars.is_finite() || dollars <= 0.0 {
+        "$?".to_owned()
     } else {
-        "$0.00".to_owned()
-    };
-    if complete { said } else { format!("{said}+") }
+        format!("{}+", words::money(dollars))
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::words::{lasting, thousands};
     use super::*;
 
     /// What Python's `hmz.model.figures` said of the same numbers: a kind, a number, and it.

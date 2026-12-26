@@ -7,7 +7,7 @@
 //! link tagged with the subscription.
 
 mod attempts;
-mod figures;
+pub mod figures;
 mod following;
 mod hosted;
 mod starting;

@@ -5,8 +5,9 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 
-use super::figures::{lasting, money, thousands};
+use super::figures::money;
 use crate::epic::{self, Had};
+use crate::hosts::figures::words::{lasting, thousands};
 
 /// What a run spent, each figure said in words beside it: a cost not known in none.
 pub fn labelled(spent: &Map<String, Value>) -> Map<String, Value> {
