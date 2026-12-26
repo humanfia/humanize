@@ -187,6 +187,28 @@ return [await box.environ(), await box.getenv("A"), await box.getenv("none"),
         assert [one["value"] for one in daemon.seen("env.setenv")] == ["1", None]
 
 
+def test_a_variable_no_text_can_hold_is_refused(tmp_path: Path) -> None:
+    """REQ-FLOW-019: rather than given another name or another value."""
+    at = flow(
+        tmp_path,
+        """
+said = []
+for name, value in (("A\\udc80", "x"), ("A\\udc80", None), ("A", "x\\udc80")):
+    try:
+        await box.setenv(name, value)
+    except ValueError as error:
+        said.append(type(error).__name__)
+await box.setenv("A", "\\u00e9")
+return said
+""",
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        said = started(daemon, at, **GIVEN).result()["value"]
+        assert said == ["UnicodeEncodeError"] * 3
+        told = [(one["name"], one["value"]) for one in daemon.seen("env.setenv")]
+        assert told == [("A", "\u00e9")]
+
+
 def test_a_file_is_written_with_whatever_bytes_are_made_of(tmp_path: Path) -> None:
     """REQ-FLOW-019."""
     at = flow(
