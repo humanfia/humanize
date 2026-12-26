@@ -865,6 +865,10 @@ async fn an_index_that_is_a_link_stays_one() {
 
 /// The repository of a workspace may be anywhere, whatever the bytes of its path.
 #[tokio::test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "a disk of a Mac takes no name that is not UTF-8"
+)]
 async fn a_repository_at_a_path_of_any_bytes_is_rewound() {
     let home = Home::new("");
     let at = home.work();

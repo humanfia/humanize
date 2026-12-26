@@ -1,6 +1,7 @@
 //! What each driver says it is, asked once for whoever wants to know.
 
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -10,7 +11,7 @@ use serde_json::json;
 use tokio::sync::{SemaphorePermit, watch};
 use tokio::time::Instant;
 
-use super::files::{Files, files, shipped};
+use super::files::{Files, files, written};
 use super::{Drivers, PREPARING, Stamp};
 use crate::plugins::DiscoveredPlugin;
 use crate::seam::Failure;
@@ -26,17 +27,29 @@ type Said = Result<Arc<DriverInfo>, Failure>;
 /// What came of asking one, and when.
 pub(super) struct Answer {
     at: Instant,
-    /// What its package was as it was asked, but for what its driver wrote there meanwhile.
+    /// What its package was as it was asked, but for what is known to be written by its driver.
     pub of: Files,
+    /// What was written there meanwhile, by its driver or whoever works on it.
+    pub written: HashSet<PathBuf>,
     pub said: Said,
 }
 
 impl Answer {
-    /// The answer of one asked as its package was of `files`.
-    pub fn now(plugin: &DiscoveredPlugin, files: Files, said: Result<DriverInfo, Failure>) -> Self {
+    /// The answer of one asked as its package, at `root`, was of `files`. What was written there
+    /// as it was asked may be an edit, or the driver's own doing: that is what was written as it was
+    /// asked `before` too.
+    pub fn now(
+        root: &Path,
+        mut files: Files,
+        said: Result<DriverInfo, Failure>,
+        before: &HashSet<PathBuf>,
+    ) -> Self {
+        let written = written(root, &files);
+        files.retain(|at, _| !(before.contains(at) && written.contains(at)));
         Self {
             at: Instant::now(),
-            of: shipped(plugin, files),
+            of: files,
+            written,
             said: said.map(Arc::new),
         }
     }
@@ -72,6 +85,11 @@ impl Telling {
     /// Whether it was answered, and by a package that `holds` still.
     pub fn is_as_asked(&self, holds: impl Fn(&Files) -> bool) -> bool {
         matches!(&*self.said.borrow(), Some(answer) if holds(&answer.of))
+    }
+
+    /// What was written in its package as it was asked, once it was answered.
+    pub fn written(&self) -> Option<HashSet<PathBuf>> {
+        self.said.borrow().as_ref().map(|one| one.written.clone())
     }
 
     /// What it says, whether its turn came, and what whoever waits for it holds.
@@ -110,7 +128,8 @@ impl Drivers {
             match kept {
                 Some(kept) => kept.shared(),
                 None => {
-                    let telling = self.tells(plugin, now, patience);
+                    let before = told.get(&plugin.root).and_then(Telling::written);
+                    let telling = self.tells(plugin, now, patience, before.unwrap_or_default());
                     let shared = telling.shared();
                     told.insert(plugin.root.clone(), telling);
                     shared
@@ -134,8 +153,15 @@ impl Drivers {
     }
 
     /// Has a driver say what it is, however long it takes to get ready for that. One that has not
-    /// said hello by the time nobody waits for it any more is ended.
-    fn tells(&self, plugin: &DiscoveredPlugin, now: Stamp, patience: Duration) -> Telling {
+    /// said hello by the time nobody waits for it any more is ended. `before` is what was written in
+    /// its package the last time.
+    fn tells(
+        &self,
+        plugin: &DiscoveredPlugin,
+        now: Stamp,
+        patience: Duration,
+        before: HashSet<PathBuf>,
+    ) -> Telling {
         let (tells, said) = watch::channel(None);
         let (begins, begun) = watch::channel(false);
         let telling = Telling {
@@ -173,7 +199,7 @@ impl Drivers {
                     }
                 }
             };
-            tells.send_replace(Some(Answer::now(&plugin, files, said)));
+            tells.send_replace(Some(Answer::now(&plugin.root, files, said, &before)));
         });
         telling
     }

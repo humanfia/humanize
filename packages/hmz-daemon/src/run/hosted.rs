@@ -640,3 +640,22 @@ async fn what_a_flow_prints_as_it_is_loaded_is_told_first() {
     assert_eq!(one.hears("started").await["run"], 1);
     assert_eq!(one.left("printed"), 0);
 }
+
+/// REQ-DAEMON-014: an epic that runs in another worker than its flow was asked in is told what it
+/// prints by that one, and so not twice.
+#[tokio::test]
+async fn what_a_flow_prints_as_it_is_loaded_is_told_by_the_worker_it_runs_in() {
+    for (leaves, given) in [(false, json!({"flow_env": "local/tmp"})), (true, json!({}))] {
+        let house = House::new("", "", true);
+        house.bench.leaves.store(leaves, Ordering::Relaxed);
+        let mut one = house.attaches();
+        // A start that is refused has no other worker to tell of it.
+        let mut refused = given.clone();
+        refused["params"] = json!({"bad": 1});
+        let refused = one.starts(refused).await;
+        assert_eq!(refused.unwrap_err().why, "bad: no");
+        assert_eq!(one.hears("printed").await["text"], "loaded");
+        one.starts(given).await.unwrap();
+        assert_eq!(one.left("printed"), 0, "{leaves}");
+    }
+}

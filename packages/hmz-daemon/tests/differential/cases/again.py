@@ -6,18 +6,22 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from . import case
+from .accounts import KEY
+from .aichan import NOUS, let_go, remembered, scripted, settled, stands
 from .chat import AGENT, ended, had, looked, standin
 from .session import SECRETS, untrusted
 
 if TYPE_CHECKING:
     from sides import Side
 
+KEYED = {"ANTHROPIC_API_KEY": KEY}
+
 #: Writes that say something else the second time, unless they are known to be the same.
 TWICE: tuple[tuple[str, dict[str, Any]], ...] = (
     ("workspaces.add", {"workspace": "<project>"}),
     ("workspaces.forget", {"workspace": "<project>"}),
     ("settings.set", {"prefer": "flow"}),
-    ("accounts.create", {"cli": "claude", "name": "a", "way": "env", "answers": {"A": "b"}}),
+    ("accounts.create", {"cli": "claude", "name": "a", "way": "key", "answers": KEYED}),
     ("accounts.copy", {"cli": "claude", "name": "a", "into": "opencode"}),
     ("accounts.remove", {"cli": "claude", "name": "a"}),
     ("nous.set", {"name": "a", "graph": "claude/x"}),
@@ -25,8 +29,6 @@ TWICE: tuple[tuple[str, dict[str, Any]], ...] = (
     ("nous.clear", {"name": "b"}),
     ("machines.set", {"driver": "ssh", "name": "a", "config": {"host": "a"}}),
     ("machines.remove", {"driver": "ssh", "name": "a"}),
-    ("aichan.create", {"preset": "daemon", "scope": "daemon"}),
-    ("files.create", {"name": "a", "size": 3}),
 )  # fmt: skip
 
 
@@ -37,8 +39,8 @@ LENGTH = "REQ-DAEMON-003: an idem key is of 1 to 64 characters"
 @case(
     drives=True,
     differs={
-        r"/calls/(54|56)/result": (LENGTH, "<absent>"),
-        r"/calls/(54|56)/error": (
+        r"/calls/(46|48)/result": (LENGTH, "<absent>"),
+        r"/calls/(46|48)/error": (
             LENGTH,
             r'\{"code": -32602, "message": "workspaces\.add takes idem as 1 to 64 characters\."\}',
         ),
@@ -57,6 +59,7 @@ def twice(on: Side) -> None:
     for idem in ("", "x" * 64, "x" * 65, "é", 3):
         client.call("workspaces.add", workspace=str(on.home), idem=idem)
     client.call("workspaces.add", workspace=str(on.home), idem="key-0")
+    client.call("files.create", name="a", size=3, idem="file")
     client.call("workspaces.list")
 
 
@@ -82,6 +85,29 @@ def of_a_chat(on: Side) -> None:
         client.call(f"chat.{method}", chat=chat, **said, idem=method)
         client.call(f"chat.{method}", chat=chat, **said, idem=method)
     client.call("chat.list", workspace=where)
+
+
+@case(drives=True)
+def of_ai_chan(on: Side) -> None:
+    """A conversation with her begun twice under one key, by one session and by another."""
+    scripted(on)
+    client, other = on.start(), on.session("other")
+    given = {"nous": NOUS, "scope": "daemon", "task": "hello"}
+    first = client.call("aichan.create", **given, idem="one")
+    client.call("aichan.create", **given, idem="one")
+    client.call("aichan.create", **{**given, "task": "bye"}, idem="one")
+    # A key is its session's own, or it is not.
+    others = other.call("aichan.create", **given, idem="one")
+    begun = {made["slot"]: made for made in (first, others)}
+    for slot, made in begun.items():
+        at = {"workspace": made["workspace"], "slot": slot}
+        sub = stands(client, **at)
+        remembered(on, client, at)
+        client.call("chat.say", **at, text="")
+        client.until(ended, sub)
+        client.until(let_go, sub)
+    client.call("aichan.list")
+    settled(on)
 
 
 def paired(on: Side) -> None:

@@ -21,7 +21,7 @@ use super::ready::{Hands, Kept, Printed, Ready};
 use super::resolving::Installed;
 use super::rpc::{read, written};
 use super::talk::{Dispatch, Speaker, Talk};
-use super::worker::{Worker, unstarted};
+use super::worker::{DRAINING, Worker, unstarted};
 use super::workers::{Workers, over};
 use crate::places::Places;
 use crate::seam::Failure;
@@ -175,6 +175,9 @@ impl Declaring {
                 tokio::select! {
                     () = worker.catches_up() => {}
                     () = tells.closed() => {}
+                    () = workers.over() => {}
+                    // One that prints faster than it is read: the rest is told as it comes.
+                    () = clock.sleep(DRAINING) => {}
                 }
             }
             if is_kept

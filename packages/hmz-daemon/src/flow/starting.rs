@@ -234,7 +234,11 @@ impl Flowing {
         });
         let pools = pools.collect();
         let flow_env = up.flow_env.as_ref().map(|driver| {
-            let place = Place::new(epic.number(), driver.clone());
+            let place = if Arc::ptr_eq(driver, &up.workspace.driver) {
+                up.workspace.clone()
+            } else {
+                Place::new(epic.number(), driver.clone())
+            };
             View {
                 chain: place.root_chain(),
                 granted: Arc::new(mixins::declared(

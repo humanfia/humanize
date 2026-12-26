@@ -985,6 +985,37 @@ async fn each_role_of_a_flows_own_environment_is_a_name_of_it() {
     ran.await.unwrap();
 }
 
+/// A flow's own environment that is the run's workspace is no other one beside it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workspace_that_is_the_flows_own_environment_is_held_once() {
+    let local = json!({"local": true, "required": false});
+    for (envs, name, declared) in [
+        (json!([env("code", &["ShellEnvMixin"], local)]), "code", 1),
+        (json!([]), "workspace", 0),
+    ] {
+        let mut bench = Bench::new(json!({ "envs": envs }));
+        bench.launch.flow_env = Some("workspace".into());
+        let running = bench.loads().await.unwrap();
+        let live = running.clone();
+        let ran = bench.drives(running, Wire::default(), |_: Wire| async move {
+            let names: Vec<_> = live.roots().into_iter().map(|one| one.0).collect();
+            assert_eq!(names, [name]);
+            let held = live.envs();
+            let held: Vec<_> = held
+                .iter()
+                .map(|one| (&*one.role, one.derived.declared.len()))
+                .collect();
+            assert_eq!(held, [(name, declared)]);
+            Ok(json!({"value": null}))
+        });
+        ran.await.unwrap();
+        // Each that was opened is let go of, once.
+        let log = bench.envs.log();
+        let count = |what: &str| log.iter().filter(|one| one.contains(what)).count();
+        assert_eq!((count("opened"), count("closed")), (2, 2), "{log:?}");
+    }
+}
+
 /// A workspace no role takes goes by a name of its own.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_workspace_no_role_takes_is_named_for_what_it_is() {

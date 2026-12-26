@@ -6,6 +6,7 @@ to be. Nothing is dropped: a number that is a time stays a number of its type.
 
 from __future__ import annotations
 
+import datetime
 import functools
 import itertools
 import os
@@ -47,6 +48,8 @@ _KINDS = (
     ("pace", r"(?<=elapsed_seconds: )[\d.]+|[\d.]+(?= out(?:put token\(s\))?/s)"),
     ("lasting", r"PT(?:\d+H)?(?:\d+M)?\d+(?:\.\d+)?S"),
 )
+#: The days that `runs.usage` counts back from the one it is asked on, at the most.
+_DAYS = 365
 #: How long something worked, as a list of chats or runs says it.
 _WORKED = re.compile(r"\d+[dhms](?: ?\d+[dhms])*")
 _WORDS = re.compile("|".join(f"(?P<{name}>{pattern})" for name, pattern in _KINDS))
@@ -116,6 +119,8 @@ class _Settles:
         here = os.uname()
         machine = f"{here.sysname}-{here.release}-{here.machine}"
         self._own.append((machine, "<machine>"))
+        # Where ssh keeps its connections, by whose they are.
+        self._own.append((f"hmz-ssh-{os.getuid()}", "hmz-ssh-<uid>"))
         self._own.sort(key=lambda one: -len(one[0]))
         self._named = [
             *(("agent", one) for one in names),
@@ -194,6 +199,8 @@ class _Settles:
                 return [self.value(one, key) for one in said]
             case str() if key in {"worked", "lasting"} and _WORKED.fullmatch(said):
                 return "<lasting>"
+            case str() if key == "day" and (ago := _ago(said)):
+                return ago
             case str():
                 return self.text(said)
             case bool() | None:
@@ -203,6 +210,20 @@ class _Settles:
             case int() | float() if key in NUMBERS:
                 return f"<{type(said).__name__}>"
         return said
+
+
+def today() -> datetime.date:
+    """The day it is, as both daemons count them."""
+    return datetime.datetime.now(datetime.UTC).date()
+
+
+def _ago(said: str) -> str:
+    """How many days ago a day was, or nothing for what is none that is counted back from today."""
+    try:
+        ago = (today() - datetime.date.fromisoformat(said)).days
+    except ValueError:
+        return ""
+    return f"<{ago} days ago>" if 0 <= ago < _DAYS else ""
 
 
 def _framed(said: re.Match[str]) -> str:
