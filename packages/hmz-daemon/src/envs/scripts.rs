@@ -170,6 +170,7 @@ index=$($git rev-parse --git-path index)
 case $index in /*) ;; *) index=$PWD/$index ;; esac
 held=$index.hmz-snapshot.$$
 trap 'rm -f -- "$held" "$held.lock"' EXIT
+trap 'exit 143' HUP INT TERM
 rm -f -- "$held"
 [ ! -f "$index" ] || cp -- "$index" "$held"
 head=$($git rev-parse -q --verify 'HEAD^{commit}') || head=

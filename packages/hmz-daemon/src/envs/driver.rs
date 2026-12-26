@@ -189,8 +189,8 @@ impl Env {
         let cwd = machine.absolute(&self.workdir).await?;
         let argv = script(git, &[given]);
         let begun = self.begins(false);
-        let ran =
-            begun.does(|work| async move { machine::runs(&*machine, &work, &argv, &cwd).await });
+        let ran = begun
+            .does(|work| async move { machine::runs_git(&*machine, &work, &argv, &cwd).await });
         let (status, out, err) = ran.await?;
         if status != 0 {
             let said = words::said(status, &out, &err);
