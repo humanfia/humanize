@@ -198,6 +198,60 @@ async fn a_session_is_kept_and_carried_on() {
     assert!(held.contains(r#""session":"Fake1-2""#), "{held}");
 }
 
+/// A worker carries on no conversation but one kept by its own epic, or by one that goes on from.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversation_kept_elsewhere_is_not_carried_on() {
+    let mut bench = Bench::new(json!({
+        "agents": [agent("worker", json!(null))], "resumable": true,
+    }));
+    for _ in 0..2 {
+        let top = bench.launch.spec.clone();
+        let ran = bench.runs(|wire: Wire| async move {
+            wire.begins(&top).await?;
+            Err(hmz_wire::flow::ErrorKind::Raised.fault("it broke"))
+        });
+        ran.await.unwrap_err();
+        bench.launch.resume = Some(bench.record().path().to_owned());
+    }
+    let top = bench.launch.spec.clone();
+    let epics = bench.home.path().join("epics");
+    // Each of these is where the one before it says it went on from.
+    let line = r#"{"event":"began","workspace":"w","picked_up":"run-1"}"#;
+    std::fs::write(epics.join("run-2/epic.jsonl"), format!("{line}\n")).unwrap();
+    let line = r#"{"event":"began","workspace":"w","picked_up":""}"#;
+    std::fs::write(epics.join("run-1/epic.jsonl"), format!("{line}\n")).unwrap();
+    std::fs::create_dir_all(epics.join("other/sessions/fake")).unwrap();
+    let ran = bench.runs(|wire: Wire| async move {
+        let call = wire.begins(&top).await?;
+        let worker = &call["agents"]["worker"]["agent"];
+        let own = epics.join("run-3/sessions");
+        std::fs::create_dir_all(&own).unwrap();
+        std::os::unix::fs::symlink(epics.join("other/sessions"), own.join("link")).unwrap();
+        for (at, taken) in [
+            (epics.join("run-1/sessions/fake"), true),
+            (epics.join("run-2/sessions/fake"), true),
+            (own.join("fake"), true),
+            (epics.join("other/sessions/fake"), false),
+            (epics.join("run-1"), false),
+            (epics.join("run-1/sessions-too/fake"), false),
+            (own.join("link/fake"), false),
+            (own.join("none/../../../other/sessions/fake"), false),
+            ("sessions/fake".into(), false),
+            ("".into(), false),
+        ] {
+            let kept = json!({"harness": "fake", "id": "x", "at": at, "role": "worker"});
+            let open = json!({"agent": worker, "kept": kept});
+            let opened = wire.call("session.open", open).await;
+            match opened {
+                Ok(_) => assert!(taken, "{at:?}"),
+                Err(why) => assert!(!taken && why.kind() == "SessionError", "{at:?}: {why:?}"),
+            }
+        }
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn files_a_flow_registers_are_kept_once_by_what_is_in_them() {
     let mut bench = Bench::new(json!({}));

@@ -23,17 +23,23 @@ use super::epic::{Agent, Epic};
 use super::failing::fault;
 use super::mixins;
 use super::rpc::{read, written};
-use super::talk::Dispatch;
+use super::talk::{Dispatch, Speaker};
 use crate::seam::Failure;
 
 const NOTHING: Nothing = Nothing {};
 
 #[async_trait]
 impl Dispatch for Epic {
-    async fn call(&self, id: &RequestId, method: &str, params: Value) -> Result<Value, Fault> {
+    async fn call(
+        &self,
+        id: &RequestId,
+        method: &str,
+        params: Value,
+        speaker: &Speaker,
+    ) -> Result<Value, Fault> {
         tokio::select! {
             biased;
-            said = self.carries(id, method, params) => said,
+            said = self.carries(id, method, params, speaker) => said,
             // Dropped, a turn is interrupted and a wait given up.
             () = self.ending.cancelled() => {
                 let why = format!("{}: the run has ended", self.canonical());
@@ -44,12 +50,18 @@ impl Dispatch for Epic {
 }
 
 impl Epic {
-    async fn carries(&self, id: &RequestId, method: &str, said: Value) -> Result<Value, Fault> {
+    async fn carries(
+        &self,
+        id: &RequestId,
+        method: &str,
+        said: Value,
+        speaker: &Speaker,
+    ) -> Result<Value, Fault> {
         match method.split('.').next() {
             Some("call" | "state" | "artifact" | "profile" | "flow" | "driver") => {
                 self.of_calls(method, said).await
             }
-            Some("agent" | "session") => self.of_agents(method, said).await,
+            Some("agent" | "session") => self.of_agents(method, said, speaker).await,
             Some("env" | "pool") => self.of_envs(method, said).await,
             Some("outworlder") => self.of_outworlders(id, method, said).await,
             _ => Err(unknown(method)),
@@ -120,13 +132,18 @@ impl Epic {
         }
     }
 
-    async fn of_agents(&self, method: &str, said: Value) -> Result<Value, Fault> {
+    async fn of_agents(
+        &self,
+        method: &str,
+        said: Value,
+        speaker: &Speaker,
+    ) -> Result<Value, Fault> {
         match method {
             method::AGENT_DERIVE => {
                 let said: AgentDeriveParams = read(said)?;
                 let agent = self.agent(&said.agent).map_err(fault)?;
                 let grant = agent.narrowed(said.permission, said.skills);
-                let grant = grant.map_err(fault)?;
+                let grant = self.grants.kept(grant.map_err(fault)?);
                 let derived = self.hands_agent(|id| Agent {
                     id,
                     role: agent.role.clone(),
@@ -146,7 +163,7 @@ impl Epic {
             }
             method::AGENT_RUN => {
                 let said: AgentRunParams = read(said)?;
-                let text = self.runs(said).await.map_err(fault)?;
+                let text = self.runs(said, speaker).await.map_err(fault)?;
                 written(AgentRunResult { text })
             }
             method::AGENT_STEER => {

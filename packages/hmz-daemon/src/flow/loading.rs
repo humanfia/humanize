@@ -30,10 +30,11 @@ pub struct Epics {
     pub controller: Option<Arc<dyn Controller>>,
 }
 
-/// A refusal before anything ran, as a start is refused.
+/// A refusal before anything ran, as a start is refused. What went wrong here is none.
 pub fn refused(why: Failure) -> Failure {
+    let went_wrong = why.kind == ErrorKind::InternalError.as_str();
     Failure {
-        code: why.code.or(Some(400)),
+        code: why.code.or((!went_wrong).then_some(400)),
         ..why
     }
 }

@@ -12,9 +12,10 @@ use tokio::io::{AsyncRead, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::watch;
 
-use super::remote::There;
+use super::descent;
 use super::socket::Socket;
 use super::talk::{Dispatch, Fate, Talk};
+use super::there::There;
 use crate::places::Places;
 use crate::plugins::python as interpreter;
 use crate::seam::Failure;
@@ -24,13 +25,13 @@ use crate::seam::reach::Clock;
 /// How long a worker told to stop is given to go.
 const ENDING: Duration = Duration::from_secs(20);
 /// How long one that was started is given to take its first call.
-const STARTING: Duration = Duration::from_secs(120);
+pub const STARTING: Duration = Duration::from_secs(120);
 /// How long one on another machine is waited for once it is to be stopped there.
 const LOSING: Duration = Duration::from_secs(30);
 /// How long what one that ended still had to print is waited for.
-const DRAINING: Duration = Duration::from_secs(1);
+pub const DRAINING: Duration = Duration::from_secs(1);
 /// The most of one printed line that is passed on at once.
-const PRINTED: usize = 1 << 16;
+pub const PRINTED: usize = 1 << 16;
 
 /// The variable that says how a worker calls back.
 const CALLBACK: &str = "HMZ_FLOW_CALLBACK";
@@ -59,7 +60,8 @@ pub struct Worker {
 }
 
 enum Process {
-    Here(i32),
+    /// Its number, and what only its own environment says.
+    Here(i32, String),
     There(There),
 }
 
@@ -138,15 +140,7 @@ impl Worker {
         if let Some(cwd) = &launch.cwd {
             command.current_dir(cwd);
         }
-        // SAFETY: one async-signal-safe call between the fork and the exec. A session of its
-        // own, so that no signal to this process's group reaches it, and all it starts can be
-        // ended with it.
-        unsafe {
-            command.pre_exec(|| match libc::setsid() {
-                -1 => Err(io::Error::last_os_error()),
-                _ => Ok(()),
-            });
-        }
+        // In the process group of this process, whose end is the end of the group.
         let mut child = command.spawn().map_err(|why| {
             let program = launch.program.display();
             unstarted(format!(
@@ -165,7 +159,7 @@ impl Worker {
         Ok(Self {
             talk,
             ended,
-            process: Process::Here(pid),
+            process: Process::Here(pid, socket.token.clone()),
             clock,
             socket: Some(socket),
         })
@@ -219,9 +213,10 @@ impl Worker {
         };
         if !gone {
             match &self.process {
-                Process::Here(pid) => {
-                    // SAFETY: a plain system call on a group whose leader is not waited for yet.
-                    unsafe { libc::killpg(*pid, libc::SIGKILL) };
+                Process::Here(pid, token) => {
+                    let (pid, token) = (*pid, token.clone());
+                    let killed = tokio::task::spawn_blocking(move || descent::kills(pid, &token));
+                    let _ = killed.await;
                 }
                 Process::There(there) => {
                     // Its machine may answer nothing any more, and is lost then.
@@ -237,7 +232,7 @@ impl Worker {
             }
         }
         match &self.process {
-            Process::Here(_) => {
+            Process::Here(..) => {
                 let _ = ended.wait_for(|one| *one).await;
             }
             Process::There(there) => {
@@ -252,13 +247,13 @@ impl Worker {
 }
 
 /// Passes on what a worker prints, a line at a time.
-async fn passes(from: Option<impl AsyncRead + Unpin>, prints: Prints) {
+pub async fn passes(from: Option<impl AsyncRead + Unpin>, prints: Prints) {
     let Some(from) = from else { return };
     let mut from = BufReader::new(from);
     loop {
-        match next(&mut from, PRINTED, false).await {
+        match next(&mut from, PRINTED, true).await {
             Ok(Read::Line(line)) => prints(String::from_utf8_lossy(&line).trim_end()),
-            // The rest of a line this long is none anybody reads.
+            // Once it ends: the rest of a line this long is none anybody reads.
             Ok(Read::TooLong) => prints("(a line too long to be shown)"),
             Ok(Read::End) | Err(_) => return,
         }

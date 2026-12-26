@@ -18,7 +18,7 @@ use tokio::sync::oneshot;
 use super::failing::{answered, failure, fault};
 use super::resolving::Installed;
 use super::rpc::{read, written};
-use super::talk::{Dispatch, Talk};
+use super::talk::{Dispatch, Speaker, Talk};
 use super::worker::{Worker, unstarted};
 use crate::places::Places;
 use crate::seam::Failure;
@@ -41,7 +41,13 @@ struct Loading(Installed);
 
 #[async_trait]
 impl Dispatch for Loading {
-    async fn call(&self, _: &RequestId, method: &str, params: Value) -> Result<Value, Fault> {
+    async fn call(
+        &self,
+        _: &RequestId,
+        method: &str,
+        params: Value,
+        _: &Speaker,
+    ) -> Result<Value, Fault> {
         match method {
             method::FLOW_RESOLVE => {
                 let said: FlowResolveParams = read(params)?;

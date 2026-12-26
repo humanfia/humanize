@@ -202,6 +202,7 @@ impl crate::flow::talk::Dispatch for Nobody {
         _: &hmz_wire::flow::RequestId,
         method: &str,
         params: Value,
+        _: &crate::flow::talk::Speaker,
     ) -> Result<Value, hmz_wire::Fault> {
         assert_eq!(method, "echo");
         Ok(params)

@@ -13,9 +13,13 @@ use crate::seam::record::Ending;
 use crate::seam::run::Outcome;
 use crate::session::lock;
 
-fn none_is_left(bench: &Bench) {
+fn is_none_left(bench: &Bench) -> bool {
     let mut left = std::fs::read_dir(bench.home.path().join("m")).unwrap();
-    assert!(left.next().is_none(), "no socket is left");
+    left.next().is_none()
+}
+
+fn none_is_left(bench: &Bench) {
+    assert!(is_none_left(bench), "no socket is left");
 }
 
 /// REQ-DAEMON-014: a worker that cannot be started, or ends before its first call.
@@ -340,7 +344,7 @@ async fn an_environment_that_does_not_close_is_not_waited_for_without_end() {
 }
 
 /// Waits, in the time of the machine, until something holds.
-async fn until(what: &str, holds: impl Fn() -> bool) {
+pub async fn until(what: &str, holds: impl Fn() -> bool) {
     let waits = async {
         while !holds() {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -364,7 +368,7 @@ async fn no_worker_is_left_of_a_run_that_was_dropped() {
     assert!(bench.is_up());
     bench.passes(2).await;
     until("the worker is gone", || !bench.is_up()).await;
-    none_is_left(&bench);
+    until("no socket is left", || is_none_left(&bench)).await;
     assert!(lock(&bench.kept.made).is_empty());
 
     let bench = Bench::with(
@@ -405,7 +409,7 @@ async fn no_worker_is_left_of_a_run_that_was_dropped() {
     assert_eq!(record.ended(), Some(Ending::Stopped));
     assert!(!bench.is_up());
     assert_eq!(bench.agent.sessions().1, ["Fake1-1"]);
-    none_is_left(&bench);
+    until("no socket is left", || is_none_left(&bench)).await;
     let closed = |log: Vec<String>| log.iter().filter(|one| one.starts_with("closed")).count();
     until("its environments are closed", || {
         closed(bench.envs.log()) == 3
@@ -450,7 +454,7 @@ async fn a_failure_is_told_by_what_it_is() {
             ErrorKind::CostExceeded,
             true,
             Failure::new("CostExceeded", "why"),
-            Ending::Stopped,
+            Ending::Exceeded("CostExceeded".into()),
         ),
         (
             ErrorKind::InternalError,

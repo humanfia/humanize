@@ -109,6 +109,7 @@ async fn serves(
                 };
                 if let Some(answered) = answered {
                     to.write_all(&answered).await?;
+                    speaker.written();
                 }
             }
         }
