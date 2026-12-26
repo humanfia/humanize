@@ -778,6 +778,60 @@ async fn req_coganchor_007_a_listening_anchor_is_merged_with_no_other() {
     .unwrap();
 }
 
+/// An anchor started by hand, ended with this.
+struct Listening(Child);
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+// REQ-COGANCHOR-007: of two anchors one user started on one machine, each serves what it was
+// started to export.
+#[test]
+fn req_coganchor_007_two_anchors_that_listen_on_one_machine() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let served = ["/a", "/b"].map(|at| {
+        let real = ctrl_dir.path().join(&at[1..]);
+        std::fs::create_dir(&real).unwrap();
+        std::fs::write(real.join("said"), at).unwrap();
+        let mut child = Command::new(BIN)
+            .args(["anchor", "--control", "tcp:127.0.0.1:0", "--export"])
+            .arg(format!("{at}:{}", real.display()))
+            .env("XDG_RUNTIME_DIR", &machine.runtime)
+            .env("XDG_STATE_HOME", &machine.state)
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let token = Secret::generate().text();
+        let secret = json!({"secret": token});
+        let mut stdin = child.stdin.take().unwrap();
+        writeln!(stdin, "{secret}").unwrap();
+        let mut said = String::new();
+        let mut stderr = BufReader::new(child.stderr.take().unwrap());
+        stderr.read_line(&mut said).unwrap();
+        let port = said.trim().rsplit(' ').next().unwrap().to_owned();
+        let target = format!("tcp://127.0.0.1:{port}");
+        let asked = json!({"target": target, "token": token, "exports": []});
+        (Listening(child), stderr, asked, at)
+    });
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let opened = [0, 1].map(|one| client.ok("anchors.open", served[one].2.clone()));
+    assert_eq!(opened[0]["machine_id"], opened[1]["machine_id"]);
+    assert_eq!(opened[0]["uid"], opened[1]["uid"]);
+    for (opened, (_, _, _, at)) in opened.iter().zip(&served) {
+        let path = format!("{at}/said");
+        let stat = client.ok("fs.stat", json!({"anchor": opened["anchor"], "path": path}));
+        assert!(stat.is_object(), "{stat}");
+    }
+}
+
 /// Carries what connects to it, after `delay`, to the anchor at the address `to` names, for as
 /// long as it names that one: naming another ends what it carries.
 async fn road(to: tokio::sync::watch::Receiver<String>, delay: Duration) -> String {

@@ -1,17 +1,16 @@
 //! Black-box acceptance and property-based tests for `protocol/coganchor/` Phase 2 & Phase 3:
 //! - `REQ-COGANCHOR-008`: Unified `node` and `attach node` CLI modes with compatibility shims
 //! - `REQ-COGANCHOR-009`: Capability-based `node.configure` and unified `node.sock`
-//! - `REQ-COGANCHOR-010`: Shared node channel routing for controller RPCs
-//! - `INV-COGANCHOR-004`: Single unified node socket and channel per `(machine_id, uid)` (PBT)
+//! - `REQ-COGANCHOR-010`: Shared channels for controller RPCs
+//! - `INV-COGANCHOR-004`: One node per machine, user and kind of work (PBT)
 //! - `REQ-COGANCHOR-011`: Fenced flow worker supervision with isolated callback socket
 //! - `REQ-COGANCHOR-012`: Controller flow lifecycle and scope grant RPCs
 //! - `REQ-COGANCHOR-013`: Bounded `flow.callback` relay over control channel (65536-byte cap, 413)
-//! - `REQ-COGANCHOR-014`: Scoped NodeFlow-to-NodeWork data edge routing
+//! - `REQ-COGANCHOR-014`: Scope grants of a running flow
 //! - `REQ-COGANCHOR-015`: A callback its worker hung up on is given up by `session.cancel`
 //! - `INV-COGANCHOR-005`: Control channel bounded payload and zero direct daemon path
-//! - `INV-COGANCHOR-006`: Data-plane isolation across NodeFlow-to-NodeWork edges (PBT)
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -431,11 +430,32 @@ fn req_coganchor_009_capability_configure_and_conflict_rejection() {
 }
 
 // ---------------------------------------------------------------------------
-// REQ-COGANCHOR-010 & INV-COGANCHOR-004: Shared node channel routing (PBT)
+// REQ-COGANCHOR-010 & INV-COGANCHOR-004: Shared channels for controller RPCs (PBT)
 // ---------------------------------------------------------------------------
 
+/// The control channels the controller `pid` holds to this machine's nodes, by the kind of each:
+/// a channel is a `coganchor attach <kind>` it started.
+fn channels(pid: i32) -> Vec<String> {
+    let said = Command::new("ps")
+        .args(["-A", "-o", "ppid=,args="])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&said.stdout).into_owned();
+    let mut kinds: Vec<String> = said
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let _ = words.next().filter(|one| *one == pid.to_string())?;
+            words.by_ref().find(|one| *one == "attach")?;
+            words.next().map(str::to_owned)
+        })
+        .collect();
+    kinds.sort();
+    kinds
+}
+
 #[test]
-fn req_coganchor_010_and_inv_coganchor_004_shared_node_channel_routing_pbt() {
+fn req_coganchor_010_and_inv_coganchor_004_shared_channel_routing_pbt() {
     let machine = Machine::new();
     let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
     let work = ctrl_dir.path().join("ws");
@@ -447,36 +467,70 @@ fn req_coganchor_010_and_inv_coganchor_004_shared_node_channel_routing_pbt() {
 
     let mut rng = StdRng::seed_from_u64(0xC06A_0004);
     let mut open_anchors: Vec<String> = Vec::new();
-    let mut seen_node_pids: HashSet<i64> = HashSet::new();
+    let mut seen: HashMap<&str, HashSet<i64>> = HashMap::new();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
 
-    // >= 100 randomized trials (100 trials) exercising work + harness operations.
-    for _ in 0..100 {
-        if !open_anchors.is_empty() && rng.random_ratio(1, 3) {
-            let idx = rng.random_range(0..open_anchors.len());
-            let anchor = open_anchors.swap_remove(idx);
-            client.ok("anchors.close", json!({"anchor": anchor}));
+    // >= 100 randomized trials (100 trials) exercising work, harness and flow operations.
+    for trial in 0..100 {
+        match if trial < 4 {
+            trial
         } else {
-            let opened = client.ok(
-                "anchors.open",
-                json!({
-                    "target": "local",
-                    "exports": [{"virtual": "/w", "real": work.to_str().unwrap()}]
-                }),
-            );
-            open_anchors.push(opened["anchor"].as_str().unwrap().to_owned());
+            rng.random_range(0..12)
+        } {
+            0 | 1 => {
+                let cog = json!({
+                    "target": format!("local:{}", work.display()), "workspace": "/w", "native": true,
+                    "shadow": ctrl_dir.path().join("mirror"),
+                });
+                let turn = client.ok("turns.start", json!({"cog": cog, "argv": ["true"]}));
+                client.told_until(turn["sub"].as_str().unwrap(), "turns.exited");
+            }
+            2 | 3 => {
+                let flow = json!({
+                    "target": "local", "argv": ["/bin/true"], "fence": {}, "callbacks": callbacks,
+                });
+                let flow = client.ok("flows.start", flow);
+                client.told_until(flow["sub"].as_str().unwrap(), "flows.exited");
+            }
+            4..8 if !open_anchors.is_empty() => {
+                let idx = rng.random_range(0..open_anchors.len());
+                let anchor = open_anchors.swap_remove(idx);
+                client.ok("anchors.close", json!({"anchor": anchor}));
+            }
+            _ => {
+                let opened = client.ok(
+                    "anchors.open",
+                    json!({
+                        "target": "local",
+                        "exports": [{"virtual": "/w", "real": work.to_str().unwrap()}]
+                    }),
+                );
+                open_anchors.push(opened["anchor"].as_str().unwrap().to_owned());
+            }
         }
 
-        if let Ok(raw) = std::fs::read(machine.hmz().join("node.json"))
-            && let Ok(rec) = serde_json::from_slice::<Value>(&raw)
-            && let Some(pid) = rec["pid"].as_i64()
-        {
-            seen_node_pids.insert(pid);
+        for kind in ["node", "anchor", "cog"] {
+            if let Ok(raw) = std::fs::read(machine.hmz().join(format!("{kind}.json")))
+                && let Ok(rec) = serde_json::from_slice::<Value>(&raw)
+                && let Some(pid) = rec["pid"].as_i64()
+            {
+                seen.entry(kind).or_default().insert(pid);
+            }
         }
         assert!(
-            seen_node_pids.len() <= 1,
-            "INV-COGANCHOR-004: converged onto >1 node.sock listener pids: {seen_node_pids:?}"
+            seen.values().all(|pids| pids.len() == 1),
+            "INV-COGANCHOR-004: more than one listener of a kind: {seen:?}"
+        );
+        let held = channels(started.pid);
+        let alone = held.windows(2).all(|two| two[0] != two[1]);
+        assert!(
+            alone,
+            "INV-COGANCHOR-004: more than one channel of a kind: {held:?}"
         );
     }
+    // REQ-COGANCHOR-010: one for the work, one for the turns and one for the flows.
+    assert_eq!(channels(started.pid), ["anchor", "cog", "node"]);
+    assert_eq!(seen.len(), 3, "{seen:?}");
 
     for anchor in open_anchors {
         client.ok("anchors.close", json!({"anchor": anchor}));
@@ -484,11 +538,11 @@ fn req_coganchor_010_and_inv_coganchor_004_shared_node_channel_routing_pbt() {
 }
 
 // ---------------------------------------------------------------------------
-// REQ-COGANCHOR-011, 012, 013, 014 & INV-COGANCHOR-005, 006: Flow node tests
+// REQ-COGANCHOR-011, 012, 013, 014 & INV-COGANCHOR-005: Flow node tests
 // ---------------------------------------------------------------------------
 
 #[test]
-fn req_coganchor_011_012_013_014_and_inv_005_006_flow_worker_and_bounded_callback() {
+fn req_coganchor_011_012_013_014_and_inv_005_flow_worker_and_bounded_callback() {
     let machine = Machine::new();
     let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
     let work = ctrl_dir.path().join("ws");
@@ -513,7 +567,7 @@ fn req_coganchor_011_012_013_014_and_inv_005_006_flow_worker_and_bounded_callbac
     );
     let flow_handle = flow["flow"].as_str().unwrap().to_owned();
 
-    // Open an anchor and grant scoped data-edge access (REQ-COGANCHOR-014).
+    // Open an anchor and grant its scope (REQ-COGANCHOR-014).
     let anc = client.ok(
         "anchors.open",
         json!({
@@ -532,8 +586,22 @@ fn req_coganchor_011_012_013_014_and_inv_005_006_flow_worker_and_bounded_callbac
     assert!(grant["scope"].as_str().is_some());
     assert!(grant["authority"].as_str().is_some());
 
+    // A handle nobody has is named (REQ-COGANCHOR-014).
+    for (flow, anchor, named) in [
+        ("f-none", &*anc_handle, "f-none"),
+        (&*flow_handle, "a-none", "a-none"),
+    ] {
+        let missing = client.call("flows.grant_scope", json!({"flow": flow, "anchor": anchor}));
+        assert_eq!(missing["error"]["code"], 404, "{missing}");
+        let why = missing["error"]["message"].as_str().unwrap();
+        assert!(why.contains(named), "{why}");
+    }
+
     // Stopping flow revokes access; stopping unknown flow returns 404 (REQ-COGANCHOR-012).
     client.ok("flows.stop", json!({"flow": flow_handle}));
+    let stopped = json!({"flow": flow_handle, "anchor": anc_handle});
+    let missing = client.call("flows.grant_scope", stopped);
+    assert_eq!(missing["error"]["code"], 404, "{missing}");
     let missing = client.call("flows.stop", json!({"flow": "nonexistent-flow"}));
     assert_eq!(missing["error"]["code"].as_i64(), Some(404));
 
