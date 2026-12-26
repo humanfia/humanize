@@ -1,14 +1,28 @@
 //! The scripts run on whichever machine an environment is on, in POSIX sh.
 
+/// `$git`, which starts no program that a repository names: whoever wrote that, an agent too, would
+/// have it run as Humanize is, outside every fence. The filters of its files are run, as git needs
+/// them to know what large file storage keeps.
+macro_rules! git {
+    () => {
+        r#"
+git='git -c core.hooksPath=/dev/null -c core.fsmonitor=false'
+"#
+    };
+}
+
 /// To the top of the git worktree the script is run in, refusing where it is run in none.
 macro_rules! to_top {
     () => {
-        r#"
+        concat!(
+            git!(),
+            r#"
 set -eu
-top=$(git rev-parse --show-toplevel) || exit 3
+top=$($git rev-parse --show-toplevel) || exit 3
 [ -n "$top" ] || { echo "$PWD is not in a git worktree" >&2; exit 3; }
 cd -- "$top"
 "#
+        )
     };
 }
 
@@ -38,7 +52,9 @@ exec /bin/sh -l
 ///   Paths are made absolute by `cd` and `pwd -P`, since git before 2.31 has no `--path-format`.
 /// - Any `.git` file below that still names a repository outside the copy is removed, which leaves
 ///   its directory part of the copy's own repository. A submodule's names one inside, and is kept.
-pub const CLONE: &str = r#"
+pub const CLONE: &str = concat!(
+    git!(),
+    r#"
 set -eu
 src=$1 dst=$2
 [ -d "$src" ] || { echo "there is no directory $src to copy" >&2; exit 2; }
@@ -84,18 +100,18 @@ if [ -d "$part/.git" ]; then
     rm -rf -- "$admin"
   done
 elif [ -f "$part/.git" ]; then
-  common=$(cd -- "$src" && cd -- "$(git rev-parse --git-common-dir)" && pwd -P)
-  gitdir=$(cd -- "$src" && cd -- "$(git rev-parse --git-dir)" && pwd -P)
-  head=$(git -C "$src" symbolic-ref -q HEAD) || head=
-  sha=$(git -C "$src" rev-parse -q --verify HEAD) || sha=
+  common=$(cd -- "$src" && cd -- "$($git rev-parse --git-common-dir)" && pwd -P)
+  gitdir=$(cd -- "$src" && cd -- "$($git rev-parse --git-dir)" && pwd -P)
+  head=$($git -C "$src" symbolic-ref -q HEAD) || head=
+  sha=$($git -C "$src" rev-parse -q --verify HEAD) || sha=
   rm -f -- "$part/.git"
-  git clone -q --bare --shared -- "$common" "$part/.git"
-  git --git-dir="$part/.git" config core.bare false
+  $git clone -q --bare --shared -- "$common" "$part/.git"
+  $git --git-dir="$part/.git" config core.bare false
   if [ -n "$head" ]; then
-    git --git-dir="$part/.git" symbolic-ref HEAD "$head"
-    [ -z "$sha" ] || git --git-dir="$part/.git" update-ref "$head" "$sha"
+    $git --git-dir="$part/.git" symbolic-ref HEAD "$head"
+    [ -z "$sha" ] || $git --git-dir="$part/.git" update-ref "$head" "$sha"
   elif [ -n "$sha" ]; then
-    git --git-dir="$part/.git" update-ref --no-deref HEAD "$sha"
+    $git --git-dir="$part/.git" update-ref --no-deref HEAD "$sha"
   fi
   [ ! -f "$gitdir/index" ] || cp -- "$gitdir/index" "$part/.git/index"
 fi
@@ -115,7 +131,8 @@ if mv -T -- "$part" "$dst" 2>/dev/null; then :
 elif [ -e "$dst" ]; then rm -rf -- "$part"
 else mv -- "$part" "$dst"
 fi
-"#;
+"#
+);
 
 /// Removes the tree `$1`.
 ///
@@ -144,23 +161,23 @@ pub const SNAPSHOT: &str = concat!(
     to_top!(),
     r#"
 ref=refs/hmz/snapshots/$1
-git check-ref-format "$ref" || { echo "$1 is not a name git keeps a ref under" >&2; exit 2; }
+$git check-ref-format "$ref" || { echo "$1 is not a name git keeps a ref under" >&2; exit 2; }
 export GIT_AUTHOR_NAME=humanize GIT_AUTHOR_EMAIL=humanize@localhost \
   GIT_COMMITTER_NAME=humanize GIT_COMMITTER_EMAIL=humanize@localhost
-index=$(git rev-parse --git-path index)
+index=$($git rev-parse --git-path index)
 case $index in /*) ;; *) index=$PWD/$index ;; esac
 held=$index.hmz-snapshot.$$
 trap 'rm -f -- "$held" "$held.lock"' EXIT
 rm -f -- "$held"
 [ ! -f "$index" ] || cp -- "$index" "$held"
-head=$(git rev-parse -q --verify 'HEAD^{commit}') || head=
+head=$($git rev-parse -q --verify 'HEAD^{commit}') || head=
 on=${head:+-p $head}
-staged=$(GIT_INDEX_FILE=$held git write-tree)
-kept=$(git commit-tree --no-gpg-sign $on -m "hmz: the index at snapshot $1" "$staged")
-GIT_INDEX_FILE=$held git -c advice.addEmbeddedRepo=false add -A -- . ':(exclude).hmz'
-tree=$(GIT_INDEX_FILE=$held git write-tree)
-snap=$(git commit-tree --no-gpg-sign $on -p "$kept" -m "hmz: snapshot $1" "$tree")
-git update-ref -m "hmz: snapshot $1" "$ref" "$snap"
+staged=$(GIT_INDEX_FILE=$held $git write-tree)
+kept=$($git commit-tree --no-gpg-sign $on -m "hmz: the index at snapshot $1" "$staged")
+GIT_INDEX_FILE=$held $git -c advice.addEmbeddedRepo=false add -A -- . ':(exclude).hmz'
+tree=$(GIT_INDEX_FILE=$held $git write-tree)
+snap=$($git commit-tree --no-gpg-sign $on -p "$kept" -m "hmz: snapshot $1" "$tree")
+$git update-ref -m "hmz: snapshot $1" "$ref" "$snap"
 printf '%s\n' "$ref"
 "#
 );
@@ -179,32 +196,32 @@ pub const REWIND: &str = concat!(
     to_top!(),
     r#"
 ref=$1
-sha=$(git rev-parse -q --verify "$ref^{commit}") || {
+sha=$($git rev-parse -q --verify "$ref^{commit}") || {
   echo "git knows no commit $ref" >&2; exit 4; }
 head=$sha index=$sha
-if [ -n "$(git for-each-ref --points-at "$sha" --count=1 --format=x refs/hmz/snapshots/)" ]
+if [ -n "$($git for-each-ref --points-at "$sha" --count=1 --format=x refs/hmz/snapshots/)" ]
 then
-  set -- $(git rev-list --parents -n 1 "$sha")
+  set -- $($git rev-list --parents -n 1 "$sha")
   if [ $# -gt 2 ]; then head=$2 index=$3; else head= index=$2; fi
 fi
-branch=$(git symbolic-ref -q HEAD) || branch=
+branch=$($git symbolic-ref -q HEAD) || branch=
 if [ -z "$head" ] && [ -z "$branch" ]; then
   echo "$ref was taken before the first commit, and a detached HEAD cannot be unborn" >&2
   exit 5
 fi
-git read-tree --reset -u "$sha"
-git clean -ffdq -e /.hmz
-[ "$index" = "$sha" ] || git read-tree "$index"
+$git read-tree --reset -u "$sha"
+$git clean -ffdq -e /.hmz
+[ "$index" = "$sha" ] || $git read-tree "$index"
 if [ -n "$head" ]; then
-  git update-ref -m "hmz: rewind to $ref" HEAD "$head"
+  $git update-ref -m "hmz: rewind to $ref" HEAD "$head"
 else
-  git update-ref -d "$branch" 2>/dev/null || :
+  $git update-ref -d "$branch" 2>/dev/null || :
 fi
 for state in MERGE_HEAD MERGE_MSG MERGE_MODE MERGE_RR AUTO_MERGE SQUASH_MSG \
   CHERRY_PICK_HEAD REVERT_HEAD; do
-  rm -f -- "$(git rev-parse --git-path "$state")"
+  rm -f -- "$($git rev-parse --git-path "$state")"
 done
-git update-index -q --refresh >/dev/null 2>&1 || :
+$git update-index -q --refresh >/dev/null 2>&1 || :
 "#
 );
 
@@ -212,6 +229,6 @@ git update-index -q --refresh >/dev/null 2>&1 || :
 pub const SNAPSHOTS: &str = concat!(
     to_top!(),
     r#"
-git for-each-ref --sort=committerdate --format='%(refname)' refs/hmz/snapshots/
+$git for-each-ref --sort=committerdate --format='%(refname)' refs/hmz/snapshots/
 "#
 );
