@@ -44,6 +44,7 @@ use crate::node::edges::{
     BoxFuture, Carrier, Delivered, Edge, Edges, Lookup, Role, Scopes, Side, Signals, State, Way,
     Wiring, claim_socket, is_edge_name, release_socket,
 };
+use crate::node::queue::{Line, Queue};
 use crate::node::relay;
 
 /// The node protocol.
@@ -93,6 +94,8 @@ pub struct Context {
     pub scopes: Scopes,
     /// What calls the controller on the channel the operation came on.
     pub call: Option<Caller>,
+    /// The lines that channel has still to write.
+    pub(super) queue: Arc<Queue>,
 }
 
 /// The operations served on a control channel beside the node's own methods: an anchor's
@@ -136,7 +139,8 @@ const CONFIGURED: u8 = 2;
 pub struct Node {
     start: Start,
     wiring: Wiring,
-    out: mpsc::UnboundedSender<Value>,
+    out: mpsc::UnboundedSender<Line>,
+    queue: Arc<Queue>,
     edges: Edges,
     /// The scopes open on this channel.
     scopes: Scopes,
@@ -369,7 +373,7 @@ where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
 {
-    let (out, mut outgoing) = mpsc::unbounded_channel::<Value>();
+    let (out, mut outgoing) = mpsc::unbounded_channel::<Line>();
     let writing = tokio::spawn(async move {
         let mut lines = FramedWrite::new(writer, LinesCodec::new());
         while let Some(line) = outgoing.recv().await {
@@ -383,6 +387,7 @@ where
         start,
         wiring,
         out,
+        queue: Arc::default(),
         edges: Edges::default(),
         scopes,
         stage: AtomicU8::new(NEW),
@@ -429,9 +434,11 @@ impl Node {
     }
 
     fn notify(&self, method: &str, params: Value) {
-        let _ = self
-            .out
-            .send(json!({"jsonrpc": "2.0", "method": method, "params": params}));
+        self.say(json!({"jsonrpc": "2.0", "method": method, "params": params}));
+    }
+
+    fn say(&self, line: Value) {
+        let _ = self.out.send(self.queue.line(line));
     }
 
     fn answer(&self, id: Value, answer: Answer) {
@@ -445,7 +452,7 @@ impl Node {
                 json!({"jsonrpc": "2.0", "id": id, "error": error})
             }
         };
-        let _ = self.out.send(line);
+        self.say(line);
     }
 
     fn up(&self, edge: &str, way: Way) {
@@ -590,9 +597,7 @@ impl Node {
                 }
                 calls.insert(id, told);
             }
-            let _ = node
-                .out
-                .send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+            node.say(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
             drop(node);
             Box::pin(async move { answer.await.unwrap_or_else(|_| gone()) })
         })
@@ -608,15 +613,16 @@ impl Node {
                 let served = self.served(method);
                 match (&self.start.ops, served) {
                     (Some(ops), true) => {
-                        let out = self.out.clone();
+                        let (out, queue) = (self.out.clone(), Arc::clone(&self.queue));
                         let notify: Notify = Arc::new(move |method: &str, params: Value| {
-                            let _ = out.send(
-                                json!({"jsonrpc": "2.0", "method": method, "params": params}),
-                            );
+                            let said =
+                                json!({"jsonrpc": "2.0", "method": method, "params": params});
+                            let _ = out.send(queue.line(said));
                         });
                         let context = Context {
                             scopes: self.scopes.clone(),
                             call: Some(self.caller()),
+                            queue: Arc::clone(&self.queue),
                         };
                         ops.call(method, params, notify, context).await
                     }
@@ -1205,13 +1211,13 @@ impl Node {
             known.signals = Some(inbox);
         }
         let (send, mut outgoing) = mpsc::unbounded_channel::<Value>();
-        let out = self.out.clone();
+        let (out, queue) = (self.out.clone(), Arc::clone(&self.queue));
         let name = edge.to_owned();
         tokio::spawn(async move {
             while let Some(signal) = outgoing.recv().await {
                 let line = json!({"jsonrpc": "2.0", "method": "link.signal",
                     "params": {"edge": name, "signal": signal}});
-                if out.send(line).is_err() {
+                if out.send(queue.line(line)).is_err() {
                     break;
                 }
             }
