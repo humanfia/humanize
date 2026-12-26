@@ -13,6 +13,8 @@
 #      `$GITHUB_STEP_SUMMARY`, manages the single `main is red` issue on `main`, and exits with the
 #      authoritative workflow status.
 #
+# `gh workflow run full-check.yml --ref <branch> -f runtimes='macos-0 windows-0'` tries those alone.
+#
 # docs/maintainer/ci.md has the rest.
 
 name: full-check
@@ -24,6 +26,12 @@ on:
     # 10:17 UTC: off the hour, when GitHub's scheduled runs can be delayed.
     - cron: "17 10 * * *"
   workflow_dispatch:
+    inputs:
+      runtimes:
+        description: "Only these runtimes, by id with spaces between (`macos-0 windows-0`). None named: all."
+        type: string
+        required: false
+        default: ""
   workflow_call:
     inputs:
       post_issue:
@@ -34,9 +42,10 @@ on:
 
 permissions: {}
 
-# Per-branch concurrency: a newer push or dispatch on the same branch cancels an earlier run.
+# Per-branch concurrency: a newer push or dispatch on the same branch cancels an earlier run. One of
+# some runtimes alone cancels only one of the same.
 concurrency:
-  group: full-check-${{ github.ref }}
+  group: full-check-${{ github.ref }}${{ inputs.runtimes && format('-{0}', inputs.runtimes) }}
   cancel-in-progress: true
 
 env:
@@ -56,6 +65,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       expected: ${{ steps.plan.outputs.expected }}
       commit_subject: ${{ steps.plan.outputs.commit_subject }}
+      debug_bins: ${{ steps.plan.outputs.debug_bins }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,6 +74,7 @@ jobs:
       - name: Plan runtime matrix and verify suite coverage
         id: plan
         env:
+          ONLY: ${{ inputs.runtimes }}
           # Edit this single map to rebalance tasks across runtimes or add ubuntu-2 / macos-1.
           # tests/integration/test_core_ci_filters.py verifies complete package and topic coverage.
           RUNTIMES: |
@@ -91,6 +102,7 @@ jobs:
                 - hmz-sdk-python
                 - hmz-cli
                 - hmz-tui
+                - hmz-drivers
                 - integration/core
                 - integration/web
                 - integration/reach
@@ -111,7 +123,6 @@ jobs:
               run_musl_release: false
               tasks:
                 - hmz-daemon
-                - hmz-drivers
                 - integration/daemon
                 - integration/tui
                 - runtime/linux-landlock
@@ -137,7 +148,6 @@ jobs:
                 - hmz-tui
                 - hmz-web-py
                 - hmz-coganchor-py
-                - hmz-daemon
                 - hmz-drivers
                 - integration/core
                 - integration/daemon
@@ -194,18 +204,27 @@ jobs:
             | if $errors != [] then error($errors | join("; ")) else empty end
           '
 
+          matrix="$(jq --arg only "$ONLY" '
+            [$only | splits("[ ,]+") | select(. != "")] as $only
+            | ($only - map(.id)) as $unknown
+            | if $unknown != [] then error("no such runtime: \($unknown | join(", "))") else . end
+            | map(select($only == [] or (.id | IN($only[]))))
+          ' <<< "$matrix")"
+
           expected="$(jq -c '[.[] | {id, os, tasks}]' <<< "$matrix")"
           subject="$(git log -1 --format=%s | tr '\r\n' '  ' | head -c 160)"
           {
             printf 'matrix=%s\n' "$(jq -c '.' <<< "$matrix")"
             printf 'expected=%s\n' "$expected"
             printf 'commit_subject=%s\n' "$subject"
+            printf 'debug_bins=%s\n' "$(jq 'any(.needs_debug_bins)' <<< "$matrix")"
           } >> "$GITHUB_OUTPUT"
 
       # Warm the static musl debug binaries once on cache miss so ubuntu-0 and ubuntu-1 both
       # restore in ~2s instead of compiling Rust twice in parallel.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: coganchor-built
+        if: ${{ steps.plan.outputs.debug_bins == 'true' }}
         with:
           path: |
             target/debug/coganchor
@@ -214,13 +233,13 @@ jobs:
           key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/src/**', 'packages/hmz-wire/Cargo.toml', 'packages/hmz-wire/src/**', 'protocol/*/openrpc.json') }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: steps.coganchor-built.outputs.cache-hit != 'true'
+        if: ${{ steps.plan.outputs.debug_bins == 'true' && steps.coganchor-built.outputs.cache-hit != 'true' }}
         with:
           shared-key: coganchor-musl
           save-if: false
 
       - name: Build static musl debug binaries
-        if: steps.coganchor-built.outputs.cache-hit != 'true'
+        if: ${{ steps.plan.outputs.debug_bins == 'true' && steps.coganchor-built.outputs.cache-hit != 'true' }}
         run: .github/scripts/build-coganchor-debug.sh
 
   # Stage 2 — Execute every assigned task per runtime without early-stop, uploading structured JSON.
@@ -401,7 +420,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_JSON: ${{ needs.dispatch.outputs.expected }}
           COMMIT_SUBJECT: ${{ needs.dispatch.outputs.commit_subject }}
-          POST_ISSUE: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_call' || inputs.post_issue == true) }}
+          # Some runtimes alone say nothing of whether `main` is green.
+          POST_ISSUE: ${{ github.ref == 'refs/heads/main' && !inputs.runtimes && (github.event_name != 'workflow_call' || inputs.post_issue == true) }}
         run: |
           set -euo pipefail
           mkdir -p results
