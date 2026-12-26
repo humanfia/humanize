@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use hmz_wire::flow::EnvRole;
 use hmz_wire::pyjson::quoted;
 use regex::Regex;
 use serde_json::Value;
@@ -15,7 +16,7 @@ use crate::harness::Harnesses;
 use crate::placement::Machine;
 use crate::places::Places;
 use crate::plugins::{
-    DiscoveredPlugin, Kind, PluginManifest, discover_plugins, lacks, load_manifest,
+    DiscoveredPlugin, Kind, PluginManifest, discover_plugins, is_of_a_machine, lacks, load_manifest,
 };
 use crate::store::settings::effective_machines;
 
@@ -68,6 +69,20 @@ pub struct EnvKind {
     pub grants: Vec<String>,
 }
 
+impl EnvKind {
+    /// Which machine mixins of a role it does not serve, as they are said. Every other mixin
+    /// depends on the machine, and is known once that is reached.
+    pub fn lacks(&self, role: &EnvRole) -> Option<String> {
+        let known = role.capabilities.iter().filter(|one| is_of_a_machine(one));
+        let lacking: BTreeSet<&str> = known
+            .filter(|one| !self.grants.contains(one))
+            .map(String::as_str)
+            .collect();
+        let lacking: Vec<&str> = lacking.into_iter().collect();
+        (!lacking.is_empty()).then(|| lacking.join(", "))
+    }
+}
+
 /// What harnesses and env drivers there are.
 #[async_trait]
 pub trait Drivers: Send + Sync {
@@ -95,20 +110,6 @@ fn mixin(word: &str) -> String {
     });
     words.collect::<String>() + "AgentMixin"
 }
-
-/// The class of an env mixin a manifest names.
-fn amount(word: &str) -> Option<&'static str> {
-    AMOUNTS.iter().find(|one| one.0 == word).map(|one| one.1)
-}
-
-/// The env mixins a driver's manifest says of it. Every other depends on the machine, and is known
-/// once that is reached.
-pub const AMOUNTS: [(&str, &str); 4] = [
-    ("cpu", "CPUEnvMixin"),
-    ("memory", "MemoryEnvMixin"),
-    ("gpu", "GPUEnvMixin"),
-    ("image", "ImageEnvMixin"),
-];
 
 /// Those found on this machine.
 pub struct Installed {
@@ -187,15 +188,7 @@ impl Drivers for Installed {
                 here_default: said["here-default"] == Value::Bool(true),
                 address: address.map(taken),
                 builtin: one.origin == "builtin",
-                grants: one
-                    .manifest
-                    .words("env-mixins")
-                    .map_or_else(Vec::new, |all| {
-                        all.into_iter()
-                            .filter_map(amount)
-                            .map(str::to_owned)
-                            .collect()
-                    }),
+                grants: one.manifest.machine_mixins(),
             };
             (id, kind)
         };

@@ -44,7 +44,7 @@ impl Catalog {
     pub fn new(places: &Places, workspace: Option<PathBuf>) -> Self {
         Self {
             places: places.clone(),
-            workspace: workspace.or_else(std::env::home_dir).unwrap_or_default(),
+            workspace: workspace.or_else(crate::places::home).unwrap_or_default(),
         }
     }
 }

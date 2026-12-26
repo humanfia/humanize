@@ -240,7 +240,7 @@ fn program(name: &str, told: &Told) -> Value {
 fn found(command: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let mut places: Vec<PathBuf> = std::env::split_paths(&path).collect();
-    places.extend(std::env::home_dir().map(|home| home.join(".local/bin")));
+    places.extend(crate::places::home().map(|home| home.join(".local/bin")));
     let usual = ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin"];
     places.extend(usual.map(PathBuf::from));
     let runs = |at: &PathBuf| {

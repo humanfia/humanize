@@ -155,17 +155,15 @@ class Machines(Pages):
                 t("adds a runtime of any env driver"),
                 self._picks_kind,
             ),
-            *(
-                (
-                    Action(
-                        _ACT_IMPORTS,
-                        t("Import"),
-                        t("imports the runtimes a driver finds set up on its machine"),
-                        self._imports_found,
-                    ),
-                )
-                if self._discovering()
-                else ()
+            # There before the drivers have said whether one discovers, and unable until
+            # then: joining the bar later, it would move the button after it from under the
+            # pointer, and take its click.
+            Action(
+                _ACT_IMPORTS,
+                t("Import"),
+                t("imports the runtimes a driver finds set up on its machine"),
+                self._imports_found,
+                lambda: bool(self._discovering()),
             ),
             Action(
                 _ACT_DRIVERS,
