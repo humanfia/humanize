@@ -150,8 +150,17 @@ class _Host:
             "prompt": prompt,
             "hooks": list(hooks),
         }
-        turn = Turn(session, asked["turn_id"], Cancelled())
+        turn = Turn(session, f"t{self.n}", Cancelled())
         return turn.taken(params.TurnStart.model_validate(asked))
+
+
+def always(said: object) -> Callable[..., object]:
+    """What answers the same whatever it is asked."""
+
+    def answers(*_: object, **__: object) -> object:
+        return said
+
+    return answers
 
 
 def there(
@@ -265,7 +274,7 @@ def _without(package: Path, *mixins: str) -> None:
 def test_the_cli_a_machine_has_is_driven_there_and_the_machine_asked_once(
     host: _Host, asking: _Asking
 ) -> None:
-    tool = {"name": "note", "about": "Notes.", "takes": {}}
+    tool: dict[str, Any] = {"name": "note", "about": "Notes.", "takes": {}}
     one, two = host.opens(SHADOW), host.opens(SHADOW, tools=[tool])
 
     assert runs(one) == runs(two) == NATIVE
@@ -396,8 +405,8 @@ def test_a_machine_that_cannot_fence_is_told_what_it_needs(
     online: bool,
     needs: str,
 ) -> None:
-    monkeypatch.setattr("hmz.coganchor.check", lambda _anchor: {})
-    monkeypatch.setattr("hmz.coganchor.paths.hello_fences", lambda *_, **__: False)
+    monkeypatch.setattr("hmz.coganchor.check", always({}))
+    monkeypatch.setattr("hmz.coganchor.paths.hello_fences", always(said=False))
 
     said = refusal(
         lambda: host.opens(BOX, ENV, permission={**FENCED, "network": online}),
@@ -583,7 +592,7 @@ def test_a_harness_asked_for_elsewhere_before_any_turn_is_built_again(
 def written(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """What a project's settings would start on the CLI's machine, wherever it is read."""
     held = [".mcp.json: mcpServers.*.command"]
-    monkeypatch.setattr(crossing, "found", lambda *_: list(held))
+    monkeypatch.setattr(crossing, "found", always(held))
     named = backends.named
 
     def launching(name: str) -> Any:
@@ -659,11 +668,16 @@ def test_a_turn_cut_while_its_project_is_read_asks_the_cli_nothing(
         return []
 
     monkeypatch.setattr(crossing, "found", cuts)
-    asked = {"session_id": "s1", "turn_id": "cut", "prompt": "never asked", "hooks": []}
+    asked: dict[str, Any] = {
+        "session_id": "s1",
+        "turn_id": "cut",
+        "prompt": "never asked",
+        "hooks": [],
+    }
     turn = Turn(session, "cut", cancelled)
     refusal(lambda: turn.taken(params.TurnStart.model_validate(asked)), "Cancelled")
 
-    monkeypatch.setattr(crossing, "found", lambda *_: [])
+    monkeypatch.setattr(crossing, "found", always([]))
     assert host.turn(session, "recall")["text"] == ""
 
 
@@ -849,7 +863,7 @@ def test_a_fence_is_drawn_around_the_work_where_the_cli_has_it(
 def test_grok_offered_a_flow_s_tools_takes_no_turn_whose_fence_writes_nothing(
     grok: _Host, tmp_path: Path, tooled: bool
 ) -> None:
-    tool = {"name": "note", "about": "Notes.", "takes": {}}
+    tool: dict[str, Any] = {"name": "note", "about": "Notes.", "takes": {}}
     session = grok.opens(
         None,
         workdir=str(tmp_path / "work"),
@@ -869,7 +883,7 @@ def test_a_session_in_a_directory_made_later_is_decided_under_a_home_that_is_roo
 ) -> None:
     from hmz.drivers.harnessdriving.checking import checked
 
-    monkeypatch.setattr("hmz.coganchor.fence.enforceable", lambda **_: False)
+    monkeypatch.setattr("hmz.coganchor.fence.enforceable", always(said=False))
     monkeypatch.setenv("HOME", "/")
     before = harnessed.register(None)
     try:

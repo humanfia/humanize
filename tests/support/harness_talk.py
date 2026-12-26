@@ -30,7 +30,7 @@ def agent(**over: Any) -> dict[str, Any]:
     }
 
 
-def opening(workdir: Path, session_id: str = "s1", **over: Any) -> dict[str, Any]:
+def opening(workdir: str | Path, session_id: str = "s1", **over: Any) -> dict[str, Any]:
     return {
         "session_id": session_id,
         "agent": agent(),
@@ -46,7 +46,7 @@ def opening(workdir: Path, session_id: str = "s1", **over: Any) -> dict[str, Any
     }
 
 
-def placement(workdir: Path, **over: Any) -> dict[str, Any]:
+def placement(workdir: str | Path, **over: Any) -> dict[str, Any]:
     return {
         "driver": "local",
         "provider": "",

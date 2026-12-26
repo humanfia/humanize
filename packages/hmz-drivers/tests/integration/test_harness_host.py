@@ -326,7 +326,7 @@ def test_a_cli_that_does_not_stop_may_go_on_spending(work: Path) -> None:
 def test_what_a_turn_given_up_still_does_is_not_the_next_one_s(work: Path) -> None:
     """REQ-HRNDRV-013, REQ-HRNDRV-014, INV-HRNDRV-003."""
     short = "from hmz.drivers.harnessdriving import turn; turn.DRAIN_SECONDS = 0.3"
-    takes = {"type": "object", "properties": {}}
+    takes: dict[str, Any] = {"type": "object", "properties": {}}
     with Owner(SCRIPTED, before=short) as owner:
         owner.on["tool.invoke"] = lambda _params: {"text": "ok", "failed": False}
         tools = [{"name": "count", "about": "Counts.", "takes": takes}]
@@ -682,8 +682,10 @@ def test_a_fork_is_of_its_original_as_it_was_asked_for(work: Path) -> None:
         opens = owner.start("session.open", **opening(work, "s2", fork_of="s1"))
         assert talk.turn(prompt="beta")["text"] == "did: beta"
         assert opens.result() == {}
-        asked = {"session_id": "s2", "turn_id": "f1", "prompt": "recall", "hooks": []}
-        assert owner.refused("turn.start", **asked).kind == "SessionError"
+        asked: dict[str, Any] = {"session_id": "s2", "turn_id": "f1", "hooks": []}
+        assert owner.refused("turn.start", prompt="recall", **asked).kind == (
+            "SessionError"
+        )
 
 
 def test_a_harness_that_forks_only_in_place(owner: Owner, work: Path) -> None:
