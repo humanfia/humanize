@@ -332,7 +332,8 @@ impl EnvDriver for Dir {
     async fn snapshot(&self, name: Option<&str>) -> Result<String, Failure> {
         Ok(format!("refs/{}", name.unwrap_or("1")))
     }
-    async fn rewind(&self, git_ref: &str) -> Result<(), Failure> {
+    async fn rewind(&self, git_ref: &str, fetches: bool) -> Result<(), Failure> {
+        assert!(fetches, "a flow has what it asks for");
         self.says("rewound", git_ref);
         Ok(())
     }
