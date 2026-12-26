@@ -94,41 +94,6 @@ impl Flowing {
         }
     }
 
-    /// Ends every call still going, and waits for what they made to be let go of and for their
-    /// turns, whose spending is not all known before.
-    async fn settles(&self) {
-        let epic = &self.epic;
-        let root = epic.root.get().expect("begun");
-        lock(&root.live).ended = true;
-        root.moved.notify_waiters();
-        epic.ending.cancel();
-        for call in epic.going() {
-            if epic.ended(&call) {
-                epic.closes_out(&call, false);
-                let me = epic.clone();
-                epic.reaps(async move { me.over(&call).await });
-            }
-        }
-        epic.changed();
-        let reaped = async {
-            loop {
-                let reaped = epic.reaped.notified();
-                tokio::pin!(reaped);
-                reaped.as_mut().enable();
-                if *lock(&epic.reaping) == 0 && *lock(&epic.turning) == 0 {
-                    return;
-                }
-                reaped.await;
-            }
-        };
-        tokio::select! {
-            () = reaped => {}
-            () = epic.parts.clock.sleep(REAP) => {
-                logs("cleaning up after a run took longer than 30 s");
-            }
-        }
-    }
-
     /// Closes what was opened through the epic, and then its journal.
     async fn closes_made(&self) {
         let epic = &self.epic;
@@ -292,7 +257,7 @@ impl Flowing {
         let mut ran = ran.unwrap_or_else(crashed);
         let has_begun = epic.root.get().is_some();
         if has_begun {
-            steps.takes(self.settles()).await;
+            steps.takes(epic.settles()).await;
         }
         if let Some(worker) = worker {
             steps.takes(worker.ends()).await;
