@@ -4,11 +4,13 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use hmz_wire::env::Owner;
 use hmz_wire::harness::{Permission, Preset};
 use serde_json::{Value, json};
 
 use super::stage::{Client, House};
-use crate::envs::LocalEnvs;
+use crate::envs::Environments;
+use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::agent::{AgentDriver, HookTable, Opening, Said};
 use crate::seam::fake::{FakeAgent, FakeRecord, placed};
@@ -45,11 +47,18 @@ async fn an_epics_derived_environments_are_told_from_its_roots() {
     client.starts(json!({})).await.unwrap();
     eventually("it runs", || lock(&house.run(0).told).is_some()).await;
     let root = tempfile::tempdir().unwrap();
+    let owner = Owner {
+        pid: std::process::id().into(),
+        started: String::new(),
+        run: None,
+    };
+    let envs = Environments::new(Places::under(root.path()), owner, None);
+    let here = format!("local/{}", root.path().display());
     let held = async |id: &str, chain: &str, parent: Option<&str>| {
         let env = HeldEnv {
             id: id.to_owned(),
             role: "repo".to_owned(),
-            driver: LocalEnvs.local(root.path()).await.unwrap(),
+            driver: envs.open(&here).await.unwrap(),
         };
         let derived = Derived {
             chain: chain.to_owned(),
