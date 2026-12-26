@@ -652,9 +652,13 @@ fn req_daemon_025_an_earlier_runner_is_given_no_start() {
         .unwrap()
         .to_owned();
     let older = |slot: &str| {
+        let slot = match slot {
+            "" => String::new(),
+            slot => format!(" --slot {slot}"),
+        };
         format!(
             "The host (pid {}) runs an earlier release of hmz, so once its runs end, run `hmz run \
-             quit -w {workspace} --slot {slot}` on the daemon's machine ({machine}) and retry.",
+             quit -w {workspace}{slot}` on the daemon's machine ({machine}) and retry.",
             std::process::id()
         )
     };
@@ -666,6 +670,7 @@ fn req_daemon_025_an_earlier_runner_is_given_no_start() {
     };
     let (names, caps) = ("say what a start is called", "hold strict cost caps");
     for (slot, says, strict, why) in [
+        ("", json!({"version": "0.0.0.dev1"}), "", older("")),
         (
             "exec:01",
             json!({"version": "0.0.0.dev1"}),

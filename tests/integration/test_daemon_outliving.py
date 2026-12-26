@@ -81,7 +81,10 @@ def test_a_daemon_killed_outright_leaves_the_run_going_for_the_next_one(
         link.heard(heard)
         (workspace / "go").write_text("")
         assert until(lambda: heard.of("ended"))
-    assert heard.of("ended")[0]["how"] == "done"
+        # And it is given the next start as any host of this release is.
+        assert link.start("./says", "the second", budget={"cost": 1})["run"] == 2
+        assert until(lambda: len(heard.of("ended")) == 2)
+    assert [one["how"] for one in heard.of("ended")] == ["done", "done"]
     assert "the parser printed" in [one.get("text") for one in heard.of("printed")]
 
 

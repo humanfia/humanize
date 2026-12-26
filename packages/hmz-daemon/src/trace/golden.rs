@@ -100,6 +100,62 @@ fn cases(name: &str) -> Vec<Value> {
     held
 }
 
+/// Up to four sessions are said by their names, and more by how many they are.
+#[test]
+fn nothing_to_draw_is_an_empty_trace_of_what_was_asked() {
+    let empty = session(&json!({
+        "key": "claude:k", "backend": "claude", "ident": "k", "label": "main", "title": "t",
+        "parent": null, "actions": [],
+    }));
+    for (names, selected) in [
+        (&[][..], json!({})),
+        (&["a", "b"], json!({"selected": "a, b"})),
+        (&["a", "b", "c", "d"], json!({"selected": "a, b, c, d"})),
+        (
+            &["a", "b", "c", "d", "e"],
+            json!({"selected": "5 sessions"}),
+        ),
+    ] {
+        let names: Vec<_> = names.iter().map(|one| String::from(*one)).collect();
+        let drawn = chrome::build(std::slice::from_ref(&empty), &names, &[], &[]);
+        let expected = json!({"traceEvents": [], "displayTimeUnit": "ms", "otherData": selected});
+        assert_eq!(drawn, expected);
+    }
+}
+
+/// A track that holds subagents of two kinds is named for neither.
+#[test]
+fn a_track_of_two_kinds_of_subagents_is_a_subagent_s() {
+    let ran = |key: &str, parent: Value, label: &str, began: f64, ended: f64| {
+        let action = json!({
+            "name": "a", "category": "tool", "start": began, "end": ended, "spawn": null,
+        });
+        session(&json!({
+            "key": key, "backend": "k", "ident": key, "label": label, "title": "t",
+            "parent": parent, "agent": "k", "actions": [action],
+        }))
+    };
+    let all = [
+        ran("k:r", json!(null), "main", 0.0, 10.0),
+        ran("k:a", json!("k:r"), "explore · x", 1.0, 2.0),
+        ran("k:b", json!("k:r"), "plan", 3.0, 4.0),
+        ran("k:d", json!("k:a"), "leaf", 1.0, 2.0),
+        ran("k:s", json!("k:missing"), "stray", 1.0, 2.0),
+    ];
+    let drawn = chrome::build(&all, &[], &[], &[]);
+    let events = drawn["traceEvents"].as_array().unwrap().iter();
+    let tracks = events.filter(|one| one["name"] == "thread_name");
+    let mut tracks: Vec<_> = tracks.map(|one| text(&one["args"], "name")).collect();
+    tracks.sort();
+    let expected = [
+        "main",
+        "subagent",
+        "subagent 2 · leaf",
+        "subagent · stray #2",
+    ];
+    assert_eq!(tracks, expected);
+}
+
 #[test]
 fn records_are_read_as_python_read_them() {
     let made = tempfile::tempdir().unwrap();
