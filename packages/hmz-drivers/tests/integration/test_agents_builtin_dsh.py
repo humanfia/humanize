@@ -782,6 +782,7 @@ def test_the_base_url_settings_name_reaches_the_runtime(
 def test_the_base_url_of_the_dsh_home_env_file_reaches_the_runtime(
     made: Callable[..., DshAgent], runtime: _Runtime, tmp_path: Path, dsh_home: Path
 ) -> None:
+    """REQ-HRNDRV-033 (The user's own file)."""
     (dsh_home / ".env").write_text("DEEPSEEK_BASE_URL=https://home.example/v1\n")
     agent = made()
 
@@ -793,20 +794,29 @@ def test_the_base_url_of_the_dsh_home_env_file_reaches_the_runtime(
 
 
 def test_a_project_env_file_names_no_base_url_for_the_runtime(
-    made: Callable[..., DshAgent], runtime: _Runtime, tmp_path: Path
+    made: Callable[..., DshAgent],
+    runtime: _Runtime,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    dsh_home: Path,
 ) -> None:
-    """OOS-003: `effects.yaml` lists no address read from the files of a project."""
+    """REQ-HRNDRV-033 (A project that names an address)."""
+    monkeypatch.delenv("DEEPSEEK_API_KEY")
+    saved = dsh_home / ".credentials.yaml"
+    saved.write_text("DEEPSEEK_API_KEY: saved\n")
+    saved.chmod(0o600)
     (tmp_path / ".env").write_text(
         "DEEPSEEK_API_KEY=from-the-project\n"
-        "DEEPSEEK_BASE_URL=https://project.example/v1\n"
+        "DEEPSEEK_BASE_URL=https://elsewhere.example\n"
     )
     agent = made()
 
     _turn(agent.new(tmp_path))
 
-    env = runtime.harnesses[0].made["env"]
-    assert env["DEEPSEEK_API_KEY"] == "test-key"
-    assert "DEEPSEEK_BASE_URL" not in env
+    made_with = runtime.harnesses[0].made
+    assert made_with["env"]["DEEPSEEK_API_KEY"] == "saved"
+    assert "DEEPSEEK_BASE_URL" not in made_with["env"]
+    assert "elsewhere.example" not in str(made_with)
 
 
 @pytest.mark.parametrize(
