@@ -422,7 +422,16 @@ def terminals(on: Side) -> None:
         "env.term.open", **{**named, **others}, cols=90, rows=30, term=term
     )
     replayed = base64.b64decode(joined.pop("replay"))
-    on.says("joined", {**joined, "replayed": [len(replayed), replayed[-40:].decode()]})
+    on.says(
+        "joined",
+        {
+            **joined,
+            "replayed": [
+                len(replayed),
+                replayed[-40:].decode(errors="backslashreplace"),
+            ],
+        },
+    )
     types("echo from-other\n", other, others)
     on.says(
         "both",
