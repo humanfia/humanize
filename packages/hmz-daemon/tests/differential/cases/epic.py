@@ -504,6 +504,25 @@ def elsewhere(on: Side) -> None:
 
 
 @case()
+def of_its_workspace(on: Side) -> None:
+    """A flow that prints as it is imported, and whose own environment is the workspace."""
+    client = on.start()
+    where, one = str(on.project), flows(on)
+    at = on.project / "works/__init__.py"
+    at.write_text('print("imported")\n' + at.read_text())
+    sub = attached(client, where)
+    client.call(
+        "epic.start", sub=sub, flow=one, task="hi", agents={"worker": AGENT},
+        budget={"duration": 60}, params={"how": "waits"}, flow_env=f"local{where}",
+    )  # fmt: skip
+    holds(client)
+    waits(on, lambda: [*on.project.rglob("going")])
+    client.call("epic.stop", sub=sub)
+    client.until(lambda told: told["type"] == "ended")
+    rests(client, sub)
+
+
+@case()
 def of_no_folder(on: Side) -> None:
     """A workspace made for a frontend that names none."""
     client = on.start()
