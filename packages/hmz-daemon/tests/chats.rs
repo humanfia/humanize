@@ -214,9 +214,9 @@ fn req_daemon_032_a_conversation_lost_at_another_route_is_a_new_one() {
     assert_eq!(chat.between(), "one");
     chat.say("die");
     let said = chat.between();
-    let lost = "This conversation could not be carried on (double cannot fork a session), so this \
-                is a new one.\n\nThat turn could not be taken: ";
-    assert!(said.starts_with(lost), "{said}");
+    let lost = " is not at its place), so this is a new one.\n\nThat turn could not be taken: ";
+    assert!(said.starts_with("This conversation could not be carried on ("), "{said}");
+    assert!(said.contains(lost), "{said}");
     chat.say("echo two");
     assert_eq!(chat.between(), "two");
 }
