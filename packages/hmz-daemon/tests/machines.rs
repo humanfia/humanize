@@ -409,6 +409,29 @@ host = \"new\"
     assert_eq!(names(&gone, "runtimes"), ["ssh:lab", "ssh:legacy-box"]);
 }
 
+/// REQ-DAEMON-007: an environment kept before a machine had its name is of the host it then named,
+/// and is written so by the very write that saves the machine.
+#[test]
+fn req_daemon_007_an_environment_is_respelled_by_the_machines_there_were() {
+    let hand = "\
+[machines.ssh.lab]
+host = \"h\"
+
+[workspaces.\"/work\".flows.ralph.envs]
+box = \"ssh@gpu/x\"
+far = \"ssh@lab/x\"
+";
+    let mut lab = lab(hand);
+    let gpu = json!({ "driver": "ssh", "name": "gpu", "config": { "host": "gpu.example" } });
+    lab.client.does("machines.set", gpu);
+    let kept = lab.kept();
+    assert!(kept.contains("[machines.ssh.gpu]"), "{kept}");
+    assert!(
+        kept.contains("box = \"ssh@[gpu]/x\"\nfar = \"ssh@lab/x\""),
+        "{kept}"
+    );
+}
+
 /// REQ-DAEMON-008: a check says what the machine has, or why it was not reached, never failing.
 #[test]
 fn req_daemon_008_a_machine_is_checked() {
@@ -451,6 +474,16 @@ fn req_daemon_008_a_machine_is_checked() {
             with(
                 &whole,
                 json!({ "gpus": ["3", "5"], "usable": ["5"], "nodes": ["a", "b"] }),
+            ),
+        ),
+        (
+            Some("small"),
+            with(
+                &whole,
+                json!({
+                    "said": "it has 8 CPUs", "home": "", "runtimes": [], "version": "",
+                    "short": ["it has 8 CPUs"],
+                }),
             ),
         ),
         (
