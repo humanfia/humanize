@@ -675,3 +675,67 @@ async fn req_con_001_a_long_way_to_a_socket() {
     assert_eq!(said.stdout, b"{\"hmz\":\"stdio/1\"}\n", "{why}");
     assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 2);
 }
+
+/// REQ-CON-007: a daemon is reached by a socket whose path is longer than an address of one may
+/// be, whether it is this machine's own or named by a route.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_con_007_a_socket_is_reached_however_long_its_path() {
+    let root = tempfile::tempdir_in("/tmp").unwrap();
+    for length in [107, 108, 109, 150, 1000] {
+        let mut runtime = root.path().join(length.to_string());
+        let left = |at: &Path| length - at.join("hmz/daemon.sock").as_os_str().len();
+        while left(&runtime) > 0 {
+            // One more directory takes a slash, and none is longer than 200 bytes.
+            let more = (left(&runtime) - 1).min(200);
+            let more = if left(&runtime) - 1 - more == 1 {
+                more - 1
+            } else {
+                more
+            };
+            runtime.push("x".repeat(more));
+        }
+        let within = runtime.join("hmz");
+        std::fs::create_dir_all(&within).unwrap();
+        let socket = within.join("daemon.sock");
+        assert_eq!(socket.as_os_str().len(), length);
+        // Bound by a short name of its directory, which an address can hold.
+        let short = root.path().join(format!("s{length}"));
+        std::os::unix::fs::symlink(&within, &short).unwrap();
+        let listener = std::os::unix::net::UnixListener::bind(short.join("daemon.sock")).unwrap();
+        let serves = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                let mut reads = BufReader::new(stream.try_clone().unwrap());
+                reads.read_line(&mut line).unwrap();
+                stream
+                    .write_all(format!("heard {line}").as_bytes())
+                    .unwrap();
+            }
+        });
+        let route = format!("unix:{}", socket.display());
+        for argv in [vec!["stdio"], vec!["stdio", "--route", &route]] {
+            let mut child = Command::new(bin())
+                .args(&argv)
+                .env("HOME", root.path())
+                .env("XDG_RUNTIME_DIR", &runtime)
+                // No daemon is to be started in its place.
+                .env("HMZ_PYTHON", "/bin/false")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            child.stdin.as_mut().unwrap().write_all(b"hello\n").unwrap();
+            let said = BufReader::new(child.stdout.take().unwrap()).lines();
+            let said: Vec<_> = said.map(Result::unwrap).collect();
+            assert_eq!(
+                said,
+                [r#"{"hmz":"stdio/1"}"#, "heard hello"],
+                "{length} {argv:?}"
+            );
+            assert!(child.wait().unwrap().success());
+        }
+        serves.join().unwrap();
+    }
+}

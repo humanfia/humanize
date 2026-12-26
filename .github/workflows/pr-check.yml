@@ -90,6 +90,7 @@ jobs:
               - packages/hmz-cli/src/hmz/cli/**
               - packages/hmz-cli/tests/unit/**
               - packages/hmz-sdk-python/src/hmz/sdk/**
+              - protocol/cli/schemas/**
             unit-hmz-coganchor:
               - *unit
               - packages/hmz-coganchor/src/hmz/**
@@ -144,6 +145,7 @@ jobs:
               - Cargo.toml
               - Cargo.lock
               - protocol/coganchor/openrpc.json
+              - protocol/coganchor/schemas/**
               - tests/support/doubles_anchor.py
             pkg-hmz-drivers:
               - *shared
@@ -250,6 +252,7 @@ jobs:
             js-hmz-sdk-javascript:
               - packages/hmz-sdk-javascript/**
               - protocol/daemon/openrpc.json
+              - protocol/sdk-js/**
             rust-hmz-coganchor:
               - packages/hmz-coganchor/**
               - Cargo.toml
