@@ -8,6 +8,7 @@ there is room again.
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import shutil
 from typing import TYPE_CHECKING, Any
@@ -17,7 +18,7 @@ from shutting import Shut, beside, ends
 from . import Meant, case, puts
 from .aichan import follows
 from .broken import quietly, until
-from .chat import AGENT, ended, talker
+from .chat import AGENT, ended, talker, waits
 from .epic import going, rests
 from .runs import KEPT, ONE, fetched, written
 
@@ -302,6 +303,7 @@ def beginning(on: Side, how: Callable[[Shut], Any]) -> None:
     # What holds the records of the workspace is there already.
     slot = client.call("chat.start", **at, agent=AGENT, task="one")["slot"]
     follows(on, client, slot, on.project)
+    waits(on, lambda: not going_on(on))
     with how(shut):
         client.call("chat.start", **at, agent=AGENT, task="two")
         sub = client.call("epic.attach", **at).get("sub")
@@ -319,6 +321,16 @@ def beginning(on: Side, how: Callable[[Shut], Any]) -> None:
     follows(on, client, slot, on.project, "Another2")
     renamed(on)
     ends(on)
+
+
+def going_on(on: Side) -> list[Path]:
+    """The records of the runners that have not written down that they ended."""
+    left = []
+    for one in (on.runtime / "hmz/hosts").glob("*.json"):
+        with contextlib.suppress(FileNotFoundError):
+            if json.loads(one.read_text())["state"] != "ended":
+                left.append(one)
+    return left
 
 
 def renamed(on: Side) -> None:
@@ -350,8 +362,9 @@ def first(on: Side) -> None:
     beginning(on, shuts)
 
 
-@case(drives=True, differs=_UNMADE)
+@case(drives=True)
 def first_full(on: Side) -> None:
+    """No runner starts there, whose own record comes before any of theirs."""
     beginning(on, lambda shut: shut.full())
 
 
