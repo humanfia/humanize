@@ -30,7 +30,7 @@ one flat `run` matrix containing every matched item 1-to-1:
 | `hmz-coganchor` | `coganchor` Rust `fmt`/`clippy`/`test` (withheld + own Landlock terminals), Python unit tests, and Python integration tests (Landlock without userns + AppArmor bubblewrap) | `packages/hmz-coganchor/`, `Cargo.toml`/`Cargo.lock`, `protocol/coganchor/**`, or `.github/scripts/build-coganchor-debug.sh` |
 | `hmz-daemon` | `cargo fmt`, `clippy`, and `cargo test` for `hmz-wire` and `hmz-daemon` | `packages/hmz-daemon/`, `packages/hmz-wire/`, `Cargo.toml`/`Cargo.lock`, or `protocol/{daemon,envdriver,flow,harnessdriver}/**` |
 | `hmz-drivers` | `hmz-drivers` unit and package-integration tests | `packages/hmz-drivers/`, its runtime dependencies, or the daemon's crates |
-| `integration/core`, `integration/web`, `integration/anchor` | cross-package integration tests under `tests/integration/test_<topic>_*.py` (1 job per topic) | what that topic's tests import, or `.github/scripts/build-coganchor-debug.sh` |
+| `integration/core`, `integration/daemon`, `integration/tui`, `integration/web`, `integration/anchor`, `integration/agents`, `integration/reach` | cross-package integration tests under `tests/integration/test_<topic>_*.py` (1 job per topic) | what that topic's tests import, or `.github/scripts/build-coganchor-debug.sh` |
 
 When any selected entry needs the static musl debug `coganchor`, `hmz-connector` and `hmz-daemon`,
 `dispatch` checks their cache inline: Python/JS/docs PRs hit `main`'s cache in seconds, while

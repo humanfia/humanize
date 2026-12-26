@@ -86,8 +86,11 @@ pub(super) fn every_record(
             Err(why) => all.push(Err((kept, why))),
         }
     }
-    let none =
-        |why: &io::Error| matches!(why.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory);
+    // A link that leads round to itself is no file either.
+    let none = |why: &io::Error| {
+        matches!(why.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+            || why.raw_os_error() == Some(libc::ELOOP)
+    };
     all.retain(|one| match one {
         Ok((_, about)) => about.is_file(),
         Err((_, why)) => !none(why),

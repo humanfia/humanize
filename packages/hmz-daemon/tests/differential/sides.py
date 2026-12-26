@@ -214,6 +214,8 @@ class Side:
         self.config, self.data = self.root / "config", self.root / "data"
         self.runtime, self.bin = self.root / "run", self.root / "bin"
         self.kept: list[Any] = []
+        #: The names of agents a case found that nothing told says, which are made up too.
+        self.named: list[str] = []
         for one in (
             "home",
             "project",
@@ -227,6 +229,12 @@ class Side:
             (self.root / one).mkdir(parents=True)
         self.runtime.mkdir(mode=0o700)
         self.settings("")
+        # Humanize's own flowverse, which a daemon fetches as it starts, is nowhere.
+        self.gits = self.config / "git/config"
+        self.gits.parent.mkdir()
+        self.gits.write_text(
+            '[url "file:///nowhere/"]\n\tinsteadOf = https://github.com/\n'
+        )
         self._sessions: list[Session] = []
         self._daemon: subprocess.Popen[bytes] | None = None
         self._confined = True
@@ -399,7 +407,9 @@ class Side:
             f"{base.name}/{at.relative_to(base)}": self._read(at)
             for base in (self.config, self.data)
             for at in sorted(base.rglob("*"))
-            if (at.is_file() or at.is_symlink()) and at.parent.name != "__pycache__"
+            if (at.is_file() or at.is_symlink())
+            and at != self.gits
+            and at.parent.name != "__pycache__"
         }
         return {"calls": calls, "told": list(subs.values()), "files": files}
 
