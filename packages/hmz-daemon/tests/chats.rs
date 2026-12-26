@@ -1142,6 +1142,12 @@ fn req_daemon_016_a_title_is_generated_beside_the_chat() {
         json!(format!("title-{}", chat.chat))
     );
     assert_eq!(asked[0]["sessions"], json!(null));
+    // Its driver keeps nothing of it, a home its CLI had say, for as long as the chat goes on.
+    eventually("its conversation closed", || {
+        let heard = home.heard();
+        let mut closed = heard.iter().filter(|one| one["method"] == "session.close");
+        closed.next().map(|_| assert!(closed.next().is_none()))
+    });
     chat.answered("echo two");
     let sum = chat.ends();
     assert_eq!(sum["how"], json!("stopped"));

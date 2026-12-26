@@ -134,6 +134,16 @@ impl Lab {
     }
 }
 
+impl Drop for Lab {
+    fn drop(&mut self) {
+        // The controller of this home, which else goes on until it has been idle for long enough.
+        if let Some(pid) = common::listener(&self.home.places.coganchor_sock()) {
+            // SAFETY: a plain system call.
+            unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+        }
+    }
+}
+
 async fn within<T>(does: impl Future<Output = T>) -> T {
     let said = tokio::time::timeout(PATIENCE, does).await;
     said.expect("it did not come to an end in time")

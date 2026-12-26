@@ -378,22 +378,28 @@ impl Epic {
         }
     }
 
-    /// Lists a root: one a role was given, or the workspace, which none names yet.
-    pub fn lists(&self, view: &View, named: bool) {
-        let declared = if named {
-            view.granted.clone()
-        } else {
-            Arc::default()
-        };
-        self.holds(Listed {
-            place: view.place.clone(),
-            role: view.role.clone(),
-            chain: view.chain.clone(),
-            parent: None,
-            declared,
-            made: None,
-            named,
-        });
+    /// Lists roots, none seen without the others: each one a role was given, or the workspace,
+    /// where none names it yet.
+    pub fn lists(&self, roots: &[(View, bool)]) {
+        let mut held = lock(&self.held);
+        for (view, named) in roots {
+            let declared = if *named {
+                view.granted.clone()
+            } else {
+                Arc::default()
+            };
+            held.lists(Listed {
+                place: view.place.clone(),
+                role: view.role.clone(),
+                chain: view.chain.clone(),
+                parent: None,
+                declared,
+                made: None,
+                named: *named,
+            });
+        }
+        drop(held);
+        self.changed();
     }
 
     pub fn holds(&self, one: Listed) {

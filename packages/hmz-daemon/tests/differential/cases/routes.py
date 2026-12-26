@@ -10,6 +10,7 @@ time limit shorter than that, so that it is given up instead, and nothing here w
 from __future__ import annotations
 
 import json
+import re
 from typing import TYPE_CHECKING, Any
 
 from . import case
@@ -33,10 +34,29 @@ WORDS = {
     "odd": "Something else went wrong.",
 }
 
+
 #: Python calls each route a turn goes on to an agent of its own, by a name nobody gave.
+def one_name(said: str) -> object:
+    """A record of Python's, each session of it opened by the agent the record begins with."""
+    name = re.search(r'"name": "(<agent \d+>)"', said.partition("\n")[0])
+    if name is None:
+        return None
+    opened = r'(?m)^(\{"event": "opened", "at": "<time>", "agent": ")[^"]+'
+    return re.sub(
+        opened + r'(", .*"name": ")(?:<agent \d+>|\w+)(?=-)',
+        rf"\g<1>{name[1]}\g<2>{name[1]}",
+        said,
+    )
+
+
 NAMED = {
-    r"/files/data/hmz/(epics|chats)/.*/(epic|chat)\.jsonl/text": "the record says the agent's "
-    "name (`opened.agent` of epic-record.schema.json), which is one wherever its turns go"
+    r"/files/data/hmz/(epics|chats)/<root>-project/<stamp \d+>/(epic|chat)\.jsonl/text": (
+        (
+            "the record says the agent's name (`opened.agent` of epic-record.schema.json), which "
+            "is one wherever its turns go, where Python names stand-ins nothing else knows"
+        ),
+        one_name,
+    )
 }
 
 #: What the stand-in does before it answers, beside what every other one does.

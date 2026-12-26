@@ -257,7 +257,8 @@ def held(on: Side) -> list[list[str]]:
         "cat /etc/passwd >/dev/null",
         "git add within && git status --short",
         "echo x >$TMPDIR/x && echo temporary",
-        "echo x >.git/config",
+        # Nothing git would complain of, in the words of its version.
+        "echo >>.git/config",
         "exec 3<>/dev/tcp/127.0.0.1/9",
     )
     # Which program says so, and where in it, is neither side's.
@@ -341,7 +342,7 @@ def gives_up(on: Side) -> None:
 
 @case(drives=True)
 def fenced(on: Side) -> None:
-    """Of no golden: what a machine can hold a fence with is its own, and is told."""
+    """What each kind of role may do, held by a fence of Landlock."""
     given = ready(on)
     client = on.start()
     sub = attached(client, str(on.project))
