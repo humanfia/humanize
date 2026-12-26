@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use serde_json::{Map, Value, json};
 
 pub use super::framed::Event;
-use super::framed::{framed, text, truth};
+use super::framed::{framed, spelled, text, truth};
 use super::{
     CHATTED, JOURNAL, Kind, MANIFEST, RESUME, absent, is_called, journal, name_of, reason, records,
     respelled, spend,
@@ -166,7 +166,7 @@ pub fn read(places: &Places, at: &Path) -> io::Result<Option<Ran>> {
     let agents = set.find_map(|one| one.get("agents"));
     let listed = |name: &str| began.get(name).and_then(Value::as_array);
     let current = began.get("spelling").and_then(Value::as_i64) == Some(SPELLING);
-    let spelled = |one: &Value| {
+    let respelled = |one: &Value| {
         let one = spelled(one);
         if current {
             one
@@ -174,8 +174,12 @@ pub fn read(places: &Places, at: &Path) -> io::Result<Option<Ran>> {
             respelled::respelled(places, &one)
         }
     };
-    let envs: Vec<String> = listed("envs").into_iter().flatten().map(spelled).collect();
-    let used = listed("used").map(|used| used.iter().map(spelled).collect());
+    let envs: Vec<String> = listed("envs")
+        .into_iter()
+        .flatten()
+        .map(respelled)
+        .collect();
+    let used = listed("used").map(|used| used.iter().map(respelled).collect());
     let here = brought(&events);
     let mut backed = Map::new();
     for one in events[here..].iter().filter(|one| is(one, "backed")) {
@@ -227,7 +231,7 @@ pub fn read(places: &Places, at: &Path) -> io::Result<Option<Ran>> {
         profile_flow: truth(began.get("profile_flow")),
         profile_environment: truth(began.get("profile_environment")),
         spent: spend::spent(&events),
-        backup: backup.into_iter().flatten().map(spelled).collect(),
+        backup: backup.into_iter().flatten().map(respelled).collect(),
         backed,
         ai: began.get("ai") == Some(&json!(true)),
     }))

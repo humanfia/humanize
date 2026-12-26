@@ -93,6 +93,11 @@ async fn deserted(app: &DaemonApp) {
             (app.sessions.alone(), app.hosts.alone())
         {
             let alone = sessions.min(hosts);
+            // A backup asked for is seen through, though nobody waits for it.
+            let idle = app.part::<crate::backup::Kept>().0.idle();
+            if !idle {
+                continue;
+            }
             if (served || held) && alone > LINGERING || began.elapsed() > GRACE && alone > GRACE {
                 return;
             }

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import random
 import re
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    import random
+    from pathlib import Path
+
     from sides import Side
 
 __all__ = ["Record", "began", "journal", "odd"]
@@ -99,15 +100,29 @@ def journal(chance: random.Random | None = None, *kept: Any) -> str:
     said: list[Any] = [
         {"t": "journal", "v": 1},
         {"t": "call", "id": 1, "parent": 0, "digest": "d", "seq": 0, "ref": "ralph"},
-        *({"t": "set", "id": 1, "key": f"k{n}", "value": one} for n, one in enumerate(kept)),
+        *(
+            {"t": "set", "id": 1, "key": f"k{n}", "value": one}
+            for n, one in enumerate(kept)
+        ),
     ]
     if chance is not None:
         for _ in range(chance.randint(0, 4)):
-            kind = chance.choice(["set", "set", "del", "call", "end", "session", "tmp", "no"])
-            one = {"t": kind, "id": chance.choice([1, 1, 1, 2, "1"]), "ok": chance.choice([True, 1])}
+            kind = chance.choice(
+                ["set", "set", "del", "call", "end", "session", "tmp", "no"]
+            )
+            one = {
+                "t": kind,
+                "id": chance.choice([1, 1, 1, 2, "1"]),
+                "ok": chance.choice([True, 1]),
+            }
             one |= {"key": f"k{chance.randint(0, 2)}", "value": chance.choice(_VALUES)}
             if kind == "call":
-                one |= {"id": 2, "parent": 1, "digest": "d", "seq": chance.randint(0, 1)}
+                one |= {
+                    "id": 2,
+                    "parent": 1,
+                    "digest": "d",
+                    "seq": chance.randint(0, 1),
+                }
             said.append(one)
         del said[: chance.choice([0, 0, 0, 0, 0, 1, 2])]
     text = "".join(json.dumps(one) + "\n" for one in said)
@@ -119,7 +134,9 @@ def odd(on: Side, chance: random.Random, name: str, names: list[str]) -> Record:
 
     def value(key: str) -> Any:
         if key == "at":
-            at = f"2026-01-{chance.randint(1, 28):02}T0{chance.randint(0, 9)}:00:00.000Z"
+            at = (
+                f"2026-01-{chance.randint(1, 28):02}T0{chance.randint(0, 9)}:00:00.000Z"
+            )
             return at if chance.random() < 0.9 else chance.choice(_TEXTS)
         if chance.random() < 0.15:
             return chance.choice(_VALUES)
@@ -144,7 +161,9 @@ def odd(on: Side, chance: random.Random, name: str, names: list[str]) -> Record:
         if key == "digest":
             return hashlib.sha256(chance.randbytes(1)).hexdigest()
         if key in ("envs", "used", "backup"):
-            return [chance.choice(["a", "box=local/x", "b=ssh@lab/y", 3]) for _ in range(2)]
+            return [
+                chance.choice(["a", "box=local/x", "b=ssh@lab/y", 3]) for _ in range(2)
+            ]
         if key == "agents":
             keys = ("agent", "name", "backend", "model", "effort", "provider")
             count = chance.randint(0, 2)
@@ -180,7 +199,10 @@ def odd(on: Side, chance: random.Random, name: str, names: list[str]) -> Record:
         if broken < 0.04:
             made.says('{"event": "usage", "co', record=record)
         elif broken < 0.07:
-            made.says(chance.choice(["no\n", "[]\n", "\n\n", "NaN\n", "\x00\n"]), record=record)
+            made.says(
+                chance.choice(["no\n", "[]\n", "\n\n", "NaN\n", "\x00\n"]),
+                record=record,
+            )
     if chance.random() < 0.6:
         made.holds("resume.jsonl", journal(chance))
     if chance.random() < 0.1:

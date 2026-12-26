@@ -5,6 +5,8 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use walkdir::WalkDir;
+
 use super::targets::{Target, plain};
 use crate::places::Places;
 use crate::store::epics::locks;
@@ -13,14 +15,17 @@ use crate::store::running::{Ended, Program};
 /// How long one git command is given: a remote that does not answer is a backup that failed.
 const PATIENCE: Duration = Duration::from_secs(120);
 
-/// What has git look elsewhere than in the clone, set where the daemon was started in a hook.
-const ELSEWHERE: [&str; 6] = [
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_COMMON_DIR",
-    "GIT_NAMESPACE",
+/// What a user's own configuration may say that a backup does not go by: hooks and signing,
+/// which may ask somebody something, and line endings, which would change what is kept.
+const OWN: [&str; 8] = [
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "commit.gpgSign=false",
+    "-c",
+    "push.gpgSign=false",
+    "-c",
+    "core.autocrlf=false",
 ];
 
 /// One target's clone, held against every other process and thread that uses it.
@@ -40,8 +45,7 @@ impl Clone {
             .append(true)
             .open(kept.join(format!("{}.lock", target.name)))?;
         locks(&held, libc::LOCK_EX)?;
-        // Left by a process that died amid a command: nothing else holds the clone now.
-        let _ = std::fs::remove_file(at.join(".git/index.lock"));
+        unlocks(&at.join(".git"));
         let clone = Self {
             at: at.canonicalize()?,
             branch: target.branch.clone(),
@@ -77,7 +81,8 @@ impl Clone {
     pub fn sends(&self, under: &str, aside: &str, message: &str) -> io::Result<()> {
         let within = format!(":(literal){under}");
         let but = format!(":(exclude,literal){under}/{aside}");
-        self.git(&["add", "-A", "--", &within])?;
+        // Forced: what a user's git ignores is backed up all the same.
+        self.git(&["add", "-A", "-f", "--", &within])?;
         if self.goes(&["diff", "--cached", "--quiet", "--", &within, &but])? {
             return Ok(());
         }
@@ -121,13 +126,24 @@ impl Clone {
     }
 }
 
+/// Takes away the locks a process that died amid a command left in a repository: nothing else
+/// holds the clone now.
+fn unlocks(git: &Path) {
+    let within = WalkDir::new(git).into_iter();
+    let within = within.filter_entry(|one| one.file_name() != "objects");
+    for one in within.flatten() {
+        if one.file_type().is_file() && one.path().extension().is_some_and(|one| one == "lock") {
+            let _ = std::fs::remove_file(one.path());
+        }
+    }
+}
+
 /// Runs git in a clone, which never asks anybody anything.
 fn gits(at: &Path, said: &[&str]) -> io::Result<Ended> {
-    let mut git = Program::new("git")
-        .args([Path::new("-C"), at])
+    let mut git = Program::git(at)
+        .args(OWN)
         .args(said)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .without(&ELSEWHERE);
+        .env("GIT_TERMINAL_PROMPT", "0");
     if std::env::var_os("GIT_SSH_COMMAND").is_none() && std::env::var_os("GIT_SSH").is_none() {
         let asks = "ssh -o BatchMode=yes -o ConnectTimeout=20";
         git = git.env("GIT_SSH_COMMAND", asks);
@@ -203,6 +219,49 @@ mod tests {
         assert!(other.holds("b/w/e") && other.holds("b/w/new"));
         std::os::unix::fs::symlink(root.path(), other.at.join("b/x")).unwrap();
         assert!(!other.holds("b/x/e") && !other.holds("b/x"));
+    }
+
+    /// REQ-DAEMON-037: neither what a repository ignores, nor what a process that died left
+    /// locked, keeps an epic from being backed up whole.
+    #[test]
+    fn a_backup_is_whole_whatever_the_repository_says() {
+        let root = tempfile::tempdir().unwrap();
+        let kept = root.path().join("kept.git");
+        std::fs::create_dir(&kept).unwrap();
+        says(&kept, &["init", "-q", "--bare"]);
+        let target = target(kept.to_str().unwrap());
+        let places = Places::under(root.path());
+        let clone = Clone::of(&places, &target).unwrap();
+        clone.fetches().unwrap();
+        let git = clone.at.join(".git");
+        let hook = git.join("hooks/pre-commit");
+        std::fs::create_dir_all(git.join("hooks")).unwrap();
+        std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+        let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(&hook, runs).unwrap();
+        for (name, value) in [
+            ("commit.gpgSign", "true"),
+            ("gpg.program", "/bin/false"),
+            ("core.autocrlf", "input"),
+        ] {
+            clone.git(&["config", name, value]).unwrap();
+        }
+        std::fs::write(git.join("info/exclude"), "*.log\n").unwrap();
+        let under = clone.at.join("m/w/e");
+        std::fs::create_dir_all(&under).unwrap();
+        std::fs::write(under.join("1.log"), "a\r\n").unwrap();
+        drop(clone);
+        for left in [
+            "config.lock",
+            "HEAD.lock",
+            "index.lock",
+            "refs/heads/kept.lock",
+        ] {
+            std::fs::write(git.join(left), "").unwrap();
+        }
+        let clone = Clone::of(&places, &target).unwrap();
+        clone.sends("m/w/e", "manifest.json", "one").unwrap();
+        assert_eq!(says(&kept, &["show", "kept:m/w/e/1.log"]), "a\r\n");
     }
 
     #[test]

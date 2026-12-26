@@ -21,7 +21,9 @@ def coded(said: bytes) -> str:
 
 @case(
     differs={
-        r"/calls/\d+/error/(code|message)": "REQ-DAEMON-002: bytes that are no base64 are bad params"
+        r"/calls/\d+/error/(code|message)": (
+            "REQ-DAEMON-002: bytes that are no base64 are bad params"
+        )
     }
 )
 def refusals(on: Side) -> None:

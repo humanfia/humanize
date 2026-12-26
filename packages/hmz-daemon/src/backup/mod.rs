@@ -122,6 +122,11 @@ impl Backups {
         }
     }
 
+    /// Whether nothing is being backed up, nor waits to be.
+    pub fn idle(&self) -> bool {
+        lock(&self.queued).is_empty()
+    }
+
     /// Waits for every backup queued, for so long at most: whether none is left.
     pub fn wait(&self, most: Duration) -> bool {
         let held = lock(&self.queued);

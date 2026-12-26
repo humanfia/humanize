@@ -199,9 +199,7 @@ fn pinned(epic: &Path) -> Option<String> {
 
 /// The commit a workspace is on now, or "".
 fn head(workspace: &Path) -> String {
-    let git = Program::new("git")
-        .args(["-C".as_ref(), workspace.as_os_str()])
-        .args(["rev-parse", "HEAD"]);
+    let git = Program::git(workspace).args(["rev-parse", "HEAD"]);
     match git.runs(PATIENCE) {
         Ok(Ended::Done(said, _)) => String::from_utf8_lossy(&said).trim().to_owned(),
         _ => String::new(),

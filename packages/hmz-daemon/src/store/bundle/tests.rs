@@ -150,10 +150,10 @@ fn what_is_brought_in_is_put_in_the_epic() {
         log("1/sessions/a-2/p/2.jsonl"),
     ];
     let at = here.brings("1", &record, &also).unwrap();
-    assert!(at.join("sessions/a-1/p/1.jsonl").is_file());
+    assert!(at.join("sessions/logger/p/1.jsonl").is_file());
     assert!(at.join("kept/two/p/2.jsonl").is_file());
     let places: Vec<String> = sessions(&at).into_iter().map(|one| one.place).collect();
-    assert_eq!(places, ["sessions/a-1", "kept/two"]);
+    assert_eq!(places, ["sessions/logger", "kept/two"]);
     let record = fs::read_to_string(at.join(JOURNAL)).unwrap();
     assert!(
         !record.contains("/home/me") && !record.contains("\"us\n"),
@@ -184,7 +184,7 @@ fn a_session_is_kept_nowhere_an_epic_keeps_anything_else() {
                           "session": "1", "where": place});
         let went = here.brings("1", &lines(&[began(json!({})), said]), &[]);
         assert!(matches!(went, Err(Refused::Bad(_))), "{place}: {went:?}");
-        assert_eq!(here.kept(), ["epics"], "{place}");
+        assert!(here.kept().is_empty(), "{place}: {:?}", here.kept());
     }
 }
 

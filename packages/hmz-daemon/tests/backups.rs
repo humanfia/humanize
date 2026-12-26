@@ -154,3 +154,42 @@ fn a_target_that_cannot_be_reached_is_said() {
     let refused = client.call("backups.epics", json!({"target": "lost"}));
     assert_eq!(refused["error"]["code"], 502);
 }
+
+/// REQ-DAEMON-037: a backup is seen through by a daemon nobody is left to serve, which then goes.
+#[test]
+fn a_backup_outlasts_whoever_asked_for_it() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = Home::new();
+    let kept = repository(&home, "kept.git");
+    home.settings(&target("own", &kept));
+    let epic = home.epic(ONE);
+    // A push that takes longer than a daemon lingers with nobody there.
+    let slow = home.env.tmp.path().join("slow");
+    std::fs::create_dir(&slow).unwrap();
+    let path = std::env::var("PATH").unwrap();
+    let says = format!(
+        "#!/bin/sh\nPATH='{path}'\ncase \" $* \" in *' push '*) sleep 4;; esac\nexec git \"$@\"\n"
+    );
+    std::fs::write(slow.join("git"), says).unwrap();
+    let runs = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(slow.join("git"), runs).unwrap();
+    let mut daemon = home.env.cmd();
+    daemon.env("PATH", format!("{}:{path}", slow.display()));
+    assert!(daemon.arg("daemon").status().unwrap().success());
+    let until = Instant::now() + Duration::from_secs(10);
+    while std::os::unix::net::UnixStream::connect(home.env.sock()).is_err() {
+        assert!(Instant::now() < until, "no daemon came up");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut client = home.client();
+    client.does("runs.backup", json!({"name": ONE, "to": ["own"]}));
+    drop(client);
+    let went = backed(&epic, 1);
+    assert_eq!(went[0]["ok"], true, "{went:?}");
+    let until = Instant::now() + Duration::from_secs(20);
+    while home.env.daemon_json().exists() {
+        assert!(Instant::now() < until, "the daemon stayed");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}

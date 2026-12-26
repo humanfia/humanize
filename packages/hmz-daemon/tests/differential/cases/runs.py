@@ -28,7 +28,13 @@ TWO = "20260103T000000.000Z-bbbbbb"
 THREE = "20260104T000000.000Z-cccccc"
 FOUR = "20260105T000000.000Z-dddddd"
 DONE = {"event": "ended", "at": "2026-01-02T00:00:09.000Z", "how": "done"}
-SPENT = {"event": "usage", "at": "2026-01-02T00:00:09.000Z", "cost": 0.25, "output_tokens": 1200, "seconds": 61.0}  # fmt: skip
+SPENT = {
+    "event": "usage",
+    "at": DONE["at"],
+    "cost": 0.25,
+    "output_tokens": 1200,
+    "seconds": 61.0,
+}
 
 
 def written(on: Side) -> list[str]:
@@ -39,7 +45,9 @@ def written(on: Side) -> list[str]:
     one = Record(on, names[1], began(on, resumable=True, ref="ralph"), SPENT)
     one.holds("resume.jsonl", journal(None, 1, [2]))
     one.says(DONE | {"how": "stopped"})
-    two = Record(on, names[2], began(on, resumable=True, picked_up=names[1], spent_before=0.25))
+    two = Record(
+        on, names[2], began(on, resumable=True, picked_up=names[1], spent_before=0.25)
+    )
     two.holds("resume.jsonl", journal(None, 2))
     one.holds(".taken", f"{names[2]}\n")
     three = Record(on, names[3], began(on, task="Straße", flow="loop", backup=["own"]))
@@ -67,7 +75,9 @@ def written(on: Side) -> list[str]:
     Record(on, names[6])
     Record(on, names[7], began(on, ai=True))
     folderless = on.root / "state/hmz/nofolder/tmpabcdefgh"
-    Record(on, names[8], began(on, workspace=str(folderless)), DONE, where=str(folderless))
+    Record(
+        on, names[8], began(on, workspace=str(folderless)), DONE, where=str(folderless)
+    )
     Record(on, names[9], began(on), {"event": "migrated"}, DONE)
     three = Record(on, "20260101T000012.000Z-aaaaaa", began(on, resumable=True), DONE)
     three.holds("resume.jsonl", journal(None, {"a": 1}))
@@ -75,7 +85,13 @@ def written(on: Side) -> list[str]:
     imported = {"event": "imported", "from": f"{names[10]}.hmzepic", "head": "abc"}
     Record(on, names[10], began(on, resumable=True), DONE, imported)
     Record(on, names[11], began(on, kind="chat", flow=""), DONE)
-    Record(on, "20260101T000099.000Z-cccccc", began(on, kind="chat", flow=""), SPENT, chat=True)
+    Record(
+        on,
+        "20260101T000099.000Z-cccccc",
+        began(on, kind="chat", flow=""),
+        SPENT,
+        chat=True,
+    )
     assert where
     return names
 
@@ -124,7 +140,7 @@ def random_records(seed: int) -> Callable[[Side], None]:
     """Epics of random lines, each read every way there is."""
 
     def does(on: Side) -> None:
-        chance = random.Random(seed)
+        chance = random.Random(seed)  # noqa: S311 -- records to compare, not keys
         names: list[str] = []
         for n in range(40):
             name = f"20260101T00{n:02}00.000Z-aaaaaa"
@@ -164,7 +180,17 @@ def artifacts(on: Side) -> None:
     client = on.start()
     client.call("runs.artifacts", name=ONE)
     client.call("runs.artifacts", name="none")
-    for digest in (whole, longer, other, gone, link, "0" * 64, "no", whole.upper(), "../x"):
+    for digest in (
+        whole,
+        longer,
+        other,
+        gone,
+        link,
+        "0" * 64,
+        "no",
+        whole.upper(),
+        "../x",
+    ):
         client.call("runs.artifact", name=ONE, digest=digest)
     client.call("runs.artifact", name="none", digest=whole)
 
@@ -189,7 +215,10 @@ def held(archive: bytes) -> dict[str, Any]:
             said = tar.extractfile(one)
             assert said is not None
             text = said.read().decode()
-            found[one.name] = {"mode": one.mode, "owner": [one.uid, one.gid, one.uname, one.gname]}
+            found[one.name] = {
+                "mode": one.mode,
+                "owner": [one.uid, one.gid, one.uname, one.gname],
+            }
             found[one.name]["said"] = (
                 json.loads(text) if one.name.endswith("manifest.json") else text
             )
@@ -204,16 +233,28 @@ def bundling(on: Side) -> str:
     account = on.data / "hmz/providers/claude/work"
     account.mkdir(parents=True)
     (account / "provider.json").write_text(
-        json.dumps({"cli": "claude", "name": "work", "env": {"ANTHROPIC_API_KEY": SECRET}})
+        json.dumps(
+            {"cli": "claude", "name": "work", "env": {"ANTHROPIC_API_KEY": SECRET}}
+        )
     )
-    epic = Record(on, ONE, began(on, task=f"use {SECRET} at https://me:pass@host/x", resumable=True))
+    epic = Record(
+        on,
+        ONE,
+        began(on, task=f"use {SECRET} at https://me:pass@host/x", resumable=True),
+    )
     session = "builder-claude@work-s1"
     epic.says(
         {"event": "opened", "at": "2026-01-02T00:00:01.000Z", "agent": "builder",
          "backend": "claude", "provider": "work", "session": "s1", "name": session,
          "where": f"sessions/{session}"},
     )  # fmt: skip
-    log = json.dumps({"text": f"Bearer {'k' * 24} and sk-{'a' * 20}", "api_key": "abc", "said": SECRET})
+    log = json.dumps(
+        {
+            "text": f"Bearer {'k' * 24} and sk-{'a' * 20}",
+            "api_key": "abc",
+            "said": SECRET,
+        }
+    )
     epic.holds(f"sessions/{session}/projects/p/s1.jsonl", log + "\n")
     epic.holds(f"sessions/{session}/settings.json", json.dumps({"token": SECRET}))
     epic.holds("resume.jsonl", journal(None, SECRET))
@@ -243,8 +284,12 @@ def bundled(on: Side) -> None:
         client._kept.pop()  # noqa: SLF001
         archive = fetched(client, said["handle"])
         found = held(archive)
-        on.says("bundle", {"files": found, "named": said["filename"], "type": said["type"]})
-        on.says("told as written", said["manifest"] == found[f"{ONE}/manifest.json"]["said"])
+        on.says(
+            "bundle", {"files": found, "named": said["filename"], "type": said["type"]}
+        )
+        on.says(
+            "told as written", said["manifest"] == found[f"{ONE}/manifest.json"]["said"]
+        )
         on.says("sized", said["size"] == len(archive))
         on.says("struck", SECRET not in json.dumps(found))
     client.call("runs.bundle", name="none")
@@ -355,7 +400,9 @@ def refused(on: Side) -> None:
         said = client.call("runs.import", path=str(at))
         codes.append([what, said.get("error", {}).get("code"), "error" in said])
 
-    def member(name: str, kind: bytes = tarfile.REGTYPE, link: str = "") -> tarfile.TarInfo:
+    def member(
+        name: str, kind: bytes = tarfile.REGTYPE, link: str = ""
+    ) -> tarfile.TarInfo:
         info = tarfile.TarInfo(name)
         info.type, info.linkname = kind, link
         return info
@@ -366,7 +413,10 @@ def refused(on: Side) -> None:
     brings("no tar", gzip.compress(b"nothing"))
     brings("empty", b"")
     brings("cut short", packed(good)[:-40])
-    brings("a link", packed(good, (member(f"{ONE}/l", tarfile.SYMTYPE, "/etc/passwd"), b"")))
+    brings(
+        "a link",
+        packed(good, (member(f"{ONE}/l", tarfile.SYMTYPE, "/etc/passwd"), b"")),
+    )
     brings("a hard link", packed(good, (member(f"{ONE}/l", tarfile.LNKTYPE, "x"), b"")))
     brings("a device", packed(good, (member(f"{ONE}/d", tarfile.CHRTYPE), b"")))
     brings("a pipe", packed(good, (member(f"{ONE}/d", tarfile.FIFOTYPE), b"")))
@@ -377,7 +427,10 @@ def refused(on: Side) -> None:
     brings("hidden", packed(whole(on, ".x")))
     brings("up alone", packed(whole(on, "..")))
     for missing in ("epic.jsonl", "manifest.json"):
-        brings(f"no {missing}", packed({k: v for k, v in good.items() if not k.endswith(missing)}))
+        brings(
+            f"no {missing}",
+            packed({k: v for k, v in good.items() if not k.endswith(missing)}),
+        )
     brings("no workspace", packed(whole(on, ONE, workspace="")))
     brings("a relative workspace", packed(whole(on, ONE, workspace="x")))
     broken = good | {f"{ONE}/epic.jsonl": b"no\n"}
@@ -389,7 +442,10 @@ def refused(on: Side) -> None:
     for name in ("../x", "a/b", "", "..", ".x"):
         session = {"event": "opened", "agent": "a", "backend": "claude", "session": "s",
                    "name": name}  # fmt: skip
-        brings(f"named {name}", packed(good | {f"{ONE}/epic.jsonl": lines(began(on), session)}))
+        brings(
+            f"named {name}",
+            packed(good | {f"{ONE}/epic.jsonl": lines(began(on), session)}),
+        )
     blob = b"made"
     digest = hashlib.sha256(blob).hexdigest()
     record = {"name": "out", "size": 4, "digest": digest}
@@ -404,22 +460,47 @@ def refused(on: Side) -> None:
     own = (f"artifacts/{digest}", blob)
     carrying("unlisted", {"records": [record], "carried": [], "omitted": []}, own)
     carrying("missing", {"records": [record], "carried": [carried], "omitted": []})
-    carrying("twice", {"records": [record], "carried": [carried], "omitted": []}, own, own)
+    carrying(
+        "twice", {"records": [record], "carried": [carried], "omitted": []}, own, own
+    )
     carrying("other bytes", {"records": [record], "carried": [carried], "omitted": []},
              (own[0], b"edam"))  # fmt: skip
-    carrying("other size", {"records": [record], "carried": [carried | {"size": 5}], "omitted": []}, own)
-    carrying("listed twice", {"records": [record], "carried": [carried] * 2, "omitted": []}, own)
+    carrying(
+        "other size",
+        {"records": [record], "carried": [carried | {"size": 5}], "omitted": []},
+        own,
+    )
+    carrying(
+        "listed twice",
+        {"records": [record], "carried": [carried] * 2, "omitted": []},
+        own,
+    )
     carrying("both", {"records": [record], "carried": [carried],
                       "omitted": [{"digest": digest, "reason": "missing"}]}, own)  # fmt: skip
-    carrying("no reason", {"records": [record], "carried": [], "omitted": [{"digest": digest}]})
+    carrying(
+        "no reason",
+        {"records": [record], "carried": [], "omitted": [{"digest": digest}]},
+    )
     carrying("deeper", {"records": [record], "carried": [carried], "omitted": []},
              (f"{own[0]}/x", blob))  # fmt: skip
     carrying("another case", {"records": [record], "carried": [carried], "omitted": []},
              (f"Artifacts/{digest}", blob))  # fmt: skip
     carrying("too many", {"records": [record] * 257, "carried": [], "omitted": []})
-    carrying("too large", {"records": [record | {"size": 1 << 40}], "carried": [], "omitted": []})
-    carrying("two sizes", {"records": [record, record | {"size": 5}], "carried": [], "omitted": []})
-    for held in ([], "x", {"records": {}}, {"records": [1]}, {"records": [{"name": 1}]}):
+    carrying(
+        "too large",
+        {"records": [record | {"size": 1 << 40}], "carried": [], "omitted": []},
+    )
+    carrying(
+        "two sizes",
+        {"records": [record, record | {"size": 5}], "carried": [], "omitted": []},
+    )
+    for held in (
+        [],
+        "x",
+        {"records": {}},
+        {"records": [1]},
+        {"records": [{"name": 1}]},
+    ):
         carrying(f"not {held}", held)
     client.call("runs.import", path="x.hmzepic")
     client.call("runs.import", path=str(on.root / "none.hmzepic"))

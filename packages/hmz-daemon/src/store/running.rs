@@ -3,12 +3,31 @@
 use std::ffi::{OsStr, OsString};
 use std::io::{self, ErrorKind, Read};
 use std::os::unix::process::CommandExt;
+use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// How often a program that said all it had to is asked whether it ended.
+use crate::session::lock;
+
+/// How often a program is asked whether it ended.
 const ASKED: Duration = Duration::from_millis(5);
+
+/// How long what a program that ended wrote is waited for: something it left running may hold
+/// its output open for good.
+const TRAILING: Duration = Duration::from_secs(1);
+
+/// What has git look elsewhere than in the directory it is run in, set where this process was
+/// started in a hook.
+const ELSEWHERE: [&str; 6] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_COMMON_DIR",
+    "GIT_NAMESPACE",
+];
 
 /// One program to run, told nothing on its input.
 pub struct Program(Command);
@@ -29,6 +48,12 @@ impl Program {
         Self(command)
     }
 
+    /// Git, run in a directory.
+    pub fn git(at: &Path) -> Self {
+        let git = Self::new("git").args([Path::new("-C"), at]);
+        git.without(&ELSEWHERE)
+    }
+
     pub fn args(mut self, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Self {
         self.0.args(args);
         self
@@ -40,7 +65,7 @@ impl Program {
     }
 
     /// Runs it without some of the variables this process has.
-    pub fn without(mut self, names: &[&str]) -> Self {
+    fn without(mut self, names: &[&str]) -> Self {
         for name in names {
             self.0.env_remove(name);
         }
@@ -52,46 +77,48 @@ impl Program {
         let until = Instant::now() + most;
         let mut child = self.0.spawn()?;
         let group = nix::unistd::Pid::from_raw(child.id().cast_signed());
-        let (told, tells) = channel();
-        let pipes: [Option<Box<dyn Read + Send>>; 2] = [
-            child.stdout.take().map(|one| Box::new(one) as _),
-            child.stderr.take().map(|one| Box::new(one) as _),
-        ];
-        for (at, pipe) in pipes.into_iter().enumerate() {
-            let told = told.clone();
-            std::thread::spawn(move || {
-                let mut said = Vec::new();
-                let _ = pipe.map(|mut pipe| pipe.read_to_end(&mut said));
-                let _ = told.send((at, said));
-            });
+        let reads = [reads(child.stdout.take()), reads(child.stderr.take())];
+        let mut ended = child.try_wait()?;
+        while ended.is_none() && Instant::now() < until {
+            std::thread::sleep(ASKED);
+            ended = child.try_wait()?;
         }
-        drop(told);
-        let mut held = [Vec::new(), Vec::new()];
-        let left = || until.saturating_duration_since(Instant::now());
-        let ended = loop {
-            match tells.recv_timeout(left()) {
-                Ok((at, said)) => held[at] = said,
-                Err(RecvTimeoutError::Timeout) => break None,
-                Err(RecvTimeoutError::Disconnected) => match child.try_wait()? {
-                    Some(ended) => break Some(ended),
-                    None if left().is_zero() => break None,
-                    None => std::thread::sleep(ASKED),
-                },
-            }
-        };
         let Some(ended) = ended else {
             let _ = nix::sys::signal::killpg(group, nix::sys::signal::Signal::SIGKILL);
             let _ = child.wait();
             let why = format!("it took more than {} seconds", most.as_secs());
             return Err(io::Error::new(ErrorKind::TimedOut, why));
         };
-        let [output, errors] = held;
+        let trails = Instant::now() + TRAILING;
+        while reads.iter().any(|(_, one)| !one.is_finished()) && Instant::now() < trails {
+            std::thread::sleep(ASKED);
+        }
+        let [output, errors] = reads.map(|(said, _)| std::mem::take(&mut *lock(&said)));
         Ok(if ended.success() {
             Ended::Done(output, errors)
         } else {
             Ended::Failed(output, errors)
         })
     }
+}
+
+/// Reads a pipe to its end, or for as long as somebody holds it open.
+fn reads(pipe: Option<impl Read + Send + 'static>) -> (Arc<Mutex<Vec<u8>>>, JoinHandle<()>) {
+    let said = Arc::new(Mutex::new(Vec::new()));
+    let kept = said.clone();
+    let reading = std::thread::spawn(move || {
+        let Some(mut pipe) = pipe else { return };
+        let mut some = [0; 64 * 1024];
+        loop {
+            match pipe.read(&mut some) {
+                Ok(0) => return,
+                Ok(many) => lock(&kept).extend_from_slice(&some[..many]),
+                Err(why) if why.kind() == ErrorKind::Interrupted => {}
+                Err(_) => return,
+            }
+        }
+    });
+    (said, reading)
 }
 
 #[cfg(test)]
@@ -115,6 +142,9 @@ mod tests {
         // What it started holds its output open, and goes with it.
         let late = sh("sleep 60 & sleep 60").runs(Duration::from_millis(100));
         assert_eq!(late.unwrap_err().kind(), ErrorKind::TimedOut);
+        // One that ended is not waited for by what it left running.
+        let left = sh("echo yes; sleep 60 &").runs(long);
+        assert_eq!(left.unwrap(), Ended::Done(b"yes\n".to_vec(), Vec::new()));
         assert!(began.elapsed() < Duration::from_secs(20));
     }
 }

@@ -154,8 +154,7 @@ fn holds(at: &Path, head: &str) -> bool {
     // Reaching no other machine: neither a transport it configures, nor what a partial clone
     // left out.
     let git = |asked: &[&str]| {
-        let program = Program::new("git")
-            .args(["-C".as_ref(), at.as_os_str()])
+        let program = Program::git(at)
             .args(asked)
             .env("GIT_ALLOW_PROTOCOL", "")
             .env("GIT_NO_LAZY_FETCH", "1");

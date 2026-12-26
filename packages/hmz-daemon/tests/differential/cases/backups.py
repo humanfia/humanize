@@ -53,9 +53,13 @@ def went(epic: Record, many: int) -> None:
 def kept(on: Side) -> None:
     own = repository(on, "own.git")
     on.settings(
-        target("own", own) + target("gone", on.root / "gone.git") + target("own", "/other")
+        target("own", own)
+        + target("gone", on.root / "gone.git")
+        + target("own", "/other")
     )
-    epic = Record(on, ONE, began(on, task="at https://me:pass@host/x", backup=["own"]), SPENT)
+    epic = Record(
+        on, ONE, began(on, task="at https://me:pass@host/x", backup=["own"]), SPENT
+    )
     epic.registers("out.txt", b"made")
     epic.says(DONE)
     chat = Record(on, TWO, began(on, kind="chat", flow=""), DONE, chat=True)
