@@ -971,21 +971,21 @@ class Worker:
     def __init__(self, daemon: Daemon, home: Path, *argv: str) -> None:
         home.mkdir(parents=True, exist_ok=True)
         self.daemon = daemon
-        self._log = home / "log"
+        self._printed, self._raw = home / "printed", home / "raw"
         env = {
             "HMZ_FLOW_CALLBACK": daemon.callback,
             "HOME": str(home),
             "PATH": "/usr/bin:/bin",
             "LANG": "C.UTF-8",
         }
-        with self._log.open("wb") as log:
+        with self._printed.open("wb") as printed, self._raw.open("wb") as raw:
             self.process = subprocess.Popen(
                 [sys.executable, "-Pm", "hmz.flows.worker", *argv],
                 cwd=home,
                 env=env,
                 stdin=subprocess.DEVNULL,
-                stdout=log,
-                stderr=subprocess.STDOUT,
+                stdout=printed,
+                stderr=raw,
             )
 
     def __enter__(self) -> Self:
@@ -1010,9 +1010,19 @@ class Worker:
             raise
 
     @property
+    def printed(self) -> str:
+        """What it printed, which is its standard output."""
+        return self._printed.read_text("utf-8", errors="replace")
+
+    @property
+    def raw(self) -> str:
+        """What was written straight to a descriptor, which is its standard error."""
+        return self._raw.read_text("utf-8", errors="replace")
+
+    @property
     def log(self) -> str:
-        """What it printed."""
-        return self._log.read_text("utf-8", errors="replace")
+        """All that it wrote."""
+        return self.printed + self.raw
 
 
 #: What a flow's file starts with, so that one need not say it again.
