@@ -357,8 +357,13 @@ fn req_daemon_001_a_conversation_is_held_to_its_workspace() {
     );
     let all = home.client().does("hosts.list", json!({}));
     assert!(all["held"].as_array().unwrap().len() >= 2);
-    assert_eq!(ai.does("hosts.list", json!({}))["held"], json!([]));
-    assert_eq!(ai.does("hosts.running", json!({}))["running"], json!([]));
+    // The host of the chat that ended there may be up still, and is hers to see.
+    for (method, list) in [("hosts.list", "held"), ("hosts.running", "running")] {
+        let seen = ai.does(method, json!({}))[list].clone();
+        let mut seen = seen.as_array().unwrap().iter();
+        let chat = |one: &Value| one["slot"].as_str().unwrap().starts_with("chat:");
+        assert!(seen.all(|one| one["workspace"] == json!(mine) && chat(one)));
+    }
     let kept = ai.does("workspaces.list", json!({}))["workspaces"].clone();
     let mut kept = kept.as_array().unwrap().iter();
     assert!(kept.all(|one| one["path"] == json!(mine)));

@@ -237,7 +237,6 @@ fn req_daemon_001_an_unfinished_method_is_refused() {
     let _daemon = env.spawn_foreground();
     let mut client = local(&env);
     for (method, params) in [
-        ("chat.list", json!({})),
         ("runs.list", json!({})),
         ("accounts.list", json!({})),
         ("nous.list", json!({})),

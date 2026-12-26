@@ -38,6 +38,7 @@ async fn a_chat_nobody_looks_at_folds_away_after_a_minute() {
     let root = tempfile::tempdir().unwrap();
     let places = Places::under(root.path());
     places.ensure_dirs().unwrap();
+    std::fs::write(places.settings_toml(), "chat.titles = false\n").unwrap();
     let double = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/doubles/talker/hmz.toml");
     let at = places.harnessdrivers_dir().join("talker");
     std::fs::create_dir_all(&at).unwrap();
