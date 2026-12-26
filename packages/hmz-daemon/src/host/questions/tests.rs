@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use futures_util::FutureExt;
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
@@ -377,6 +378,32 @@ async fn a_face_is_named_by_its_question_and_read_by_its_hash() {
     let read = alice.asks("face", json!({ "hash": other })).await;
     let why = format!("no face {other}");
     assert_eq!(read, json!({"ok": false, "why": why, "code": 404}));
+}
+
+/// REQ-FLOW-017: a run is told to stop before what it asks is let go of, which it would else hear
+/// of as nobody being there, and fail by it.
+#[tokio::test(start_paused = true)]
+async fn a_run_is_told_to_stop_before_its_question_is_let_go_of() {
+    for how in ["stop", "force", "close"] {
+        let held = Held::new(Flows::default());
+        let alice = held.client("alice");
+        let run = held.started(&alice).await;
+        let outside = run.outworlder.clone();
+        let mut asked = Box::pin(async move { outside.run(text("which?"), "outworlder").await });
+        assert!(asked.as_mut().now_or_never().is_none());
+        let waits = Arc::new(Mutex::new(None));
+        let seen = waits.clone();
+        *lock(&run.at_stop) = Some(Box::new(move || {
+            let waited = asked.as_mut().now_or_never().is_none();
+            lock(&seen).get_or_insert(waited);
+        }));
+        if how == "close" {
+            held.host.close().await;
+        } else {
+            alice.asks(how, json!({})).await;
+        }
+        assert_eq!(*lock(&waits), Some(true), "{how}");
+    }
 }
 
 /// A question goes with the run that asked it, which an answer then cannot reach.
