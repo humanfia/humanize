@@ -22,19 +22,21 @@ esac
 """
 
 
-def _asks(tmp_path: Path, scripts: dict[str, str], *asked: str) -> subprocess.Popen:
+def _asks(
+    tmp_path: Path, scripts: dict[str, str], *asked: str
+) -> subprocess.Popen[str]:
     """Starts it over the executables of a package `one`, each a script."""
     at = tmp_path / "one"
     at.mkdir()
-    said = []
+    said: list[dict[str, object]] = []
     for name, script in scripts.items():
         made = tmp_path / f"{name}-0123456789abcdef"
         made.write_text(f"#!/bin/sh\n{script}\n")
         made.chmod(0o755)
         kind = {"lib": "lib", "one": "bin"}.get(name, "test")
-        target = {"kind": [kind], "name": name}
+        target: dict[str, object] = {"kind": [kind], "name": name}
         said.append(_artifact(at, target, test=True, executable=str(made)))
-    library = {"kind": ["lib"], "name": "one"}
+    library: dict[str, object] = {"kind": ["lib"], "name": "one"}
     said.append(_artifact(at, library, test=False, executable=None))
     built = tmp_path / "built"
     built.write_text("".join(f"{json.dumps(one)}\n" for one in said))
@@ -64,7 +66,7 @@ def _artifact(
     }
 
 
-def _ran(one: subprocess.Popen) -> tuple[int, str]:
+def _ran(one: subprocess.Popen[str]) -> tuple[int, str]:
     said, _ = one.communicate(timeout=60)
     return one.returncode, said
 
