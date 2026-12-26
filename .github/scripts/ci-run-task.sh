@@ -319,6 +319,8 @@ task_runtime_macos_rust() {
     trap 'rm -rf "$home"' EXIT
     mkdir -m 700 "$home/run" "$home/tmp"
     export HOME="$home" XDG_RUNTIME_DIR="$home/run" TMPDIR="$home/tmp"
+    # The doubles are written for the project's Python, which that of macOS is too old for.
+    export PATH="$PWD/.venv/bin:$PATH"
     unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME CLAUDE_CONFIG_DIR
     cargo test --locked --no-fail-fast -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon
   )
