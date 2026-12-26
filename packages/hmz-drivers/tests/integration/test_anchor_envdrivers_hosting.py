@@ -36,6 +36,7 @@ from hmz.envdrivers import Check, Config, ResourceUnmet, Sandbox
 
 MADE = []
 CALLED = []
+LOOPS = []
 
 
 class ToyConfig(Config):
@@ -76,6 +77,7 @@ class Toy:
         self._said(f"close {sandbox.handle}")
 
     async def check(self, config):
+        LOOPS.append(asyncio.get_running_loop())
         if config.name == "broken":
             raise KeyError("nothing here")
         return Check(ok=True, message=str(os.getpid()))
@@ -261,6 +263,27 @@ async def test_a_driver_let_go_of_is_made_afresh_when_next_asked(
     await host.check({"name": "r"})
 
     assert len(_module(toy).MADE) == 2
+
+
+async def test_a_call_made_as_the_driver_is_let_go_of_is_not_given_up_with_it(
+    toy: Driver, host: hosting.Host
+) -> None:
+    await host.check({"name": "r"})
+    (before,), busy, late = _module(toy).LOOPS, threading.Event(), threading.Event()
+    # The loop let go of is held up, and gives up its calls only once another has begun.
+    before.call_soon_threadsafe(lambda: (busy.set(), late.wait(10)))
+    assert await asyncio.to_thread(busy.wait, 10)
+    host.stop()
+    opening = asyncio.create_task(
+        host.open({"name": "r", "hang": 0.5}, _request("after"))
+    )
+    for _ in range(1000):
+        if any(what == "open" for what, _ in _module(toy).CALLED):
+            break
+        await asyncio.sleep(0.01)
+    late.set()
+
+    assert (await opening).handle == "after"
 
 
 async def test_a_driver_whose_module_is_imported_from_elsewhere_is_unavailable(
