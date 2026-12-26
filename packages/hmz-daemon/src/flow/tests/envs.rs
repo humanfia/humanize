@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use hmz_wire::harness::Anchor;
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use serde_json::{Value, json};
@@ -181,6 +182,13 @@ async fn what_is_derived_is_let_go_of_once() {
         );
         let echo = json!({"env": sub["env"], "argv": ["/bin/sh", "-c", "echo $A"]});
         assert_eq!(wire.call("env.exec", echo).await?["stdout"], "b\n");
+        // They are its own from then on: what is set later in either is not in the other.
+        for (at, value, other, was) in [(one, "c", &sub, "b\n"), (&sub, "d", one, "c\n")] {
+            let set = json!({"env": at["env"], "name": "A", "value": value});
+            wire.call("env.setenv", set).await?;
+            let echo = json!({"env": other["env"], "argv": ["/bin/sh", "-c", "echo $A"]});
+            assert_eq!(wire.call("env.exec", echo).await?["stdout"], was);
+        }
         let tree = derive(json!({"kind": "worktree", "ref": "main"})).await?;
         assert!(
             tree["chain"]
@@ -202,7 +210,9 @@ async fn what_is_derived_is_let_go_of_once() {
             "{chains:?}"
         );
 
+        let held = live.envs().len();
         let clone = derive(json!({"kind": "temp_clone", "id": "c"})).await?;
+        assert_eq!(live.envs().len(), held + 1);
         wire.call("env.release", json!({"env": clone["env"]}))
             .await?;
         assert_eq!(count(&envs.log(), "destroyed temp_clone c"), 1);
@@ -214,10 +224,16 @@ async fn what_is_derived_is_let_go_of_once() {
         let destroy = json!({"env": one["env"], "kind": "temp_clone", "id": "d"});
         wire.call("env.destroy", destroy).await?;
         // What was made within it is gone with it.
-        let held = live.envs();
+        let left = live.envs();
         let gone = copy["chain"].as_str().unwrap();
-        assert_eq!(held.len(), before - 1);
-        assert!(held.iter().all(|one| !one.derived.chain.starts_with(gone)));
+        assert_eq!(left.len(), before - 1);
+        assert!(left.iter().all(|one| !one.derived.chain.starts_with(gone)));
+        derive(json!({"kind": "scratch", "id": "t"})).await?;
+        assert_eq!(live.envs().len(), held + 1);
+        let destroy = json!({"env": one["env"], "kind": "scratch", "id": "t"});
+        wire.call("env.destroy", destroy).await?;
+        // Each that is gone is among those the epic holds no longer.
+        assert_eq!(live.envs().len(), held);
         derive(json!({"kind": "temp_clone", "id": "e"})).await?;
         derive(json!({"kind": "temp_clone", "id": "e"})).await?;
 
@@ -545,24 +561,46 @@ proptest! {
     }
 
     /// INV-FLOW-003: two are of one machine exactly where the machine and who is signed in are.
+    /// Where neither says so, they are where they are reached alike, and one that is reached is
+    /// not this one.
     #[test]
     fn machines_are_the_same_where_their_ids_and_users_are(
         all in proptest::collection::vec(
-            (proptest::option::of("[a-c]{1,2}"), proptest::option::of(0u64..3), "[ab]"),
+            (
+                proptest::option::of("[a-c]{1,2}"),
+                proptest::option::of(0u64..3),
+                "[ab]",
+                proptest::option::of("ssh://[ab]"),
+            ),
             2..5,
         ),
     ) {
-        let handles: Vec<_> = all.iter().map(|(id, uid, driver)| {
+        let handles: Vec<_> = all.iter().map(|(id, uid, driver, target)| {
             let mut at = crate::seam::fake::placed("/work");
             at.wire.machine_id.clone_from(id);
             at.wire.uid = *uid;
             at.wire.driver.clone_from(driver);
+            at.wire.anchor = target.clone().map(|target| Anchor {
+                target,
+                workspace: None,
+                remote_path: None,
+                shadow: None,
+                target_paths: None,
+            });
             crate::flow::held::machine(&at)
         }).collect();
         for (one, a) in handles.iter().zip(&all) {
             for (other, b) in handles.iter().zip(&all) {
-                if let ((Some(x), Some(p), _), (Some(y), Some(q), _)) = (a, b) {
-                    prop_assert_eq!(one == other, (x, p) == (y, q));
+                let known = |of: &(Option<String>, Option<u64>, String, Option<String>)| {
+                    of.0.clone().zip(of.1)
+                };
+                match (known(a), known(b)) {
+                    (Some(x), Some(y)) => prop_assert_eq!(one == other, x == y),
+                    (None, None) => {
+                        let alike = a.3 == b.3 && (a.3.is_none() || a.2 == b.2);
+                        prop_assert_eq!(one == other, alike);
+                    }
+                    _ => prop_assert_ne!(one, other),
                 }
                 prop_assert_eq!(one == other, other == one);
             }
