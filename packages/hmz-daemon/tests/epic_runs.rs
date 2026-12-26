@@ -1206,7 +1206,7 @@ fn req_daemon_014_a_runner_that_refuses_a_start_keeps_no_driver() {
     let ready = env.tmp.path().join("ready");
     // Refused once the driver has said hello, and what it is.
     let refuses = format!(
-        "{}\n[ $PPID = {} ] || {{ until [ -e '{}' ]; do sleep 0.05; done; exit 3; }}",
+        "{}\n[ $PPID = {} ] || {{ until [ -e '{}' ] || [ ! -d \"$PWD\" ]; do sleep 0.05; done; exit 3; }}",
         notes("worker", &pids),
         daemon.0.id(),
         ready.display()

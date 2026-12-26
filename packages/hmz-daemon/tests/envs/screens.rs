@@ -119,8 +119,9 @@ async fn a_terminal_goes_with_its_environment() {
 
     for (home, env) in [(&here.home, &here.env), (&there.home, &there.env)] {
         let sub = env.subdir("sub").await.unwrap();
+        let at_home = format!("HOME={}", home.work().display());
         let opens = async |env: &Arc<dyn EnvDriver>, name: &str| {
-            let bash = ["bash", "--norc", "--noprofile", "-i"].map(str::to_owned);
+            let bash = ["env", &at_home, "bash", "--norc", "--noprofile", "-i"].map(str::to_owned);
             let pty = env.pty(Some(bash.to_vec()), 80, 24).await.unwrap();
             let at = home.work().join(name);
             let line = format!("sh -c 'echo $$ >\"{}\"; exec sleep 60'\n", at.display());

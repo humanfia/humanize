@@ -1570,7 +1570,7 @@ fn req_daemon_016_a_command_that_runs_is_no_turn() {
     let home = Home::new();
     let mut chat = Chat::start(&home, "echo one");
     chat.between();
-    chat.say("!touch began; while [ ! -e landed ]; do sleep 0.05; done");
+    chat.say("!touch began; while [ -d \"$PWD\" ] && [ ! -e landed ]; do sleep 0.05; done");
     let began = home.env.workspace.join("began");
     eventually("the command run", || began.exists().then_some(()));
 
@@ -1589,12 +1589,41 @@ fn req_daemon_016_a_command_that_runs_is_no_turn() {
     assert!(chat.answered("still here").ends_with("\nstill here"));
 }
 
+/// effects.yaml, `signal://SIGKILL` to a command given up: a `!` command goes with the host of its
+/// chat, whether that is stopped or its runner is told to go.
+#[test]
+fn a_command_that_runs_goes_with_its_host() {
+    for by_signal in [false, true] {
+        let home = Home::new();
+        let mut chat = Chat::start(&home, "echo one");
+        chat.between();
+        chat.say("!echo $$ > pid; while [ -d \"$PWD\" ]; do sleep 0.05; done");
+        let said = home.env.workspace.join("pid");
+        let command = eventually("the command run", || {
+            let said = std::fs::read_to_string(&said).ok()?;
+            said.strip_suffix('\n')?.parse::<i32>().ok()
+        });
+        if by_signal {
+            let status = chat.calls("hosts.status", json!({}));
+            let runner = status["result"]["pid"].as_i64().unwrap();
+            // SAFETY: the runner is of this test's own daemon.
+            unsafe { libc::kill(runner as i32, libc::SIGTERM) };
+        } else {
+            chat.calls("hosts.stop", json!({}));
+        }
+        eventually("the command to go", || {
+            (!common::processes::runs(command)).then_some(())
+        });
+    }
+}
+
 /// REQ-DAEMON-016: a chat begun with a `!` command has done with what it was asked only once what
 /// that printed is told, which whoever waits for it leaves after.
 #[test]
 fn req_daemon_016_a_chat_begun_with_a_command_is_done_once_it_is_told() {
     let home = Home::new();
-    let line = "!touch began; while [ ! -e landed ]; do sleep 0.05; done; echo printed";
+    let line =
+        "!touch began; while [ -d \"$PWD\" ] && [ ! -e landed ]; do sleep 0.05; done; echo printed";
     let mut chat = Chat::start(&home, line);
     let began = home.env.workspace.join("began");
     eventually("the command run", || began.exists().then_some(()));

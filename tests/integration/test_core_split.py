@@ -131,6 +131,8 @@ for line in (
     ["service", "--help"],
     ["tui"],
     ["web", "--no-open"],
+    ["--json", "tui"],
+    ["web", "--no-open", "--json"],
     ["ctl", "run"],
     ["service", "install"],
     ["service", "uninstall"],
@@ -261,6 +263,9 @@ def test_hmz_with_only_the_client_says_what_each_missing_part_is() -> None:
             f"{prefix}: {pkg} is not installed; install with: uv tool install 'hmz[{extra}]'\n",
             [asked],
         ]
+    # With `--json` that is a document on standard output.
+    assert said["--json tui"] == [4, "", ["hmz.tui"]]
+    assert said["web --no-open --json"] == [4, "", ["hmz.web"]]
     # Standalone Rust `hmz-daemon` commands exit 4 with a binary-missing message when absent.
     for line in ("ctl run", "service install"):
         code, stderr, asked_mods = said[line]

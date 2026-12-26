@@ -454,7 +454,9 @@ fn req_daemon_044_a_turn_is_priced_by_the_list_its_driver_was_handed() {
 
     let heard = env.data.join("hmz/harnessdrivers/double/heard.jsonl");
     let heard = std::fs::read_to_string(heard).unwrap();
-    let opened = heard
+    // What it hears now is written there meanwhile.
+    let (whole, _) = heard.rsplit_once('\n').unwrap();
+    let opened = whole
         .lines()
         .map(|one| serde_json::from_str::<Value>(one).unwrap())
         .rfind(|one| one["method"] == "session.open");
