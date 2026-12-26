@@ -552,6 +552,109 @@ async fn a_discard_removes_nothing_it_does_not_name_and_says_what_it_leaves() {
     assert!(no.contains("new/theirs/"), "{no}");
     assert_eq!(holds("new/theirs/file"), "theirs\n");
     assert!(!work.join("new/file").exists());
+    // What it did is told all the same.
+    client
+        .told(|one| one["what"] == "discarded" && one["path"] == "new")
+        .await;
+}
+
+/// Git removes a directory whole that stands where a file it puts back was, with what it ignores
+/// there, and a repository with all its commits.
+#[tokio::test]
+async fn a_discard_loses_nothing_in_a_directory_where_a_file_was() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    repository(&work);
+    put(&work, ".gitignore", "*.log\n");
+    let was = ["file", "odd", "in/file", "vendor", "deep", "other"];
+    for name in was {
+        put(&work, name, "kept\n");
+    }
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "-qm", "first"]);
+    for name in &was[..5] {
+        std::fs::remove_file(work.join(name)).unwrap();
+    }
+    let mine = [
+        "file/new",
+        "file/a.log",
+        "odd/new\nline",
+        "in/file/new",
+        "in/file/a.log",
+        "vendor/a.log",
+        "deep/er/new",
+        "other",
+    ];
+    for name in mine {
+        put(&work, name, "mine\n");
+    }
+    for name in ["vendor", "deep/er"] {
+        git(&work.join(name), &["init", "-q"]);
+    }
+    let (_doing, client) = going(Machine::at(&work)).await;
+    let holds = |name: &str| std::fs::read_to_string(work.join(name)).unwrap();
+    for (paths, lost) in [
+        (json!(["other", "file"]), "file/"),
+        (json!(["other", "file", "file/new"]), "file/a.log"),
+        (json!(["other", "in"]), "in/file/a.log"),
+        (json!(["other", "odd"]), "odd/new"),
+        (json!(["other", "vendor", "vendor/a.log"]), "vendor"),
+        (json!(["other", "deep", "deep/er"]), "deep/er"),
+    ] {
+        let paths = json!({ "paths": paths });
+        let no = client.refused("env.git.discard", paths).await;
+        assert!(no.contains(lost) && no.contains("would be lost"), "{no}");
+    }
+    for name in mine {
+        assert_eq!(holds(name), "mine\n", "{name}");
+    }
+    assert!(work.join("vendor/.git/HEAD").exists() && work.join("deep/er/.git/HEAD").exists());
+    // Named as well, or in a directory that is, it goes.
+    std::fs::remove_file(work.join("in/file/a.log")).unwrap();
+    let paths = [
+        "file",
+        "file/new",
+        "file/a.log",
+        "odd",
+        "odd/new\nline",
+        "in",
+    ];
+    let paths = json!({ "paths": paths });
+    client.asks("env.git.discard", paths).await;
+    for name in &was[..3] {
+        assert_eq!(holds(name), "kept\n", "{name}");
+    }
+}
+
+/// What was discarded before git would not go on is told, as it is gone.
+#[tokio::test]
+async fn a_discard_that_ends_early_is_told() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path();
+    repository(work);
+    put(work, "both", "was\n");
+    put(work, "file", "kept\n");
+    git(work, &["add", "-A"]);
+    git(work, &["commit", "-qm", "first"]);
+    let entry = git(work, &["ls-files", "-s", "both"]);
+    let hash = entry.split_whitespace().nth(1).unwrap().to_owned();
+    git(work, &["rm", "-q", "--cached", "both"]);
+    let theirs = put(work, "entry", format!("100644 {hash} 2\tboth\n"));
+    let fed = std::process::Command::new("git")
+        .args(["update-index", "--index-info"])
+        .stdin(std::fs::File::open(&theirs).unwrap())
+        .current_dir(work)
+        .status();
+    assert!(fed.unwrap().success());
+    put(work, "file", "lost\n");
+    let (_doing, client) = going(Machine::at(work)).await;
+    let paths = json!({"paths": ["file", "both"]});
+    let no = client.refused("env.git.discard", paths).await;
+    assert!(no.contains("unmerged"), "{no}");
+    let held = std::fs::read_to_string(work.join("file")).unwrap();
+    assert_eq!(held, "kept\n");
+    client.told(|one| one["what"] == "discarded").await;
 }
 
 #[tokio::test]
