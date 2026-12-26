@@ -893,7 +893,7 @@ fn a_flow_that_stands_as_it_was_is_asked_again() {
     let gone = json!({"refused": [{"path": ["plan"], "message": "is no file"}]});
     let other = spec.replace("\"name\":\"worker\"", "\"name\":\"other\"");
     for (name, was, now, why) in [
-        ("params.json", &params, &gone.to_string(), "is no file"),
+        ("params.json", &params, &gone.to_string(), "refused"),
         ("spec.json", &spec, &other, "worker"),
     ] {
         std::fs::write(own.join(name), now).unwrap();

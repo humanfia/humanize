@@ -65,18 +65,19 @@ def keeps_workers() -> None:
     To be called once :func:`keeps_own` was.
     """
     # Whoever ends this process waits for it: nothing is compiled that is then let go of.
-    if sys.dont_write_bytecode or sys.pycache_prefix is not None:
+    # Nor is anything where it cannot be kept, which looking for the modules would do already.
+    if (
+        sys.dont_write_bytecode
+        or sys.pycache_prefix is not None
+        or not _may_keep(hmz.flows.__path__[0])
+    ):
         return
     import pkgutil
 
     for one in pkgutil.walk_packages(hmz.flows.__path__, "hmz.flows."):
         found = one.module_finder.find_spec(one.name, None)
         loader = None if found is None else found.loader
-        if (
-            isinstance(loader, SourceFileLoader)
-            and not _is_kept(loader.path)
-            and _may_keep(loader.path)
-        ):
+        if isinstance(loader, SourceFileLoader) and not _is_kept(loader.path):
             # Which writes it, as an import does.
             with contextlib.suppress(OSError):
                 loader.get_code(one.name)
@@ -97,9 +98,7 @@ def _is_kept(source: str) -> bool:
     return head[:4] == MAGIC_NUMBER and (any(head[4:8]) or head[8:] == is_of)
 
 
-def _may_keep(source: str) -> bool:
-    """Whether this process may write where what is compiled of a module is kept."""
-    at = os.path.dirname(cache_from_source(source))  # noqa: PTH120
-    if not os.path.exists(at):  # noqa: PTH110
-        at = os.path.dirname(at)  # noqa: PTH120
-    return os.access(at, os.W_OK | os.X_OK)
+def _may_keep(package: str) -> bool:
+    """Whether this process may write where what is compiled of a package is kept."""
+    at = os.path.dirname(cache_from_source(os.path.join(package, "one.py")))  # noqa: PTH118, PTH120
+    return os.access(at if os.path.exists(at) else package, os.W_OK | os.X_OK)  # noqa: PTH110
