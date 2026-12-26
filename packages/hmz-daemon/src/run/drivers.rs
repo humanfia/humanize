@@ -10,7 +10,9 @@ use serde_json::Value;
 
 use crate::placement::Machine;
 use crate::places::Places;
-use crate::plugins::{DiscoveredPlugin, Kind, discover_plugins, find_plugin, load_manifest};
+use crate::plugins::{
+    DiscoveredPlugin, Kind, PluginManifest, discover_plugins, find_plugin, load_manifest,
+};
 use crate::store::settings::effective_machines;
 
 /// A harness, as far as what a role may ask of it.
@@ -22,6 +24,24 @@ pub struct Harness {
     pub capabilities: BTreeSet<String>,
     /// The modes of reflective tool it takes: `cli`, `mcp`.
     pub reflective: BTreeSet<String>,
+}
+
+impl Harness {
+    /// What the manifest of its driver says of it.
+    pub fn of(said: &PluginManifest) -> Self {
+        let words = said.words("agent-mixins").unwrap_or_default();
+        let mut capabilities: BTreeSet<String> = words.iter().map(|one| mixin(one)).collect();
+        // One that forks a session forks it in place too.
+        if words.contains(&"fork") {
+            capabilities.insert(mixin("fork-in-place"));
+        }
+        let reflective = said.words("reflective").unwrap_or(vec!["cli", "mcp"]);
+        Self {
+            id: said.id.clone(),
+            capabilities,
+            reflective: reflective.into_iter().map(str::to_owned).collect(),
+        }
+    }
 }
 
 /// An env driver, as far as what an `-e` may ask of it.
@@ -121,19 +141,7 @@ impl Drivers for Installed {
                 None => Ok(None),
             };
         };
-        let said = &found.manifest;
-        let words = said.words("agent-mixins").unwrap_or_default();
-        let mut capabilities: BTreeSet<String> = words.iter().map(|one| mixin(one)).collect();
-        // One that forks a session forks it in place too.
-        if words.contains(&"fork") {
-            capabilities.insert(mixin("fork-in-place"));
-        }
-        let reflective = said.words("reflective").unwrap_or(vec!["cli", "mcp"]);
-        Ok(Some(Harness {
-            id: said.id.clone(),
-            capabilities,
-            reflective: reflective.into_iter().map(str::to_owned).collect(),
-        }))
+        Ok(Some(Harness::of(&found.manifest)))
     }
 
     fn envs(&self) -> BTreeMap<String, EnvKind> {

@@ -10,7 +10,7 @@ import re
 import socket
 from typing import TYPE_CHECKING, Any
 
-from sides import ORACLE, REPO
+from sides import ORACLE, PYTHON, REPO
 
 if TYPE_CHECKING:
     from sides import Side
@@ -52,6 +52,9 @@ class _Settles:
         self._own.append((str(ORACLE.resolve()), "<oracle>"))
         # A workspace's name on disk.
         self._own.append((re.sub(r"[^a-zA-Z0-9]", "-", str(on.root)), "<root>"))
+        # What Python each has Humanize's drivers in, whatever it is called there.
+        self._own.append((str(ORACLE.resolve() / ".venv/bin/python"), "<interpreter>"))
+        self._own.append((str(PYTHON), "<interpreter>"))
         # Where each daemon's own programs are.
         self._own += [(str(ORACLE.resolve()), "<python>"), (str(REPO), "<repo>")]
         self._own.sort(key=lambda one: -len(one[0]))

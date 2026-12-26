@@ -68,6 +68,10 @@ impl Runs for Runner {
         )?)
     }
 
+    async fn flows(&self, workspace: &Path) -> Vec<(String, String)> {
+        self.epics.grounds.flows.offered(workspace).await
+    }
+
     async fn epic(
         &self,
         spec: EpicSpec,
