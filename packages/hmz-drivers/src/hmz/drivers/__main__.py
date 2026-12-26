@@ -26,6 +26,7 @@ from hmz.flows.wire import (
     Fault,
 )
 
+from ._internal.compiled import keeps_own
 from ._internal.hello import Hello
 from ._internal.peer import Peer
 
@@ -162,8 +163,8 @@ def main() -> int:
     logging.basicConfig(
         level=logging.INFO, format="%(levelname)s %(name)s: %(message)s"
     )
-    # Beside a package's modules, a cache of them would be written into what was installed.
-    sys.dont_write_bytecode = True
+    # Before any driver is imported: nothing is written into what was installed.
+    keeps_own()
     host = _Host()
     host.peer.reading()
     if host.served is not None:

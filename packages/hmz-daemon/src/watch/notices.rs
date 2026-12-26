@@ -5,6 +5,10 @@
 //! first look is where it starts from.
 
 use std::collections::{HashMap, VecDeque};
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
@@ -13,6 +17,7 @@ use tokio::sync::watch;
 
 use crate::api::{DaemonApp, Part};
 use crate::hosts::Key;
+use crate::lifecycle::logs;
 use crate::seam::reach::{Clock, SystemClock};
 use crate::session::lock;
 use crate::trace::when::moment;
@@ -25,6 +30,8 @@ const KEPT: usize = 200;
 /// The notices of this machine's runs.
 pub struct Notices {
     clock: Arc<dyn Clock>,
+    /// Keeps the highest id for the daemons after this one, whose clock may be behind.
+    at: PathBuf,
     /// When the watching began, in epoch seconds, before any host was asked: what stood then is
     /// no news.
     began: f64,
@@ -36,26 +43,31 @@ pub struct Notices {
 #[derive(Default)]
 struct State {
     kept: VecDeque<Value>,
-    /// The id of the newest ever kept, or 0 for none.
+    /// The id of the newest ever kept, by this daemon or one before it, or 0 for none.
     last: i64,
     /// How each host last stood, where it said. None before the first look.
     stood: Option<HashMap<Key, Value>>,
 }
 
 impl Part for Notices {
-    fn new(_app: &DaemonApp) -> Self {
-        Self::by(Arc::new(SystemClock))
+    fn new(app: &DaemonApp) -> Self {
+        Self::by(Arc::new(SystemClock), app.places.state.join("notices.last"))
     }
 }
 
 impl Notices {
-    pub fn by(clock: Arc<dyn Clock>) -> Self {
+    pub fn by(clock: Arc<dyn Clock>, at: PathBuf) -> Self {
         let began = clock.wall().duration_since(SystemTime::UNIX_EPOCH);
+        let last = reached(&at);
         Self {
             clock,
+            at,
             began: began.unwrap_or_default().as_secs_f64(),
-            state: Mutex::default(),
-            last: watch::Sender::new(0),
+            state: Mutex::new(State {
+                last,
+                ..State::default()
+            }),
+            last: watch::Sender::new(last),
         }
     }
 
@@ -115,6 +127,15 @@ impl Notices {
         let over = state.kept.len().saturating_sub(KEPT);
         state.kept.drain(..over);
         let last = state.last;
+        // Before anybody can hear of one: a daemon after this one never says its id again.
+        if !made.is_empty()
+            && let Err(why) = reaches(&self.at, last)
+        {
+            logs(format_args!(
+                "{} could not be written: {why}",
+                self.at.display()
+            ));
+        }
         drop(state);
         if !made.is_empty() {
             self.last.send_replace(last);
@@ -139,6 +160,37 @@ impl Notices {
         let kept = kept.filter(|one| one["id"].as_i64() > Some(after));
         (kept.cloned().collect(), state.last)
     }
+}
+
+/// The highest id written down, or 0 where none can be read.
+fn reached(at: &Path) -> i64 {
+    let said = fs::read_to_string(at).unwrap_or_default();
+    let said = said.trim().parse().unwrap_or(0);
+    // Whatever wrote more than any clock says left no room to count on from it.
+    if (0..i64::MAX / 2).contains(&said) {
+        said
+    } else {
+        0
+    }
+}
+
+/// Writes an id down where it is higher than what is there, as another daemon of the same store
+/// may have written. Over what was there and always as long, so that there is no moment at which
+/// nothing is.
+fn reaches(at: &Path, id: i64) -> io::Result<()> {
+    if reached(at) >= id {
+        return Ok(());
+    }
+    if let Some(within) = at.parent() {
+        fs::create_dir_all(within)?;
+    }
+    let mut opens = OpenOptions::new();
+    let opens = opens.write(true).create(true).truncate(false).mode(0o600);
+    let mut file = opens.open(at)?;
+    let said = format!("{id:020}\n");
+    file.write_all(said.as_bytes())?;
+    file.set_len(said.len() as u64)?;
+    file.sync_data()
 }
 
 /// How a host left running stood before the watching began, by how it stands: its
