@@ -314,7 +314,6 @@ def test_doctor_finds_the_coganchor_that_agents_are_run_with(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The one the setting names, else the wheel's for this machine; not one on `PATH`."""
-    import importlib.util
     import platform
 
     finds = importlib.util.find_spec
@@ -1170,6 +1169,56 @@ def test_the_login_service_leaves_the_runners_where_the_daemon_ends(unit: Any) -
     unit, runners too, unless the unit says to end that one process alone.
     """
     assert dict(unit())["KillMode"] == "process"
+
+
+def test_the_login_service_goes_on_where_memory_ran_out_for_one_of_its_agents(
+    unit: Any,
+) -> None:
+    """hmz-service(1): it runs `hmz serve`, whatever becomes of a program under a runner.
+
+    The kernel ends that program alone; systemd then ends the unit it was in, unless told not to.
+    """
+    assert dict(unit())["OOMPolicy"] == "continue"
+
+
+@pytest.mark.parametrize("before", [None, "older", "same"])
+def test_the_login_service_runs_as_it_is_written_last(
+    unit: Any,
+    before: str | None,
+    tmp_path: Path,
+) -> None:
+    """hmz-service(1): `install` starts it with the locations of who installs it.
+
+    systemd leaves one that runs as it was started; and one that runs as is written is let be.
+    """
+    from hmz.cli import service
+
+    at = tmp_path / "hmz-daemon.service"
+    if before is not None:
+        unit()
+    if before == "older":
+        at.write_text(at.read_text().replace("KillMode=process\n", ""))
+    asked: Any = service.subprocess.run
+    asked.reset_mock()
+    unit()
+    doing = [one.args[0][2] for one in asked.call_args_list]
+    assert doing[0] == "daemon-reload"
+    assert ("restart" in doing) == (before == "older")
+
+
+@pytest.mark.usefixtures("unit", "controller")
+def test_a_masked_login_service_is_not_installed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """hmz-service(1): the mask a user put in its place stays, and is no service."""
+    at = tmp_path / "hmz-daemon.service"
+    at.symlink_to("/dev/null")
+    assert main(["service", "status", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["installed"] is False
+    assert main(["service", "uninstall"]) == 1
+    assert at.is_symlink()
+    capsys.readouterr()
+    assert _checks(capsys)["service"]["summary"] == "not installed"
 
 
 def _beside_on_path(path: Any, monkeypatch: pytest.MonkeyPatch) -> str:
