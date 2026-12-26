@@ -30,26 +30,31 @@ fn read_ice_servers_from(path: &Path) -> Option<Vec<IceServer>> {
     }
 }
 
-/// Reads a settings file, each whole number `toml` has no room for as 0: others of this machine
-/// write those, and none is among what is read here.
+/// Reads a settings file, each whole number `toml` has no room for as 0, and each float without
+/// its exponent: others of this machine write those, and none is among what is read here.
 fn parsed(mut text: String) -> Option<SettingsFile> {
     loop {
         let why = match toml::from_str(&text) {
             Ok(said) => return Some(said),
             Err(why) => why,
         };
-        let wide = wide(&text, why.span()?.start)?;
-        text.replace_range(wide, "0");
+        let (at, room) = wide(&text, why.span()?.start)?;
+        text.replace_range(at, room);
     }
 }
 
-/// Where the whole number past 64 bits at a place of a text is, or None where none is there.
-fn wide(text: &str, at: usize) -> Option<Range<usize>> {
-    let is_part = |one: char| one.is_ascii_alphanumeric() || "_+-".contains(one);
+/// What to put where, for the number at a place of a text to be one there is room for: None where
+/// none is there, or it is one already.
+fn wide(text: &str, at: usize) -> Option<(Range<usize>, &'static str)> {
+    let is_part = |one: char| one.is_ascii_alphanumeric() || "_+-.".contains(one);
     let (before, after) = (text.get(..at)?, text.get(at..)?);
     let from = before.trim_end_matches(is_part).len();
     let to = text.len() - after.trim_start_matches(is_part).len();
     let said = text[from..to].replace('_', "");
+    if said.parse::<f64>().is_ok_and(f64::is_infinite) {
+        let exponent = text[from..to].find(['e', 'E'])?;
+        return Some((from + exponent..to, ""));
+    }
     let digits = said.strip_prefix(['+', '-']).unwrap_or(&said);
     let (radix, digits) = match digits.get(..2) {
         Some("0x") => (16, &digits[2..]),
@@ -60,7 +65,7 @@ fn wide(text: &str, at: usize) -> Option<Range<usize>> {
     let is_whole = !digits.is_empty() && digits.chars().all(|one| one.is_digit(radix));
     let sign = if said.starts_with('-') { "-" } else { "" };
     let fits = i64::from_str_radix(&format!("{sign}{digits}"), radix).is_ok();
-    (is_whole && !fits).then_some(from..to)
+    (is_whole && !fits).then_some((from..to, "0"))
 }
 
 /// The `ice_servers` of a settings file that others change.
@@ -114,7 +119,7 @@ mod tests {
     /// settings.schema.json: "Shared by the daemon and the other hmz programs of the machine": what
     /// one of them keeps in it that this one has no room for hides nothing else.
     #[test]
-    fn a_whole_number_past_64_bits_hides_no_server() {
+    fn a_number_there_is_no_room_for_hides_no_server() {
         let dir = tempfile::tempdir().unwrap();
         let at = dir.path().join("settings.toml");
         for seed in [
@@ -124,6 +129,8 @@ mod tests {
             "[1, 9223372036854775808, 9223372036854775809]",
             "{ a = 9223372036854775808 } # 9223372036854775808",
             "0xffffffffffffffff",
+            "1e999",
+            "[-1.5E+999, 9223372036854775808, 1_0.0e9_99]",
         ] {
             let text = format!(
                 "[workspaces.\"/w\".flows.\"./f.py\".params]\n\
