@@ -157,6 +157,64 @@ listening = true
 prefer = \"flow\"
 ";
     assert_eq!(home.kept(), expected);
+    let said = home.does("settings.set", json!({ "ai_chan": "" }));
+    assert_eq!(said["ai_chan"], json!(""));
+}
+
+/// openrpc.json `Look`, `Remembered`: what somebody wrote by hand and is none reads as none, never
+/// half of it, and what is answered may be sent back.
+#[test]
+fn settings_written_by_hand_and_none_read_as_none() {
+    let mut home = home(
+        "[tui]\ntheme = 3\nappearance = \"sideways\"\nlanguage = \"tlh\"\n\n\
+         [workspaces.\"$HERE\".flows.\"./f.py\".agents]\n\
+         judge = \"claude/opus:high\"\ncoder = \"claude\"\n",
+    );
+    let at = json!({ "workspace": home.here, "flow": "./f.py" });
+    let said = home.does("settings.get", at);
+    let none = json!({ "theme": "", "appearance": "auto", "language": "" });
+    assert_eq!(said["look"], none);
+    assert_eq!(said["remembered"]["agents"], json!({}));
+    let again = home.does("settings.set", json!({ "look": none }));
+    assert_eq!(again["look"], none);
+}
+
+/// openrpc.json `settings.get`, `settings.forget`: the daemon outlives the directory it was started
+/// in, and a workspace its own.
+#[test]
+fn settings_are_read_and_forgotten_where_no_directory_is_left() {
+    let env = IsolatedEnv::new();
+    let started = env.tmp.path().join("started");
+    std::fs::create_dir(&started).unwrap();
+    let gone = env.tmp.path().canonicalize().unwrap().join("gone");
+    let gone = gone.to_string_lossy();
+    let hand = format!("[workspaces.\"{gone}\".chat]\nagent = \"claude/opus:high\"\n");
+    std::fs::write(env.settings_toml(), hand).unwrap();
+    let mut command = env.cmd();
+    command.current_dir(&started);
+    let _daemon = env.spawns(command);
+    std::fs::remove_dir(&started).unwrap();
+    let mut client = RpcClient::connect(&env.sock());
+    assert!(client.hello().get("result").is_some());
+    let at = json!({ "workspace": gone });
+    assert_eq!(client.does("settings.get", json!({}))["chat"], "");
+    let kept = client.does("settings.get", at.clone());
+    assert_eq!(kept["chat"], "claude/opus:high");
+    for method in [
+        "accounts.list",
+        "nous.list",
+        "machines.list",
+        "runtimes.list",
+    ] {
+        client.does(method, json!({}));
+    }
+    let forgot = client.does("settings.forget", at);
+    assert_eq!(
+        (&forgot["forgot"], &forgot["chat"]),
+        (&json!(true), &json!(""))
+    );
+    let kept = std::fs::read_to_string(env.settings_toml()).unwrap();
+    assert!(!kept.contains(&*gone), "{kept}");
 }
 
 /// openrpc.json `settings.set`: one refused member refuses all of them, and writes nothing.
@@ -182,6 +240,22 @@ fn settings_set_refuses_whole() {
         (
             json!({ "ai_chan": "no/" }),
             "no/ is not a nous or an agent spec.",
+        ),
+        (
+            json!({ "notifications": { "system": "no" } }),
+            "notifications is {kinds: {<kind>: boolean}, system: boolean}.",
+        ),
+        (
+            json!({ "notifications": { "kinds": { "sneezed": false } } }),
+            "notifications is {kinds: {<kind>: boolean}, system: boolean}.",
+        ),
+        (
+            json!({ "notifications": { "kinds": { "done": false }, "sound": true } }),
+            "notifications is {kinds: {<kind>: boolean}, system: boolean}.",
+        ),
+        (
+            json!({ "look": { "theme": 3 } }),
+            "look is {theme, appearance, language}, each text.",
         ),
         (
             json!({ "listen": ["tcp://a"] }),
