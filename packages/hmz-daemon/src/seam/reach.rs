@@ -1,7 +1,8 @@
 //! What opens agents and environments, and what they are kept and charged by.
 
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use async_trait::async_trait;
@@ -136,11 +137,23 @@ pub trait Walk: Send {
     }
     /// The turn landed on the last route given.
     fn landed(&mut self);
+    /// Tokens the attempt at the last route given has spent, beyond those said before.
+    fn spent(&mut self, _tokens: u64) {}
 }
 
-/// The nous book, as a run read it when it started.
+/// What each balance node a conversation walked through picked the last time a turn of it
+/// landed, which its next turn tries first. One of its own for each conversation.
+#[derive(Debug, Clone, Default)]
+pub struct Picked(pub Arc<Mutex<HashMap<String, String>>>);
+
+/// The nous book, as it was once read: a run holds one reading, and a chat reads it for each turn.
 pub trait Nous: Send + Sync {
+    /// The walk of the first turn of a conversation.
     fn walk(&self, root: &str) -> Result<Box<dyn Walk>, Failure>;
+    /// The walk of a turn of a conversation whose earlier ones landed as `picked` holds.
+    fn carries(&self, root: &str, _picked: &Picked) -> Result<Box<dyn Walk>, Failure> {
+        self.walk(root)
+    }
     /// Every route a turn at a nous may take.
     fn routes(&self, root: &str) -> Result<Vec<Route>, Failure>;
     /// Where an agent configured at a nous starts: the first route its walk names, whatever has

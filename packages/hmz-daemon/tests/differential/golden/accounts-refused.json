@@ -1,0 +1,398 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "nobody has no way in called env."
+   },
+   "method": "accounts.create",
+   "params": {
+    "answers": {},
+    "cli": "nobody",
+    "name": "a",
+    "way": "env"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "nobody has no way in called env."
+   },
+   "method": "accounts.login",
+   "params": {
+    "answers": {},
+    "cli": "nobody",
+    "name": "a",
+    "way": "env"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "nobody has no way in called env."
+   },
+   "method": "accounts.preview",
+   "params": {
+    "cli": "nobody",
+    "names": [],
+    "way": "env"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "claude has no way in called no-way."
+   },
+   "method": "accounts.create",
+   "params": {
+    "answers": {},
+    "cli": "claude",
+    "name": "a",
+    "way": "no-way"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "claude has no way in called no-way."
+   },
+   "method": "accounts.login",
+   "params": {
+    "answers": {},
+    "cli": "claude",
+    "name": "a",
+    "way": "no-way"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "claude has no way in called no-way."
+   },
+   "method": "accounts.preview",
+   "params": {
+    "cli": "claude",
+    "names": [],
+    "way": "no-way"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "key still needs ANTHROPIC_API_KEY."
+   },
+   "method": "accounts.create",
+   "params": {
+    "answers": {},
+    "cli": "claude",
+    "name": "a",
+    "way": "key"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "key runs no command of its own: make it with accounts.create."
+   },
+   "method": "accounts.login",
+   "params": {
+    "answers": {},
+    "cli": "claude",
+    "name": "a",
+    "way": "key"
+   },
+   "session": "test"
+  },
+  {
+   "method": "accounts.preview",
+   "params": {
+    "cli": "claude",
+    "names": [],
+    "way": "key"
+   },
+   "result": {
+    "serves": [
+     "pi",
+     "omp",
+     "qwen",
+     "opencode",
+     "mimo",
+     "litellm"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'../a' is not a valid account name: letters, digits, dot, dash and underscore, starting with a letter or a digit"
+   },
+   "method": "accounts.create",
+   "params": {
+    "answers": {
+     "A": "b"
+    },
+    "cli": "claude",
+    "name": "../a",
+    "way": "env"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "env runs no command of its own: make it with accounts.create."
+   },
+   "method": "accounts.login",
+   "params": {
+    "answers": {
+     "A": "b"
+    },
+    "cli": "claude",
+    "name": "../a",
+    "way": "env"
+   },
+   "session": "test"
+  },
+  {
+   "method": "accounts.preview",
+   "params": {
+    "cli": "claude",
+    "names": [
+     "A"
+    ],
+    "way": "env"
+   },
+   "result": {
+    "serves": []
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'_local' is not a valid account name: letters, digits, dot, dash and underscore, starting with a letter or a digit"
+   },
+   "method": "accounts.create",
+   "params": {
+    "answers": {
+     "A": "b"
+    },
+    "cli": "claude",
+    "name": "_local",
+    "way": "env"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "env runs no command of its own: make it with accounts.create."
+   },
+   "method": "accounts.login",
+   "params": {
+    "answers": {
+     "A": "b"
+    },
+    "cli": "claude",
+    "name": "_local",
+    "way": "env"
+   },
+   "session": "test"
+  },
+  {
+   "method": "accounts.preview",
+   "params": {
+    "cli": "claude",
+    "names": [
+     "A"
+    ],
+    "way": "env"
+   },
+   "result": {
+    "serves": []
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Say each answer as text."
+   },
+   "method": "accounts.create",
+   "params": {
+    "answers": {
+     "A": 1
+    },
+    "cli": "claude",
+    "name": "a",
+    "way": "env"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "env runs no command of its own: make it with accounts.create."
+   },
+   "method": "accounts.login",
+   "params": {
+    "answers": {
+     "A": 1
+    },
+    "cli": "claude",
+    "name": "a",
+    "way": "env"
+   },
+   "session": "test"
+  },
+  {
+   "method": "accounts.preview",
+   "params": {
+    "cli": "claude",
+    "names": [
+     "A"
+    ],
+    "way": "env"
+   },
+   "result": {
+    "serves": []
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "login runs claude's own sign-in, which needs a terminal: make it from /settings in hmz."
+   },
+   "method": "accounts.create",
+   "params": {
+    "answers": {},
+    "cli": "claude",
+    "name": "a",
+    "way": "login"
+   },
+   "session": "test"
+  },
+  {
+   "method": "accounts.login",
+   "params": {
+    "answers": {},
+    "cli": "claude",
+    "name": "a",
+    "way": "login"
+   },
+   "result": {
+    "argv": [
+     "<python>/.venv/bin/python",
+     "-Pm",
+     "hmz.coganchor.launch",
+     "{\"cog\": null, \"argv\": [\"claude\", \"auth\", \"login\"], \"cred\": {\"map\": [[\"<root>/claude/.credentials.json\", \"<root>/data/hmz/providers/claude/a/home/.credentials.json\"], [\"<root>/claude/.claude.json\", \"<root>/data/hmz/providers/claude/a/home/.claude.json\"], [\"<root>/home/.claude.json\", \"<root>/data/hmz/providers/claude/a/user/.claude.json\"], [\"<root>/config/anthropic\", \"<root>/data/hmz/providers/claude/a/config/anthropic\"]], \"keep\": []}, \"fence\": null, \"callbacks\": null, \"machine\": \"<root>/run/hmz\"}"
+    ],
+    "cwd": "<root>/data/hmz/providers/claude/a",
+    "env": {}
+   },
+   "session": "test"
+  },
+  {
+   "method": "accounts.preview",
+   "params": {
+    "cli": "claude",
+    "names": [],
+    "way": "login"
+   },
+   "result": {
+    "serves": []
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "a runs claude's own sign-in, which needs a terminal: sign in again from /settings in hmz."
+   },
+   "method": "accounts.correct",
+   "params": {
+    "answers": {},
+    "cli": "claude",
+    "name": "a"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "claude/a cannot be used with codex"
+   },
+   "method": "accounts.copy",
+   "params": {
+    "cli": "claude",
+    "into": "codex",
+    "name": "a"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 502,
+    "message": "claude would not say what it runs: claude exited 127: hmz: cannot run claude: [Errno 2] No such file or directory"
+   },
+   "method": "accounts.models",
+   "params": {
+    "cli": "claude",
+    "name": "a"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "nobody has no account called a."
+   },
+   "method": "accounts.models",
+   "params": {
+    "cli": "nobody",
+    "name": "a"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/providers/claude/a/provider.json": {
+   "mode": "0o600",
+   "text": "{\n  \"cli\": \"claude\",\n  \"name\": \"a\",\n  \"way\": \"login\",\n  \"env\": {},\n  \"args\": [],\n  \"made\": \"<time 1>\"\n}\n"
+  }
+ },
+ "told": []
+}
