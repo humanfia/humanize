@@ -1,6 +1,7 @@
 //! What a run asks whoever is outside it, who may answer, and who is away.
 
 mod fits;
+mod secrets;
 #[cfg(test)]
 mod tests;
 
@@ -74,61 +75,6 @@ pub(super) fn chosen(options: &[String], typed: &str) -> String {
         Some(option) if !options.iter().any(|one| one == said) => option.clone(),
         _ => typed.to_owned(),
     }
-}
-
-/// An answer as it is recorded: each secret of a value of a schema written `***`.
-fn unsecret(text: &str, schema: Option<&Value>) -> String {
-    let (Some(schema), Ok(value)) = (schema, serde_json::from_str::<Value>(text)) else {
-        return text.to_owned();
-    };
-    let hidden = hide(value, &node_of(schema, schema, 0), schema);
-    hmz_wire::pyjson::dumps(&hidden, hmz_wire::pyjson::Style::TEXT)
-}
-
-/// A schema with its reference followed and what it is where it is not null taken in.
-fn node_of(node: &Value, root: &Value, depth: u32) -> Map<String, Value> {
-    let Some(held) = node.as_object().filter(|_| depth < 64) else {
-        return Map::new();
-    };
-    let named = held.get("$ref").and_then(Value::as_str);
-    if let Some(name) = named.and_then(|one| one.strip_prefix("#/$defs/")) {
-        return node_of(&root["$defs"][name], root, depth + 1);
-    }
-    let branches = held.get("anyOf").and_then(Value::as_array);
-    let branch = branches.into_iter().flatten();
-    let branch = branch.filter(|one| one.is_object());
-    let mut held = held.clone();
-    if let Some(one) = branch.into_iter().find(|one| one["type"] != "null") {
-        held.extend(node_of(one, root, depth + 1));
-    }
-    held
-}
-
-fn is_secret(node: &Map<String, Value>) -> bool {
-    let extra = node
-        .get("json_schema_extra")
-        .and_then(|one| one.get("hmz:widget"));
-    let widget = node.get("hmz:widget").or(extra);
-    widget == Some(&json!("secret")) || node.get("format") == Some(&json!("password"))
-}
-
-fn hide(said: Value, node: &Map<String, Value>, root: &Value) -> Value {
-    let Value::Object(mut said) = said else {
-        return said;
-    };
-    let properties = node.get("properties").and_then(Value::as_object);
-    for (name, raw) in properties.into_iter().flatten() {
-        let Some(value) = said.get_mut(name) else {
-            continue;
-        };
-        let field = node_of(raw, root, 0);
-        *value = if is_secret(&field) || raw.as_object().is_some_and(is_secret) {
-            json!("***")
-        } else {
-            hide(value.take(), &field, root)
-        };
-    }
-    Value::Object(said)
 }
 
 fn misfit(message: &str) -> No {
@@ -259,7 +205,7 @@ impl State {
         self.answered.insert(asked.id.clone(), by.to_owned());
         let said = json!({
             "run": asked.run, "question": asked.id, "role": asked.role, "by": by,
-            "client": client, "text": unsecret(text, asked.shaped.schema.as_ref()),
+            "client": client, "text": secrets::told(text, asked.shaped.schema.as_ref()),
         });
         self.records("answered", said);
         self.snap_pending();
@@ -448,7 +394,7 @@ impl Host {
             Answer::Text(text) => text,
             Answer::Value(value) => {
                 // The flow's own check takes however long it does, so not under the lock.
-                let wrong = match (checks, schema) {
+                let wrong = match (checks, &schema) {
                     (Some(checks), _) => tokio::select! {
                         biased;
                         wrong = checks.check(&value) => wrong,
@@ -458,12 +404,17 @@ impl Host {
                             return Err(misfit("the flow did not say in time whether it does"));
                         }
                     },
-                    (None, Some(schema)) => Ok(fits::misfits(&value, &schema)),
+                    (None, Some(schema)) => Ok(fits::misfits(&value, schema)),
                     (None, None) => Ok(Vec::new()),
                 };
-                let wrong = wrong.map_err(|why| misfit(&why.message))?;
+                let failed = wrong.is_err();
+                let wrong =
+                    wrong.unwrap_or_else(|why| vec![json!({"path": [], "message": why.message})]);
                 if !wrong.is_empty() {
-                    return Err(misfits(wrong));
+                    return Err(misfits(match &schema {
+                        Some(schema) => secrets::untold(wrong, failed, &value, schema),
+                        None => wrong,
+                    }));
                 }
                 hmz_wire::pyjson::dumps(&value, hmz_wire::pyjson::Style::TEXT)
             }

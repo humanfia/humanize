@@ -38,6 +38,7 @@ use serde_json::{Map, Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
 use tokio::sync::{Notify, mpsc, watch};
+use tokio_util::sync::CancellationToken;
 
 use super::edges::Lent;
 use super::link::Node;
@@ -119,7 +120,7 @@ impl Called {
     /// session.
     fn callee(self, controller: Arc<super::server::Controller>) -> super::link::Callee {
         let handle = self.handle;
-        Arc::new(move |asked: Value| {
+        Arc::new(move |asked: Value, _| {
             let (controller, handle) = (Arc::clone(&controller), handle.clone());
             Box::pin(async move {
                 let session = controller
@@ -130,7 +131,9 @@ impl Called {
                     _ => Map::new(),
                 };
                 params.insert("callbacks".into(), Value::from(handle));
-                session.call("callbacks.call", Value::Object(params)).await
+                let params = Value::Object(params);
+                let never = CancellationToken::new();
+                session.call("callbacks.call", params, never).await
             })
         })
     }

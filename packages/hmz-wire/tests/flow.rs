@@ -410,6 +410,7 @@ fn error_data() -> Value {
         "kind": "EnvCommandFailed",
         "message": "whole",
         "type": "app.Stuck",
+        "refused": "HarnessThrottled",
         "raised": "7",
         "traceback": "Traceback",
         "own": true,
@@ -1359,6 +1360,13 @@ fn an_error_keeps_the_members_of_its_class() {
         json!({"code": 409, "message": "spent", "data": {"kind": "CostExceeded", "own": true}})
     );
     assert_eq!(ErrorData::try_from(&fault).unwrap(), data);
+    // REQ-FLOW-034: and what a refusal a flow ended by was raised from, told from there being none.
+    for refused in ["", "HarnessThrottled"] {
+        let said = json!({"kind": "Raised", "refused": refused});
+        let read: ErrorData = serde_json::from_value(said.clone()).unwrap();
+        assert_eq!(read.refused.as_deref(), Some(refused));
+        assert_eq!(json!(read), said);
+    }
     ErrorData::try_from(&Fault::new(413, "too long")).unwrap_err();
 
     let done: WorkerDoneParams = serde_json::from_value(json!({

@@ -13,7 +13,7 @@ import os
 import sys
 import threading
 import time
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import io
@@ -23,9 +23,12 @@ __all__ = ["main"]
 
 #: How long what a flow left running is waited for once its work is answered, in seconds.
 _THREADS = 5.0
-#: How long this process may live on once its daemon is gone, in seconds: longer than ending a flow
-#: and the wait above take, so that it cuts short only what is stuck, as in a module's import.
+#: How long this process may live on once it has found its daemon gone, in seconds: longer than
+#: ending a flow and the wait above take.
 _ALONE = 16.0
+#: How long it may take to find that, in seconds: as long as a flow blocks the loop, or for ever in
+#: a module that hangs as it is imported.
+_BLOCKED = 30.0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -52,18 +55,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("HMZ_FLOW_CALLBACK is not set: the daemon starts this process")
     # A flow's directory is the daemon's copy of it, which nothing here writes to.
     sys.dont_write_bytecode = True
-    for stream in (sys.stdout, sys.stderr):
-        with contextlib.suppress(AttributeError, ValueError):
-            cast("io.TextIOWrapper", stream).reconfigure(
-                line_buffering=True, errors="backslashreplace"
-            )
+    sys.stdout = sys.stderr = _printing()
     from ._internal import engine, link
     from ._internal.client import Daemon
     from ._internal.serving import Worker
 
     del engine
     try:
-        daemon = Daemon(callback, _alone)
+        daemon = Daemon(callback, lambda: _alone(daemon.missed))
     except ValueError as error:
         parser.error(str(error))
     link.joined(daemon)
@@ -83,9 +82,27 @@ def main(argv: Sequence[str] | None = None) -> int:
         daemon.close()
 
 
-def _alone() -> None:
-    """Ends the process if it has not ended by itself a while after its daemon."""
-    time.sleep(_ALONE)
+def _printing() -> io.TextIOWrapper:
+    """What Python prints to: the standard output this process was given.
+
+    Whatever is written straight to either descriptor, by a library or by a program that inherits
+    them, goes to the standard error instead: the daemon tells people the one, and only logs the
+    other.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(AttributeError, ValueError):
+            stream.flush()
+    printing = os.dup(1)
+    os.dup2(2, 1)
+    return os.fdopen(
+        printing, "w", buffering=1, encoding="utf-8", errors="backslashreplace"
+    )
+
+
+def _alone(missed: threading.Event) -> None:
+    """Ends the process where it does not end by itself though its daemon is gone."""
+    if missed.wait(_BLOCKED):
+        time.sleep(_ALONE)
     # Nothing is flushed: whatever is stuck may hold the stream, whose lines are out already.
     os._exit(1)
 

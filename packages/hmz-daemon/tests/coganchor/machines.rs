@@ -436,6 +436,61 @@ async fn a_worker_on_another_machine_calls_back_through_the_controller() {
     assert_eq!(why.code, Some(404), "{why}");
 }
 
+/// Answers no call before whoever made it waits for it no more, and says so then.
+struct Patient(tokio::sync::mpsc::UnboundedSender<String>);
+
+#[async_trait]
+impl Answers for Patient {
+    async fn answer(&self, asked: Asked) -> Result<Option<String>, Failure> {
+        asked.cancelled.cancelled().await;
+        let _ = self.0.send(asked.line);
+        Ok(None)
+    }
+}
+
+const LEAVES: &str = r#"
+import json, os, socket, time
+token, at = os.environ["HMZ_FLOW_CALLBACK"].split(":", 1)
+one = socket.socket(socket.AF_UNIX)
+one.connect(at)
+hello = {"jsonrpc": "2.0", "method": "callback.hello", "params": {"token": token}}
+one.sendall((json.dumps(hello) + "\nasked\n").encode())
+time.sleep(1)
+one.close()
+time.sleep(600)
+"#;
+
+// REQ-COGANCHOR-015: what it asked is given up as it closes the connection, though it goes on
+// running.
+#[tokio::test]
+async fn a_worker_on_another_machine_that_hung_up_is_told_of() {
+    let home = Home::real();
+    let session = home.session();
+    let (command, _) = home.far("box");
+    let (told, mut given_up) = tokio::sync::mpsc::unbounded_channel();
+    let callbacks = session.answers(Arc::new(Patient(told))).await.unwrap();
+    let starting = Starting {
+        target: target::exec("box", &[command.to_str().unwrap().to_owned()], false),
+        token: None,
+        argv: ["/usr/bin/python3", "-c", LEAVES].map(str::to_owned).into(),
+        cwd: Some("/".into()),
+        env: None,
+        fence: Fence {
+            rules: Vec::new(),
+            online: true,
+            hosts: Vec::new(),
+        }
+        .told(),
+        callbacks: callbacks.clone(),
+    };
+    let worker = Worker::start(&session, starting).await.unwrap();
+    assert_eq!(within(given_up.recv()).await.unwrap(), "asked");
+    assert_eq!(worker.status(), None, "the worker goes on");
+    worker.stop().await.unwrap();
+    let params = json!({ "callbacks": callbacks });
+    session.call("callbacks.close", params).await.unwrap();
+}
+
 #[tokio::test]
 async fn a_turn_of_this_machine_is_taken_and_logged() {
     let home = Home::real();

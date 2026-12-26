@@ -367,7 +367,7 @@ impl Epic {
         });
         brings
             .await
-            .unwrap_or_else(|why| Err(failure(ErrorKind::InternalError, why.to_string())))
+            .unwrap_or_else(|why| Err(Failure::unanswered(&why)))
     }
 
     /// Finds a call in what the epic picked up holds, or writes a new one down: its number

@@ -299,6 +299,11 @@ pub struct ErrorData {
     #[serde(default, deserialize_with = "present")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub r#type: Option<String>,
+    /// Of `flow.run` failing by an `hmz.sdk.Refused`, whatever its kind: the class of `hmz.flows`
+    /// outside `BudgetExceeded` it was raised from, or "".
+    #[serde(default, deserialize_with = "present")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
     /// The worker's token for an exception it holds and is to raise again.
     #[serde(default, deserialize_with = "present")]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -331,6 +336,7 @@ impl ErrorData {
             kind,
             message: None,
             r#type: None,
+            refused: None,
             raised: None,
             traceback: None,
             own: None,

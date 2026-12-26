@@ -289,4 +289,34 @@ mod tests {
             }
         }
     }
+
+    /// REQ-DAEMON-023: a session is closed by the value it was let in under. One let in under the
+    /// value that took its place stays, though the daemon hears only then that the old one went.
+    #[tokio::test]
+    async fn req_daemon_023_the_old_sessions_of_a_secret_made_again_close_late() {
+        for rotates in [true, false] {
+            let (app, _root) = daemon();
+            let secrets = app.part::<Secrets>();
+            let mut ours = Vec::new();
+            let mut gone = String::new();
+            for is_again in [false, true] {
+                if is_again && rotates {
+                    gone = secrets.rotate("phone").unwrap().gone.unwrap();
+                } else if is_again {
+                    gone = secrets.revoke("phone").unwrap().unwrap();
+                    secrets.generate("phone").unwrap();
+                }
+                let (mut mine, theirs) = tokio::io::duplex(1024);
+                mine.write_all(PHONE.as_bytes()).await.unwrap();
+                let said = admitted(&app, &mut Some(tokio::io::split(theirs))).await;
+                assert_eq!(said, Ok(()));
+                ours.push(mine);
+            }
+            assert_eq!(app.sessions.listed().len(), 2);
+            app.sessions.rekeyed(&gone);
+            let left = app.sessions.listed();
+            let left: Vec<_> = left.iter().map(|one| Some(one.identity.clone())).collect();
+            assert_eq!(left, [secrets.identity("phone")], "rotated: {rotates}");
+        }
+    }
 }

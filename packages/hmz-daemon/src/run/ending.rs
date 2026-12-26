@@ -90,9 +90,14 @@ pub fn ending(said: Result<Outcome, Failure>) -> End {
     }
     // What went wrong here is answered with a code of its own, and turned nothing down.
     let internal = why.code.is_some_and(|code| code < 0);
+    // What a flow refused its run for, by a class of its own that may be another kind as well.
+    let of = text("refused").filter(|_| !internal);
     // A limit that cannot count what is spent against it ends its run as one refused.
-    let refused =
-        why.code.is_some() || matches!(kind, "Refused" | "CostUnknown") || raised == Some(REFUSES);
+    let refused = of.is_some()
+        || why.code.is_some()
+        || matches!(kind, "Refused" | "CostUnknown")
+        || raised == Some(REFUSES);
+    let kind = of.unwrap_or(kind);
     let how = match kind {
         _ if internal => "crashed",
         _ if refused => "refused",
@@ -102,7 +107,7 @@ pub fn ending(said: Result<Outcome, Failure>) -> End {
     };
     // A refusal names what of the flow API it came of, but for a budget spent.
     let named = match how {
-        "refused" => kind != "Refused" && !budgeted(kind) && !crashes(kind),
+        "refused" => !matches!(kind, "" | "Refused") && !budgeted(kind) && !crashes(kind),
         how => how != "crashed",
     };
     let own = match kind {
@@ -245,6 +250,48 @@ mod tests {
         // Of another kind, it is what its kind is.
         let other = Failure::new("ValueError", "x").with("type", json!("KeyboardInterrupt"));
         assert_eq!(ending(Err(other)).how, "crashed");
+    }
+
+    /// REQ-FLOW-034: one that says it is a refusal is that before it is what its kind says, and is
+    /// named by what it was raised from, but for a budget spent.
+    #[test]
+    fn req_flow_034_a_refusal_is_one_whatever_its_kind_is() {
+        let said = |kind: &str, of: Option<&str>| {
+            let why = Failure::new(kind, "no").with("own", json!(false));
+            let why = why
+                .with("returncode", json!(2))
+                .with("type", json!("theirs.Stop"));
+            end(match of {
+                Some(of) => why.with("refused", json!(of)),
+                None => why,
+            })
+        };
+        let refused =
+            |error: &str, fields: Value| ("refused", "no".to_owned(), error.to_owned(), fields);
+        for (kind, of, error, fields) in [
+            ("CostExceeded", "", "", json!({})),
+            ("Raised", "HarnessThrottled", "HarnessThrottled", json!({})),
+            (
+                "Raised",
+                "EnvCommandFailed",
+                "EnvCommandFailed",
+                json!({"returncode": 2}),
+            ),
+            ("HarnessError", "", "", json!({})),
+            // What the contract has no such refusal name.
+            ("Raised", "CostExceeded", "", json!({})),
+            ("Raised", "Raised", "", json!({})),
+        ] {
+            assert_eq!(
+                said(kind, Some(of)),
+                refused(error, fields),
+                "{kind} of {of:?}"
+            );
+        }
+        // A worker that does not say it is read as it was.
+        let spent = said("CostExceeded", None);
+        assert_eq!((spent.0, &*spent.2), ("budget", "CostExceeded"));
+        assert_eq!(said("Raised", None).0, "crashed");
     }
 
     /// The class a flow refuses its run with has the name it is told by here.

@@ -9,7 +9,7 @@ use super::Ask;
 use super::files::aside;
 use super::runs::{Recorded, sentence};
 use super::workspace::resolved;
-use crate::backup::{Failed, Kept};
+use crate::backup::{Failed, Kept, configured};
 use crate::rpc::{RpcError, RpcResult};
 use crate::store::bundle::plain;
 use crate::store::epics::{RanIn, name_of};
@@ -27,6 +27,38 @@ fn failed(target: &str, why: &Failed) -> RpcError {
             RpcError::new(502, sentence(&format!("{target}: {}", plain(why))))
         }
     }
+}
+
+/// The targets a call names, or None for those it leaves to be.
+pub(super) fn to(ask: &Ask) -> Result<Option<Vec<String>>, RpcError> {
+    let to = ask.params.get("to").and_then(Value::as_array);
+    let to = to.map(|to| {
+        let to = to.iter().map(|one| Some(one.as_str()?.to_owned()));
+        let to: Option<Vec<String>> = to.collect();
+        let why = || format!("{} takes to as array of strings.", ask.method);
+        to.ok_or_else(|| RpcError::invalid_params(why()))
+    });
+    to.transpose()
+}
+
+/// Queues a backup of an epic or a chat, as `runs.backup` and `chat.backup` answer it: `to` the
+/// targets the call names, else its `own`, else the defaults.
+pub(super) fn queued(ask: &Ask, at: &Path, to: Option<&[String]>, own: &[String]) -> RpcResult {
+    let none = || RpcError::conflict("There is no backup target: add one in Settings.");
+    // Whatever is named, by what it was started with among them: none of it is there.
+    if configured(&ask.app.places).0.is_empty() {
+        return Err(none());
+    }
+    let own = Some(own).filter(|own| !own.is_empty());
+    let backups = &ask.app.part::<Kept>().0;
+    let picked = backups.chosen(to.or(own));
+    let picked = picked.map_err(|why| RpcError::bad_request(sentence(&why)))?;
+    if picked.is_empty() {
+        return Err(none());
+    }
+    // How it went is read off the epic, as it is asked for again.
+    backups.push(at, &picked, "manual");
+    Ok(json!({"queued": picked}))
 }
 
 async fn epics(ask: Ask) -> RpcResult {

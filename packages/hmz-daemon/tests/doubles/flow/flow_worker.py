@@ -3,8 +3,9 @@
 - `spec.json`: its `flow.describe`.
 - `params.json`: its `flow.params`, or `{"refused": [...]}`, the errors of a `ParamsError`.
 
-A task is what to do: `return`, `raise`, `fail`, or `wait` until it is given up, once
-`waiting` is there. Its agent `worker` is told `echo <task>` first: its answer is the value.
+A task is what to do: `return`, `raise`, `fail`, `print`, which writes to its standard error
+too, or `wait` until it is given up, once `waiting` is there. Its agent `worker` is told
+`echo <task>` first: its answer is the value.
 
 Every call it takes is kept in `heard.jsonl`, and each time it starts its pid in `workers`.
 Where these are there, as when its flow is imported or once it is told to stop:
@@ -114,9 +115,14 @@ def main() -> None:
         if run["task"] == "wait":
             (HERE / "waiting").touch()
             return {}
-        asks("call.end", {"call": call["call"], "ok": run["task"] == "return"})
+        if run["task"] == "print":
+            os.write(1, b"said\n")
+            os.write(2, b"written\n")
+            subprocess.run(["/bin/sh", "-c", "echo by another >&2"], check=True)
+        returns = run["task"] in ("return", "print")
+        asks("call.end", {"call": call["call"], "ok": returns})
         match run["task"]:
-            case "return":
+            case "return" | "print":
                 return {"result": {"value": said}}
             case "raise":
                 kind, code, why = "Raised", -32603, "no such thing"

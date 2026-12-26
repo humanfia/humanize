@@ -7,12 +7,13 @@ use hmz_wire::harness::{Model, Usage};
 
 use super::*;
 use crate::accounts::store::{Saved, Variables};
+use crate::catalogue::PriceList;
 use crate::catalogue::models::keep;
 use crate::nous::reading::Reader;
 use crate::nous::routes::starts;
 use crate::seam::Failure;
 use crate::seam::money::Counting;
-use crate::seam::reach::{self, Offered, Prices, Quote};
+use crate::seam::reach::{self, Offered, Prices, Quote, SystemClock};
 
 /// A home with three drivers, each with another name: mostly `one`, which is `uno` too, `two` and
 /// `three`.
@@ -156,6 +157,38 @@ async fn a_reading_prices_what_it_balances_by_cost() {
         taken(&reading, "v", None),
         ["one/m", "two/half", "two/n:high"]
     );
+}
+
+/// The list this machine keeps prices the cheapest too, for an agent no epic drives: as it stands
+/// when a turn begins.
+#[tokio::test]
+async fn the_kept_price_list_balances_by_cost() {
+    let home = Home::new("");
+    let places = Places::under(home.root.path());
+    let source = home.root.path().join("source.json");
+    let list = |one: u32, two: u32| {
+        let model = |id: &str, price: u32| {
+            let items = ["input_tokens", "output_tokens"]
+                .map(|kind| json!({"category": kind, "price": price}));
+            json!({"id": id, "name": id, "provider": "anthropic", "pricingItems": items})
+        };
+        json!({
+            "currency": "USD", "unit": "per 1M tokens",
+            "versions": [{"date": "2026-09-01", "models": [model("m", one), model("n", two)]}],
+        })
+        .to_string()
+    };
+    let at = toml::Value::from(source.to_str().unwrap());
+    let settings = format!("prices = {at}\n{CHEAPEST}");
+    std::fs::write(places.settings_toml(), settings).unwrap();
+    std::fs::create_dir_all(&places.machine).unwrap();
+    let kept = PriceList::new(places, Arc::new(SystemClock));
+    // Nothing is kept yet: nothing is known to be cheaper.
+    let reading = home.reads();
+    assert_eq!(taken(&reading, "v", Some(kept.clone()))[0], "one/m");
+    std::fs::write(&source, list(9, 1)).unwrap();
+    assert!(kept.fetched().await);
+    assert_eq!(taken(&reading, "v", Some(kept))[0], "two/n:high");
 }
 
 /// Only the drivers of what a root comes to are asked, whatever name it calls one by, and none for

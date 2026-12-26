@@ -50,11 +50,11 @@ impl Reading {
         Ok(Answer::Said(said, String::new()))
     }
 
+    /// Through the proxy the environment names, where it names one.
     async fn fetched(&self, url: &str, etag: &str) -> Result<Answer, String> {
         let why = |why: reqwest::Error| why.without_url().to_string();
         let client = reqwest::Client::builder()
             .https_only(!self.plain)
-            .no_proxy()
             .connect_timeout(self.patience)
             .read_timeout(self.patience)
             .build()

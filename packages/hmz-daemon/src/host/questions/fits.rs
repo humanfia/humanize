@@ -8,7 +8,8 @@ use hmz_wire::pyjson::{self, Style};
 use regex::Regex;
 use serde_json::{Map, Number, Value, json};
 
-use same::{against, is_multiple, is_twice, same};
+pub(super) use same::same;
+use same::{against, is_multiple, is_twice};
 
 mod same;
 #[cfg(test)]
@@ -97,7 +98,7 @@ fn is_whole(number: &Number) -> bool {
     number.is_i64() || number.is_u64() || number.as_f64().is_some_and(|one| one.fract() == 0.0)
 }
 
-fn is_a(value: &Value, kind: &str) -> bool {
+pub(super) fn is_a(value: &Value, kind: &str) -> bool {
     match (value, kind) {
         (Value::Null, "null")
         | (Value::Bool(_), "boolean")

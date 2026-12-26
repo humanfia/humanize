@@ -16,6 +16,7 @@ import itertools
 import json
 import select
 import socket
+import sys
 import threading
 from dataclasses import dataclass
 from importlib.resources import files
@@ -82,14 +83,23 @@ class _Connection:
         return False
 
     def left(self) -> None:
-        """Waits, on any thread, until the other side has ended it."""
+        """Waits, on any thread, until the other side has ended it, and reads nothing of it."""
         with (
             self._socket.dup() as held
         ):  # Its number is not another's once this is closed.
-            watch = select.poll()
-            # A hang-up is told of without being asked for, and is all some systems tell of.
-            watch.register(held, getattr(select, "POLLRDHUP", 0))
-            watch.poll()
+            if sys.platform == "linux":
+                watch = select.poll()
+                watch.register(held, select.POLLRDHUP)
+                watch.poll()
+                return
+            # Its poll tells of a hang-up only with whatever else is to be read.
+            with contextlib.closing(select.kqueue()) as queue:
+                adds = select.KQ_EV_ADD | select.KQ_EV_CLEAR
+                queue.control([select.kevent(held, select.KQ_FILTER_READ, adds)], 0)
+                while not any(
+                    one.flags & select.KQ_EV_EOF for one in queue.control(None, 1)
+                ):
+                    pass
 
     def asks(self, ask: _Ask) -> dict[str, Any]:
         try:
@@ -188,6 +198,8 @@ class Daemon:
         self._closed = False
         self._taking: _Connection | None = None
         self._gone = gone
+        #: Set once whoever takes its calls has found it gone.
+        self.missed = threading.Event()
         self._loosening: set[asyncio.Task[None]] = set()
 
     # ------------------------------------------------------------------ the calls of a flow

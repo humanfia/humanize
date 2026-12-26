@@ -494,6 +494,19 @@ impl Landing {
         }
     }
 
+    /// The landing of `at` itself, a path of this machine's in a directory there is.
+    pub(crate) fn in_place(at: &std::path::Path) -> io::Result<Landing> {
+        let (Some(parent), Some(name)) = (at.parent(), at.file_name()) else {
+            return Err(io::Error::from(Errno::EINVAL));
+        };
+        let flags = OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_CLOEXEC;
+        Ok(Landing {
+            dir: nix::fcntl::open(parent, flags, Mode::empty())?,
+            name: name.to_owned(),
+            real: at.to_string_lossy().into_owned(),
+        })
+    }
+
     /// A temporary file of its own beside the landing, `<name>.hmz-<pid>-<n>.tmp`, made where
     /// nothing is (`n` is unique within this process): its name, and the file, open to write.
     pub(crate) fn spare(&self) -> Result<(OsString, File), RemoteError> {

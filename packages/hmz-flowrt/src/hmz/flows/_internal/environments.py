@@ -119,7 +119,7 @@ class Pending(collections.abc.Coroutine[Any, Any, "EnvView"]):
     ) -> None:
         if self._env is not None:
             # Let go of whole though the flow is cancelled as it leaves.
-            await asyncio.shield(self._env.release())
+            await asyncio.shield(self._env.releases())
 
 
 class MachineView:
@@ -175,7 +175,7 @@ class EnvView:
     _gpu_count: ClassVar[int] = 1
     _gpu_memory: ClassVar[int] = 0
 
-    __slots__ = ("_capabilities", "_said", "_type", "chain", "id", "node")
+    __slots__ = ("_capabilities", "_removes", "_said", "_type", "chain", "id", "node")
 
     def __init__(
         self, node: Call, said: Mapping[str, Any], type_: EnvType | None = None
@@ -193,6 +193,8 @@ class EnvView:
         self._said = said
         self._type = type_
         self._capabilities = mixins_named(said["capabilities"])
+        # Whether letting go of it removes something, or gives a machine back.
+        self._removes = True
 
     def __repr__(self) -> str:
         return f"<env {self.role}: {self.chain}>"
@@ -258,6 +260,13 @@ class EnvView:
 
     async def release(self) -> None:
         """Lets go of an environment the flow made: one it acquired or derived."""
+        if self._removes:
+            await self.releases()
+        else:
+            await self.node.run.at_once(self.node, "env.release", {"env": self.id})
+
+    async def releases(self) -> None:
+        """Lets go of it as a block is left, which is waited for whatever is let go of."""
         await self._calls("env.release")
 
     # ------------------------------------------------------------------------- commands
@@ -343,7 +352,8 @@ class EnvView:
         ):
             raise ValueError(f"the value of {name} is not a string without NUL")
         self._need(ShellEnvMixin, "setenv")
-        await self._calls("env.setenv", name=name, value=value)
+        said = {"env": self.id, "name": name, "value": value}
+        await self.node.run.at_once(self.node, "env.setenv", said)
 
     # ---------------------------------------------------------------------------- files
 
@@ -393,7 +403,9 @@ class EnvView:
                 {"env": self.id, "how": how},
                 undo=lambda made: ("env.release", {"env": made["env"]}),
             )
-            return type(self)(self.node, said, type_ or self._type)
+            made = type(self)(self.node, said, type_ or self._type)
+            made._removes = how["kind"] not in ("subdir", "worktree")  # noqa: SLF001
+            return made
 
         return Pending(derives)
 

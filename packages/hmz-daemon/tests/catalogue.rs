@@ -4,11 +4,13 @@
 mod common;
 
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read as _};
+use std::net::TcpListener;
 use std::path::Path;
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-use common::{IsolatedEnv, RpcClient, double};
+use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
 use flate2::read::GzDecoder;
 use hmz_daemon::catalogue::listing::Spending;
 use hmz_daemon::catalogue::{Listing, figures, loose, published, spelling};
@@ -261,7 +263,100 @@ fn the_newest_release_is_learned_from_the_source_the_settings_name() {
     );
 }
 
-/// Turned off, nothing is asked, and a hello that waits for the newest release is answered.
+/// Every variable a proxy is named by.
+const PROXIES: [&str; 8] = [
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+];
+
+/// Listens on this machine, hanging up on whoever comes, and says what each said first.
+fn overhears() -> (String, Receiver<Vec<u8>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = listener.local_addr().unwrap().to_string();
+    let (says, heard) = channel();
+    std::thread::spawn(move || {
+        for one in listener.incoming() {
+            let mut one = one.unwrap();
+            one.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut first = [0; 512];
+            let read = one.read(&mut first).unwrap_or(0);
+            if says.send(first[..read].to_vec()).is_err() {
+                return;
+            }
+        }
+    });
+    (at, heard)
+}
+
+/// A daemon that asks `releases` which is the newest, with these proxies in its environment.
+fn behind(env: &IsolatedEnv, releases: &str, proxies: &[(&str, String)]) -> DaemonGuard {
+    std::fs::write(
+        env.settings_toml(),
+        format!("prices = false\nreleases = {releases:?}\n"),
+    )
+    .unwrap();
+    let mut command = env.cmd();
+    for one in PROXIES {
+        command.env_remove(one);
+    }
+    command.envs(proxies.iter().map(|one| (one.0, &one.1)));
+    env.spawns(command)
+}
+
+/// `effects.yaml`, `env.read`: a list is read through the proxy the environment names, but for
+/// what that has reached without one.
+#[test]
+fn a_list_is_read_through_the_proxy_the_environment_names() {
+    let first = |releases: &str, proxies: &[(&str, String)], heard: &Receiver<Vec<u8>>| {
+        let env = IsolatedEnv::new();
+        let _daemon = behind(&env, releases, proxies);
+        heard.recv_timeout(Duration::from_secs(20)).unwrap()
+    };
+    let (at, heard) = overhears();
+    let away = "https://releases.invalid/newest";
+    let http = format!("http://{at}");
+    for named in ["HTTPS_PROXY", "https_proxy", "ALL_PROXY"] {
+        let said = first(away, &[(named, http.clone())], &heard);
+        let said = String::from_utf8_lossy(&said).into_owned();
+        assert!(
+            said.starts_with("CONNECT releases.invalid:443 "),
+            "{named}: {said}"
+        );
+    }
+    // The greeting of SOCKS 5.
+    let socks = [("ALL_PROXY", format!("socks5h://{at}"))];
+    assert_eq!(first(away, &socks, &heard)[0], 5);
+    // The handshake of TLS, with nothing before it.
+    let (own, direct) = overhears();
+    let but = [("HTTPS_PROXY", http), ("NO_PROXY", "127.0.0.1".to_owned())];
+    let said = first(&format!("https://{own}/newest"), &but, &direct);
+    assert_eq!(said[0], 0x16);
+    assert!(heard.try_recv().is_err(), "the proxy was asked too");
+}
+
+/// `effects.yaml`, `network.outbound`: an archive is downloaded through no proxy.
+#[test]
+fn an_archive_is_downloaded_through_no_proxy() {
+    let env = IsolatedEnv::new();
+    let ((proxy, asked), (own, direct)) = (overhears(), overhears());
+    let named = ["HTTPS_PROXY", "ALL_PROXY"].map(|one| (one, format!("http://{proxy}")));
+    let _daemon = behind(&env, "", &named);
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let url = format!("https://{own}/theirs.tar.gz");
+    client.call("flowverses.add", json!({"url": url, "name": "theirs"}));
+    client.call("flowverses.fetch", json!({"name": "theirs"}));
+    let said = direct.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert_eq!(said[0], 0x16);
+    assert!(asked.try_recv().is_err(), "the proxy was asked");
+}
+
 #[test]
 fn a_release_that_may_not_be_asked_for_is_not() {
     let env = IsolatedEnv::new();

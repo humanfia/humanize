@@ -19,6 +19,7 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 use super::server::{Fault, locked};
 use crate::net::lines::{CallError, Incoming, Peer};
@@ -34,9 +35,13 @@ const DIALLING: Duration = Duration::from_secs(30);
 /// node's channel has ended, `("closed", {})`.
 pub type Heard = mpsc::UnboundedReceiver<(String, Value)>;
 
-/// What answers a cog's `turn.callback`: its params, answered with the result or a refusal.
+/// What answers a node's `turn.callback` or `flow.callback`: its params, and what is cancelled
+/// once nobody waits for the answer, answered with the result or a refusal.
 pub type Callee = Arc<
-    dyn Fn(Value) -> std::pin::Pin<Box<dyn Future<Output = Result<Value, Fault>> + Send>>
+    dyn Fn(
+            Value,
+            CancellationToken,
+        ) -> std::pin::Pin<Box<dyn Future<Output = Result<Value, Fault>> + Send>>
         + Send
         + Sync,
 >;
@@ -406,14 +411,17 @@ async fn route(
                     )));
                     continue;
                 };
-                let asked = call.params.clone();
+                let (asked, given_up) = (call.params.clone(), call.given_up.clone());
                 tokio::spawn(async move {
-                    let answer = answering(asked).await.map_err(|fault| match fault.data {
-                        Some(data) => {
-                            crate::net::lines::error_with(fault.code, fault.message, data)
-                        }
-                        None => crate::net::lines::error(fault.code, fault.message),
-                    });
+                    let answer =
+                        answering(asked, given_up)
+                            .await
+                            .map_err(|fault| match fault.data {
+                                Some(data) => {
+                                    crate::net::lines::error_with(fault.code, fault.message, data)
+                                }
+                                None => crate::net::lines::error(fault.code, fault.message),
+                            });
                     call.answer(answer);
                 });
             }
@@ -427,16 +435,19 @@ async fn route(
                     )));
                     continue;
                 };
-                let asked = call.params.clone();
+                let (asked, given_up) = (call.params.clone(), call.given_up.clone());
                 // Apart: a callback may take as long as the flow's answer does, and the node's
                 // other notifications go on meanwhile.
                 tokio::spawn(async move {
-                    let answer = answering(asked).await.map_err(|fault| match fault.data {
-                        Some(data) => {
-                            crate::net::lines::error_with(fault.code, fault.message, data)
-                        }
-                        None => crate::net::lines::error(fault.code, fault.message),
-                    });
+                    let answer =
+                        answering(asked, given_up)
+                            .await
+                            .map_err(|fault| match fault.data {
+                                Some(data) => {
+                                    crate::net::lines::error_with(fault.code, fault.message, data)
+                                }
+                                None => crate::net::lines::error(fault.code, fault.message),
+                            });
                     call.answer(answer);
                 });
             }

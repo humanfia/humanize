@@ -18,6 +18,7 @@ from hmz.flows.hooks import HOOK_TYPES, HookKind
 from hmz.flows.wire import Fault
 
 from .faults import errors_of, words
+from .leaving import Left, joined, stays
 from .nodes import CALLING
 
 if TYPE_CHECKING:
@@ -31,14 +32,6 @@ if TYPE_CHECKING:
 __all__ = ["checked", "fired", "ran", "used"]
 
 log = logging.getLogger(__name__)
-
-
-class _Left(Exception):  # noqa: N818 -- what it is, not what went wrong
-    """What a function raised that would end the event loop were it to leave a task."""
-
-    def __init__(self, error: BaseException) -> None:
-        super().__init__(error)
-        self.error = error
 
 
 def _missing(what: str) -> Fault:
@@ -63,26 +56,12 @@ async def _as_flow[T](
       node: The call it belongs to.
       make: What to await.
     """
-
-    async def owned() -> T:
-        try:
-            return await make()
-        except (SystemExit, KeyboardInterrupt) as error:
-            raise _Left(error) from None
-
     context: contextvars.Context = opened.context.copy()
     context.run(CALLING.set, node)
-    task = run.loop.create_task(owned(), context=context)
+    task = run.loop.create_task(stays(make), context=context)
     run.own.add(task)
     task.add_done_callback(run.own.discard)
-    try:
-        return await task
-    except _Left as left:
-        error = left.error
-    try:
-        raise error
-    finally:
-        del error
+    return await joined(task)
 
 
 async def _said(fn: Callable[..., Any], *given: Any) -> Any:
@@ -221,13 +200,13 @@ async def ran(run: Run, session: str, tool: str, argv: Sequence[str]) -> dict[st
                 except asyncio.CancelledError:
                     raise
                 except BaseException as error:  # noqa: BLE001 -- raised on the thread
-                    raise _Left(error) from None
+                    raise Left(error) from None
                 finally:
                     waited.discard(task)
 
             try:
                 return asyncio.run_coroutine_threadsafe(flowing(), loop).result()
-            except _Left as left:
+            except Left as left:
                 error = left.error
             raise error
 

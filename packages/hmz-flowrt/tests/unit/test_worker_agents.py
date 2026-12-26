@@ -612,6 +612,45 @@ except Stop as error:
     assert seen[0].kind == ("Raised" if own else "SessionError")
 
 
+def test_a_deadline_a_hook_let_out_is_raised_by_the_turn_at_once(
+    tmp_path: Path,
+) -> None:
+    """REQ-FLOW-025: it is that of a flow the hook called, and no cancel is to come."""
+    at = flow(
+        tmp_path,
+        """
+async def stop(params): raise DurationExceeded("another's")
+coder.on_stop(stop)
+loop, session = asyncio.get_running_loop(), await coder.spawn()
+before, said = loop.time(), []
+for _ in range(5):
+    try:
+        await coder.run("x", session=session)
+    except DurationExceeded as error:
+        said.append(str(error))
+return [said, loop.time() - before]
+""",
+    )
+    graces = {"duration": False, "cost": True, "output_tokens": True}
+    status = {"budget": {"duration": 60, "graceful": graces}, "usage": usage()}
+
+    def turns(ask: Ask) -> Any:
+        moment = {"hook": "stop", "said": "s", "again": 0}
+        with pytest.raises(Failed) as failed:
+            daemon.call(
+                "hook.fire", session=ask.params["session"], moment=moment
+            ).result()
+        raised = failed.value.data["raised"]
+        raise Refused("DurationExceeded", failed.value.message, raised=raised)
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        daemon.on["agent.run"] = turns
+        daemon.on["call.status"] = lambda _: status
+        said, took = started(daemon, at, agents=GIVEN).result()["value"]
+        assert said == ["another's"] * 5
+        assert took < 5
+
+
 def test_a_hook_given_up_is_cancelled_and_the_turn_goes_on(tmp_path: Path) -> None:
     """REQ-FLOW-025, REQ-FLOW-017."""
     at = flow(

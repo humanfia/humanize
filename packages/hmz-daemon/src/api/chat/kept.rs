@@ -6,10 +6,9 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 
 use super::super::files::aside;
-use super::super::{Ask, DaemonApp, workspace};
+use super::super::{Ask, DaemonApp, backups, workspace};
 use super::hosted;
 use crate::aichan::reach::Held as Reaching;
-use crate::backup::Kept as Backed;
 use crate::chat::carried_as;
 use crate::chat::rows::{TITLE, cut, detail, row};
 use crate::chat::shelf::Shelf;
@@ -217,25 +216,8 @@ pub async fn fork(ask: Ask) -> RpcResult {
 
 pub async fn backup(ask: Ask) -> RpcResult {
     let (story, _) = named(&ask).await?;
-    let to = ask.params.get("to").and_then(Value::as_array);
-    let to: Option<Vec<String>> = to.map(|to| {
-        let to = to.iter().filter_map(Value::as_str);
-        to.map(str::to_owned).collect()
-    });
-    let backups = ask.app.part::<Backed>().0.clone();
-    aside(move || {
-        let own = Some(&story.backup).filter(|own| !own.is_empty());
-        let picked = backups.chosen(to.as_ref().or(own).map(Vec::as_slice));
-        let picked = picked.map_err(|why| RpcError::bad_request(reason(&why)))?;
-        if picked.is_empty() {
-            let why = "There is no backup target: add one in Settings.";
-            return Err(RpcError::conflict(why));
-        }
-        // How it went is read off the chat, as it is asked for again.
-        backups.push(&story.at, &picked, "manual");
-        Ok(json!({ "queued": picked }))
-    })
-    .await
+    let to = backups::to(&ask)?;
+    aside(move || backups::queued(&ask, &story.at, to.as_deref(), &story.backup)).await
 }
 
 pub async fn delete(ask: Ask) -> RpcResult {

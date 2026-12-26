@@ -21,8 +21,10 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc;
 use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
+use tokio_util::sync::CancellationToken;
 
 use super::{PROTOCOL, flows, nodes, proxy, turns};
+use crate::net::lines::CANCEL;
 use crate::proto::RemoteError;
 
 /// The longest line read or written, before its line feed: 32 MiB.
@@ -723,11 +725,17 @@ impl Session {
     }
 
     /// Calls `method` of the client, answered with its result or its error; a session that
-    /// closes first is 502.
-    pub async fn call(&self, method: &str, params: Value) -> Result<Value, Fault> {
+    /// closes first is 502. The client is told once `given_up` is cancelled before that, and
+    /// answers all the same.
+    pub async fn call(
+        &self,
+        method: &str,
+        params: Value,
+        given_up: CancellationToken,
+    ) -> Result<Value, Fault> {
         let gone = || Fault::new(502, "The client's session ended.");
         let id = self.controller.next("call");
-        let (told, answer) = tokio::sync::oneshot::channel();
+        let (told, mut answer) = tokio::sync::oneshot::channel();
         {
             let mut calls = locked(&self.calls);
             if self.is_closed() {
@@ -738,7 +746,18 @@ impl Session {
         let line =
             serde_json::json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         self.send(line.to_string());
-        answer.await.unwrap_or_else(|_| Err(gone()))
+        let answered = tokio::select! {
+            biased;
+            answered = &mut answer => answered,
+            () = given_up.cancelled() => {
+                let line = serde_json::json!({
+                    "jsonrpc": "2.0", "method": CANCEL, "params": {"id": id},
+                });
+                self.send(line.to_string());
+                answer.await
+            }
+        };
+        answered.unwrap_or_else(|_| Err(gone()))
     }
 
     /// Takes the client's answer to a call this side made.

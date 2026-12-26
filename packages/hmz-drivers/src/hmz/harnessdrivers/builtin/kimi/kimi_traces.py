@@ -12,7 +12,6 @@ from hmz.harnessdrivers.engine import (
     Session,
     label,
     mapping,
-    named,
     opened,
     reached,
     records,
@@ -50,6 +49,8 @@ def collect(
     Returns:
         One session per agent wire, with sub-agents linked to their parent.
     """
+    from hmz.harnessdrivers.engine import named
+
     collected: list[Session] = []
     # A state names an agent's wire by the home its CLI was told, which for the live home may
     # spell `home` through its links: that root, and no other, reads as `home`.

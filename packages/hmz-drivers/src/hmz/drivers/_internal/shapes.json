@@ -188,6 +188,9 @@
        "package": "text"
       }
      },
+     "counts": {
+      "item": "text"
+     },
      "install": {
       "members": {
        "requirement": "text"

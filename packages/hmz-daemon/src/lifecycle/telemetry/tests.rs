@@ -1,6 +1,8 @@
 //! REQ: `protocol/daemon/effects.yaml`, `observability.endpoints`: crash and halt reports, once
 //! the user says yes. Sent to a server of the test's own.
 
+mod runs;
+
 use std::collections::BTreeMap;
 use std::io::{BufRead, Read as _};
 use std::path::Path;
@@ -403,6 +405,7 @@ fn a_process() {
                     _ = over => panic!("the end"),
                 }
             }
+            "crashes" => runs::crashes().await,
             _ => panic!("the end"),
         }
     });

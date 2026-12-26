@@ -693,6 +693,37 @@ fn an_idle_controller_ends() {
     assert!(started.record.exists());
 }
 
+/// coganchor.1, `--log-level`: `info` where none is given to a controller.
+#[test]
+fn a_controller_logs_at_info_unless_told_otherwise() {
+    for (level, said) in [(None, true), (Some("warning"), false)] {
+        let dir = short();
+        let errors = dir.path().join("err");
+        let record = dir.path().join("c.json");
+        let mut child = Command::new(BIN)
+            .arg("controller")
+            .args(level.map(|level| format!("--log-level={level}")))
+            .arg("--socket")
+            .arg(dir.path().join("run").join("c.sock"))
+            .arg("--record")
+            .arg(&record)
+            .args(["--idle", "0.2"])
+            .env("XDG_RUNTIME_DIR", dir.path())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(std::fs::File::create(&errors).unwrap())
+            .spawn()
+            .unwrap();
+        assert!(child.wait().unwrap().success());
+        // It ends for want of a session, which it says at that level, and gives up its lock.
+        let lock = std::fs::File::open(dir.path().join("c.json.lock")).unwrap();
+        let lock = nix::fcntl::Flock::lock(lock, nix::fcntl::FlockArg::LockExclusive).unwrap();
+        let log = std::fs::read_to_string(&errors).unwrap();
+        assert_eq!(log.contains(" hmz INFO "), said, "{level:?}: {log}");
+        drop(lock);
+    }
+}
+
 #[test]
 fn ice_servers_come_on_a_line_or_not_at_all() {
     let dir = short();

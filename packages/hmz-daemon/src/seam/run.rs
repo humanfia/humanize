@@ -153,6 +153,18 @@ pub trait Running: Send + Sync {
     }
 }
 
+/// Carries a run out on a task of its own, which goes on to its end where whoever waits for it is
+/// gone. One that panics is a panic of whoever waits for it too: told of once, by its hook.
+pub async fn apart(
+    run: impl Future<Output = Result<Outcome, Failure>> + Send + 'static,
+) -> Result<Outcome, Failure> {
+    let ran = tokio::spawn(run).await;
+    ran.unwrap_or_else(|why| match why.try_into_panic() {
+        Ok(panic) => std::panic::resume_unwind(panic),
+        Err(why) => Err(Failure::new("InternalError", why.to_string())),
+    })
+}
+
 /// How a chat is changed between its turns.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ChatChange {

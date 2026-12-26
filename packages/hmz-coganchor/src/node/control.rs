@@ -47,7 +47,7 @@ use crate::node::edges::{
 use crate::node::relay;
 
 /// The node protocol.
-pub const PROTOCOL: &str = "3.6.0";
+pub const PROTOCOL: &str = "3.7.0";
 
 /// The longest line read.
 const MAX_LINE: usize = 32 * 1024 * 1024;
@@ -85,7 +85,25 @@ pub type Notify = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
 /// Calls the controller on the control channel: its method and params, answered with the
 /// controller's result or its refusal; a channel that has ended is 503.
-pub type Caller = Arc<dyn Fn(&str, Value) -> BoxFuture<Answer> + Send + Sync>;
+pub type Caller = Arc<dyn Fn(&str, Value) -> Asked + Send + Sync>;
+
+/// A call made of the controller: awaited, its answer.
+pub struct Asked {
+    /// What the call is known by on the channel, as `session.cancel` names it.
+    pub id: u64,
+    answer: BoxFuture<Answer>,
+}
+
+impl Future for Asked {
+    type Output = Answer;
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Answer> {
+        self.answer.as_mut().poll(cx)
+    }
+}
 
 /// What an operation is carried out against: the scopes of the channel it came on.
 #[derive(Clone, Default)]
@@ -576,8 +594,12 @@ impl Node {
         let node = Arc::downgrade(self);
         Arc::new(move |method: &str, params: Value| {
             let gone = || Err(refuse(503, "The control channel has ended."));
+            let over = |id| Asked {
+                id,
+                answer: Box::pin(async move { gone() }),
+            };
             let Some(node) = node.upgrade() else {
-                return Box::pin(async move { gone() });
+                return over(0);
             };
             let id = node.ids.fetch_add(1, Ordering::Relaxed);
             let (told, answer) = oneshot::channel();
@@ -587,7 +609,7 @@ impl Node {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 if node.over.load(Ordering::SeqCst) {
-                    return Box::pin(async move { gone() });
+                    return over(id);
                 }
                 calls.insert(id, told);
             }
@@ -595,7 +617,10 @@ impl Node {
                 .out
                 .send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
             drop(node);
-            Box::pin(async move { answer.await.unwrap_or_else(|_| gone()) })
+            Asked {
+                id,
+                answer: Box::pin(async move { answer.await.unwrap_or_else(|_| gone()) }),
+            }
         })
     }
 
@@ -1681,9 +1706,7 @@ fn read_or_write_machine_uuid(dir: &Path, candidate: &str) -> Option<String> {
     use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 
     let path = dir.join("machine-id");
-    if let Ok(raw) = std::fs::read_to_string(&path)
-        && let Some(uuid) = valid_uuid(&raw)
-    {
+    if let Some(uuid) = read_machine_uuid(&path) {
         return Some(uuid);
     }
     if std::fs::DirBuilder::new()
@@ -1710,12 +1733,52 @@ fn read_or_write_machine_uuid(dir: &Path, candidate: &str) -> Option<String> {
         return None;
     }
     drop(file);
-    if std::fs::rename(&tmp, &path).is_ok() {
-        Some(candidate.to_owned())
-    } else {
-        let _ = std::fs::remove_file(&tmp);
-        None
+    let settled = settled_machine_uuid(&tmp, &path, candidate);
+    let _ = std::fs::remove_file(&tmp);
+    settled
+}
+
+/// The one identity at `path` for every node starting here at once: `candidate`, which `tmp`
+/// holds, where this is the first to put one there, and otherwise what the first put there.
+fn settled_machine_uuid(tmp: &Path, path: &Path, candidate: &str) -> Option<String> {
+    use std::os::unix::fs::MetadataExt as _;
+    let replaced = || {
+        std::fs::rename(tmp, path)
+            .is_ok()
+            .then(|| candidate.to_owned())
+    };
+    loop {
+        match std::fs::hard_link(tmp, path) {
+            Ok(()) => return Some(candidate.to_owned()),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            // A file system without hard links.
+            Err(_) => return replaced(),
+        }
+        if let Some(uuid) = read_machine_uuid(path) {
+            return Some(uuid);
+        }
+        // Something is there that is no identity. Whoever holds it locked replaces it, and the
+        // others, who then find another file there, take what that one says.
+        let broken = std::fs::File::open(path).ok().and_then(|file| {
+            nix::fcntl::Flock::lock(file, nix::fcntl::FlockArg::LockExclusive).ok()
+        });
+        let Some(broken) = broken else {
+            return replaced();
+        };
+        let same = |there: std::fs::Metadata| {
+            broken
+                .metadata()
+                .is_ok_and(|held| (held.dev(), held.ino()) == (there.dev(), there.ino()))
+        };
+        // Looked at again: what was opened may be what another put there since.
+        if std::fs::metadata(path).is_ok_and(same) && read_machine_uuid(path).is_none() {
+            return replaced();
+        }
     }
+}
+
+fn read_machine_uuid(path: &Path) -> Option<String> {
+    valid_uuid(&std::fs::read_to_string(path).ok()?)
 }
 
 fn persisted_machine_uuid() -> Option<String> {

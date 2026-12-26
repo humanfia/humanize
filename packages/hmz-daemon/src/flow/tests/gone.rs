@@ -72,7 +72,8 @@ async fn a_start_there_that_hangs_gives_way() {
     }
 }
 
-/// What a worker there prints is cut at the length a line of one here is.
+/// What a worker there prints is cut at the length a line of one here is, and what it writes to
+/// its standard error is told to nobody.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_line_without_an_end_is_not_kept_whole() {
     let mut bench = Bench::new(json!({}));
@@ -80,13 +81,13 @@ async fn a_line_without_an_end_is_not_kept_whole() {
     let reaches = Reaches::of(&bench, None);
     bench.controller = Some(Arc::new(Opens(reaches.clone())));
     let ran = bench.runs(|_| async move {
-        let says = |text: &str| {
+        let writes = |stream: u8, text: &str| {
             let data = STANDARD.encode(text);
-            reaches.says(
-                "flows.output",
-                json!({"sub": "s1", "stream": 2, "data": data}),
-            );
+            let said = json!({"sub": "s1", "stream": stream, "data": data});
+            reaches.says("flows.output", said);
         };
+        let says = |text: &str| writes(1, text);
+        writes(2, "unsaid\n");
         for _ in 0..50 {
             says(&"x".repeat(40_000));
         }

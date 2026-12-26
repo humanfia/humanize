@@ -538,15 +538,19 @@ fn scans_wait_for_the_one_going() {
     assert_eq!(client.does("nous.list", json!({}))["scanning"], false);
 }
 
-/// A daemon asks, as it starts, what was never asked or too long ago, unless told not to.
+/// REQ-DAEMON-045: a daemon asks, as it starts, what was never asked or too long ago, and answers
+/// its calls meanwhile.
 #[test]
 fn a_daemon_that_starts_asks_what_is_stale() {
     let env = IsolatedEnv::new();
     let models = json!({"": [{"name": "m", "efforts": []}]});
     let one = Driver::install(&env, "one", 1, &[], json!({}));
     let two = Driver::install(&env, "two", 2, &[], json!({}));
-    one.says("models.json", &models);
-    two.says("models.json", &models);
+    let new = Driver::install(&env, "new", 3, &[], json!({}));
+    for driver in [&one, &two, &new] {
+        driver.says("models.json", &models);
+    }
+    std::fs::write(new.0.join(".wait"), "").unwrap();
     let keeps = |cli: &str, asked: &str| {
         let at = env.runtime().join("hmz/models").join(cli);
         std::fs::create_dir_all(&at).unwrap();
@@ -559,17 +563,23 @@ fn a_daemon_that_starts_asks_what_is_stale() {
     keeps("two", "2999-01-01T00:00:00Z");
     let _daemon = daemon(&env);
     let until = Instant::now() + Duration::from_secs(5);
-    while one.asked("models.list").is_empty() {
-        assert!(Instant::now() < until, "nothing was asked");
+    while new.asked("models.list").is_empty() {
+        assert!(Instant::now() < until, "it was not asked");
         std::thread::sleep(Duration::from_millis(10));
     }
+    assert_eq!(one.asked("models.list").len(), 1);
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
+    // It has yet to answer, which no call waits for.
+    assert_eq!(client.does("nous.list", json!({}))["scanning"], true);
+    std::fs::remove_file(new.0.join(".wait")).unwrap();
     while client.does("nous.list", json!({}))["scanning"] == true {
         assert!(Instant::now() < until);
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(two.asked("models.list").is_empty());
+    let listed = client.does("nous.list", json!({}));
+    assert_eq!(listed["concrete"], json!(["new/m", "one/m"]));
 }
 
 /// `nous.scan`: the asking of a daemon that starts is no scan of everything, which one asked for
