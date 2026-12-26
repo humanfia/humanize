@@ -13,12 +13,21 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use crate::session::lock;
+use crate::trace::own::{self, Own};
 
 /// The longest path that can be opened, the zero after it counted.
 const LONGEST: usize = libc::PATH_MAX as usize;
 
 /// The process that reads what a runner no longer does. It ends once nobody can print any more.
-pub struct Heir(Mutex<Told>);
+pub struct Heir {
+    told: Mutex<Told>,
+    /// What tells it from the programs of a run.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "it is among them until this is dropped")
+    )]
+    own: Own,
+}
 
 /// The log it was told of last, and where it is told.
 struct Told {
@@ -45,16 +54,19 @@ impl Heir {
             }
             let why = io::Error::last_os_error();
             libc::pthread_sigmask(libc::SIG_SETMASK, &held, std::ptr::null_mut());
-            if forked < 0 { Err(why) } else { Ok(()) }
+            if forked < 0 { Err(why) } else { Ok(forked) }
         };
         let log = PathBuf::new();
-        forked.map(|()| Self(Mutex::new(Told { log, to })))
+        forked.map(|pid| Self {
+            told: Mutex::new(Told { log, to }),
+            own: own::counts(pid),
+        })
     }
 
     /// Tells it which log is written to from here on, and gives that. `log` is asked here, so that
     /// of two that tell it at once the later one's is the later answer.
     pub fn tells(&self, log: impl FnOnce() -> PathBuf) -> PathBuf {
-        let mut told = lock(&self.0);
+        let mut told = lock(&self.told);
         let log = log();
         if told.log != log {
             told.log.clone_from(&log);
@@ -174,4 +186,48 @@ unsafe fn appends(log: &CStr, mut piece: &[u8]) {
 
 fn interrupted() -> bool {
     io::Error::last_os_error().raw_os_error() == Some(libc::EINTR)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    /// REQ-DAEMON-026: what is printed once a runner is gone is in the log it wrote to last, whose
+    /// directory may have come since; the process that writes it ends with the last who could
+    /// print, and is no program of the run.
+    #[test]
+    fn what_is_printed_after_the_runner_is_kept() {
+        let at = tempfile::tempdir().unwrap();
+        let (printed, mut prints) = io::pipe().unwrap();
+        let heir = Heir::of(&printed).unwrap();
+        let pid = heir.own.pid();
+        assert!(own::roots().ours.contains(&pid));
+        let [first, last] = ["first", "last"].map(|one| at.path().join(one).join("host.log"));
+        for log in [&first, &last] {
+            assert_eq!(heir.tells(|| log.clone()), *log);
+            std::fs::create_dir(log.parent().unwrap()).unwrap();
+        }
+        // As the runner's end closes both of its own.
+        drop((heir, printed));
+        prints.write_all(b"one\n").unwrap();
+        prints.write_all(b"two\n").unwrap();
+        drop(prints);
+        let said = |log: &Path| std::fs::read_to_string(log).unwrap_or_default();
+        let until = Instant::now() + Duration::from_secs(20);
+        while said(&last) != "one\ntwo\n" {
+            assert!(Instant::now() < until, "{:?}", said(&last));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!first.exists());
+        let mut how = 0;
+        // SAFETY: a plain system call on a child of this process that nobody else waits for.
+        while unsafe { libc::waitpid(pid, &mut how, libc::WNOHANG) } != pid {
+            assert!(Instant::now() < until, "it stays");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(libc::WIFEXITED(how) && libc::WEXITSTATUS(how) == 0, "{how}");
+    }
 }
