@@ -3,10 +3,11 @@
 
 mod common;
 
+use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -14,19 +15,18 @@ use serde_json::{Value, json};
 
 use common::{DaemonGuard, IsolatedEnv, RpcClient};
 
-/// How long the interpreter of [`slow`] keeps whoever asks for it waiting.
-const SLOW: Duration = Duration::from_millis(1500);
-
 fn local(env: &IsolatedEnv) -> RpcClient {
     let mut client = RpcClient::connect(&env.sock());
     assert!(client.hello().get("result").is_some());
     client
 }
 
-/// A daemon whose Python takes [`SLOW`] to say it is none: so `machines.drivers` takes as long.
-fn slow(env: &IsolatedEnv) -> DaemonGuard {
-    let python: PathBuf = env.tmp.path().join("python3");
-    let text = format!("#!/bin/sh\nsleep {}\nexit 1\n", SLOW.as_secs_f64());
+/// A daemon whose Python says it is none once the pipe given with it is written to, and so
+/// `machines.drivers` is answered no sooner.
+fn slow(env: &IsolatedEnv) -> (DaemonGuard, PathBuf) {
+    let (python, waits) = (env.tmp.path().join("python3"), env.tmp.path().join("waits"));
+    nix::unistd::mkfifo(&waits, nix::sys::stat::Mode::S_IRWXU).unwrap();
+    let text = format!("#!/bin/sh\nread -r _ < '{}'\nexit 1\n", waits.display());
     std::fs::write(&python, text).unwrap();
     std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
     let child: Command = {
@@ -35,7 +35,23 @@ fn slow(env: &IsolatedEnv) -> DaemonGuard {
         command.stdout(Stdio::null()).stderr(Stdio::null());
         command
     };
-    started(env, child)
+    (started(env, child), waits)
+}
+
+/// Opens a pipe once somebody reads it, who waits until it is written to and closed.
+fn read_by_now(pipe: &Path) -> File {
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        let opened = File::options()
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(pipe);
+        match opened {
+            Ok(pipe) => return pipe,
+            Err(why) => assert!(Instant::now() < until, "nobody reads it: {why}"),
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 fn started(env: &IsolatedEnv, mut command: Command) -> DaemonGuard {
@@ -289,9 +305,8 @@ fn a_line_too_long_closes_its_session_alone() {
 #[test]
 fn req_daemon_022_a_slow_call_delays_no_other() {
     let env = IsolatedEnv::new();
-    let _daemon = slow(&env);
+    let (_daemon, waits) = slow(&env);
     let mut client = local(&env);
-    let began = Instant::now();
     client.send_raw(&request("slow", "machines.drivers", json!({})));
     client.send_raw(&request("slow", "hosts.list", json!({})));
     client.send_raw(&request("quick", "hosts.list", json!({})));
@@ -301,7 +316,8 @@ fn req_daemon_022_a_slow_call_delays_no_other() {
     assert_eq!(taken["error"], json!({"code": -32600, "message": why}));
     let quick = client.read_json();
     assert_eq!(quick["id"], "quick", "{quick}");
-    assert!(began.elapsed() < SLOW, "it waited for the slow one");
+    // Which goes on until now.
+    writeln!(read_by_now(&waits)).unwrap();
     let slow = client.read_json();
     assert_eq!(slow["id"], "slow", "{slow}");
     // Answered, its id is free again.
@@ -314,10 +330,13 @@ fn req_daemon_022_a_slow_call_delays_no_other() {
 #[test]
 fn req_daemon_022_a_cancelled_call_is_answered_once() {
     let env = IsolatedEnv::new();
-    let _daemon = slow(&env);
+    let (_daemon, waits) = slow(&env);
     let mut client = local(&env);
     client.send_raw(&request("slow", "machines.drivers", json!({})));
+    let mut waits = read_by_now(&waits);
     client.send_raw(&cancel("slow"));
+    writeln!(waits).unwrap();
+    drop(waits);
     let said = client.read_json();
     assert_eq!(said["id"], "slow", "{said}");
     let given_up = json!({"code": -32800, "message": "The call was cancelled."});
@@ -348,14 +367,16 @@ fn req_daemon_003_a_repeat_waits_for_the_first_and_can_be_given_up() {
     let mut third = local(&env);
     let made = json!({"name": "phone", "idem": "once"});
     first.send_raw(&request("made", "secrets.generate", made.clone()));
-    std::thread::sleep(Duration::from_millis(200));
+    // It is being carried out once it reads them.
+    let mut secrets = read_by_now(&at);
     second.send_raw(&request("again", "secrets.generate", made.clone()));
     third.send_raw(&request("again", "secrets.generate", made));
     third.send_raw(&cancel("again"));
     let given_up = third.read_json();
     let why = "The call was cancelled.";
     assert_eq!(given_up["error"], json!({"code": -32800, "message": why}));
-    std::fs::write(&at, "{}").unwrap();
+    secrets.write_all(b"{}").unwrap();
+    drop(secrets);
     let (first, second) = (first.read_json(), second.read_json());
     let secret = &first["result"]["secret"];
     assert!(secret.is_string(), "{first}");

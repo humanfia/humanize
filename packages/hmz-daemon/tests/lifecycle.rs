@@ -285,9 +285,11 @@ fn req_daemon_015_an_interrupt_after_a_terminate_is_let_be() {
     let mut refused = RpcClient::connect(&env.ingress_sock());
     refused.send_unless_closed("no preamble");
     assert!(refused.is_closed_unanswered());
+    let mut client = local(&env);
     let pid = i64::from(daemon.0.id());
     signals(pid, libc::SIGTERM);
-    std::thread::sleep(Duration::from_millis(200));
+    // Which it is carrying out once it has closed its sessions.
+    assert!(client.is_closed_unanswered());
     assert!(daemon.0.try_wait().unwrap().is_none(), "it did not wait");
     signals(pid, libc::SIGINT);
     assert_eq!(ended(&mut daemon.0, Duration::from_secs(5)).code(), Some(0));
@@ -467,8 +469,12 @@ fn req_daemon_027_it_makes_way_for_a_later_release() {
         let held = client.does("hosts.list", json!({}));
         let runner = held["held"][0]["pid"].as_i64().unwrap();
         drop(client);
-        std::thread::sleep(Duration::from_secs(4));
-        assert_eq!(runs(daemon.pid), !goes, "{release}");
+        if goes {
+            eventually("it makes way", 30, || !runs(daemon.pid));
+        } else {
+            std::thread::sleep(Duration::from_secs(4));
+            assert!(runs(daemon.pid), "{release}");
+        }
         assert!(runs(runner), "its runner went with it");
         // The next one, or the same, holds it.
         let _next = goes.then(|| Detached::start(&env, |_| ()));
