@@ -16,6 +16,8 @@ use super::program::{run, told};
 
 /// How long one command is given. A repository of text files takes seconds.
 const PATIENCE: Duration = Duration::from_secs(60);
+/// How long one is given that has a checkout made, for which a repository is cloned with all it was.
+const CHECKING_OUT: Duration = Duration::from_secs(120);
 
 /// All that git is told of this process's environment: where it and what it runs are, where its
 /// settings are, and how it reaches a host over ssh.
@@ -32,6 +34,10 @@ const TOLD: [&str; 9] = [
 ];
 
 fn git(words: &[&OsStr]) -> Result<String, String> {
+    within(PATIENCE, words)
+}
+
+fn within(patience: Duration, words: &[&OsStr]) -> Result<String, String> {
     let named = words.get(if words[0] == "-C" { 2 } else { 0 });
     let named = named.and_then(|one| one.to_str()).unwrap_or("");
     let mut command = Command::new("git");
@@ -39,14 +45,14 @@ fn git(words: &[&OsStr]) -> Result<String, String> {
         .args(words)
         // Never a prompt for a password nobody is there to type.
         .env("GIT_TERMINAL_PROMPT", "0");
-    let ran = run(&mut command, PATIENCE).map_err(|why| match why.kind() {
+    let ran = run(&mut command, patience).map_err(|why| match why.kind() {
         ErrorKind::NotFound => "git is not installed here, and this is a git repository".to_owned(),
         _ => format!("git could not be run: {}", reason(&why)),
     })?;
     match ran.well {
         None => Err(format!(
             "git {named} took longer than {}s",
-            PATIENCE.as_secs()
+            patience.as_secs()
         )),
         Some(true) => Ok(ran.out),
         Some(false) if ran.err.trim().is_empty() => Err(format!("git {named} failed")),
@@ -177,14 +183,15 @@ pub fn pinned(under: &Path, url: &str, of: Option<&str>) -> Result<PathBuf, Stri
 }
 
 fn checkout(kept: &Path, url: &str, of: &str) -> Result<PathBuf, String> {
-    let holding = Holding::beside(&kept.join("clone"), PATIENCE * 10)?;
+    let holding = Holding::beside(&kept.join("clone"), CHECKING_OUT * 5)?;
     let made = holding.0.join("clone");
     let said = ["clone", "--quiet", "--no-checkout", "--", url];
     let mut said = words(&said);
     said.push(made.as_os_str());
-    git(&said)?;
-    git(&at(&made, &["checkout", "--quiet", "--detach", of, "--"]))?;
-    let commit = git(&at(&made, &["rev-parse", "HEAD"]))?;
+    within(CHECKING_OUT, &said)?;
+    let said = ["checkout", "--quiet", "--detach", of, "--"];
+    within(CHECKING_OUT, &at(&made, &said))?;
+    let commit = within(CHECKING_OUT, &at(&made, &["rev-parse", "HEAD"]))?;
     let at = kept.join(commit.trim());
     match fs::rename(&made, &at) {
         // Another process made the same meanwhile.
@@ -197,13 +204,13 @@ fn checkout(kept: &Path, url: &str, of: &str) -> Result<PathBuf, String> {
 fn stands_at(url: &str, of: Option<&str>) -> Result<Option<String>, String> {
     let of = of.unwrap_or("HEAD");
     // Every ref whose last parts are these is answered with, so that the one meant is looked for,
-    // in the order git takes a name.
+    // a branch before a tag, as a clone of it takes a name.
     // The commit of an annotated tag has a name of its own, which its tag's does not match.
     let peeled = format!("{of}^{{}}");
-    let said = git(&words(&["ls-remote", "--", url, of, &peeled]))?;
+    let said = within(CHECKING_OUT, &words(&["ls-remote", "--", url, of, &peeled]))?;
     let lines = said.lines().filter_map(|line| line.split_once('\t'));
     let lines: BTreeMap<&str, &str> = lines.map(|(commit, name)| (name, commit)).collect();
-    let mut named = ["", "refs/", "refs/tags/", "refs/heads/"]
+    let mut named = ["", "refs/", "refs/heads/", "refs/tags/"]
         .into_iter()
         .map(|under| format!("{under}{of}"));
     let commit = named.find_map(|name| {
@@ -349,12 +356,35 @@ pub mod tests {
             let at = pinned(&under, &theirs.url(), Some(of)).unwrap();
             assert!(at.ends_with(commit), "{of}");
         }
+        // A branch before a tag of its name, as git's own clone takes it.
+        theirs.git(&["branch", "both", &first]);
+        theirs.git(&["branch", "again", &first]);
+        theirs.git(&["tag", "both", &third]);
+        theirs.git(&["tag", "-a", "-m", "x", "again", &third]);
+        for of in ["both", "again"] {
+            let at = pinned(&under, &theirs.url(), Some(of)).unwrap();
+            assert!(at.ends_with(&first), "{of}");
+        }
         pinned(&under, &theirs.url(), Some("none")).unwrap_err();
         // Kept already, so that nothing is asked of a repository that is gone.
         fs::remove_dir_all(&theirs.0).unwrap();
         let again = pinned(&under, &theirs.url(), Some(&first)).unwrap();
         assert!(again.join("mark").is_file());
         assert_eq!(kept(&under, &theirs.url(), "../x"), None);
+    }
+
+    /// A checkout is given the 120 s Python gives each of its commands, and what is said of one
+    /// that took longer is how long it had.
+    #[test]
+    fn a_command_has_as_long_as_it_is_given() {
+        assert_eq!((PATIENCE.as_secs(), CHECKING_OUT.as_secs()), (60, 120));
+        let slow = ["-c", "alias.slow=!sleep 2", "slow"];
+        let why = within(Duration::from_secs(1), &words(&slow)).unwrap_err();
+        assert!(why.ends_with("took longer than 1s"), "{why}");
+        assert_eq!(
+            within(Duration::from_secs(60), &words(&slow)),
+            Ok(String::new())
+        );
     }
 
     #[test]
