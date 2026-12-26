@@ -465,6 +465,49 @@ async fn req_daemon_026_the_next_daemon_settles_and_kills_nobody() {
     assert!(record.exists(), "the one that has the slot is let be");
 }
 
+/// REQ-DAEMON-049, schemas/runner-record.schema.json: the record of a dead runner says that its
+/// group was killed for as long as its runs are not settled, and nothing is sent to the group of
+/// one that says so, whose runs are settled all the same.
+#[tokio::test]
+async fn req_daemon_049_the_group_of_a_dead_runner_is_killed_once() {
+    let schema = include_str!("../../../../protocol/daemon/schemas/runner-record.schema.json");
+    let schema = serde_json::from_str(schema).unwrap();
+    let daemon = Daemon::new();
+    let settled = Arc::new(Settled::default());
+    daemon.hosts().settled_by(settled.clone());
+    *lock(&settled.fails) = usize::MAX;
+    let (pid, mut first) = leaderless();
+    let mut said = left("running", Value::Null);
+    said["pid"] = json!(pid);
+    let (record, _) = daemon.record("", &said);
+    daemon.hosts().settles(&record).await.unwrap();
+    assert!(!first.wait().unwrap().success());
+    said["group_killed"] = json!(true);
+    let kept = kept(&daemon.app.places.machine.join("hosts"));
+    assert_eq!(kept, [said.clone()]);
+    if let Err(why) = jsonschema::draft202012::validate(&schema, &kept[0]) {
+        panic!("{why}: {}", kept[0]);
+    }
+    daemon.hosts().release_all();
+
+    // As it is left where that daemon ended at once: still in its slot. The group is another's.
+    let (pid, mut other) = leaderless();
+    said["pid"] = json!(pid);
+    let (record, _) = daemon.record("", &said);
+    let next = DaemonApp::new(daemon.app.places.clone());
+    let took = Arc::new(Settled::default());
+    next.hosts.settled_by(took.clone());
+    assert!(next.hosts.settles(&record).await.unwrap());
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let spared = other.try_wait().unwrap().is_none();
+    let _ = other.kill();
+    other.wait().unwrap();
+    assert!(spared, "it is killed for another");
+    let took: Vec<_> = lock(&took.all).iter().map(|one| one.pid).collect();
+    assert_eq!(took, [Some(pid)]);
+    assert!(!record.exists());
+}
+
 /// A process group whose leader has ended, and the one program left in it.
 fn leaderless() -> (u32, std::process::Child) {
     let mut leader = std::process::Command::new("true")

@@ -22,7 +22,7 @@ use tokio::time::{Instant, timeout_at};
 use super::{Hosted, Hosts, Left, REDIALLING};
 use crate::epic::{self, under};
 use crate::lifecycle::logs;
-use crate::places::{ensure_private_dir, temporary};
+use crate::places::{atomic_write, ensure_private_dir, temporary};
 use crate::plugins;
 use crate::rpc::RpcError;
 use crate::session::lock;
@@ -368,7 +368,7 @@ impl Hosts {
         if !record.exists() {
             return Ok(true);
         }
-        let said = recorded(record);
+        let mut said = recorded(record);
         let well = said["state"] == "ended" && said["status"] == json!(0);
         let whose = (
             record.to_owned(),
@@ -379,8 +379,17 @@ impl Hosts {
         let first = lock(&self.state).settled.insert(whose.clone());
         if let Some(left) = left_by(&said).filter(|_| first && !well) {
             let pid = left.pid.and_then(|pid| i32::try_from(pid).ok());
-            if let Some(pid) = pid.filter(|_| !before_boot(&said["started"])) {
+            let killed = said["group_killed"] == json!(true) || before_boot(&said["started"]);
+            if let Some(pid) = pid.filter(|_| !killed) {
                 kills_left(pid).await;
+                // Before anything else is waited for: this daemon may be gone the next moment, and
+                // by the time of another the number may be any program's.
+                said["group_killed"] = json!(true);
+                if let Err(why) = atomic_write(record, format!("{said}\n").as_bytes(), 0o600) {
+                    logs(format_args!(
+                        "the record of a dead runner does not say that its group was killed: {why:#}"
+                    ));
+                }
             }
             let aside = self.aside(&left);
             let aside = fs::rename(record, &aside).is_ok().then_some(aside);
