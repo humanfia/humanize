@@ -120,6 +120,32 @@ async fn a_worktree_here_is_dead_as_closing_is_over() {
     soon(env.close()).await;
 
     assert!(is_gone(pid));
+    // Nor is one left that git keeps for good, as one still being made.
+    let kept = fs::read_dir(work.join(".git/worktrees"));
+    assert_eq!(kept.map_or(0, Iterator::count), 0);
+}
+
+/// A run stopped as it rewinds leaves the repository as one git goes on in.
+#[tokio::test]
+async fn a_rewind_here_leaves_no_lock_behind() {
+    let (home, env) = here().await;
+    let work = home.work();
+    git(&work, &["init", "-q"]);
+    fs::write(work.join(".gitattributes"), "file filter=slow\n").unwrap();
+    fs::write(work.join("file"), "held").unwrap();
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-qm", "one"]);
+    fs::write(work.join("file"), "changed").unwrap();
+    let pid = work.with_file_name("pid");
+    let slow = format!("{LEADS} >'{}'; exec sleep 60", pid.display());
+    git(&work, &["config", "filter.slow.smudge", &slow]);
+
+    let pid = gives_up(env.rewind("HEAD", true), home.pid("../pid")).await;
+    soon(env.close()).await;
+
+    assert!(is_gone(pid));
+    assert!(!work.join(".git/index.lock").exists());
+    git(&work, &["add", "."]);
 }
 
 /// One is made of a linked worktree, whose repository has git wait on a pipe nobody writes to.

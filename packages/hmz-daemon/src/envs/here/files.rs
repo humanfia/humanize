@@ -35,8 +35,18 @@ impl<F: Fn()> Drop for Passing<F> {
     }
 }
 
+/// Closes a file that was written, for what a network file system says only then: that there was
+/// no room for what it took.
+fn closed(file: File) -> io::Result<()> {
+    Ok(nix::unistd::close(file)?)
+}
+
 /// Replaces a file whole: written beside it and renamed over it, with its mode kept.
 pub fn write(path: &Path, data: &[u8]) -> io::Result<()> {
+    replaces(path, data, closed)
+}
+
+fn replaces(path: &Path, data: &[u8], closes: fn(File) -> io::Result<()>) -> io::Result<()> {
     let path = if path.is_symlink() {
         resolved(path)?
     } else {
@@ -65,6 +75,7 @@ pub fn write(path: &Path, data: &[u8]) -> io::Result<()> {
     if let Some(was) = was {
         out.set_permissions(Permissions::from_mode(was))?;
     }
+    closes(out)?;
     fs::rename(&beside, &path)?;
     passing.0 = None;
     Ok(())
@@ -121,6 +132,15 @@ pub fn read_beneath(root: &str, path: &str) -> io::Result<Vec<u8>> {
 /// Replaces a file under a workspace whole, beneath it: written beside where it lands in the
 /// directory held open, and renamed over it there, with its mode kept.
 pub fn write_beneath(root: &str, path: &str, data: &[u8]) -> io::Result<()> {
+    replaces_beneath(root, path, data, closed)
+}
+
+fn replaces_beneath(
+    root: &str,
+    path: &str,
+    data: &[u8],
+    closes: fn(File) -> io::Result<()>,
+) -> io::Result<()> {
     let (at, name) = reach(root, path, Last::Land)?;
     let was = mode_of(at.as_fd(), &name)?;
     let beside = temporary();
@@ -135,6 +155,7 @@ pub fn write_beneath(root: &str, path: &str, data: &[u8]) -> io::Result<()> {
     if let Some(was) = was {
         fchmod(&out, was)?;
     }
+    closes(out)?;
     renameat(&at, beside.as_str(), &at, name.as_os_str())?;
     passing.0 = None;
     Ok(())
@@ -254,4 +275,32 @@ pub fn list(path: &Path) -> io::Result<Vec<Entry>> {
         }
     }
     Ok(held)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a file held is still there where what replaces it could not be kept
+    /// whole, which a full network file system says no sooner than as the file is closed.
+    #[test]
+    fn a_file_not_kept_as_it_was_closed_replaces_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let at = root.path().join("file");
+        fs::write(&at, "held").unwrap();
+        let full: fn(File) -> io::Result<()> = |_| Err(Errno::EDQUOT.into());
+        let (dir, path) = (root.path().to_str().unwrap(), at.to_str().unwrap());
+
+        for done in [
+            replaces(&at, b"new", full),
+            replaces_beneath(dir, path, b"new", full),
+        ] {
+            let why = done.unwrap_err();
+            assert_eq!(why.raw_os_error(), Some(Errno::EDQUOT as i32));
+            assert_eq!(fs::read(&at).unwrap(), b"held");
+            assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+        }
+        write(&at, b"new").unwrap();
+        assert_eq!(fs::read(&at).unwrap(), b"new");
+    }
 }
