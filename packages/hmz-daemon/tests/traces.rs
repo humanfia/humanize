@@ -501,8 +501,10 @@ fn an_epics_timeline_and_its_spans() {
 fn an_epic_that_cannot_be_read_is_not_traced() {
     let home = Home::new();
     let mut client = home.client();
+    // Longer than any file may be named, so that none of it can be there unread.
+    let long = "x".repeat(300);
     for method in ["runs.trace", "runs.traced", "runs.timeline"] {
-        for name in ["none", "../x", ".hidden", ""] {
+        for name in ["none", "../x", ".hidden", "", &long] {
             let said = client.call(method, json!({"name": name}));
             assert_eq!(said["error"]["code"], 404, "{said}");
             assert_eq!(

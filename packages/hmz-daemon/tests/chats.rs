@@ -672,14 +672,14 @@ fn req_daemon_001_chats_are_listed_renamed_and_archived() {
     assert_eq!(row["archived"], json!(false));
 
     for method in ["get", "archive", "unarchive", "fork", "delete", "backup"] {
-        let said = home
-            .client()
-            .call(&format!("chat.{method}"), json!({"chat": "none"}));
-        assert_eq!(
-            refused(&said),
-            (404, "There is no chat none.".to_owned()),
-            "{method}"
-        );
+        // The second is longer than any file may be named, so that none can be there unread.
+        for name in ["none", &"x".repeat(300)] {
+            let said = home
+                .client()
+                .call(&format!("chat.{method}"), json!({"chat": name}));
+            let none = (404, format!("There is no chat {name}."));
+            assert_eq!(refused(&said), none, "{method}");
+        }
     }
 }
 
