@@ -266,6 +266,21 @@ def test_doctor_unreachable_target_exits_3(
     assert said["harnesses"]["status"] == said["env-drivers"]["status"] == "warn"
 
 
+@pytest.mark.usefixtures("controller")
+@pytest.mark.parametrize("argv", [(), ("-t", "local")], ids=["default", "asked"])
+def test_doctor_exits_1_where_this_machine_s_controller_is_not_reached(
+    argv: tuple[str, ...],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """hmz-doctor(1): 3 is for a remote target; here a required check failed."""
+    monkeypatch.setattr(
+        "hmz.sdk.client.Client.local",
+        mock.Mock(side_effect=OSError("connection refused")),
+    )
+    assert _checks(capsys, *argv, status=1)["controller"]["status"] == "fail"
+
+
 def test_connector_list_and_dispatch(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
