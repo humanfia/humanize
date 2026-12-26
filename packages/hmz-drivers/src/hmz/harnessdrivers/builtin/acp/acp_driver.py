@@ -15,8 +15,12 @@ is refused for want of a command to start, and a CLI is added under the name it 
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from hmz.harnessdrivers import UNSAID, Profile
-from hmz.harnessdrivers.engine import AcpAgent, AcpAgentConfig
+
+if TYPE_CHECKING:
+    from hmz.harnessdrivers.engine import AcpAgent, AcpAgentConfig
 
 __all__ = ["PROFILE", "AcpDriver"]
 
@@ -41,5 +45,17 @@ class AcpDriver:
     """The harness driver its `hmz.toml` names: the protocol's profile, agent and config."""
 
     profile = PROFILE
-    agent = AcpAgent
-    config = AcpAgentConfig
+
+    @property
+    def agent(self) -> type[AcpAgent]:
+        """The class driving it, imported with the engine it is written on."""
+        from hmz.harnessdrivers.engine import AcpAgent
+
+        return AcpAgent
+
+    @property
+    def config(self) -> type[AcpAgentConfig]:
+        """What that is built from."""
+        from hmz.harnessdrivers.engine import AcpAgentConfig
+
+        return AcpAgentConfig

@@ -174,7 +174,7 @@ fn req_daemon_016_a_chat_from_start_to_end() {
     assert_eq!(chat.hears("text")["text"], json!("hello"));
     let result = chat.hears("result");
     assert_eq!(result["text"], json!("hello"), "{result}");
-    assert_eq!(result["spent"], json!({"input": 10, "output": 3}));
+    assert_eq!(result["spent"], json!({"input": 10.0, "output": 3.0}));
     chat.hears("ends");
     chat.between();
 

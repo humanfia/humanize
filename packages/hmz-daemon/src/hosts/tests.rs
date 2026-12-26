@@ -967,6 +967,28 @@ impl Serve for Closing {
     }
 }
 
+/// REQ-DAEMON-026: once a stop of a host is answered, nobody attaches to it any more, though it
+/// has yet to hear of it.
+#[tokio::test]
+async fn req_daemon_026_nobody_attaches_to_a_host_told_to_stop() {
+    let daemon = Daemon::new();
+    let (_runner, mut asked) = daemon.dials("", "9999.0");
+    let (_session, client, _told) = daemon.session(None);
+    let hello = json!({"protocol": "4.16.0", "client": {"name": "one", "kind": "cli"}});
+    client.call("session.hello", hello).await.unwrap();
+    let at = json!({"workspace": "/work", "slot": ""});
+    client.call("hosts.stop", at.clone()).await.unwrap();
+    match client.call("epic.attach", at).await {
+        Err(hmz_wire::peer::CallError::Refused(why)) => {
+            assert_eq!((why.code, &*why.message), (409, "this host has closed"));
+        }
+        said => panic!("it is refused, not {said:?}"),
+    }
+    while let Ok((method, _)) = asked.try_recv() {
+        assert_ne!(method, "attach");
+    }
+}
+
 /// REQ-DAEMON-026: `hosts.stop` answers first, and then the host closes: once for one `idem`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn req_daemon_026_a_stop_is_answered_before_the_host_closes() {

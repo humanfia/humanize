@@ -10,14 +10,16 @@ mod sessions;
 mod turns;
 mod walks;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use hmz_wire::flow::{Hook as HookKind, Moment, Verdict};
-use hmz_wire::harness::{Account, Owner, Preset, Usage as Tokens};
+use hmz_wire::harness::{
+    Account, Anchor, HarnessAt, Owner, PlacedHarness, Preset, Usage as Tokens,
+};
 use serde_json::json;
 
 use super::*;
@@ -26,7 +28,7 @@ use crate::seam::agent::{
 };
 use crate::seam::fake::{FakeClock, FakeRecord, Heard, Spent, placed};
 use crate::seam::money::{Counting, Usage};
-use crate::seam::reach::{Again, Offered, Quote, Step, Walk};
+use crate::seam::reach::{Again, Offered, Quote, Reached, Step, Walk};
 use crate::session::lock;
 
 /// A nous written ahead: where each root is walked, and what is done of each fault.
@@ -64,13 +66,31 @@ impl Walk for Walks {
 /// What reads one book, whatever is asked of it.
 struct Held(Arc<Book>);
 
-#[async_trait]
 impl Books for Held {
-    async fn read(&self, _: &[String]) -> Result<Arc<dyn Nous>, Failure> {
+    fn read(&self) -> Result<Arc<dyn Nous>, Failure> {
         Ok(self.0.clone())
     }
 }
 
+impl Book {
+    fn reaches(&self, root: &str) -> Result<Vec<Reached>, Failure> {
+        let steps = self.roots.get(root).cloned().unwrap_or_default();
+        let routes = steps.into_iter().filter_map(|one| match one {
+            Step::Take(route) => Some(Reached {
+                route,
+                unsaid: false,
+            }),
+            _ => None,
+        });
+        let routes: Vec<_> = routes.collect();
+        if routes.is_empty() && !root.contains('/') {
+            return Err(bad(format!("there is no nous {root}")));
+        }
+        Ok(routes)
+    }
+}
+
+#[async_trait]
 impl Nous for Book {
     fn walk(&self, root: &str) -> Result<Box<dyn Walk>, Failure> {
         let steps = self.roots.get(root).cloned();
@@ -82,17 +102,17 @@ impl Nous for Book {
             again: self.again.clone(),
         }))
     }
-    fn routes(&self, root: &str) -> Result<Vec<Route>, Failure> {
-        let steps = self.roots.get(root).cloned().unwrap_or_default();
-        let routes = steps.into_iter().filter_map(|one| match one {
-            Step::Take(route) => Some(route),
+    async fn routes(&self, roots: &[String]) -> Vec<Result<Vec<Reached>, Failure>> {
+        roots.iter().map(|root| self.reaches(root)).collect()
+    }
+    fn entry(&self, root: &str) -> Result<Route, Failure> {
+        let taken = self.roots.get(root).into_iter().flatten();
+        let mut taken = taken.filter_map(|one| match one {
+            Step::Take(route) => Some(route.clone()),
             _ => None,
         });
-        let routes: Vec<_> = routes.collect();
-        if routes.is_empty() && !root.contains('/') {
-            return Err(bad(format!("there is no nous {root}")));
-        }
-        Ok(routes)
+        let first = taken.next();
+        first.ok_or_else(|| bad(format!("there is no nous {root}")))
     }
 }
 

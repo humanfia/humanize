@@ -4,10 +4,10 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, Weak};
 
 use async_trait::async_trait;
-use hmz_wire::harness::ErrorKind;
+use hmz_wire::harness::{AgentCheckResult, ErrorKind};
 
-use super::plan::Who;
-use super::seat::{Seat, absent, session_error};
+use super::plan::{Plan, Who};
+use super::seat::{Seat, absent, ran_at, session_error};
 use super::session::Talk;
 use super::walk::admits;
 use crate::seam::Failure;
@@ -24,6 +24,18 @@ pub(super) struct Driver {
 
 fn unserved(why: String) -> Failure {
     Failure::new(ErrorKind::UnsupportedOperation.as_str(), why)
+}
+
+/// The kinds of token the CLI of a harness of Humanize's own counts, sorted. The contract has no
+/// driver say which its CLI does, so that nothing is said of any other's.
+fn counts(harness: &str) -> &'static [&'static str] {
+    match harness {
+        "agy" => &["cache_read", "input", "output", "reasoning"],
+        "mimo" | "opencode" => &["cache_read", "cache_write", "input", "output", "reasoning"],
+        "claude" | "codex" | "cursor-agent" | "devin" | "dsh" | "grok" | "kimi" | "litellm"
+        | "mcode" | "omp" | "pi" | "qwen" => &["cache_read", "cache_write", "input", "output"],
+        _ => &[],
+    }
 }
 
 /// Whether two placements are on one machine.
@@ -48,6 +60,11 @@ impl Driver {
             return all(&lock(&self.who.harnesses.open));
         }
         lock(&self.open).as_ref().map(all).unwrap_or_default()
+    }
+
+    async fn admitted(&self, at: &Plan, asked: &Admission) -> Result<AgentCheckResult, Failure> {
+        let effort = self.who.rung(at, &at.effort, None).await;
+        admits(&self.who, at, (&at.model, &effort), asked).await
     }
 
     /// The conversation a fork of a session goes on from, where there can be one there.
@@ -141,13 +158,10 @@ impl AgentDriver for Driver {
     }
 
     async fn check(&self, asked: &Admission) -> Result<Vec<Admitted>, Failure> {
-        let mut said = Vec::new();
-        for route in self.who.routes().await? {
-            let answer = match self.who.plan(&route).await {
-                Some(plan) => {
-                    let effort = self.who.rung(&plan, None).await;
-                    admits(&self.who, &plan, (&plan.model, &effort), asked).await
-                }
+        let mut said = vec![self.starts(asked).await?];
+        for (route, plan) in self.who.others().await? {
+            let answer = match plan {
+                Some(plan) => self.admitted(&plan, asked).await,
                 None => {
                     let why = format!("nothing here can take a turn at {}", route.nous);
                     let why = Failure::new(ErrorKind::HarnessMissing.as_str(), why);
@@ -160,6 +174,14 @@ impl AgentDriver for Driver {
             });
         }
         Ok(said)
+    }
+
+    async fn starts(&self, asked: &Admission) -> Result<Admitted, Failure> {
+        let own = &self.who.own;
+        Ok(Admitted {
+            route: own.route(),
+            said: self.admitted(own, asked).await,
+        })
     }
 
     async fn open(&self, mut opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
@@ -199,13 +221,12 @@ impl AgentDriver for Driver {
             cli: own.harness.clone(),
             model: own.model.clone(),
             provider: own.provider.clone(),
-            // The contract has no driver say which kinds of token its CLI counts.
-            counts: Vec::new(),
+            counts: counts(harness).iter().map(|&one| one.to_owned()).collect(),
             forks: own.forks(),
             kept: super::kept(&opening.sessions)
                 .map_or(String::new(), |one| super::said(&one.join(&own.harness))),
             placement: Some(opening.placement.clone()),
-            harness: String::new(),
+            harness: ran_at(&opening.placement.wire, None),
             permission: Some(opening.permission.clone()),
         };
         let watch = opening.watch.clone();

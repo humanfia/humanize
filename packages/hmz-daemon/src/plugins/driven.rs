@@ -3,7 +3,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use hmz_wire::harness::DriverInfo;
+use hmz_wire::harness::{DriverInfo, ErrorKind};
 
 use super::Python;
 use super::drivers::Drivers;
@@ -15,15 +15,27 @@ use crate::places::Places;
 /// Why a harness driver cannot be used.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unusable {
+    /// It is still getting ready to say what it is.
+    Pending(String),
     /// What it depends on is not installed.
     Unready(String),
+    /// Its process went, or was not started, for nothing that is wrong with its package.
+    Dropped(String),
     /// It will not load, or is not what its package says.
     Refused(String),
 }
 
+impl Unusable {
+    /// Whether it may be used the next time.
+    pub fn passes(&self) -> bool {
+        !matches!(self, Self::Refused(_))
+    }
+}
+
 impl fmt::Display for Unusable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (Self::Unready(why) | Self::Refused(why)) = self;
+        let (Self::Pending(why) | Self::Unready(why) | Self::Dropped(why) | Self::Refused(why)) =
+            self;
         f.write_str(why)
     }
 }
@@ -53,11 +65,12 @@ impl Drivers {
         behind: impl IntoIterator<Item = &'a Driver>,
         python: &Result<Python, String>,
     ) -> (&'a Driver, Result<Arc<DriverInfo>, Unusable>) {
-        let why = match self.profiled(places, nearest, python).await {
-            Err(Unusable::Refused(why)) => why,
+        let refused = match self.profiled(places, nearest, python).await {
+            Err(why @ (Unusable::Refused(_) | Unusable::Dropped(_))) => why,
             said => return (nearest, said),
         };
         let mut waits = None;
+        let mut went = None;
         let mut loads = None;
         for one in behind {
             match self.profiled(places, one, python).await {
@@ -65,15 +78,21 @@ impl Drivers {
                     loads = Some((one, Ok(info)));
                     break;
                 }
-                Err(why @ Unusable::Unready(_)) => {
+                Err(why @ (Unusable::Pending(_) | Unusable::Unready(_))) => {
                     waits.get_or_insert((one, Err(why)));
+                }
+                Err(why @ Unusable::Dropped(_)) => {
+                    went.get_or_insert((one, Err(why)));
                 }
                 Err(Unusable::Refused(_)) => {}
             }
         }
-        let Some((one, said)) = loads.or(waits) else {
-            return (nearest, Err(Unusable::Refused(why)));
+        // One that may load the next time is better than one that never will.
+        let went = went.filter(|_| !refused.passes());
+        let Some((one, said)) = loads.or(waits).or(went) else {
+            return (nearest, Err(refused));
         };
+        let why = refused.to_string();
         if self.fell_back(&nearest.plugin.root, &why) {
             let (at, behind) = (nearest.at.display(), one.at.display());
             let (id, whose) = (nearest.id(), &one.plugin.origin);
@@ -111,11 +130,17 @@ impl Drivers {
             )));
         }
         let said = self.info(&one.plugin).await;
-        let said = said.map_err(|failed| Unusable::Refused(failed.message))?;
+        let said = said.map_err(|failed| {
+            if failed.kind == ErrorKind::HarnessUnrecoverable.as_str() {
+                Unusable::Refused(failed.message)
+            } else {
+                Unusable::Dropped(failed.message)
+            }
+        })?;
         let Some(info) = said else {
             let id = &manifest.id;
             let why = format!("the harness driver {id} is still getting ready to be used");
-            return Err(Unusable::Unready(why));
+            return Err(Unusable::Pending(why));
         };
         let refused = |why: String| {
             Unusable::Refused(match manifest.object() {

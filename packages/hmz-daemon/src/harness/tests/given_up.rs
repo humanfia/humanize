@@ -341,22 +341,80 @@ async fn req_hrndrv_014_a_session_given_up_as_it_opens_is_closed() {
     assert_eq!(ids("session.open").len(), 3);
 }
 
-/// REQ-DAEMON-016: a driver whose turn does not stop has its input ended, and is left to end what
-/// it runs, before it is killed.
+/// Has a turn go on for ever, and cuts it off: until its driver is no longer waited for.
+async fn stuck(
+    bench: &Bench,
+    session: &Arc<dyn AgentSession>,
+) -> tokio::task::JoinHandle<Result<Answer, Failure>> {
+    let ended = bench.package("double").join("ended");
+    let _ = std::fs::remove_file(&ended);
+    let before = bench.asked("double", "rpc.cancel").len();
+    let stuck = does(json!([{"say": "at it"}, {"stuck": 1}]));
+    let taken = bench.takes(session, asks(&stuck), "text").await;
+    session.interrupt();
+    let cancelled = || bench.asked("double", "rpc.cancel").len() > before;
+    waited("turn being cut off", cancelled).await;
+    passes(61).await;
+    waited("end of its input", || ended.exists()).await;
+    taken
+}
+
+/// Has that many seconds be over for whoever waits.
+async fn passes(seconds: u64) {
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(seconds)).await;
+    tokio::time::resume();
+}
+
+fn is_there(bench: &Bench) -> bool {
+    let pid = std::fs::read_to_string(bench.package("double").join("pid")).unwrap();
+    // SAFETY: a plain system call, which signals nothing.
+    unsafe { libc::kill(pid.parse().unwrap(), 0) == 0 }
+}
+
+/// REQ-DAEMON-016: a driver whose turn does not stop has its input ended, and is left the time its
+/// host takes to end what it runs before it is killed.
 #[tokio::test]
 async fn req_daemon_016_a_driver_that_will_not_stop_ends_what_it_runs() {
     let bench = Bench::new();
+    let lingers = bench.package("double").join("lingers");
+    std::fs::write(&lingers, "").unwrap();
     let session = bench.session().await;
-    let stuck = does(json!([{"say": "at it"}, {"stuck": 1}]));
-    let taken = bench.takes(&session, asks(&stuck), "text").await;
-    session.interrupt();
-    let cancelled = || !bench.asked("double", "rpc.cancel").is_empty();
-    waited("turn being cut off", cancelled).await;
-    tokio::time::pause();
-    tokio::time::advance(Duration::from_secs(61)).await;
-    tokio::time::resume();
+    let taken = stuck(&bench, &session).await;
+    // A host kills what it runs 12 seconds after its input ended.
+    passes(15).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(is_there(&bench) && !taken.is_finished());
+    std::fs::remove_file(&lingers).unwrap();
     assert_eq!(why(taken.await.unwrap()).1, "the turn was interrupted");
     assert_eq!(bench.spent().counting, Counting::Unknown);
-    assert!(bench.package("double").join("ended").exists());
     assert_eq!(bench.turn(&session, "echo on").await, text("on"));
+
+    std::fs::write(&lingers, "").unwrap();
+    let taken = stuck(&bench, &session).await;
+    passes(21).await;
+    assert_eq!(why(taken.await.unwrap()).1, "the turn was interrupted");
+    assert!(!is_there(&bench));
+}
+
+/// No process of a package is started beside one of it that is being ended: its sessions, which go
+/// on in the new one, are still had in the old.
+#[tokio::test]
+async fn a_driver_being_ended_is_waited_for() {
+    let bench = Bench::new();
+    let lingers = bench.package("double").join("lingers");
+    std::fs::write(&lingers, "").unwrap();
+    let agent = bench.agent("double/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    let other = agent.open(bench.opening()).await.unwrap();
+    assert_eq!(bench.turn(&other, "echo a").await, text("a"));
+    let taken = stuck(&bench, &session).await;
+    let mut goes_on = Box::pin(other.turn(asks("echo b"), bench.spent.clone()));
+    let early = tokio::time::timeout(Duration::from_millis(500), &mut goes_on).await;
+    assert!(early.is_err(), "{early:?}");
+    assert_eq!(bench.asked("double", "driver.hello").len(), 1);
+    std::fs::remove_file(&lingers).unwrap();
+    assert_eq!(goes_on.await, text("b"));
+    assert_eq!(bench.asked("double", "driver.hello").len(), 2);
+    assert_eq!(why(taken.await.unwrap()).1, "the turn was interrupted");
 }

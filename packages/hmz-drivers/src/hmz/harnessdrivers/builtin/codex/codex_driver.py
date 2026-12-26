@@ -33,8 +33,6 @@ from hmz.harnessdrivers import (
 from hmz.harnessdrivers.engine import loaded, rungs
 
 from . import runtime, traces
-from .agent import CodexAgent
-from .config import CodexAgentConfig
 from .profile import PROFILE
 
 if TYPE_CHECKING:
@@ -42,6 +40,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from hmz.harnessdrivers.engine import AgentConfig, Session
+
+    from .agent import CodexAgent
+    from .config import CodexAgentConfig
 
 __all__ = ["ASKING_FEATURE", "UNTRUSTED", "CodexDriver"]
 
@@ -286,8 +287,20 @@ class CodexDriver:
     """The harness driver its `hmz.toml` names: Codex, and everything else said of it."""
 
     profile = PROFILE
-    agent = CodexAgent
-    config = CodexAgentConfig
+
+    @property
+    def agent(self) -> type[CodexAgent]:
+        """The class driving it, imported with the engine it is written on."""
+        from .agent import CodexAgent
+
+        return CodexAgent
+
+    @property
+    def config(self) -> type[CodexAgentConfig]:
+        """What that is built from."""
+        from .config import CodexAgentConfig
+
+        return CodexAgentConfig
 
     def listing(self) -> Listing:
         """How Codex is asked which models it runs: `codex debug models`."""

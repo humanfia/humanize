@@ -50,6 +50,46 @@ impl Running {
     }
 }
 
+/// Why a process was not started.
+#[derive(Debug)]
+pub struct Unstarted {
+    pub why: String,
+    /// Whether it may be the next time: the machine was short of something.
+    pub passes: bool,
+}
+
+impl From<String> for Unstarted {
+    fn from(why: String) -> Self {
+        Self { why, passes: false }
+    }
+}
+
+impl From<Unstarted> for String {
+    fn from(one: Unstarted) -> Self {
+        one.why
+    }
+}
+
+/// Whether a program that was not started is not there, or is none that this machine runs.
+fn is_none_to_run(why: &io::Error) -> bool {
+    let Some(code) = why.raw_os_error() else {
+        return true;
+    };
+    [
+        libc::ENOENT,
+        libc::EACCES,
+        libc::EPERM,
+        libc::ENOEXEC,
+        libc::ENOTDIR,
+        libc::EISDIR,
+        libc::ELOOP,
+        libc::ENAMETOOLONG,
+        libc::EINVAL,
+        libc::E2BIG,
+    ]
+    .contains(&code)
+}
+
 impl Process {
     /// How long the process of a harness driver whose standard input ended is given to end what it
     /// runs and go. That of an env driver that opened machines has as long as it takes: ended
@@ -57,7 +97,7 @@ impl Process {
     pub const ENDING: Duration = Duration::from_secs(20);
 
     /// Starts the process of a driver, `serve` carrying out what it asks. Nothing is said yet.
-    pub fn start(plugin: &DiscoveredPlugin, serve: Arc<dyn Serve>) -> Result<Self, String> {
+    pub fn start(plugin: &DiscoveredPlugin, serve: Arc<dyn Serve>) -> Result<Self, Unstarted> {
         let id = plugin.manifest.id.clone();
         let launch = launch(plugin)?;
         let mut command = Command::new(&launch.program);
@@ -79,10 +119,16 @@ impl Process {
         }
         let mut child = command.spawn().map_err(|why| {
             let program = launch.program.display();
-            format!("The driver {id} cannot be started: {program}: {why}")
+            Unstarted {
+                passes: !is_none_to_run(&why),
+                why: format!("The driver {id} cannot be started: {program}: {why}"),
+            }
         })?;
         let pid = child.id().and_then(|one| i32::try_from(one).ok());
-        let pid = pid.ok_or_else(|| format!("The driver {id} ended as it was started."))?;
+        let pid = pid.ok_or_else(|| Unstarted {
+            why: format!("The driver {id} ended as it was started."),
+            passes: true,
+        })?;
         let to = child.stdin.take().expect("piped");
         let from = child.stdout.take().expect("piped");
         let peer = Peer::new(from, to, PeerConfig::DRIVER, serve);
@@ -261,5 +307,28 @@ mod tests {
             unsafe { libc::kill(one, libc::SIGKILL) };
         }
         assert!(went, "what it started goes on");
+    }
+
+    /// A machine short of something may start the program the next time.
+    #[test]
+    fn a_program_that_is_there_may_be_started_later() {
+        for code in [
+            libc::EAGAIN,
+            libc::ENOMEM,
+            libc::EMFILE,
+            libc::ENFILE,
+            libc::ETXTBSY,
+        ] {
+            assert!(
+                !is_none_to_run(&io::Error::from_raw_os_error(code)),
+                "{code}"
+            );
+        }
+        for code in [libc::ENOENT, libc::EACCES, libc::ENOEXEC] {
+            assert!(
+                is_none_to_run(&io::Error::from_raw_os_error(code)),
+                "{code}"
+            );
+        }
     }
 }

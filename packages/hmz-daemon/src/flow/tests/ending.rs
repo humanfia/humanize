@@ -357,6 +357,7 @@ async fn a_bring_up_that_hangs_is_cut_short_and_leaves_nothing_open() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bring_up_that_fails_closes_what_came_up() {
     let mut bench = Bench::new(json!({
+        "agents": [agent("worker", json!(null))],
         "envs": [
             env("other", &[], json!({})), env("slow", &[], json!({})), env("lost", &[], json!({})),
         ],
@@ -381,6 +382,20 @@ async fn a_bring_up_that_fails_closes_what_came_up() {
         ]
     );
     assert!(lock(&bench.kept.made).is_empty());
+    assert!(bench.agent.is_closed());
+}
+
+/// However a run ends, the agents it was given are closed: one that ran, and one refused as it was
+/// loaded.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_agents_a_run_was_given_are_closed() {
+    let more = json!({"capabilities": ["SteeringAgentMixin"]});
+    for (more, loads) in [(json!(null), true), (more, false)] {
+        let bench = Bench::new(json!({"agents": [agent("worker", more)]}));
+        let ran = bench.runs(|_| async { Ok(json!({"value": null})) }).await;
+        assert_eq!(ran.is_ok(), loads, "{ran:?}");
+        assert!(bench.agent.is_closed());
+    }
 }
 
 /// REQ-DAEMON-014: one that does not close holds the end of a run up for thirty seconds at most.
@@ -429,6 +444,13 @@ async fn no_worker_is_left_of_a_run_that_was_dropped() {
     bench.passes(2).await;
     until("the worker is gone", || !bench.is_up()).await;
     until("no socket is left", || is_none_left(&bench)).await;
+    // Written down once the worker, and its socket with it, is gone.
+    let ended = || {
+        lock(&bench.kept.made)
+            .iter()
+            .all(|one| one.ended().is_some())
+    };
+    until("its end is written down", ended).await;
     let ended: Vec<_> = lock(&bench.kept.made)
         .iter()
         .map(|one| one.ended())

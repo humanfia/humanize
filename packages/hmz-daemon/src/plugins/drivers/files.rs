@@ -11,10 +11,37 @@ use super::telling::{Answer, DESCRIBING};
 use super::{Drivers, unanswered};
 use crate::plugins::DiscoveredPlugin;
 use crate::seam::Failure;
+use crate::session::lock;
 
 /// Each by where it is, which file it is, how long, and when it was last written: another where the
 /// package was installed again, or edited where it is.
-pub(super) type Files = Vec<(PathBuf, u64, u64, (i64, i64))>;
+pub(super) type Files = Vec<(PathBuf, FileStamp)>;
+type FileStamp = (u64, u64, (i64, i64));
+
+/// How a file stands, or what a link leads to; None where nothing is there.
+fn stamp(at: &Path) -> Option<FileStamp> {
+    let said = at.metadata().ok()?;
+    Some(if said.is_dir() {
+        (said.ino(), 0, (0, 0))
+    } else {
+        (said.ino(), said.size(), (said.ctime(), said.ctime_nsec()))
+    })
+}
+
+/// Those of the files of a package, taken before its driver was asked, that are as they were: the
+/// others are what the driver keeps beside its program.
+pub(super) fn shipped(files: Files) -> Files {
+    let kept = files
+        .into_iter()
+        .filter(|(at, was)| stamp(at) == Some(*was));
+    kept.collect()
+}
+
+/// Whether nothing of what a package was asked as was edited since. A file that was not there then
+/// is its driver's own, or one an edited file brought.
+fn are_so(files: &Files) -> bool {
+    files.iter().all(|(at, was)| stamp(at) == Some(*was))
+}
 
 /// The files of the package in a directory, but for what Python makes of it as it runs.
 pub(super) fn files(root: &Path) -> Files {
@@ -23,20 +50,16 @@ pub(super) fn files(root: &Path) -> Files {
     let files = within
         .flatten()
         .filter(|one| !one.file_type().is_dir() || one.depth() == 0);
-    let one = |one: walkdir::DirEntry| {
-        // Of what a link in it leads to.
-        let said = one.path().metadata().ok()?;
-        let (size, when) = if said.is_dir() {
-            (0, (0, 0))
-        } else {
-            (said.size(), (said.ctime(), said.ctime_nsec()))
-        };
-        Some((one.into_path(), said.ino(), size, when))
-    };
+    let one = |one: walkdir::DirEntry| stamp(one.path()).map(|now| (one.into_path(), now));
     files.filter_map(one).collect()
 }
 
 impl Drivers {
+    fn is_as_asked(&self, root: &Path) -> bool {
+        let told = lock(&self.0.told);
+        told.get(root).is_some_and(|one| one.is_as_asked(are_so))
+    }
+
     /// What the driver of a package says it is as the files of the package are now, `said` being
     /// what it says it is in the process everybody asks. One edited where it is since is asked in a
     /// process of its own: whoever uses the other goes on with it.
@@ -46,20 +69,20 @@ impl Drivers {
         said: Arc<DriverInfo>,
     ) -> Result<Arc<DriverInfo>, Failure> {
         let root = &plugin.root;
-        if self.is_as_asked(root, &files(root)) {
+        if self.is_as_asked(root) {
             return Ok(said);
         }
         let mut edited = self.0.edited.lock().await;
-        if let Some((then, answer)) = edited.get(root)
-            && *then == files(root)
+        if let Some(answer) = edited.get(root)
+            && are_so(&answer.of)
             && !answer.is_over()
         {
             return answer.said.clone();
         }
-        let answer = Answer::now(self.asks_apart(plugin).await);
+        let of = files(root);
+        let answer = Answer::now(of, self.asks_apart(plugin).await);
         let said = answer.said.clone();
-        // As they are after it, what a driver keeps beside its program being no edit.
-        edited.insert(root.clone(), (files(root), answer));
+        edited.insert(root.clone(), answer);
         said
     }
 
