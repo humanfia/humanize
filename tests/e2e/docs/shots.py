@@ -98,8 +98,9 @@ Run one file by naming it, which takes about a second a still and a few a reel::
 
     uv run pytest e2e/docs/test_docs_<page>.py
 
-Never in CI, and never part of a plain `uv run pytest`: a browser is driven only under
-`e2e`. It needs, on the machine it runs on:
+Never part of a plain `uv run pytest`, nor of a pull request's checks: a browser is driven only
+under `e2e`. `full-check.yml` plays every scene, on Linux, and keeps no picture. It needs, on
+the machine it runs on:
 
 - Chromium: `uv run playwright install chromium`;
 - a `coganchor` built for this checkout (`cargo build -p coganchor`), or one of

@@ -223,7 +223,7 @@ def test_a_read_only_role_cannot_write(world: World) -> None:
 async def test_a_chat_in_the_terminal_writes_its_folder_only(world: World) -> None:
     # The made-up home is under the temporary directory, which a chat may write: what is
     # outside is a folder every user of a Mac may write, so that only the fence refuses it.
-    # Another system plays the scene where it was given such a folder.
+    # Another system may be given one: `ci-run-task.sh` makes it on the runner it has.
     outside = Path("/Users/Shared/outside.txt")
     if not outside.parent.is_dir():
         pytest.skip("the folder outside the project is a Mac's /Users/Shared")
