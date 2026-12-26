@@ -24,12 +24,12 @@ use crate::seam::record::Records;
 use crate::seam::run::{Outcome, Running};
 use crate::session::lock;
 
-/// Hands over how it calls back, and goes with the status it is told to: or once its directory
-/// is gone, where its test ended without a word.
+/// Prints a line, hands over how it calls back, by which it is answered for, and goes with the
+/// status it is told to: or once its directory is gone, where its test ended without a word.
 pub const STANDS: &str = r#"
 rm -f gone; echo $$ > pid
-printf %s "$HMZ_FLOW_CALLBACK" > said; mv said cb
 echo "worker up"
+printf %s "$HMZ_FLOW_CALLBACK" > said; mv said cb
 while test ! -e gone; do test -d "$PWD" || exit 9; sleep 0.02; done
 exit "$(cat gone)"
 "#;
