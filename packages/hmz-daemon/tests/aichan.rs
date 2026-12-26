@@ -73,6 +73,10 @@ fn req_daemon_001_a_conversation_is_made_listed_renamed_and_forgotten() {
     assert_eq!(one.id, 1);
     let machine = PathBuf::from(&one.chat.workspace);
     assert_eq!(machine.parent().unwrap(), home.env.data.join("hmz/ai"));
+    // effects.yaml: named for this machine, among those that mount one home.
+    if let Ok(named) = std::fs::read_to_string("/etc/machine-id") {
+        assert_eq!(machine.file_name().unwrap(), named.trim());
+    }
 
     // What she is given, and what holds her to it.
     let opened = home.last("session.open");
