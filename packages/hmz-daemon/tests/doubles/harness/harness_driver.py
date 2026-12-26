@@ -287,8 +287,10 @@ def serve(number: object, method: str, params: dict) -> dict:
             checked(params["agent"])
             if params["agent"]["model"] == "gone":
                 raise RefusedError("HarnessUnrecoverable", "There is no model gone.")
-            unheld = "" if params["probe"] else "It was not asked."
-            held = {"holder": "native", "why": params["permission"]["preset"]}
+            preset = params["permission"]["preset"]
+            asks = preset == "read-only" and not params["probe"]
+            unheld = "It was not asked." if asks else ""
+            held = {"holder": "native", "why": preset}
             counted = {
                 "counting": "accounted",
                 "uncounted": params["agent"]["strictness"],

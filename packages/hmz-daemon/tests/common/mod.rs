@@ -3,6 +3,7 @@
 
 pub mod contract;
 pub mod drivers;
+pub mod flows;
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, ErrorKind, Write};
