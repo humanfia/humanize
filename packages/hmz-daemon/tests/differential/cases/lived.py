@@ -49,12 +49,18 @@ UNLOADED = {
         puts((r"^ValueError: ", "the harness driver echo-cli cannot be loaded: ")),
     ),
 }
-#: And of a chat with it, begun or carried on.
+#: And of a chat with it, begun or carried on. Whoever asks for one is refused by the same code,
+#: 400, which is compared, and in other words: Python says "unknown CLI 'echo-cli'" of a driver
+#: that is installed, and Rust why it does not load.
 MISSING = {
     r"/calls/\d+/error/message": (
         "an agent whose driver does not load is refused with why it does not",
         r"echo-cli/echo-small: the harness driver echo-cli cannot be loaded: .* 'hmz\.model'",
-    )
+    ),
+    r"/calls/\d+/found/run/hmz/hosts/\d+\.json(\.lock)?": (
+        "the runner of the chat finds that, and waits a minute for another, as after any refusal",
+        "new, -rw-------",
+    ),
 }
 #: What of a package is the user's alone, where a URL may be kept that says how it signs in.
 PRIVATE = {
@@ -67,13 +73,27 @@ PRIVATE = {
 
 #: The index of a clone, which git writes anew where it is asked what was changed there.
 _INDEX = "data/hmz/flowverses/(more|theirs)/clones/<hex \\d+>/\\.git/index"
-_UNWRITTEN = ("nothing is written in a clone that is only asked of", "<absent>")
+_UNWRITTEN = "nothing is written in a clone that is only asked of"
 #: The log of a run that an earlier hmz left going, which says that its runner died.
 _LOG = r"data/hmz/(chats|epics)/<root>-project/<stamp \d+>/host\.log"
 _OWNED = "what a run says as it goes is its user's alone, whoever writes it down"
 #: What is told of both by the files that a daemon left, and by what is not as it was before.
-UNWRITTEN = {f"/files/{_INDEX}": _UNWRITTEN}
-UNCHANGED = {rf"/calls/\d+/found/{_INDEX}": _UNWRITTEN}
+UNWRITTEN = {f"/files/{_INDEX}": (_UNWRITTEN, "<absent>")}
+UNCHANGED = {rf"/calls/\d+/found/{_INDEX}": (_UNWRITTEN, "as it was")}
+#: What of a daemon is written down once something came of a run.
+NOTICED = {
+    r"/calls/\d+/found/state/hmz/notices\.last": (
+        "the number of the last notice is kept, so that no daemon gives it to another",
+        "new, -rw-------",
+    )
+}
+#: What a runner that ended before it had a run to go on with wrote of that.
+LOGGED = {
+    r"/calls/\d+/found/run/hmz/daemon\.log": (
+        "hmz-daemon(1): what a runner wrote ahead of its run is in daemon.log",
+        "written",
+    )
+}
 #: What an earlier hmz installed out of a flowverse, once that is fetched again as a daemon starts.
 CLOSED = {
     r"/calls/\d+/found/data/hmz/flowverses/(more|theirs)/installed/[^/]+": (
@@ -95,15 +115,60 @@ def laid(on: Side, version: str) -> None:
 #: What git copies into each repository it makes, out of a directory of its own: which files those
 #: are, and their modes, is for whoever packed the git of this machine to say.
 _TEMPLATES = re.compile(r"/\.git/(description|info/exclude|hooks(/.*)?)$")
+#: What git makes of a commit, which is called by what the commit says, its time too.
+_OBJECT = re.compile(r"\.git/objects/[0-9a-f]{2}(/|$)")
+
+
+#: What each host of a home is called here, by the digest its files are called by.
+_HOSTS: dict[Path, dict[str, str]] = {}
+
+
+def hosts(on: Side) -> dict[str, str]:
+    """What each host there is or was of a home is called here.
+
+    Its files are called by a digest of its workspace and its slot, whose name is drawn, so that
+    they are in another order in each home. Here they are in the one they were started in.
+    """
+    called = _HOSTS.setdefault(on.root, {})
+    records = {
+        at.stem: json.loads(at.read_text())
+        for at in on.runtime.glob("hmz/hosts/*.json")
+    }
+    for digest in sorted(records, key=lambda one: records[one]["started"]):
+        called.setdefault(digest, f"{len(called):02}")
+    return called
+
+
+def rested(on: Side) -> None:
+    """Waits for the runners to have written down that they ended, some time after their daemon.
+
+    One that was refused its run waits for another, so that they are not waited for to be gone.
+    """
+    was, since = None, time.monotonic()
+    until = since + 20
+    while time.monotonic() < until:
+        now = {
+            str(at): at.stat().st_mtime_ns for at in things(on.runtime / "hmz/hosts")
+        }
+        if now != was:
+            was, since = now, time.monotonic()
+        elif time.monotonic() > since + 1.5:
+            return
+        time.sleep(0.05)
 
 
 def stands(on: Side) -> dict[str, tuple[str, str]]:
     """What everything in the home is: its mode, and a digest of what it holds."""
+    called = hosts(on)
     found = {}
     for at in things(on.root):
         name = str(at.relative_to(on.root))
         if name.startswith(_OURS) or "__pycache__" in name:
             continue
+        if at.parent == on.runtime / "hmz/hosts":
+            # That of a file which is yet to be put in its place begins with a dot.
+            digest, _, kind = at.name.removeprefix(".").partition(".")
+            name = str(at.with_name(f"{called[digest]}.{kind}").relative_to(on.root))
         mode = stat.filemode(at.lstat().st_mode)
         if at.is_symlink():
             held = str(at.readlink())
@@ -117,19 +182,23 @@ def stands(on: Side) -> dict[str, tuple[str, str]]:
 
 def changed(on: Side, before: dict[str, tuple[str, str]]) -> None:
     """Says what is not as it was."""
+    rested(on)
     now = stands(on)
     said: dict[str, str] = {}
-    # Said after the rest: digests are told by the order they are met in, and one side writes none.
     indexes: dict[str, str] = {}
     for name in sorted(before.keys() | now.keys()):
         was, is_ = before.get(name), now.get(name)
-        if was is None and _TEMPLATES.search(name):
+        if was is None and (_TEMPLATES.search(name) or _OBJECT.search(name)):
             continue
-        into = indexes if name.endswith("/.git/index") else said
+        is_index = name.endswith("/.git/index")
+        into = indexes if is_index else said
         if was is None or is_ is None:
             into[name] = "gone" if is_ is None else f"new, {is_[0]}"
         elif was != is_:
             into[name] = "written" if was[0] == is_[0] else f"{was[0]} to {is_[0]}"
+        elif is_index:
+            # Said by both, or what else is called by a digest would be told by another number.
+            into[name] = "as it was"
     on.says("not as it was", said)
     on.says("not as it was of the indexes of clones", indexes)
 
@@ -334,6 +403,7 @@ def brings(on: Side) -> None:
 
 def talks(on: Side) -> None:
     """Its chats carried on, whose agents say what they were told, renamed, put away and deleted."""
+    before = stands(on)
     client = on.start()
     settles(client)
     where = str(on.project)
@@ -377,6 +447,8 @@ def talks(on: Side) -> None:
         client.call("aichan.rename", id=one["id"], title="What she said")
         client.call("aichan.forget", id=one["id"])
     client.call("aichan.list")
+    on.stop()
+    changed(on, before)
 
 
 def backed(epic: Path) -> int:
@@ -399,6 +471,7 @@ def drops(on: Side) -> None:
 
 def runs(on: Side) -> None:
     """The epic that was stopped picked up, another run, and one carried away and brought in."""
+    before = stands(on)
     drops(on)
     client = on.start()
     settles(client)
@@ -430,6 +503,8 @@ def runs(on: Side) -> None:
     here = next(one["key"] for one in stored["epics"] if one["here"])
     client.call("backups.pull", target="own", key=here)
     client.call("runs.list", workspace=where)
+    on.stop()
+    changed(on, before)
 
 
 def of(version: str, does: Callable[[Side], None]) -> Callable[[Side], None]:
@@ -459,5 +534,6 @@ for _version in VERSIONS:
     )
     case(drives=True, differs=_left)(of(_version, keeps))
     case(drives=True, differs=_found | OWN | PRIVATE | _unloaded)(of(_version, brings))
-    case(drives=True, differs=_files | UNWRITTEN | _missing)(of(_version, talks))
-    case(drives=True, differs=_files | UNWRITTEN | MADE)(of(_version, runs))
+    _over = _files | _left | NOTICED
+    case(drives=True, differs=_over | LOGGED | _missing)(of(_version, talks))
+    case(drives=True, differs=_over | MADE)(of(_version, runs))
