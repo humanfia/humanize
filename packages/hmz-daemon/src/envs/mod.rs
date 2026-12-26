@@ -107,15 +107,14 @@ impl Environments {
         // Off the runtime's threads: it reads the settings and the packages there are.
         let opened = tokio::task::spawn_blocking(move || me.at(&spec, &asked)).await;
         let opened = opened.unwrap_or_else(|why| Err(error(why.to_string())));
-        let mut opening = Opening(Some(opened?));
+        let mut opening = Opening(Some(opened?), self.drivers.clone());
         let env = opening.0.as_ref().expect("held until it is opened");
         let held = env.probe().await.and_then(|()| meets(need, &**env));
         let env = opening.0.take().expect("held until it is opened");
         match held {
             Ok(()) => Ok(env),
             Err(why) => {
-                // On a task of its own, which goes on to its end whoever asked is gone.
-                let _ = tokio::spawn(async move { env.close().await }).await;
+                let _ = self.drivers.later(async move { env.close().await }).await;
                 Err(why)
             }
         }
@@ -123,12 +122,12 @@ impl Environments {
 }
 
 /// An environment being opened, closed where whoever asked for it is gone.
-struct Opening(Option<Arc<Env>>);
+struct Opening(Option<Arc<Env>>, Arc<Drivers>);
 
 impl Drop for Opening {
     fn drop(&mut self) {
         if let Some(env) = self.0.take() {
-            tokio::spawn(async move { env.close().await });
+            drop(self.1.later(async move { env.close().await }));
         }
     }
 }

@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -17,6 +18,7 @@ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use tokio::sync::oneshot;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
@@ -185,8 +187,10 @@ pub struct Drivers {
     owner: Owner,
     /// By the package's id and where it is.
     held: Mutex<HashMap<(String, String), Slot>>,
-    /// The openings given up that may yet be answered with a sandbox.
+    /// What goes on for nobody that waits for it: openings given up that may yet be answered with
+    /// a sandbox, and sandboxes being closed.
     late: Mutex<JoinSet<()>>,
+    closed: AtomicBool,
 }
 
 impl Drivers {
@@ -195,15 +199,19 @@ impl Drivers {
             owner,
             held: Mutex::default(),
             late: Mutex::default(),
+            closed: AtomicBool::default(),
         })
     }
 
     /// The process of a package, started where none runs.
-    async fn driving(&self, plugin: &Arc<DiscoveredPlugin>) -> Result<Arc<Driving>, Failure> {
+    async fn driving(
+        self: &Arc<Self>,
+        plugin: &Arc<DiscoveredPlugin>,
+    ) -> Result<Arc<Driving>, Failure> {
         let root = plugin.root.to_string_lossy().into_owned();
         let key = (plugin.manifest.id.clone(), root);
         let slot = lock(&self.held).entry(key).or_default().clone();
-        let (plugin, owner) = (plugin.clone(), self.owner.clone());
+        let (plugin, me) = (plugin.clone(), self.clone());
         // On a task of its own, so that a process is held by its slot whoever asked is gone.
         let started = tokio::spawn(async move {
             let mut held = slot.lock().await;
@@ -211,7 +219,11 @@ impl Drivers {
             if let Some(driving) = live {
                 return Ok(driving.clone());
             }
-            let driving = Arc::new(Driving::start(&plugin, &owner).await?);
+            // Read once the slot is held, which closing waits for: nobody would end another.
+            if me.closed.load(Ordering::SeqCst) {
+                return Err(error("the environments of this process were closed"));
+            }
+            let driving = Arc::new(Driving::start(&plugin, &me.owner).await?);
             *held = Some(driving.clone());
             Ok(driving)
         });
@@ -220,12 +232,35 @@ impl Drivers {
             .unwrap_or_else(|why| Err(error(why.to_string())))
     }
 
+    /// Does what is to be done to its end though whoever waits for it is gone, and before the
+    /// processes are ended.
+    pub fn later(&self, does: impl Future<Output = ()> + Send + 'static) -> oneshot::Receiver<()> {
+        let (tells, done) = oneshot::channel();
+        let mut late = lock(&self.late);
+        while late.try_join_next().is_some() {}
+        late.spawn(async move {
+            does.await;
+            let _ = tells.send(());
+        });
+        done
+    }
+
     /// Ends every process, once the sandboxes given up are closed.
     pub async fn close(&self) {
-        let mut late = std::mem::take(&mut *lock(&self.late));
-        let closing = async { while late.join_next().await.is_some() {} };
+        let mut late = JoinSet::new();
+        let closing = async {
+            // One that ends may have had another done.
+            loop {
+                late = std::mem::take(&mut *lock(&self.late));
+                if late.is_empty() {
+                    break;
+                }
+                while late.join_next().await.is_some() {}
+            }
+        };
         let _ = tokio::time::timeout(LATE, closing).await;
         late.detach_all();
+        self.closed.store(true, Ordering::SeqCst);
         let held: Vec<Slot> = lock(&self.held).drain().map(|one| one.1).collect();
         let mut ending = JoinSet::new();
         for slot in held {
@@ -323,7 +358,7 @@ impl Host {
         let Some(said) = said else {
             pending.cancel();
             let host = self.clone();
-            lock(&self.drivers.late).spawn(async move {
+            let closes = self.drivers.later(async move {
                 let said = pending.wait().await.map_err(Lost::from);
                 let said = driving.reads::<Sandbox>(method::ENV_OPEN, said).await;
                 if let Ok(sandbox) = said
@@ -332,6 +367,7 @@ impl Host {
                     host.closes(&sandbox).await;
                 }
             });
+            drop(closes); // which goes on
             return Err(self.gave_up());
         };
         driving

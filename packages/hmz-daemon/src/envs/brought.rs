@@ -449,8 +449,9 @@ impl Machine for Brought {
             let _ = opening.wait().await;
         }
         let (host, mirrors) = (self.from.host.clone(), self.mirrors.clone());
-        // On a task of its own: nobody else knows the sandbox any more, were this given up.
-        let closing = tokio::spawn(async move {
+        let drivers = self.from.host.drivers.clone();
+        // To its end though this is given up: nobody else knows the sandbox any more.
+        let closing = drivers.later(async move {
             if let Some(up) = up {
                 up.on.close().await;
                 if up.sandbox.is_managed() {
