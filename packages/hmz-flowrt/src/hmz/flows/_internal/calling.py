@@ -311,6 +311,7 @@ async def _runs(
         # Closed where it stood, and so with nothing to wait on.
         node.settles(gone)
         link.daemon().loosens("call.end", {"call": node.id, "ok": False})
+        run.closes(node)
         raise
     except BaseException as error:  # noqa: BLE001 -- raised again below, once it is ended
         raised = error
@@ -322,9 +323,7 @@ async def _runs(
             raise
         log.warning("ending %r failed: %s", node, error)
     finally:
-        for id_, opened in list(run.sessions.items()):
-            if opened.agent.node is node:
-                del run.sessions[id_]
+        run.closes(node)
     if came is None:
         return value
     try:

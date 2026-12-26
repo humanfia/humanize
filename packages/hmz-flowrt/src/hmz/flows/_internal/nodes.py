@@ -78,6 +78,7 @@ class Run:
         self.own: set[asyncio.Task[Any]] = set()
         self.closing: set[asyncio.Task[None]] = set()
         self._calls: dict[str, Call] = {}
+        self._open: set[Call] = set()
         self._over: set[str] = set()
         self._early: dict[str, str] = {}
 
@@ -86,18 +87,45 @@ class Run:
 
         Raises:
           DurationExceeded: Its deadline had passed as it began.
+          FlowCancelled: A call around it has ended.
+          asyncio.CancelledError: The deadline of a call around it, which it is no part of the
+            function of, had passed.
         """
+        self._open.add(call)
         for id_ in self._named(call):
             self._calls[id_] = call
         for id_ in self._named(call):
             if id_ in self._early:
                 raise DurationExceeded(self._early.pop(id_))
+        above = call.parent
+        while above is not None:
+            above.check()
+            if above.expired is not None and above.task is not call.task:
+                raise asyncio.CancelledError(above.expired)
+            above = above.parent
 
     def ends(self, call: Call) -> None:
         """Lets go of a call whose function has ended."""
         for id_ in self._named(call):
             self._calls.pop(id_, None)
             self._over.add(id_)
+
+    def closes(self, call: Call) -> None:
+        """Lets go of a call the daemon has ended, and of the sessions that are over with it.
+
+        Those of a call are closed once every call under it has ended too, and one whose end a
+        hook is to hear of may be closing still.
+        """
+        self._open.discard(call)
+        for id_, opened in list(self.sessions.items()):
+            if self.closed(opened.agent.node) and (
+                opened.ended or not opened.agent.hears_the_end
+            ):
+                del self.sessions[id_]
+
+    def closed(self, call: Call) -> bool:
+        """Whether a call, and every call under it, has ended."""
+        return call not in self._open and not any(one.under(call) for one in self._open)
 
     def _named(self, call: Call) -> tuple[str, ...]:
         return (call.id,) if call.parent is not None else (call.id, self.epic)
@@ -174,7 +202,8 @@ class Call:
         self.ended = False
         self.depth = 1 if parent is None else parent.depth + 1
         self._cancelling = task.cancelling()
-        self._expired: str | None = None
+        #: What its deadline passing was said with, once it has.
+        self.expired: str | None = None
 
     def __repr__(self) -> str:
         return f"<call of {self.flow.ref} at depth {self.depth}>"
@@ -230,8 +259,8 @@ class Call:
 
     def expires(self, message: str) -> None:
         """Cancels the function of a call whose deadline has passed."""
-        if not self.ended and self._expired is None:
-            self._expired = message
+        if not self.ended and self.expired is None:
+            self.expired = message
             self.task.cancel(message)
 
     def settles(self, error: BaseException | None) -> BaseException | None:
@@ -245,11 +274,11 @@ class Call:
         """
         self.ended = True
         self.run.ends(self)
-        if self._expired is None:
+        if self.expired is None:
             return error
         others = self.task.uncancel() > self._cancelling
         if type(error) is asyncio.CancelledError and not others:
-            return DurationExceeded(self._expired)
+            return DurationExceeded(self.expired)
         return error
 
 

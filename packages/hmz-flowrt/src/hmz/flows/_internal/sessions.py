@@ -7,7 +7,7 @@ import contextvars
 import logging
 import threading
 import weakref
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, Self, cast
 
 from hmz.flows.agents import Usage
 from hmz.flows.errors import SessionError, StateNotSerializable
@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from hmz.flows.hooks import HookKind
+    from hmz.flows.wire import Fault
 
     from .actors import AgentView, Hung
     from .nodes import Call, Run
@@ -31,6 +32,17 @@ log = logging.getLogger(__name__)
 #: The one key of what a session in a flow's state is written down as: a key no JSON a flow
 #: writes down has, since no flow names a key with a NUL in it.
 SESSION = "\x00session"
+
+#: What `agent.run` is refused with only before a turn has begun.
+_UNBEGUN = frozenset(
+    {
+        "CapabilityNotGranted",
+        "HarnessNotInstalled",
+        "TypeError",
+        "UnsupportedOperation",
+        "ValueError",
+    }
+)
 
 
 class Line:
@@ -101,6 +113,12 @@ class SessionView:
         self.parent = parent
         self._forked_at = parent.turns
 
+    def refused(self, fault: Fault) -> None:
+        """Takes back a turn that never began, which moved nothing a fork stands on."""
+        # What a hook raised came of a turn, whatever class it is of.
+        if fault.kind in _UNBEGUN and "raised" not in fault.data:
+            self.turns -= 1
+
     def fresh(self) -> None:
         """Refuses a fork's first turn where what it forks has moved on.
 
@@ -127,9 +145,10 @@ class Opened(weakref.ref[SessionView]):
       agent: The agent that opened it.
       id: What the daemon calls it.
       context: What its hooks and tools run in: the flow's own as it was opened.
+      ended: Whether its end has been told to the hook hung on that, if one is.
     """
 
-    __slots__ = ("agent", "context", "id")
+    __slots__ = ("agent", "context", "ended", "id")
 
     def __new__(
         cls,
@@ -152,6 +171,7 @@ class Opened(weakref.ref[SessionView]):
         self.agent = agent
         self.id = id_
         self.context = context
+        self.ended = False
         agent.node.run.sessions[id_] = self
 
     def view(self) -> SessionView:
@@ -255,9 +275,11 @@ class Conversations:
         agent = self._agents.get(role)
         if agent is None and role.endswith("]"):
             base, _, index = role[:-1].partition("[")
-            many: Sequence[Any] = self._agents.get(base) or ()
-            if index.isdigit() and int(index) < len(many):
-                agent = many[int(index)]
+            many: object = self._agents.get(base)
+            # Or one agent, where the flow has been edited since.
+            if isinstance(many, (list, tuple)) and index.isdigit():
+                each = cast("Sequence[object]", many)
+                agent = each[int(index)] if int(index) < len(each) else None
         if type(agent) is not AgentView:
             raise SessionError(
                 f"{role}: no agent of this flow call carries the session on"

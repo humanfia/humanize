@@ -192,6 +192,16 @@ def test_an_entry_point_is_named_by_its_key(tmp_path: Path) -> None:
         held.pick("zz_third", "x")
 
 
+def test_two_entry_points_of_one_function_are_each_a_flow(tmp_path: Path) -> None:
+    entries: dict[str, Any] = {"one": "__init__:zz_same", "two": "__init__:zz_same"}
+    held = module_of(package(tmp_path / "zz_twice", source("zz_same"), **entries))
+    one, two = held.pick("one", "x"), held.pick("two", "x")
+    assert (one.ref, two.ref) == ("zz_twice:one", "zz_twice:two")
+    assert one.fn is two.fn
+    assert held.pick("one", "x") is one
+    assert held.pick("two", "x") is two
+
+
 def test_an_entry_point_may_be_in_any_module(tmp_path: Path) -> None:
     at = package(
         tmp_path / "zz_mods",

@@ -102,6 +102,10 @@ async def fired(run: Run, session: str, moment: Mapping[str, Any]) -> dict[str, 
     """
     opened = _opened(run, session)
     kind = HookKind(moment["hook"])
+    if kind is HookKind.SESSION_END:
+        opened.ended = True
+        if run.closed(opened.agent.node):
+            del run.sessions[session]
     told, answers = HOOK_TYPES[kind]
     hung = opened.agent.hooks.get(kind)
     if hung is None:

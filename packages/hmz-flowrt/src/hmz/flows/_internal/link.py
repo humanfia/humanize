@@ -82,8 +82,11 @@ async def calls(
     *,
     id: int | None = None,  # noqa: A002 -- what the contract calls it
     undo: Callable[[dict[str, Any]], tuple[str, dict[str, Any]]] | None = None,
+    refused: Callable[[Fault], None] | None = None,
 ) -> dict[str, Any]:
     """Makes a call and waits for it, as :meth:`~hmz.flows._internal.client.Daemon.calls` does.
+
+    What is given as `refused` hears what the daemon refused it with, before it is raised.
 
     Raises:
       BaseException: What it was refused with, as `hmz.flows` has it.
@@ -91,8 +94,10 @@ async def calls(
     try:
         return await daemon().calls(method, params, id=id, undo=undo)
     except (Fault, LostError) as error:
-        refused = _raised(error)
+        if refused is not None and isinstance(error, Fault):
+            refused(error)
+        raises = _raised(error)
     try:
-        raise refused
+        raise raises
     finally:
-        del refused  # As above.
+        del raises  # As above.

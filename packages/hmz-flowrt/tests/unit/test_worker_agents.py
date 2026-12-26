@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 import pytest
@@ -304,6 +305,32 @@ return await refused(coder.run("four", session=second))
         assert [one["fork_of"] for one in forks] == [first, first]
 
 
+def test_a_turn_refused_before_it_begins_moves_no_session(tmp_path: Path) -> None:
+    """REQ-FLOW-001."""
+    at = flow(
+        tmp_path,
+        """
+session = await coder.spawn()
+await coder.run("one", session=session)
+first, second = await coder.fork(session), await coder.fork(session)
+said = [await refused(coder.run("bad", session=one)) for one in (session, second)]
+said.append(await coder.run("two", session=first))
+await coder.run("three", session=session)
+return [*said, await refused(coder.run("four", session=second))]
+""",
+    )
+
+    def turns(ask: Ask) -> Any:
+        if ask.params["prompt"] == "bad":
+            raise Refused("ValueError", "no such effort")
+        return daemon.model.answers(ask)
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        daemon.on["agent.run"] = turns
+        said = started(daemon, at, agents=GIVEN).result()["value"]
+        assert said == ["ValueError", "ValueError", "said two", "SessionError"]
+
+
 def test_a_session_nothing_holds_is_closed_while_the_flow_goes_on(
     tmp_path: Path,
 ) -> None:
@@ -320,13 +347,14 @@ for _ in range(3):
     except SessionError:
         pass
 session = None
-kept = await coder.spawn()
-await asyncio.sleep(0.3)
-return "going on"
+return await coder.run("on", session=await coder.spawn())
 """,
     )
 
     def turns(ask: Ask) -> Any:
+        if ask.params["prompt"] == "on":
+            waited(lambda: len(daemon.closing) >= 3)
+            return daemon.model.answers(ask)
         with pytest.raises(Failed) as failed:
             daemon.call(
                 "hook.fire",
@@ -338,7 +366,7 @@ return "going on"
 
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
         daemon.on["agent.run"] = turns
-        assert started(daemon, at, agents=GIVEN).result() == {"value": "going on"}
+        assert started(daemon, at, agents=GIVEN).result() == {"value": "said on"}
         assert len(daemon.closing) == 3
 
 
@@ -380,6 +408,28 @@ return [*said, "no" in ctx.state]
         }
         assert not daemon.seen("session.keep")
         assert kept[None]["again"] in kept[None]["held"]
+
+
+def test_a_kept_session_of_a_role_that_has_changed_is_refused(tmp_path: Path) -> None:
+    """REQ-FLOW-023."""
+    at = flow(
+        tmp_path,
+        """
+return [await refused(lambda key=key: ctx.state[key]) for key in sorted(ctx.state)]
+""",
+    )
+    kept = {"harness": "claude", "id": "native", "at": ""}
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        daemon.resumes = True
+        # Of one agent now, and of none.
+        daemon.kept = {
+            None: {
+                role: json.dumps({"\0session": {**kept, "role": role}})
+                for role in ("coder[0]", "gone[0]", "gone")
+            }
+        }
+        run = started(daemon, at, agents=GIVEN)
+        assert run.result() == {"value": ["SessionError"] * 3}
 
 
 # ------------------------------------------------------------------------------------ hooks
@@ -603,6 +653,68 @@ kept = await coder.spawn()
         daemon.on["call.end"] = over
         assert started(daemon, at, agents=GIVEN).result() == {"value": None}
         assert worker.log.count("ended") == 2
+
+
+def test_a_session_outlives_its_call_until_every_call_under_it_ends(
+    tmp_path: Path,
+) -> None:
+    """REQ-FLOW-030, REQ-FLOW-025."""
+    at = flow(
+        tmp_path,
+        """
+given = {"envs": {}, "params": {}}
+left = await load(":inner")("x", agents={"coder": coder}, **given)
+await coder.run("under", session=await coder.spawn())
+await left
+await coder.run("over", session=await coder.spawn())
+""",
+        "class One(AgentCollection):",
+        "    coder: Agent",
+        "async def notified(params):",
+        "    print('notified')",
+        "    return NotificationHookResult()",
+        "async def ended(params):",
+        "    print('ended')",
+        "    return SessionEndHookResult()",
+        "@flow",
+        "async def inner(task, *, agents: One, envs: EnvCollection, params: FlowParams):",
+        "    coder = agents['coder']",
+        "    coder.on_notification(notified)",
+        "    coder.on_session_end(ended)",
+        "    await coder.run('x', session=await coder.spawn())",
+        "    given = {'agents': {}, 'envs': {}, 'params': {}}",
+        "    left = asyncio.create_task(load(':last')('y', **given))",
+        "    await asyncio.sleep(0.1)",
+        "    return left",
+        "@flow",
+        "async def last(task, *, agents: AgentCollection, envs: EnvCollection, "
+        "params: FlowParams):",
+        "    await asyncio.sleep(1)",
+        main="__init__:main",
+        inner="__init__:inner",
+        last="__init__:last",
+    )
+    said: list[Any] = []
+    moments: dict[str, dict[str, Any]] = {
+        "under": {"hook": "notification", "message": "m"},
+        "over": {"hook": "session_end"},
+    }
+
+    def turns(ask: Ask) -> Any:
+        moment = moments.get(ask.params["prompt"])
+        if moment is not None:
+            session = daemon.seen("agent.run")[0]["session"]
+            fired = daemon.call("hook.fire", session=session, moment=moment)
+            said.append((fired.result(), len(daemon.seen("call.end"))))
+        return daemon.model.answers(ask)
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
+        daemon.on["agent.run"] = turns
+        daemon.on["session.close"] = lambda ask: ask.held()
+        assert started(daemon, at, agents=GIVEN).result() == {"value": None}
+        assert said == [({"hook": "notification"}, 1), ({"hook": "session_end"}, 2)]
+        assert "notified" in worker.log
+        assert "ended" in worker.log
 
 
 # ------------------------------------------------------------------- tools and command lines

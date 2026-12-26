@@ -299,6 +299,28 @@ async def main(task, *, {NOTHING}):
         assert [one["ok"] for one in daemon.seen("call.end")] == [True, False, True]
 
 
+def test_a_flow_no_manifest_names_has_the_files_it_is_among(tmp_path: Path) -> None:
+    """REQ-FLOW-021."""
+    at = package(
+        tmp_path / "demo",
+        f"""
+from .helpers.loop import helper
+@flow
+async def main(task, *, {NOTHING}):
+    return await helper("x", agents={{}}, envs={{}}, params={{}})
+""",
+        files={
+            "helpers/__init__.py": "",
+            "helpers/loop.py": "from hmz.flows import *\n@flow\n"
+            f"async def helper(task, *, {NOTHING}): return task\n",
+        },
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        assert started(daemon, at).result() == {"value": "x"}
+        _, helper = daemon.seen("call.begin")
+        assert helper["flow"]["at"] == str(at)
+
+
 def test_a_flow_of_a_repository_is_asked_for_only_as_it_is_used(tmp_path: Path) -> None:
     """REQ-FLOW-020."""
     other = package(

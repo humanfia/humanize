@@ -486,7 +486,11 @@ class Daemon:
             yield from self._restored(
                 {"params": fault.data}, _Holding(self._shapes.error())
             )
-            raise fault
+            try:
+                raise fault
+            finally:
+                # In a cycle with its own traceback otherwise, and all its frames hold with it.
+                del fault
         yield from self._restored(answer, _Holding(self._shapes.result(method)))
         return cast("dict[str, Any]", answer["result"])
 

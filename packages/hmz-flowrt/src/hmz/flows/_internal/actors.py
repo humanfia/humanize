@@ -155,6 +155,11 @@ class AgentView:
         """The hooks hung on it, or on one it shares them with."""
         return self._line.hooks
 
+    @property
+    def hears_the_end(self) -> bool:
+        """Whether a hook is hung on its sessions' end."""
+        return HookKind.SESSION_END in self._line.hooks
+
     def _need(self, mixin: type, what: str) -> None:
         if mixin not in self._capabilities:
             raise CapabilityNotGranted(
@@ -290,7 +295,9 @@ class AgentView:
                 )
             taken.fresh()
             taken.turns += 1
-            answer = await link.calls("agent.run", {**said, "session": taken.id})
+            answer = await link.calls(
+                "agent.run", {**said, "session": taken.id}, refused=taken.refused
+            )
         finally:
             taken.busy = False
         taken.parent = None

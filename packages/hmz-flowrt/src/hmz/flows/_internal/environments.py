@@ -6,6 +6,7 @@ import asyncio
 import base64
 import collections.abc
 import math
+import os
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
@@ -265,7 +266,7 @@ class EnvView:
             self._need(BashEnvMixin, "a script exec")
         else:
             self._need(ShellEnvMixin, "exec")
-            command = list(command)
+            command = [os.fsdecode(one) for one in command]
             if not command:
                 raise ValueError("exec takes at least the program to run")
         result = await self._exec(command, timeout)
@@ -513,6 +514,8 @@ class PoolView:
                 {"call": self.node.id, "pool": self.id, "amounts": amounts},
                 undo=lambda made: ("env.release", {"env": made["env"]}),
             )
-            return EnvView(self.node, said, env)
+            # What it was acquired with, which may be more than the least its type declares.
+            held = {name: amount for name, amount in amounts.items() if amount}
+            return EnvView(self.node, said, env._replace(amounts=held))
 
         return Pending(acquires)

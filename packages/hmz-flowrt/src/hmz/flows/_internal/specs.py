@@ -45,7 +45,12 @@ def root_of(flow: FlowImpl) -> str:
     """The directory of a flow's files, its skills among them, or "" for one that is a file."""
     if flow.home is not None:
         return str(flow.home.at)
+    from .modules import placed, within
+
     made = Path(flow.fn.__code__.co_filename)
+    held = within(placed(made))
+    if held is not None:
+        return str(held.at)
     return str(made.parent) if made.name == "__init__.py" else ""
 
 

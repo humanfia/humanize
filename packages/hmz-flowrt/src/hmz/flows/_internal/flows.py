@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
@@ -129,6 +130,12 @@ class FlowImpl:
             self.home = home
             self.ref = f"{home.stem}:{key}"
             self.spec = None
+
+    def again(self) -> FlowImpl:
+        """The same flow, declared by nothing yet."""
+        made = copy.copy(self)
+        made.home = made.spec = None
+        return made
 
     def signature(self) -> Signature:
         """What its function takes.

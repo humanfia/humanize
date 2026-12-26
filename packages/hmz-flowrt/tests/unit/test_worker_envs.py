@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from typing import Any
 
 ENVS = """
+from pathlib import PurePosixPath
 class Box(Env, BashEnvMixin, FilesEnvMixin, GitWorktreeEnvMixin, ScratchDirEnvMixin,
           TemporaryClonedDirEnvMixin, CPUEnvMixin):
     _cpu_count = 2
@@ -83,6 +84,7 @@ status, out, err = await box.exec(["ls", "-l"])
 await box.exec("echo $X", timeout=3)
 await box.exec(script="true", timeout=float("inf"))
 await box.exec(argv=("true",))
+await box.exec([PurePosixPath("/bin/true"), "x"])
 await box.shell("false")
 said = []
 try:
@@ -91,7 +93,7 @@ except EnvCommandFailed as error:
     said = [error.returncode, error.stdout, error.stderr, str(error)]
 refusals = [await refused(one) for one in (
     box.exec(), box.exec([]), box.exec("a", script="b"), box.exec(["a"], timeout=-1),
-    box.exec(["a"], timeout=float("nan")), box.shell(["a"]), plain.exec(["a"]),
+    box.exec(["a"], timeout=float("nan")), box.exec(["a", 1]), box.shell(["a"]), plain.exec(["a"]),
     bare.shell("a"))]
 return [status, said, refusals]
 """,
@@ -114,6 +116,7 @@ return [status, said, refusals]
             "ValueError",
             "ValueError",
             "TypeError",
+            "TypeError",
             "CapabilityNotGranted",
             "CapabilityNotGranted",
         ]
@@ -126,6 +129,7 @@ return [status, said, refusals]
             {"script": "echo $X", "timeout": 3},
             {"script": "true", "timeout": 0},
             {"argv": ["true"], "timeout": 0},
+            {"argv": ["/bin/true", "x"], "timeout": 0},
             {"script": "false", "timeout": 0},
             {"argv": ["false", "x"], "timeout": 0},
         ]
@@ -322,8 +326,9 @@ async with benches.acquire() as one:
     await one.exec(["nvidia-smi"])
     first = [one.gpu_count, one.memory, one.role]
 two = await benches.acquire(gpu_count=4, memory=4096)
+held = [two.gpu_count, two.memory]
 await two.release()
-return [first, *[await refused(one) for one in (
+return [first, held, *[await refused(one) for one in (
     lambda: benches.acquire(gpu_count=5), lambda: benches.acquire(gpu_count=0),
     lambda: benches.acquire(memory=1.5), lambda: benches.acquire(gpu_count=True))]]
 """,
@@ -332,6 +337,7 @@ return [first, *[await refused(one) for one in (
         said = started(daemon, at, **GIVEN).result()["value"]
         assert said == [
             [1, 1024, "pool"],
+            [4, 4096],
             "ValueError",
             "ValueError",
             "TypeError",

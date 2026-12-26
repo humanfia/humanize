@@ -740,6 +740,63 @@ except DurationExceeded as error:
         assert run.result() == {"value": "late already"}
 
 
+@pytest.mark.parametrize("waits", [True, False])
+def test_a_call_that_begins_under_one_out_of_time_never_runs(
+    tmp_path: Path, *, waits: bool
+) -> None:
+    """REQ-FLOW-029: one its caller left in a task, begun as the caller's time was up."""
+    at = flow(
+        tmp_path,
+        """
+try:
+    await load(":inner")(task, agents={}, envs={}, params={})
+except DurationExceeded as error:
+    (came,) = await asyncio.gather(*LEFT, return_exceptions=True)
+    return [str(error), type(came).__name__]
+""",
+        "LEFT = []",
+        "@flow",
+        "async def inner(task, *, agents: AgentCollection, envs: EnvCollection, "
+        "params: FlowParams):",
+        "    last = load(':last')('y', agents={}, envs={}, params={})",
+        "    LEFT.append(asyncio.create_task(last))",
+        "    try:",
+        "        await asyncio.sleep(3600)",
+        "    finally:",
+        "        if task == 'waits': await asyncio.wait(LEFT)",
+        "@flow",
+        "async def last(task, *, agents: AgentCollection, envs: EnvCollection, "
+        "params: FlowParams):",
+        "    print('last ran on')",
+        main="__init__:main",
+        inner="__init__:inner",
+        last="__init__:last",
+    )
+
+    def begins(ask: Ask) -> Any:
+        said = daemon.model.answers(ask)
+        if ask.params["task"] == "y":
+            above = ask.params["parent"]
+            daemon.tells("call.expire", call=above, message="time is up")
+            waited(lambda: daemon.taken)
+            if waits:
+                time.sleep(0.2)
+            else:
+                daemon.until("call.end")
+                time.sleep(0.2)
+        return said
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
+        daemon.on["call.begin"] = begins
+        task = "waits" if waits else "leaves"
+        run = started(daemon, at, task=task, agents={"coder": "a0"})
+        came = "CancelledError" if waits else "FlowCancelled"
+        assert run.result() == {"value": ["time is up", came]}
+        assert "ran on" not in worker.log
+        ended = [one["ok"] for one in daemon.seen("call.end")]
+        assert sorted(ended) == [False, False, True]
+
+
 def test_the_epics_own_deadline_names_the_call_of_flow_run(tmp_path: Path) -> None:
     """REQ-FLOW-029."""
     at = flow(tmp_path, "await asyncio.sleep(3600)")

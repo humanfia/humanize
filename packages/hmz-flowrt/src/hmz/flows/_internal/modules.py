@@ -110,6 +110,9 @@ class FlowModule:
             held = self._flows.get(key)
             if held is None:
                 module, held = self._named(key, entry, assumed=assumed)
+                if held.home is self and held.ref != f"{self.stem}:{key}":
+                    # Another entry point's too, which is a flow of its own to whoever asks.
+                    held = held.again()
                 held.housed(self, key)
                 if not _initializing(module):
                     self._flows[key] = held
