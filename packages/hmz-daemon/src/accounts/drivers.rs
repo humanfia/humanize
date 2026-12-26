@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::os::unix::fs::MetadataExt;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, SystemTime};
 
 use futures_util::{StreamExt, stream};
@@ -92,6 +92,8 @@ pub struct Drivers {
     places: Places,
     owner: Owner,
     processes: Mutex<Processes>,
+    /// The processes turns are taken in, where this one takes any: asked in place of its own.
+    lent: OnceLock<Weak<Harnesses>>,
     held: Mutex<HashMap<String, Arc<Slot<Held>>>>,
     asked: Mutex<Instant>,
     /// Whether something waits to let the processes go.
@@ -109,6 +111,7 @@ impl Drivers {
         };
         Arc::new_cyclic(|own| Self {
             processes: Mutex::new(Processes::new(&places, &owner)),
+            lent: OnceLock::new(),
             places,
             owner,
             held: Mutex::default(),
@@ -119,6 +122,12 @@ impl Drivers {
         })
     }
 
+    /// Has all that is asked from now on asked in the processes that take turns here, so that there
+    /// is one of each driver.
+    pub fn lent(&self, by: &Arc<Harnesses>) {
+        let _ = self.lent.set(Arc::downgrade(by));
+    }
+
     async fn ask<T: DeserializeOwned>(
         &self,
         plugin: &DiscoveredPlugin,
@@ -126,12 +135,20 @@ impl Drivers {
         params: &impl Serialize,
         patience: Duration,
     ) -> Result<T, Failure> {
-        let (processes, used) = lock(&self.processes).uses();
-        self.reaps();
-        let asking = processes.ask(plugin, method, params);
-        let answer = tokio::time::timeout(patience, asking).await;
-        *lock(&self.asked) = Instant::now();
-        drop(used);
+        let asked = async |of: &Harnesses| {
+            let asking = of.ask(plugin, method, params);
+            tokio::time::timeout(patience, asking).await
+        };
+        let answer = if let Some(lent) = self.lent.get().and_then(Weak::upgrade) {
+            asked(&lent).await
+        } else {
+            let (processes, used) = lock(&self.processes).uses();
+            self.reaps();
+            let answer = asked(&processes).await;
+            *lock(&self.asked) = Instant::now();
+            drop(used);
+            answer
+        };
         answer.unwrap_or_else(|_| {
             let why = format!("it did not answer in {}s", patience.as_secs());
             Err(Failure::new("HarnessDropped", why))
@@ -305,7 +322,7 @@ fn here(command: &str) -> bool {
 
 /// What is known of a CLI added by hand: the protocol it speaks, and nothing of its models,
 /// its accounts or its efforts.
-pub fn added(name: &str) -> DriverInfo {
+fn added(name: &str) -> DriverInfo {
     DriverInfo {
         profile: Profile {
             name: name.to_owned(),

@@ -1,19 +1,22 @@
 //! The nous book as it was once read, with what the drivers of the harnesses it names say.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
 
+use async_trait::async_trait;
 use hmz_wire::harness::Usage;
+use serde_json::Value;
 
 use super::book::Book;
 use super::names::{parts, reads};
-use super::routes::{Profiles, entry, harnesses, reachable};
+use super::routes::{Profiles, harnesses, reachable};
 use super::seen::Seen;
 use super::turn::Turn;
 use super::walk::{Means, Walk};
 use crate::accounts::Accounts;
-use crate::accounts::drivers::{Told, added};
-use crate::accounts::known::{Harness, Known, Source};
+use crate::accounts::known::Known;
 use crate::api::{DaemonApp, Part};
 use crate::harness;
 use crate::harness::spec::{AUTO, parted};
@@ -28,20 +31,22 @@ pub struct Reader {
     accounts: Arc<Accounts>,
     seen: Arc<Seen>,
     clock: Arc<dyn Clock>,
+    /// The settings as they were last read, and the file they were read of.
+    settings: Mutex<Option<(Option<Written>, Arc<Value>)>>,
 }
 
-/// What agents are driven by in a process of their own: the book, the accounts and what those were
-/// offered, as each stands when an agent is opened.
-pub fn driven(places: Places) -> harness::Means {
-    let accounts = Arc::new(Accounts::over(places));
-    let (store, catalogue) = (accounts.store.clone(), accounts.catalogue.clone());
-    let reader = Arc::new(Reader::over(accounts, Arc::new(SystemClock)));
-    harness::Means {
-        nous: Some(reader.reads(None)),
-        accounts: Some(Arc::new(store)),
-        models: Some(Arc::new(catalogue)),
-        ..harness::Means::default()
-    }
+/// Which file the settings were, and as of when: any that is written differs.
+type Written = (u64, u64, (i64, i64), (i64, i64));
+
+fn written(at: &Path) -> Option<Written> {
+    let held = at.metadata().ok()?;
+    let changed = (held.ctime(), held.ctime_nsec());
+    Some((
+        held.ino(),
+        held.len(),
+        (held.mtime(), held.mtime_nsec()),
+        changed,
+    ))
 }
 
 impl Part for Reader {
@@ -56,50 +61,61 @@ impl Reader {
             accounts,
             seen: Arc::default(),
             clock,
+            settings: Mutex::default(),
         }
     }
 
-    /// Reads the book for each agent as it is opened. `prices` is what [`Self::read`] is given.
-    pub fn reads(self: Arc<Self>, prices: Option<Arc<dyn Prices>>) -> harness::ReadsNous {
-        Arc::new(move |harnesses, root| {
-            let (reader, prices) = (self.clone(), prices.clone());
-            Box::pin(async move {
-                let said = async |known: Known| {
-                    let all = known.iter().map(|one| tells(&harnesses, one));
-                    futures_util::future::join_all(all).await
-                };
-                let read = reader.reading(&[&root], prices, said).await;
-                Ok(Arc::new(read) as Arc<dyn reach::Nous>)
-            })
-        })
+    /// One for a process of its own, which reads the accounts itself.
+    pub fn of(places: Places) -> Self {
+        Self::over(Arc::new(Accounts::over(places)), Arc::new(SystemClock))
     }
 
-    /// The book as it is written now: nothing for settings that cannot be read.
+    /// What agents are driven by in this process: the book, the accounts and what those were
+    /// offered, each as it stands when it is asked.
+    pub fn means(self: &Arc<Self>) -> harness::Means {
+        harness::Means {
+            nous: Some(self.clone()),
+            accounts: Some(Arc::new(self.accounts.store.clone())),
+            models: Some(Arc::new(self.accounts.catalogue.clone())),
+            clock: self.clock.clone(),
+            ..harness::Means::default()
+        }
+    }
+
+    /// Has the drivers asked what they are in the processes that take turns here.
+    pub fn asks(&self, harnesses: &Arc<harness::Harnesses>) {
+        self.accounts.drivers.lent(harnesses);
+    }
+
+    /// The settings, read again only where they were written since: nothing for ones that cannot
+    /// be read.
+    fn settings(&self) -> Arc<Value> {
+        let at = self.accounts.store.places().settings_toml();
+        // Before they are read: what is written meanwhile is read again.
+        let now = written(&at);
+        let mut held = lock(&self.settings);
+        if let Some((_, read)) = held.as_ref().filter(|one| one.0 == now) {
+            return read.clone();
+        }
+        let read = Arc::new(settings::read(&at));
+        *held = Some((now, read.clone()));
+        read
+    }
+
+    /// The book as it is written now.
     pub fn book(&self, known: &Known) -> Book {
-        let settings = settings::read(&self.accounts.store.places().settings_toml());
-        Book::read(&settings, known)
+        Book::read(&self.settings(), known)
     }
 
     /// Reads the book for turns at `roots`, asking the driver of every harness they may come to
-    /// what it is. `prices` is what the `cost` strategy goes by, as they stand now: a list that
-    /// may change says of no quote that it is all of it.
-    pub async fn read(&self, roots: &[&str], prices: Option<Arc<dyn Prices>>) -> Reading {
-        let told = async |known: Known| self.accounts.drivers.told(&known).await;
-        self.reading(roots, prices, told).await
-    }
-
-    async fn reading(
-        &self,
-        roots: &[&str],
-        prices: Option<Arc<dyn Prices>>,
-        told: impl AsyncFnOnce(Known) -> Vec<Told>,
-    ) -> Reading {
-        let prices = prices.map(|one| one.pinned().unwrap_or(one));
-        let known = self.accounts.known();
+    /// what it is.
+    pub async fn read(&self, roots: &[&str]) -> Reading {
+        let known = Known::of(self.accounts.store.places(), &self.settings());
         let book = self.book(&known);
         let named = harnesses(&book, &known, roots);
         let named = known.iter().filter(|one| named.contains(&one.id)).cloned();
-        let told = told(Known::new(named.collect())).await;
+        let named = Known::new(named.collect());
+        let told = self.accounts.drivers.told(&named).await;
         let told = told.into_iter().filter_map(|one| {
             let info = one.info?;
             Some((one.harness.id, info))
@@ -112,20 +128,18 @@ impl Reader {
                 seen: self.seen.clone(),
                 clock: self.clock.clone(),
                 draws: Arc::new(rand::random),
-                price: Arc::new(move |name| price(prices.as_deref()?, name)),
+                price: Arc::new(|_| None),
             },
         }
     }
 }
 
-/// What the driver of a harness says of it, asked in these processes.
-async fn tells(harnesses: &harness::Harnesses, harness: &Harness) -> Told {
-    let info = match &harness.source {
-        Source::Driver(plugin) => harnesses.info(plugin).await.ok(),
-        Source::Added(_) => Some(Arc::new(added(&harness.id))),
-    };
-    let harness = harness.clone();
-    Told { harness, info }
+#[async_trait]
+impl reach::Books for Reader {
+    async fn read(&self, roots: &[String]) -> Result<Arc<dyn reach::Nous>, Failure> {
+        let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
+        Ok(Arc::new(Self::read(self, &roots).await))
+    }
 }
 
 /// What a million tokens in and as many out cost at a nous, or None where that is not known.
@@ -167,19 +181,26 @@ fn refused(why: String) -> Failure {
 
 impl reach::Nous for Reading {
     fn walk(&self, root: &str) -> Result<Box<dyn reach::Walk>, Failure> {
-        self.carries(root, &Picked::default())
+        self.carries(root, &Picked::default(), None)
     }
 
-    fn carries(&self, root: &str, picked: &Picked) -> Result<Box<dyn reach::Walk>, Failure> {
-        entry(&self.book, &self.known, root).map_err(refused)?;
+    /// One nobody wrote down, or taken away since, is walked nowhere.
+    fn carries(
+        &self,
+        root: &str,
+        picked: &Picked,
+        prices: Option<Arc<dyn Prices>>,
+    ) -> Result<Box<dyn reach::Walk>, Failure> {
         let root = reads(&self.known, root).unwrap_or_else(|| root.to_owned());
         let landed = lock(&picked.0).clone();
-        let walk = Walk::new(&root, self.book.clone(), self.means.clone(), landed);
-        Ok(Box::new(Turn::new(
-            self.means.clone(),
-            walk,
-            picked.clone(),
-        )))
+        let mut means = self.means.clone();
+        if let Some(prices) = prices {
+            // As they stand now: a list that may change says of no quote that it is all of it.
+            let prices = prices.pinned().unwrap_or(prices);
+            means.price = Arc::new(move |name| price(&*prices, name));
+        }
+        let walk = Walk::new(&root, self.book.clone(), means.clone(), landed);
+        Ok(Box::new(Turn::new(means, walk, picked.clone())))
     }
 
     fn routes(&self, root: &str) -> Result<Vec<Route>, Failure> {

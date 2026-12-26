@@ -17,18 +17,24 @@ use super::epic::Epics;
 use crate::accounts::store::Store;
 use crate::api::{DaemonApp, Part};
 use crate::harness::{Asking, Harnesses, Means};
+use crate::nous::reading::Reader;
 use crate::places::Places;
 use crate::plugins::{Kind, discover_plugins};
 use crate::rpc::RpcError;
 use crate::seam::Failure;
 use crate::seam::flow::{Declares, Engine, Flows, Found, Launch};
-use crate::seam::reach::{Accounts, Nous, Prices};
+use crate::seam::reach::{Accounts, Prices};
 use crate::seam::run::{Outworlder, Running};
 use crate::session::lock;
 use crate::store::secrets::utc_stamp;
 
 /// What the epics of a workspace are checked against, `harnesses` being asked of its agents.
-pub fn grounds(places: &Places, workspace: &Path, harnesses: &Arc<Harnesses>) -> Grounds {
+pub fn grounds(
+    places: &Places,
+    workspace: &Path,
+    harnesses: &Arc<Harnesses>,
+    books: Arc<dyn Books>,
+) -> Grounds {
     let accounts: Arc<dyn Accounts> = Arc::new(Store::new(places.clone()));
     Grounds {
         places: places.clone(),
@@ -38,7 +44,7 @@ pub fn grounds(places: &Places, workspace: &Path, harnesses: &Arc<Harnesses>) ->
             places: places.clone(),
             workspace: workspace.to_owned(),
         }),
-        books: Arc::new(Unwritten),
+        books,
         listings: Arc::new(Unwritten),
         checks: Arc::new(Asked {
             harnesses: harnesses.clone(),
@@ -49,9 +55,14 @@ pub fn grounds(places: &Places, workspace: &Path, harnesses: &Arc<Harnesses>) ->
 }
 
 /// What makes the epics of a workspace in the process that holds them.
-pub fn epics(places: &Places, workspace: &Path, harnesses: &Arc<Harnesses>) -> Epics {
+pub fn epics(
+    places: &Places,
+    workspace: &Path,
+    harnesses: &Arc<Harnesses>,
+    books: Arc<dyn Books>,
+) -> Epics {
     Epics {
-        grounds: grounds(places, workspace, harnesses),
+        grounds: grounds(places, workspace, harnesses, books),
         engine: Arc::new(Unwritten),
     }
 }
@@ -108,7 +119,7 @@ impl Checking {
 /// What the daemon checks an epic of a workspace against.
 pub fn checking(app: &DaemonApp, workspace: &Path) -> Grounds {
     let harnesses = app.part::<Checking>().harnesses(&app.places);
-    grounds(&app.places, workspace, &harnesses)
+    grounds(&app.places, workspace, &harnesses, app.part::<Reader>())
 }
 
 /// Asks the drivers of the harnesses.
@@ -179,12 +190,6 @@ impl Declares for Unwritten {
 
 impl Accounts for Unwritten {
     fn find(&self, _: &str, _: &str) -> Result<Option<Account>, Failure> {
-        Err(unwritten())
-    }
-}
-
-impl Books for Unwritten {
-    fn read(&self) -> Result<Arc<dyn Nous>, Failure> {
         Err(unwritten())
     }
 }

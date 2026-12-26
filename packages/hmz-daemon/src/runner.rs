@@ -22,7 +22,7 @@ use crate::epic::Making;
 use crate::harness::Harnesses;
 use crate::host::Host;
 use crate::hosts::{holding, recorded};
-use crate::nous::reading::driven;
+use crate::nous::reading::Reader;
 use crate::places::{Places, atomic_write, ensure_own_dir, ensure_private_dir};
 use crate::rpc::PROTOCOL_VERSION;
 use crate::run::epic::Epics;
@@ -150,7 +150,9 @@ async fn carries(
         started: started.clone(),
         run: None,
     };
-    let harnesses = Harnesses::new(places.clone(), owner, driven(places.clone()));
+    let reader = Arc::new(Reader::of(places.clone()));
+    let harnesses = Harnesses::new(places.clone(), owner, reader.means());
+    reader.asks(&harnesses);
     let env_owner = hmz_wire::env::Owner {
         pid: std::process::id().into(),
         started: started.clone(),
@@ -166,7 +168,7 @@ async fn carries(
             records: Arc::new(Making(places.clone())),
             clock: Arc::new(SystemClock),
         },
-        epics: epics(places, workspace, &harnesses),
+        epics: epics(places, workspace, &harnesses, reader),
     };
     let named = workspace.to_string_lossy().into_owned();
     let host = Host::new(places.clone(), &named, slot, Arc::new(runs));
