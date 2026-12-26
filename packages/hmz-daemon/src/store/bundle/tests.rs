@@ -387,7 +387,9 @@ fn the_names_in_a_bundle_are_no_more_than_an_epic_has() {
         why.ends_with("a name in it is longer than any path"),
         "{why}"
     );
-    let why = brings(4500, 4000);
+    // As long as a path here may be, or nearly, and more in all than 16 MiB.
+    let long = libc::PATH_MAX as usize - 96;
+    let why = brings((16 << 20) / long + 1, long);
     assert!(
         why.ends_with("it holds more files than an epic has"),
         "{why}"
