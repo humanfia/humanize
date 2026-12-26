@@ -457,18 +457,20 @@ async fn req_daemon_016_nothing_is_run_where_nothing_would_hold_it() {
         });
         opening
     };
+    let asked = || bench.asked("double", "session.open").len();
     for preset in [Preset::ReadOnly, Preset::WorkspaceWrite] {
+        let before = asked();
         let refused = agent.open(opening(preset, true, true)).await.err().unwrap();
         assert_eq!(refused.kind, "HarnessSandboxed");
         let why = "other@lab: double cannot be held to its permission there: that runtime says its \
                    machines cannot fence";
         assert_eq!(refused.message, why);
-        assert!(bench.asked("double", "session.open").is_empty());
+        assert_eq!(asked(), before);
         // Held by the fence of that machine, or of this one.
         agent.open(opening(preset, false, true)).await.unwrap();
         agent.open(opening(preset, true, false)).await.unwrap();
-        std::fs::remove_file(bench.package("double").join("heard.jsonl")).unwrap();
     }
     let free = opening(Preset::DangerFullAccess, true, true);
     agent.open(free).await.unwrap();
+    assert_eq!(asked(), 5);
 }
