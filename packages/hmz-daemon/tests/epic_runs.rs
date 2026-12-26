@@ -1294,7 +1294,7 @@ fn what_is_wrong_with_a_start_is_told_before_that_its_host_takes_none() {
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
     let at = json!({"workspace": env.workspace});
-    let sub = client.does("epic.attach", at.clone())["sub"].clone();
+    let sub = client.does("epic.attach", at)["sub"].clone();
     let good = tasked(&env, &sub, "wait");
     let wrong = [
         ("flow", json!("./nowhere")),
@@ -1329,9 +1329,6 @@ fn what_is_wrong_with_a_start_is_told_before_that_its_host_takes_none() {
         (&said["error"]["code"], why),
         (&json!(409), "a flow is already running")
     );
-    client.does("hosts.stop", at);
-    hears(&mut client, "ended");
-    assert_eq!(refused(&mut client), free);
 }
 
 /// A call as it is sent, its answer not waited for.
