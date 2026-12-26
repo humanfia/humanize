@@ -22,6 +22,7 @@ use tokio::time::Instant;
 use super::known::{Harness, Known, Source};
 use super::profile::{UNSAID, program};
 use crate::harness::{Harnesses, Means};
+use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::plugins::DiscoveredPlugin;
 use crate::seam::Failure;
@@ -267,7 +268,7 @@ impl Drivers {
             if let Err(why) = &said {
                 let line = format!("the harness driver {id} cannot be used: {why}");
                 if lock(&own.logged).insert(line.clone()) {
-                    eprintln!("hmz-daemon: {line}");
+                    logs(&line);
                 }
             }
             tells.send_replace(Some((Instant::now(), said)));
@@ -437,7 +438,7 @@ mod tests {
 
         let drivers = Drivers::new(places.clone());
         let known = Known::read(&places);
-        let slow = known.iter().next().unwrap();
+        let slow = known.named("slow").unwrap();
         let soon = Duration::from_millis(300);
         for _ in 0..2 {
             let why = drivers.info_within(slow, soon).await.unwrap_err();

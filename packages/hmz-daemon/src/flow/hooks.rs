@@ -98,10 +98,10 @@ impl Hook for Hung {
         let (Some(epic), Some(session)) = (self.epic.upgrade(), self.session.upgrade()) else {
             return Ok(unhooked(kind));
         };
-        if epic.talk.is_over() {
+        if epic.talk().is_over() {
             return Ok(unhooked(kind));
         }
-        let asked = epic.talk.asks(WorkerCall::HookFire(HookFireParams {
+        let asked = epic.talk().asks(WorkerCall::HookFire(HookFireParams {
             session: session.id.clone(),
             moment,
         }));
@@ -128,9 +128,9 @@ impl Hook for Hung {
             },
             Err(why) => answered(why),
         };
-        // The flow's to raise, not the driver's: the turn it came in stops, and fails with it.
-        session.fails(failed);
-        Ok(unhooked(kind))
+        // Whoever takes the turn it came in stops that turn, which fails with it.
+        session.notes(failed.clone());
+        Err(failed)
     }
 }
 

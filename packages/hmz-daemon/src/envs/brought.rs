@@ -19,6 +19,7 @@ use super::making::Making;
 use super::trouble::error;
 use super::work::Work;
 use super::{driver, names, paths};
+use crate::lifecycle::logs;
 use crate::seam::Failure;
 use crate::seam::env::{Entry, Hardware, Placement};
 use crate::seam::reach::{Controller, Need as Asked};
@@ -189,7 +190,7 @@ impl Brought {
         let mirrors = names::mirrors(&self.from.state, "");
         let _ = tokio::task::spawn_blocking(move || sweeps(Path::new(&mirrors))).await;
         let identity = self.identity();
-        let told = Arc::new(move |line: &str| eprintln!("{identity}: {line}"));
+        let told = Arc::new(move |line: &str| logs(format_args!("{identity}: {line}")));
         let sandbox = host
             .open(&config, &self.request, told, &self.given_up)
             .await?;

@@ -178,6 +178,7 @@ pub fn packs(bench: &mut Bench, source: &str, entries: &[&str], entry: &str) -> 
         flows: bench.installed.clone(),
         workspace: bench.launch.workspace.clone(),
         clock: Arc::new(SystemClock),
+        workers: Arc::default(),
     }
 }
 

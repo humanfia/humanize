@@ -2,12 +2,13 @@
 //! that says what the test has it say.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use hmz_daemon::coganchor::anchor::Anchor;
 use hmz_daemon::coganchor::failure::is_gone;
 use hmz_daemon::coganchor::flows::{Starting, Worker};
-use hmz_daemon::coganchor::running::Status;
+use hmz_daemon::coganchor::running::{Status, Stream};
 use hmz_daemon::seam::Failure;
 use hmz_daemon::seam::reach::{Answers, Asked, ControllerSession};
 use serde_json::{Value, json};
@@ -57,7 +58,35 @@ async fn gives_up(worker: &Arc<Worker>, wire: &mut Wire) -> Value {
     asked
 }
 
-// REQ-COGANCHOR-012: nothing is said of a worker stopped but the answer to its stop.
+// REQ-COGANCHOR-012: a stop is answered once its worker's exit was told of, which says how the
+// worker ended: by the stop, or by itself just before it.
+#[tokio::test]
+async fn a_worker_stopped_ended_as_its_exit_says() {
+    for (how, status) in [
+        (json!({ "sub": "sub-1", "signal": 9 }), Status::Stopped),
+        (json!({ "sub": "sub-1", "exit_code": 3 }), Status::Exited(3)),
+    ] {
+        let far = Scripted::new();
+        let (_session, worker, mut wire) = worker(&far).await;
+        let stops = tokio::spawn({
+            let worker = worker.clone();
+            async move { worker.stop().await }
+        });
+        let asked = wire.next().await.unwrap();
+        let last = json!({ "sub": "sub-1", "stream": 1, "data": "aA==" });
+        wire.tells("flows.output", last).await;
+        wire.tells("flows.exited", how).await;
+        wire.answers(&asked, json!({})).await;
+        stops.await.unwrap().unwrap();
+        assert_eq!(within(worker.wait()).await, status);
+        let said = Some((Stream::Out, b"h".to_vec()));
+        assert_eq!(within(worker.read()).await, said);
+        assert_eq!(within(worker.read()).await, None);
+    }
+}
+
+// A controller started by an earlier Humanize, which runs on, says nothing of a worker stopped
+// but the answer to its stop.
 #[tokio::test]
 async fn a_worker_whose_stop_is_given_up_has_ended_all_the_same() {
     let far = Scripted::new();
@@ -66,6 +95,25 @@ async fn a_worker_whose_stop_is_given_up_has_ended_all_the_same() {
     wire.answers(&asked, json!({})).await;
     assert_eq!(within(worker.wait()).await, Status::Stopped);
     assert_eq!(within(worker.read()).await, None);
+}
+
+// Stopping again waits for the stop that is under way: the controller forgets a worker before its
+// machine has ended it, so what it answers a second stop says nothing of that.
+#[tokio::test]
+async fn a_worker_stopped_again_has_ended_only_once_the_first_stop_is_answered() {
+    let far = Scripted::new();
+    let (_session, worker, mut wire) = worker(&far).await;
+    let asked = gives_up(&worker, &mut wire).await;
+    let again = tokio::spawn({
+        let worker = worker.clone();
+        async move { worker.stop().await }
+    });
+    let more = tokio::time::timeout(Duration::from_millis(200), wire.next()).await;
+    assert!(more.is_err(), "it is asked for twice: {more:?}");
+    assert_eq!((worker.status(), again.is_finished()), (None, false));
+    wire.answers(&asked, json!({})).await;
+    within(again).await.unwrap().unwrap();
+    assert_eq!(within(worker.wait()).await, Status::Stopped);
 }
 
 #[tokio::test]

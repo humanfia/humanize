@@ -18,28 +18,36 @@ use super::failing::{answered, failure};
 use super::loading::refused;
 use super::starting::labeled;
 use super::tree::Call;
+use super::workers::Workers;
+use crate::lifecycle::logs;
 use crate::run::ending::ending;
 use crate::seam::Failure;
 use crate::seam::money::{Counting, Usage};
 use crate::seam::reach::Controller;
 use crate::seam::record::Ending;
-use crate::seam::run::{HeldEnv, LiveCall, Outcome, Running, Told};
+use crate::seam::run::{Derived, HeldEnv, LiveCall, Outcome, Running, Told};
 use crate::session::lock;
 
 /// One epic, loaded.
 pub struct Flowing {
     pub(super) epic: Arc<Epic>,
     pub(super) controller: Option<Arc<dyn Controller>>,
+    pub(super) workers: Arc<Workers>,
     /// Set once nothing of it is waited for.
     forced: CancellationToken,
     begun: AtomicBool,
 }
 
 impl Flowing {
-    pub fn new(epic: Arc<Epic>, controller: Option<Arc<dyn Controller>>) -> Arc<Self> {
+    pub fn new(
+        epic: Arc<Epic>,
+        controller: Option<Arc<dyn Controller>>,
+        workers: Arc<Workers>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             epic,
             controller,
+            workers,
             forced: CancellationToken::new(),
             begun: AtomicBool::new(false),
         })
@@ -50,11 +58,11 @@ impl Flowing {
     async fn flows(&self, at: String) -> Result<Outcome, Failure> {
         let epic = &self.epic;
         let run = epic
-            .talk
+            .talk()
             .starts(WorkerCall::FlowRun(Box::new(self.hands(at))));
         let id = run.id.clone();
         epic.arms(epic.root.get().expect("begun"));
-        let answer = epic.talk.waits(run);
+        let answer = epic.talk().waits(run);
         tokio::pin!(answer);
         let mut told = false;
         let said: Result<Value, Fault> = loop {
@@ -64,7 +72,7 @@ impl Flowing {
                 () = self.forced.cancelled() => break Err(Fault::cancelled()),
                 () = epic.stopping.cancelled(), if !told => {
                     told = true;
-                    epic.talk.cancels(&id);
+                    epic.talk().cancels(&id);
                 }
             }
         };
@@ -112,7 +120,7 @@ impl Flowing {
         tokio::select! {
             () = reaped => {}
             () = epic.parts.clock.sleep(REAP) => {
-                eprintln!("hmz-daemon: cleaning up after a run took longer than 30 s");
+                logs("cleaning up after a run took longer than 30 s");
             }
         }
     }
@@ -202,7 +210,7 @@ impl Flowing {
         tokio::select! {
             _ = tokio::spawn(work) => {}
             () = self.epic.parts.clock.sleep(REAP) => {
-                eprintln!("hmz-daemon: {what} took longer than 30 s; it goes on");
+                logs(format_args!("{what} took longer than 30 s; it goes on"));
             }
         }
     }
@@ -264,7 +272,7 @@ impl Flowing {
             (Some(_), Some(why)) => Err(why.clone()),
             (Some(at), None) => match self.flows(at).await {
                 // Told to stop, it went without a word, or was signalled with this process's group.
-                Err(_) if epic.stopping.is_cancelled() && epic.talk.is_lost() => {
+                Err(_) if epic.stopping.is_cancelled() && epic.talk().is_lost() => {
                     Ok(Outcome::Stopped)
                 }
                 ran => ran,
@@ -286,7 +294,9 @@ impl Flowing {
         epic.says_spent("usage", settled);
         epic.accounted_for.store(true, Ordering::Relaxed);
         if let Err(why) = record.end(recorded(&ran)) {
-            eprintln!("hmz-daemon: how the run ended could not be written down: {why}");
+            logs(format_args!(
+                "how the run ended could not be written down: {why}"
+            ));
         }
         ran.map_err(|why| self.judged(why))
     }
@@ -318,8 +328,9 @@ fn live(call: &Call) -> Option<LiveCall> {
     let above = call.parent.as_ref().filter(|one| one.flow.is_some());
     let live = lock(&call.live);
     Some(LiveCall {
-        id: format!("c{}", call.number),
-        parent: above.map(|one| format!("c{}", one.number)),
+        number: call.number,
+        id: call.journaled,
+        parent: above.map(|one| one.number),
         canonical: flow.canonical.clone(),
         name: flow.name.clone(),
         depth: call.depth,
@@ -378,6 +389,11 @@ impl Running for Flowing {
                 id,
                 role: one.role.clone(),
                 driver: one.place.driver.clone(),
+                derived: Derived {
+                    chain: one.chain.clone(),
+                    parent: one.parent.clone(),
+                    declared: (*one.declared).clone(),
+                },
             }
         });
         all.collect()
@@ -402,6 +418,9 @@ impl Running for Flowing {
             } else {
                 self.runs(told).await
             };
+            if let Some(ready) = &self.epic.launch.admitted.ready {
+                ready.lets_go();
+            }
             self.closes_given().await;
             ran
         });
@@ -433,6 +452,7 @@ impl Drop for Flowing {
         let never = Self {
             epic: self.epic.clone(),
             controller: None,
+            workers: self.workers.clone(),
             forced: CancellationToken::new(),
             begun: AtomicBool::new(true),
         };

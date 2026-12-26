@@ -26,7 +26,7 @@ use crate::seam::env::EnvDriver;
 use crate::seam::money::{Usage, UsageSink};
 use crate::seam::reach::{Controller, Driving, Parts};
 use crate::seam::record::{Ending, Record};
-use crate::seam::run::{ChatSpec, Chatting, HeldEnv, Outcome, Person, Running, Told};
+use crate::seam::run::{ChatSpec, Chatting, Derived, HeldEnv, Outcome, Person, Running, Told};
 use crate::session::lock;
 
 /// How many times over a chat's lock is tried for again, held by somebody only looking at it.
@@ -357,6 +357,7 @@ impl Chat {
             if task.is_empty() {
                 return Ok(());
             }
+            lock(&self.state).between = false;
         }
         // From here to the answer to it, so that nothing moves the chat as its turn opens.
         let busy = self.busy.lock().await;
@@ -447,6 +448,7 @@ impl Running for Chat {
             id: "workspace".to_owned(),
             role: "workspace".to_owned(),
             driver: driver.clone(),
+            derived: Derived::default(),
         });
         held.collect()
     }

@@ -30,7 +30,7 @@ impl Offered {
     async fn asks<T: DeserializeOwned>(&self, call: WorkerCall) -> Result<T, Failure> {
         let epic = self.epic.upgrade();
         let epic = epic.ok_or_else(|| unread("The run of the tool is over."))?;
-        let said = epic.talk.asks(call).await.map_err(answered)?;
+        let said = epic.talk().asks(call).await.map_err(answered)?;
         serde_json::from_value(said).map_err(unread)
     }
 }

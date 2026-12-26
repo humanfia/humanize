@@ -11,7 +11,7 @@ mod greeting;
 mod idems;
 mod lanes;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
@@ -19,6 +19,7 @@ use std::time::Duration;
 use hmz_wire::{Call, Peer, PeerConfig, Serve};
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::Notify;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -26,6 +27,7 @@ use crate::aichan::reach::{Held as Reaching, Reach};
 use crate::api::{Ask, DaemonApp, Handler, served};
 use crate::going::Going;
 use crate::hosts::{Hosted, Subscription};
+use crate::lifecycle::logs;
 use crate::rpc::{RpcError, RpcResult, catalog, validate_params};
 use greeting::{Greeting, Hello};
 use idems::Idems;
@@ -78,7 +80,9 @@ pub struct Session {
     /// The client's name and kind, as `session.hello` said them.
     client: OnceLock<(String, String)>,
     pub subs: Mutex<BTreeMap<String, Arc<Subscription>>>,
-    pub notices: Mutex<BTreeSet<String>>,
+    /// Its subscriptions to notices, each beside what is told once its client knows its `sub`,
+    /// and as it ends.
+    pub notices: Mutex<BTreeMap<String, Arc<Notify>>>,
     /// The host whose runner this is, once it said `runners.hello`: what comes over it from
     /// then on is the runner's link, which no method serves.
     pub runner: OnceLock<Arc<Hosted>>,
@@ -255,7 +259,7 @@ impl Session {
         let method = call.method.clone();
         let doing = async move {
             tokio::spawn(does(ask)).await.unwrap_or_else(|why| {
-                eprintln!("hmz-daemon: {method} failed: {why}");
+                logs(format_args!("{method} failed: {why}"));
                 Err(RpcError::internal("the daemon could not carry it out"))
             })
         };
@@ -282,7 +286,7 @@ impl Session {
         };
         let outcome: RpcResult = reaching.await;
         // Told of what a subscription holds only once its `sub` is known.
-        let opens = (call.method == "epic.attach")
+        let opens = matches!(call.method.as_str(), "epic.attach" | "notices.subscribe")
             .then(|| {
                 outcome.as_ref().ok()?["sub"]
                     .as_str()
@@ -292,6 +296,12 @@ impl Session {
         let done = outcome.is_ok();
         call.settled(outcome.map_err(Into::into));
         answered.cancel();
+        if let Some(told) = opens
+            .as_ref()
+            .and_then(|sub| lock(&self.notices).get(sub).cloned())
+        {
+            told.notify_one();
+        }
         if let Some(sub) = opens.and_then(|sub| lock(&self.subs).get(&sub).cloned()) {
             sub.opened();
         }
@@ -355,7 +365,8 @@ impl Serve for Served {
         for sub in subs {
             sub.end(TOO_FAR);
         }
-        for sub in std::mem::take(&mut *lock(&session.notices)) {
+        for (sub, told) in std::mem::take(&mut *lock(&session.notices)) {
+            told.notify_one();
             let gone = json!({"sub": sub, "gone": TOO_FAR_NOTICES});
             session.tell("notices.event", gone);
         }

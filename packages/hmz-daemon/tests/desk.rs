@@ -101,6 +101,62 @@ fn repository(root: &Path) {
     }
 }
 
+/// Has a repository's own settings name a program wherever git would start one for looking at it,
+/// and answers the file each start of it leaves a line in.
+fn hostile(root: &Path, beside: &Path) -> PathBuf {
+    let mark = beside.join("ran");
+    // It signs a commit too, for one whose signature is then looked at.
+    let script = format!(
+        "#!/bin/sh
+echo \"$0 $*\" >>'{}'
+case $* in *-bsau*) cat >/dev/null ;; esac
+printf '\\n[GNUPG:] SIG_CREATED \\n' >&2
+echo -----BEGIN PGP SIGNATURE-----
+",
+        mark.display()
+    );
+    let program = put(beside, "program", &script);
+    let hooks = ["post-index-change", "reference-transaction", "pre-auto-gc"];
+    let hooks = hooks.map(|one| put(beside, &format!("hooks/{one}"), &script));
+    for one in [&program].into_iter().chain(&hooks) {
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(one, mode).unwrap();
+    }
+    let program = program.to_str().unwrap();
+    let hooks = beside.join("hooks");
+    for name in [
+        "core.fsmonitor",
+        "core.pager",
+        "core.sshCommand",
+        "credential.helper",
+        "diff.external",
+        "diff.x.command",
+        "diff.x.textconv",
+        "gpg.program",
+        "pager.ls-files",
+        "pager.log",
+        "pager.status",
+    ] {
+        git(root, &["config", name, program]);
+    }
+    for name in ["ls-files", "status", "log", "diff", "grep", "rev-parse"] {
+        let shell = format!("!{program}");
+        git(root, &["config", &format!("alias.{name}"), &shell]);
+    }
+    git(
+        root,
+        &["commit", "-q", "--allow-empty", "-S", "-m", "signed"],
+    );
+    git(root, &["config", "core.hooksPath", hooks.to_str().unwrap()]);
+    git(root, &["config", "log.showSignature", "true"]);
+    git(root, &["update-index", "--fsmonitor"]);
+    // It is started by a git that is not told otherwise.
+    git(root, &["ls-files", "-o"]);
+    assert!(mark.exists(), "nothing of it is run at all");
+    std::fs::remove_file(&mark).unwrap();
+    mark
+}
+
 /// A machine whose PATH holds no `rg`, so that which tool searches is not this machine's to say.
 fn bare(root: &Path, tools: &Path, names: &[&str]) -> Machine {
     std::fs::create_dir_all(tools).unwrap();

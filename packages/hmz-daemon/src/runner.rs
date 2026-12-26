@@ -25,7 +25,7 @@ use crate::epic::Making;
 use crate::harness::Harnesses;
 use crate::host::Host;
 use crate::hosts::{holding, recorded};
-use crate::lifecycle::telemetry;
+use crate::lifecycle::{logs, telemetry};
 use crate::places::{Places, atomic_write, ensure_own_dir, ensure_private_dir};
 use crate::rpc::PROTOCOL_VERSION;
 use crate::run::epic::Epics;
@@ -62,6 +62,10 @@ struct Runner {
 
 #[async_trait]
 impl Runs for Runner {
+    fn parts(&self) -> Option<Parts> {
+        Some(self.parts.clone())
+    }
+
     fn chat(&self, spec: ChatSpec, person: Arc<dyn Person>) -> Result<Arc<dyn Chatting>, Failure> {
         // Held to no cost, so nothing waits for it: what is kept prices its turns meanwhile.
         self.prices.refresh();
@@ -128,7 +132,9 @@ pub async fn holds(workspace: &Path, slot: &str, ready: impl FnOnce()) -> anyhow
     let done = carries(&places, workspace, slot, ready, &record, &mut terminated).await;
     let status = i32::from(done.is_err());
     if let Err(why) = writes.says("ended", Some(status)) {
-        eprintln!("hmz-daemon: the record of this runner cannot be written: {why:#}");
+        logs(format_args!(
+            "the record of this runner cannot be written: {why:#}"
+        ));
     }
     done
 }
@@ -187,6 +193,7 @@ async fn carries(
         records: Arc::new(Making(places.clone())),
         clock: Arc::new(SystemClock),
     };
+    let workers = shelf.workers.clone();
     let backups = Backups::of(places);
     let runs = Runner {
         places: places.clone(),
@@ -231,13 +238,15 @@ async fn carries(
             touches(record);
         }
         let wanted = carrier.was_reached() || began.elapsed() > GRACE;
-        if wanted && host.is_idle() {
+        if wanted && host.is_idle() && workers.gone().is_some() {
             host.close().await;
         }
     }
     drop(linked);
     // Closed by whoever asked it to, and here once more, which waits for the runs to let go.
     host.close().await;
+    // One that is left has nobody to end it.
+    workers.end().await;
     harnesses.close().await;
     envs.close().await;
     telemetry::flushed(LEAVING).await;

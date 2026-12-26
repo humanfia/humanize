@@ -43,7 +43,16 @@ impl Flowing {
             }
         });
         let dispatch: Arc<dyn Dispatch> = epic.clone();
-        let with = (epic.talk.clone(), dispatch);
+        let here = || flow.at.to_string_lossy().into_owned();
+        let ready = epic.launch.admitted.ready.as_ref();
+        if let Some(ready) = ready.filter(|_| epic.launch.flow_env.is_none())
+            && let Some(kept) = ready.taken().await
+        {
+            let _ = epic.talk.set(kept.talk.clone());
+            return Ok((kept.serves(dispatch, prints), here()));
+        }
+        let with = (epic.talk().clone(), dispatch);
+        let workers = &*self.workers;
         let elsewhere = epic.up().flow_env.as_ref();
         let elsewhere = elsewhere.filter(|one| one.placement().wire.anchor.is_some());
         let Some(env) = elsewhere else {
@@ -51,8 +60,8 @@ impl Flowing {
             let own = own.map(|one| Path::new(one.workdir()));
             let at = own.unwrap_or(&epic.launch.workspace);
             let places = (&epic.installed.places, clock);
-            let worker = Worker::here(flow, Some(at), places, with, prints).await?;
-            return Ok((worker, flow.at.to_string_lossy().into_owned()));
+            let worker = Worker::here(flow, Some(at), places, with, prints, workers).await?;
+            return Ok((worker, here()));
         };
         let controller = self.controller.clone().ok_or_else(|| {
             unstarted(format!(
@@ -63,7 +72,8 @@ impl Flowing {
         let far = Far::new(env.clone(), epic.stopping.clone());
         let _ = epic.installed.far.set(far.clone());
         let at = epic.installed.puts(&flow.at).await.map_err(unstarted)?;
-        let worker = Worker::far(&far, (flow, &at), (controller, clock), with, prints).await?;
+        let by = (controller, clock);
+        let worker = Worker::far(&far, (flow, &at), by, with, prints, workers).await?;
         Ok((worker, at))
     }
 
@@ -74,7 +84,7 @@ impl Flowing {
             entry: self.epic.launch.flow.entry.clone(),
             params: self.epic.launch.params.clone(),
         };
-        let said = self.epic.talk.asks(WorkerCall::FlowParams(call)).await;
+        let said = self.epic.talk().asks(WorkerCall::FlowParams(call)).await;
         let said = said.map_err(|why| refused(answered(why)))?;
         let said: FlowParamsResult = reads(method::FLOW_PARAMS, said)?;
         Ok(said.params)
@@ -99,11 +109,11 @@ impl Flowing {
                 let said = starts.recorded(&labeled(role, at, many), one.name());
                 json!({
                     "agent": said.role,
-                    "name": said.name,
                     "backend": said.backend,
                     "model": said.model,
                     "effort": said.effort,
                     "provider": said.provider,
+                    "name": said.name,
                 })
             })
         });
@@ -207,7 +217,7 @@ impl Flowing {
                 granted: Arc::new(mixins::declared(&declared.capabilities)),
                 role: role.clone(),
             };
-            epic.lists(&view, None, true);
+            epic.lists(&view, true);
             Some((role.clone(), epic.hands_env(&view, &root).env))
         });
         let envs = envs.collect();
@@ -215,7 +225,7 @@ impl Flowing {
             role: "workspace".to_owned(),
             ..epic.here()
         };
-        epic.lists(&here, None, false);
+        epic.lists(&here, false);
         let pools = launch.spec.pools.iter().filter_map(|declared| {
             let given = launch.envs.iter().find(|one| one.0 == declared.name)?;
             let pool = Pool::new(declared.clone(), given.1.clone());

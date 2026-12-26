@@ -311,7 +311,7 @@ class AgentView:
         if opened is not None:
             opened.context = contextvars.copy_context()
         try:
-            with run.asked(self.node, id_):
+            async with run.asked(self.node, id_):
                 return await link.calls(
                     "agent.run", said, id=id_, refused=taken.refused
                 )

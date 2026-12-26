@@ -1,5 +1,8 @@
 //! Whoever is outside the run, asked as a role of a flow.
 
+use std::sync::Arc;
+
+use async_trait::async_trait;
 use hmz_wire::flow::{
     AnswerCheckParams, AnswerCheckResult, Block, ErrorKind, OutworlderOpenParams,
     OutworlderRunParams, OutworlderRunResult, OutworlderShowParams, RequestId, True, WorkerCall,
@@ -9,9 +12,10 @@ use serde_json::Value;
 use super::budget;
 use super::epic::{Asking, Epic, Outside};
 use super::failing::{answered, failure};
+use super::talk::Talk;
 use super::tree::Call;
 use crate::seam::Failure;
-use crate::seam::run::{Ask, Face};
+use crate::seam::run::{Ask, Checks, Face};
 use crate::session::lock;
 
 /// How much what one ask or one show has a person read may come to.
@@ -27,6 +31,29 @@ fn blocks(said: &[Block]) -> Result<Vec<Value>, Failure> {
         return Err(failure(ErrorKind::ValueError, why));
     }
     Ok(said)
+}
+
+/// The flow's own model of an answer, which its worker holds one to.
+struct Model {
+    talk: Arc<Talk>,
+    call: Arc<Call>,
+    ask: RequestId,
+}
+
+#[async_trait]
+impl Checks for Model {
+    async fn check(&self, value: &Value) -> Result<Vec<Value>, Failure> {
+        self.call.goes_on()?;
+        let asked = self.talk.asks(WorkerCall::AnswerCheck(AnswerCheckParams {
+            ask: self.ask.clone(),
+            value: value.clone(),
+        }));
+        let said = asked.await.map_err(answered)?;
+        let broken = |why: serde_json::Error| failure(ErrorKind::FlowRuntimeError, why.to_string());
+        let said: AnswerCheckResult = serde_json::from_value(said).map_err(broken)?;
+        let errors = said.errors.iter().map(serde_json::to_value);
+        errors.collect::<Result<_, _>>().map_err(broken)
+    }
 }
 
 impl Epic {
@@ -58,7 +85,7 @@ impl Epic {
     }
 
     /// The session, of whichever outworlder role: one person fills them all.
-    fn asking_of(&self, outside: &Outside, id: &str) -> Result<std::sync::Arc<Asking>, Failure> {
+    fn asking_of(&self, outside: &Outside, id: &str) -> Result<Arc<Asking>, Failure> {
         if let Ok(asking) = self.asking(id) {
             return Ok(asking);
         }
@@ -82,7 +109,7 @@ impl Epic {
         Ok(())
     }
 
-    /// Asks a person, again for as long as the flow's own model refuses what they answer.
+    /// Asks a person, who may answer with nothing that the flow's own model refuses.
     pub async fn asks(
         &self,
         id: &RequestId,
@@ -97,7 +124,7 @@ impl Epic {
         if self.person.away_for(role) {
             return away;
         }
-        let mut ask = Ask {
+        let ask = Ask {
             prompt: said.prompt,
             schema: said.output_schema.map(Value::Object),
             context,
@@ -105,33 +132,27 @@ impl Epic {
             session: asking.name.clone(),
             errors: Vec::new(),
         };
-        loop {
-            let answer = self.person.run(ask.clone(), role).await;
-            outside.call.goes_on()?;
-            let answer = match answer {
-                Err(why) if why.kind == ErrorKind::OutworlderAway.as_str() => return away,
-                answer => answer?,
-            };
-            if ask.schema.is_none() {
-                let Value::String(text) = answer else {
-                    let why = format!("{} did not answer text", outside.role);
-                    return Err(failure(ErrorKind::OutputSchemaError, why));
-                };
-                return Ok(OutworlderRunResult::Text { text });
-            }
-            let checked = self.talk.asks(WorkerCall::AnswerCheck(AnswerCheckParams {
+        let shaped = ask.schema.is_some();
+        let answer = if shaped {
+            let model = Model {
+                talk: self.talk().clone(),
+                call: outside.call.clone(),
                 ask: id.clone(),
-                value: answer.clone(),
-            }));
-            let checked = checked.await.map_err(answered)?;
-            let checked: AnswerCheckResult = serde_json::from_value(checked)
-                .map_err(|why| failure(ErrorKind::FlowRuntimeError, why.to_string()))?;
-            outside.call.goes_on()?;
-            if checked.errors.is_empty() {
-                return Ok(OutworlderRunResult::Value { value: answer });
+            };
+            self.person.checked(ask, role, Arc::new(model)).await
+        } else {
+            self.person.run(ask, role).await
+        };
+        outside.call.goes_on()?;
+        match answer {
+            Err(why) if why.kind == ErrorKind::OutworlderAway.as_str() => away,
+            Err(why) => Err(why),
+            Ok(value) if shaped => Ok(OutworlderRunResult::Value { value }),
+            Ok(Value::String(text)) => Ok(OutworlderRunResult::Text { text }),
+            Ok(_) => {
+                let why = format!("{} did not answer text", outside.role);
+                Err(failure(ErrorKind::OutputSchemaError, why))
             }
-            let errors = checked.errors.iter().map(serde_json::to_value);
-            ask.errors = errors.filter_map(Result::ok).collect();
         }
     }
 

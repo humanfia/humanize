@@ -185,35 +185,28 @@ polish = load("@local/polish")
 await polish(task, agents=agents, envs=envs, params=polish.expected_params(rounds=3))
 ```
 
-In tests, pass the same mapping to `run_fake`. Invalid params raise `ParamsError`. See [Test a flow](testing.md).
+In tests, make the params themselves: they are a pydantic model, and what it refuses raises `pydantic.ValidationError`. See [Test a flow](testing.md).
 
 ```python
 # .hmz/tests/test_polish.py
 import pytest
-
-from hmz.flows import ParamsError
-from hmz.sdk import fakes
-
-
-async def test_rounds_and_focus_reach_the_prompts() -> None:
-    coder = fakes.FakeAgentDriver()
-    await fakes.run_fake(
-        "@local/polish", "add a discount code", agents={"coder": coder},
-        params={"rounds": 1, "focus": "tests"},
-    )
-    assert coder.prompts == [
-        "add a discount code",
-        "Review your change for tests only. Fix what you find.",
-    ]
+from polish import Params
+from pydantic import ValidationError
 
 
-async def test_a_message_without_commit_is_refused() -> None:
-    coder = fakes.FakeAgentDriver()
-    with pytest.raises(ParamsError, match="a message needs commit=true"):
-        await fakes.run_fake(
-            "@local/polish", "x", agents={"coder": coder}, params={"message": "hi"}
-        )
-    assert coder.prompts == []
+def test_the_defaults() -> None:
+    assert Params() == Params(rounds=2, focus="correctness", commit=False, message="")
+
+
+def test_a_message_without_commit_is_refused() -> None:
+    with pytest.raises(ValidationError, match="a message needs commit=true"):
+        Params(message="hi")
+
+
+@pytest.mark.parametrize("wrong", [{"rounds": 9}, {"focus": "speed"}, {"round": 1}])
+def test_what_does_not_fit_is_refused(wrong: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        Params(**wrong)
 ```
 
 ## Good to know

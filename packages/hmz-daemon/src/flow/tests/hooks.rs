@@ -19,7 +19,10 @@ async fn a_hook_is_fired_in_the_worker_and_fails_the_turn_it_fails_in() {
         FakeAgent::serving(
             "Fake1",
             &EVERYTHING,
-            [Takes::Answers("a".into(), Default::default()), Takes::Waits],
+            [
+                Takes::Answers("a".into(), Default::default()),
+                Takes::Fires(Moment::SessionEnd {}),
+            ],
         ),
     );
     let spec = bench.launch.spec.clone();
@@ -31,7 +34,7 @@ async fn a_hook_is_fired_in_the_worker_and_fails_the_turn_it_fails_in() {
         one if one == "stop" => Ok(json!({"hook": "session_end"})),
         _ => Err(hmz_wire::flow::ErrorKind::ValueError.fault("the hook's own")),
     });
-    let (openings, agents) = (bench.openings.clone(), bench.agent.clone());
+    let openings = bench.openings.clone();
     let ran = bench.runs_with(wire, |wire: Wire| async move {
         let call = wire.begins(&spec).await?;
         let worker = &call["agents"]["worker"]["agent"];
@@ -70,15 +73,7 @@ async fn a_hook_is_fired_in_the_worker_and_fails_the_turn_it_fails_in() {
         assert_eq!(wire.taken("hook.fire")[0]["session"], session);
 
         // One that fails stops the turn it is in, which fails with it.
-        let ends = hooks.get(Hook::SessionEnd).unwrap();
-        let (turned, ()) =
-            tokio::join!(wire.turns(&call, (worker, &session), json!(null)), async {
-                while agents.asked().len() < 2 {
-                    tokio::time::sleep(Duration::from_millis(5)).await;
-                }
-                let said = ends.fire(me.clone(), Moment::SessionEnd {}).await.unwrap();
-                assert_eq!(said, Verdict::SessionEnd {});
-            });
+        let turned = wire.turns(&call, (worker, &session), json!(null)).await;
         let why = turned.unwrap_err();
         assert_eq!(
             (why.kind(), why.message.as_str()),
@@ -102,13 +97,9 @@ async fn a_hook_is_fired_in_the_worker_and_fails_the_turn_it_fails_in() {
                 },
             )
             .await;
-        assert_eq!(
-            said.unwrap(),
-            Verdict::Stop {
-                block: false,
-                reason: String::new()
-            }
-        );
+        let why = said.unwrap_err();
+        assert_eq!(why.kind, "FlowRuntimeError");
+        assert_eq!(why.message, "a stop hook answered for another");
         Ok(json!({"value": null}))
     });
     ran.await.unwrap();
@@ -148,7 +139,8 @@ async fn a_hook_that_failed_fails_no_turn_after_its_own() {
                 said: String::new(),
                 again: 0,
             };
-            hook.fire(me, stop).await.unwrap();
+            let failed = hook.fire(me, stop).await.unwrap_err();
+            assert_eq!(failed.message, "the hook's own");
         });
         turned.unwrap_err();
         let mut next = wire.turns(&call, (worker, &session), json!(null)).await;
@@ -157,6 +149,54 @@ async fn a_hook_that_failed_fails_no_turn_after_its_own() {
             next = wire.turns(&call, (worker, &session), json!(null)).await;
         }
         next?;
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+}
+
+/// REQ-FLOW-025: nor the one under way, where the moment was of a turn before it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hook_that_fails_late_stops_no_turn_under_way() {
+    let steers = json!({"capabilities": ["SteeringAgentMixin"]});
+    let bench = Bench::with(
+        json!({"agents": [agent("worker", steers)]}),
+        FakeAgent::serving(
+            "Fake1",
+            &EVERYTHING,
+            [Takes::Answers("a".into(), Default::default()), Takes::Waits],
+        ),
+    );
+    let spec = bench.launch.spec.clone();
+    let wire = Wire::default().answers("hook.fire", |_| {
+        Err(hmz_wire::flow::ErrorKind::ValueError.fault("the hook's own"))
+    });
+    let (openings, agents) = (bench.openings.clone(), bench.agent.clone());
+    let ran = bench.runs_with(wire, |wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        let worker = &call["agents"]["worker"]["agent"];
+        let hang = json!({"agent": worker, "hook": "notification", "hung": true});
+        wire.call("agent.hook", hang).await?;
+        let session = wire.opens(worker).await?;
+        wire.turns(&call, (worker, &session), json!(null)).await?;
+        let (turned, ()) =
+            tokio::join!(wire.turns(&call, (worker, &session), json!(null)), async {
+                while agents.asked().len() < 2 {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                let opened = lock(&openings)[0].clone();
+                let hook = opened.hooks.get(Hook::Notification).unwrap();
+                let me = FakeAgent::new("Other", []).open(opened).await.unwrap();
+                let late = Moment::Notification {
+                    message: "of the first turn".into(),
+                };
+                let failed = hook.fire(me, late).await;
+                assert_eq!(failed.unwrap_err().message, "the hook's own");
+                let on = json!({
+                    "agent": worker, "session": session, "prompt": "on", "queued": true,
+                });
+                wire.call("agent.steer", on).await.unwrap();
+            });
+        assert_eq!(turned?["text"], "on");
         Ok(json!({"value": null}))
     });
     ran.await.unwrap();

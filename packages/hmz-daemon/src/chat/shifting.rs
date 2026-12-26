@@ -114,9 +114,10 @@ impl Chat {
                     state.agent = state.runs.clone();
                     let mut said = Map::new();
                     said.insert("agents".into(), json!([state.agent.to_json()]));
-                    self.sets(&state, said);
                     let (model, effort) = runs(&state.agent);
-                    format!("This chat goes on with {model} at {effort}: {why}")
+                    let stays = format!("This chat goes on with {model} at {effort}: {why}");
+                    self.sets(state, said);
+                    stays
                 };
                 let says = ahead(&says, &stays);
                 let opened = self
@@ -150,7 +151,7 @@ impl Chat {
             state.permission.clone_from(&had);
             let mut said = Map::new();
             said.insert("permission".into(), json!(had));
-            self.sets(&state, said);
+            self.sets(state, said);
         }
         let stays = format!("The permission stays {had}: {why}");
         self.goes_on(record, &ahead(says, &stays)).await

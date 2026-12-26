@@ -54,18 +54,15 @@ async fn an_epics_derived_environments_are_told_from_its_roots() {
     };
     let envs = Environments::new(Places::under(root.path()), owner, None);
     let here = format!("local/{}", root.path().display());
-    let held = async |id: &str, chain: &str, parent: Option<&str>| {
-        let env = HeldEnv {
-            id: id.to_owned(),
-            role: "repo".to_owned(),
-            driver: envs.open(&here).await.unwrap(),
-        };
-        let derived = Derived {
+    let held = async |id: &str, chain: &str, parent: Option<&str>| HeldEnv {
+        id: id.to_owned(),
+        role: "repo".to_owned(),
+        driver: envs.open(&here).await.unwrap(),
+        derived: Derived {
             chain: chain.to_owned(),
             parent: parent.map(str::to_owned),
             ..Derived::default()
-        };
-        (env, derived)
+        },
     };
     let all = vec![
         held("e1", "local@x", None).await,
