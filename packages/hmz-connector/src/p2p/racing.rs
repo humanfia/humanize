@@ -10,7 +10,7 @@ use tokio::sync::{Mutex, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
 
 use crate::net::p2p::{
-    IceServer, IceServers, P2pStream, Signal, answer as webrtc_answer, offer as webrtc_offer,
+    IceServers, P2pStream, Signal, answer as webrtc_answer, offer as webrtc_offer,
 };
 use crate::net::secret::Secret;
 use crate::p2p::media::{AnswerFn, Medium, OpensFn, SeedFn, default_media};
@@ -35,7 +35,7 @@ fn secret_seed(secret: Secret) -> SeedFn {
 /// Dials a P2P peer by racing all configured signaling media in the current-hour room.
 pub async fn dial(
     secret: Secret,
-    ice_servers: Vec<IceServer>,
+    servers: IceServers,
     media: Option<Vec<Arc<dyn Medium>>>,
     timeout: Duration,
 ) -> anyhow::Result<P2pStream> {
@@ -45,7 +45,6 @@ pub async fn dial(
     }
     let key = secret.signal_key();
     let room = secret.room(current_hour());
-    let servers = IceServers::with_setting(ice_servers);
 
     let (offer_tx, offer_rx) = oneshot::channel::<Signal>();
     let (answer_tx, answer_rx) = oneshot::channel::<Signal>();
@@ -157,7 +156,7 @@ pub type ChannelHandler = Arc<dyn Fn(P2pStream) + Send + Sync>;
 /// Watches `hour-1`, `hour`, `hour+1` across all media for each active secret.
 pub struct Serving {
     media: Vec<Arc<dyn Medium>>,
-    ice_servers: Vec<IceServer>,
+    servers: IceServers,
     on_channel: ChannelHandler,
     seen: Arc<Mutex<SeenSet>>,
     tasks: HashMap<([u8; 20], u64), Vec<JoinHandle<()>>>,
@@ -165,13 +164,13 @@ pub struct Serving {
 
 impl Serving {
     pub fn new(
-        ice_servers: Vec<IceServer>,
+        servers: IceServers,
         on_channel: ChannelHandler,
-        media: Option<Vec<Arc<dyn Medium>>>,
+        media: Vec<Arc<dyn Medium>>,
     ) -> Self {
         Self {
-            media: media.unwrap_or_else(default_media),
-            ice_servers,
+            media,
+            servers,
             on_channel,
             seen: Arc::new(Mutex::new(SeenSet::new())),
             tasks: HashMap::new(),
@@ -208,12 +207,12 @@ impl Serving {
             let room = secret.room(key_pair.1);
             let slot_k = secret.signal_key();
             let seed = secret_seed(secret);
-            let ice = self.ice_servers.clone();
+            let servers = self.servers.clone();
             let seen = Arc::clone(&self.seen);
             let on_channel = Arc::clone(&self.on_channel);
 
             let answer_fn: AnswerFn = Arc::new(move |blob: Vec<u8>| {
-                let ice = ice.clone();
+                let servers = servers.clone();
                 let seen = Arc::clone(&seen);
                 let on_channel = Arc::clone(&on_channel);
                 Box::pin(async move {
@@ -225,7 +224,6 @@ impl Serving {
                             return None;
                         }
                     }
-                    let servers = IceServers::with_setting(ice);
                     let (ans_tx, ans_rx) = oneshot::channel::<Signal>();
                     let mut ans_tx = Some(ans_tx);
                     let on_ch = Arc::clone(&on_channel);

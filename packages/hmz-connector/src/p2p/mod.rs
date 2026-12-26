@@ -11,17 +11,34 @@ pub mod racing;
 pub mod signals;
 pub mod webtorrent;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::signal::unix::{SignalKind, signal as unix_signal};
+use tokio::sync::watch;
+use tokio::task::JoinSet;
 
 use crate::ingress::carry_to_ingress;
+use crate::net::p2p::{IceServers, P2pStream};
+use crate::p2p::media::{Medium, default_media};
 use crate::p2p::racing::{ChannelHandler, Serving, refresh_interval};
 use crate::secrets::SecretsStore;
 use crate::settings;
 
+/// How long the carriers have to close as the program ends: a little more than one waits for a
+/// peer that does not answer.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(6);
+
 pub async fn run() -> i32 {
+    listen(default_media(), || {
+        IceServers::with_setting(settings::read_ice_servers())
+    })
+    .await
+}
+
+/// Answers the peers that come by `media` until SIGTERM or SIGINT. `servers` is asked again
+/// whenever the settings have changed.
+pub async fn listen(media: Vec<Arc<dyn Medium>>, servers: impl Fn() -> IceServers) -> i32 {
     let secrets = SecretsStore::default_store();
 
     let mut sigterm = match unix_signal(SignalKind::terminate()) {
@@ -42,41 +59,35 @@ pub async fn run() -> i32 {
     let _sighup = unix_signal(SignalKind::hangup()).ok();
 
     let mut current_stamp = settings::settings_stamp();
-    let mut ice = settings::read_ice_servers();
+    let mut ice = servers();
 
-    let make_handler = || -> ChannelHandler {
-        let store = secrets.clone();
-        Arc::new(move |stream| {
-            let s = store.clone();
-            tokio::spawn(async move {
-                carry_to_ingress(stream, s, "p2p").await;
-            });
-        })
+    let carriers = Arc::new(Carriers::new(secrets.clone()));
+    let handler: ChannelHandler = {
+        let carriers = Arc::clone(&carriers);
+        Arc::new(move |stream| carriers.carry(stream))
     };
 
-    let mut serving = Serving::new(ice.clone(), make_handler(), None);
+    let mut serving = Serving::new(ice.clone(), Arc::clone(&handler), media.clone());
     let mut tick = tokio::time::interval(Duration::from_millis(500));
     let mut last_sync = tokio::time::Instant::now() - refresh_interval();
 
     loop {
         tokio::select! {
             _ = sigterm.recv() => {
-                serving.stop_all();
-                return 0;
+                break;
             }
             _ = sigint.recv() => {
-                serving.stop_all();
-                return 0;
+                break;
             }
             _ = tick.tick() => {
                 let new_stamp = settings::settings_stamp();
                 if new_stamp != current_stamp {
                     current_stamp = new_stamp;
-                    let next_ice = settings::read_ice_servers();
+                    let next_ice = servers();
                     if next_ice != ice {
                         ice = next_ice;
                         serving.stop_all();
-                        serving = Serving::new(ice.clone(), make_handler(), None);
+                        serving = Serving::new(ice.clone(), Arc::clone(&handler), media.clone());
                         last_sync = tokio::time::Instant::now() - refresh_interval();
                     }
                 }
@@ -86,6 +97,61 @@ pub async fn run() -> i32 {
                     serving.sync(&active);
                 }
             }
+        }
+    }
+    serving.stop_all();
+    carriers.close().await;
+    0
+}
+
+/// The carriers that are open, whichever settings they were opened under.
+struct Carriers {
+    secrets: SecretsStore,
+    tasks: Mutex<JoinSet<()>>,
+    closing: watch::Sender<bool>,
+}
+
+impl Carriers {
+    fn new(secrets: SecretsStore) -> Self {
+        Self {
+            secrets,
+            tasks: Mutex::default(),
+            closing: watch::Sender::new(false),
+        }
+    }
+
+    /// Carries a peer to the daemon until either ends or `close` is called.
+    fn carry(&self, stream: P2pStream) {
+        let secrets = self.secrets.clone();
+        let mut closing = self.closing.subscribe();
+        let mut tasks = self.tasks.lock().unwrap();
+        while tasks.try_join_next().is_some() {}
+        tasks.spawn(async move {
+            let closed = stream.closed();
+            tokio::select! {
+                biased;
+                _ = closing.wait_for(|closing| *closing) => {}
+                () = carry_to_ingress(stream, secrets, "p2p") => {}
+            }
+            closed.await;
+        });
+    }
+
+    /// Closes every carrier, and waits for the peers to have been told.
+    async fn close(&self) {
+        self.closing.send_replace(true);
+        let all = async {
+            loop {
+                // Taken out, since one that was just opening may still come.
+                let mut tasks = std::mem::take(&mut *self.tasks.lock().unwrap());
+                if tasks.is_empty() {
+                    return;
+                }
+                while tasks.join_next().await.is_some() {}
+            }
+        };
+        if tokio::time::timeout(CLOSE_TIMEOUT, all).await.is_err() {
+            tracing::warn!("p2p: a peer could not be told that its carrier ended");
         }
     }
 }

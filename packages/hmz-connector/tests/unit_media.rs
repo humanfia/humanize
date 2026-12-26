@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use hmz_connector::net::Secret;
+use hmz_connector::net::p2p::IceServers;
 use hmz_connector::net::psk;
 use hmz_connector::p2p::board::{self, Board};
 use hmz_connector::p2p::media::{AnswerFn, Medium, OpensFn, SeedFn};
@@ -187,7 +188,7 @@ async fn p2p_racing_dial_and_serving_end_to_end_tls_psk() {
     let (tx, mut rx) = tokio::sync::mpsc::channel(1);
     let server_secret = secret.clone();
     let mut serving = Serving::new(
-        vec![],
+        IceServers::none(),
         Arc::new(move |stream| {
             let s = server_secret.clone();
             let tx = tx.clone();
@@ -206,13 +207,13 @@ async fn p2p_racing_dial_and_serving_end_to_end_tls_psk() {
                 let _ = tx.send(()).await;
             });
         }),
-        Some(vec![Arc::clone(&medium)]),
+        vec![Arc::clone(&medium)],
     );
     serving.sync(std::slice::from_ref(&secret));
 
     let channel = dial(
         secret.clone(),
-        vec![],
+        IceServers::none(),
         Some(vec![medium]),
         Duration::from_secs(15),
     )
