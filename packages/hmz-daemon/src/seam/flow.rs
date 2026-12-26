@@ -63,6 +63,8 @@ pub struct Admitted {
     /// Both as pydantic writes them, whether a limit nobody set is graceful too: as asked, and as
     /// left.
     pub budgets: [Value; 2],
+    /// Its params as the flow's own model writes them.
+    pub params: Map<String, Value>,
     /// Whether it is started in a conversation of Ai-chan's.
     pub ai: bool,
     /// Where the first turn of each agent of each role is taken, as `-a` spells it: what a role

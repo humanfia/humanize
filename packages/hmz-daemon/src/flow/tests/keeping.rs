@@ -33,7 +33,7 @@ where
     (ran, running.at().unwrap_or_default())
 }
 
-fn said(at: &Path, event: &str) -> Value {
+pub fn said(at: &Path, event: &str) -> Value {
     let all = events(&journal(at));
     let found = all.into_iter().rfind(|one| one["event"] == *event);
     Value::Object(found.expect("it is said"))

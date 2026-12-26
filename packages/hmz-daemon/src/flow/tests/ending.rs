@@ -1,12 +1,15 @@
 //! How a run starts and ends where it does not go as it should: refused, stopped, or its worker
 //! lost.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use hmz_wire::flow::ErrorKind;
 use serde_json::{Value, json};
 
 use super::bench::{Bench, Wire, agent, env};
+use super::keeping::said;
+use crate::epic::{Making, events, journal};
 use crate::seam::Failure;
 use crate::seam::fake::{FakeAgent, Takes};
 use crate::seam::record::Ending;
@@ -229,6 +232,47 @@ async fn one_stopped_before_it_runs_writes_nothing_down() {
     assert!(bench.envs.log().is_empty());
 }
 
+/// REQ-DAEMON-014, REQ-DAEMON-028: an epic stopped while its worker is slow to say hello is there
+/// as one that was stopped, and no worker is left.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_stopped_while_its_worker_starts_is_recorded_as_stopped() {
+    for how in ["stop", "force"] {
+        let mut bench = Bench::new(json!({"envs": [env("one", &[], json!({}))]}));
+        bench.records = Some(Arc::new(Making(bench.places())));
+        bench.launch.admitted.params = json!({"size": 3}).as_object().unwrap().clone();
+        let running = bench.loads().await.unwrap();
+        let ran = tokio::spawn(running.clone().run(bench.told.clone()));
+        let at = &bench.launch.flow.at;
+        until("the worker is up", || at.join("cb").exists()).await;
+        assert!(running.at().is_none());
+        match how {
+            "stop" => running.stop(),
+            _ => running.force(),
+        }
+        until("it is recorded", || running.at().is_some()).await;
+        let kept = running.at().unwrap();
+        assert_eq!(said(&kept, "began")["params"], json!({"size": 3}));
+        let is_over = || {
+            events(&journal(&kept))
+                .iter()
+                .any(|one| one["event"] == "ended")
+        };
+        assert!(!is_over(), "its worker is still there");
+        bench.passes(21).await;
+        let ran = tokio::time::timeout(Duration::from_secs(20), ran).await;
+        assert_eq!(ran.unwrap().unwrap().unwrap(), Outcome::Stopped);
+        assert_eq!(said(&kept, "ended")["how"], "stopped");
+        assert!(bench.told.all().iter().any(|one| one.0 == "began"));
+        let pid = std::fs::read_to_string(at.join("pid")).unwrap();
+        let there = std::path::Path::new("/proc").join(pid.trim());
+        assert!(!there.exists(), "its worker is gone");
+        let log = bench.envs.log();
+        let count = |what: &str| log.iter().filter(|one| one.starts_with(what)).count();
+        assert_eq!(count("opened"), count("closed"));
+        none_is_left(&bench);
+    }
+}
+
 /// REQ-DAEMON-014: a worker still there 20 s after it was told to stop is killed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_that_does_not_go_is_killed() {
@@ -369,7 +413,11 @@ async fn no_worker_is_left_of_a_run_that_was_dropped() {
     bench.passes(2).await;
     until("the worker is gone", || !bench.is_up()).await;
     until("no socket is left", || is_none_left(&bench)).await;
-    assert!(lock(&bench.kept.made).is_empty());
+    let ended: Vec<_> = lock(&bench.kept.made)
+        .iter()
+        .map(|one| one.ended())
+        .collect();
+    assert_eq!(ended, [Some(Ending::Stopped)]);
 
     let bench = Bench::with(
         json!({
