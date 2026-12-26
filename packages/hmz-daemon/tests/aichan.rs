@@ -497,7 +497,8 @@ fn req_daemon_001_her_program_calls_the_daemon_over_her_link() {
             Chat::follows(&home, of("workspace"), of("slot"))
         })
     });
-    again.between();
+    // All that was said before is told again first.
+    while !again.between().starts_with("2 usage: hmz-ai start") {}
     let said = again.answered("tool hmz-ai hmz-call --method workspaces.list");
     assert!(said.starts_with("0 {\"here\": \"\", "), "{said}");
 }
@@ -687,7 +688,10 @@ fn req_daemon_024_nothing_is_started_that_cannot_be_remembered() {
     let at = home.env.settings_toml();
     let broken = std::fs::read_to_string(&at).unwrap() + "details = [\n";
     std::fs::write(&at, &broken).unwrap();
-    let why = format!("{} cannot be read: correct or remove it", at.display());
+    let why = format!(
+        "Something went wrong here: {} cannot be read: correct or remove it",
+        at.display()
+    );
     let agent = "talker/m:high";
     let chat = json!({"workspace": home.workspace(), "agent": agent, "task": "echo one"});
     let mut remembered = chat.clone();
