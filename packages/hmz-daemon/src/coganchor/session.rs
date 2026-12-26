@@ -125,19 +125,22 @@ impl Session {
             {
                 link.forgets(handle);
             }
-            let stopping = params["flow"].as_str().map(str::to_owned);
+            // Nothing more is told of a worker stopped, nor of one that was not there to stop.
+            let stopping = params["flow"].as_str().filter(|_| method == "flows.stop");
+            let stopping = stopping.map(str::to_owned);
+            let ends = || stopping.iter().for_each(|handle| link.ends(handle));
             match link.peer.call(method, params).await {
                 Ok(mut said) => {
                     link.answered(&mut said);
-                    // The one end nothing is said of.
-                    if method == "flows.stop"
-                        && let Some(handle) = stopping
-                    {
-                        link.ends(&handle);
-                    }
+                    ends();
                     return Ok((link, said));
                 }
-                Err(CallError::Refused(fault)) => return Err(failure::refused(fault)),
+                Err(CallError::Refused(fault)) => {
+                    if fault.code == code::NOT_FOUND {
+                        ends();
+                    }
+                    return Err(failure::refused(fault));
+                }
                 Err(CallError::Closed) => return Err(failure::lost(WENT)),
                 Err(CallError::Unsent) => {}
             }

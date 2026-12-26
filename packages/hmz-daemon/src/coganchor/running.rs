@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tokio::sync::{Notify, mpsc, watch};
 
 use super::link::Told;
-use super::{CHUNK, failure};
+use super::{CHUNK, carried, failure};
 use crate::seam::Failure;
 use crate::seam::reach::ControllerSession;
 use crate::session::lock;
@@ -211,15 +211,24 @@ impl Running {
         self.asks("resize", window).await
     }
 
-    /// Kills it, with all it started.
+    /// Kills it, with all it started, whether or not whoever asked waits for the answer.
     pub async fn kill(&self) -> Result<(), Failure> {
-        let (does, params) = killing(self.of);
         self.heard.kills(self.of);
-        match self.asks(does, params).await {
+        match carried(self.kills()).await {
             // A worker that has ended is not there to stop.
             Err(why) if self.of == Of::Flow && why.code == Some(404) => Ok(()),
-            said => said,
+            said => said.map(|_| ()),
         }
+    }
+
+    fn kills(&self) -> impl Future<Output = Result<Value, Failure>> + Send + 'static {
+        let (does, mut params) = match self.of {
+            Of::Flow => ("stop", json!({})),
+            _ => ("signal", json!({ "sig": libc::SIGKILL })),
+        };
+        params[self.of.key()] = self.id.as_str().into();
+        let (session, method) = (self.session.clone(), self.of.method(does));
+        async move { session.call(&method, params).await }
     }
 
     /// How it ended, once it has, or None.
@@ -285,18 +294,8 @@ impl Drop for Running {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
             return;
         };
-        let (does, mut params) = killing(self.of);
-        params[self.of.key()] = self.id.as_str().into();
-        let (session, method) = (self.session.clone(), self.of.method(does));
         // Gone already, or with its session.
-        runtime.spawn(async move { session.call(&method, params).await });
-    }
-}
-
-fn killing(of: Of) -> (&'static str, Value) {
-    match of {
-        Of::Flow => ("stop", json!({})),
-        _ => ("signal", json!({ "sig": libc::SIGKILL })),
+        runtime.spawn(self.kills());
     }
 }
 
