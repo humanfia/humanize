@@ -15,7 +15,7 @@ use super::changing::KEPT_NOUS;
 use super::losing::{Opened, restarted, went};
 use super::shifting::runs_at;
 use super::talk::{Chat, State};
-use super::telling::{Telling, fails};
+use super::telling::fails;
 use super::titling::{self, Untitled};
 use super::{ASSISTANT, Kind, canonical, preferred, remember, resolve, runs, shell};
 use crate::epic::{Had, SESSIONS, read_chat, where_kept};
@@ -138,7 +138,7 @@ impl Chat {
             carry_on: kept,
             sessions: record.path().join(SESSIONS),
             memory: None,
-            watch: Arc::new(Telling(told)),
+            watch: told,
             record,
         };
         let mut opened = Opened(Some(driver.open(opening).await?));
