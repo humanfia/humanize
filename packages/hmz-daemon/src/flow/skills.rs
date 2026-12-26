@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use tokio::process::Command;
 
 use super::failing::failure;
+use crate::catalog::git as repositories;
 use crate::seam::Failure;
 use crate::seam::agent::Skill;
 
@@ -204,9 +205,8 @@ async fn fetched(url: &str, cache: &Path) -> Result<PathBuf, String> {
 }
 
 async fn git(said: &[&str]) -> Result<(), String> {
-    let done = Command::new("git")
+    let done = Command::from(repositories::git_told())
         .args(said)
-        .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
         .kill_on_drop(true)
         .output();
@@ -246,6 +246,65 @@ mod tests {
             .output()
             .unwrap();
         assert!(done.status.success(), "{done:?}");
+    }
+
+    /// `effects.yaml`, `env.read`: git is told what it reaches a repository by, and nothing else of
+    /// what this process was told.
+    #[tokio::test]
+    async fn a_repository_is_fetched_with_nothing_told_but_what_reaches_it() {
+        // Run again by itself, as what this process is told is what is asked about.
+        const NAME: &str = "a_repository_is_fetched_with_nothing_told_but_what_reaches_it";
+        const TOLD: [&str; 7] = [
+            "SSH_AUTH_SOCK",
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "NO_PROXY",
+            "SSL_CERT_FILE",
+            "SSL_CERT_DIR",
+        ];
+        let home = tempfile::tempdir().unwrap();
+        let Some(told) = std::env::var_os("SSH_TOLD") else {
+            use std::os::unix::fs::PermissionsExt;
+            let (ssh, told) = (home.path().join("ssh"), home.path().join("told"));
+            // The host is this one: what git would have run there is run here.
+            let said = format!(
+                "#!/bin/sh\nenv >> '{}'\nfor asked; do :; done\nexec sh -c \"$asked\"\n",
+                told.display()
+            );
+            std::fs::write(&ssh, said).unwrap();
+            std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let mut again = std::process::Command::new(std::env::current_exe().unwrap());
+            again.args(["--exact", &format!("flow::skills::tests::{NAME}")]);
+            again.env("SSH_TOLD", &told).env("GIT_SSH_COMMAND", &ssh);
+            again.env("OF_THE_USERS_OWN", "x");
+            for name in TOLD {
+                again.env(name, format!("/of/{name}"));
+            }
+            let done = again.output().unwrap();
+            let said = String::from_utf8_lossy(&done.stdout);
+            assert!(done.status.success() && said.contains("1 passed"), "{said}");
+            return;
+        };
+        let [flow, theirs, cache] = ["flow", "theirs", "cache"].map(|name| home.path().join(name));
+        holds(&flow, &[]);
+        holds(&theirs, &["one"]);
+        does(&theirs, &["init", "-q"]);
+        does(&theirs, &["add", "."]);
+        does(&theirs, &["commit", "-qm", "skills"]);
+        let url = format!("ssh://git@host.example{}", theirs.display());
+        // Cloned, and then brought up to date.
+        for fetches in 1..=2 {
+            let found = brought("local/top:FLOW", &flow, &role(&[&url]), &cache).await;
+            assert_eq!(names(&found.unwrap(), &url), ["one"]);
+            let told = std::fs::read_to_string(&told).unwrap();
+            let count = |said: &str| told.lines().filter(|one| one.starts_with(said)).count();
+            assert_eq!(
+                TOLD.map(|name| count(&format!("{name}=/of/{name}"))),
+                [fetches; 7]
+            );
+            assert_eq!(count("OF_THE_USERS_OWN"), 0);
+        }
     }
 
     fn holds(at: &Path, skills: &[&str]) {

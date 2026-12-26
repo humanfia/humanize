@@ -28,6 +28,7 @@ import pytest
 from playwright.sync_api import expect
 
 from tests.e2e.docs import shots
+from tests.e2e.docs.conftest import keeps_quiet
 from tests.e2e.web.doubles_browser import again, go, holds
 from tests.support.homes import own
 
@@ -274,6 +275,7 @@ def _devbox(world: World) -> Generator[_Devbox]:
     )
     home = base / _DEVBOX / "alex"
     home.mkdir(parents=True)
+    keeps_quiet(home)
     # Short, as a socket's path under it must be; and its daemon's own, waited for below.
     short = tempfile.mkdtemp(prefix="d", dir=str(base))
     there = dict(

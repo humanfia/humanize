@@ -73,6 +73,7 @@ jobs:
               - tests/support/integration.py
               - tests/support/flows/**
               - tests/support/daemons.py
+              - tests/support/due.tsv
             kernel: &kernel
               - packages/hmz-daemon/src/**
               - packages/hmz-drivers/src/hmz/drivers/**

@@ -129,8 +129,10 @@ class Session:
         self._kept.append({"session": self.name, "line": line, "answer": said})
         return said
 
-    def until(self, is_it: Callable[[dict[str, Any]], object]) -> dict[str, Any]:
-        """Waits for a message of a subscription, and gives it."""
+    def until(
+        self, is_it: Callable[[dict[str, Any]], object], sub: str = ""
+    ) -> dict[str, Any]:
+        """Waits for a message of a subscription, or of `sub` alone, and gives it."""
         until = time.monotonic() + PATIENCE
         while time.monotonic() < until:
             try:
@@ -140,7 +142,7 @@ class Session:
             if said is None:
                 break
             message = self._takes(said)
-            if is_it(message):
+            if sub in {"", said["params"]["sub"]} and is_it(message):
                 return message
         last = "\n".join(
             json.dumps(one)[:700] for one in self._kept[-24:] if "stands" not in one

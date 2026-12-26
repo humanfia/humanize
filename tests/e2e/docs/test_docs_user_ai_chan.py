@@ -5,14 +5,19 @@ Run it by naming it: `uv run pytest e2e/docs/test_docs_user_ai_chan.py`.
 Her conversations are real ones of the staged daemon, played by the stand-in `claude`. The
 stand-in calls no tool of hers, so what a picture shows her calling is scripted: the calls a
 real nous makes of the same tools, by the names its harness gives them.
+
+She runs on Linux alone, under bubblewrap, so on a Mac, where the docs' pictures are taken, the
+daemon refuses her: nothing here can be taken there, and what the docs show of her stays as it is.
 """
 
 from __future__ import annotations
 
+import sys
 import time
 import uuid
 from typing import TYPE_CHECKING, Any
 
+import pytest
 from playwright.sync_api import expect
 
 from tests.e2e.docs import shots
@@ -25,6 +30,12 @@ if TYPE_CHECKING:
 
     from tests.e2e.docs.conftest import World
     from tests.support.doubles_web import Session
+
+#: The daemon is a process of its own, which no scene can have play her on a Mac.
+pytestmark = pytest.mark.skipif(
+    sys.platform == "darwin",
+    reason="Ai-chan runs on Linux, under bubblewrap, and not yet on macOS",
+)
 
 _ASK = "What did the discount epic do?"
 _STEER = "Tell its actor to refuse an expired code"

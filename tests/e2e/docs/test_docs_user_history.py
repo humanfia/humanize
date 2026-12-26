@@ -18,7 +18,7 @@ import contextlib
 import os
 import signal
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pytest
 from playwright.sync_api import expect
@@ -116,24 +116,6 @@ _ROUNDS = [
 ]
 
 
-def _epic(world: World, flow: str, task: str, **how: Any) -> str:
-    """Starts an epic once the one before it is let go of, and answers its name.
-
-    An epic that failed is said to have ended a moment before its host lets go of it: one
-    started in that moment is refused as `a flow is already running`, or is told the
-    failure of the one before as its own. So no epic is started while a host holds one.
-    """
-    deadline = time.monotonic() + 60
-    here = str(world.workspace)
-    while any(
-        one.get("held") for one in world.call("runs.list", workspace=here)["runs"]
-    ):
-        assert time.monotonic() < deadline, "the epic before was never let go of"
-        time.sleep(0.3)
-    time.sleep(0.5)
-    return world.epic(flow, task, **how)
-
-
 def _history(world: World, *, chat: bool = False) -> dict[str, str]:
     """Stages what the project has behind it, and answers each epic's name by its task."""
     world.says(
@@ -146,14 +128,14 @@ def _history(world: World, *, chat: bool = False) -> dict[str, str]:
             "cent": "total() rounded each line before adding them up. It adds first now.",
         }
     )
-    names = {_CURRENCY: _epic(world, "goal", _CURRENCY)}
-    names[_RECEIPT] = _epic(world, "goal", _RECEIPT, failing=True)
-    names[_CATALOGUE] = _epic(
-        world, "stateful_ralph", _CATALOGUE, budget={"output_tokens": 300}
+    names = {_CURRENCY: world.epic("goal", _CURRENCY)}
+    names[_RECEIPT] = world.epic("goal", _RECEIPT, failing=True)
+    names[_CATALOGUE] = world.epic(
+        "stateful_ralph", _CATALOGUE, budget={"output_tokens": 300}
     )
     if chat:
         world.chat(_CENT)
-    names[_DISCOUNT] = _epic(world, "rlar", _DISCOUNT)
+    names[_DISCOUNT] = world.epic("rlar", _DISCOUNT)
     return names
 
 

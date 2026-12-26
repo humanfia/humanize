@@ -141,8 +141,11 @@ def _working(node: Locator) -> Locator:
 
 
 def _box(part: Locator) -> FloatRect:
-    box = part.bounding_box()
-    assert box
+    """Where a part of the page is, looked for again while the graph is drawing it anew."""
+    deadline = time.monotonic() + 5
+    while not (box := part.bounding_box()):
+        assert time.monotonic() < deadline, f"{part} is nowhere on the page"
+        part.page.wait_for_timeout(20)
     return box
 
 

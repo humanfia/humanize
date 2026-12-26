@@ -1,10 +1,10 @@
 """The world the docs' pictures are taken in: a made-up person, machine and project.
 
-Never in CI, and no real agent runs here: like `e2e/web`, every agent is a stand-in
-and nothing is fetched. Run a file by naming it: `uv run pytest
-e2e/docs/test_docs_<page>.py`. `shots.py` beside this says how a picture is taken
--- every one twice, light and dark, from the one run of a scene -- and this says what there is
-to take one of.
+Never in CI, and no real agent runs here: like `tests/e2e/web`, every agent is a stand-in
+and nothing is fetched. Run a file by naming it:
+`uv run pytest tests/e2e/docs/test_docs_<page>.py`. `shots.py` beside this says how a
+picture is taken -- every one twice, light and dark, from the one run of a scene -- and this
+says what there is to take one of.
 
 A scene asks for `world`, and has:
 
@@ -13,7 +13,8 @@ A scene asks for `world`, and has:
   own directories where a person's are (`~/.config/hmz`, `~/.local/share/hmz`,
   `~/.local/state/hmz`, `~/.cache/hmz`), all under a temporary directory with no
   name of this machine's in it;
-- this machine's daemon, held in the test's process (the `daemon` fixture);
+- this machine's daemon, a process of its own that is spoken to over its socket (the
+  `daemon` fixture; `--daemon` chooses which);
 - a stand-in `claude` as the only coding agent, serving `claude-haiku-4-5` and
   `claude-opus-4-1`, which answers what `World.says` scripts for it;
 - the stand-in loops installed as flows (`goal`, `ralph_loop`, `rlar`, `stateful_ralph`,
@@ -43,6 +44,7 @@ import contextlib
 import dataclasses
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -58,12 +60,13 @@ import psutil
 import pytest
 
 import hmz.sdk._internal.places as _hmz_places
-from tests.e2e.docs import shots
+from hmz.web._internal.rpc import RpcError
+from tests.e2e.docs import disguise, shots
 from tests.e2e.web.doubles_browser import Wire, opened
 from tests.support import daemons
 from tests.support.doubles_core import AGENT, CLAUDE, MODEL
 from tests.support.doubles_web import PATIENCE, Browser, served
-from tests.support.homes import QUIET, hide_agents, own
+from tests.support.homes import QUIET, hide_agents, off_github, own
 from tests.support.integration import official as installed_at
 from tests.support.integration import place_loop, place_loops
 
@@ -90,15 +93,19 @@ __all__ = [
     "PROJECT",
     "USER",
     "World",
+    "finds_flows",
     "flow_files",
+    "keeps_quiet",
     "manifest",
     "official",
+    "printed",
+    "pytested",
     "write_flow",
 ]
 
 #: Who the pictures are of: the person, their machine and their project.
 USER = "alex"
-HOST = "studio"
+HOST = disguise.HOST
 PROJECT = "shop"
 
 
@@ -190,9 +197,62 @@ def write_flow(at: Path, source: str, **said: Any) -> None:
     (at / "hmz.toml").write_text(manifest(at.name, source, **said))
 
 
-#: What the machine is said to have: its CPUs, and its memory in bytes.
-_CPUS = 8
-_MEMORY = 16 * 1024**3
+#: The docs' pages, which a scene may read what it runs from.
+_PAGES = Path(__file__).resolve().parents[3] / "docs"
+
+
+def printed(page: str, name: str) -> str:
+    """The code a page of the docs prints under a name: a file's, or its own first words.
+
+    Args:
+      page: The page, as `tutorials/review-loop`.
+      name: What its block is labelled, as a path in `[...]`, or what its first line says.
+    """
+    blocks = re.findall(
+        r"^```\w+(?: \[([^]\n]+)\])?\n(.*?)^```$",
+        (_PAGES / f"{page}.md").read_text(),
+        re.MULTILINE | re.DOTALL,
+    )
+    found = [
+        said
+        for label, said in blocks
+        if name == label or name in said.partition("\n")[0]
+    ]
+    assert len(found) == 1, f"{page} prints {len(found)} blocks under {name!r}"
+    return found[0]
+
+
+def pytested(world: World, *argv: str) -> str:
+    """What pytest says of tests in the project, run there as the page says to.
+
+    Whether they pass is for the scene to read out of it.
+    """
+    return subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "--color=no",
+            "-p",
+            "no:cacheprovider",
+            *argv,
+        ],
+        cwd=world.workspace,
+        # Wide enough that its summary is not cut short.
+        env={**os.environ, "COLUMNS": "140"},
+        capture_output=True,
+        text=True,
+        timeout=240,
+        check=False,
+    ).stdout
+
+
+def finds_flows(world: World) -> None:
+    """Has pytest import the project's flows by name, as the pages that test one say to."""
+    with (world.workspace / "pyproject.toml").open("a") as project:
+        project.write('\n[tool.pytest.ini_options]\npythonpath = [".hmz/flows"]\n')
+
 
 #: What the stand-in agent answers where nothing is scripted for what it was told.
 _DONE = "Done."
@@ -432,28 +492,32 @@ class _Stage:
 
 
 @pytest.fixture
-def _stage(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Stage]:
+def _stage(_temporary: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[_Stage]:
     """A home, a project and a `bin/` under a temporary directory with no name of ours in it.
 
     Not pytest's `tmp_path`, which is named after whoever runs the suite: a path a picture
-    shows is `/private/tmp/hmz-<random>/alex/shop`, or `~/shop`.
+    shows is `/private/tmp/hmz-<random>/alex/shop`, or `~/shop`. Off a Mac, where the scenes are
+    checked and no picture is kept (`HMZ_SHOTS_TO`), it is among the session's directories,
+    which a fence can be put round.
     """
-    base = Path(tempfile.mkdtemp(prefix="hmz-", dir="/private/tmp"))
+    kept = Path("/private/tmp") if sys.platform == "darwin" else _temporary
+    base = Path(tempfile.mkdtemp(prefix="hmz-", dir=kept))
     stage = _Stage(base, base / USER, base / USER / PROJECT, base / "bin")
     for one in (stage.workspace, stage.bin, base / "site"):
         one.mkdir(parents=True)
-    # Every Python started from here -- `hmz`, a stand-in, a daemon -- is on this machine
-    # too, and says so by its name: told the made-up one as this process is.
+    # Every Python started from here -- `hmz`, a stand-in -- is told the made-up machine, as
+    # this process is. The daemon asks the system, which nothing here answers for: what it
+    # says of the machine is put right as a picture is drawn (`disguise.py`).
     (base / "site" / "sitecustomize.py").write_text(
         f"import os, socket\nsocket.gethostname = lambda: {HOST!r}\n"
-        f"os.cpu_count = lambda: {_CPUS}\n"
+        f"os.cpu_count = lambda: {disguise.CPUS}\n"
     )
     monkeypatch.setattr(socket, "gethostname", lambda: HOST)
     # And what the machine is made of, which an environment says of itself.
     memory = psutil.virtual_memory()
-    monkeypatch.setattr(os, "cpu_count", lambda: _CPUS)
+    monkeypatch.setattr(os, "cpu_count", lambda: disguise.CPUS)
     monkeypatch.setattr(
-        psutil, "virtual_memory", lambda: memory._replace(total=_MEMORY)
+        psutil, "virtual_memory", lambda: memory._replace(total=disguise.MEMORY)
     )
     monkeypatch.setenv("PYTHONPATH", str(base / "site"))
     for name in ("USER", "LOGNAME"):
@@ -475,18 +539,36 @@ def _no_real_agents(
 
 @pytest.fixture(autouse=True)
 def _humanize_home(
-    _humanize_home: None, _stage: _Stage, monkeypatch: pytest.MonkeyPatch
+    _humanize_home: None,
+    _stage: _Stage,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The root's, moved to where the person's own would be: under `~`.
 
-    Its settings start as the root's do (`QUIET`): no crash reports, so the terminal
-    interface asks no first-start question, and nothing fetched.
+    No crash reports, so the terminal interface asks no first-start question, and nothing
+    fetched.
     """
     for name, value in own(_stage.home).items():
         monkeypatch.setenv(name, value)
-    settings = Path(os.environ["XDG_CONFIG_HOME"]) / "hmz" / "settings.toml"
-    settings.parent.mkdir(parents=True, exist_ok=True)
-    settings.write_text(QUIET)
+    # GitHub is one place of the test's, whether its git says so or a daemon's.
+    (keeps_quiet(_stage.home) / "no-github").symlink_to(tmp_path / "no-github")
+
+
+def keeps_quiet(home: Path) -> Path:
+    """Has the daemon of a home reach nobody: neither GitHub, nor what `QUIET` turns off.
+
+    Args:
+      home: The person's home, whose own directories are under it (`homes.own`).
+
+    Returns:
+      Its `XDG_CONFIG_HOME`.
+    """
+    config = Path(own(home)["XDG_CONFIG_HOME"])
+    (config / "hmz").mkdir(parents=True, exist_ok=True)
+    (config / "hmz" / "settings.toml").write_text(QUIET)
+    off_github(config)
+    return config
 
 
 @pytest.fixture(autouse=True)
@@ -568,8 +650,9 @@ def official(
 
 
 @pytest.fixture(autouse=True, scope="session")
-def _studio() -> Iterator[None]:
-    """Shuts the pictures' own browser after the last scene."""
+def _studio(_suite_places: None) -> Iterator[None]:
+    """Keeps the pictures' own browser open from the first scene to the last."""
+    shots.opens()
     yield
     shots.shut()
 
@@ -680,8 +763,8 @@ class World:
             dark=dark,
             locale=locale,
             user_agent=shots.APP if desktop else None,
-            # What lets a picture's light and dark side be taken at one instant.
-            init=shots.GATE,
+            # What says the made-up machine, and lets a picture's two sides be taken at once.
+            init=shots.INIT,
             routed=wire.routes if wire else None,
         ) as page:
             # Its sidebar has read what the project holds: no picture is of it loading. On a
@@ -892,7 +975,7 @@ class World:
         """
         here = str(self.workspace)
         with self.session() as session:
-            sub = session.call("epic.attach", workspace=here)["sub"]
+            sub = self._freed(session, here)
             roles = _roles(session, flow, here)
             session.call(
                 "epic.start",
@@ -905,7 +988,8 @@ class World:
             )
             self._until(session, lambda: _heard(session, sub, "started") >= 1)
             if until:
-                self._until(session, lambda: _heard(session, sub, until) >= 1)
+                # As long as its agents are scripted to take, however slow the machine.
+                self._until(session, lambda: _heard(session, sub, until) >= 1, 4)
             failed = [
                 said["message"].get("why")
                 for method, said in session.told
@@ -1005,14 +1089,52 @@ class World:
                 at.parent.mkdir(parents=True, exist_ok=True)
                 at.write_text(content)
 
+    def anew(self) -> None:
+        """Ends this machine's daemon, for the next that reaches it to start another.
+
+        One has the environment it was started with: what a scene sets in its own, or puts on
+        `PATH`, is heard of by the next. Before anything of the scene's runs in it.
+        """
+        running = _hmz_places.machine() / "daemon.json"
+        with contextlib.suppress(FileNotFoundError, psutil.NoSuchProcess):
+            one = psutil.Process(json.loads(running.read_text())["pid"])
+            one.terminate()
+            one.wait(PATIENCE)
+
     def committed(self, message: str, files: Mapping[str, str | None]) -> None:
         """Changes files of the project and commits them, as its person would have."""
         self.changed(files)
         _git(self.workspace, "add", "-A")
         _git(self.workspace, "commit", "-q", "-m", message)
 
-    def _until(self, session: Session, ready: Callable[[], object]) -> None:
-        deadline = time.monotonic() + PATIENCE
+    def _freed(self, session: Session, here: str) -> str:
+        """Attaches to the project once the epic before has been let go of; answers its `sub`.
+
+        An epic is said to have ended a moment before its host lets go of it, and one started
+        in that moment is refused as `a flow is already running`; the host closes a moment
+        after its last frontend has left, and refuses who attaches in that one. What the epic
+        before did is not told again, so that nothing of it is taken for this one's.
+        """
+        deadline = time.monotonic() + 60
+        while any(
+            one.get("held") for one in session.call("runs.list", workspace=here)["runs"]
+        ):
+            assert time.monotonic() < deadline, "the epic before was never let go of"
+            time.sleep(0.2)
+        while True:
+            try:
+                said = session.call("epic.attach", workspace=here, replay=False)
+            except RpcError as why:
+                if "has closed" not in str(why) or time.monotonic() > deadline:
+                    raise
+                time.sleep(0.2)
+            else:
+                return str(said["sub"])
+
+    def _until(
+        self, session: Session, ready: Callable[[], object], times: int = 1
+    ) -> None:
+        deadline = time.monotonic() + PATIENCE * times
         while not ready():
             assert time.monotonic() < deadline, (
                 f"the stand-in world never got there; the daemon said {session.told}"
