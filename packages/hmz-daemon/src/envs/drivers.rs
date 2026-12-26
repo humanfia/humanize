@@ -25,7 +25,7 @@ use tokio_util::sync::CancellationToken;
 use super::names;
 use super::trouble::{error, kind, unavailable};
 use crate::lifecycle::logs;
-use crate::plugins::{DiscoveredPlugin, Overdue, Process};
+use crate::plugins::{DiscoveredPlugin, Process};
 use crate::seam::Failure;
 use crate::session::lock;
 
@@ -34,6 +34,9 @@ const HELLO: Duration = Duration::from_secs(60);
 /// How long sandboxes answered after they were given up are waited for before the processes that
 /// close them are ended, which closes what they opened too.
 const LATE: Duration = Duration::from_secs(20);
+/// How long the processes are waited for as they close what they opened. One that takes longer goes
+/// on with it for nobody.
+const ENDING: Duration = Duration::from_secs(20);
 /// The target of a sandbox whose driver runs commands there itself.
 const BRIDGED: &str = "exec";
 
@@ -89,7 +92,7 @@ impl From<CallError> for Lost {
 impl Driving {
     async fn start(plugin: &DiscoveredPlugin, owner: &Owner) -> Result<Self, Failure> {
         let opening = Opening::default();
-        let process = Process::start(plugin, Arc::new(Owning(opening.clone())), Overdue::Left);
+        let process = Process::start(plugin, Arc::new(Owning(opening.clone())));
         let driving = Self {
             process: process.map_err(unavailable)?,
             opening,
@@ -271,7 +274,12 @@ impl Drivers {
                 }
             });
         }
-        while ending.join_next().await.is_some() {}
+        let ended = async { while ending.join_next().await.is_some() {} };
+        if tokio::time::timeout(ENDING, ended).await.is_err() {
+            logs("env drivers are still closing what they opened");
+            // One that is only starting is ended once it has.
+            ending.detach_all();
+        }
     }
 }
 

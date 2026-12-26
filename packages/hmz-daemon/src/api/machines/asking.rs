@@ -8,7 +8,7 @@ use hmz_wire::peer::Nothing;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::plugins::{DiscoveredPlugin, Overdue, Process};
+use crate::plugins::{DiscoveredPlugin, Process};
 
 /// How long a process is given to say hello.
 const HELLO: Duration = Duration::from_secs(60);
@@ -23,11 +23,7 @@ impl Asking {
             now.replace_range(now.len() - ".000Z".len().., "Z");
             now
         });
-        let asking = Self(Some(Process::start(
-            plugin,
-            Arc::new(Nothing),
-            Overdue::Killed,
-        )?));
+        let asking = Self(Some(Process::start(plugin, Arc::new(Nothing))?));
         let of = serde_json::from_value(Process::plugin(plugin)).map_err(|why| why.to_string())?;
         let hello = HelloParams {
             protocol: Protocol::V1,
@@ -83,8 +79,9 @@ impl Asking {
 impl Drop for Asking {
     fn drop(&mut self) {
         if let Some(process) = self.0.take() {
-            // It is given a while to end what it started, which nobody waits for.
-            tokio::spawn(async move { process.close().await });
+            // It is given a while to end what it started, which nobody waits for. It was asked to
+            // open nothing.
+            tokio::spawn(async move { process.close_within(Process::ENDING).await });
         }
     }
 }

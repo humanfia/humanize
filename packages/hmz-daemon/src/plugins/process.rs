@@ -11,23 +11,10 @@ use serde_json::Value;
 use tokio::process::{Child, Command};
 use tokio::sync::watch;
 
-use super::{DiscoveredPlugin, descent, launch};
-use crate::lifecycle::outliving;
+use super::{DiscoveredPlugin, Kind, descent, launch};
 
-/// How long a process whose standard input ended is given to end what it runs and go.
-const ENDING: Duration = Duration::from_secs(20);
 /// How long what one that ended still had to say is waited for.
 const DRAINING: Duration = Duration::from_secs(1);
-
-/// What becomes of a process that has not gone in [`ENDING`] after its standard input ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Overdue {
-    /// It is killed, with all it started.
-    Killed,
-    /// It is waited for no longer, and goes on by itself, in the session it has of its own: what
-    /// it still takes down is another's machine or container, which nobody else would.
-    Left,
-}
 
 /// A driver's process. It ends once this end of the conversation closes, which it does as well
 /// when the process dies.
@@ -35,17 +22,42 @@ pub struct Process {
     /// The id of the package it serves.
     pub id: String,
     pub peer: Peer,
-    ended: watch::Receiver<Option<String>>,
+    running: Running,
+}
+
+/// A process there is, or was, for whoever may have to kill it once nobody holds it any more.
+#[derive(Clone)]
+pub struct Running {
     pid: i32,
+    ended: watch::Receiver<Option<String>>,
+}
+
+impl Running {
+    pub fn is_over(&self) -> bool {
+        self.ended.borrow().is_some()
+    }
+
+    /// Waits until it has ended.
+    pub async fn over(&self) {
+        let _ = self.ended.clone().wait_for(Option::is_some).await;
+    }
+
+    /// Ends it now, with every process it started, those in a session of their own among them.
+    pub fn kill(&self) {
+        if !self.is_over() {
+            descent::kills_all(self.pid);
+        }
+    }
 }
 
 impl Process {
+    /// How long the process of a harness driver whose standard input ended is given to end what it
+    /// runs and go. That of an env driver that opened machines has as long as it takes: ended
+    /// before, it would leave them running.
+    pub const ENDING: Duration = Duration::from_secs(20);
+
     /// Starts the process of a driver, `serve` carrying out what it asks. Nothing is said yet.
-    pub fn start(
-        plugin: &DiscoveredPlugin,
-        serve: Arc<dyn Serve>,
-        overdue: Overdue,
-    ) -> Result<Self, String> {
+    pub fn start(plugin: &DiscoveredPlugin, serve: Arc<dyn Serve>) -> Result<Self, String> {
         let id = plugin.manifest.id.clone();
         let launch = launch(plugin)?;
         let mut command = Command::new(&launch.program);
@@ -53,7 +65,7 @@ impl Process {
             .args(&launch.args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(outliving());
+            .stderr(crate::lifecycle::outliving());
         if let Some(cwd) = &launch.cwd {
             command.current_dir(cwd);
         }
@@ -75,12 +87,13 @@ impl Process {
         let from = child.stdout.take().expect("piped");
         let peer = Peer::new(from, to, PeerConfig::DRIVER, serve);
         let (tells, ended) = watch::channel(None);
-        tokio::spawn(attended(child, pid, peer.clone(), tells, overdue));
+        let lasts = plugin.manifest.kind == Kind::Env.as_str();
+        let patience = (!lasts).then_some(Self::ENDING);
+        tokio::spawn(attended(child, pid, peer.clone(), patience, tells));
         Ok(Self {
             id,
             peer,
-            ended,
-            pid,
+            running: Running { pid, ended },
         })
     }
 
@@ -89,7 +102,7 @@ impl Process {
         if let CallError::Refused(fault) = why {
             return Err(fault);
         }
-        let mut ended = self.ended.clone();
+        let mut ended = self.running.ended.clone();
         let how = tokio::time::timeout(DRAINING, ended.wait_for(Option::is_some)).await;
         let how = match how {
             Ok(Ok(how)) => how.clone().unwrap_or_default(),
@@ -101,22 +114,25 @@ impl Process {
     /// Ends it as the contract does, by the end of its standard input, and waits for that.
     pub async fn close(&self) {
         self.peer.flush_then_close();
-        let _ = self.ended.clone().wait_for(Option::is_some).await;
+        self.running.over().await;
     }
 
     /// Ends it as [`Process::close`] does, and as [`Process::kill`] once `patience` is over.
     pub async fn close_within(&self, patience: Duration) {
         if tokio::time::timeout(patience, self.close()).await.is_err() {
             self.kill();
-            let _ = self.ended.clone().wait_for(Option::is_some).await;
+            self.running.over().await;
         }
     }
 
     /// Ends it now, with every process it started, those in a session of their own among them.
     pub fn kill(&self) {
-        if self.ended.borrow().is_none() {
-            descent::kills_all(self.pid);
-        }
+        self.running.kill();
+    }
+
+    /// The process, for whoever may have to kill it once nobody holds this any more.
+    pub fn running(&self) -> Running {
+        self.running.clone()
     }
 
     /// The member of a hello's `plugin` that names its package.
@@ -131,28 +147,32 @@ impl Process {
     }
 }
 
-/// Waits for a process to end, however that comes about, and says how it did.
+/// Waits for a process to end, however that comes about, and says how it did. It is killed where
+/// it has not within its `patience` once its standard input ended.
 async fn attended(
     mut child: Child,
     pid: i32,
     peer: Peer,
+    patience: Option<Duration>,
     tells: watch::Sender<Option<String>>,
-    overdue: Overdue,
 ) {
+    let overdue = async {
+        peer.closed().await;
+        match patience {
+            Some(patience) => tokio::time::sleep(patience).await,
+            None => std::future::pending().await,
+        }
+    };
     let how = tokio::select! {
-        how = child.wait() => how,
-        () = peer.closed() => match tokio::time::timeout(ENDING, child.wait()).await {
-            Ok(how) => how,
-            Err(_) if overdue == Overdue::Killed => {
-                descent::kills_all(pid);
-                child.wait().await
-            }
-            // Let go of here, `child` neither kills it nor leaves it unreaped.
-            Err(_) => {
-                let _ = tells.send(Some("it still ends what it opened".to_owned()));
-                return;
-            }
-        },
+        how = child.wait() => Some(how),
+        () = overdue => None,
+    };
+    let how = match how {
+        Some(how) => how,
+        None => {
+            descent::kills_all(pid);
+            child.wait().await
+        }
     };
     // Said before the conversation closes, so that whoever that fails can say why.
     let _ = tells.send(Some(ends(how)));
@@ -182,17 +202,20 @@ mod tests {
     }
 
     /// A driver that is a script, which starts in the directory it is in.
-    fn driver(at: &Path, script: &str, overdue: Overdue) -> Process {
+    fn driver(at: &Path, kind: Kind, script: &str) -> Process {
         std::fs::write(at.join("driver.sh"), script).unwrap();
-        let said = "format = \"1\"\ntype = \"env-driver\"\nid = \"double\"\nname = \"Double\"\n\
-                    description = \"A script.\"\n[exec]\ncommand = [\"/bin/sh\", \"driver.sh\"]\n";
+        let said = format!(
+            "format = \"1\"\ntype = \"{}\"\nid = \"double\"\nname = \"Double\"\n\
+             description = \"A script.\"\n[exec]\ncommand = [\"/bin/sh\", \"driver.sh\"]\n",
+            kind.as_str()
+        );
         std::fs::write(at.join("hmz.toml"), said).unwrap();
         let plugin = DiscoveredPlugin {
-            manifest: load_manifest(at, Kind::Env).unwrap(),
+            manifest: load_manifest(at, kind).unwrap(),
             origin: String::new(),
             root: at.to_owned(),
         };
-        Process::start(&plugin, Arc::new(Nothing), overdue).unwrap()
+        Process::start(&plugin, Arc::new(Nothing)).unwrap()
     }
 
     fn waits(until: impl Fn() -> bool) -> bool {
@@ -202,19 +225,20 @@ mod tests {
         })
     }
 
-    /// REQ-DAEMON-026, REQ-ENVDRV-020: a driver that still takes down what it opened when it has
-    /// waited long enough for it is let be, where that is what is asked, and else ended.
+    /// REQ-DAEMON-026, REQ-ENVDRV-020: a driver that still takes down what it opened when others
+    /// have been given long enough for it has the time it takes, where that is machines, and is
+    /// ended where it is a harness.
     #[tokio::test(start_paused = true)]
     async fn req_daemon_026_an_env_driver_ends_what_it_opened_in_its_own_time() {
-        for (overdue, ends) in [(Overdue::Left, true), (Overdue::Killed, false)] {
+        for (kind, ends) in [(Kind::Env, true), (Kind::Harness, false)] {
             let at = tempfile::tempdir().unwrap();
             let slow = "cat > /dev/null; sleep 1; touch done";
-            let process = driver(at.path(), slow, overdue);
+            let process = driver(at.path(), kind, slow);
             // Its time is over at once, on the clock of this test.
             process.close().await;
-            assert!(!at.path().join("done").exists());
+            assert_eq!(at.path().join("done").exists(), ends);
             std::thread::sleep(Duration::from_millis(1500));
-            assert!(waits(|| at.path().join("done").exists() == ends));
+            assert_eq!(at.path().join("done").exists(), ends);
         }
     }
 
@@ -224,7 +248,7 @@ mod tests {
     async fn req_daemon_016_what_a_killed_driver_started_goes_with_it() {
         let at = tempfile::tempdir().unwrap();
         let script = "setsid sh -c 'sleep 600 & echo $! > child; echo $$ > cli; wait' &\ncat";
-        let process = driver(at.path(), script, Overdue::Killed);
+        let process = driver(at.path(), Kind::Harness, script);
         let pid = |name: &str| std::fs::read_to_string(at.path().join(name)).unwrap_or_default();
         assert!(waits(|| pid("cli").ends_with('\n')));
         let started = ["child", "cli"].map(|one| pid(one).trim().parse::<i32>().unwrap());

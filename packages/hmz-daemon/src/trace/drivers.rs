@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use hmz_wire::harness::{
-    DriverInfo, Owner, Profile, TallyEntry, TallyParseParams, TallyParseResult, TraceSession,
+    DriverInfo, Profile, TallyEntry, TallyParseParams, TallyParseResult, TraceSession,
     TracesCollectParams, TracesCollectResult, method,
 };
 use serde::Serialize;
@@ -16,19 +16,15 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::api::{DaemonApp, Part};
-use crate::harness::{Harnesses, Means};
 use crate::lifecycle::logs;
 use crate::places::Places;
-use crate::plugins::{Kind, discover_plugins, find_plugin};
+use crate::plugins::drivers::Drivers as Pool;
+use crate::plugins::{Kind, discover_plugins, found};
 use crate::seam::Failure;
 use crate::session::lock;
-use crate::store::secrets::utc_stamp;
 
-/// How long the drivers' processes are kept once nobody asks them anything, a client looking at
-/// a run that goes asking again and again.
-const IDLE: Duration = Duration::from_secs(60);
-/// How long a driver is given to start and say what it is: longer than it is given to say hello.
-const LOADING: Duration = Duration::from_secs(90);
+/// How long a driver is given to read the logs of a run, which may be long.
+const READING: Duration = Duration::from_secs(900);
 
 /// What reads the logs CLIs keep.
 #[async_trait]
@@ -72,53 +68,34 @@ pub fn home(profile: &Profile, said: impl Fn(&str) -> Option<OsString>) -> PathB
     }
 }
 
-/// The processes of the drivers, as long as anybody asks them anything.
+/// The drivers of the harnesses there are, asked in the processes everybody asks them in.
 pub struct Drivers {
     places: Places,
-    held: Arc<Mutex<Held>>,
-}
-
-#[derive(Default)]
-struct Held {
-    harnesses: Option<Arc<Harnesses>>,
-    /// How many are asking, and how often anybody has begun to.
-    asking: usize,
-    began: u64,
+    pool: Pool,
     /// Why each that does not load did not when it was last asked, as the log says it.
-    broken: HashMap<String, String>,
+    broken: Arc<Mutex<HashMap<String, String>>>,
 }
 
 impl Part for Drivers {
     fn new(app: &DaemonApp) -> Self {
-        Self::at(app.places.clone())
+        Self::at(app.places.clone(), (*app.part::<Pool>()).clone())
     }
 }
 
 impl Drivers {
-    pub fn at(places: Places) -> Self {
+    pub fn at(places: Places, pool: Pool) -> Self {
         Self {
             places,
-            held: Arc::default(),
+            pool,
+            broken: Arc::default(),
         }
     }
 
-    /// The drivers, whose processes last until this is dropped and nobody has asked for a while.
     pub fn reading(&self) -> Reading {
-        let mut held = lock(&self.held);
-        held.asking += 1;
-        held.began += 1;
-        let made = || {
-            let owner = Owner {
-                pid: std::process::id().into(),
-                started: utc_stamp(),
-                run: None,
-            };
-            Harnesses::new(self.places.clone(), owner, Means::default())
-        };
         Reading {
-            harnesses: held.harnesses.get_or_insert_with(made).clone(),
             places: self.places.clone(),
-            held: self.held.clone(),
+            pool: self.pool.clone(),
+            broken: self.broken.clone(),
         }
     }
 }
@@ -126,32 +103,8 @@ impl Drivers {
 /// The drivers, being asked.
 pub struct Reading {
     places: Places,
-    harnesses: Arc<Harnesses>,
-    held: Arc<Mutex<Held>>,
-}
-
-impl Drop for Reading {
-    fn drop(&mut self) {
-        let mut held = lock(&self.held);
-        held.asking -= 1;
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-            return;
-        };
-        if held.asking == 0 {
-            let (kept, began) = (self.held.clone(), held.began);
-            runtime.spawn(async move {
-                tokio::time::sleep(IDLE).await;
-                let ended = {
-                    let mut held = lock(&kept);
-                    let idle = held.began == began;
-                    idle.then(|| held.harnesses.take()).flatten()
-                };
-                if let Some(ended) = ended {
-                    ended.close().await;
-                }
-            });
-        }
-    }
+    pool: Pool,
+    broken: Arc<Mutex<HashMap<String, String>>>,
 }
 
 impl Reading {
@@ -161,10 +114,13 @@ impl Reading {
         method: &'static str,
         params: &impl Serialize,
     ) -> Result<T, Failure> {
-        let found = find_plugin(&self.places, Kind::Harness, harness);
+        let (found, python) = found(&self.places, Kind::Harness);
+        let driven = self.pool.driven(&self.places, &found, harness, &python);
         let none = || Failure::new("HarnessMissing", format!("There is no harness {harness}."));
-        let plugin = found.ok_or_else(none)?;
-        self.harnesses.ask(&plugin, method, params).await
+        let (driver, _) = driven.await.ok_or_else(none)?;
+        self.pool
+            .call(&driver.plugin, method, params, READING)
+            .await
     }
 }
 
@@ -172,34 +128,24 @@ impl Reading {
 impl Logs for Reading {
     fn harnesses(&self) -> Vec<String> {
         let found = discover_plugins(&self.places, Kind::Harness).into_values();
-        let ordered = found.map(|one| {
-            let order = one.manifest.driver["order"].as_i64().unwrap_or(1000);
-            (order, one.manifest.id)
-        });
+        let ordered = found.map(|one| (one.manifest.order(), one.manifest.id));
         let mut ordered: Vec<_> = ordered.collect();
         ordered.sort();
         ordered.into_iter().map(|one| one.1).collect()
     }
 
     async fn info(&self, harness: &str) -> Option<DriverInfo> {
-        let plugin = find_plugin(&self.places, Kind::Harness, harness)?;
-        let nothing = Map::new();
-        let asks = self
-            .harnesses
-            .ask::<DriverInfo>(&plugin, method::DRIVER_INFO, &nothing);
-        let info = tokio::time::timeout(LOADING, asks).await;
+        let (found, python) = found(&self.places, Kind::Harness);
+        let driven = self.pool.driven(&self.places, &found, harness, &python);
         // However it fails to load, that is no reason the others are not read.
-        let why = match info {
-            Ok(Ok(info)) => {
-                lock(&self.held).broken.remove(harness);
-                return Some(info);
+        let why = match driven.await?.1 {
+            Ok(info) => {
+                lock(&self.broken).remove(harness);
+                return Some((*info).clone());
             }
-            Ok(Err(why)) => why.to_string(),
-            Err(_) => "it did not say what it is".to_owned(),
+            Err(why) => why.to_string(),
         };
-        let told = lock(&self.held)
-            .broken
-            .insert(harness.to_owned(), why.clone());
+        let told = lock(&self.broken).insert(harness.to_owned(), why.clone());
         if told.as_ref() != Some(&why) {
             logs(format_args!("harness {harness} is left out: {why}"));
         }

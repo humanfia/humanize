@@ -10,9 +10,9 @@ use async_trait::async_trait;
 use hmz_wire::blob::{Blobs, names};
 use hmz_wire::harness::{
     BlobCloseParams, BlobCreateParams, BlobCreateResult, BlobReadParams, BlobReadResult,
-    BlobWriteParams, Charge, DriverHelloParams, DriverHelloResult, DriverInfo, ErrorData,
-    ErrorKind, Event, HookInvokeParams, Owner, Protocol, SessionRecordParams, ToolInvokeParams,
-    ToolInvokeResult, Verdict, method,
+    BlobWriteParams, Charge, DriverHelloParams, DriverHelloResult, ErrorData, ErrorKind, Event,
+    HookInvokeParams, Owner, Protocol, SessionRecordParams, ToolInvokeParams, ToolInvokeResult,
+    Verdict, method,
 };
 use hmz_wire::line::{self, longest};
 use hmz_wire::peer::{CallError, Pending};
@@ -23,7 +23,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 use crate::lifecycle::logs;
-use crate::plugins::{DiscoveredPlugin, Overdue, Process};
+use crate::plugins::{DiscoveredPlugin, Process};
 use crate::seam::Failure;
 use crate::session::lock;
 
@@ -236,7 +236,6 @@ pub struct Driving {
     process: Process,
     blobs: Arc<Blobs>,
     routes: Arc<Routes>,
-    info: tokio::sync::OnceCell<DriverInfo>,
     /// Whether it said hello.
     greeted: AtomicBool,
 }
@@ -261,13 +260,12 @@ impl Driving {
             blobs: blobs.clone(),
             routes: routes.clone(),
         };
-        let process = Process::start(plugin, Arc::new(owning), Overdue::Killed)
+        let process = Process::start(plugin, Arc::new(owning))
             .map_err(|why| Failure::new(ErrorKind::HarnessUnrecoverable.as_str(), why))?;
         let driving = Self {
             process,
             blobs,
             routes,
-            info: tokio::sync::OnceCell::new(),
             greeted: AtomicBool::new(false),
         };
         let plugin = serde_json::from_value(Process::plugin(plugin));
@@ -289,18 +287,12 @@ impl Driving {
         }
     }
 
-    /// What the driver says it is, asked once.
-    pub async fn info(&self) -> Result<&DriverInfo, Failure> {
-        let asks = async || self.call(method::DRIVER_INFO, &json!({})).await;
-        self.info.get_or_try_init(asks).await
-    }
-
     pub fn is_closed(&self) -> bool {
         self.process.peer.is_closed()
     }
 
     pub async fn close(&self) {
-        self.process.close().await;
+        self.process.close_within(Process::ENDING).await;
     }
 
     /// Ends a process that does not do as it is asked: nothing more is asked of it, and it is killed

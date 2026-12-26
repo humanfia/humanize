@@ -28,6 +28,7 @@ use crate::host::Host;
 use crate::hosts::{holding, recorded};
 use crate::lifecycle::{logs, outlive_in, telemetry};
 use crate::places::{Places, atomic_write, ensure_own_dir, ensure_private_dir};
+use crate::plugins::drivers::Drivers;
 use crate::rpc::PROTOCOL_VERSION;
 use crate::run::epic::Epics;
 use crate::run::parts::{Shelf, epics};
@@ -195,9 +196,10 @@ async fn carries(
         run: None,
     };
     telemetry::start(places);
-    let shelf = Shelf::new(places);
-    let harnesses = Harnesses::new(places.clone(), owner, shelf.means());
-    shelf.nous.asks(&harnesses);
+    // One process of each driver, whether for a turn or to say what it is, until this one ends.
+    let drivers = Drivers::of(owner, None);
+    let shelf = Shelf::new(places, drivers.clone());
+    let harnesses = Harnesses::new(places.clone(), drivers.clone(), shelf.means());
     let env_owner = hmz_wire::env::Owner {
         pid: std::process::id().into(),
         started: started.clone(),
@@ -213,7 +215,7 @@ async fn carries(
         clock: Arc::new(SystemClock),
     };
     let workers = shelf.workers.clone();
-    let backups = Backups::of(places);
+    let backups = Backups::of(places, drivers.clone());
     let runs = Runner {
         places: places.clone(),
         epics: epics(

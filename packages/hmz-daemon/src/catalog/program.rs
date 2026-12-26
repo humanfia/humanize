@@ -187,6 +187,7 @@ fn waited(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plugins::descent::is_running;
 
     #[test]
     fn one_that_never_ends_is_ended_with_what_it_started() {
@@ -209,15 +210,6 @@ mod tests {
         unsafe { libc::kill(left, libc::SIGKILL) };
         assert_eq!((ran.well, ran.out.as_str()), (Some(true), "said\n"));
         assert!(since.elapsed() < Duration::from_secs(30));
-    }
-
-    /// Whether a process is there and not only left to be waited for.
-    fn is_running(pid: i32) -> bool {
-        let said = Command::new("ps")
-            .args(["-o", "stat=", "-p", &pid.to_string()])
-            .output();
-        let said = String::from_utf8(said.unwrap().stdout).unwrap();
-        !said.trim().is_empty() && !said.trim().starts_with('Z')
     }
 
     #[test]
