@@ -7,9 +7,9 @@
 # repository rg is told after it to leave out each name git ignores, the last glob that fits a file
 # being the one it heeds. There may be more names than a command line takes: they are its
 # configuration, a line each. A grep with no long options, as BusyBox's, is given the files that
-# hold no NUL byte. A file's name ends with a NUL where the grep can end it so, and else with a
-# colon. The tool is first asked of no file at all: a query or a glob it cannot read ends the
-# search there, with its error.
+# hold no NUL byte, one at a time, for it ends a file's name with a colon, which may be in one too:
+# here each ends with a NUL. The tool is first asked of no file at all: a query or a glob it cannot
+# read ends the search there, with its error.
 q=$1; how=$2; case_=$3; glob=$4; most=$5; set --
 
 # Prints the first lines of what a program finds, and ends it then: one that finds no more would
@@ -107,7 +107,8 @@ elif git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   some git --no-optional-locks -c core.quotepath=off -c core.fsmonitor=false grep "$@"
 else
   echo grep
-  grep "-$how" -e "$q" /dev/null; [ "$?" -lt 2 ] || exit 2
+  # Of one line: BusyBox's reads no query before it has one.
+  echo | grep "-$how" -e "$q" >/dev/null; [ "$?" -lt 2 ] || exit 2
   if grep --null --include=x --exclude-dir=x -q x /dev/null 2>/dev/null; [ "$?" -lt 2 ]; then
     set -- -rnI --null --exclude-dir=.git --exclude-dir=node_modules "-$how"
     [ "$case_" = i ] && set -- "$@" -i
@@ -121,10 +122,20 @@ else
     some find . \( -name .git -o -name node_modules \) -prune -o \
       -type f -name "${glob:-*}" -exec sh -c '
         how=$1; q=$(printf %s "$2" | sed "s/{:/{/g"); q=${q%.}; shift 2
+        kill -0 "$PPID" 2>/dev/null || exit
+        nl="
+"
+        case $* in
+        *"$nl"*) ;; # Names of more lines than one are gone through one by one.
+        *)
+          found=$(grep "-l$how" -e "$q" -- "$@")
+          IFS=$nl; set -f; set -- $found; unset IFS ;;
+        esac
         for f do
           kill -0 "$PPID" 2>/dev/null || exit
-          tr -d "\000" <"$f" | cmp -s - "$f" && set -- "$@" "$f"; shift
-        done
-        [ "$#" -eq 0 ] || grep "-Hn$how" -e "$q" -- "$@"' sh "$how" "$said" {} +
+          tr -d "\000" <"$f" | cmp -s - "$f" || continue
+          grep "-n$how" -e "$q" -- "$f" |
+            while IFS= read -r line; do printf "%s\0%s\n" "$f" "$line"; done
+        done' sh "$how" "$said" {} +
   fi
 fi

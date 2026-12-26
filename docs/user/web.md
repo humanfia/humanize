@@ -5,7 +5,7 @@ description: "Serve Humanize to a browser with hmz web, and find your way around
 
 # The browser page
 
-`hmz web` serves Humanize in your browser, showing every chat and epic in every folder on this machine. [Humanize Desktop](desktop.md) shows the same page in its own window, so everything here applies to the desktop app too.
+`hmz web` serves Humanize in your browser, showing every chat and epic in every folder on this machine. [Installing `hmz[web]`](install.md#install-the-cli) installs it. [Humanize Desktop](desktop.md) shows the same page in its own window, so everything here applies to the desktop app too.
 
 ![The page in a browser: the sidebar on the left lists the chats and epics of the shop folder, and a chat is open beside it](/shots/user-web-page.svg)
 
@@ -36,7 +36,7 @@ The folder where you run `hmz web` is the folder offered first for new chats and
 
 ### Sign in with the key
 
-The page listens on the local machine only (`127.0.0.1`), at an address ending in a secret key. Open the full address once to set a browser cookie. After that, the plain address, such as `http://127.0.0.1:8420/`, works in that browser until you quit it.
+Unless you pass `--host`, the page listens on the local machine only (`127.0.0.1` and `::1`), at an address ending in a secret key. Open the full address once to set a browser cookie. After that, the plain address, such as `http://127.0.0.1:8420/`, works in that browser until you quit it.
 
 ![The browser opens the address with its key and is handed a cookie; hmz web passes everything you do to the daemon, which holds the chats and epics](/diagrams/user-web-1.svg)
 

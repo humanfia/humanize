@@ -18,10 +18,10 @@ In ten minutes, you install `hmz`, chat with a coding agent, install a flow, and
 
 ## 1. Install the CLI
 
-Install `hmz`:
+Install `hmz` with its terminal interface:
 
 ```sh
-uv tool install --python '>=3.13' hmz
+uv tool install --python '>=3.13' 'hmz[tui]'
 ```
 
 Verify the installation:
@@ -45,11 +45,11 @@ Skip this step if you already have a coding agent CLI on this machine. See [Codi
 
 ## 3. Open hmz in your project
 
-Open your project directory and start `hmz`:
+Open your project directory and start the terminal interface:
 
 ```sh
 cd ~/shop
-hmz
+hmz tui
 ```
 
 The terminal interface opens on a new chat. The line above the prompt shows the active agent: the harness, model, and effort. On first run, a box asks `Send error reports to Humanize?`. Answer **Yes** or **No**.

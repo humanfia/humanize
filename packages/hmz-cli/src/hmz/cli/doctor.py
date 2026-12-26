@@ -58,8 +58,11 @@ def _check_connectors() -> dict[str, Any]:
 def _check_sockets() -> dict[str, Any]:
     from hmz.cli._internal import places, where
 
-    runtime_dir = places.machine()
-    daemon_sock = where.at() / where.SOCKET
+    try:
+        runtime_dir = places.machine()
+        daemon_sock = where.at() / where.SOCKET
+    except OSError as why:
+        return {"name": "sockets", "status": "fail", "detail": str(why)}
     ingress_sock = runtime_dir / "ingress.sock"
     coganchor_sock = runtime_dir / "coganchor.sock"
     sockets = {

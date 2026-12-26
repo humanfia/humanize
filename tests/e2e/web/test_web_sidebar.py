@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from playwright.sync_api import expect
 
-from tests.e2e.web.doubles_browser import ENGINES, Wire, again, go, opened
+from tests.e2e.web.doubles_browser import ENGINES, Wire, again, go, opened, settled
 from tests.support.doubles_web import served
 
 if TYPE_CHECKING:
@@ -496,7 +496,7 @@ def test_the_sidebar_is_sized_by_its_splitter_and_stays_so(engine: str) -> None:
         expect(side.locator("[data-hmz=epic]")).to_have_count(6)
         # A press that goes nowhere sizes nothing, wherever on the splitter it lands.
         page.mouse.click(279, 400)
-        assert _box(side)[2] == 275
+        assert settled(side)["width"] == 275
         assert page.evaluate("localStorage.getItem('hmz-side-wide')") is None
         # Dragged, it moves by as far as the pointer went.
         page.mouse.move(279, 400)
@@ -504,27 +504,27 @@ def test_the_sidebar_is_sized_by_its_splitter_and_stays_so(engine: str) -> None:
         page.mouse.move(344, 400, steps=4)
         page.mouse.up()
         expect(split).to_have_attribute("aria-valuenow", "340")
-        assert _box(side)[2] == 340
-        assert _box(page.locator("[data-hmz=page]"))[0] == 340
+        assert settled(side)["width"] == 340
+        assert settled(page.locator("[data-hmz=page]"))["x"] == 340
         # A theme painted again leaves it as wide.
         page.evaluate("window.hmzPaint()")
-        assert _box(side)[2] == 340
+        assert settled(side)["width"] == 340
         # Kept for the next visit.
         again(page)
-        assert _box(side)[2] == 340
+        assert settled(side)["width"] == 340
         # By the keyboard, within its bounds: on a view that takes the focus for nothing of
         # its own, as a new chat does for its box once it is drawn.
         go(page, "#/flows")
         split.focus()
         page.keyboard.press("ArrowLeft")
-        assert _box(side)[2] == 324
+        assert settled(side)["width"] == 324
         page.keyboard.press("Home")
-        assert _box(side)[2] == 200
+        assert settled(side)["width"] == 200
         page.keyboard.press("End")
-        assert _box(side)[2] == 480
+        assert settled(side)["width"] == 480
         # Double-clicked, it is as wide as it usually is, and nothing is kept.
         split.dblclick()
-        assert _box(side)[2] == 275
+        assert settled(side)["width"] == 275
         assert page.evaluate("localStorage.getItem('hmz-side-wide')") is None
 
     # A phone's drawer has none.
@@ -748,6 +748,9 @@ def test_a_list_by_folder_with_nothing_to_show_keeps_a_heading(engine: str) -> N
         page.get_by_role("menuitemcheckbox", name="Chats").click()
         page.keyboard.press("Escape")
         page.locator("[data-hmz=epics] [data-hmz=group-add]").click()
+        page.get_by_role("menu", name="New").get_by_role(
+            "menuitem", name="New chat"
+        ).click()
         # In no folder, as the heading it stands on says.
         expect(page).to_have_url(re.compile(r"#/new/chat\?scratch=1$"))
 

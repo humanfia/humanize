@@ -237,6 +237,47 @@ def _fills(at: Path, waiting: contextlib.ExitStack[Any]) -> None:
             return
 
 
+@pytest.fixture
+def unusable(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """What stands where this machine's directory is to be, and is not one of this user's."""
+    run = tmp_path / "run"
+    run.mkdir(mode=0o700)
+    (run / "hmz").write_text("")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(run))
+    return run / "hmz"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no such directory there")
+@pytest.mark.parametrize("command", ["status", "stop"])
+def test_ctl_says_that_the_machine_s_directory_cannot_be_used(
+    command: str, unusable: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    why = f"{unusable} is not a directory only this user can write; remove it"
+
+    assert main(["ctl", command]) == 3
+    said = capsys.readouterr()
+    assert (said.out, said.err) == ("", f"hmz ctl {command}: {why}\n")
+
+    assert main(["ctl", command, "--json"]) == 3
+    assert json.loads(capsys.readouterr().out) == {
+        "error": {"code": 503, "message": why}
+    }
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no such directory there")
+def test_doctor_fails_the_sockets_of_a_machine_s_directory_that_cannot_be_used(
+    unusable: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["doctor", "--json"]) == 1
+    data = json.loads(capsys.readouterr().out)
+    assert data["ok"] is False
+    (sockets,) = (one for one in data["checks"] if one["name"] == "sockets")
+    assert (sockets["status"], sockets["detail"]) == (
+        "fail",
+        f"{unusable} is not a directory only this user can write; remove it",
+    )
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="refused there as by nobody")
 @pytest.mark.parametrize("filled", ["before", "as it is told to stop"])
 def test_a_controller_that_accepts_nobody_any_more_is_not_one_that_is_not_running(

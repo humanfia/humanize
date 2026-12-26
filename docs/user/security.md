@@ -27,7 +27,7 @@ Click the permission chip under the message box and pick a preset. The new prese
 
 ![The permission chip under the message box opens a menu of three presets, and Read only is picked](/shots/user-security-permission.svg)
 
-A chat started in the terminal or with `hmz chat` uses **Edit this folder**.
+A chat started in the terminal or with `hmz chat` begins with **Edit this folder** too; [Permissions](permissions.md) says how to change it there.
 
 ## The sandbox
 
