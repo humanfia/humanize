@@ -608,6 +608,32 @@ fn req_daemon_014_a_runner_that_goes_has_its_epic_recorded_to_its_end() {
     );
 }
 
+/// Stops a process of this test's, and waits until it stands still: every thread of it, where the
+/// system says how each is.
+fn halts(pid: i32) {
+    // SAFETY: a plain system call, on what the daemon of this test started.
+    unsafe { libc::kill(pid, libc::SIGSTOP) };
+    let still = || match std::fs::read_dir(format!("/proc/{pid}/task")) {
+        Ok(tasks) => tasks.flatten().all(|task| {
+            // One that is not there any more does nothing either.
+            let said = std::fs::read_to_string(task.path().join("stat"));
+            said.map_or(true, |said| {
+                said.rsplit(") ").next().unwrap().starts_with('T')
+            })
+        }),
+        Err(_) => {
+            let asked = ["-o", "state=", "-p", &pid.to_string()];
+            let said = Command::new("ps").args(asked).output().unwrap();
+            said.stdout.trim_ascii().starts_with(b"T")
+        }
+    };
+    let until = Instant::now() + Duration::from_secs(20);
+    while !still() {
+        assert!(Instant::now() < until, "it was not stopped");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 /// A start is nowhere only where every host of the workspace has said so. While
 /// one does not answer it is not known where the start is, or a client would make it again.
 #[test]
@@ -627,8 +653,7 @@ fn inv_daemon_002_a_start_is_not_absent_while_a_host_is_silent() {
     };
     let absent = json!({"state": "absent", "epic": "", "why": ""});
     assert_eq!(find(), absent);
-    // SAFETY: the runner is of this test's own daemon.
-    unsafe { libc::kill(runner, libc::SIGSTOP) };
+    halts(runner);
     let silent = find();
     // SAFETY: as above.
     unsafe { libc::kill(runner, libc::SIGCONT) };
