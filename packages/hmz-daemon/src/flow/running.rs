@@ -328,8 +328,9 @@ fn live(call: &Call) -> Option<LiveCall> {
     let above = call.parent.as_ref().filter(|one| one.flow.is_some());
     let live = lock(&call.live);
     Some(LiveCall {
-        id: format!("c{}", call.number),
-        parent: above.map(|one| format!("c{}", one.number)),
+        number: call.number,
+        id: call.journaled,
+        parent: above.map(|one| one.number),
         canonical: flow.canonical.clone(),
         name: flow.name.clone(),
         depth: call.depth,

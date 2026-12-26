@@ -109,11 +109,11 @@ impl Flowing {
                 let said = starts.recorded(&labeled(role, at, many), one.name());
                 json!({
                     "agent": said.role,
-                    "name": said.name,
                     "backend": said.backend,
                     "model": said.model,
                     "effort": said.effort,
                     "provider": said.provider,
+                    "name": said.name,
                 })
             })
         });
