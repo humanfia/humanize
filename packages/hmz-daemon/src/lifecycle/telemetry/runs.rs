@@ -222,8 +222,11 @@ impl Watch for Heard {
     fn closed(&self, session: &Arc<dyn AgentSession>) {
         self.0.closed(session);
     }
-    async fn waiting(&self, session: &Arc<dyn AgentSession>) -> Vec<String> {
-        self.0.waiting(session).await
+    async fn may_begin(&self, session: &Arc<dyn AgentSession>, takes: bool) -> Vec<String> {
+        self.0.may_begin(session, takes).await
+    }
+    fn given(&self, session: &Arc<dyn AgentSession>) {
+        self.0.given(session);
     }
 }
 

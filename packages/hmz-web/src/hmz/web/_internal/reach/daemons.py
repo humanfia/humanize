@@ -212,7 +212,8 @@ class Unreached(RuntimeError):  # noqa: N818 -- what it is, as `Refused` is name
 
     Attributes:
       seen: How it stands, `{state, detail, version}`, where it is not up; else empty.
-      status: The error code it refused with, or 503 where it was not reached.
+      status: The error code it refused with, its hello included, or 503 where it was not
+        reached.
     """
 
     def __init__(
@@ -1090,6 +1091,7 @@ class _Remote:
         self._where = name
         self.state = IDLE
         self.detail = ""
+        self.status = 503
         self.there = ""
         self.entry: dict[str, Any] | None = None
         self.session: _Session | None = None
@@ -1159,6 +1161,7 @@ class _Remote:
     def _keeps(self) -> None:
         """Reaches it, holds it while it lasts, and reaches it again after a wait."""
         from hmz.web._internal.reach import Backoff
+        from hmz.web._internal.rpc import RpcError
 
         backoff = Backoff()
         while not self._closed.is_set():
@@ -1171,6 +1174,8 @@ class _Remote:
                 self._ends()
                 if self._closed.is_set():
                     break
+                refused = why.__cause__
+                self.status = refused.code if isinstance(refused, RpcError) else 503
                 self._says(FAILED, str(why) or type(why).__name__)
                 if self._declined:
                     # Not again by itself: when the user next asks to connect (3.8.3.9).
@@ -1639,4 +1644,7 @@ class Remotes:
             )
             if held.state == UP:
                 return held
-            raise Unreached(held.detail or f"{name} is not reached yet.", held.seen())
+            status = held.status if held.state == FAILED else 503
+            raise Unreached(
+                held.detail or f"{name} is not reached yet.", held.seen(), status
+            )

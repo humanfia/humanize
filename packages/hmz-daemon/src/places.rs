@@ -71,13 +71,15 @@ impl Places {
         }
     }
 
+    /// Makes the directories of this machine. One of the home is made by whoever first writes
+    /// there, and one that is there is never changed.
     pub fn ensure_dirs(&self) -> Result<()> {
         ensure_own_dir(&self.machine)?;
-        for dir in [&self.config, &self.data, &self.state, &self.cache] {
-            ensure_private_dir(dir)?;
-        }
-        ensure_private_dir(&self.machine.join("hosts"))?;
-        Ok(())
+        ensure_own_dir(&self.hosts_dir())
+    }
+
+    fn hosts_dir(&self) -> PathBuf {
+        self.machine.join("hosts")
     }
 
     pub fn daemon_sock(&self) -> PathBuf {
@@ -166,7 +168,7 @@ impl Places {
 
     /// Makes a folderless workspace: a new directory of its own, for one epic or chat alone.
     pub fn nofolder(&self) -> Result<String> {
-        ensure_private_dir(&self.state)?;
+        fs::create_dir_all(&self.state).with_context(|| self.state.display().to_string())?;
         let holding = self.state.canonicalize()?.join("nofolder");
         if holding.is_symlink() {
             bail!(
@@ -174,7 +176,7 @@ impl Places {
                 holding.display()
             );
         }
-        ensure_private_dir(&holding)?;
+        make_private_dir(&holding)?;
         loop {
             let name = uuid::Uuid::new_v4().simple().to_string();
             let made = holding.join(format!("tmp{}", &name[..8]));
@@ -203,8 +205,7 @@ impl Places {
     }
 
     pub fn host_record(&self, workspace: &str, slot: &str) -> PathBuf {
-        self.machine
-            .join("hosts")
+        self.hosts_dir()
             .join(format!("{}.json", Self::host_key(workspace, slot)))
     }
 }
@@ -297,16 +298,17 @@ pub fn ensure_own_dir(at: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Makes a directory private to this user. One that cannot be made so, on a file system that is
-/// only read say, is taken as it is where nobody else can write it.
-pub fn ensure_private_dir(dir: &Path) -> Result<()> {
-    fs::create_dir_all(dir).with_context(|| format!("create dir {}", dir.display()))?;
-    if let Err(why) = fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
-        && !fs::metadata(dir).is_ok_and(|found| found.mode() & 0o022 == 0)
-    {
-        return Err(why).with_context(|| format!("{} is not private", dir.display()));
+/// Makes a directory only this user can look into, where there is none, those above it as the
+/// umask has them. Who may look into one that is there is its user's to say: it is left as it is.
+pub fn make_private_dir(at: &Path) -> Result<()> {
+    let made = at
+        .parent()
+        .map_or(Ok(()), fs::create_dir_all)
+        .and_then(|()| fs::DirBuilder::new().mode(0o700).create(at));
+    match made {
+        Err(why) if why.kind() == ErrorKind::AlreadyExists && at.is_dir() => Ok(()),
+        made => made.with_context(|| format!("create dir {}", at.display())),
     }
-    Ok(())
 }
 
 /// Writes a file whole: beside it first, then in its place, so that whoever reads it finds the
@@ -360,9 +362,6 @@ fn whole() -> libc::flock {
 
 impl FileLock {
     pub fn try_exclusive(path: &Path) -> Result<Option<Self>> {
-        if let Some(parent) = path.parent() {
-            ensure_private_dir(parent)?;
-        }
         let file = OpenOptions::new()
             .create(true)
             .read(true)
@@ -384,9 +383,6 @@ impl FileLock {
     }
 
     pub fn exclusive(path: &Path) -> Result<Self> {
-        if let Some(parent) = path.parent() {
-            ensure_private_dir(parent)?;
-        }
         let file = OpenOptions::new()
             .create(true)
             .read(true)
@@ -608,17 +604,25 @@ mod tests {
     }
 
     #[test]
-    fn a_directory_that_cannot_be_made_private_is_refused() {
-        let shared = Path::new("/tmp");
-        let found = fs::metadata(shared).unwrap();
-        // Another's that anybody can write, which is only so for who may not change it.
-        if nix::unistd::getuid().is_root()
-            || found.uid() == nix::unistd::getuid().as_raw()
-            || found.mode() & 0o022 == 0
-        {
-            return;
+    fn a_directory_is_made_private_and_one_that_is_there_is_left() {
+        let root = tempfile::tempdir().unwrap();
+        let mode = |at: &Path| fs::metadata(at).unwrap().mode() & 0o777;
+        let (plain, at) = (root.path().join("plain"), root.path().join("a/b/c"));
+        fs::create_dir(&plain).unwrap();
+        make_private_dir(&at).unwrap();
+        assert_eq!(mode(&at), 0o700);
+        assert_eq!(mode(at.parent().unwrap()), mode(&plain));
+
+        fs::set_permissions(&at, fs::Permissions::from_mode(0o750)).unwrap();
+        let linked = root.path().join("linked");
+        std::os::unix::fs::symlink(&at, &linked).unwrap();
+        for one in [&at, &linked] {
+            make_private_dir(one).unwrap();
+            assert_eq!(mode(&at), 0o750);
         }
-        let why = ensure_private_dir(shared).unwrap_err().to_string();
-        assert_eq!(why, "/tmp is not private");
+
+        let file = root.path().join("file");
+        fs::write(&file, "").unwrap();
+        assert!(make_private_dir(&file).is_err());
     }
 }

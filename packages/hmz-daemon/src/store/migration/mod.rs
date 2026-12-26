@@ -6,7 +6,7 @@ mod plan;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 use crate::api::DaemonApp;
 use crate::api::workspace::resolved;
 use crate::lifecycle::logs;
-use crate::places::{Places, atomic_write, ensure_private_dir};
+use crate::places::{Places, atomic_write};
 
 const RECORD: &str = "migration.json";
 const LOCK: &str = ".migration.lock";
@@ -110,7 +110,9 @@ fn checked(places: &Places) -> Result<bool, String> {
     if homes.iter().any(|old| within(&old)) {
         return Ok(false);
     }
-    ensure_private_dir(&at).map_err(|why| format!("{why:#}"))?;
+    let mut makes = fs::DirBuilder::new();
+    let made = makes.recursive(true).mode(0o700).create(&at);
+    made.map_err(|why| format!("{}: {why}", at.display()))?;
     let Some(_alone) = alone(&at.join(LOCK))? else {
         return Ok(false);
     };

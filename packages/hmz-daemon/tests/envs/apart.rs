@@ -120,6 +120,15 @@ async fn what_is_derived_there_is_let_go_of_by_itself() {
     assert_eq!(scratch.read("file").await.unwrap(), b"held");
     assert_eq!(asked("anchors.open"), opened + 1);
     assert_eq!(asked("anchors.close"), closed + 1);
+
+    // A subdirectory is in the workspace of what it is of, though it be that very directory.
+    let within = there.env.subdir(".").await.unwrap();
+    assert_eq!(within.read("file").await.unwrap(), b"kept");
+    within.released().await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(there.env.read("file").await.unwrap(), b"kept");
+    assert_eq!(asked("anchors.open"), opened + 1);
+    assert_eq!(asked("anchors.close"), closed + 1);
 }
 
 /// Closing a machine ends what is asked through the anchor of a workspace, one still being opened

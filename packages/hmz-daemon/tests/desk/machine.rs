@@ -15,7 +15,7 @@ use hmz_daemon::seam::env::{Command, Entry, EntryKind, EnvDriver, Hardware, Plac
 use hmz_wire::harness;
 use serde_json::json;
 use tokio::io::unix::AsyncFd;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 
 /// What a machine with everything serves.
 pub const EVERYTHING: &[&str] = &[
@@ -45,6 +45,10 @@ pub struct Machine {
     pub limits: Mutex<Vec<Option<Duration>>>,
     pub reads: Mutex<u32>,
     pub rewound: Mutex<Vec<String>>,
+    /// What a rewind says as it starts, and waits for before it is done.
+    pub rewinds: Mutex<Option<Arc<(Notify, Notify)>>>,
+    /// Whether a rewind given up writes still, which whatever is asked next waits for.
+    pub dies: watch::Sender<bool>,
     /// A link put in the place of a path, and what it leads to, once a command has run.
     pub swaps: Mutex<Option<(PathBuf, PathBuf)>>,
     /// Set for a machine that answers nothing.
@@ -67,6 +71,8 @@ impl Machine {
             limits: Mutex::default(),
             reads: Mutex::default(),
             rewound: Mutex::default(),
+            rewinds: Mutex::default(),
+            dies: watch::Sender::new(false),
             swaps: Mutex::default(),
             stuck: Mutex::default(),
         }
@@ -128,6 +134,8 @@ impl Machine {
     }
 
     async fn answering(&self) {
+        let mut dies = self.dies.subscribe();
+        let _ = dies.wait_for(|one| !*one).await;
         if *self.stuck.lock().unwrap() {
             std::future::pending::<()>().await;
         }
@@ -384,10 +392,18 @@ impl EnvDriver for Machine {
     async fn snapshot(&self, _: Option<&str>) -> Result<String, Failure> {
         unreachable!("the desk takes none")
     }
-    async fn rewind(&self, git_ref: &str) -> Result<(), Failure> {
+    async fn rewind(&self, git_ref: &str, fetches: bool) -> Result<(), Failure> {
+        assert!(!fetches, "nothing is fetched for a panel");
         if git_ref == "nope" {
             let why = "could not rewind it: git knows no commit nope";
             return Err(Failure::new("RewindError", why));
+        }
+        let waits = self.rewinds.lock().unwrap().clone();
+        if let Some(waits) = waits {
+            let given_up = Dies(&self.dies);
+            waits.0.notify_one();
+            waits.1.notified().await;
+            std::mem::forget(given_up);
         }
         self.rewound.lock().unwrap().push(git_ref.to_owned());
         Ok(())
@@ -397,6 +413,14 @@ impl EnvDriver for Machine {
     }
     async fn released(&self) {}
     async fn close(&self) {}
+}
+
+struct Dies<'a>(&'a watch::Sender<bool>);
+
+impl Drop for Dies<'_> {
+    fn drop(&mut self) {
+        self.0.send_replace(true);
+    }
 }
 
 /// A terminal that echoes what is typed and prints what a test has it print.

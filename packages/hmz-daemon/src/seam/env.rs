@@ -159,7 +159,9 @@ pub trait EnvDriver: Send + Sync {
 
     /// Keeps the git worktree as it is under a ref, and answers the ref.
     async fn snapshot(&self, name: Option<&str>) -> Result<String, Failure>;
-    async fn rewind(&self, git_ref: &str) -> Result<(), Failure>;
+    /// Puts it back as a ref has it. What a partial clone left out of that is fetched from the
+    /// server it names where this `fetches`, as it always was for a flow, and else refused.
+    async fn rewind(&self, git_ref: &str, fetches: bool) -> Result<(), Failure>;
     /// The refs of the snapshots kept, the oldest first.
     async fn snapshots(&self) -> Result<Vec<String>, Failure>;
 

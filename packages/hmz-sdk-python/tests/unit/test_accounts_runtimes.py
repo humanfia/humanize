@@ -344,6 +344,8 @@ def test_an_account_is_signed_in_by_running_what_the_daemon_says_here(
 
 def test_lines_are_read_as_variables() -> None:
     assert Accounts().env("A=1\n\n# no\n B = 2 \n") == {"A": "1", "B": "2"}
+    # What is after the first `=` is the value, whatever it is.
+    assert Accounts().env("A=two=three\nB=\n") == {"A": "two=three", "B": ""}
     for said in ("nothing", "=value", "  = x"):
         with pytest.raises(ValueError, match="NAME=VALUE"):
             Accounts().env(said)

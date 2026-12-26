@@ -13,6 +13,7 @@ use std::time::Duration;
 use hmz_daemon::seam::env::{Command, EnvDriver};
 use hmz_daemon::seam::reach::{Controller, Envs};
 
+use crate::common::processes::APART;
 use crate::controller::{Double, Over};
 use crate::home::{Home, ends, gives_up, is_gone, soon};
 
@@ -23,7 +24,7 @@ managed = false
 ";
 const LATE: Duration = Duration::from_millis(300);
 /// The first process of a command, which it is over with.
-const LEADS: &str = "cut -d' ' -f5 /proc/$$/stat";
+const LEADS: &str = "ps -o pgid= -p $$";
 
 async fn here() -> (Home, Arc<dyn EnvDriver>) {
     let home = Home::new("");
@@ -218,7 +219,7 @@ async fn asks(double: &Double, method: &str, was: usize) {
 /// Loses the machine, late to be reached again; answers what waits until it is being reached.
 async fn goes(env: &Arc<dyn EnvDriver>, double: &Double) -> impl Future<Output = i32> {
     double.breaks();
-    let lost = soon(env.read("/etc/hostname")).await.unwrap_err();
+    let lost = soon(env.read("/etc/hosts")).await.unwrap_err();
     assert_eq!(lost.kind, "EnvConnectionError");
     double.is_late("anchors.open", LATE);
     let opened = double.asked("anchors.open").len();
@@ -376,7 +377,7 @@ async fn a_command_given_up_is_dead_before_anything_else_is_done() {
                     .exec(Command::Script(":".into()), None, &[])
                     .await
                     .map(drop),
-                "rewind" => env.rewind("HEAD").await,
+                "rewind" => env.rewind("HEAD", true).await,
                 "write" => env.write("other", b"held").await,
                 "read" => env.read("file").await.map(drop),
                 "remove" => env.remove("file").await,
@@ -389,6 +390,20 @@ async fn a_command_given_up_is_dead_before_anything_else_is_done() {
     }
 }
 
+/// Nor is anybody told that an environment is closed before what was given up in it is dead.
+#[tokio::test]
+async fn a_command_given_up_is_dead_before_a_closing_environment_answers() {
+    let (home, env, _double) = there().await;
+    let pid = gives_up(env.exec(lasting(), None, &[]), home.pid("pid")).await;
+    let mut closes = env.close();
+    assert!(poll_fn(|cx| Poll::Ready(closes.as_mut().poll(cx).is_pending())).await);
+
+    soon(env.stat(".")).await.unwrap_err();
+
+    assert!(is_gone(pid));
+    soon(closes).await;
+}
+
 /// It is dead, but not known to be until what it left running lets go of what it wrote to: that
 /// holds up the environment it was given up in, and no other of the machine.
 #[tokio::test]
@@ -399,9 +414,9 @@ async fn a_command_given_up_holds_up_no_other_environment() {
         soon(env.subdir("other")).await,
     );
     let (one, other) = (one.unwrap(), other.unwrap());
-    let said = "setsid sh -c 'echo $$ >pid; exec sleep 60' & wait";
+    let said = format!("{APART} sh -c 'echo $$ >pid; exec sleep 60' & wait");
     let left = gives_up(
-        one.exec(Command::Script(said.to_owned()), None, &[]),
+        one.exec(Command::Script(said), None, &[]),
         home.pid("one/pid"),
     );
     let left = left.await;

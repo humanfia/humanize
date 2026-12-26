@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::fs;
 use std::io;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, SystemTime};
@@ -102,7 +103,10 @@ impl Holding {
             }
         }
         let at = within.join(format!("{prefix}{}", Uuid::new_v4().simple()));
-        fs::create_dir(&at).map_err(failed)?;
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&at)
+            .map_err(failed)?;
         Ok(Self(at))
     }
 }

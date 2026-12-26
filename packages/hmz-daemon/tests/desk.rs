@@ -15,6 +15,8 @@ mod grepping;
 mod machine;
 #[path = "desk/outsiders.rs"]
 mod outsiders;
+#[path = "desk/partial.rs"]
+mod partial;
 #[path = "desk/repositories.rs"]
 mod repositories;
 #[path = "desk/running.rs"]
@@ -36,25 +38,22 @@ use running::going;
 
 const MIB: usize = 1 << 20;
 
+/// What tells a file's digest: a Mac has another.
+const DIGESTS: &[&str] = match cfg!(target_os = "macos") {
+    true => &["shasum", "-a", "256"],
+    false => &["sha256sum"],
+};
+
+/// What a grep says of a parenthesis nobody closed: that of a Mac in other words.
+const UNCLOSED: &str = match cfg!(target_os = "macos") {
+    true => "parentheses not balanced",
+    false => "unmatched",
+};
+
 /// What a machine with nothing but its system has.
 const TOOLS: &[&str] = &[
-    "sh",
-    "head",
-    "git",
-    "grep",
-    "find",
-    "tr",
-    "cmp",
-    "base64",
-    "wc",
-    "readlink",
-    "cat",
-    "tail",
-    "cut",
-    "sha256sum",
-    "dirname",
-    "xargs",
-    "sed",
+    "sh", "head", "git", "grep", "find", "tr", "cmp", "base64", "wc", "readlink", "cat", "tail",
+    "cut", DIGESTS[0], "dirname", "xargs", "sed",
 ];
 
 fn b64(data: impl AsRef<[u8]>) -> String {
@@ -362,6 +361,8 @@ fn req_daemon_033_a_paired_device_opens_no_terminal() {
         "",
         "[envs]\npaired_terminals = false\n",
         "[envs]\npaired_terminals = 1\n",
+        "envs = \"on\"\n",
+        "envs = true\n",
     ] {
         put(&env.config, "hmz/settings.toml", on);
         for (method, said) in [("env.term.open", &opens), ("env.term.input", &types)] {

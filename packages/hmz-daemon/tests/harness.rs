@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use common::drivers::Driver;
-use common::flows::{leaves, tasked};
+use common::flows::tasked;
 use common::pythons::script;
-use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
+use common::{DaemonGuard, IsolatedEnv, RpcClient, double, processes};
 
 /// One chat with the double, in a home of its own.
 struct Chat {
@@ -20,10 +20,6 @@ struct Chat {
     slot: Value,
     sub: Value,
     env: IsolatedEnv,
-    #[cfg_attr(
-        not(target_os = "linux"),
-        expect(dead_code, reason = "it is ended with this")
-    )]
     daemon: DaemonGuard,
 }
 
@@ -219,40 +215,43 @@ fn req_hrndrv_020_an_agent_no_harness_takes_opens_no_session() {
     assert!(!heard.contains("session.open"), "{heard}");
 }
 
+/// Every file a process has in its memory.
+#[cfg(target_os = "linux")]
+fn maps(pid: i32) -> String {
+    std::fs::read_to_string(format!("/proc/{pid}/maps")).unwrap()
+}
+
+#[cfg(target_os = "macos")]
+fn maps(pid: i32) -> String {
+    let mut asks = std::process::Command::new("/usr/sbin/lsof");
+    let asks = asks.args(["-a", "-d", "txt", "-Fn", "-p", &pid.to_string()]);
+    String::from_utf8(asks.output().unwrap().stdout).unwrap()
+}
+
 /// INV-DAEMON-007, REQ-DAEMON-016: a driver's code runs in a process of its own, told that the
 /// runner is its owner, and none of it is in the memory of the runner or the daemon.
-#[cfg(target_os = "linux")]
 #[test]
 fn inv_daemon_007_no_driver_runs_in_the_daemon() {
     let mut chat = Chat::start("wait");
     chat.hears("text");
     let held = chat.client.does("hosts.list", json!({}));
-    let runner = held["held"][0]["pid"].as_u64().unwrap();
+    let runner = held["held"][0]["pid"].as_i64().unwrap();
     let owner = &chat.heard("driver.hello")[0]["owner"];
-    assert_eq!(owner["pid"].as_u64(), Some(runner), "{owner}");
+    assert_eq!(owner["pid"].as_i64(), Some(runner), "{owner}");
     assert_eq!(owner["started"], held["held"][0]["started"], "{owner}");
-    let daemon = chat.daemon.0.id().into();
+    let runner = i32::try_from(runner).unwrap();
+    let daemon = i32::try_from(chat.daemon.0.id()).unwrap();
     assert_ne!(runner, daemon);
     for pid in [runner, daemon] {
-        let maps = std::fs::read_to_string(format!("/proc/{pid}/maps")).unwrap();
+        let maps = maps(pid);
+        assert!(maps.contains("hmz-daemon"), "{maps}");
         for code in ["python", "harnessdrivers", ".py"] {
             assert!(!maps.contains(code), "{pid} maps {code}");
         }
     }
-    let drives = |pid: &str| {
-        let at = std::path::Path::new("/proc").join(pid);
-        let ran = std::fs::read(at.join("cmdline")).unwrap_or_default();
-        let ran = String::from_utf8_lossy(&ran).contains("harness_driver.py");
-        let stat = std::fs::read_to_string(at.join("stat")).unwrap_or_default();
-        let parent = stat
-            .rsplit(") ")
-            .next()
-            .and_then(|one| one.split(' ').nth(1));
-        ran && parent == Some(&runner.to_string())
-    };
-    let all = std::fs::read_dir("/proc").unwrap().flatten();
-    let all = all.filter(|one| drives(&one.file_name().to_string_lossy()));
-    assert_eq!(all.count(), 1);
+    let all = processes::children(runner);
+    let drives = all.iter().filter(|one| one.1.contains("harness_driver.py"));
+    assert_eq!(drives.count(), 1, "{all:?}");
 }
 
 /// REQ-DAEMON-041, REQ-DAEMON-043: a nous set between two turns of a chat is what the next one
@@ -378,12 +377,13 @@ const INSTALLING: [&str; 4] = [
     "session.open",
 ];
 
-/// How often `needs` tried to install what it depends on.
-fn installs(data: &Path) -> usize {
+/// The calls that `needs` tried to install what it depends on for.
+fn installs(data: &Path) -> Vec<String> {
     let heard = std::fs::read_to_string(data.join("hmz/harnessdrivers/needs/heard"));
     let heard = heard.unwrap_or_default();
     let tries = heard.lines().filter_map(|one| one.split_once(' '));
-    tries.filter(|one| INSTALLING.contains(&one.1)).count()
+    let tries = tries.filter(|one| INSTALLING.contains(&one.1));
+    tries.map(|one| one.1.to_owned()).collect()
 }
 
 /// REQ-DAEMON-016, REQ-DAEMON-012: what a harness driver depends on is tried to be installed once
@@ -391,29 +391,33 @@ fn installs(data: &Path) -> usize {
 #[test]
 fn req_daemon_016_an_install_that_fails_is_tried_once() {
     let (env, _daemon, mut client) = uninstallable();
-    let sub = json!({"workspace": env.workspace, "slot": ""});
-    let sub = client.does("epic.attach", sub)["sub"].clone();
-    let mut start = tasked(&env, &sub, "return");
-    start["agents"] = json!({"worker": "needs/m"});
-    let said = client.call("epic.start", start);
+    // Not `epic.start`, which the host of the epic makes ready for beside the check of it.
+    let start = tasked(&env, &Value::Null, "return");
+    let given = json!({
+        "workspace": env.workspace, "flow": start["flow"], "budget": start["budget"],
+        "agents": {"worker": "needs/m"},
+    });
+    let said = client.call("flows.check", given);
     let why = said["error"]["message"].as_str().unwrap_or_default();
     assert!(why.contains(UNINSTALLED), "{said}");
-    assert_eq!(installs(&env.data), 1);
+    assert_eq!(installs(&env.data), ["driver.prepare"]);
 
     let given = json!({"workspace": env.workspace, "agent": "needs/m", "task": "echo a"});
     let said = client.call("chat.start", given);
     let why = said["error"]["message"].as_str().unwrap_or_default();
     assert_eq!(why, format!("needs/m: {UNINSTALLED}"), "{said}");
-    assert_eq!(installs(&env.data), 2);
-    // The host the chat was to have goes on without it.
-    for one in client.does("hosts.list", json!({}))["held"]
-        .as_array()
-        .unwrap()
-    {
+    assert_eq!(installs(&env.data), ["driver.prepare"; 2]);
+    // The host the chat was to have goes on without it, and outlives this daemon.
+    let until = Instant::now() + Duration::from_secs(20);
+    loop {
+        let held = client.does("hosts.list", json!({}))["held"].clone();
+        let Some(one) = held.get(0) else { break };
+        assert!(Instant::now() < until, "a host did not go: {held}");
         let slot = json!({"workspace": env.workspace, "slot": one["slot"]});
-        client.does("hosts.stop", slot);
+        // It may have gone by now.
+        client.call("hosts.stop", slot);
+        std::thread::sleep(Duration::from_millis(50));
     }
-    leaves(&env, &mut client);
 }
 
 /// REQ-DAEMON-043, REQ-DAEMON-016: a turn that comes to a harness whose dependencies cannot be
@@ -427,9 +431,9 @@ fn req_daemon_043_a_turn_goes_past_an_install_that_fails_once() {
     let mut chat = Chat::started((env, daemon, client), "echo hello");
     assert_eq!(chat.hears("result"), "hello");
     chat.between();
-    let had = installs(&chat.env.data);
+    let had = installs(&chat.env.data).len();
     let fails = json!({"fail": "HarnessRefused", "why": "no", "data": {"fault": "refused"}});
     chat.say(&format!("do {}", json!([[fails], [{"answer": "there"}]])));
     assert_eq!(chat.hears("result"), "there");
-    assert_eq!(installs(&chat.env.data) - had, 1);
+    assert_eq!(installs(&chat.env.data)[had..], ["driver.prepare"]);
 }

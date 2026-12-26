@@ -43,6 +43,7 @@ impl Home {
             .create(root.path().join("run"))
             .unwrap();
         places.ensure_dirs().unwrap();
+        fs::create_dir_all(&places.config).unwrap();
         Self { root, places }
     }
 

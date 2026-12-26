@@ -20,12 +20,18 @@
 //! - `chat` `{said}`: what `chat.*` asks, `said.do` naming it without its `chat.`, and `said.by`
 //!   who asks.
 //! - `env` `{said}`: a `hosts.env.*`, `said.do` naming it.
+//! - `env_on` `{env}`: answered `{on}`, the machine an environment listed is on.
+//! - `hold` `{hold, on}`: from now on no turn begins on that machine, or on any where `on` is
+//!   null, until `hold` is let go of, or is given up after a while. Answered `{working}`, the
+//!   `role` and `workdir` of each turn open there already, which a rewind is asked with as
+//!   `said.working`.
+//! - `unhold` `{hold}`: lets go of it.
 //! - `detach` `{client}`: lets that frontend go. Answered `{}`.
 //! - `status` `{}`: answered the runner's `pid`, `workspace`, `slot`, `started`, `kind` and
 //!   `protocol`, and the host's `Status`.
 //! - `detach_all` `{}`: lets every frontend go. Answered `{let_go}`, how many there were.
 //!
-//! `ask`, `chat` and `env` are answered `{ok: true, ...}` with the result, or
+//! `ask`, `chat`, `env` and `env_on` are answered `{ok: true, ...}` with the result, or
 //! `{ok: false, why, code?, data?}` with what the call is refused with, 409 where no code is said.
 //! An error of the link itself says the host has closed. The daemon notifies `close` `{}`: the
 //! host closes, and the runner ends.
@@ -63,6 +69,7 @@ use crate::hosts::CLOSED;
 use crate::lifecycle::logs;
 use crate::places::reached;
 use crate::rpc::PROTOCOL_VERSION;
+use crate::server::{Whose, whose};
 use told::told;
 
 /// How long the daemon is given to take this runner on.
@@ -176,6 +183,24 @@ impl Carrier {
         Ok(json!({ "client": attached }))
     }
 
+    /// What a `hold` or an `unhold` is answered, or None where it is neither.
+    fn holds(&self, call: &Call) -> Option<Result<Value, Fault>> {
+        let hold = call.params.get("hold").and_then(Value::as_str);
+        let hold = hold.unwrap_or("");
+        match call.method.as_str() {
+            "hold" => {
+                let on = call.params.get("on").cloned().unwrap_or(Value::Null);
+                let on = serde_json::from_value(on).map_err(|why| Fault::new(400, why.to_string()));
+                Some(on.map(|on| json!({ "working": self.host.holds(hold, on) })))
+            }
+            "unhold" => {
+                self.host.unholds(hold);
+                Some(Ok(json!({})))
+            }
+            _ => None,
+        }
+    }
+
     async fn answers(&self, call: &mut Call) -> Result<Value, Fault> {
         let mut said = std::mem::take(&mut call.params);
         let client = said
@@ -200,6 +225,10 @@ impl Carrier {
             }
             "chat" => answered(self.host.chatted(asked).await),
             "env" => answered(self.host.env(asked).await),
+            "env_on" => {
+                let env = said.get("env").and_then(Value::as_str);
+                answered(self.host.env_on(env.unwrap_or("")))
+            }
             "detach" => {
                 self.host.detach(&client);
                 json!({})
@@ -225,6 +254,10 @@ struct Carried(Arc<Carrier>);
 
 impl Serve for Carried {
     fn serve(&self, mut call: Call) {
+        // Here and now, so that one let go of is never held after.
+        if let Some(answer) = self.0.holds(&call) {
+            return call.settled(answer);
+        }
         let giving = Giving::new(&self.0);
         tokio::spawn(async move {
             let carrier = &giving.0;
@@ -313,11 +346,14 @@ impl Link {
     async fn dials(&self, carrier: &Arc<Carrier>) -> Result<Peer, Option<String>> {
         let sock = reached(&self.sock).map_err(|_| None)?;
         let stream = UnixStream::connect(&sock.at).await.map_err(|_| None)?;
-        let own = nix::unistd::getuid().as_raw();
-        if !stream.peer_cred().is_ok_and(|one| one.uid() == own) {
-            return Err(Some(
-                "the daemon's socket is refused: it is another user's".into(),
-            ));
+        match whose(&stream) {
+            Whose::Ours => {}
+            // It ended as it was dialled, and the next one is dialled soon.
+            Whose::Gone => return Err(None),
+            Whose::Others => {
+                let why = "the daemon's socket is refused: it is another user's";
+                return Err(Some(why.into()));
+            }
         }
         let (from, to) = stream.into_split();
         let dialled = Dialled(carrier.over(from, to), carrier, false);

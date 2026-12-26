@@ -109,6 +109,8 @@ if TYPE_CHECKING:
 
     from hmz.tui._internal.model.accounts import Model
 
+    from .app import Humanize
+
 
 __all__ = ["GROUPS", "MOVED", "PAGES", "Adjusts", "menu", "page_of"]
 
@@ -635,18 +637,18 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
     def _shows_as(self, kept: own.Kept) -> None:
         """Draws the interface as it would be with something kept, and says its texts so.
 
-        Not its theme where `TEXTUAL_THEME` or `NO_COLOR` says what that is: the page says so
-        instead, and what is chosen is still kept for when neither is set.
+        Not its theme where `TEXTUAL_THEME`, `NO_COLOR` or `--no-color` says what that is: the
+        page says so instead, and what is chosen is still kept for when none of them does.
 
         Args:
           kept: What to show: what is kept, or what the cursor is on.
         """
         showing = cast(
-            "App[None]",
+            "Humanize",
             self.app,  # pyright: ignore[reportUnknownMemberType]
         )
         themes = showing.available_themes
-        if not own.overridden(os.environ, themes):
+        if not own.overridden(os.environ, themes, no_color=showing.asked_no_color):
             theme = humanfia.chosen(os.environ, themes, kept.looks())
             if showing.theme != theme:
                 showing.theme = theme
@@ -794,8 +796,11 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         """Puts up the screen of pages, or the page that is open, and the bar under it.
 
         On the themes and the language, what the cursor is on is shown first, so that the
-        page itself is drawn in it.
+        page itself is drawn in it. What a page waited for may come once this is closed, and
+        there is nothing left to put it up on.
         """
+        if not self._up():
+            return
         if not self._home and self._tab in (_THEMES, _LANGUAGE):
             # The row the cursor is on, or the one it is about to be put on.
             self._shows_as(self._candidate(self.under() or self._was))
@@ -1049,14 +1054,20 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         return _shade("$primary", humanfia.SQUARE, here=here) if used else " "
 
     def _decided(self) -> str:
-        """What the themes page says under its list where a variable decides the theme."""
+        """What the themes page says under its list where something else decides the theme."""
         showing = cast(
-            "App[None]",
+            "Humanize",
             self.app,  # pyright: ignore[reportUnknownMemberType]
         )
-        name = own.overridden(os.environ, showing.available_themes)
+        name = own.overridden(
+            os.environ, showing.available_themes, no_color=showing.asked_no_color
+        )
         if not name:
             return ""
+        if name == own.OPTION:
+            return escape(
+                t("{name} was given and decides this until hmz is closed.", name=name)
+            )
         return escape(
             t(
                 "{name} is set in the environment and decides this while it is set.",

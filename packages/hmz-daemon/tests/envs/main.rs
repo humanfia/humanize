@@ -14,5 +14,7 @@ mod home;
 mod hostile;
 mod kept;
 mod local;
+mod partial;
+mod rewinding;
 mod screens;
 mod spelled;

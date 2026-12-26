@@ -341,6 +341,7 @@ async fn a_worker_there_is_stopped_or_lost() {
 
     let reaches = Reaches::of(&bench, None);
     bench.controller = Some(Arc::new(Opens(reaches.clone())));
+    let was = reaches.clone();
     let ran = bench.runs(|wire: Wire| async move {
         wire.call("flow.resolve", json!({"ref": "none"}))
             .await
@@ -349,7 +350,9 @@ async fn a_worker_there_is_stopped_or_lost() {
         reaches.closed.cancelled().await;
         Ok(json!({"value": null}))
     });
-    let why = ran.await.unwrap_err();
+    let ran = tokio::time::timeout(Duration::from_secs(50), ran).await;
+    let ran = ran.unwrap_or_else(|_| panic!("it goes on, having called {:?}", was.calls()));
+    let why = ran.unwrap_err();
     assert_eq!(why.kind, "FlowRuntimeError");
     assert!(why.message.contains("as its machine was lost"), "{why}");
     assert_eq!(

@@ -359,7 +359,7 @@ impl Seat {
         self.leaves().await;
         self.regains().await?;
         let talk = self.talk()?;
-        let opened = self.begins(&talk, talk.placement()).await;
+        let opened = self.begins(&talk, talk.placement(), false).await;
         let lost = opened.as_ref().err().and_then(|why| why.lost.as_ref());
         let Some(lost) = lost.filter(|_| !std::ptr::eq(self, &*talk.current())) else {
             return opened;
@@ -367,7 +367,7 @@ impl Seat {
         // The talk goes on in the conversation of another route, and is not lost with this one,
         // which begins from nothing as at a route it never was at.
         self.restarts(&talk, &lost.why).await;
-        self.begins(&talk, talk.placement()).await
+        self.begins(&talk, talk.placement(), false).await
     }
 
     /// Has it go on from nothing where its conversation is lost, and says so.
@@ -409,7 +409,9 @@ impl Seat {
                 _ => return Ok(()),
             },
         };
-        let is_open = of.talk.upgrade().is_some_and(|one| !one.is_closed());
+        // Where it had it is gone, it is opened there no more: the fork is of what was kept.
+        let open = of.talk.upgrade().filter(|one| !one.is_closed());
+        let is_open = open.is_some_and(|one| absent(&one.placement()).is_none());
         if !is_open || of.live().is_some() || of.ident().is_none() || self.is_outrun() {
             return Ok(());
         }
@@ -418,7 +420,13 @@ impl Seat {
     }
 
     /// Opens a session for it to go on in, from what it goes on from.
-    async fn begins(&self, talk: &Talk, placement: Placement) -> Result<Live, Failure> {
+    /// `leaves` where it is a copy of its own conversation that does, somewhere else.
+    async fn begins(
+        &self,
+        talk: &Talk,
+        placement: Placement,
+        leaves: bool,
+    ) -> Result<Live, Failure> {
         if talk.is_closed() {
             return Err(closed());
         }
@@ -426,7 +434,8 @@ impl Seat {
         self.held(talk, &placement)?;
         let who = &talk.who;
         let driving = who.harnesses.driving(&self.plan.plugin).await?;
-        let from = self.goes_on(&driving)?;
+        let mut from = self.goes_on(&driving)?;
+        from.regain &= !leaves;
         let opening = &talk.opening;
         let (model, effort) = self.runs_at();
         let (tools, clis) = tools::offers(&opening.tools);
@@ -530,7 +539,7 @@ impl Seat {
                 return Err(by_role(&talk, why));
             }
         };
-        flight.gives();
+        flight.gives(turn_id);
         lock(&self.state).sent += 1;
         let answered = tokio::select! {
             answered = driving.answer(&mut asked) => Some(answered),
@@ -570,11 +579,16 @@ impl Seat {
                 lock(&self.state).sent -= 1;
                 flight.takes_back(turn_id);
             }
+            // Refused before anything was heard of it: no agent had it.
+            Err(why) if why.kind == ErrorKind::SessionError.as_str() && !flight.is_heard() => {
+                flight.takes_back(turn_id);
+            }
             Err(why) if why.kind == ErrorKind::HarnessDropped.as_str() && driving.is_closed() => {
                 talk.meter.unknown(turn_id);
             }
             Err(_) => {}
         }
+        talk.given();
         answered
     }
 
@@ -583,8 +597,13 @@ impl Seat {
         let talk = self.talk()?;
         self.held(&talk, &placement.wire)?;
         // Refused, it stays where it is, lost there or not.
-        let live = self.opens().await;
-        let live = live.map_err(|why| Failure { lost: None, ..why })?;
+        let stays = |why| Failure { lost: None, ..why };
+        if absent(&talk.placement()).is_some()
+            && self.departs(&talk, placement).await.map_err(stays)?
+        {
+            return Ok(true);
+        }
+        let live = self.opens().await.map_err(stays)?;
         let asked = SessionMoveParams {
             session_id: live.id,
             placement: self.placed(placement.wire.clone()),
@@ -592,15 +611,35 @@ impl Seat {
         let moved = live.driving.call(method::SESSION_MOVE, &asked);
         let moved: SessionMoveResult = moved.await.map_err(|why| by_role(&talk, why))?;
         if moved.renamed {
-            let mut state = lock(&self.state);
-            if let Some(was) = state.ident.take() {
-                state.from = From::Kept(self.kept(talk.sessions(), was.clone()));
-                state.copies.clone_from(&was);
-                state.parent = was;
-            }
-            state.holder = None;
+            self.renames(&talk);
         }
         Ok(moved.renamed)
+    }
+
+    /// Has it work somewhere else from its next turn on where the directory it worked in is gone, in
+    /// which no process can go on with it: in a copy of what was kept of it. False where its process
+    /// still is, which can move it.
+    async fn departs(&self, talk: &Talk, to: &Placement) -> Result<bool, Failure> {
+        let _opening = self.opening.lock().await;
+        if self.live().is_some() {
+            return Ok(false);
+        }
+        self.leaves().await;
+        self.regains().await?;
+        self.begins(talk, to.clone(), true).await?;
+        self.renames(talk);
+        Ok(true)
+    }
+
+    /// Notes that it goes on in a copy, which has no name until its CLI says it.
+    fn renames(&self, talk: &Talk) {
+        let mut state = lock(&self.state);
+        if let Some(was) = state.ident.take() {
+            state.from = From::Kept(self.kept(talk.sessions(), was.clone()));
+            state.copies.clone_from(&was);
+            state.parent = was;
+        }
+        state.holder = None;
     }
 
     /// Has it go on from nothing, as a conversation that never was.
@@ -652,7 +691,7 @@ impl Route for Seat {
             backend: self.plan.harness.clone(),
             provider: self.plan.provider.clone(),
             holder: record.holder.as_ref().map(|one| json!(one)),
-            harness: ran_at(&talk.placement().wire, record.harness),
+            harness: ran_at(&self.placed(talk.placement().wire), record.harness),
             ident: record.conversation,
             ..SessionLine::default()
         };
@@ -675,6 +714,8 @@ impl Route for Seat {
             talk.opening.record.session(&line)
         };
         written.map_err(|why| internal(why.to_string()))?;
+        // Its CLI has begun it.
+        talk.given();
         let mut state = lock(&self.state);
         state.ident = Some(line.ident);
         state.parent = line.parent;
@@ -689,6 +730,9 @@ impl Route for Seat {
         // One that comes after its turn is of no turn: nothing it answers stops the next.
         let flight = talk.flight().filter(|one| one.attempted(&asked.turn_id));
         let cut = || talk.is_closed() || flight.as_ref().is_some_and(|one| one.is_cut());
+        if flight.is_some() {
+            talk.given();
+        }
         let hung = &talk.opening.hooks;
         let able = self.plan.capabilities();
         let answered = hooks::answers(
@@ -712,6 +756,7 @@ impl Route for Seat {
 
     async fn tool(&self, asked: ToolInvokeParams) -> Result<ToolInvokeResult, Fault> {
         let talk = self.talk().map_err(|why| hooks::fault(&why))?;
+        talk.given();
         Ok(tools::calls(&talk.opening.tools, asked.call).await)
     }
 }

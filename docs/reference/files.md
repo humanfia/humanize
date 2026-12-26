@@ -84,6 +84,7 @@ A second prompt lists the eligible originals and asks whether to remove them. Ea
 <state>/
 ├── history.jsonl
 ├── web-port
+├── notices.last
 ├── envs/
 ├── nofolder/<random>/
 ├── sessions/hmz.<random>/
@@ -98,6 +99,7 @@ A second prompt lists the eligible originals and asks whether to remove them. Ea
 | `<state>/migration.json` | Migration decisions, progress and cleanup status for earlier storage. | `0600` | Humanize loses the record of which copies it can resume or clean up. |
 | `<state>/history.jsonl` | Lines you submitted at the prompt of `hmz`. One JSON object a line: `at` (`YYYY-MM-DDTHH:MM:SS.ffffffZ`), `workdir`, `text`. Appended, never trimmed. | umask | Prompt history is empty. |
 | `<state>/web-port` | The port the last `hmz web` listened on, as digits. | umask | `hmz web` has no remembered port. |
+| `<state>/notices.last` | The number of the last [notification](../user/notifications.md) the daemon made, as 20 digits. Made with the first. | `0600` | Made again with the next notification. |
 | `<data>/providers/<cli>/<name>/` | One account. See [The account directory](#account-directory). | `0700` | The account no longer exists. |
 | `<data>/flowverses/<verse>/clones/<digest>/` | A shallow Git clone keyed by the complete source, including any ref and subdirectory, excluding login details. Local flowverses are read in place. | umask | The flowverse is fetched again on its next fetch; until then it lists nothing. |
 | `<data>/flowverses/<verse>/tags.json` | What the repositories its refs to flows name were tagged when it was last listed after a fetch, and the commits found to hold no flow. A fetch deletes it. | umask | The tags are asked again. |
@@ -107,7 +109,7 @@ A second prompt lists the eligible originals and asks whether to remove them. Ea
 | `<data>/envdrivers/` | Your own env drivers, found in any folder under it. `hmz driver env install` puts one given by a path or a URL in `<id>/`, with `.installed.json`. See [env-driver](hmz-toml.md#env-driver). | umask | Your env drivers are gone. |
 | `<data>/harnessdrivers/` | Your own harness drivers, found in any folder under it. `hmz driver harness install` puts one given by a path or a URL in `<id>/`, with `.installed.json`. See [harness-driver](hmz-toml.md#harness-driver). | umask | Your harness drivers are gone; a harness one of them answered is driven by Humanize's own driver again, if Humanize has one. |
 | `<data>/flows/` | Your own flows, of the flowverse `user`, found in any folder under it. Humanize writes here when you copy a flow in by name, and when you add a flowverse. | umask | Your flows and the flowverses you added are gone. |
-| `<data>/flows/<verse>/hmz.toml` | A ref to a flowverse: `format = "0"`, `type = "ref"` and a `[ref]` of `of = "flowverse"` and the flowverse's `url`. `hmz flowverse add` writes it and `hmz flowverse rm` deletes it. A ref to a flowverse anywhere under `<data>/flows/` or `<workspace>/.hmz/flows/` adds the flowverse under its folder's name, unless the name is taken. | umask | The flowverse is no longer listed. |
+| `<data>/flows/<verse>/hmz.toml` | A ref to a flowverse: `format = "0"`, `type = "ref"` and a `[ref]` of `of = "flowverse"` and the flowverse's `url`. `hmz flow source add` writes it and `hmz flow source rm` deletes it. A ref to a flowverse anywhere under `<data>/flows/` or `<workspace>/.hmz/flows/` adds the flowverse under its folder's name, unless the name is taken. | umask | The flowverse is no longer listed. |
 | `<state>/envs/` | Directories derived from a working directory. See [Environment state](#environment-state). | umask | Copies, scratch and worktrees are gone. |
 | `<state>/nofolder/<random>/` | The working directory of an epic or a chat started in no folder. See [Folderless workspaces](#folderless-workspaces). | `0700` | The epic or chat has no files left in its folder. |
 | `<state>/sessions/hmz.<random>/` | Sessions a flow stored in its state, for an epic with no resume journal, laid out as an epic's `sessions/`. Removed when the epic ends. | `0700` | The epic cannot carry those sessions on. |
@@ -352,9 +354,10 @@ Aside from files created by agents and flows, Humanize writes only these entries
 | `<workspace>/.hmz/flows/**/hmz.toml` | Flows of the flowverse `local`, and refs to flowverses. Humanize writes here only when you copy a flow into the workspace. It never removes anything here. When this project directory is also an earlier Humanize home, copies go to the user flows instead. |
 | `refs/hmz/snapshots/<name>` in the repository | One snapshot of an environment: a commit by `humanize <humanize@localhost>`. The default `<name>` is `YYYYMMDDTHHMMSS.ffffffZ-<hex4>`. Never removed. |
 | `<index>.hmz-snapshot.<pid>` beside the repository's index | A temporary index while a snapshot is taken. |
+| `<index>.hmz-rewind.<pid>.*` beside the repository's index | Temporary indexes and lists of names while an environment is rewound. The index is locked by `<index>.lock` meanwhile. |
 | `.<hex12>.hmz-tmp` beside a file | A file a flow is writing through its environment, before it is renamed into place. |
 
-Humanize never adds `.hmz/` to `.gitignore`. Snapshots exclude `.hmz/` at the root of the working tree, and rewinds leave it untouched.
+Humanize never adds `.hmz/` to `.gitignore`. Snapshots exclude the `.hmz/` at the root of the working tree and the one in the workspace, and rewinds leave both untouched. A `.hmz/` in any other directory of the repository is recorded, restored and removed as other files are.
 
 Humanize never writes CLI skills, hooks, commands, or instruction files into a workspace—including anything under `.claude/`, `.agents/`, `.cursor/`, `.codex/`, `.gemini/`, `.qwen/`, or `.grok/`, and any `AGENTS.md`, `CLAUDE.md`, or `.mcp.json`. It never writes epic records, sessions, traces, or archives there unless you specify that path as the destination.
 

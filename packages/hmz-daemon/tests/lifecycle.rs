@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use common::{DaemonGuard, IsolatedEnv, RpcClient};
+use common::{DaemonGuard, IsolatedEnv, RpcClient, processes};
 
 fn local(env: &IsolatedEnv) -> RpcClient {
     let mut client = RpcClient::connect(&env.sock());
@@ -62,10 +62,13 @@ fn ended(child: &mut Child, within: Duration) -> ExitStatus {
 /// `run` where it is not to start: how it ended, and why it said it did.
 fn refused(env: &IsolatedEnv) -> (Option<i32>, String) {
     let mut command = env.cmd();
-    command.arg("run").stdout(Stdio::null());
+    command.arg("run").stdout(Stdio::piped());
     let mut daemon = DaemonGuard(command.stderr(Stdio::piped()).spawn().unwrap());
     let status = ended(&mut daemon.0, Duration::from_secs(5));
     let mut why = String::new();
+    let mut said = daemon.0.stdout.take().unwrap();
+    said.read_to_string(&mut why).unwrap();
+    assert_eq!(why, "", "what is wrong is said on stderr alone");
     let mut said = daemon.0.stderr.take().unwrap();
     said.read_to_string(&mut why).unwrap();
     (status.code(), why)
@@ -137,10 +140,8 @@ fn req_daemon_015_daemon_detaches_and_says_it_listens() {
     // SAFETY: plain queries.
     let (session, own) = unsafe { (libc::getsid(daemon.pid as i32), libc::getsid(0)) };
     assert!(session != own && i64::from(session) != daemon.pid);
-    let stands = std::fs::read_link(format!("/proc/{}/cwd", daemon.pid));
-    if let Ok(stands) = stands {
-        assert_eq!(stands, env.tmp.path().canonicalize().unwrap());
-    }
+    let stands = processes::directory(daemon.pid as i32).unwrap();
+    assert_eq!(stands, env.tmp.path().canonicalize().unwrap());
 
     let text = std::fs::read_to_string(env.daemon_json()).unwrap();
     let record: Value = serde_json::from_str(&text).unwrap();
@@ -324,6 +325,38 @@ fn req_daemon_015_a_lock_that_stays_held() {
     assert_eq!(status.code(), Some(0));
 }
 
+/// REQ-DAEMON-015: the lock of a daemon that went only after a while may stay held for a moment
+/// too, by what it was starting, and is waited for as long as that of one that went at once.
+#[test]
+#[cfg(target_os = "linux")]
+fn req_daemon_015_one_that_was_slow_to_go_does_not_keep_the_next_from_starting() {
+    let env = IsolatedEnv::new();
+    let lock = held(&env);
+    let owns = |how: libc::c_int| {
+        let whole = libc::flock {
+            l_type: how as libc::c_short,
+            l_whence: libc::SEEK_SET as libc::c_short,
+            l_start: 0,
+            l_len: 0,
+            l_pid: 0,
+        };
+        nix::fcntl::fcntl(&*lock, nix::fcntl::FcntlArg::F_SETLK(&whole)).unwrap();
+    };
+    owns(libc::F_WRLCK);
+    let mut command = env.cmd();
+    command.arg("run").stdout(Stdio::null());
+    let mut daemon = DaemonGuard(command.spawn().unwrap());
+    tries_again(&env);
+    // Longer than a lock is waited for that nobody says is theirs.
+    std::thread::sleep(HELD + HELD / 4);
+    tries_again(&env);
+    owns(libc::F_UNLCK);
+    tries_again(&env);
+    drop(lock);
+    daemon.comes_up(&env.sock());
+    local(&env).does("hosts.list", json!({}));
+}
+
 /// Who has said the lock of a home to be its own.
 #[cfg(target_os = "linux")]
 fn owner(env: &IsolatedEnv) -> Option<i32> {
@@ -340,7 +373,8 @@ fn owner(env: &IsolatedEnv) -> Option<i32> {
 }
 
 /// hmz-daemon(1), `run`: a daemon is known to have the lock for as long as it runs. It would no
-/// longer be once it had closed the file a second time, whatever it did that for.
+/// longer be once it had closed the file a second time, whatever it did that for. On Linux alone
+/// the lock says whose it is, its two kinds not excluding each other there.
 #[test]
 #[cfg(target_os = "linux")]
 fn req_daemon_015_its_lock_stays_its_own() {
@@ -434,16 +468,31 @@ fn stopping(env: &IsolatedEnv, how: i32) -> (DaemonGuard, std::io::PipeReader) {
 }
 
 /// hmz-daemon(1), `run`: it is a second interrupt that ends it at once, and one that comes while
-/// a terminate is carried out leaves nothing behind.
+/// a terminate is carried out, or another terminate, leaves nothing behind.
 #[test]
-fn req_daemon_015_an_interrupt_after_a_terminate_is_let_be() {
+fn req_daemon_015_a_signal_after_a_terminate_is_let_be() {
+    let env = IsolatedEnv::new();
+    for again in [libc::SIGINT, libc::SIGTERM] {
+        let (mut daemon, unread) = stopping(&env, libc::SIGTERM);
+        signals(i64::from(daemon.0.id()), again);
+        assert_eq!(ended(&mut daemon.0, Duration::from_secs(5)).code(), Some(0));
+        for one in [env.sock(), env.ingress_sock(), env.daemon_json()] {
+            assert!(!one.exists(), "{} is left", one.display());
+        }
+        drop(unread);
+    }
+}
+
+/// REQ-DAEMON-015: a daemon that is going serves nobody, and keeps none from starting: the next
+/// waits for it, and takes its place.
+#[test]
+fn req_daemon_015_one_started_as_another_goes_takes_its_place() {
     let env = IsolatedEnv::new();
     let (mut daemon, unread) = stopping(&env, libc::SIGTERM);
-    signals(i64::from(daemon.0.id()), libc::SIGINT);
-    assert_eq!(ended(&mut daemon.0, Duration::from_secs(5)).code(), Some(0));
-    for one in [env.sock(), env.ingress_sock(), env.daemon_json()] {
-        assert!(!one.exists(), "{} is left", one.display());
-    }
+    let next = Detached::start(&env, |_| ());
+    assert_eq!(next.said, "listening\n");
+    assert_eq!(ended(&mut daemon.0, HELD).code(), Some(0));
+    local(&env).does("hosts.list", json!({}));
     drop(unread);
 }
 
@@ -482,7 +531,28 @@ fn req_daemon_015_what_a_dead_daemon_left_is_taken_over() {
     assert!(!env.sock().exists() && !env.daemon_json().exists());
 }
 
-/// Neither the daemon nor what it starts leaves a core file, which would hold what it does.
+/// What the daemon starts leaves no core file either: it has the limit the daemon set itself.
+#[test]
+fn what_a_daemon_starts_leaves_no_core_file() {
+    let env = IsolatedEnv::new();
+    let (shell, limits) = (env.tmp.path().join("shell"), env.tmp.path().join("limits"));
+    let text = format!(
+        "#!/bin/sh\n{{ ulimit -Sc; ulimit -Hc; }} > '{}'\nexit 1\n",
+        limits.display()
+    );
+    program(&shell, &text);
+    let mut command = env.cmd();
+    command.arg("run").env("SHELL", &shell);
+    command.stdout(Stdio::null()).stderr(Stdio::null());
+    away_from_a_terminal(&mut command);
+    let mut daemon = DaemonGuard(command.spawn().unwrap());
+    daemon.comes_up(&env.sock());
+    // Said in blocks, of which a byte is none.
+    assert_eq!(std::fs::read_to_string(limits).unwrap(), "0\n0\n");
+}
+
+/// Neither the daemon nor what it starts leaves a core file, which would hold what it does. Only
+/// Linux says the limits of a process that is another.
 #[test]
 #[cfg(target_os = "linux")]
 fn a_daemon_leaves_no_core_file() {
@@ -559,7 +629,10 @@ fn req_daemon_015_a_long_way_to_its_sockets() {
     client.hello();
     let workspace = env.workspace.to_string_lossy().into_owned();
     client.does("hosts.open", json!({"workspace": workspace}));
+    let held = client.does("hosts.list", json!({}));
+    let runner = held["held"][0]["pid"].as_i64().unwrap();
     client.does("hosts.stop", json!({"workspace": workspace}));
+    eventually("the runner goes", 10, || !runs(runner));
 }
 
 /// REQ-DAEMON-027: 2 seconds after its last session went it goes, its files with it.
@@ -650,7 +723,6 @@ fn req_daemon_027_it_makes_way_for_a_later_release() {
 /// REQ-DAEMON-018: with none named, a runner is given the Python beside the `hmz` on `PATH`, the
 /// links to it followed; and with none to be had the daemon serves all the same.
 #[test]
-#[cfg(target_os = "linux")]
 fn req_daemon_018_the_python_beside_the_hmz_on_path() {
     let env = IsolatedEnv::new();
     let at = |name: &str| env.tmp.path().join(name);
@@ -662,30 +734,22 @@ fn req_daemon_018_the_python_beside_the_hmz_on_path() {
     program(&at("tool/bin/hmz"), "#!/bin/sh\n");
     std::os::unix::fs::symlink(at("tool/bin/hmz"), at("bin/hmz")).unwrap();
     let path = format!("{}:/usr/bin:/bin", at("bin").display());
-    let all = taken(&env, Path::new("/bin/false"), |command| {
+    let all = taken(&env, Path::new("/usr/bin/false"), |command| {
         command.env("PATH", path).env_remove("HMZ_PYTHON");
     });
     let python = at("tool/bin/python3");
     assert_eq!(value(&all, "HMZ_PYTHON"), python.to_str());
 
     let mut command = env.cmd();
-    command.arg("run").env("HMZ_PYTHON", "/bin/false");
+    command.arg("run").env("HMZ_PYTHON", "/usr/bin/false");
     command.stdout(Stdio::null()).stderr(Stdio::null());
     let mut daemon = DaemonGuard(command.spawn().unwrap());
     daemon.comes_up(&env.sock());
     local(&env).does("hosts.list", json!({}));
 }
 
-/// The environment `run` goes by, as whatever it starts is given it: of `run` under a login
-/// shell, with no terminal.
-#[cfg(target_os = "linux")]
-fn taken(env: &IsolatedEnv, shell: &Path, change: impl FnOnce(&mut Command)) -> Vec<String> {
-    let mut command = env.cmd();
-    command.arg("run").env("SHELL", shell).env("FROM", "caller");
-    command.env("PATH", "relative:/usr/bin::/bin");
-    command.stdin(Stdio::null()).stdout(Stdio::null());
-    command.stderr(Stdio::null());
-    change(&mut command);
+/// Has a program started in a session of its own, which has no terminal.
+fn away_from_a_terminal(command: &mut Command) {
     // SAFETY: one async-signal-safe call between the fork and the exec.
     unsafe {
         command.pre_exec(|| {
@@ -693,6 +757,18 @@ fn taken(env: &IsolatedEnv, shell: &Path, change: impl FnOnce(&mut Command)) -> 
             Ok(())
         });
     }
+}
+
+/// The environment `run` goes by, as whatever it starts is given it: of `run` under a login
+/// shell, with no terminal.
+fn taken(env: &IsolatedEnv, shell: &Path, change: impl FnOnce(&mut Command)) -> Vec<String> {
+    let mut command = env.cmd();
+    command.arg("run").env("SHELL", shell).env("FROM", "caller");
+    command.env("PATH", "relative:/usr/bin::/bin");
+    command.stdin(Stdio::null()).stdout(Stdio::null());
+    command.stderr(Stdio::null());
+    change(&mut command);
+    away_from_a_terminal(&mut command);
     let mut daemon = DaemonGuard(command.spawn().unwrap());
     daemon.comes_up(&env.sock());
     let mut client = local(env);
@@ -700,14 +776,12 @@ fn taken(env: &IsolatedEnv, shell: &Path, change: impl FnOnce(&mut Command)) -> 
     client.does("hosts.open", json!({"workspace": workspace}));
     let held = client.does("hosts.list", json!({}));
     let runner = held["held"][0]["pid"].as_i64().unwrap();
-    let all = std::fs::read(format!("/proc/{runner}/environ")).unwrap();
+    let all = processes::environ(runner as i32);
     client.does("hosts.stop", json!({"workspace": workspace}));
     eventually("the runner goes", 10, || !runs(runner));
-    let all = String::from_utf8(all).unwrap();
-    all.split('\0').map(ToOwned::to_owned).collect()
+    all
 }
 
-#[cfg(target_os = "linux")]
 fn value<'a>(all: &'a [String], name: &str) -> Option<&'a str> {
     all.iter()
         .find_map(|one| one.strip_prefix(name)?.strip_prefix('='))
@@ -716,7 +790,6 @@ fn value<'a>(all: &'a [String], name: &str) -> Option<&'a str> {
 /// hmz-daemon(1), *run*: with no terminal it takes what the login shell exports, all but its own
 /// locations, and completes and cleans `PATH`.
 #[test]
-#[cfg(target_os = "linux")]
 fn req_daemon_015_run_takes_the_login_environment() {
     let env = IsolatedEnv::new();
     let profile = "echo noise\nexport FROM='the profile' MANY='a\nb=c'\n\
@@ -748,7 +821,6 @@ fn req_daemon_015_run_takes_the_login_environment() {
 
 /// hmz-daemon(1), *run*: a csh is a login shell without a command, and is given one to run.
 #[test]
-#[cfg(target_os = "linux")]
 fn req_daemon_015_run_asks_a_csh_its_own_way() {
     let env = IsolatedEnv::new();
     let shell = env.tmp.path().join("tcsh");
@@ -762,7 +834,6 @@ fn req_daemon_015_run_asks_a_csh_its_own_way() {
 /// hmz-daemon(1), *run*: a shell that fails, or has not answered within 5 seconds, leaves the
 /// daemon its own environment.
 #[test]
-#[cfg(target_os = "linux")]
 fn req_daemon_015_run_goes_by_its_own_where_the_shell_does_not_answer() {
     for script in ["#!/bin/sh\nexit 3\n", "#!/bin/sh\nsleep 600\n"] {
         let env = IsolatedEnv::new();
@@ -789,13 +860,7 @@ fn req_daemon_015_a_signal_as_it_starts() {
         let mut command = env.cmd();
         command.arg("run").env("SHELL", &shell);
         command.stdout(Stdio::null()).stderr(Stdio::null());
-        // SAFETY: one async-signal-safe call between the fork and the exec.
-        unsafe {
-            command.pre_exec(|| {
-                libc::setsid();
-                Ok(())
-            });
-        }
+        away_from_a_terminal(&mut command);
         let mut daemon = DaemonGuard(command.spawn().unwrap());
         let mut asks = 0;
         eventually("the shell is asked", 5, || {

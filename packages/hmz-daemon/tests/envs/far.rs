@@ -73,7 +73,8 @@ impl There {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_reached_says_what_it_has_and_where_an_agent_is_anchored() {
     let there = there("b").await;
-    let cpus = there.runs("nproc").await.unwrap().1;
+    let asked = "nproc 2>/dev/null || getconf _NPROCESSORS_ONLN";
+    let cpus = there.runs(asked).await.unwrap().1;
 
     let open = &there.double.asked("anchors.open")[0];
     let whole = json!({"target": "ssh://box", "exports": [{"virtual": "/", "real": "/"}]});
@@ -470,7 +471,7 @@ async fn what_is_derived_there_is_worked_in_and_removed() {
     assert!(gone(&copy) && gone(&scratch) && !gone(&tree));
     let kept = env.snapshot(Some("one")).await.unwrap();
     env.write("file", b"three").await.unwrap();
-    env.rewind(&kept).await.unwrap();
+    env.rewind(&kept, true).await.unwrap();
     assert_eq!(env.read("file").await.unwrap(), b"one");
 }
 

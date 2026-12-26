@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from . import case
 from .chat import AGENT, codex, ended, listens, standin
 from .epic import attached, going, rests
+from .routes import one_name
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -164,7 +165,7 @@ def beside_a_chat(on: Side) -> None:
     differs={
         r"/files/data/hmz/chats/[^/]+/[^/]+/chat\.jsonl/text": (
             "one agent went on with codex, where Python names a stand-in nothing else knows",
-            r'(?s).*"opened", "at": "<time>", "agent": "<agent 1>", "backend": "codex".*',
+            one_name,
         ),
     },
 )

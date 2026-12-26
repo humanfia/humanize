@@ -34,8 +34,12 @@ struct State {
     running: Option<Running>,
     /// The processes that attempt runs in, where its driver did not start them.
     hosted: Vec<Hosted>,
-    /// Whether any attempt of the round going was asked for: an agent has had its prompt.
-    given: bool,
+    /// The attempts of the round going that were asked for: an agent has had its prompt.
+    given: HashSet<String>,
+    /// Whether anything was heard of the attempt going, so that an agent has it.
+    heard: bool,
+    /// Whether an agent is known to have the prompt of the round going.
+    told: bool,
     /// What cuts the round going off, and why.
     cut: CancellationToken,
     why: Option<&'static str>,
@@ -78,7 +82,8 @@ impl Flight {
         }
         state.cut = CancellationToken::new();
         state.why = None;
-        state.given = false;
+        state.given.clear();
+        state.told = false;
         Some(std::mem::take(&mut state.steers))
     }
 
@@ -115,13 +120,27 @@ impl Flight {
     }
 
     /// Notes that an agent has the prompt of the round going.
-    pub fn gives(&self) {
-        lock(&self.state).given = true;
+    pub fn gives(&self, turn_id: &str) {
+        lock(&self.state).given.insert(turn_id.to_owned());
     }
 
     /// Whether the prompt of the round going was given to an agent.
     pub fn is_given(&self) -> bool {
-        lock(&self.state).given
+        !lock(&self.state).given.is_empty()
+    }
+
+    /// Notes that an agent has the attempt going. Whether it is the first known to of the round.
+    pub fn hears(&self) -> bool {
+        let mut state = lock(&self.state);
+        if state.given.is_empty() {
+            return false;
+        }
+        state.heard = true;
+        !std::mem::replace(&mut state.told, true)
+    }
+
+    pub fn is_heard(&self) -> bool {
+        lock(&self.state).heard
     }
 
     pub fn running(&self) -> Option<Running> {
@@ -140,6 +159,7 @@ impl Flight {
 
     /// Notes an attempt of it, before it is asked for.
     pub fn attempts(&self, turn_id: &str) {
+        lock(&self.state).heard = false;
         lock(&self.attempts).insert(turn_id.to_owned());
     }
 
@@ -151,14 +171,8 @@ impl Flight {
     /// Takes an attempt back that its driver sent nobody, as there was no conversation to send it
     /// in.
     pub fn takes_back(&self, turn_id: &str) {
-        let is_first = {
-            let mut attempts = lock(&self.attempts);
-            attempts.remove(turn_id);
-            attempts.is_empty()
-        };
-        if is_first {
-            lock(&self.state).given = false;
-        }
+        lock(&self.attempts).remove(turn_id);
+        lock(&self.state).given.remove(turn_id);
     }
 
     /// What it fails with where its conversation is lost: whether any attempt of it was asked for

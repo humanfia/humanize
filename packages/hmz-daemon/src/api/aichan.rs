@@ -13,7 +13,7 @@ use crate::chat::shelf::{Shelf, ran_in};
 use crate::epic::first_line;
 use crate::hosts::Hosted;
 use crate::lifecycle::logs;
-use crate::places::ensure_private_dir;
+use crate::places::make_private_dir;
 use crate::rpc::{RpcError, RpcResult};
 use crate::session::lock;
 use crate::store::settings::{read_settings_json, update_settings};
@@ -88,7 +88,7 @@ async fn create(ask: Ask) -> RpcResult {
         RpcError::internal(format!("The conversation cannot be written down: {why:#}."))
     };
     let of = if scope == "daemon" {
-        ensure_private_dir(&kept.at).map_err(unwritten)?;
+        make_private_dir(&kept.at).map_err(unwritten)?;
         workspace::resolved(&kept.at)
     } else {
         workspace::named(&ask, false)?

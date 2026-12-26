@@ -21,6 +21,8 @@ def test_each_is_the_word_its_flag_takes() -> None:
             member = getattr(kind, word.replace("-", "_").upper())
             assert member == word
             assert kind(word) is member
+    assert HarnessKind.CURSOR_AGENT.name == "CURSOR_AGENT"
+    assert repr(HarnessKind.CLAUDE) == "<HarnessKind.CLAUDE: 'claude'>"
 
 
 @pytest.mark.parametrize("kind", [HarnessKind, EnvDriverKind])

@@ -161,7 +161,7 @@ impl Doing {
                 return env.rename(named, &to).await.map(|()| Value::Null);
             }
             "remove" => return env.remove(named).await.map(|()| Value::Null),
-            "rewind" => return env.rewind(named).await.map(|()| Value::Null),
+            "rewind" => return env.rewind(named, true).await.map(|()| Value::Null),
             "destroy_temp_clone" => {
                 return env.destroy_temp_clone(named).await.map(|()| Value::Null);
             }
@@ -242,6 +242,17 @@ async fn does(base: &Path, case: &Value) -> (Vec<Value>, Vec<Value>) {
     (told, left)
 }
 
+/// What was recorded on Linux, as this system says it: a `..` is no name to move, which Linux says
+/// is busy and macOS is no argument.
+fn here(then: &Value) -> Value {
+    let said = then["error"][1].as_str().unwrap_or_default();
+    if cfg!(target_os = "linux") || !said.contains("/.. to ") {
+        return then.clone();
+    }
+    let said = said.replace("Device or resource busy", "Invalid argument");
+    json!({"error": [then["error"][0], said]})
+}
+
 /// The `env.*` calls of `protocol/flow/openrpc.json`, and REQ-FLOW-019 for what they refuse with.
 #[test]
 fn the_local_environment_does_to_random_trees_what_the_python_one_did() {
@@ -288,8 +299,8 @@ fn the_local_environment_does_to_random_trees_what_the_python_one_did() {
         fs::create_dir(&base).unwrap();
         let (told, left) = runtime.block_on(does(&base, &case));
         fs::remove_dir_all(&base).unwrap();
-        let then = case["told"].as_array().unwrap();
-        for (at, (now, then)) in told.iter().zip(then).enumerate() {
+        let then: Vec<Value> = case["told"].as_array().unwrap().iter().map(here).collect();
+        for (at, (now, then)) in told.iter().zip(&then).enumerate() {
             if now != then {
                 let step = &case["steps"][at];
                 differs.push(format!("{number}: {step}\n  then {then}\n  now  {now}"));

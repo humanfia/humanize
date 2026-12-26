@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{By, Done, Host, No, State, members};
 use crate::lifecycle::logs;
-use crate::places::ensure_private_dir;
+use crate::places::make_private_dir;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
 use crate::seam::agent::{
@@ -38,6 +38,8 @@ mod tests;
 const KNOWN: usize = 256;
 /// How long closing one is waited for by whoever asked, before it goes on by itself.
 const CLOSING: Duration = Duration::from_secs(2);
+/// What each is opened as.
+const ROLE: &str = "btw";
 /// The code a part not finished yet is refused with.
 const UNFINISHED: i64 = -32603;
 
@@ -54,6 +56,8 @@ struct Side {
     client: String,
     talk: Arc<Beside>,
     busy: bool,
+    /// Whether its turn has begun.
+    working: bool,
 }
 
 /// The side conversations open here, and what one can be opened about.
@@ -126,6 +130,12 @@ impl Asides {
         }
     }
 
+    /// Those with a turn open, by the role each is opened for.
+    pub fn working(&self) -> impl Iterator<Item = (String, Arc<dyn AgentSession>)> {
+        let working = self.sides.iter().filter(|one| one.working);
+        working.map(|one| (ROLE.to_owned(), one.talk.session.clone()))
+    }
+
     fn of(&mut self, client: &str, side: &str) -> Result<usize, No> {
         let mut sides = self.sides.iter();
         let at = sides.position(|one| one.id == side && one.client == client);
@@ -159,7 +169,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn makes(state: &Path) -> anyhow::Result<Self> {
         let under = state.join("asides");
-        ensure_private_dir(&under)?;
+        make_private_dir(&under)?;
         let at = under.join(format!("hmz.{}", hex::encode(rand::random::<[u8; 8]>())));
         DirBuilder::new().mode(0o700).create(&at)?;
         Ok(Self(at))
@@ -285,7 +295,7 @@ async fn opens(parts: &Parts, state: &Path, asked: Asked) -> Result<(Beside, boo
         },
     };
     let opening = |fork_of, carry_on, sessions| Opening {
-        role: "btw".to_owned(),
+        role: ROLE.to_owned(),
         placement: placement.clone(),
         permission: asked.permission.clone(),
         skills: Vec::new(),
@@ -353,7 +363,7 @@ impl State {
         let mut known = self.asides.known.iter();
         let Known { session, about, .. } = known.find(|one| one.key == key)?;
         let run = self.held.get(&self.last?)?;
-        // A chat moves between its turns, and its sessions with it.
+        // A chat moves between its turns, and a flow a session: it is asked where it works now.
         let moved = run.driven.chat().and_then(|chat| {
             let envs = chat.envs();
             Some(envs.first()?.driver.placement())
@@ -372,7 +382,9 @@ impl State {
         Some(Asked {
             who: Asks::Like(session.clone()),
             name: format!("btw-{key}"),
-            placement: moved.or_else(|| about.placement.clone()),
+            placement: moved
+                .or_else(|| session.placement())
+                .or_else(|| about.placement.clone()),
             cwd: PathBuf::from(&self.workspace),
             permission: reading(about.permission.as_ref()),
             from,
@@ -446,6 +458,7 @@ impl Host {
                     client: by.client.clone(),
                     talk: opened,
                     busy: false,
+                    working: false,
                 });
                 return Ok(members(json!({"side": id, "forked": forked})));
             }
@@ -470,6 +483,12 @@ impl Host {
             prompt: prompt.to_owned(),
             ..TurnRequest::default()
         };
+        let begin = |state: &mut State| {
+            if let Ok(at) = state.asides.of(&by.client, side) {
+                state.asides.sides[at].working = true;
+            }
+        };
+        self.clears(&talk.session, begin).await;
         let answer = talk.session.turn(turn, Arc::new(Uncounted)).await;
         let answer = answer.map_err(refused)?.text();
         Ok(members(json!({"answer": answer.trim()})))
@@ -498,6 +517,7 @@ impl Drop for Busy<'_> {
         let mut state = lock(&self.0.state);
         if let Ok(at) = state.asides.of(&self.1.client, self.2) {
             state.asides.sides[at].busy = false;
+            state.asides.sides[at].working = false;
         }
     }
 }

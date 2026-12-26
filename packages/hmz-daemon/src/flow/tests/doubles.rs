@@ -258,6 +258,7 @@ impl EnvDriver for Dir {
         .into_iter();
         let mut child = tokio::process::Command::new(argv.next().unwrap());
         child.args(argv).current_dir(&self.at).kill_on_drop(true);
+        crate::lifecycle::apart(child.as_std_mut());
         // A machine of its own has a home of its own.
         if self.target.is_some() {
             child
@@ -332,7 +333,8 @@ impl EnvDriver for Dir {
     async fn snapshot(&self, name: Option<&str>) -> Result<String, Failure> {
         Ok(format!("refs/{}", name.unwrap_or("1")))
     }
-    async fn rewind(&self, git_ref: &str) -> Result<(), Failure> {
+    async fn rewind(&self, git_ref: &str, fetches: bool) -> Result<(), Failure> {
+        assert!(fetches, "a flow has what it asks for");
         self.says("rewound", git_ref);
         Ok(())
     }

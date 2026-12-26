@@ -246,7 +246,7 @@ impl Secrets {
     fn write(&self, held: &Map<String, Value>) -> Result<(), String> {
         let text = serde_json::to_string_pretty(held).expect("JSON of JSON") + "\n";
         if let Some(above) = self.at.parent() {
-            crate::places::ensure_private_dir(above).map_err(|why| why.to_string())?;
+            crate::places::make_private_dir(above).map_err(|why| why.to_string())?;
         }
         atomic_write(&self.at, text.as_bytes(), 0o600).map_err(|why| format!("{why:#}"))
     }
