@@ -1,6 +1,5 @@
 //! The packages installed: found by their `hmz.toml` alone, and started as processes.
 
-pub(crate) mod descent;
 mod driven;
 pub mod drivers;
 pub mod finding;
@@ -18,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use driven::Unusable;
-pub use process::{Process, Running};
+pub use process::Process;
 pub use programs::{WORKS, started};
 pub use python::{NAMED, Python, find as python};
 pub use shipped::lacks;

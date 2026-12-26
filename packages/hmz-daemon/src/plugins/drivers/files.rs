@@ -9,6 +9,7 @@ use serde_json::json;
 
 use super::telling::{Answer, DESCRIBING};
 use super::{Drivers, unanswered};
+use crate::harness::Driving;
 use crate::plugins::DiscoveredPlugin;
 use crate::seam::Failure;
 use crate::session::lock;
@@ -88,7 +89,7 @@ impl Drivers {
 
     /// Asks a driver what it is in a process of its own.
     async fn asks_apart(&self, plugin: &DiscoveredPlugin) -> Result<DriverInfo, Failure> {
-        let process = self.starts(plugin).await?;
+        let process = Driving::start(plugin, &self.0.owner).await?;
         let nothing = json!({});
         let asked = async {
             let mut asked = process.ask(method::DRIVER_INFO, &nothing).await?;

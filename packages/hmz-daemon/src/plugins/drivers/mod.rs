@@ -25,7 +25,7 @@ use tokio_util::sync::CancellationToken;
 
 use telling::{Answer, Telling};
 
-use super::{DiscoveredPlugin, Process, Running};
+use super::{DiscoveredPlugin, Process};
 use crate::api::{DaemonApp, Part};
 use crate::catalog::manifest::FILE;
 use crate::catalog::program::{ENDING, GIVEN_UP};
@@ -67,8 +67,6 @@ pub struct Drivers(Arc<Pool>);
 struct Pool {
     owner: Owner,
     held: Mutex<HashMap<PathBuf, Arc<Slot>>>,
-    /// Every process started that has not ended, those another has the place of among them.
-    started: Mutex<Vec<Running>>,
     /// What each driver says it is, or is still asked.
     told: Mutex<HashMap<PathBuf, Telling>>,
     /// What those edited where they are say they are.
@@ -237,7 +235,6 @@ impl Drivers {
         Self(Arc::new(Pool {
             owner,
             held: Mutex::default(),
-            started: Mutex::default(),
             told: Mutex::default(),
             edited: tokio::sync::Mutex::default(),
             passed: Mutex::default(),
@@ -259,18 +256,6 @@ impl Drivers {
             run: None,
         };
         Self::of(owner, None)
-    }
-
-    /// Starts the process of a package, and says hello to it.
-    async fn starts(&self, plugin: &DiscoveredPlugin) -> Result<Driving, Failure> {
-        let process = Driving::start(plugin)?;
-        {
-            let mut started = lock(&self.0.started);
-            started.retain(|one| !one.is_over());
-            started.push(process.running());
-        }
-        process.greets(plugin, &self.0.owner).await?;
-        Ok(process)
     }
 
     /// The process of a package: the one there is, or a new one where there is none, it ended, or
@@ -295,7 +280,7 @@ impl Drivers {
                 }
                 // Whoever is in the middle of something there goes on with it.
                 drop(held.take());
-                let process = Arc::new(self.starts(plugin).await?);
+                let process = Arc::new(Driving::start(plugin, &self.0.owner).await?);
                 *held = Some((now, process.clone()));
                 process
             }
@@ -391,16 +376,5 @@ impl Drivers {
             }
         });
         futures_util::future::join_all(ending).await;
-    }
-
-    /// Kills every process that has not ended, with all it started, and waits until each has.
-    pub async fn kill(&self) {
-        let started = std::mem::take(&mut *lock(&self.0.started));
-        for one in &started {
-            one.kill();
-        }
-        for one in started {
-            one.over().await;
-        }
     }
 }

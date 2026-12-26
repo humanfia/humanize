@@ -52,9 +52,9 @@ const GRACE: Duration = Duration::from_secs(60);
 const RETOUCH: Duration = Duration::from_secs(3600);
 /// How long what is over as it goes is waited for.
 const LEAVING: Duration = Duration::from_secs(5);
-/// How long the driver processes are given to end once the link has closed, before those of the
-/// harnesses are killed: less than the start of another runner waits for this one's record, and
-/// more than one of a harness has by itself.
+/// How long the driver processes are given to end once the link has closed: less than the start of
+/// another runner waits for this one's record, and more than one of a harness has before it is
+/// killed.
 const CLOSING: Duration = Duration::from_secs(22);
 /// How long a backup still going is let finish, which nothing else waits on, before it is given up.
 const BACKING: Duration = Duration::from_secs(15);
@@ -292,15 +292,14 @@ async fn carries(
         if closed {
             says.await;
         } else {
-            let _ = tokio::time::timeout(CLOSING, closes).await;
+            // No run is left that a harness driver has any more to say of: each has its whole time
+            // to end from here on, and is killed after, however long a worker takes.
+            let all = futures_util::future::join(closes, harnesses.close());
+            let _ = tokio::time::timeout(CLOSING, all).await;
         }
     };
     let backs = tokio::task::spawn_blocking(move || backups.leaves(BACKING));
     let _ = tokio::join!(ends, backs, telemetry::flushed(LEAVING));
-    // Nobody ends those that still hang once this process is gone, nor what they started.
-    if tokio::time::timeout(LEAVING, drivers.kill()).await.is_err() {
-        logs("harness drivers that were killed have not ended");
-    }
     Ok(())
 }
 

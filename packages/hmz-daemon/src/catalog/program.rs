@@ -187,7 +187,7 @@ fn waited(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plugins::descent::is_running;
+    use crate::flow::descent::is_running;
 
     #[test]
     fn one_that_never_ends_is_ended_with_what_it_started() {

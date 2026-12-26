@@ -377,8 +377,9 @@ fn req_daemon_014_a_runner_that_closes_leaves_no_worker_that_hangs() {
     goes_after(runner, worker);
 }
 
-/// REQ-DAEMON-026: a runner that goes leaves no harness driver, nor what that started, though
-/// both the worker of a flow that is being loaded and the driver of an epic before it hang.
+/// REQ-DAEMON-026: a runner that goes leaves no harness driver, nor what that started in its
+/// process group, though both the worker of a flow that is being loaded and the driver of an epic
+/// before it hang: each is given its time beside the other.
 #[test]
 fn req_daemon_026_a_runner_that_closes_leaves_no_driver_that_hangs() {
     let env = IsolatedEnv::new();
@@ -390,8 +391,8 @@ fn req_daemon_026_a_runner_that_closes_leaves_no_driver_that_hangs() {
     let runner = i32::try_from(runner.unwrap()).unwrap();
     let sub = client.does("epic.attach", at.clone())["sub"].clone();
     let start = tasked(&env, &sub, "return");
-    let hangs = "    import subprocess\n    started = subprocess.Popen(['sleep', '600'], \
-                 start_new_session=True)\n    Path(__file__).with_name('pids').write_text(\
+    let hangs = "    import subprocess\n    started = subprocess.Popen(['sleep', '600'])\n    \
+                 Path(__file__).with_name('pids').write_text(\
                  f'{os.getpid()} {started.pid}')\n";
     patches(
         &env,

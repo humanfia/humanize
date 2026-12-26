@@ -23,7 +23,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 use crate::lifecycle::logs;
-use crate::plugins::{DiscoveredPlugin, Process, Running};
+use crate::plugins::{DiscoveredPlugin, Process};
 use crate::seam::Failure;
 use crate::session::lock;
 
@@ -249,8 +249,8 @@ impl Drop for Driving {
 }
 
 impl Driving {
-    /// Starts the process of a driver, which is to be greeted before all else.
-    pub fn start(plugin: &DiscoveredPlugin) -> Result<Self, Failure> {
+    /// Starts the process of a driver, and says hello to it.
+    pub async fn start(plugin: &DiscoveredPlugin, owner: &Owner) -> Result<Self, Failure> {
         let blobs = Arc::new(Blobs::new(KEPT));
         let routes = Arc::<Routes>::default();
         let owning = Owning {
@@ -265,27 +265,26 @@ impl Driving {
             };
             Failure::new(kind.as_str(), one.why)
         })?;
-        Ok(Self {
+        let driving = Self {
             process,
             blobs,
             routes,
             greeted: AtomicBool::new(false),
-        })
-    }
-
-    /// Says hello to it, as the driver of the package it was started of.
-    pub async fn greets(&self, plugin: &DiscoveredPlugin, owner: &Owner) -> Result<(), Failure> {
+        };
         let plugin = serde_json::from_value(Process::plugin(plugin));
         let hello = DriverHelloParams {
             protocol: Protocol::One,
             owner: owner.clone(),
             plugin: plugin.map_err(|why| broken(method::DRIVER_HELLO, &why))?,
         };
-        let hello = self.call::<DriverHelloResult>(method::DRIVER_HELLO, &hello);
+        let hello = driving.call::<DriverHelloResult>(method::DRIVER_HELLO, &hello);
         match tokio::time::timeout(HELLO, hello).await {
-            Ok(said) => said.map(|_| self.greeted.store(true, Ordering::SeqCst)),
+            Ok(said) => said.map(|_| {
+                driving.greeted.store(true, Ordering::SeqCst);
+                driving
+            }),
             Err(_) => {
-                let why = format!("The driver {} did not say hello.", self.process.id);
+                let why = format!("The driver {} did not say hello.", driving.process.id);
                 Err(Failure::new(ErrorKind::HarnessDropped.as_str(), why))
             }
         }
@@ -293,11 +292,6 @@ impl Driving {
 
     pub fn is_closed(&self) -> bool {
         self.process.peer.is_closed()
-    }
-
-    /// The process, for whoever may have to kill it once nobody holds this any more.
-    pub fn running(&self) -> Running {
-        self.process.running()
     }
 
     pub async fn close(&self) {

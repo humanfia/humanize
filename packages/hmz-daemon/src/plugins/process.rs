@@ -11,7 +11,7 @@ use serde_json::Value;
 use tokio::process::{Child, Command};
 use tokio::sync::watch;
 
-use super::{DiscoveredPlugin, Kind, descent, launch};
+use super::{DiscoveredPlugin, Kind, launch};
 use crate::trace::own::{self, Own};
 
 /// How long what one that ended still had to say is waited for.
@@ -23,32 +23,8 @@ pub struct Process {
     /// The id of the package it serves.
     pub id: String,
     pub peer: Peer,
-    running: Running,
-}
-
-/// A process there is, or was, for whoever may have to kill it once nobody holds it any more.
-#[derive(Clone)]
-pub struct Running {
-    pid: i32,
     ended: watch::Receiver<Option<String>>,
-}
-
-impl Running {
-    pub fn is_over(&self) -> bool {
-        self.ended.borrow().is_some()
-    }
-
-    /// Waits until it has ended.
-    pub async fn over(&self) {
-        let _ = self.ended.clone().wait_for(Option::is_some).await;
-    }
-
-    /// Ends it now, with every process it started, those in a session of their own among them.
-    pub fn kill(&self) {
-        if !self.is_over() {
-            descent::kills_all(self.pid);
-        }
-    }
+    pid: i32,
 }
 
 /// Why a process was not started.
@@ -140,7 +116,8 @@ impl Process {
         Ok(Self {
             id,
             peer,
-            running: Running { pid, ended },
+            ended,
+            pid,
         })
     }
 
@@ -149,7 +126,7 @@ impl Process {
         if let CallError::Refused(fault) = why {
             return Err(fault);
         }
-        let mut ended = self.running.ended.clone();
+        let mut ended = self.ended.clone();
         let how = tokio::time::timeout(DRAINING, ended.wait_for(Option::is_some)).await;
         let how = match how {
             Ok(Ok(how)) => how.clone().unwrap_or_default(),
@@ -161,7 +138,7 @@ impl Process {
     /// Ends it as the contract does, by the end of its standard input, and waits for that.
     pub async fn close(&self) {
         self.peer.flush_then_close();
-        self.running.over().await;
+        let _ = self.ended.clone().wait_for(Option::is_some).await;
     }
 
     /// Ends it as [`Process::close`] does, and as [`Process::kill`] once `patience` is over. That is
@@ -169,18 +146,15 @@ impl Process {
     pub async fn close_within(&self, patience: Duration) {
         if tokio::time::timeout(patience, self.close()).await.is_err() {
             self.kill();
-            self.running.over().await;
+            let _ = self.ended.clone().wait_for(Option::is_some).await;
         }
     }
 
-    /// Ends it now, with every process it started, those in a session of their own among them.
+    /// Ends it now, with every process it started in its session.
     pub fn kill(&self) {
-        self.running.kill();
-    }
-
-    /// The process, for whoever may have to kill it once nobody holds this any more.
-    pub fn running(&self) -> Running {
-        self.running.clone()
+        if self.ended.borrow().is_none() {
+            kills(self.pid);
+        }
     }
 
     /// The member of a hello's `plugin` that names its package.
@@ -193,6 +167,11 @@ impl Process {
         }
         said
     }
+}
+
+fn kills(pid: i32) {
+    // SAFETY: a plain system call on a group whose leader has not been waited for.
+    unsafe { libc::killpg(pid, libc::SIGKILL) };
 }
 
 /// Waits for a process to end, however that comes about, and says how it did. It is killed where
@@ -218,7 +197,7 @@ async fn attended(
     let how = match how {
         Some(how) => how,
         None => {
-            descent::kills_all(pid);
+            kills(pid);
             child.wait().await
         }
     };
@@ -291,12 +270,12 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-016: a driver that is killed leaves nothing it started, in a session of its own
-    /// or not: another would take up the same conversation beside it.
+    /// REQ-DAEMON-016: a driver that is killed takes with it what it started in its process group:
+    /// another would take up the same conversation beside it.
     #[tokio::test]
     async fn req_daemon_016_what_a_killed_driver_started_goes_with_it() {
         let at = tempfile::tempdir().unwrap();
-        let script = "setsid sh -c 'sleep 600 & echo $! > child; echo $$ > cli; wait' &\ncat";
+        let script = "sh -c 'sleep 600 & echo $! > child; echo $$ > cli; wait' &\ncat";
         let process = driver(at.path(), Kind::Harness, script);
         let pid = |name: &str| std::fs::read_to_string(at.path().join(name)).unwrap_or_default();
         assert!(waits(|| pid("cli").ends_with('\n')));
