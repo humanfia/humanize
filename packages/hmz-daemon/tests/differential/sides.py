@@ -313,6 +313,12 @@ class Side:
                 raise AssertionError((self.root / "daemon.out").read_text())
             time.sleep(0.02)
 
+    def swaps(self) -> Session:
+        """Puts the other daemon in place of the one there, in this very home, and starts it."""
+        self.stop()
+        self.side = "rust" if self.side == "python" else "python"
+        return self.start()
+
     def stop(self) -> None:
         """Ends the daemon as a service manager does, leaving its runners."""
         for one in self._sessions:

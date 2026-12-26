@@ -121,6 +121,27 @@ class Holding:
         """Takes the turn the controller started for the launch, whose answers say its fence."""
         self._turn = turn
 
+    @property
+    def process(self) -> int | None:
+        """The process of this machine the controller started for the launch, while it runs.
+
+        None for a launch no turn was started for, which is a child of whoever started it; for
+        one whose program runs on another machine; and once the program has ended.
+        """
+        if self._turn is not None:
+            return self._turn.pid if self._turn.returncode is None else None
+        if self._report is None:
+            return None
+        pid = _read(self._report)[2]
+        if pid is None:
+            return None
+        try:
+            # What carried it may be gone without having said that it ended.
+            os.kill(pid, 0)
+        except OSError:
+            return None
+        return pid
+
     def reporting(self) -> dict[str, Any]:
         """A file of its own for the process that carries the launch to report its turn in.
 
@@ -217,22 +238,22 @@ class Holding:
         if self._turn is not None:
             return self._turn.backend, list(self._turn.fenced)
         if self._report is not None:
-            return _read(self._report)
+            return _read(self._report)[:2]
         return "", []
 
 
 class Reporter:
     """What a carried turn says of its fence, written into the file its spawner made for it.
 
-    The backend of its start as it is made, then each fence the turn says was put up for it
-    elsewhere, as it is asked: before each piece of the turn's output is passed on, so that
-    a reader of the file never sees output the fence it was written under has not been said
-    ahead of, and once more as the turn ends. A line apiece, written whole: what could not be
-    written yet is written, ahead of anything after it, the next time it is asked.
+    The backend and the process of its start as it is made, then each fence the turn says was
+    put up for it elsewhere, as it is asked: before each piece of the turn's output is passed
+    on, so that a reader of the file never sees output the fence it was written under has not
+    been said ahead of, and once more as the turn ends. A line apiece, written whole: what could
+    not be written yet is written, ahead of anything after it, the next time it is asked.
     """
 
     def __init__(self, held: int, turn: Turn) -> None:
-        """Initializes a reporter, owing the backend of the turn's start.
+        """Initializes a reporter, owing what the turn's start said.
 
         Args:
           held: The report, open to append to.
@@ -240,7 +261,10 @@ class Reporter:
         """
         self._into, self._turn = held, turn
         self._said = 0
-        self._owed = _line({"backend": turn.backend})
+        started: dict[str, Any] = {"backend": turn.backend}
+        if turn.pid is not None:
+            started["pid"] = turn.pid
+        self._owed = _line(started)
         self._lock = threading.Lock()
 
     @classmethod
@@ -304,8 +328,8 @@ class Reporter:
                     os.close(held)
 
 
-def _read(held: int) -> tuple[str, list[tuple[str, bool]]]:
-    """What a carried process reported of its turn: the backend of its start, and each fence.
+def _read(held: int) -> tuple[str, list[tuple[str, bool]], int | None]:
+    """What a carried process reported of its turn: its start's backend, each fence, its pid.
 
     Read whole, from its start, off whole lines alone: a last line without its newline is one
     still being written, and a line that is not what :class:`Reporter` writes says nothing.
@@ -314,7 +338,8 @@ def _read(held: int) -> tuple[str, list[tuple[str, bool]]]:
       held: The report, held open (:meth:`Holding.reporting`).
 
     Returns:
-      The backend and the fences; nothing, for a report that cannot be read.
+      The backend, the fences, and the process where it is one of this machine; nothing, for
+      a report that cannot be read.
     """
     chunks: list[bytes] = []
     at = 0
@@ -323,8 +348,8 @@ def _read(held: int) -> tuple[str, list[tuple[str, bool]]]:
             chunks.append(chunk)
             at += len(chunk)
     except OSError:
-        return "", []
-    backend, fenced = "", list[tuple[str, bool]]()
+        return "", [], None
+    backend, fenced, pid = "", list[tuple[str, bool]](), None
     for line in b"".join(chunks).split(b"\n")[:-1]:
         try:
             read = json.loads(line)
@@ -335,9 +360,11 @@ def _read(held: int) -> tuple[str, list[tuple[str, bool]]]:
         said = cast("dict[str, Any]", read)
         if isinstance(started := said.get("backend"), str):
             backend = started
+            at = said.get("pid")
+            pid = at if isinstance(at, int) and not isinstance(at, bool) else None
         if isinstance(put := said.get("fenced"), str):
             fenced.append((put, said.get("command") is True))
-    return backend, fenced
+    return backend, fenced, pid
 
 
 def _line(said: Mapping[str, Any]) -> bytes:

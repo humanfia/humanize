@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use hmz_wire::harness::{ErrorKind, Owner, method};
+use hmz_wire::harness::{DriverInfo, ErrorKind, Owner, method};
 use hmz_wire::peer::CallError;
 use hmz_wire::{Call, Fault, Serve};
 use serde::Serialize;
@@ -25,6 +25,7 @@ use tokio_util::sync::CancellationToken;
 
 use telling::{Answer, Telling};
 
+use super::finding::Driver;
 use super::{DiscoveredPlugin, Process};
 use crate::api::{DaemonApp, Part};
 use crate::catalog::manifest::FILE;
@@ -71,6 +72,8 @@ struct Pool {
     started: Mutex<Vec<Arc<Process>>>,
     /// What each driver says it is, or is still asked.
     told: Mutex<HashMap<PathBuf, Telling>>,
+    /// What each that was usable said it is, whatever became of its package since.
+    kept: Mutex<HashMap<PathBuf, Arc<DriverInfo>>>,
     /// What those edited where they are say they are.
     edited: tokio::sync::Mutex<HashMap<PathBuf, Answer>>,
     /// The packages another was driven in place of, and why.
@@ -258,6 +261,7 @@ impl Drivers {
             held: Mutex::default(),
             started: Mutex::default(),
             told: Mutex::default(),
+            kept: Mutex::default(),
             edited: tokio::sync::Mutex::default(),
             passed: Mutex::default(),
             // Loading one keeps a core busy, and waits for nothing else.
@@ -376,6 +380,16 @@ impl Drivers {
     /// Whether nobody was told yet that a package is passed over, for why.
     pub(super) fn fell_back(&self, root: &Path, why: &str) -> bool {
         lock(&self.0.passed).insert((root.to_owned(), why.to_owned()))
+    }
+
+    /// What the driver of a package said it is when it last was usable in this process.
+    pub fn kept(&self, one: &Driver) -> Option<Arc<DriverInfo>> {
+        let kept = lock(&self.0.kept).get(&one.plugin.root).cloned();
+        kept.filter(|info| info.profile.name == one.id())
+    }
+
+    pub(super) fn keeps(&self, one: &Driver, info: &Arc<DriverInfo>) {
+        lock(&self.0.kept).insert(one.plugin.root.clone(), info.clone());
     }
 
     /// Has what is asked of a package from now on asked in a fresh process. Whoever uses the one

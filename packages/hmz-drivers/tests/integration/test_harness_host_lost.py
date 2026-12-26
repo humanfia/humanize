@@ -17,7 +17,7 @@ from tests.support import doubles_core
 from tests.support.daemon.agents_helpers import MCODE
 from tests.support.doubles_agents import Standins, standins
 from tests.support.harness_owner import BUILTIN, Owner
-from tests.support.harness_talk import Talk, agent, opening
+from tests.support.harness_talk import Talk, agent, opening, placement
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -34,6 +34,9 @@ for line in sys.stdin:
     note(said)
     if said == "hang":
         time.sleep(600)
+    if said == "stop":  # why is in its journal alone
+        (kept.parent / "cli.log").write_text("HTTP 429 Too Many Requests\n")
+        sys.exit("Agent execution terminated due to error")
     with (kept / (talk + ".db")).open("a+") as log:
         log.write(said + "\n")
         log.seek(0)
@@ -138,6 +141,18 @@ def test_a_harness_that_makes_no_copy_goes_on_only_in_the_lost_conversation_itse
         assert another.refused("session.open", **asked).kind == "InvalidParams"
 
 
+@pytest.mark.usefixtures("held")
+def test_what_a_cli_says_in_its_journal_alone_tells_the_fault(tmp_path: Path) -> None:
+    """REQ-HRNDRV-010."""
+    of = agent(harness="agy", model="gemini-stand-in")
+    sessions = str(tmp_path / "run")
+    with Owner(BUILTIN / "agy") as owner:
+        talk = Talk(owner, tmp_path / "project", agent=of, sessions=sessions)
+        why = talk.start(prompt="stop").refused()
+    assert (why.kind, why.data["fault"]) == ("HarnessThrottled", "throttled")
+    assert why.data["returncode"] == 1
+
+
 def test_a_harness_that_makes_copies_makes_none_of_the_lost_conversation_it_regains(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -165,6 +180,46 @@ def test_a_harness_that_makes_copies_makes_none_of_the_lost_conversation_it_rega
     now = kept.read_text(encoding="utf-8")
     assert now.startswith(was)
     assert len(now) > len(was)
+
+
+def test_a_lost_conversation_is_forked_and_moves_before_its_next_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-HRNDRV-028."""
+    work, sessions = doubles_core.install(tmp_path, monkeypatch), tmp_path / "run"
+    (tmp_path / "home").mkdir()
+    over: dict[str, Any] = {
+        "agent": agent(harness="claude", model=doubles_core.MODEL),
+        "sessions": str(sessions),
+    }
+    owner = Owner(BUILTIN / "claude")
+    Talk(owner, work, **over).turn(prompt="one")
+    lost(owner)
+    (id_,) = {one["conversation"] for one in owner.of("session.record")}
+    (kept,) = sessions.glob("claude/projects/*/*.jsonl")
+    was = kept.read_text(encoding="utf-8")
+
+    with Owner(BUILTIN / "claude") as another:
+        carry_on = {"harness": "claude", "id": id_, "at": str(sessions / "claude")}
+        talk = Talk(another, work, **over, carry_on=carry_on, regain=True)
+        fork = Talk(another, work, "s2", **over, fork_of="s1")
+        for name in ("there", "further"):
+            (tmp_path / name).mkdir()
+            moves = {"session_id": "s1", "placement": placement(tmp_path / name)}
+            assert another.call("session.move", **moves) == {"renamed": True}
+        for each in (fork, talk):
+            assert each.turn(prompt="two")["text"] == "did: two"
+        named = {
+            one["session_id"]: one["conversation"]
+            for one in another.of("session.record")
+        }
+
+    # Each is a copy of its own, and what both are of is as it was.
+    assert len({id_, *named.values()}) == 3
+    for one in named.values():
+        (copied,) = sessions.glob(f"claude/projects/*/{one}.jsonl")
+        assert "one" in copied.read_text(encoding="utf-8")
+    assert kept.read_text(encoding="utf-8") == was
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="only Linux says a parent died")

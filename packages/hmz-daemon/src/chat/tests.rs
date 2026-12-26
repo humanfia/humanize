@@ -292,6 +292,7 @@ async fn a_title_not_answered_in_time_is_given_up() {
     };
     goes_on().await;
     assert_eq!(agent.asked().len(), 1);
+    assert!(home.clock.is_waited(Duration::from_secs(120)));
     home.clock.passes(Duration::from_secs(119));
     goes_on().await;
     assert!(!giving.is_finished() && !agent.is_closed());

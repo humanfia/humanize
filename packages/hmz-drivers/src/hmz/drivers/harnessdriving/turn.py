@@ -109,8 +109,7 @@ class Turn:
             why = Fault.cancelled()
         elif failed is not None:
             why = raised(failed, self._session.agent.harness)
-            if withheld(why, self._session.resumes):
-                why = session_error(str(why))
+            why = withheld(why, self._session.carries) or why
         else:
             return self._landed
         channel.gives_up()
@@ -175,6 +174,8 @@ class Turn:
             self._running = self._sent = True
             onward = asked.onward and not session.unasked
             session.unasked = False
+        # One held open since a turn before is this one's too.
+        session.hosts()
         try:
             for event in conversation.attempt(
                 asked.prompt,

@@ -278,6 +278,8 @@ impl<W: Write> Archive<W> {
     fn adds(&mut self, name: &str, size: u64, from: impl Read) -> io::Result<()> {
         // Nothing of this machine or whoever asked: no owner, and the plainest mode.
         let mut header = tar::Header::new_gnu();
+        // Said to be a file, as an archive older than any type of member leaves unsaid.
+        header.set_entry_type(tar::EntryType::Regular);
         header.set_size(size);
         header.set_mode(0o644);
         let now = SystemTime::now().duration_since(UNIX_EPOCH);

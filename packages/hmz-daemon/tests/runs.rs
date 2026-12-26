@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use common::double;
+use common::pythons::python;
 use written::{Home, Member, archive, bundled, carried, lines, sent, unpacked};
 
 const ONE: &str = "20260102T000000.000Z-aaaaaa";
@@ -23,7 +24,7 @@ const FIVE: &str = "20260106T000000.000Z-eeeeee";
 /// Shaped as no known credential is, so that only an account's values say it is one.
 const SECRET: &str = "correct horse battery";
 
-/// INV-DAEMON-002: the epics of a workspace, newest first, filtered, counted and paged.
+/// The epics of a workspace, newest first, filtered, counted and paged.
 #[test]
 fn epics_are_listed_filtered_and_paged() {
     let home = Home::new();
@@ -94,7 +95,7 @@ fn names(said: &Value) -> Vec<&str> {
     runs.map(|one| one["name"].as_str().unwrap()).collect()
 }
 
-/// INV-DAEMON-002: a record that cannot be read is said to be there, and never read as none.
+/// A record that cannot be read is said to be there, and never read as none.
 #[test]
 fn an_epic_that_cannot_be_read_is_said() {
     let home = Home::new();
@@ -122,7 +123,7 @@ fn an_epic_that_cannot_be_read_is_said() {
     }
 }
 
-/// INV-DAEMON-002: epics that cannot be listed are said to be so, and never read as none.
+/// Epics that cannot be listed are said to be so, and never read as none.
 #[test]
 fn epics_that_cannot_be_listed_are_said() {
     let home = Home::new();
@@ -154,7 +155,7 @@ fn epics_that_cannot_be_listed_are_said() {
     assert_eq!(refused["error"]["data"], json!({"unreadable": true}));
 }
 
-/// INV-DAEMON-002: one epic whole: what it was given, opened, called and kept.
+/// One epic whole: what it was given, opened, called and kept.
 #[test]
 fn an_epic_is_shown_whole() {
     let home = Home::new();
@@ -343,6 +344,42 @@ fn a_bundle_holds_no_credential() {
     assert_eq!(said, SECRET.as_bytes());
 }
 
+/// REQ-DAEMON-036: what a run is read by stays as it is, though an account holds the same words.
+#[test]
+fn a_bundle_says_what_ran_whatever_an_account_holds() {
+    let home = Home::new();
+    let names = [
+        "tidy-and-sweep",
+        "one/model-of-many",
+        "highest-there-is",
+        "work-of-mine",
+    ];
+    let [flow, model, effort, account] = names;
+    let held = json!({"A": flow, "B": model, "C": effort, "D": account, "E": SECRET});
+    home.account("logger", account, held);
+    let agent = json!({
+        "agent": "builder", "name": "NeiKos496", "backend": "logger",
+        "model": model, "effort": effort, "provider": account,
+    });
+    home.epic_of(
+        ONE,
+        json!({"flow": flow, "task": SECRET, "agents": [agent]}),
+    );
+    let home = home.started();
+
+    let (_, bytes) = bundled(&mut home.client(), ONE, false);
+    let held = unpacked(&bytes);
+    let (_, said) = held
+        .iter()
+        .find(|(name, _)| name.ends_with("/epic.jsonl"))
+        .unwrap();
+    let began: Value =
+        serde_json::from_slice(said.split(|one| *one == b'\n').next().unwrap()).unwrap();
+    assert_eq!(began["flow"], flow);
+    assert_eq!(began["agents"], json!([agent]));
+    assert_eq!(began["task"], "[redacted]");
+}
+
 /// REQ-DAEMON-036: where a harness logs is what its driver says as it is now, however it came to
 /// be another.
 #[test]
@@ -392,6 +429,51 @@ fn a_driver_that_changed_is_asked_again() {
         1,
         "the driver that was edited was gone by"
     );
+}
+
+/// REQ-DAEMON-036: a harness whose package was edited into what cannot be used, or into one that
+/// waits for its dependencies, still logs where it did.
+#[test]
+fn a_driver_edited_into_what_cannot_be_used_logs_where_it_did() {
+    let mut home = Home::new();
+    home.epic(ONE).session("s-1", "{}\n");
+    let bin = home.env.tmp.path().join("venv/bin");
+    python(&bin);
+    let mut command = home.env.cmd();
+    command.env("HMZ_PYTHON", bin.join("python3"));
+    home.daemon = Some(home.env.spawns(command));
+    let mut client = home.client();
+    let logs = |client: &mut common::RpcClient| {
+        let (manifest, _) = bundled(client, ONE, false);
+        manifest["sessions"][0]["logs"].as_array().unwrap().len()
+    };
+    assert_eq!(logs(&mut client), 1);
+
+    let manifest = home.env.data.join("hmz/harnessdrivers/logger/hmz.toml");
+    let was = fs::read_to_string(&manifest).unwrap();
+    let alone = |rest: &str| {
+        format!(
+            "format = \"0\"\ntype = \"harness-driver\"\nid = \"logger\"\nname = \"Logger\"\n{rest}"
+        )
+    };
+    let object = "driver.object = \"no_such:Driver\"\n";
+    for (now, why) in [
+        (
+            was.replace("\"python3\"", "\"/nowhere/python3\""),
+            "cannot be started",
+        ),
+        (alone(object), "The driver process of logger"),
+        (
+            alone(&format!("dependencies = [\"toy\"]\n{object}")),
+            "logger depends on toy, which are not installed",
+        ),
+    ] {
+        fs::write(&manifest, now).unwrap();
+        assert_eq!(logs(&mut client), 1, "{why}");
+        let said = client.does("harnessdrivers.get", json!({"id": "logger"}));
+        assert!(said["error"].as_str().unwrap().contains(why), "{said}");
+        assert_eq!(logs(&mut client), 1, "{why}");
+    }
 }
 
 /// REQ-DAEMON-036: what a bundle holds of the files registered: the bytes of each once, those of a
@@ -921,7 +1003,7 @@ fn usage_sums_what_epics_spent() {
     assert_eq!(whole["whole"]["runs"], 1, "of a workspace since removed");
 }
 
-/// INV-DAEMON-002: a start is found by what its starter called it, or said to be nowhere.
+/// A start is found by what its starter called it, or said to be nowhere.
 #[test]
 fn a_start_is_found_by_its_name() {
     let home = Home::new();
