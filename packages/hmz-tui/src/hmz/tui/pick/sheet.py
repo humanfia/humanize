@@ -583,9 +583,13 @@ class Sheet[T](ModalScreen[T | None]):
 
         A sheet closed is off the interface's stack at once, loses its widgets after that,
         and is detached only once they are gone: what waited on something off the event loop
-        asks this before it draws, since being attached says nothing of the widgets.
+        asks this before it draws, since being attached says nothing of the widgets. An
+        interface that ends takes the widgets first, and its stack after.
         """
-        return self.is_attached and self in self._interface().screen_stack
+        if not self.is_attached:
+            return False
+        interface = self._interface()
+        return interface.is_running and self in interface.screen_stack
 
     def _opened_from(self) -> Screen[Any] | None:
         """The menu this one was opened from, or None for one opened from the prompt."""
