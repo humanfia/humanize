@@ -165,13 +165,17 @@ impl Harnesses {
         Ok((route, false))
     }
 
-    /// The process of a package, started where it does not run.
+    /// The process of a package, started where it does not run: never beside one that is still
+    /// ending, whose sessions go on in the new one.
     async fn driving(&self, plugin: &DiscoveredPlugin) -> Result<Arc<Driving>, Failure> {
         let id = plugin.manifest.id.clone();
         let slot = lock(&self.held).entry(id).or_default().clone();
         let mut held = slot.lock().await;
         if let Some(driving) = held.as_ref().filter(|one| !one.is_closed()) {
             return Ok(driving.clone());
+        }
+        if let Some(ending) = held.as_ref() {
+            ending.ends().await;
         }
         let driving = Arc::new(Driving::start(plugin, &self.owner).await?);
         *held = Some(driving.clone());

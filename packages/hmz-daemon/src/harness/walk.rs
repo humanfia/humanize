@@ -154,7 +154,13 @@ impl Talk {
                     self.answered(&at.seat);
                     return Ok((landed, turn_id));
                 }
-                Err(why) => why,
+                Err(mut why) => {
+                    if let Some(lost) = &mut why.lost {
+                        lost.asked = flight.is_asked();
+                        lost.went = last.as_ref().map(|one| one.0.message.clone());
+                    }
+                    why
+                }
             };
             if cut.is_cancelled() {
                 // What it did is done, and the conversation is open to the next turn.

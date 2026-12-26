@@ -18,6 +18,18 @@ pub struct Failure {
     pub fields: Box<Map<String, Value>>,
     /// The code a client is refused with, where what failed is a start or a call of its own.
     pub code: Option<i64>,
+    /// Set where a session's conversation could not be gone on with, which every later turn of it
+    /// is refused for alike. Known within the daemon alone: no wire says it.
+    pub lost: Option<Lost>,
+}
+
+/// What became of a turn whose conversation could not be gone on with.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Lost {
+    /// Whether an agent had been asked for any of the turn by then.
+    pub asked: bool,
+    /// What the attempt before failed with, where there was one.
+    pub went: Option<String>,
 }
 
 impl Failure {
@@ -27,6 +39,7 @@ impl Failure {
             message: message.into(),
             fields: Box::default(),
             code: None,
+            lost: None,
         }
     }
 
@@ -93,6 +106,7 @@ impl From<Fault> for Failure {
             message: fault.message,
             fields: Box::new(fields),
             code: None,
+            lost: None,
         }
     }
 }

@@ -7,9 +7,10 @@ use std::time::Duration;
 use async_trait::async_trait;
 use hmz_wire::Fault;
 use hmz_wire::harness::{
-    Charge, ErrorKind, Event, GivenSkill, HookInvokeParams, Kept, Nothing, SessionCloseParams,
-    SessionMoveParams, SessionMoveResult, SessionOpenParams, SessionRecordParams, ToolInvokeParams,
-    ToolInvokeResult, TurnResult, TurnStartParams, Verdict, method,
+    Charge, ErrorKind, Event, GivenSkill, HarnessAt, HookInvokeParams, Kept, Nothing,
+    SessionCloseParams, SessionMoveParams, SessionMoveResult, SessionOpenParams,
+    SessionRecordParams, ToolInvokeParams, ToolInvokeResult, TurnResult, TurnStartParams, Verdict,
+    method,
 };
 use serde_json::{Map, Value, json};
 
@@ -20,6 +21,7 @@ use super::turn::{Flight, Running};
 use super::{hooks, said, tools};
 use crate::seam::Failure;
 use crate::seam::env::Placement;
+use crate::seam::failure::Lost;
 use crate::seam::record::SessionLine;
 use crate::session::lock;
 
@@ -208,6 +210,18 @@ impl Seat {
         }
     }
 
+    /// Where its session works. A harness that starts no program is asked to run it nowhere: an
+    /// agent whose own does was, whose turn it takes.
+    fn placed(&self, at: Placement) -> hmz_wire::harness::Placement {
+        let mut wire = at.wire;
+        if !self.plan.needs_environment()
+            && let Some(harness) = &mut wire.harness
+        {
+            (harness.kind, harness.on) = (HarnessAt::Auto, None);
+        }
+        wire
+    }
+
     /// The session it is had in, opened where none is: in a new process, where the last is gone.
     pub async fn opens(&self) -> Result<Live, Failure> {
         let _opening = self.opening.lock().await;
@@ -224,6 +238,7 @@ impl Seat {
         let opening = &talk.opening;
         let (model, effort) = self.runs_at();
         let (tools, clis) = tools::offers(&opening.tools);
+        let goes_on = carry_on.is_some();
         let skills = opening.skills.iter().map(|one| GivenSkill {
             name: one.name.clone(),
             at: said(&one.at),
@@ -232,7 +247,7 @@ impl Seat {
         let asked = SessionOpenParams {
             session_id: id.clone(),
             agent: who.agent(&self.plan, &model, &effort, opening.memory.as_deref())?,
-            placement: talk.placement().wire,
+            placement: self.placed(talk.placement()),
             permission: opening.permission.clone(),
             skills: skills.collect(),
             hooks: hooks::hung(&opening.hooks, &self.plan.capabilities()),
@@ -256,8 +271,12 @@ impl Seat {
         let mut opens = Opens(Some(live.clone()));
         let opened = driving.call::<Nothing>(method::SESSION_OPEN, &asked).await;
         opens.0 = None;
-        if let Err(why) = opened {
+        if let Err(mut why) = opened {
             driving.unroutes(&live.id);
+            let refused = [ErrorKind::SessionError, ErrorKind::UnsupportedOperation];
+            if goes_on && refused.iter().any(|one| one.as_str() == why.kind) {
+                why.lost = Some(Lost::default());
+            }
             return Err(why);
         }
         {
@@ -343,7 +362,7 @@ impl Seat {
         let live = self.opens().await?;
         let asked = SessionMoveParams {
             session_id: live.id,
-            placement: placement.wire.clone(),
+            placement: self.placed(placement.clone()),
         };
         let moved = live.driving.call(method::SESSION_MOVE, &asked);
         let moved: SessionMoveResult = moved.await?;

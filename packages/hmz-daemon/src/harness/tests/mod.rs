@@ -10,20 +10,21 @@ mod sessions;
 mod turns;
 mod walks;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use hmz_wire::flow::{Hook as HookKind, Moment, Verdict};
-use hmz_wire::harness::{Account, Owner, Preset, Usage as Tokens};
+use hmz_wire::harness::{Account, HarnessAt, Owner, PlacedHarness, Preset, Usage as Tokens};
 use serde_json::json;
 
 use super::*;
 use crate::seam::agent::{
     AgentSession, Answer, Hook, HookTable, Limits, Opening, Tool, TurnRequest,
 };
+use crate::seam::failure::Lost;
 use crate::seam::fake::{FakeClock, FakeRecord, Heard, Spent, placed};
 use crate::seam::money::{Counting, Usage};
 use crate::seam::reach::{Again, Offered, Quote, Step, Walk};

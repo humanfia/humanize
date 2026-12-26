@@ -33,6 +33,8 @@ struct State {
     running: Option<Running>,
     /// Whether any attempt of the round going was asked for: an agent has had its prompt.
     given: bool,
+    /// Whether any attempt of any round was.
+    asked: bool,
     /// What cuts the round going off, and why.
     cut: CancellationToken,
     why: Option<&'static str>,
@@ -95,12 +97,18 @@ impl Flight {
     pub fn runs(&self, running: Option<Running>) {
         let mut state = lock(&self.state);
         state.given |= running.is_some();
+        state.asked |= running.is_some();
         state.running = running;
     }
 
     /// Whether the prompt of the round going was given to an agent.
     pub fn is_given(&self) -> bool {
         lock(&self.state).given
+    }
+
+    /// Whether an agent was asked for any of the turn.
+    pub fn is_asked(&self) -> bool {
+        lock(&self.state).asked
     }
 
     pub fn running(&self) -> Option<Running> {
