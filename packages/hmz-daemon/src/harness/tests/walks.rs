@@ -77,6 +77,7 @@ async fn req_daemon_043_a_turn_goes_on_at_another_route() {
     );
     assert_eq!(session.id().as_ref(), Some(&there.ident));
     assert_eq!(session.runs_at(), ("n".into(), "low".into()));
+    assert_eq!(session.set_to(), "m");
 
     assert_eq!(bench.turn(&session, &prompt).await, text("from there"));
     assert_eq!(bench.asked("double", "session.open").len(), 1);
@@ -84,6 +85,31 @@ async fn req_daemon_043_a_turn_goes_on_at_another_route() {
     assert_eq!(bench.prompts("double").len(), 2);
     let onward = bench.asked("other", "turn.start");
     assert_eq!([&onward[0]["onward"], &onward[1]["onward"]], [false, false]);
+}
+
+/// What the fence of a session takes away is said of it once, not at each route again, and again
+/// where it is moved to.
+#[tokio::test]
+async fn what_a_fence_takes_away_is_said_once() {
+    let steps = [take(HERE), take("other/n")];
+    let bench = Bench::new().walked(book(&[(HERE, &steps)]));
+    bench.installs("other", |said| said);
+    let session = bench.session().await;
+    let fenced = json!({"event": "notice", "text": "Landlock holds this fence without them."});
+    let own = json!({"event": "notice", "text": "Another model answered."});
+    let here = json!([fenced, own, failing("refused")]);
+    let prompt = does(json!({"double": here, "other": [fenced, own, {"say": "there"}]}));
+    let said = || {
+        let all = bench.said("notice").into_iter();
+        let all = all.filter(|one| !one.contains("carrying on"));
+        all.map(|one| one.split(' ').next().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(bench.turn(&session, &prompt).await, text("there"));
+    assert_eq!(said(), ["Landlock", "Another", "Another"]);
+    session.relocate(placed("/elsewhere")).await.unwrap();
+    bench.turn(&session, &prompt).await.unwrap();
+    assert_eq!(said()[3..], ["Landlock", "Another", "Another"]);
 }
 
 /// REQ-DAEMON-043: the last failure is the turn's, with what a person does about it.
