@@ -47,7 +47,9 @@ def main() -> int:
         command,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
-        start_new_session=True,
+        # A group to be ended by, and no session: the leader of one with no terminal is given on a
+        # Mac the first it opens, and ended with it.
+        process_group=0,
     )
     lines, slow = running.stdout or (), set[bytes]()
 

@@ -329,6 +329,8 @@ task_runtime_macos_rust() {
     trap 'rm -rf "$home"' EXIT
     mkdir -m 700 "$home/run" "$home/tmp"
     export HOME="$home" XDG_RUNTIME_DIR="$home/run" TMPDIR="$home/tmp"
+    # Of the length the homes of the recorded cases had, which the sizes they hold depend on.
+    export HMZ_TEST_HOMES="$home"
     # The doubles are written for the project's Python, which that of macOS is too old for. It is on
     # PATH alone: with the `hmz` beside it Humanize's own drivers would be found too.
     mkdir "$home/bin"
