@@ -21,8 +21,8 @@ use tokio::time::{Instant, timeout_at};
 
 use super::{Hosted, Hosts, Left, REDIALLING};
 use crate::epic::{self, under};
-use crate::lifecycle::logs;
-use crate::places::{atomic_write, ensure_private_dir, temporary};
+use crate::lifecycle::{apart, logs};
+use crate::places::{atomic_write, temporary};
 use crate::plugins;
 use crate::rpc::RpcError;
 use crate::session::lock;
@@ -244,7 +244,7 @@ impl Hosts {
         slot: &str,
         env: &[(String, String)],
     ) -> anyhow::Result<bool> {
-        ensure_private_dir(&self.places.machine.join("hosts"))?;
+        self.places.ensure_dirs()?;
         let log = OpenOptions::new()
             .create(true)
             .append(true)
@@ -267,6 +267,7 @@ impl Hosts {
             .stdin(Stdio::null())
             .stdout(log.try_clone()?)
             .stderr(log);
+        apart(&mut command);
         // SAFETY: only async-signal-safe calls between the fork and the exec.
         unsafe {
             command.pre_exec(move || {
@@ -374,6 +375,7 @@ impl Hosts {
         if !locks(&held.0, libc::LOCK_EX)? {
             return Ok(false);
         }
+        self.unsockets(record);
         if !record.exists() {
             return Ok(true);
         }
@@ -588,7 +590,7 @@ async fn kills_left(pid: i32) {
 }
 
 /// Whether a process of a number runs. One that ended and that nobody has reaped does not.
-fn exists(pid: i32) -> bool {
+pub fn exists(pid: i32) -> bool {
     // SAFETY: a plain system call that sends nothing.
     let there = unsafe { libc::kill(pid, 0) } == 0
         || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
@@ -617,11 +619,14 @@ fn unreaped(pid: i32) -> bool {
     }
 }
 
-/// Whether a process there is has ended and was left to this process to reap, which it does.
+/// The same, one left to this process to reap being reaped.
 #[cfg(not(target_os = "linux"))]
 fn unreaped(pid: i32) -> bool {
     // SAFETY: a plain system call that asks for no status.
-    unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) == pid }
+    let own = unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) == pid };
+    #[cfg(target_vendor = "apple")]
+    let own = own || crate::lifecycle::unreaped(pid).is_some();
+    own
 }
 
 /// Whether a directory has anything in it, or cannot be told to have nothing.

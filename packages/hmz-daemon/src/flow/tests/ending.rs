@@ -281,14 +281,16 @@ async fn one_stopped_while_its_worker_starts_is_recorded_as_stopped() {
                 .any(|one| one["event"] == "ended")
         };
         assert!(!is_over(), "its worker is still there");
-        bench.passes(21).await;
+        bench.runs_out(20).await;
         let ran = tokio::time::timeout(Duration::from_secs(20), ran).await;
         assert_eq!(ran.unwrap().unwrap().unwrap(), Outcome::Stopped);
         assert_eq!(said(&kept, "ended")["how"], "stopped");
         assert!(bench.told.all().iter().any(|one| one.0 == "began"));
         let pid = std::fs::read_to_string(at.join("pid")).unwrap();
-        let there = std::path::Path::new("/proc").join(pid.trim());
-        assert!(!there.exists(), "its worker is gone");
+        let pid = nix::unistd::Pid::from_raw(pid.trim().parse().unwrap());
+        let there = nix::sys::signal::kill(pid, None);
+        // Waited for too: one that has only ended is there still.
+        assert_eq!(there, Err(nix::errno::Errno::ESRCH), "its worker is gone");
         let log = bench.envs.log();
         let count = |what: &str| log.iter().filter(|one| one.starts_with(what)).count();
         assert_eq!(count("opened"), count("closed"));
@@ -314,6 +316,7 @@ async fn a_worker_that_does_not_go_is_killed() {
     let take = json!({"protocol": "1", "wait": 1});
     line.asks("1", "worker.take", take).await.unwrap();
     running.force();
+    bench.is_waited(20).await;
     for _ in 0..19 {
         bench.passes(1).await;
     }
@@ -417,6 +420,7 @@ async fn an_environment_that_does_not_close_is_not_waited_for_without_end() {
     let up = || bench.envs.log().contains(&"opened stuck-0".to_owned());
     until("it is up", up).await;
     running.stop();
+    bench.is_waited(30).await;
     bench.passes(29).await;
     assert!(!ran.is_finished());
     bench.passes(2).await;

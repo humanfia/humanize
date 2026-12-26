@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import errno
+import io
 import os
 import sys
 import types
@@ -11,7 +13,9 @@ from unittest import mock
 
 import pytest
 
+import hmz.cli._internal.reach.daemons as _hmz_reach_daemons
 import hmz.cli._internal.reach.local as _hmz_reach_local
+import hmz.sdk._internal.reach.daemons as _hmz_sdk_reach_daemons
 from hmz.cli import COMMANDS, main, many, opens, output, summaries
 
 if TYPE_CHECKING:
@@ -216,6 +220,24 @@ def test_opening_keeps_extended_keys_off_a_direct_iterm(
     assert app.made == [{"link": attach.return_value}]
 
 
+def test_no_color_is_told_to_the_interface_and_to_nothing_it_starts(
+    app: type[_App], attach: mock.Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    inherited: list[str | None] = []
+
+    def attached(*_: object, **__: object) -> str:
+        # Where none runs, a daemon is started here, and with it all that it starts.
+        inherited.append(os.environ.get("NO_COLOR"))
+        return "the link"
+
+    attach.side_effect = attached
+    assert main(["tui", "--no-color"]) == 0
+    assert inherited == [None]
+    assert "NO_COLOR" not in os.environ
+    assert app.made == [{"link": "the link", "no_color": True}]
+
+
 def test_opening_leaves_an_explicit_extended_keys_setting_alone(
     app: type[_App], attach: mock.Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -247,6 +269,45 @@ def test_a_daemon_that_cannot_be_reached_is_said_and_not_opened(
     assert app.made == []
 
 
+def test_another_machines_controller_is_waited_for_while_hmz_is_installed_there(
+    app: type[_App], attach: mock.Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    done: list[str] = []
+
+    class Remotes:
+        """What reaches the box, where `hmz` is being brought to this version."""
+
+        def client(self, name: str, _made: type | None = None) -> mock.Mock:
+            assert name == "box"
+            assert "closed" not in done, "what installs it was stopped"
+            done.append("asked")
+            if done.count("asked") <= 2:
+                state = {"state": ("installing", "connecting")[len(done) - 1]}
+                raise unreached("hmz 1.2.3", state)
+            session = mock.Mock()
+            session.call.return_value = {"client": "c1", "sub": "s1"}
+            session.wait.return_value = True
+            return session
+
+        def close(self) -> None:
+            done.append("closed")
+
+    for daemons in (_hmz_reach_daemons, _hmz_sdk_reach_daemons):
+        unreached = daemons.Unreached
+        registry = mock.Mock()
+        registry.return_value.remotes.return_value = Remotes()
+        monkeypatch.setattr(daemons, "Daemons", registry)
+    monkeypatch.setattr("time.sleep", mock.Mock())
+
+    assert opens(app, target="box", workspace="/w") == 0
+
+    assert done == ["asked"] * 3
+    (made,) = app.made
+    assert made["afar"] == ("box", "/w")
+    assert made["link"].client == "c1"
+    attach.assert_not_called()
+
+
 def test_an_interface_not_installed_is_said_before_anything_else_is_asked(
     attach: mock.Mock,
     monkeypatch: pytest.MonkeyPatch,
@@ -274,6 +335,28 @@ def test_web_where_the_page_is_not_installed_says_what_to_install(
     with pytest.raises(SystemExit) as ended:
         main(["web", "--help"])
     assert ended.value.code == 0
+
+
+def test_an_address_nobody_reads_is_no_controller_that_cannot_be_reached(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """hmz-web(1): 3 only where the controller "could not be reached or started"."""
+
+    def serve(*, shown: Callable[[str], None], **_: object) -> None:
+        shown("http://127.0.0.1:7777/")
+
+    page = mock.Mock(serve=serve)
+    monkeypatch.setattr("hmz.cli.web._page", lambda: page)
+    unread = io.StringIO()
+    broken = BrokenPipeError(errno.EPIPE, "Broken pipe")
+    monkeypatch.setattr(unread, "write", mock.Mock(side_effect=broken))
+    monkeypatch.setattr(sys, "stdout", unread)
+
+    assert main(["web", "--no-open"]) == 1
+    said = capsys.readouterr().err
+    assert said == (
+        "hmz web: the web interface cannot be served: [Errno 32] Broken pipe\n"
+    )
 
 
 def test_a_clock_is_up_while_the_runs_are_reached_and_down_before_the_interface(

@@ -69,6 +69,7 @@ use crate::hosts::CLOSED;
 use crate::lifecycle::logs;
 use crate::places::reached;
 use crate::rpc::PROTOCOL_VERSION;
+use crate::server::{Whose, whose};
 use told::told;
 
 /// How long the daemon is given to take this runner on.
@@ -345,11 +346,14 @@ impl Link {
     async fn dials(&self, carrier: &Arc<Carrier>) -> Result<Peer, Option<String>> {
         let sock = reached(&self.sock).map_err(|_| None)?;
         let stream = UnixStream::connect(&sock.at).await.map_err(|_| None)?;
-        let own = nix::unistd::getuid().as_raw();
-        if !stream.peer_cred().is_ok_and(|one| one.uid() == own) {
-            return Err(Some(
-                "the daemon's socket is refused: it is another user's".into(),
-            ));
+        match whose(&stream) {
+            Whose::Ours => {}
+            // It ended as it was dialled, and the next one is dialled soon.
+            Whose::Gone => return Err(None),
+            Whose::Others => {
+                let why = "the daemon's socket is refused: it is another user's";
+                return Err(Some(why.into()));
+            }
         }
         let (from, to) = stream.into_split();
         let dialled = Dialled(carrier.over(from, to), carrier, false);

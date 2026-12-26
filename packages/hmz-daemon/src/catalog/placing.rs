@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::fs;
 use std::io;
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, SystemTime};
@@ -11,9 +12,10 @@ use std::time::{Duration, SystemTime};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::manifest::reason;
+use super::names::quoted;
 use super::program::{GIVEN_UP, cancelled, wanted};
 use super::source::{is_within, name_of};
+use crate::epic::whole;
 use crate::session::lock;
 
 /// Each place somebody has the turn at, and what gives up whoever has it for nobody who asked.
@@ -83,14 +85,7 @@ impl Holding {
     /// Makes one beside `place`. What another of the same place left `stale` ago is taken away.
     pub fn beside(place: &Path, stale: Duration) -> Result<Self, String> {
         let (within, name) = (place.parent().unwrap_or(place), name_of(place));
-        let failed = |why: io::Error| {
-            format!(
-                "{} could not be written: {}",
-                within.display(),
-                reason(&why)
-            )
-        };
-        fs::create_dir_all(within).map_err(failed)?;
+        made(within)?;
         let prefix = format!(".{name}.");
         let since = SystemTime::now().checked_sub(stale);
         for one in within.read_dir().into_iter().flatten().flatten() {
@@ -102,7 +97,7 @@ impl Holding {
             }
         }
         let at = within.join(format!("{prefix}{}", Uuid::new_v4().simple()));
-        fs::create_dir(&at).map_err(failed)?;
+        private(&at)?;
         Ok(Self(at))
     }
 }
@@ -113,17 +108,37 @@ impl Drop for Holding {
     }
 }
 
+/// Makes a directory where there is none, and those it is in.
+fn made(at: &Path) -> Result<(), String> {
+    let mut done = fs::create_dir(at);
+    if let (Err(why), Some(within)) = (&done, at.parent())
+        && why.kind() == io::ErrorKind::NotFound
+    {
+        made(within)?;
+        done = fs::create_dir(at);
+    }
+    match done {
+        Err(why) if !at.is_dir() => Err(whole(&why, at)),
+        _ => Ok(()),
+    }
+}
+
+/// Makes a directory only this user can look into.
+pub fn private(at: &Path) -> Result<(), String> {
+    let done = fs::DirBuilder::new().mode(0o700).create(at);
+    done.map_err(|why| whole(&why, at))
+}
+
+/// Why something does not go from one path to another.
+pub fn unmoved(why: &io::Error, from: &Path, to: &Path) -> String {
+    format!("{} -> {}", whole(why, from), quoted(&to.to_string_lossy()))
+}
+
 /// Moves a finished directory to its place by one rename. What was there is where `held` was after
 /// it, for whoever made that to take away. Nothing is put anywhere for a call given up.
 pub fn put(held: &Path, at: &Path) -> Result<(), String> {
     wanted()?;
-    let failed = |why: io::Error| {
-        format!(
-            "{} could not be put in place: {}",
-            at.display(),
-            reason(&why)
-        )
-    };
+    let failed = |why: io::Error| unmoved(&why, held, at);
     // Moved onto an empty directory, one is replaced: what is there is always exchanged.
     if at.symlink_metadata().is_err() {
         return fs::rename(held, at).map_err(failed);
@@ -174,6 +189,13 @@ fn exchanged(one: &Path, other: &Path) -> io::Result<()> {
     }
 }
 
+/// Has nobody but its user look into a directory made here: how to sign in to a repository may be
+/// said by a URL in it.
+pub fn keeps_private(at: &Path) -> Result<(), String> {
+    let done = fs::set_permissions(at, fs::Permissions::from_mode(0o700));
+    done.map_err(|why| whole(&why, at))
+}
+
 /// What is done with a link in what is copied.
 #[derive(Clone, Copy)]
 pub enum Links<'a> {
@@ -187,69 +209,109 @@ pub enum Links<'a> {
 /// The most directories one may be in another: a link may lead to where it is itself.
 const DEEP: usize = 64;
 
-/// Copies a directory whole but for what is named in `without`. What is neither a file, a link nor
-/// a directory is refused.
+/// Copies a directory whole but for what is named in `without`. A link that is not to be copied is
+/// refused. What fails is said of each file, once what else there is has been copied.
 pub fn copied(from: &Path, to: &Path, without: &[&str], links: Links) -> Result<(), String> {
-    copies(from, to, without, links, 0)
+    let mut copying = Copying {
+        without,
+        links,
+        failed: Vec::new(),
+    };
+    match copying.copies(from, to, 0) {
+        Err(Halt::Refused(why) | Halt::Failed(why)) => Err(why),
+        Ok(()) if copying.failed.is_empty() => Ok(()),
+        Ok(()) => Err(format!("[{}]", copying.failed.join(", "))),
+    }
 }
 
-fn copies(
-    from: &Path,
-    to: &Path,
-    without: &[&str],
-    links: Links,
-    deep: usize,
-) -> Result<(), String> {
-    if deep > DEEP {
-        return Err(format!(
-            "{} holds more directories in one another than there may be",
-            from.display()
-        ));
-    }
-    let failed = |at: &Path, why: io::Error| {
-        format!("{} could not be copied: {}", at.display(), reason(&why))
-    };
-    fs::create_dir(to).map_err(|why| failed(to, why))?;
-    for one in from.read_dir().map_err(|why| failed(from, why))? {
-        let one = one.map_err(|why| failed(from, why))?;
-        let (at, name) = (one.path(), one.file_name());
-        if without.iter().any(|skip| name == *skip) {
-            continue;
+struct Copying<'a> {
+    without: &'a [&'a str],
+    links: Links<'a>,
+    failed: Vec<String>,
+}
+
+/// Why a directory is not copied.
+enum Halt {
+    /// It holds what there may not be, so that nothing more is copied of it all.
+    Refused(String),
+    Failed(String),
+}
+
+impl Copying<'_> {
+    fn copies(&mut self, from: &Path, to: &Path, deep: usize) -> Result<(), Halt> {
+        if deep > DEEP {
+            return Err(Halt::Refused(format!(
+                "{} holds more directories in one another than there may be",
+                from.display()
+            )));
         }
-        let into = to.join(&name);
-        let mut kind = one.file_type().map_err(|why| failed(&at, why))?;
-        if kind.is_symlink() {
-            match links {
-                Links::Kept => {
-                    let link = at.read_link().map_err(|why| failed(&at, why))?;
-                    std::os::unix::fs::symlink(link, into).map_err(|why| failed(&at, why))?;
-                    continue;
+        let failed = |at: &Path, why: io::Error| Halt::Failed(whole(&why, at));
+        let all = from.read_dir().map_err(|why| failed(from, why))?;
+        fs::create_dir(to).map_err(|why| failed(to, why))?;
+        for one in all {
+            let name = one.map_err(|why| failed(from, why))?.file_name();
+            if self.without.iter().any(|skip| name == *skip) {
+                continue;
+            }
+            let (at, into) = (from.join(&name), to.join(&name));
+            match self.copies_one(&at, &into, deep) {
+                Err(Halt::Failed(why)) => {
+                    let paths = [&at, &into].map(|one| quoted(&one.to_string_lossy()));
+                    let [at, into] = paths;
+                    self.failed
+                        .push(format!("({at}, {into}, {})", quoted(&why)));
                 }
-                Links::Followed(root) if is_within(&at, root) => {
-                    kind = at.metadata().map_err(|why| failed(&at, why))?.file_type();
+                done => done?,
+            }
+        }
+        Ok(())
+    }
+
+    fn copies_one(&mut self, at: &Path, into: &Path, deep: usize) -> Result<(), Halt> {
+        let failed = |why: io::Error| Halt::Failed(whole(&why, at));
+        let mut kind = at.symlink_metadata().map_err(failed)?.file_type();
+        if kind.is_symlink() {
+            match self.links {
+                Links::Kept => {
+                    let link = at.read_link().map_err(failed)?;
+                    return std::os::unix::fs::symlink(&link, into)
+                        .map_err(|why| Halt::Failed(unmoved(&why, &link, into)));
+                }
+                Links::Followed(root) if is_within(at, root) => {
+                    kind = at.metadata().map_err(failed)?.file_type();
                 }
                 Links::Followed(root) => {
                     let (at, root) = (at.display(), root.display());
-                    return Err(format!("{at} is a link out of {root}"));
+                    return Err(Halt::Refused(format!("{at} is a link out of {root}")));
                 }
                 Links::Refused => {
                     let at = at.display();
-                    return Err(format!("driver contains a symbolic link: {at}"));
+                    return Err(Halt::Refused(format!(
+                        "driver contains a symbolic link: {at}"
+                    )));
                 }
             }
         }
         if kind.is_dir() {
-            copies(&at, &into, without, links, deep + 1)?;
-        } else if kind.is_file() {
-            fs::copy(&at, into).map_err(|why| failed(&at, why))?;
-        } else {
-            return Err(format!(
-                "{} is neither a file nor a directory",
-                at.display()
-            ));
+            return self.copies(at, into, deep + 1);
         }
+        if !kind.is_file() {
+            let what = match kind.is_fifo() {
+                true => "a named pipe",
+                false => "neither a file nor a directory",
+            };
+            return Err(Halt::Failed(format!("`{}` is {what}", at.display())));
+        }
+        fs::copy(at, into).map(drop).map_err(|why| {
+            Halt::Failed(if fs::File::open(at).is_err() {
+                whole(&why, at)
+            } else if !into.exists() {
+                whole(&why, into)
+            } else {
+                unmoved(&why, at, into)
+            })
+        })
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -301,6 +363,51 @@ mod tests {
         assert!(waits.join().unwrap());
         drop(held);
         other.join().unwrap();
+    }
+
+    /// Whoever may write everywhere fails at none of it.
+    #[test]
+    fn what_fails_is_said_of_each_file_and_the_rest_is_copied() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let (from, to) = (root.path().join("from"), root.path().join("to"));
+        fs::create_dir_all(from.join("in")).unwrap();
+        for name in ["a", "in/b", "in/c"] {
+            fs::write(from.join(name), name).unwrap();
+        }
+        let may = fs::Permissions::from_mode(0o000);
+        fs::set_permissions(from.join("in/b"), may).unwrap();
+        nix::unistd::mkfifo(&from.join("pipe"), nix::sys::stat::Mode::S_IRWXU).unwrap();
+        let why = copied(&from, &to, &[], Links::Kept).unwrap_err();
+        assert_eq!(fs::read_to_string(to.join("a")).unwrap(), "a");
+        assert_eq!(fs::read_to_string(to.join("in/c")).unwrap(), "in/c");
+        let said = |name: &str, why: String| {
+            let [at, into] = [&from, &to].map(|one| one.join(name).display().to_string());
+            format!("('{at}', '{into}', {})", quoted(&why))
+        };
+        let at = |name: &str| from.join(name).display().to_string();
+        let pipe = format!("`{}` is a named pipe", at("pipe"));
+        assert!(why.contains(&said("pipe", pipe)), "{why}");
+        assert!(why.starts_with("[(") && why.ends_with(")]"), "{why}");
+        if !nix::unistd::geteuid().is_root() {
+            let denied = format!("[Errno 13] Permission denied: '{}'", at("in/b"));
+            assert!(why.contains(&said("in/b", denied)), "{why}");
+        }
+        let gone = root.path().join("gone");
+        assert_eq!(
+            copied(&gone, &root.path().join("x"), &[], Links::Kept).unwrap_err(),
+            format!("[Errno 2] No such file or directory: '{}'", gone.display())
+        );
+        let file = root.path().join("file");
+        fs::write(&file, "").unwrap();
+        let Err(why) = Holding::beside(&file.join("x/y"), Duration::from_secs(1)) else {
+            panic!("made in a file");
+        };
+        let at = file.join("x");
+        assert_eq!(
+            why,
+            format!("[Errno 20] Not a directory: '{}'", at.display())
+        );
     }
 
     #[test]

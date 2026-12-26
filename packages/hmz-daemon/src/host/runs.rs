@@ -79,7 +79,7 @@ pub(super) struct Run {
 }
 
 impl Run {
-    fn seat(&mut self, session: &Arc<dyn AgentSession>) -> Option<&mut Seat> {
+    pub fn seat(&mut self, session: &Arc<dyn AgentSession>) -> Option<&mut Seat> {
         let mut seats = self.seats.iter_mut();
         seats.find(|one| Arc::ptr_eq(&one.session, session))
     }
@@ -570,7 +570,7 @@ impl Watch for Telling {
                 if ours {
                     holding = state.unholds(self.run, &agent, &key);
                 }
-                false
+                state.unfolds(self.run, &key)
             }
             "took" => ours && state.took(self.run, &agent, &key, &said.text),
             _ => false,
@@ -586,23 +586,26 @@ impl Watch for Telling {
 
     fn closed(&self, session: &Arc<dyn AgentSession>) {
         let mut state = lock(&self.host.state);
+        let Some((_, key)) = state.whose(self.run, session) else {
+            return;
+        };
         if let Some(run) = state.held.get_mut(&self.run) {
-            run.seats.retain(|one| !Arc::ptr_eq(&one.session, session));
+            run.seats.retain(|one| one.key != key);
+        }
+        // One closed before its turn could end.
+        let unfolded = state.unfolds(self.run, &key);
+        drop(state);
+        if unfolded {
+            self.host.hands_over();
         }
     }
 
-    async fn waiting(&self, session: &Arc<dyn AgentSession>) -> Vec<String> {
-        self.host.folds_in(self.run, session).await
+    async fn may_begin(&self, session: &Arc<dyn AgentSession>, takes: bool) -> Vec<String> {
+        self.host.may_begin(self.run, session, takes).await
     }
 
-    async fn may_begin(&self, session: &Arc<dyn AgentSession>) {
-        let begin = |state: &mut State| {
-            let run = state.held.get_mut(&self.run);
-            if let Some(seat) = run.and_then(|run| run.seat(session)) {
-                seat.working = true;
-            }
-        };
-        self.host.clears(session, begin).await;
+    fn given(&self, session: &Arc<dyn AgentSession>) {
+        self.host.folded(self.run, session);
     }
 }
 
@@ -611,6 +614,9 @@ impl Told for Telling {
         let mut state = lock(&self.host.state);
         state.snap_run();
         state.wakes();
+        drop(state);
+        // From now on a chat has where it works, which a first turn may be over before a poll finds.
+        self.host.lists_envs();
     }
 
     fn noticed(&self, text: &str) {

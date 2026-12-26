@@ -2,7 +2,6 @@
 //! real controller, whose `ssh` is a stand-in that runs what it is told under another home here.
 //!
 //! It runs on the interpreter `HMZ_PYTHON`, or the one of this repository's virtual environment.
-#![cfg(target_os = "linux")]
 
 mod common;
 #[path = "coganchor/far.rs"]
@@ -13,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{IsolatedEnv, RpcClient};
+use common::{IsolatedEnv, RpcClient, processes};
 use far::{Home, PATIENCE};
 use hmz_daemon::coganchor::CogAnchorClient;
 use hmz_daemon::envs::Environments;
@@ -40,7 +39,7 @@ echo "$$ $said" >>"$LOG"
 case "$host" in
   *nowhere) echo 'ssh: Could not resolve hostname nowhere: Name or service not known' >&2; exit 255 ;;
 esac
-exec env -i PATH=/usr/bin:/bin HOME="$FAR" TMPDIR="$FAR" XDG_RUNTIME_DIR="$FAR" SHELL=/bin/sh /bin/sh -c "$*""#;
+exec env -i PATH=/usr/bin:/bin HOME="$FAR" TMPDIR="$FAR" XDG_RUNTIME_DIR="$FAR" SHELL=/bin/sh /bin/sh -c "$*" "$FAR""#;
 
 struct Lab {
     home: Home,
@@ -72,8 +71,14 @@ impl Lab {
              [runtimes.ssh.box]\nhost = \"box.example\"\nuser = \"me\"\nport = 2222\n\
              path = [\"~/tools\"]\n[runtimes.ssh.box.options]\nConnectTimeout = \"5\"\n\
              [runtimes.ssh.lost]\nhost = \"nowhere\"\n\
-             [runtimes.ssh.moves]\nhost = \"nowhere\"\nfallback = [\"ssh:box\"]\n",
+             [runtimes.ssh.moves]\nhost = \"nowhere\"\nfallback = [\"ssh:box\"]\n\
+             [runtimes.double.odd.sandbox]\ntarget = \"ftp://there\"\nmanaged = false\n",
         ));
+        let double = home.places.data.join("envdrivers/double");
+        std::fs::create_dir_all(&double).unwrap();
+        for one in std::fs::read_dir(common::double("env")).unwrap().flatten() {
+            std::fs::copy(one.path(), double.join(one.file_name())).unwrap();
+        }
         let beside = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.venv/bin/python3");
         let python = std::env::var_os("HMZ_PYTHON").map_or(beside, PathBuf::from);
         Self {
@@ -86,12 +91,13 @@ impl Lab {
     }
 
     /// What everything started here is told of where it is.
-    fn variables(&self) -> [(&str, String); 6] {
+    fn variables(&self) -> [(&str, String); 7] {
         let own = self.home.dir("own");
         [
             ("PATH", format!("{}:/usr/bin:/bin", self.bin.display())),
             ("HMZ_PYTHON", self.python.display().to_string()),
             ("PYTHONDONTWRITEBYTECODE", "1".to_owned()),
+            ("SHELL", "/bin/sh".to_owned()),
             ("TMPDIR", own.clone()),
             ("XDG_RUNTIME_DIR", own.clone()),
             ("HOME", own),
@@ -117,12 +123,21 @@ impl Lab {
     fn cuts(&self) {
         for line in self.logged().lines() {
             let pid = line.split(' ').next().unwrap().parse().unwrap();
-            let said = std::fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
             // Its number may be another's by now.
-            if String::from_utf8_lossy(&said).contains(self.far.to_str().unwrap()) {
+            if processes::is_of(pid, self.far.to_str().unwrap()) {
                 // SAFETY: a plain system call.
                 unsafe { libc::kill(pid, libc::SIGKILL) };
             }
+        }
+    }
+}
+
+impl Drop for Lab {
+    fn drop(&mut self) {
+        // The controller of this home, which else goes on until it has been idle for long enough.
+        if let Some(pid) = common::listener(&self.home.places.coganchor_sock()) {
+            // SAFETY: a plain system call.
+            unsafe { libc::kill(pid as i32, libc::SIGKILL) };
         }
     }
 }
@@ -147,7 +162,8 @@ async fn works(lab: &Lab, env: &Arc<dyn EnvDriver>, work: &Path, target: &str) {
     assert_eq!(anchor.workspace.as_deref(), work.to_str());
 
     let far = lab.far.to_str().unwrap();
-    let ran = runs(env, "echo $HOME; pwd; echo no >&2; exit 3").await;
+    // By no link: that a Mac's `/tmp` is one is left out of where a program is told it is.
+    let ran = runs(env, "echo $HOME; pwd -P; echo no >&2; exit 3").await;
     let whole = format!("{far}\n{}\n", work.display());
     assert_eq!(ran, (3, whole, "no\n".to_owned()));
     let argv = Command::Argv(vec!["printenv".into(), "NAMED".into()]);
@@ -163,8 +179,23 @@ async fn works(lab: &Lab, env: &Arc<dyn EnvDriver>, work: &Path, target: &str) {
     assert!(env.read("a/big").await.unwrap() == whole);
     env.rename("a/big", "a/moved").await.unwrap();
     let listed = env.list("a").await.unwrap();
-    let listed: Vec<_> = listed.iter().map(|one| (&*one.name, one.kind)).collect();
-    assert_eq!(listed, [("moved", EntryKind::File)]);
+    let listed: Vec<_> = listed
+        .iter()
+        .map(|one| (&*one.name, one.kind, one.size))
+        .collect();
+    let size = whole.len() as u64;
+    assert_eq!(listed, [("moved", EntryKind::File, size)]);
+    assert_eq!(env.stat("a/moved").await.unwrap().size, size);
+    for path in ["a/none", "none/none"] {
+        for why in [
+            env.stat(path).await.err(),
+            env.list(path).await.err(),
+            env.remove(path).await.err(),
+        ] {
+            assert_eq!(why.unwrap().kind, "EnvFileNotFound", "{path}");
+        }
+    }
+    links(env, work).await;
     env.remove("a").await.unwrap();
     assert_eq!(
         env.read("a/moved").await.unwrap_err().kind,
@@ -180,6 +211,7 @@ async fn works(lab: &Lab, env: &Arc<dyn EnvDriver>, work: &Path, target: &str) {
         said.push_str(&String::from_utf8_lossy(&read));
     }
     assert_eq!(within(pty.wait()).await, 4);
+    kills(env, work).await;
 
     assert_eq!(runs(env, "git init -q . && git add -A").await.0, 0);
     env.write("kept", b"one").await.unwrap();
@@ -191,6 +223,76 @@ async fn works(lab: &Lab, env: &Arc<dyn EnvDriver>, work: &Path, target: &str) {
     scratch.write("in", b"it").await.unwrap();
     assert!(Path::new(scratch.workdir()).starts_with(&lab.far));
     env.destroy_scratch("s").await.unwrap();
+}
+
+/// A link that stays in the workspace is gone through, and one to nothing makes no directory.
+async fn links(env: &Arc<dyn EnvDriver>, work: &Path) {
+    std::os::unix::fs::symlink("a", work.join("within")).unwrap();
+    env.write("within/new", b"in").await.unwrap();
+    assert_eq!(std::fs::read(work.join("a/new")).unwrap(), b"in");
+    std::os::unix::fs::symlink("nothing", work.join("dangling")).unwrap();
+    assert!(env.subdir("dangling").await.is_err());
+    assert!(!work.join("nothing").exists());
+    for link in ["within", "dangling"] {
+        env.remove(link).await.unwrap();
+    }
+}
+
+/// Killing a terminal kills the program in its foreground, which its shell put in a group of its
+/// own.
+async fn kills(env: &Arc<dyn EnvDriver>, work: &Path) {
+    let bash = ["bash", "--norc", "--noprofile", "-i"].map(str::to_owned);
+    let pty = env.pty(Some(bash.to_vec()), 80, 24).await.unwrap();
+    pty.write(b"sh -c 'echo $$ >front; exec sleep 600'\n").await;
+    let front = work.join("front");
+    within(async {
+        while !std::fs::read_to_string(&front).is_ok_and(|one| one.ends_with('\n')) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    within(pty.kill()).await;
+    assert_eq!(within(pty.wait()).await, 137);
+    ends(&front).await;
+    env.remove("front").await.unwrap();
+}
+
+/// Waits for the process whose number a file holds to be gone.
+async fn ends(pid: &Path) {
+    let pid = std::fs::read_to_string(pid)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    within(async {
+        while processes::runs(pid) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+}
+
+/// A terminal of this machine opened with no program is a login shell, typed at.
+async fn shell(lab: &Lab, envs: &Environments) {
+    let at = PathBuf::from(lab.home.dir("here"));
+    let env = envs.local(&at).await.unwrap();
+    let pty = env.pty(None, 200, 24).await.unwrap();
+    pty.write(b"echo \"$0 in $(pwd) is $((40 + 2))\"; exit 5\n")
+        .await;
+    let mut said = String::new();
+    loop {
+        let read = within(pty.read()).await;
+        if read.is_empty() {
+            break;
+        }
+        said.push_str(&String::from_utf8_lossy(&read));
+    }
+    assert!(
+        said.contains(&format!("in {} is 42", at.display())),
+        "{said}"
+    );
+    assert_eq!(within(pty.wait()).await, 5);
+    within(env.close()).await;
 }
 
 /// Its connection gone, what runs there ends with it, and what is asked later goes over another.
@@ -216,15 +318,7 @@ async fn loses(lab: &Lab, env: &Arc<dyn EnvDriver>, work: &Path) {
         assert_eq!(why.kind, "EnvConnectionError", "{why}");
     }
     assert_eq!(runs(env, "echo back").await.1, "back\n");
-    let pid = std::fs::read_to_string(work.join("began")).unwrap();
-    let there = PathBuf::from(format!("/proc/{}/stat", pid.trim()));
-    let is_gone = || std::fs::read_to_string(&there).map_or(true, |one| one.contains(") Z "));
-    within(async {
-        while !is_gone() {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await;
+    ends(&work.join("began")).await;
 }
 
 async fn refused(envs: &Environments, spec: &str) -> Failure {
@@ -281,6 +375,15 @@ async fn environments(lab: &Lab) {
     assert!(line.ends_with("; using ssh:box"), "{line}");
     assert_eq!(at, "ssh@box/~/work");
     within(env.close()).await;
+    // One of a target nothing reads is not reached, and nothing is run for it.
+    let ran = lab.logged();
+    let why = refused(&envs, "double@odd/work").await;
+    assert_eq!(why.kind, "EnvConnectionError", "{why}");
+    let told = "could not reach odd over the double driver: ";
+    assert!(why.message.starts_with(told), "{why}");
+    assert!(why.message.contains("ftp://there"), "{why}");
+    assert_eq!(lab.logged(), ran);
+    shell(lab, &envs).await;
     let why = refused(&envs, "ssh@[-oProxyCommand=x]/work").await;
     assert_eq!(why.kind, "Refused", "{why}");
     let told = "is not an address ssh takes in brackets";

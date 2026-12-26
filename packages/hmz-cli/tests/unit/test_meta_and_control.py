@@ -197,9 +197,15 @@ def test_ctl_run_status_stop_and_runners(
     assert status["running"] is False
     assert status["socket"] == str(tmp_path / "daemon.sock")
 
-    # ctl stop when not running exits 3.
+    # ctl stop refuses where none runs, and exits 3 for one there that does not answer.
+    assert main(["ctl", "stop", "--json"]) == 1
+    assert json.loads(capsys.readouterr().out)["error"]["code"] == 0
+    monkeypatch.setattr(
+        _hmz_where, "held", mock.Mock(return_value={"pid": os.getpid()})
+    )
+    monkeypatch.setattr(_hmz_where, "connects", mock.Mock(side_effect=TimeoutError()))
     assert main(["ctl", "stop", "--json"]) == 3
-    assert json.loads(capsys.readouterr().out)["error"]["code"] == 503
+    assert json.loads(capsys.readouterr().out)["error"]["code"] == 504
 
     # ctl runners lists hosts from controller.
     fake_client = mock.MagicMock()
@@ -218,6 +224,52 @@ def test_ctl_run_status_stop_and_runners(
     runners = json.loads(capsys.readouterr().out)["runners"]
     assert len(runners) == 1
     assert runners[0]["workspace"] == "/w"
+
+
+def _fills(at: Path, waiting: contextlib.ExitStack[Any]) -> None:
+    """Connects to a socket that accepts nobody until it takes no more."""
+    while True:
+        one = waiting.enter_context(socket.socket(socket.AF_UNIX))
+        one.setblocking(False)
+        try:
+            one.connect(str(at))
+        except BlockingIOError:
+            return
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="refused there as by nobody")
+@pytest.mark.parametrize("filled", ["before", "as it is told to stop"])
+def test_a_controller_that_accepts_nobody_any_more_is_not_one_that_is_not_running(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    filled: str,
+) -> None:
+    """hmz-ctl(1): 3 where the "controller socket exists but did not respond in time"."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(_hmz_where, "at", lambda: tmp_path)
+    pid = mock.Mock(return_value={"pid": os.getpid()})
+    monkeypatch.setattr(_hmz_where, "held", pid)
+    with contextlib.ExitStack[Any]() as waiting:
+        listening = waiting.enter_context(socket.socket(socket.AF_UNIX))
+        at = Path(_hmz_where.SOCKET)
+        listening.bind(str(at))
+        listening.listen(1)
+
+        def told(_pid: int, _signal: int) -> None:
+            _fills(at, waiting)
+
+        kills = mock.Mock(side_effect=told)
+        monkeypatch.setattr("hmz.cli.ctl.os.kill", kills)
+        clock = mock.Mock(monotonic=mock.Mock(side_effect=[0, 1, 9]))
+        monkeypatch.setattr("hmz.cli.ctl.time", clock)
+        if filled == "before":
+            _fills(at, waiting)
+
+        assert main(["ctl", "stop", "--json"]) == 3
+
+    assert json.loads(capsys.readouterr().out)["error"]["code"] == 504
+    assert kills.call_count == (0 if filled == "before" else 1)
 
 
 def test_serve_missing_connector_for_explicit_listen_exits_4(

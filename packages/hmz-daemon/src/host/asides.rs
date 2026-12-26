@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{By, Done, Host, No, State, members};
 use crate::lifecycle::logs;
-use crate::places::ensure_private_dir;
+use crate::places::make_private_dir;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
 use crate::seam::agent::{
@@ -169,7 +169,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn makes(state: &Path) -> anyhow::Result<Self> {
         let under = state.join("asides");
-        ensure_private_dir(&under)?;
+        make_private_dir(&under)?;
         let at = under.join(format!("hmz.{}", hex::encode(rand::random::<[u8; 8]>())));
         DirBuilder::new().mode(0o700).create(&at)?;
         Ok(Self(at))
@@ -363,7 +363,7 @@ impl State {
         let mut known = self.asides.known.iter();
         let Known { session, about, .. } = known.find(|one| one.key == key)?;
         let run = self.held.get(&self.last?)?;
-        // A chat moves between its turns, and its sessions with it.
+        // A chat moves between its turns, and a flow a session: it is asked where it works now.
         let moved = run.driven.chat().and_then(|chat| {
             let envs = chat.envs();
             Some(envs.first()?.driver.placement())
@@ -382,7 +382,9 @@ impl State {
         Some(Asked {
             who: Asks::Like(session.clone()),
             name: format!("btw-{key}"),
-            placement: moved.or_else(|| about.placement.clone()),
+            placement: moved
+                .or_else(|| session.placement())
+                .or_else(|| about.placement.clone()),
             cwd: PathBuf::from(&self.workspace),
             permission: reading(about.permission.as_ref()),
             from,

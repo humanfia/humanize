@@ -15,9 +15,11 @@
 names or that of this repository's `.venv`. A case is a function of `cases/`, given one
 :class:`sides.Side`. Everything it asks, everything it is told and every file left under the
 config and data directories is compared, once ids, times and paths are replaced by which one they
-are; nothing is left out. What is meant to differ is named by the case, with why.
+are; nothing is left out. What is meant to differ is named by the case, with why, and with what
+is said there instead.
 
-A case that needs what this machine has not is said to be skipped, and is not recorded there.
+A case that needs what this machine has not is said to be skipped, and is not recorded there. One
+that is recorded nowhere says why.
 A case still `due` passes however it goes, until it is the same: it then has to say so no more.
 
 Exit status: 0 where nothing differs, 1 where something does, 2 where a side could not be run.
@@ -37,6 +39,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
 import cases
+import macos
 from settling import settled
 from sides import HAS_PYTHON, SIDES, UMASK, Elsewhere, Side
 
@@ -46,11 +49,12 @@ GOLDEN = Path(__file__).with_name("golden")
 def told(case: cases.Case, side: str) -> object:
     """What one side did, settled."""
     if side == "golden":
-        return json.loads((GOLDEN / f"{case.name}.json").read_text())
+        recorded = json.loads((GOLDEN / f"{case.name}.json").read_text())
+        return macos.recorded(case.name, recorded) if macos.HERE else recorded
     with Side(side) as on:
         case.does(on)
         said = on.told()
-        return settled(said, on)
+        return settled(macos.as_recorded(said) if macos.HERE else said, on)
 
 
 def differences(
@@ -84,17 +88,26 @@ def run(case: cases.Case, left: str, right: str) -> tuple[str, str]:
         return "skipped", f"  {why}"
     except Exception:  # noqa: BLE001 -- whatever broke is said, and the other cases go on
         return "broke", traceback.format_exc()
-    differs, said = "same", []
+    differs, said, met = "same", [], set()
     for at, mine, theirs in differences(one, other):
-        meant = case.meant(at, theirs)
+        meant = case.meant(at, mine, theirs)
+        if meant is None and macos.HERE and left == "golden":
+            meant = macos.meant(case.name, at, theirs)
         if meant is not None:
-            said.append(f"  {at}: meant to differ: {meant}")
+            pattern, why = meant
+            met.add(pattern)
+            said.append(f"  {at}: meant to differ: {why}")
             continue
         differs = "DIFFERS"
         lines = difflib.unified_diff(
             shown(mine), shown(theirs), left, right, lineterm="", n=2
         )
         said += [f"  {at}", *(f"    {line}" for line in lines)]
+    # What is declared of Rust and not so is a declaration that would hide the next one there.
+    for pattern in case.differs if right == "rust" and left != "rust" else ():
+        if pattern not in met:
+            differs = "DIFFERS"
+            said.append(f"  {pattern}: declared to differ, and nothing there does so")
     return differs, "\n".join(said)
 
 
@@ -137,9 +150,9 @@ def main() -> int:
     unrecorded = []
     if asked.left == "golden":
         unrecorded = [
-            one.name for one in chosen if not (GOLDEN / f"{one.name}.json").exists()
+            one for one in chosen if not (GOLDEN / f"{one.name}.json").exists()
         ]
-        chosen = [one for one in chosen if one.name not in unrecorded]
+        chosen = [one for one in chosen if one not in unrecorded]
     skipped = [one.name for one in chosen if one.drives and not HAS_PYTHON]
     chosen = [one for one in chosen if one.name not in skipped]
     status = {"same": 0, "skipped": 0, "DIFFERS": 1, "broke": 2}
@@ -159,8 +172,12 @@ def main() -> int:
                 print(said)
     for name in skipped:
         print(f"skipped {name}: no Python with hmz-drivers")
-    for name in unrecorded:
-        print(f"skipped {name}: it is not recorded")
+    for one in unrecorded:
+        if one.unrecorded:
+            print(f"skipped {one.name}: {one.unrecorded}")
+        else:
+            print(f"DIFFERS {one.name}: it is not recorded, and does not say why")
+            worst = max(worst, 1)
     return worst
 
 

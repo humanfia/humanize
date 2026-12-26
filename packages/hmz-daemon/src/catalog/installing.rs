@@ -14,10 +14,11 @@ use super::Catalog;
 use super::index::{Index, Listed, prefix, versions};
 use super::manifest::{Manifest, read, reason};
 use super::names::{OFFICIAL, called, is_name, plain, quoted};
-use super::placing::{Holding, Links, Turn, copied, put};
+use super::placing::{Holding, Links, Turn, copied, keeps_private, put};
 use super::program::{run_whole, told};
 use super::source::{Source, key, name_of};
 use super::verses::{INSTALLED, away, directories};
+use crate::epic::whole;
 use crate::plugins::{self, Kind, PluginManifest};
 
 /// What an installed flow's or driver's directory holds that says what it was installed from.
@@ -66,6 +67,9 @@ pub struct Installed {
     /// The skills fetched into its own as it was installed, by the URL its roles name them by.
     #[serde(default)]
     pub skills: BTreeMap<String, Vec<String>>,
+    /// What there is to say of the skills just fetched, which is not kept.
+    #[serde(skip)]
+    pub stale: Vec<String>,
 }
 
 impl Installed {
@@ -199,11 +203,13 @@ impl Catalog {
             &[".git", "__pycache__", RECORD],
             Links::Kept,
         )?;
+        keeps_private(&held)?;
         if let Manifest::Package(flow) = read(&held)? {
             setup(&held, &flow)?;
         }
         // Fetched now, so that a run reads every skill it works by out of the flow itself.
-        let skills = self.packed(&held).map_err(|why| {
+        let mut stale = Vec::new();
+        let skills = self.packed(&held, &mut stale).map_err(|why| {
             let version = &chosen.version;
             format!("@{verse}/{id} {version} names a skill that cannot be fetched: {why}")
         })?;
@@ -215,6 +221,7 @@ impl Catalog {
             url: key(&listed.url)?,
             path: fetched.path,
             skills,
+            stale,
         };
         written(&held, &record)?;
         put(&held, &place)?;
@@ -237,8 +244,7 @@ impl Catalog {
 pub fn written(held: &Path, record: &impl Serialize) -> Result<(), String> {
     let text = serde_json::to_vec_pretty(record).expect("text and lists of it");
     let at = held.join(RECORD);
-    fs::write(&at, text)
-        .map_err(|why| format!("{} could not be written: {}", at.display(), reason(&why)))
+    fs::write(&at, text).map_err(|why| whole(&why, &at))
 }
 
 /// Runs, in the copy of a format 1 package about to be installed, the one command it is set up by.

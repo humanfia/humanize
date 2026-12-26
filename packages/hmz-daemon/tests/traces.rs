@@ -245,6 +245,78 @@ fn a_session_in_the_clis_own_home_is_in_the_trace() {
     assert_eq!(held, ["logged:one", "logged:three", "logged:two"]);
 }
 
+/// REQ-DAEMON-038: a long record is read once for whatever is drawn of its epic, and again as soon
+/// as it has grown or another stands in its place, whether its run goes on or has ended.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_long_record_is_read_again_only_once_it_has_changed() {
+    let home = Home::new();
+    let mut client = home.client();
+    let record = home.epic().join("epic.jsonl");
+    let long = |said: &str| {
+        let mut lines: Vec<String> = said.lines().map(str::to_owned).collect();
+        let spends = |k: u32| {
+            let at = "2026-01-01T00:00:02+00:00";
+            json!({"event": "spending", "at": at, "cost": k, "seconds": k}).to_string()
+        };
+        lines.splice(2..2, (0..30_000).map(spends));
+        lines.join("\n") + "\n"
+    };
+    let kept = home.epic().join("sessions/logged");
+    for (ident, at) in [("three", 110.0), ("six", 120.0)] {
+        let turn = action("turn", "turn 1", (at, at + 1.0), json!({}));
+        log(&kept, ident, None, vec![turn]);
+    }
+    let first = long(&fs::read_to_string(&record).unwrap());
+    let size = first.len() as u64;
+    let started: Value =
+        serde_json::from_slice(&fs::read(home.env.daemon_json()).unwrap()).unwrap();
+    let reads = || {
+        let said = fs::read_to_string(format!("/proc/{}/io", started["pid"])).unwrap();
+        let read = said.lines().find_map(|one| one.strip_prefix("rchar: "));
+        read.unwrap().parse::<u64>().unwrap()
+    };
+    let asked = json!({"name": EPIC});
+    let traced = |client: &mut RpcClient| {
+        let said = client.does("runs.trace", asked.clone());
+        let keys = said["sessions"].as_array().unwrap().iter();
+        let keys = keys.map(|one| one["key"].as_str().unwrap().to_owned());
+        keys.collect::<Vec<_>>()
+    };
+
+    let ended = first.lines().last().unwrap().to_owned();
+    let open = first.strip_suffix(&format!("{ended}\n")).unwrap();
+    // One whose run goes on is drawn afresh each time, of what was read of its record.
+    for first in [open, &first] {
+        fs::write(&record, first).unwrap();
+        assert_eq!(traced(&mut client), ["logged:one", "logged:two"]);
+        client.does("runs.timeline", asked.clone());
+        let before = reads();
+        for _ in 0..3 {
+            assert_eq!(traced(&mut client), ["logged:one", "logged:two"]);
+            client.does("runs.traced", json!({"name": EPIC, "keep": false}));
+        }
+        let read = reads() - before;
+        assert!(read < size, "{read} bytes were read, of a record of {size}");
+
+        let opened = json!({"event": "opened", "at": "2026-01-01T00:01:50+00:00", "agent": "ada",
+            "backend": "logged", "provider": "local", "session": "three", "name": "ada-two",
+            "where": "sessions/logged"});
+        let mut grown = fs::OpenOptions::new().append(true).open(&record).unwrap();
+        writeln!(grown, "{opened}").unwrap();
+        let all = ["logged:one", "logged:two", "logged:three"];
+        assert_eq!(traced(&mut client), all);
+
+        // As long as the one before it, to the byte.
+        let other = fs::read_to_string(&record).unwrap();
+        let other = other.replace("\"one\"", "\"six\"");
+        let beside = record.with_file_name(".beside");
+        fs::write(&beside, other).unwrap();
+        fs::rename(&beside, &record).unwrap();
+        assert_eq!(traced(&mut client), ["logged:three", "logged:six"]);
+    }
+}
+
 /// REQ-DAEMON-038: a trace kept is under `traces/` of the epic, where `at` says, and is the one
 /// its handle reads.
 #[test]

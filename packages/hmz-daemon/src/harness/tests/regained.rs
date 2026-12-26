@@ -1,5 +1,8 @@
 //! Conversations gone on with in their place, once the process of their driver is lost.
 
+use nix::sys::signal::{Signal, kill};
+use nix::unistd::Pid;
+
 use super::*;
 use crate::seam::env::Placement;
 
@@ -33,11 +36,9 @@ async fn had_afar(bench: &Bench) -> (Arc<dyn AgentDriver>, Arc<dyn AgentSession>
 /// Kills the process of the double between two turns.
 async fn kills(bench: &Bench) {
     let pid = std::fs::read_to_string(bench.package("double").join("pid")).unwrap();
-    let pid: i32 = pid.parse().unwrap();
-    // SAFETY: a plain system call, of a process of this test.
-    assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
-    let process = Path::new("/proc").join(pid.to_string());
-    waited("end of the driver", || !process.exists()).await;
+    let pid = Pid::from_raw(pid.parse().unwrap());
+    kill(pid, Signal::SIGKILL).unwrap();
+    waited("end of the driver", || kill(pid, None).is_err()).await;
 }
 
 /// How each session was asked to be opened: where, the conversation it goes on with, and whether in
@@ -280,14 +281,22 @@ async fn req_hrndrv_028_a_fork_is_cut_from_a_fork_that_is_gone_on_with() {
 async fn req_hrndrv_031_where_a_harness_ran_is_written_down() {
     let bench = Bench::new();
     let agent = bench.agent("double/m").await;
-    let asked = |kind| {
+    let puts = |kind, on: Option<Placement>| {
         let mut placed = afar("/work");
         placed.wire.harness = Some(PlacedHarness {
             kind,
-            on: None,
+            on: on.map(|one| Box::new(one.wire)),
             env_vars: None,
         });
         placed
+    };
+    let asked = |kind| puts(kind, None);
+    let on = |driver: &str, provider: &str| {
+        let mut other = afar("/work");
+        let target = format!("{driver}://{provider}");
+        other.wire.anchor.as_mut().unwrap().target = target;
+        (other.wire.driver, other.wire.provider) = (driver.to_owned(), provider.to_owned());
+        Some(other)
     };
     for (said, placed, ran) in [
         (None, afar("/work"), ""),
@@ -295,6 +304,27 @@ async fn req_hrndrv_031_where_a_harness_ran_is_written_down() {
         (Some("local"), afar("/work"), "local"),
         (Some("local"), asked(HarnessAt::Auto), "local"),
         (Some("local"), asked(HarnessAt::Env), "env"),
+        // Put on a machine: that of its work, this one, or another, which is named.
+        (
+            Some("local"),
+            puts(HarnessAt::Env, Some(afar("/work"))),
+            "env",
+        ),
+        (
+            Some("env"),
+            puts(HarnessAt::Env, Some(bench.opening().placement)),
+            "local",
+        ),
+        (
+            Some("env"),
+            puts(HarnessAt::Env, on("docker", "u12-gpu")),
+            "docker@u12-gpu",
+        ),
+        (
+            Some("env"),
+            puts(HarnessAt::Env, on("docker", "")),
+            "docker",
+        ),
         (Some("env"), bench.opening().placement, ""),
     ] {
         if let Some(said) = said {
@@ -323,7 +353,7 @@ async fn req_hrndrv_025_a_lost_conversation_moves_in_a_copy() {
         assert_eq!(bench.turn(&session, "echo a").await, text("a"));
         let had = session.id();
         assert!(bench.turn(&session, "die").await.is_err());
-        let moved = session.relocate(placed("/beside")).await;
+        let moved = session.relocate(placed(&bench.at("beside"))).await;
         assert_eq!(bench.turn(&session, "echo b").await, text("b"));
         let last = opened(&bench, id).pop().unwrap();
         if id == "plain" {
@@ -338,4 +368,103 @@ async fn req_hrndrv_025_a_lost_conversation_moves_in_a_copy() {
         assert_eq!((Some(line.ident), Some(line.parent)), (session.id(), had));
         assert_eq!(bench.asked(id, "session.move").len(), 1);
     }
+}
+
+/// REQ-HRNDRV-017, REQ-HRNDRV-025: where the directory it worked in is gone too, a conversation whose
+/// process is lost is moved and forked out of it all the same, in a copy of what was kept.
+#[tokio::test]
+async fn req_hrndrv_025_a_lost_conversation_leaves_a_directory_that_is_gone() {
+    for moves in [true, false] {
+        let bench = Bench::new();
+        let agent = bench.agent("double/m").await;
+        let (work, tree) = (bench.at("work"), bench.at("tree"));
+        let (session, had) = left(&bench, &agent, &tree).await;
+        let on = if moves {
+            assert_eq!(session.relocate(placed(&work)).await, Ok(true));
+            session
+        } else {
+            let forks = Opening {
+                fork_of: Some(session),
+                ..bench.opening()
+            };
+            agent.open(forks).await.unwrap()
+        };
+        assert_eq!(bench.turn(&on, "echo b").await, text("b"));
+        let all = [(tree, None, false), (work, had.clone(), false)];
+        assert_eq!(opened(&bench, "double"), all);
+        let line = bench.record.sessions().pop().unwrap();
+        assert_ne!(on.id(), had);
+        assert_eq!((Some(line.ident), Some(line.parent)), (on.id(), had));
+    }
+}
+
+/// REQ-HRNDRV-025: one of a harness that makes no copies stays where it was, and goes on there once
+/// its directory is back.
+#[tokio::test]
+async fn req_hrndrv_025_a_lost_conversation_that_cannot_leave_stays() {
+    let bench = Bench::new();
+    bench.serving("plain", "[]");
+    let agent = bench.agent("plain/m").await;
+    let tree = bench.at("tree");
+    let (session, had) = left(&bench, &agent, &tree).await;
+    let refused = session.relocate(placed(&bench.at("work"))).await;
+    assert_eq!(refused.unwrap_err().kind, "UnsupportedOperation");
+    assert_eq!(session.id(), had);
+    std::fs::create_dir(&tree).unwrap();
+    assert_eq!(bench.turn(&session, "echo b").await, text("b"));
+    assert_eq!(session.id(), had);
+    let last = opened(&bench, "plain").pop().unwrap();
+    assert_eq!(last, (tree, had, true));
+}
+
+/// A session of an agent that has had a turn in a directory, its process and that directory gone, and
+/// what its conversation is called.
+async fn left(
+    bench: &Bench,
+    agent: &Arc<dyn AgentDriver>,
+    at: &str,
+) -> (Arc<dyn AgentSession>, Option<String>) {
+    std::fs::create_dir(at).unwrap();
+    let opening = Opening {
+        placement: placed(at),
+        ..bench.opening()
+    };
+    let session = agent.open(opening).await.unwrap();
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    let had = session.id();
+    assert!(bench.turn(&session, "die").await.is_err());
+    std::fs::remove_dir(at).unwrap();
+    (session, had)
+}
+
+/// REQ-HRNDRV-031: a harness that starts no program ran where its driver says, wherever that of the
+/// agent it takes a turn of was asked to.
+#[tokio::test]
+async fn req_hrndrv_031_a_harness_that_starts_no_program_ran_here() {
+    let here = "double/m:high";
+    let mut roots = HashMap::new();
+    roots.insert(here, vec![take(here), take("called/n:low")]);
+    let bench = Bench::new().walked(Book {
+        roots,
+        ..Book::default()
+    });
+    bench.installs("called", |said| said + "environment = false\n");
+    std::fs::write(bench.package("called").join("ran"), "local").unwrap();
+    let mut placement = afar("/work");
+    placement.wire.harness = Some(PlacedHarness {
+        kind: HarnessAt::Env,
+        on: None,
+        env_vars: None,
+    });
+    let opening = Opening {
+        placement,
+        ..bench.opening()
+    };
+    let session = bench.agent(here).await.open(opening).await.unwrap();
+    let turn = does(json!({"double": [failing("refused")], "called": [{"say": "there"}]}));
+    assert_eq!(bench.turn(&session, &turn).await, text("there"));
+    let written = bench.record.sessions().into_iter();
+    let ran: Vec<_> = written.map(|one| (one.backend, one.harness)).collect();
+    let ran_at = |id: &str, at: &str| (id.to_owned(), at.to_owned());
+    assert_eq!(ran, [ran_at("double", "env"), ran_at("called", "local")]);
 }

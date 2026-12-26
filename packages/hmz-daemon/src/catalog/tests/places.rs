@@ -175,6 +175,56 @@ fn a_repository_is_added_fetched_again_and_removed() {
     assert!(!held.mine("mine").exists());
 }
 
+/// REQ-DAEMON-042: the ref a URL names is what is cloned and fetched again, whatever its
+/// repository is left at.
+#[test]
+fn the_ref_a_flowverse_names_is_what_is_fetched() {
+    let held = Fixture::new();
+    let theirs = held.repository("srv/theirs.git");
+    verse(&theirs.0, "flows");
+    theirs.commit();
+    let moves = |to: &str| {
+        theirs.git(&["checkout", "--quiet", "-B", "next"]);
+        theirs.write("said", to);
+        let next = theirs.commit();
+        theirs.git(&["checkout", "--quiet", "main"]);
+        assert_ne!(theirs.git(&["rev-parse", "HEAD"]), next);
+        next
+    };
+    let first = moves("first");
+    let url = format!("git+{}@next", theirs.url());
+    let one = held.catalog.add(&url, "theirs").unwrap();
+    assert_eq!(git::standing(&one.at), first);
+    let second = moves("second");
+    let one = held.catalog.fetch("theirs").unwrap();
+    assert_eq!(git::standing(&one.at), second);
+}
+
+/// One that is listed and holds none says what is wrong with it, as it is listed and as its flows
+/// are.
+#[test]
+fn a_flowverse_listed_says_why_it_lists_nothing() {
+    let held = Fixture::new();
+    let (bare, lone) = (held.at("bare"), held.at("lone"));
+    fs::create_dir(&bare).unwrap();
+    flow(&lone, "x");
+    refers(&held.mine("bare"), bare.to_str().unwrap(), "flowverse");
+    refers(&held.mine("lone"), lone.to_str().unwrap(), "flowverse");
+    refers(&held.mine("gone"), "/nowhere/gone", "flowverse");
+    for (name, why) in [
+        ("bare", "has no hmz.toml"),
+        ("lone", "is a flow, not a flowverse"),
+        ("gone", "there is nothing at /nowhere/gone"),
+    ] {
+        let one = named(&held, name);
+        let index = held.catalog.index(&one);
+        for said in [held.catalog.problem(&one), index.error] {
+            assert!(said.ends_with(why), "{name}: {said}");
+        }
+        assert!(index.flows.is_empty());
+    }
+}
+
 #[test]
 fn every_flowverse_is_fetched_but_for_one_written_into() {
     let held = Fixture::new();
@@ -373,7 +423,11 @@ fn an_archive_is_downloaded_again_as_it_is_fetched() {
     assert!(named(&held, "team").fetched);
     has(
         held.catalog.fetch("team"),
-        "https://***@localhost:1/v.tar could not be downloaded: ",
+        &format!(
+            "https://***@localhost:1/v.tar could not be downloaded: <urlopen error [Errno {}] \
+             Connection refused>",
+            libc::ECONNREFUSED
+        ),
     );
     assert_eq!(fs::read_to_string(&at).unwrap(), "before");
 }

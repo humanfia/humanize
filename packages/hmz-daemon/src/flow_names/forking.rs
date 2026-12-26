@@ -98,7 +98,7 @@ fn copied(of: Area, beside: Option<PathBuf>, mine: &Path, id: &str, at: &Path) -
 
 fn tempdir(mine: &Path, id: &str) -> io::Result<PathBuf> {
     let at = mine.join(format!(".{id}.{}", uuid::Uuid::new_v4().simple()));
-    crate::places::ensure_private_dir(&at).map_err(io::Error::other)?;
+    crate::places::make_private_dir(&at).map_err(io::Error::other)?;
     Ok(at)
 }
 

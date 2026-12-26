@@ -7,6 +7,7 @@ use hmz_daemon::seam::env::{EnvDriver, Ran};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 
+use crate::golden::zoned;
 use crate::machine::Machine;
 use crate::running::{Client, going};
 use crate::{TOOLS, b64, bare, bytes, git, hostile, put, repository};
@@ -192,9 +193,10 @@ async fn a_repository_is_read_and_changed() {
         ),
         (&json!("Ada"), 2)
     );
+    let date = zoned(commits[1]["date"].as_str().unwrap());
     assert_eq!(
-        (&commits[1]["subject"], &commits[1]["date"]),
-        (&json!("ours"), &json!("2026-01-02T03:04:05Z"))
+        (&commits[1]["subject"], date.as_str()),
+        (&json!("ours"), "2026-01-02T03:04:05Z")
     );
     let no = client
         .refused("env.git.commit", json!({"message": "nothing"}))
@@ -358,6 +360,35 @@ async fn req_daemon_034_nothing_is_rewound_under_a_working_agent() {
     assert_eq!(no, "what to rewind to is said");
 }
 
+/// A path is a file's name, never a pattern: what it would match beside it is let be.
+#[tokio::test]
+async fn a_path_is_the_name_of_one_file() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path();
+    repository(work);
+    let every = ["*", "[id].tsx", "i.tsx", "other"];
+    let writes = |text: &str| every.map(|name| put(work, name, text));
+    writes("kept\n");
+    git(work, &["add", "-A"]);
+    git(work, &["commit", "-qm", "first"]);
+    writes("changed\n");
+    let (_doing, client) = going(Machine::at(work)).await;
+    let staged = || git(work, &["diff", "--cached", "--name-only"]);
+    let does = async |what: &str, path: &str| {
+        let said = json!({"paths": [path]});
+        client.asks(&format!("env.git.{what}"), said).await;
+    };
+    git(work, &["add", "-A"]);
+    does("unstage", "[id].tsx").await;
+    assert_eq!(staged(), "*\ni.tsx\nother\n");
+    does("unstage", "*").await;
+    assert_eq!(staged(), "i.tsx\nother\n");
+    git(work, &["reset", "-q"]);
+    does("discard", "*").await;
+    let held = every.map(|name| std::fs::read_to_string(work.join(name)).unwrap());
+    assert_eq!(held, ["kept\n", "changed\n", "changed\n", "changed\n"]);
+}
+
 /// Of a directory, what is tracked is put back as the index has it, and what git knows nothing of
 /// is removed; but nothing git ignores, and nothing beside it.
 #[tokio::test]
@@ -420,6 +451,14 @@ async fn a_status_says_how_far_a_branch_is_from_its_upstream() {
         (&said["upstream"], &said["ahead"], &said["behind"]),
         (&json!("origin/main"), &json!(2), &json!(3))
     );
+    // Of no branch, there is none to be ahead of.
+    git(&ours, &["checkout", "-q", "--detach"]);
+    let said = client.asks("env.git.status", json!({})).await;
+    assert_eq!(
+        (&said["branch"], &said["upstream"]),
+        (&Value::Null, &Value::Null)
+    );
+    assert_eq!(said["head"], git(&ours, &["rev-parse", "HEAD"]).trim());
 }
 
 /// Asks for a rewind of the first environment, beside whom the daemon says to work elsewhere.
@@ -576,4 +615,64 @@ async fn req_daemon_034_a_turn_begins_once_the_rewind_is_done() {
     assert_eq!(rewound, Ok(()));
     // From then on it is one working there, before it has said a word.
     assert_eq!(rewinds(&client, json!([])).await, works_here("builder"));
+}
+
+/// REQ-DAEMON-034: a rewind that outlasts what it is given is killed, and what it writes till it is
+/// dead is written over nobody's work: no turn begins, and whoever asked is not answered, before.
+#[tokio::test(start_paused = true)]
+async fn req_daemon_034_a_turn_begins_once_a_rewind_given_up_is_dead() {
+    let root = tempfile::tempdir().unwrap();
+    let (doing, client) = going(Machine::at(root.path())).await;
+    let session = doing.opens("builder", &Machine::at(root.path()));
+    let waits: Arc<(Notify, Notify)> = Arc::default();
+    *doing.machine(0).rewinds.lock().unwrap() = Some(waits.clone());
+    let answered = std::cell::Cell::new(false);
+    let rewound = async {
+        let said = rewinds(&client, json!([])).await;
+        answered.set(true);
+        said
+    };
+    let begins = async {
+        waits.0.notified().await;
+        let mut begins = std::pin::pin!(doing.may_begin(&session));
+        let early = tokio::time::timeout(Duration::from_secs(130), &mut begins).await;
+        assert!(early.is_err(), "it began as the rewind wrote still");
+        assert!(*doing.machine(0).dies.borrow(), "it was not given up");
+        assert!(!answered.get(), "it was answered as the rewind wrote still");
+        doing.machine(0).dies.send_replace(false);
+        begins.await;
+    };
+    let (rewound, ()) = tokio::join!(rewound, begins);
+    let why = "repo: the environment did not answer in time";
+    assert_eq!(rewound, Err(why.to_owned()));
+}
+
+/// REQ-DAEMON-034: it is waited for as well where its environment was let go of meanwhile.
+#[tokio::test(start_paused = true)]
+async fn req_daemon_034_a_turn_begins_once_a_rewind_let_go_of_is_dead() {
+    let root = tempfile::tempdir().unwrap();
+    let (doing, client) = going(Machine::at(root.path())).await;
+    let session = doing.opens("builder", &Machine::at(root.path()));
+    let machine = doing.machine(0);
+    let waits: Arc<(Notify, Notify)> = Arc::default();
+    *machine.rewinds.lock().unwrap() = Some(waits.clone());
+    let answered = std::cell::Cell::new(false);
+    let rewound = async {
+        let said = rewinds(&client, json!([])).await;
+        answered.set(true);
+        said
+    };
+    let begins = async {
+        waits.0.notified().await;
+        doing.drops(0);
+        let mut begins = std::pin::pin!(doing.may_begin(&session));
+        let early = tokio::time::timeout(Duration::from_secs(10), &mut begins).await;
+        assert!(early.is_err(), "it began as the rewind wrote still");
+        assert!(*machine.dies.borrow(), "it was not given up");
+        assert!(!answered.get(), "it was answered as the rewind wrote still");
+        machine.dies.send_replace(false);
+        begins.await;
+    };
+    let (rewound, ()) = tokio::join!(rewound, begins);
+    assert_eq!(rewound, Err("That environment has closed.".to_owned()));
 }

@@ -23,6 +23,8 @@ printf 'home=%s\n' "$HOME"
 s=${XDG_STATE_HOME:-}; case $s in /*) ;; *) s=$HOME/.local/state;; esac
 s=$s/hmz
 printf 'state=%s\n' "$s"
+# Where a Mac has its sysctl, which a PATH may leave out.
+sysctl() { PATH="$PATH:/usr/sbin" command sysctl "$@"; }
 printf 'cpus=%s\n' "$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null \
   || sysctl -n hw.ncpu 2>/dev/null)"
 if [ -r /proc/meminfo ]; then

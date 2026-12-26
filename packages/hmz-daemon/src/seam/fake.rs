@@ -5,8 +5,8 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
 use async_trait::async_trait;
@@ -23,7 +23,7 @@ use super::failure::Failure;
 use super::money::{Usage, UsageSink};
 use super::reach::{Agents, Clock, Driving};
 use super::record::{ChatBegins, Ending, EpicBegins, Record, Records, SessionLine};
-use super::run::{Ask, Checks, Face, Outworlder, Person, Told};
+use super::run::{Ask, Checks, Face, Outworlder, Person, Running, Told};
 use crate::session::lock;
 
 /// A directory of this machine, as an agent is placed in it.
@@ -345,14 +345,14 @@ impl AgentSession for FakeSession {
         }
         let me: Arc<dyn AgentSession> = self.me.upgrade().expect("held by whoever asks it");
         let mut request = request;
-        for one in self.opening.watch.waiting(&me).await {
+        for one in self.opening.watch.may_begin(&me, true).await {
             request.prompt = format!("{}\n\n{one}", request.prompt);
         }
-        self.opening.watch.may_begin(&me).await;
         lock(&self.script.asked).push((self.ident.clone(), request.clone()));
         self.interrupted.store(false, Ordering::SeqCst);
         self.working.store(true, Ordering::SeqCst);
         self.says("begins", &request.prompt);
+        self.opening.watch.given(&me);
         let _working = Working(self);
         let takes = lock(&self.script.turns).pop_front();
         let takes = takes.unwrap_or(Takes::Answers(request.prompt, Usage::default()));
@@ -599,10 +599,17 @@ pub struct Heard {
     all: Mutex<Vec<(String, String)>>,
     /// What the next turn is told besides its prompt.
     pub lines: Mutex<Vec<String>>,
+    /// What the turn going was told so, until an agent has it.
+    folded: Mutex<Vec<String>>,
+    /// How many turns an agent was given.
+    pub given: AtomicUsize,
     /// The kind of thing the next of which has it panic.
     pub panics: Mutex<Option<&'static str>>,
     /// The kinds of token the CLI of each session opened counts.
     pub counts: Mutex<Vec<Vec<String>>>,
+    /// The run whose environments are looked at as it says that it changed: their roles are its
+    /// words then.
+    pub looks: Mutex<Option<Weak<dyn Running>>>,
 }
 
 impl Heard {
@@ -625,15 +632,27 @@ impl Watch for Heard {
         self.hears("opened", &about.role);
     }
     fn said(&self, _session: &Arc<dyn AgentSession>, said: &Said) {
+        if said.kind == "ends" {
+            let folded = std::mem::take(&mut *lock(&self.folded));
+            lock(&self.lines).splice(..0, folded);
+        }
         self.hears(&said.kind, &said.text);
     }
     fn closed(&self, session: &Arc<dyn AgentSession>) {
         self.hears("closed", &session.id().unwrap_or_default());
     }
-    async fn waiting(&self, _session: &Arc<dyn AgentSession>) -> Vec<String> {
-        std::mem::take(&mut *lock(&self.lines))
+    async fn may_begin(&self, _session: &Arc<dyn AgentSession>, takes: bool) -> Vec<String> {
+        if !takes {
+            return Vec::new();
+        }
+        let lines = std::mem::take(&mut *lock(&self.lines));
+        lock(&self.folded).clone_from(&lines);
+        lines
     }
-    async fn may_begin(&self, _session: &Arc<dyn AgentSession>) {}
+    fn given(&self, _session: &Arc<dyn AgentSession>) {
+        lock(&self.folded).clear();
+        self.given.fetch_add(1, Ordering::SeqCst);
+    }
 }
 
 impl Told for Heard {
@@ -647,7 +666,10 @@ impl Told for Heard {
         self.hears("printed", text);
     }
     fn changed(&self) {
-        self.hears("changed", "");
+        let run = lock(&self.looks).as_ref().and_then(Weak::upgrade);
+        let envs = run.map(|run| run.envs()).unwrap_or_default();
+        let roles: Vec<_> = envs.into_iter().map(|one| one.role).collect();
+        self.hears("changed", &roles.join(" "));
     }
 }
 
@@ -666,8 +688,8 @@ pub struct FakeClock {
     began: (Instant, SystemTime),
     passed: Mutex<Duration>,
     moved: Notify,
-    /// How long each who waits on it is to wait.
-    waited: Mutex<Vec<Duration>>,
+    /// How long each who waits on it is to wait, and until when.
+    waited: Mutex<Vec<(Duration, Duration)>>,
     /// Whether a wait is over at once, the clock moving on by it.
     pub skips: bool,
 }
@@ -694,9 +716,18 @@ impl FakeClock {
         *lock(&self.passed)
     }
 
-    /// Whether somebody waits on it for just so long.
+    /// Whether somebody waits on it for just so long, and has some of that left.
     pub fn is_waited(&self, lasting: Duration) -> bool {
-        lock(&self.waited).contains(&lasting)
+        self.waiting(lasting) > 0
+    }
+
+    /// How many do.
+    pub fn waiting(&self, lasting: Duration) -> usize {
+        let passed = self.passed();
+        let waited = lock(&self.waited).clone().into_iter();
+        waited
+            .filter(|one| one.0 == lasting && one.1 > passed)
+            .count()
     }
 }
 
@@ -714,7 +745,7 @@ impl Clock for FakeClock {
             return tokio::task::yield_now().await;
         }
         let until = self.passed() + lasting;
-        let _waits = Waits::on(self, lasting);
+        let _waits = Waits::on(self, (lasting, until));
         loop {
             let moved = self.moved.notified();
             if self.passed() >= until {
@@ -726,12 +757,12 @@ impl Clock for FakeClock {
 }
 
 /// One who waits on a clock.
-struct Waits<'a>(&'a FakeClock, Duration);
+struct Waits<'a>(&'a FakeClock, (Duration, Duration));
 
 impl<'a> Waits<'a> {
-    fn on(clock: &'a FakeClock, lasting: Duration) -> Self {
-        lock(&clock.waited).push(lasting);
-        Self(clock, lasting)
+    fn on(clock: &'a FakeClock, one: (Duration, Duration)) -> Self {
+        lock(&clock.waited).push(one);
+        Self(clock, one)
     }
 }
 

@@ -82,7 +82,7 @@ impl Had {
     ) -> Self {
         let root = tempfile::tempdir().unwrap();
         let places = Places::under(root.path());
-        places.ensure_dirs().unwrap();
+        std::fs::create_dir_all(&places.config).unwrap();
         std::fs::write(places.settings_toml(), "chat.titles = false\n").unwrap();
         installs(&places, "talker");
         let owner = Owner {
@@ -185,6 +185,20 @@ fn looks(host: &Host, ago: Duration) -> bool {
     state.alone = state.alone.map(|_| Instant::now() - ago);
     state.folds();
     state.folded
+}
+
+/// REQ-DAEMON-001: on a host of hers no chat is started but by the daemon, with her reach.
+#[tokio::test]
+async fn a_chat_is_started_by_nobody_on_a_host_of_ai_chans() {
+    let agent = FakeAgent::new("Otter", []);
+    let had = Had::with(agent.clone());
+    let hers = had.beside("ai:1");
+    let given = json!({"do": "start", "by": "test", "agent": "talker/m", "task": "hello"});
+    let no = hers.chatted(members(given)).await.map(|_| ()).unwrap_err();
+    let why = "an Ai-chan host has her own conversation";
+    assert_eq!((no.code, no.why.as_str()), (Some(409), why));
+    assert_eq!(hers.status()["state"], "idle");
+    assert_eq!(agent.asked().len(), 0);
 }
 
 /// REQ-DAEMON-032: a chat between turns that nobody looks at folds away, and only then.

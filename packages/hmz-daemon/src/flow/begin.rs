@@ -359,7 +359,7 @@ impl Epic {
         let brings = tokio::spawn(async move {
             let brings = bringing.get_or_init(|| async {
                 let cache = me.installed.places.machine.join("skills");
-                brought(&canonical, &home, &role, &cache)
+                brought(&canonical, &home, &role, &cache, &|line| me.notices(line))
                     .await
                     .map(Arc::new)
             });

@@ -16,7 +16,7 @@ use uuid::Uuid;
 use super::manifest::{FILE, reason};
 use super::names::quoted;
 use super::source::{ARCHIVES, archived, name_of};
-use crate::places::{Places, ensure_private_dir};
+use crate::places::Places;
 
 /// The most files one may hold, and the most bytes they may come to: far beyond any package, and
 /// short of what fills a disk.
@@ -121,7 +121,7 @@ fn unpacked(kept: &Path, path: &Path) -> Result<PathBuf, Fault> {
     if at.is_dir() {
         return Ok(at);
     }
-    ensure_private_dir(kept).map_err(io::Error::other)?;
+    fs::create_dir_all(kept)?;
     let beside = Beside::new(kept);
     fs::create_dir(&beside.0)?;
     match is_zip(path) {

@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 use crate::epic::{
     CHATTED, Event, JOURNAL, MANIFEST, RESUME, SESSIONS, claims, loads, note, picking, predecessor,
     read, recorded, records, session, sessions, strerror, synced, text, unclaimed, where_kept,
+    whole,
 };
 use crate::places::Places;
 use crate::store::artifacts::ARTIFACTS;
@@ -111,8 +112,8 @@ pub(super) fn places(
         }
     };
     here(&kept)?;
-    let io = |why: io::Error| Refused::Bad(unread(arriving.origin, &why));
-    std::fs::create_dir_all(&kept).map_err(io)?;
+    let io = |at: &Path, why: io::Error| Refused::Bad(unread(arriving.origin, &why, at));
+    std::fs::create_dir_all(&kept).map_err(|why| io(&kept, why))?;
     let made = hex::encode(rand::random::<[u8; 4]>());
     let staged = Staged {
         // A name nothing that lists epics reads.
@@ -120,11 +121,13 @@ pub(super) fn places(
         kept: kept.clone(),
     };
     let mut making = std::fs::DirBuilder::new();
-    making.mode(0o700).create(&staged.at).map_err(io)?;
+    let made = making.mode(0o700).create(&staged.at);
+    made.map_err(|why| io(&staged.at, why))?;
     fills(&staged.at).map_err(Refused::Bad)?;
     let epic = staged.at.join(name);
     // What was checked is what landed, whatever else lands under a name this one is taken for.
-    let landed = std::fs::read(epic.join(arriving.kind.record())).map_err(io)?;
+    let record = epic.join(arriving.kind.record());
+    let landed = std::fs::read(&record).map_err(|why| io(&record, why))?;
     if landed != arriving.record {
         let why = format!("{} holds two records", arriving.origin);
         return Err(Refused::Bad(why));
@@ -133,22 +136,23 @@ pub(super) fn places(
     settles(&epic, &staged.at).map_err(Refused::Bad)?;
     let mut into = kept;
     let mut chat = arriving.kind == Kind::Chat;
-    if !chat && was_chat(places, &epic).map_err(io)? {
+    if !chat && was_chat(places, &epic).map_err(|why| io(&epic, why))? {
         // A chat an earlier version kept as an epic is a chat here.
         chat = true;
         into = epics::under(places, Kind::Chat, &workspace);
         here(&into)?;
-        std::fs::create_dir_all(&into).map_err(io)?;
-        std::fs::rename(epic.join(JOURNAL), epic.join(CHATTED)).map_err(io)?;
+        std::fs::create_dir_all(&into).map_err(|why| io(&into, why))?;
+        let renamed = std::fs::rename(&record, epic.join(CHATTED));
+        renamed.map_err(|why| io(&record, why))?;
     }
     let mut said = Map::new();
     said.insert("from".into(), json!(arriving.origin));
     said.insert("head".into(), json!(head(arriving.manifest)));
-    note(&epic, "imported", said).map_err(io)?;
+    note(&epic, "imported", said).map_err(|why| io(&epic, why))?;
     let at = into.join(name);
     if chat {
         here(&into)?;
-        std::fs::rename(&epic, &at).map_err(io)?;
+        std::fs::rename(&epic, &at).map_err(|why| io(&epic, why))?;
         return Ok(at);
     }
     // The epics there are held still meanwhile, as where one is picked up: one that goes on
@@ -157,7 +161,7 @@ pub(super) fn places(
     here(&into)?;
     let source = predecessor(&epic, &into).map_err(Refused::Bad)?;
     let Some(source) = source else {
-        std::fs::rename(&epic, &at).map_err(io)?;
+        std::fs::rename(&epic, &at).map_err(|why| io(&epic, why))?;
         return Ok(at);
     };
     let lasts = || {
@@ -168,8 +172,8 @@ pub(super) fn places(
         }
         synced(&epic)
     };
-    lasts().map_err(io)?;
-    std::fs::rename(&epic, &at).map_err(io)?;
+    lasts().map_err(|why| io(&epic, why))?;
+    std::fs::rename(&epic, &at).map_err(|why| io(&epic, why))?;
     let claimed = synced(&into).and_then(|()| claims(&source, name));
     let Err(why) = claimed else {
         return Ok(at);
@@ -177,7 +181,7 @@ pub(super) fn places(
     // Out of place again, before anything read it as here, where no claim of it was made or
     // may have been.
     if unclaimed(&source, name) && std::fs::rename(&at, &epic).is_ok() {
-        return Err(io(why));
+        return Err(io(&at, why));
     }
     let (why, source) = (strerror(&why), name_of(&source));
     Err(Refused::Bad(format!(
@@ -186,8 +190,17 @@ pub(super) fn places(
     )))
 }
 
-pub(super) fn unread(source: &str, why: &io::Error) -> String {
-    format!("{source} could not be imported: {}", strerror(why))
+/// Why what came from `source` is not here, for want of the file at `at`.
+pub(super) fn unread(source: &str, why: &io::Error, at: &Path) -> String {
+    format!("{source} could not be imported: {}", whole(why, at))
+}
+
+/// The same, of a directory whose files cannot all be listed.
+pub(super) fn unwalked(source: &str, why: walkdir::Error, under: &Path) -> String {
+    let at = why.path().unwrap_or(under).to_owned();
+    let said = why.to_string();
+    let why = why.into_io_error();
+    unread(source, &why.unwrap_or_else(|| io::Error::other(said)), &at)
 }
 
 /// The directory an epic is made in, gone once it is in place, or is not to be.
@@ -229,7 +242,7 @@ fn workspace(name: &str, record: &[u8]) -> Result<String, String> {
 fn rehomed(epic: &Path) -> Result<(), String> {
     for record in records(epic) {
         let name = name_of(&record);
-        let unread = |why: io::Error| unread(&name, &why);
+        let unread = |why: io::Error| unread(&name, &why, &record);
         let said = std::fs::read(&record).map_err(unread)?;
         let said = String::from_utf8_lossy(&said);
         // What a run killed as it wrote left at the end is no line, and is not kept as one.
@@ -281,13 +294,13 @@ fn placeable(record: &str, said: &Event, place: &str) -> Result<(), String> {
 /// kept.
 fn settles(epic: &Path, beside: &Path) -> Result<(), String> {
     let name = name_of(epic);
-    let unread = |why: io::Error| unread(&name, &why);
+    let unread = |why: io::Error, at: &Path| unread(&name, &why, at);
     let staged = epic.join(SESSIONS);
     if !staged.is_dir() {
         return Ok(());
     }
     let filed = beside.join(format!(".{SESSIONS}"));
-    std::fs::rename(&staged, &filed).map_err(unread)?;
+    std::fs::rename(&staged, &filed).map_err(|why| unread(why, &staged))?;
     for one in sessions(epic).0 {
         let source = filed.join(&one.name);
         let target = where_kept(epic, &one);
@@ -295,7 +308,7 @@ fn settles(epic: &Path, beside: &Path) -> Result<(), String> {
             continue;
         }
         for found in walkdir::WalkDir::new(&source).sort_by_file_name() {
-            let found = found.map_err(|why| unread(why.into()))?;
+            let found = found.map_err(|why| unwalked(&name, why, &source))?;
             if !found.file_type().is_file() {
                 continue;
             }
@@ -303,7 +316,7 @@ fn settles(epic: &Path, beside: &Path) -> Result<(), String> {
             let at = target.join(under);
             let made = at.parent().map_or(Ok(()), std::fs::create_dir_all);
             made.and_then(|()| std::fs::rename(found.path(), &at))
-                .map_err(unread)?;
+                .map_err(|why| unread(why, found.path()))?;
         }
     }
     Ok(())

@@ -27,9 +27,9 @@ use crate::epic::Making;
 use crate::flow::Workers;
 use crate::harness::Harnesses;
 use crate::host::Host;
-use crate::hosts::{holding, recorded};
+use crate::hosts::{holding, recorded, whose};
 use crate::lifecycle::{logs, telemetry};
-use crate::places::{Places, atomic_write, ensure_own_dir, ensure_private_dir};
+use crate::places::{Places, atomic_write};
 use crate::plugins::drivers::Drivers;
 use crate::rpc::PROTOCOL_VERSION;
 use crate::run::epic::Epics;
@@ -130,8 +130,7 @@ pub async fn holds(workspace: &Path, slot: &str, ready: impl FnOnce()) -> anyhow
     let places = Places::resolve();
     let named = workspace.to_string_lossy().into_owned();
     let record = places.host_record(&named, slot);
-    ensure_own_dir(&places.machine)?;
-    ensure_private_dir(&places.machine.join("hosts"))?;
+    places.ensure_dirs()?;
     let Some(held) = holding(&record)? else {
         let pid = &recorded(&record)["pid"];
         let pid = if pid.is_null() {
@@ -206,7 +205,8 @@ async fn carries(
     telemetry::start(places);
     // One process of each driver, whether for a turn or to say what it is, until this one ends.
     let drivers = Drivers::of(owner, None);
-    let shelf = Shelf::new(places, drivers.clone());
+    let workers = Arc::new(Workers::of(&whose(record)));
+    let shelf = Shelf::new(places, drivers.clone(), workers.clone());
     let harnesses = Harnesses::new(places.clone(), drivers.clone(), shelf.means());
     let env_owner = hmz_wire::env::Owner {
         pid: std::process::id().into(),
@@ -222,7 +222,6 @@ async fn carries(
         records: Arc::new(Making(places.clone())),
         clock: Arc::new(SystemClock),
     };
-    let workers = shelf.workers.clone();
     let backups = Backups::of(places, drivers.clone());
     let runs = Runner {
         places: places.clone(),

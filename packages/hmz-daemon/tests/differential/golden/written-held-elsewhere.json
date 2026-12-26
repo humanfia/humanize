@@ -285,7 +285,7 @@
       "manifest.json"
      ],
      "humanize": "0.0.0",
-     "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+     "machine": "<machine>-with-glibc2.43",
      "made": "<time>",
      "python": "<version>",
      "redacted": [
@@ -924,7 +924,7 @@
       "manifest.json"
      ],
      "humanize": "0.0.0",
-     "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+     "machine": "<machine>-with-glibc2.43",
      "made": "<time>",
      "python": "<version>",
      "redacted": [

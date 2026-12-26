@@ -67,7 +67,7 @@ Each folder has a settings dialog of its own, **Workspace settings**. Open it fr
 
 Open **Setup** to see what a folder remembers: its **Default flow**, and every flow **Configured** there. Press **Forget** and confirm to erase how every flow was set up in that folder. If the folder has no epics or chats, it also leaves the folder list.
 
-Under **Host status**, Setup shows each host the daemon holds for the folder, as `hmz host list` would: its slot (for a host other than the folder's own), its process id, when it started, the clients attached, and whether it holds an epic, a chat or nothing. With no host it says `No host runs for this folder.`; opening the page never starts one. To detach the clients or close the hosts, use **Let clients go** or **Stop host** in the folder's menu.
+Under **Host status**, Setup shows each host the daemon holds for the folder: its slot (for a host other than the folder's own), its process id, when it started, the clients attached, and whether it holds an epic, a chat or nothing. With no host it says `No host runs for this folder.`; opening the page never starts one. To detach the clients or close the hosts, use **Let clients go** or **Stop host** in the folder's menu.
 
 ![Pressing Forget on the Setup page, confirming, and the page answering Forgotten](/shots/user-settings-forget.svg)
 
@@ -135,17 +135,17 @@ Open `/settings workspace` to manage the directory `hmz` was started in.
 
 ## From the command line
 
-`hmz settings` reads and writes the same settings through the daemon, for scripts and agents.
+`hmz config` reads and writes the same settings through the daemon, for scripts and agents.
 
 ```sh
-hmz settings get                      # every setting, one per line
-hmz settings get details              # one value
-hmz settings set details on           # prints Saved.
-hmz settings set chat claude/claude-opus-4-1 -w ~/project
-hmz settings forget -w ~/project      # Forgotten. or Nothing to forget.
+hmz config get                      # every setting, one per line
+hmz config get details              # one value
+hmz config set details on           # prints Saved.
+hmz config set chat claude/claude-opus-4-1 -w ~/project
+hmz config forget -w ~/project      # Forgotten. or Nothing to forget.
 ```
 
-Add `--json` for one JSON object. `hmz settings set --help` lists every setting it writes, including listeners, STUN and TURN servers and [backup targets](backups.md). See the [CLI reference](../reference/cli.md#hmz-config).
+Add `--json` for one JSON object. `hmz config set --help` lists every setting it writes, including listeners, STUN and TURN servers and [backup targets](backups.md). See the [CLI reference](../reference/cli.md#hmz-config).
 
 ## Where settings are kept
 
@@ -156,7 +156,7 @@ Add `--json` for one JSON object. `hmz settings set --help` lists every setting 
 ## Good to know
 
 - Once **Error reports** is set to **On** or **Off**, you cannot return it to **Not set**.
-- No environment variable overrides the saved error-report choice. Settings Humanize has no page for, such as `releases`, `prices`, `strict_cost_caps`, `watchdog` or `name`, are edited by hand in [settings.toml](../reference/settings.md).
+- No environment variable overrides the saved error-report choice. Settings Humanize has no page for, such as `releases`, `prices`, `strict_cost_caps`, `watchdog` or `name`, are edited by hand in [settings.toml](../reference/settings.md). If a slip leaves the file unreadable, Humanize runs on its defaults and refuses to save any setting, naming the file, until you correct or remove it.
 - In the terminal, saving `Forget` at the same time as a changed `Default agent` forgets both and does not write the agent.
 - Forgetting a folder keeps its chats, epics, and files intact.
 - An older address of a folder's page in Settings, such as `#/settings/workspace`, opens that folder's Workspace settings. An address with `daemon=<name>` in its query switches the whole app to that daemon.

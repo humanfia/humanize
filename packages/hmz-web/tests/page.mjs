@@ -42,6 +42,7 @@ class El extends EventTarget {
     return {
       contains: (name) => has().includes(name),
       add: (...names) => this.setAttribute('class', [...new Set([...has(), ...names])].join(' ')),
+      toggle: (name, on = !has().includes(name)) => this.setAttribute('class', [...has().filter((one) => one !== name), ...(on ? [name] : [])].join(' ')),
     }
   }
   append(...kids) {
@@ -68,6 +69,16 @@ class El extends EventTarget {
   replaceChildren(...kids) {
     for (const kid of [...this.kids]) kid.remove()
     this.append(...kids)
+  }
+  get lastChild() {
+    return this.kids.at(-1) ?? null
+  }
+  /** What a text says, which is what no element does. */
+  get nodeValue() {
+    return this.tagName === '#TEXT' ? this.text : null
+  }
+  set nodeValue(said) {
+    if (this.tagName === '#TEXT') this.text = String(said)
   }
   get textContent() {
     return this.text + this.kids.map((kid) => kid.textContent).join('')
@@ -148,6 +159,7 @@ export function page() {
       createElementNS: (_, tag) => new El(tag),
       createTextNode: (text) => new El('#text', text),
       querySelector: (selector) => body.querySelector(selector),
+      querySelectorAll: (selector) => body.querySelectorAll(selector),
     }),
     matchMedia: () => Object.assign(new EventTarget(), { matches: false }),
     requestAnimationFrame: (fn) => setTimeout(fn, 0),

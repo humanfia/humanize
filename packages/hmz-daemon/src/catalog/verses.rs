@@ -11,12 +11,14 @@ use super::download::download;
 use super::git;
 use super::index::tags;
 use super::installing::STALE;
-use super::manifest::{FILE, Flowverse as Described, Manifest, read, reason};
+use super::manifest::{FILE, Flowverse as Described, Manifest, read};
 use super::names::{LOCAL, MINE, OFFICIAL, USER, check_name, is_name, plain, quoted, tilded};
-use super::placing::{Holding, Turn};
+use super::placing::{Holding, Turn, private, unmoved};
 use super::program::{cancelled, during};
 use super::scan::Skipped;
 use super::source::{Source, archived, expanded, kept_at, located, name_of, stem};
+use crate::epic::whole;
+use crate::lifecycle::logs;
 
 /// Humanize's own flowverse, listed whether or not it was ever fetched.
 const OFFICIAL_URL: &str = "git+https://github.com/humanfia/flowverse";
@@ -247,7 +249,8 @@ impl Catalog {
         }
     }
 
-    /// Why one lists nothing, or "" where nothing is wrong: one not fetched yet has nothing wrong.
+    /// Why one lists nothing, or "" where nothing is wrong: one not fetched yet has nothing wrong
+    /// but where the user's git may not fetch it.
     pub fn problem(&self, one: &Flowverse) -> String {
         if one.is_mine() {
             return String::new();
@@ -259,7 +262,10 @@ impl Catalog {
             return format!("there is nothing at {}", one.at.display());
         }
         if !one.fetched {
-            return String::new();
+            return match &one.source {
+                Some(Source::Git(of)) => git::unreachable(&of.url).unwrap_or_default(),
+                _ => String::new(),
+            };
         }
         self.described(one).err().unwrap_or_default()
     }
@@ -352,18 +358,30 @@ impl Catalog {
         }
     }
 
-    /// Fetches every flowverse, but for one whose clone somebody changed, which nobody asked to
-    /// have taken back. One that cannot be reached stays as it is, and so does what was known of
-    /// the repositories its refs name. Nobody waits for it: one that somebody fetches or removes
-    /// meanwhile is left to them.
+    /// Fetches every flowverse, but for one whose clone somebody changed, or may have, which nobody
+    /// asked to have taken back: that is logged. One that cannot be reached stays as it is, and so
+    /// does what was known of the repositories its refs name. Nobody waits for it: one that
+    /// somebody fetches or removes meanwhile is left to them. What stays so until its user sees to
+    /// it is logged.
     pub fn fetch_every(&self) {
         for one in self.flowverses() {
-            let changed = one.fetched && one.kind() == "git" && !git::is_untouched(&one.at);
-            if one.source.is_some() && !changed {
-                let _ = during(cancelled().child_token(), || {
+            if one.fetched && one.kind() == "git" && !git::is_untouched(&one.at) {
+                logs(format_args!(
+                    "{} is not fetched as the daemon starts: something may have been changed or \
+                     committed in {}, which fetching it by hand takes back",
+                    one.name,
+                    one.at.display()
+                ));
+                continue;
+            }
+            if one.source.is_some() {
+                let done = during(cancelled().child_token(), || {
                     let turn = Turn::unasked(&self.kept(&one.name))?;
                     self.takes(&one.name, turn, tags::renews)
                 });
+                if let Some(why) = done.err().filter(|why| git::is_sent_on(why)) {
+                    logs(format_args!("{} was not fetched: {why}", one.name));
+                }
             }
         }
     }
@@ -387,8 +405,7 @@ impl Catalog {
             };
             match fs::remove_file(&file) {
                 Err(why) if why.kind() != io::ErrorKind::NotFound => {
-                    let why = reason(&why);
-                    return Err(format!("{} could not be removed: {why}", file.display()));
+                    return Err(whole(&why, &file));
                 }
                 // What else is in its directory is somebody's own.
                 _ => drop(fs::remove_dir(by)),
@@ -404,8 +421,8 @@ impl Catalog {
 /// Moves a directory out of its place in one rename, and only then takes it away.
 pub fn away(place: &Path) -> Result<(), String> {
     let holding = Holding::beside(place, STALE)?;
-    fs::rename(place, holding.0.join("gone"))
-        .map_err(|why| format!("{} could not be removed: {}", place.display(), reason(&why)))
+    let gone = holding.0.join("gone");
+    fs::rename(place, &gone).map_err(|why| unmoved(&why, place, &gone))
 }
 
 /// Writes a ref to a flowverse, whole or not at all.
@@ -415,10 +432,11 @@ fn refers(by: &Path, url: &str) -> Result<(), String> {
     let url = toml_edit::Value::from(url);
     let text =
         format!("format = \"0\"\ntype = \"ref\"\n\n[ref]\nof = \"flowverse\"\nurl = {url}\n");
-    fs::create_dir(&made)
-        .and_then(|()| fs::write(made.join(FILE), text))
-        .and_then(|()| fs::rename(&made, by))
-        .map_err(|why| format!("{} could not be written: {}", by.display(), reason(&why)))
+    let file = made.join(FILE);
+    // Its user's alone: a URL may say how to sign in.
+    private(&made)?;
+    fs::write(&file, text).map_err(|why| whole(&why, &file))?;
+    fs::rename(&made, by).map_err(|why| unmoved(&why, &made, by))
 }
 
 /// Every directory directly inside one that is not hidden, by name.

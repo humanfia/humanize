@@ -477,21 +477,35 @@ mod tests {
         assert_eq!(left.count(), 2, "nothing is left beside it");
     }
 
+    /// What takes nothing that is written to it, as a file of a full disk, and what it says.
+    #[cfg(target_os = "linux")]
+    fn full() -> (File, &'static str) {
+        let full = OpenOptions::new().append(true).open("/dev/full").unwrap();
+        (full, "No space left on device")
+    }
+
+    /// A Mac has no such file, and refuses what is written to a pipe nobody reads.
+    #[cfg(target_os = "macos")]
+    fn full() -> (File, &'static str) {
+        (nix::unistd::pipe().unwrap().1.into(), "Broken pipe")
+    }
+
     /// REQ-FLOW-023: a journal that cannot be written.
     #[tokio::test]
     async fn a_journal_that_cannot_be_written_is_put_aside_and_says_so() {
         let at = tempfile::tempdir().unwrap();
         let journal = Journal::open(at.path(), None).unwrap();
         journal.set(1, "n", "3").unwrap();
-        let full = OpenOptions::new().append(true).open("/dev/full").unwrap();
+        let (full, how) = full();
         lock(&journal.writing).file = Some(full);
         for _ in 0..2 {
             let why = journal.set(1, "n", "4").unwrap_err();
             assert_eq!(why.kind, "FlowRuntimeError");
             assert_eq!(
                 why.message,
-                "the run's progress is kept no more: its journal could not be written (No space \
-                 left on device)"
+                format!(
+                    "the run's progress is kept no more: its journal could not be written ({how})"
+                )
             );
         }
         assert!(!journal.path.exists());

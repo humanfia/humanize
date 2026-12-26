@@ -171,6 +171,13 @@ impl Talk {
         });
     }
 
+    /// Notes that an agent has the prompt of the round going, which is said once.
+    pub fn given(&self) {
+        if self.flight().is_some_and(|flight| flight.hears()) {
+            self.opening.watch.given(&self.me());
+        }
+    }
+
     /// Says a step of a recovery to whoever follows it.
     pub fn narrates(&self, text: impl Into<String>) {
         self.tells("notice", text);
@@ -299,6 +306,8 @@ impl Talk {
             if fenced && !lock(&self.state).fenced.insert(event.text.clone()) {
                 return;
             }
+        } else {
+            self.given();
         }
         self.says(&Said {
             kind: event.kind.as_str().to_owned(),
@@ -309,6 +318,7 @@ impl Talk {
     }
 
     pub fn charged(&self, charge: Charge) {
+        self.given();
         if self.meter.charged(charge).is_some()
             && let Some(flight) = self.flight()
         {
@@ -380,13 +390,8 @@ impl Talk {
         if flight.is_interrupted() {
             return Err(interrupted());
         }
-        let said = said?;
-        if request.output_schema.is_none() {
-            return Ok(Answer::Text(said));
-        }
-        // Whoever asked checks it against the schema: what is no JSON is its text, which fits none.
-        let value = serde_json::from_str(&said);
-        Ok(value.map_or(Answer::Text(said), Answer::Value))
+        // One to a schema too: whoever asked for it reads the value out of it.
+        said.map(Answer::Text)
     }
 
     fn steerable(&self) -> Result<(), Failure> {

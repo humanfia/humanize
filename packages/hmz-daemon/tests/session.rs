@@ -23,7 +23,7 @@ fn local(env: &IsolatedEnv) -> RpcClient {
 
 /// A daemon whose Python says it is none once the pipe given with it is let go of, and so
 /// `machines.drivers` is answered no sooner. It is started as often as it is looked for.
-fn slow(env: &IsolatedEnv) -> (DaemonGuard, PathBuf) {
+fn slow(env: &IsolatedEnv) -> (Slow, PathBuf) {
     let (python, waits) = (env.tmp.path().join("python3"), env.tmp.path().join("waits"));
     nix::unistd::mkfifo(&waits, nix::sys::stat::Mode::S_IRWXU).unwrap();
     let text = format!("#!/bin/sh\nread -r _ < '{}'\nexit 1\n", waits.display());
@@ -35,7 +35,23 @@ fn slow(env: &IsolatedEnv) -> (DaemonGuard, PathBuf) {
         command.stdout(Stdio::null()).stderr(Stdio::null());
         command
     };
-    (started(env, child), waits)
+    let daemon = started(env, child);
+    (Slow(daemon, waits.clone()), waits)
+}
+
+/// A daemon whose Python may be waiting still as the test ends.
+struct Slow(DaemonGuard, PathBuf);
+
+impl Drop for Slow {
+    fn drop(&mut self) {
+        self.0.kill();
+        // Opened and closed, the pipe has come to its end for whoever reads it, if anybody does.
+        let mut pipe = File::options();
+        let _ = pipe
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(&self.1);
+    }
 }
 
 /// Opens a pipe once somebody reads it, who waits until it is written to and closed.
@@ -391,6 +407,34 @@ fn req_daemon_003_a_repeat_waits_for_the_first_and_can_be_given_up() {
     assert_eq!(&held["phone"]["secret"], secret);
 }
 
+/// REQ-DAEMON-003: a write whose client left before it was answered ends all the same, and is what
+/// that client is answered with as it comes back and repeats it.
+#[test]
+fn req_daemon_003_a_write_goes_on_without_its_client() {
+    let env = IsolatedEnv::new();
+    let at = env.data.join("hmz").join("secrets.json");
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    nix::unistd::mkfifo(&at, nix::sys::stat::Mode::S_IRWXU).unwrap();
+    let _daemon = env.spawn_foreground();
+    let mut first = local(&env);
+    let mut again = local(&env);
+    let made = json!({"name": "phone", "idem": "once"});
+    first.send_raw(&request("made", "secrets.generate", made.clone()));
+    let mut secrets = read_by_now(&at);
+    drop(first);
+    // Long enough for it to be seen to have left.
+    std::thread::sleep(Duration::from_millis(300));
+    again.send_raw(&request("again", "secrets.generate", made));
+    secrets.write_all(b"{}").unwrap();
+    drop(secrets);
+    let again = again.read_json();
+    let secret = &again["result"]["secret"];
+    assert!(secret.is_string(), "{again}");
+    let held = std::fs::read_to_string(&at).unwrap();
+    let held: Value = serde_json::from_str(&held).unwrap();
+    assert_eq!(&held["phone"]["secret"], secret);
+}
+
 /// asyncapi.yaml, `session`: a machine directory the daemon can no longer be named by is an
 /// unforeseen failure to whatever asks, -32603 with the whole of why.
 #[test]
@@ -420,7 +464,8 @@ fn a_daemon_that_cannot_be_named_says_the_whole_of_why() {
     refused(&mut others[2], why);
 }
 
-/// The same where its name cannot be written down: it says what was being written.
+/// The same where its name cannot be written down: it says what was being written. On Linux alone
+/// one process sets how much another may write.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_daemon_whose_name_cannot_be_written_says_to_what() {
@@ -523,6 +568,7 @@ fn req_daemon_003_what_a_key_is_kept_with() {
 
 /// Lets no file a daemon writes grow past so many bytes from now on, as a disk that is full; or
 /// lets it write again.
+/// On Linux alone one process sets that of another.
 #[cfg(target_os = "linux")]
 fn has_room_for(daemon: &DaemonGuard, bytes: libc::rlim_t) {
     let room = libc::rlimit {
@@ -721,11 +767,11 @@ fn a_daemon_is_named_by_its_store_and_its_machine_directory() {
     std::fs::remove_dir_all(env.runtime().join("hmz")).unwrap();
 }
 
-/// effects.yaml: the directories of a daemon, those of its home and the machine's, are for its
-/// user alone however few modes are masked, and so is the name of the machine directory, which
-/// is left with nothing beside it.
+/// The directory of a daemon's state it makes, the machine's and the one of its hosts are for its
+/// user alone however few modes are masked, and so is the name of the machine directory, which is
+/// left with nothing beside it.
 #[test]
-fn every_directory_of_a_daemon_is_private() {
+fn every_directory_a_daemon_starts_with_is_private() {
     use std::os::unix::process::CommandExt;
     let env = IsolatedEnv::new();
     let user = nix::unistd::getuid();
@@ -752,9 +798,7 @@ fn every_directory_of_a_daemon_is_private() {
         daemon.comes_up(&at);
         assert!(RpcClient::connect(&at).hello().get("result").is_some());
         let mode = |at: &Path| std::fs::metadata(at).unwrap().permissions().mode() & 0o777;
-        let of_home = [&env.config, &env.data, &env.state].map(|one| one.join("hmz"));
-        let hosts = machine.join("hosts");
-        for one in of_home.iter().chain([&machine, &hosts]) {
+        for one in [&env.state.join("hmz"), &machine, &machine.join("hosts")] {
             assert_eq!(mode(one), 0o700, "{}", one.display());
         }
         let name = machine.join("name");

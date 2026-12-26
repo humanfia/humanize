@@ -331,14 +331,19 @@ def test_what_a_failed_attempt_says_it_spent_is_charged(
 
 
 #: A CLI held open over a stream that reports a request as it lands and then goes, as its
-#: prompt says: having said nothing more, having said in a failure what the try cost, or
-#: having said nothing at all.
+#: prompt says: having said nothing more, having settled an answer before it, having failed
+#: with or without what the try cost, or having said nothing at all.
 LEAVING = r"""
 for line in sys.stdin:
     prompt = json.loads(line)["prompt"]
     note(prompt)
+    if prompt == "answered":
+        out({"kind": "answers", "text": "first", "spent": {"output": 7}})
     if prompt != "silent":
         out({"kind": "spends", "text": "", "spent": {"output": 5}})
+    if prompt == "unsaid":
+        out({"kind": "failed", "text": "it could not", "spent": {}})
+        continue
     if prompt == "said":
         out({"kind": "failed", "text": "it could not", "spent": {"output": 5}})
         continue
@@ -356,6 +361,12 @@ class _Leaving(_Streamed):
         if json.loads(line)["kind"] == "spends":
             self._spends(Usage(json.loads(line)["spent"]), model="model")
             return
+        if json.loads(line)["kind"] == "answers":
+            spent = Usage(json.loads(line)["spent"])
+            self._tells_answer(
+                Event(kind="result", text="first", tokens={"model": 7}, spent=spent)
+            )
+            return
         yield from super()._read(line)
 
 
@@ -367,7 +378,14 @@ class LeavingAgent(AgentBase):
 
 
 @pytest.mark.parametrize(
-    ("prompt", "exact"), [("gone", False), ("said", True), ("silent", True)]
+    ("prompt", "exact"),
+    [
+        ("gone", False),
+        ("answered", False),
+        ("unsaid", False),
+        ("said", True),
+        ("silent", True),
+    ],
 )
 def test_a_try_gone_before_it_said_what_it_spent_is_not_charged_exactly(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prompt: str, exact: bool

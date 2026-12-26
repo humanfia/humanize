@@ -71,7 +71,8 @@ fn put(at: &Path, text: &str) {
 fn flow(at: &Path, id: &str) {
     let text = format!(
         "format = \"0\"\ntype = \"flow\"\nid = \"{id}\"\nname = \"The {id}\"\n\
-         [entries.main]\nfunction = \"__init__:main\"\n"
+         [entries.main]\nfunction = \"__init__:main\"\nname = \"Review\"\n\
+         description = \"Reviews\"\n"
     );
     put(&at.join("hmz.toml"), &text);
 }
@@ -146,11 +147,63 @@ fn req_daemon_042_the_newest_release_is_installed_where_none_is_named() {
     let said = install("v1.2.0");
     let update = json!({ "flow": "@theirs/x", "from": "v1.2.0", "to": "v1.10.0" });
     assert_eq!(said["updates"], json!([update]));
+    // Each entry point is told of as it says of itself.
+    let listed = client.does("flowverses.get", json!({ "name": "theirs" }));
+    let entry = json!({ "key": "main", "name": "Review", "description": "Reviews" });
+    assert_eq!(listed["flows"][0]["entries"], json!([entry]));
     let said = client.does("flowverses.uninstall", json!({ "flow": "@theirs/x" }));
     assert_eq!(
         (&said["said"], &said["installed"]),
         (&json!("uninstalled @theirs/x"), &json!([]))
     );
+    assert!(!at.exists());
+}
+
+/// REQ-DAEMON-042: where nothing can be written what is installed stays, and is told of as the
+/// system says it.
+#[test]
+fn req_daemon_042_what_cannot_be_written_leaves_what_was_there() {
+    use std::os::unix::fs::PermissionsExt;
+    if nix::unistd::geteuid().is_root() {
+        return; // Who may write everywhere.
+    }
+    let home = Home::new();
+    let at = home.pointing(&["v1.0.0", "v2.0.0"]);
+    let within = at.parent().unwrap();
+    let mut client = home.client();
+    let mut asks = |method: &str, version: Option<&str>| {
+        let mut given = json!({ "flow": "@theirs/x" });
+        if let Some(version) = version {
+            given["version"] = version.into();
+        }
+        client.call(method, given)
+    };
+    assert!(
+        asks("flowverses.install", Some("v1.0.0"))
+            .get("result")
+            .is_some()
+    );
+    let may = |mode| {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(within, mode).unwrap();
+    };
+    may(0o555);
+    let begins = format!("[Errno 13] Permission denied: '{}/.x.", within.display());
+    for (method, version) in [
+        ("flowverses.install", Some("v2.0.0")),
+        ("flowverses.uninstall", None),
+    ] {
+        let said = asks(method, version);
+        let message = said["error"]["message"].as_str().unwrap();
+        assert!(message.starts_with(&begins), "{message}");
+        let held = std::fs::read_to_string(at.join("version")).unwrap();
+        assert_eq!(
+            (said["error"]["code"].as_i64(), &*held),
+            (Some(400), "v1.0.0")
+        );
+    }
+    may(0o755);
+    assert!(asks("flowverses.uninstall", None).get("result").is_some());
     assert!(!at.exists());
 }
 

@@ -63,6 +63,22 @@ def _run(argv: list[str]) -> int:
 
 
 def _probe_local() -> dict[str, Any]:
+    """How this machine's controller stands: one that does not answer is not running."""
+    try:
+        return _probed()
+    except TimeoutError:
+        from hmz.cli._internal import where
+
+        at = where.at() / where.SOCKET
+        return {"running": False, "pid": None, "socket": str(at), "version": None}
+
+
+def _probed() -> dict[str, Any]:
+    """The same.
+
+    Raises:
+      TimeoutError: If it is there and does not answer in time.
+    """
     from hmz.cli._internal import where
 
     at = where.at()
@@ -73,6 +89,9 @@ def _probe_local() -> dict[str, Any]:
         try:
             where.connects(at, 1.0).close()
             running = True
+        except (BlockingIOError, TimeoutError) as why:
+            # Linux does not wait for one that takes no more connections: it is told at once.
+            raise TimeoutError from why
         except OSError:
             running = False
     return {
@@ -81,6 +100,14 @@ def _probe_local() -> dict[str, Any]:
         "socket": str(at / where.SOCKET),
         "version": info.get("version") if running else None,
     }
+
+
+def _is_there() -> bool:
+    """Whether this machine's controller has yet to stop, whether or not it answers."""
+    try:
+        return bool(_probed()["running"])
+    except TimeoutError:
+        return True
 
 
 def _status(argv: list[str]) -> int:
@@ -121,45 +148,33 @@ def _stop(argv: list[str]) -> int:
     parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")
     args = parser.parse_args(argv)
 
-    state = _probe_local()
-    if not state["running"] or not isinstance(state["pid"], int):
+    def fails(status: int, code: int, message: str) -> int:
         if args.json:
-            print(
-                json.dumps(
-                    {
-                        "error": {
-                            "code": 503,
-                            "message": "local controller is not running",
-                        }
-                    },
-                    ensure_ascii=False,
-                )
-            )
+            error = {"code": code, "message": message}
+            print(json.dumps({"error": error}, ensure_ascii=False))
         else:
-            print("hmz ctl stop: local controller is not running", file=sys.stderr)
-        return UNREACHED
+            print(f"hmz ctl stop: {message}", file=sys.stderr)
+        return status
 
+    try:
+        state = _probed()
+    except TimeoutError:
+        return fails(UNREACHED, 504, "local controller did not respond in time")
     pid = state["pid"]
+    if not isinstance(pid, int):
+        return fails(REFUSED, 0, "local controller is not running")
     try:
         os.kill(pid, signal.SIGTERM)
     except ProcessLookupError:
         pass
     except OSError as why:
-        if args.json:
-            print(
-                json.dumps(
-                    {"error": {"code": 500, "message": str(why)}},
-                    ensure_ascii=False,
-                )
-            )
-        else:
-            print(f"hmz ctl stop: {why}", file=sys.stderr)
-        return REFUSED
+        return fails(REFUSED, 500, str(why))
 
     deadline = time.monotonic() + 5.0
-    while time.monotonic() < deadline:
-        if not _probe_local()["running"]:
-            break
+    while _is_there():
+        if time.monotonic() > deadline:
+            message = f"local controller (pid {pid}) did not stop in time"
+            return fails(UNREACHED, 504, message)
         time.sleep(0.1)
 
     if args.json:

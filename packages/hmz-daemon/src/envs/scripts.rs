@@ -181,6 +181,7 @@ rm -rf -- "$gone"
 pub const SNAPSHOT: &str = concat!(
     to_top!(),
     r#"
+export $shut
 ref=refs/hmz/snapshots/$1
 $git check-ref-format "$ref" || { echo "$1 is not a name git keeps a ref under" >&2; exit 2; }
 export GIT_AUTHOR_NAME=humanize GIT_AUTHOR_EMAIL=humanize@localhost \
@@ -230,6 +231,7 @@ pub const REWIND: &str = concat!(to_top!(), include_str!("rewind.sh"));
 pub const SNAPSHOTS: &str = concat!(
     to_top!(),
     r#"
+export $shut
 $git for-each-ref --sort=committerdate --format='%(refname)' refs/hmz/snapshots/
 "#
 );

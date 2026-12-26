@@ -231,6 +231,11 @@ fn req_daemon_006_what_is_no_machine_is_refused() {
             "the workdir 'here' must be absolute or under ~/",
         ),
         (
+            json!({ "workdir": "~x" }),
+            400,
+            "the workdir '~x' must be absolute or under ~/",
+        ),
+        (
             json!({ "workdir": "/a\"b" }),
             400,
             "the workdir '/a\"b' cannot contain newlines or quotes",
@@ -257,6 +262,25 @@ fn req_daemon_006_what_is_no_machine_is_refused() {
         json!({ "driver": "ssh", "name": "lab", "config": { "host": "x" }, "replace": true }),
     );
     assert_eq!(replaced["machines"][0]["config"], json!({ "host": "x" }));
+}
+
+/// openrpc.json `machines.set`: "what is left out is the Config's default", and so is a config
+/// itself: a machine is replaced by what is said of it now, and keeps nothing it had.
+#[test]
+fn req_daemon_006_a_machine_replaced_keeps_no_setting() {
+    let mut lab = lab(HAND);
+    let easy = lab.env.env_driver("easy").join("env_driver.py");
+    let program = std::fs::read_to_string(&easy).unwrap();
+    let program = program.replace("if not config.get(\"host\"):", "if False:");
+    std::fs::write(&easy, program).unwrap();
+    let mut one = json!({ "driver": "easy", "name": "x", "config": { "host": "h" } });
+    let made = lab.client.does("machines.set", one.clone());
+    assert_eq!(made["machines"][0]["config"], json!({ "host": "h" }));
+    one.as_object_mut().unwrap().remove("config");
+    one["replace"] = json!(true);
+    let replaced = lab.client.does("machines.set", one);
+    assert_eq!(replaced["machines"][0]["config"], json!({}));
+    assert!(!lab.kept().contains("host = \"h\""), "{}", lab.kept());
 }
 
 /// REQ-DAEMON-006: a machine sent back as it was shown is the one there was, whatever its numbers.
@@ -583,12 +607,45 @@ fn req_daemon_008_machines_are_discovered() {
     assert_eq!(lab.refused("machines.discover", nope), (503, why.into()));
 }
 
+/// REQ-DAEMON-008: a driver that is only a source of the workspace is none that is used, which is
+/// said with how it is installed.
+#[test]
+fn req_daemon_008_a_driver_not_installed_says_how_it_is() {
+    let mut lab = lab("[machines.mine.box]\n");
+    let sources = lab.env.workspace.join(".hmz/envdrivers");
+    std::fs::create_dir_all(&sources).unwrap();
+    let source = sources.join("mine");
+    std::fs::rename(lab.env.env_driver("mine"), &source).unwrap();
+    let why = format!(
+        "mine runs only from an installed copy. Install or refresh it with hmz driver env install \
+         {}",
+        source.canonicalize().unwrap().display()
+    );
+    let none = "there is no env driver mine";
+    let box_ = json!({ "driver": "mine", "name": "box" });
+    let here = json!({ "driver": "mine", "name": "box", "workspace": lab.env.workspace });
+    for method in ["machines.check", "runtimes.check"] {
+        assert_eq!(lab.client.does(method, box_.clone())["said"], none);
+        assert_eq!(lab.client.does(method, here.clone())["said"], why);
+    }
+    let mut described = here.clone();
+    described["config"] = json!({});
+    assert_eq!(lab.refused("machines.set", described), (400, why.clone()));
+    let looked = format!("The mine driver could not look: {why}");
+    let here = json!({ "driver": "mine", "workspace": lab.env.workspace });
+    assert_eq!(lab.refused("machines.discover", here), (503, looked));
+}
+
 /// REQ-DAEMON-008: every driver is described, one that cannot be started saying why.
 #[test]
 fn req_daemon_008_drivers_are_described() {
     let mut lab = lab("");
     let broken = lab.env.env_driver("broken");
     std::fs::write(broken.join("env_driver.py"), "raise SystemExit(3)\n").unwrap();
+    let plain = lab.env.env_driver("plain").join("env_driver.py");
+    let program = std::fs::read_to_string(&plain).unwrap();
+    let program = program.replace("[\"discover\", \"address\"]", "[]");
+    std::fs::write(plain, program).unwrap();
     let said = lab.client.does("machines.drivers", json!({}));
     let all = said["env_drivers"].as_array().unwrap();
     let ssh = all.iter().find(|one| one["id"] == "ssh").unwrap();
@@ -604,7 +661,16 @@ fn req_daemon_008_drivers_are_described() {
     assert_eq!(ssh, expected);
     let broken = all.iter().find(|one| one["id"] == "broken").unwrap();
     assert_eq!(broken["schema"], Value::Null);
-    assert!(!broken["error"].as_str().unwrap().is_empty(), "{broken}");
+    let why = broken["error"].as_str().unwrap();
+    assert!(why.contains("exit status: 3"), "{broken}");
+    let plain = all.iter().find(|one| one["id"] == "plain").unwrap();
+    assert_eq!(plain["error"], "");
+    // One that neither looks for machines nor takes an address, and one nobody can ask.
+    for one in [plain, broken] {
+        for can in ["discovers", "addresses"] {
+            assert_eq!(one[can], json!(false), "{can}: {one}");
+        }
+    }
     assert!(all.iter().all(|one| one["id"] != "local"));
     assert_eq!(lab.client.does("runtimes.drivers", json!({})), said);
 }

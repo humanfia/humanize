@@ -28,11 +28,9 @@ time.sleep(3600)
 
 
 def _lives(pid: int) -> bool:
-    try:
-        with open(f"/proc/{pid}/stat", encoding="utf-8") as said:  # noqa: PTH123
-            return said.read().rpartition(")")[2].split()[0] != "Z"
-    except OSError:
-        return False
+    asked = ["ps", "-o", "stat=", "-p", str(pid)]
+    said = subprocess.run(asked, capture_output=True, text=True, check=False).stdout
+    return said.strip()[:1] not in ("", "Z")
 
 
 @pytest.mark.parametrize("ends", ["given up", "in time"])

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use common::flows::{hears, leaves, tasked, waits};
-use common::pythons::{installed, python, ran, script, works};
+use common::pythons::{as_this_one, installed, python, ran, script, works};
 use common::{IsolatedEnv, RpcClient};
 
 /// Where an epic is kept, by its name.
@@ -379,6 +379,22 @@ fn is_there(pid: i32) -> bool {
     unsafe { libc::kill(pid, 0) == 0 }
 }
 
+/// The worker of the flow of a test that a runner started, and its epic runs in. The one the daemon
+/// asks what the flow declares may start after it, and is gone soon.
+fn worker_of(env: &IsolatedEnv, runner: i32) -> i32 {
+    let started = lines(&env.workspace.join("tasked/workers"));
+    let is_its = |one: &&String| {
+        let asked = Command::new("ps")
+            .args(["-o", "ppid=", "-p", one.as_str()])
+            .output();
+        let whose = String::from_utf8(asked.unwrap().stdout).unwrap();
+        whose.trim() == runner.to_string()
+    };
+    let its: Vec<&String> = started.iter().filter(is_its).collect();
+    assert_eq!(its.len(), 1, "{started:?}");
+    its[0].parse().unwrap()
+}
+
 /// The worker started for the flow of a repository, once it is.
 fn fetched_worker(env: &IsolatedEnv) -> i32 {
     let until = Instant::now() + Duration::from_secs(30);
@@ -434,12 +450,38 @@ fn req_daemon_014_a_runner_that_closes_leaves_no_worker_that_hangs() {
     goes_after(runner, worker);
 }
 
+/// The file a hanging driver is noted in by its line, `<parent> <driver> <what it started>`: all of
+/// them end with the test, the daemon's own too, which a daemon that is killed cannot end.
+struct Hanging(PathBuf);
+
+impl Hanging {
+    fn started(&self, is_of: impl Fn(i32) -> bool) -> Vec<i32> {
+        let all = std::fs::read_to_string(&self.0).unwrap_or_default();
+        let all = all.lines().map(|one| {
+            let pids = one.split(' ').map(|one| one.parse().unwrap());
+            pids.collect::<Vec<i32>>()
+        });
+        let all = all.filter(|one| is_of(one[0]));
+        all.flat_map(|one| one[1..].to_vec()).collect()
+    }
+}
+
+impl Drop for Hanging {
+    fn drop(&mut self) {
+        for one in self.started(|_| true) {
+            // SAFETY: it is what this test had started.
+            unsafe { libc::kill(one, libc::SIGKILL) };
+        }
+    }
+}
+
 /// REQ-DAEMON-026: a runner that goes leaves no harness driver, nor what that started in its
 /// process group, though both the worker of a flow that is being loaded and the driver of an epic
 /// before it hang: each is given its time beside the other.
 #[test]
 fn req_daemon_026_a_runner_that_closes_leaves_no_driver_that_hangs() {
     let env = IsolatedEnv::new();
+    let hanging = Hanging(env.data.join("hmz/harnessdrivers/double/pids"));
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
@@ -449,8 +491,8 @@ fn req_daemon_026_a_runner_that_closes_leaves_no_driver_that_hangs() {
     let sub = client.does("epic.attach", at.clone())["sub"].clone();
     let start = tasked(&env, &sub, "return");
     let hangs = "    import subprocess\n    started = subprocess.Popen(['sleep', '600'])\n    \
-                 Path(__file__).with_name('pids').write_text(\
-                 f'{os.getpid()} {started.pid}')\n";
+                 with Path(__file__).with_name('pids').open('a') as pids:\n        \
+                 pids.write(f'{os.getppid()} {os.getpid()} {started.pid}\\n')\n";
     patches(
         &env,
         "    with Path(__file__).with_name(\"heard.jsonl\")",
@@ -461,10 +503,8 @@ fn req_daemon_026_a_runner_that_closes_leaves_no_driver_that_hangs() {
     patches(&env, ending, "    time.sleep(600)\n");
     client.does("epic.start", start);
     hears(&mut client, "ended");
-    let pids = env.data.join("hmz/harnessdrivers/double/pids");
-    let pids = std::fs::read_to_string(pids).unwrap();
-    let pids: Vec<i32> = pids.split(' ').map(|one| one.parse().unwrap()).collect();
-    assert!(pids.iter().all(|one| is_there(*one)));
+    let pids = hanging.started(|parent| parent == runner);
+    assert!(!pids.is_empty() && pids.iter().all(|one| is_there(*one)));
 
     std::fs::remove_dir_all(env.workspace.join("tasked")).unwrap();
     let flow = fetched(&env, "hangs");
@@ -482,10 +522,6 @@ fn req_daemon_026_a_runner_that_closes_leaves_no_driver_that_hangs() {
         std::thread::sleep(Duration::from_millis(20));
     }
     let left: Vec<i32> = pids.into_iter().filter(|one| is_there(*one)).collect();
-    for one in &left {
-        // SAFETY: it is what this test had started.
-        unsafe { libc::kill(*one, libc::SIGKILL) };
-    }
     assert!(left.is_empty(), "left behind: {left:?}");
 }
 
@@ -530,8 +566,8 @@ fn inv_daemon_007_no_flow_runs_in_the_daemon() {
     let sub = client.does("epic.attach", at)["sub"].clone();
     client.does("epic.start", tasked(&env, &sub, "wait"));
     waits(&env);
-    let workers = std::fs::read_to_string(env.workspace.join("tasked/workers")).unwrap();
-    let worker = workers.lines().last().unwrap().parse::<u64>().unwrap();
+    let worker = worker_of(&env, i32::try_from(runner).unwrap());
+    let worker = u64::try_from(worker).unwrap();
     let maps = |pid: u64| std::fs::read_to_string(format!("/proc/{pid}/maps")).unwrap();
     assert!(maps(worker).contains("python"));
     for pid in [runner, u64::from(daemon.0.id())] {
@@ -561,8 +597,7 @@ fn req_daemon_014_a_runner_that_goes_has_its_epic_recorded_to_its_end() {
     client.does("epic.start", start);
     waits(&env);
     let epic = begun(&mut client, "");
-    let workers = std::fs::read_to_string(env.workspace.join("tasked/workers")).unwrap();
-    let worker = workers.lines().last().unwrap().parse().unwrap();
+    let worker = worker_of(&env, runner);
     // SAFETY: the runner is of this test's own daemon.
     unsafe { libc::kill(runner, libc::SIGTERM) };
     goes_after(runner, worker);
@@ -571,6 +606,32 @@ fn req_daemon_014_a_runner_that_goes_has_its_epic_recorded_to_its_end() {
         (&last["event"], &last["how"]),
         (&json!("ended"), &json!("stopped"))
     );
+}
+
+/// Stops a process of this test's, and waits until it stands still: every thread of it, where the
+/// system says how each is.
+fn halts(pid: i32) {
+    // SAFETY: a plain system call, on what the daemon of this test started.
+    unsafe { libc::kill(pid, libc::SIGSTOP) };
+    let still = || match std::fs::read_dir(format!("/proc/{pid}/task")) {
+        Ok(tasks) => tasks.flatten().all(|task| {
+            // One that is not there any more does nothing either.
+            let said = std::fs::read_to_string(task.path().join("stat"));
+            said.map_or(true, |said| {
+                said.rsplit(") ").next().unwrap().starts_with('T')
+            })
+        }),
+        Err(_) => {
+            let asked = ["-o", "state=", "-p", &pid.to_string()];
+            let said = Command::new("ps").args(asked).output().unwrap();
+            said.stdout.trim_ascii().starts_with(b"T")
+        }
+    };
+    let until = Instant::now() + Duration::from_secs(20);
+    while !still() {
+        assert!(Instant::now() < until, "it was not stopped");
+        std::thread::sleep(Duration::from_millis(1));
+    }
 }
 
 /// A start is nowhere only where every host of the workspace has said so. While
@@ -592,8 +653,7 @@ fn inv_daemon_002_a_start_is_not_absent_while_a_host_is_silent() {
     };
     let absent = json!({"state": "absent", "epic": "", "why": ""});
     assert_eq!(find(), absent);
-    // SAFETY: the runner is of this test's own daemon.
-    unsafe { libc::kill(runner, libc::SIGSTOP) };
+    halts(runner);
     let silent = find();
     // SAFETY: as above.
     unsafe { libc::kill(runner, libc::SIGCONT) };
@@ -607,12 +667,16 @@ fn worker(bin: &Path) {
     script(&bin.join("hmz-flowrt-worker"), &works(bin));
 }
 
-/// Starts an epic of a flow by a daemon whose `PATH` begins with a directory. Answers how it ended,
-/// or why it did not start.
+/// Starts an epic of a flow by a daemon whose `PATH` begins with a directory, and holds the Python
+/// this test has: that of macOS itself is too old for the doubles. Answers how it ended, or why it
+/// did not start.
 fn ends(env: &IsolatedEnv, on_path: &Path, mut command: Command, runs: &str) -> Value {
-    let path = format!("{}:/usr/local/bin:/usr/bin:/bin", on_path.display());
+    let pythons = env.tmp.path().join("pythons");
+    script(&pythons.join("python3"), &as_this_one("python3 \"$@\""));
+    let path = [on_path, &pythons].map(|one| one.display().to_string());
+    let path = format!("{}:/usr/local/bin:/usr/bin:/bin", path.join(":"));
     // A shell that says nothing of the environment to take.
-    command.env("PATH", path).env("SHELL", "/bin/false");
+    command.env("PATH", path).env("SHELL", "/usr/bin/false");
     let _daemon = env.spawns(command);
     let mut client = RpcClient::connect(&env.sock());
     client.hello();

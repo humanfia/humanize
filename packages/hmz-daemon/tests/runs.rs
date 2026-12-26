@@ -74,6 +74,7 @@ fn epics_are_listed_filtered_and_paged() {
         (json!({"status": "failed"}), vec![TWO]),
         (json!({"flow": "ralph"}), vec![THREE, ONE]),
         (json!({"q": "floor"}), vec![TWO]),
+        (json!({"q": "RALPH"}), vec![THREE, ONE]),
         (json!({"q": "AAAAAA"}), vec![ONE]),
         (json!({"offset": 1, "limit": 1}), vec![TWO]),
         (json!({"offset": 9}), vec![]),
@@ -476,6 +477,50 @@ fn a_driver_edited_into_what_cannot_be_used_logs_where_it_did() {
     }
 }
 
+/// REQ-DAEMON-036: a harness whose nearest package was edited into what cannot be used is driven by
+/// the one behind it from then on: the sessions of both are in a bundle, and stay there once the
+/// first is mended.
+#[test]
+fn a_bundle_holds_the_sessions_of_each_driver_a_harness_had() {
+    let home = Home::new();
+    let epic = home.epic(ONE);
+    epic.session("s-1", "{}\n");
+    epic.session("s-2", "{}\n");
+    let logs = epic.at.join("sessions/logger");
+    fs::create_dir_all(logs.join("elsewhere/p")).unwrap();
+    fs::rename(
+        logs.join("projects/p/s-2.jsonl"),
+        logs.join("elsewhere/p/s-2.jsonl"),
+    )
+    .unwrap();
+    let mine = home.env.data.join("hmz/harnessdrivers/logger");
+    let verse = home.env.data.join("hmz/flowverses/theirs");
+    let theirs = verse.join("harnessdrivers/logger");
+    fs::create_dir_all(&theirs).unwrap();
+    let text = "format = \"0\"\ntype = \"flowverse\"\nname = \"Theirs\"\nflows = \".\"\n";
+    fs::write(verse.join("hmz.toml"), text).unwrap();
+    let program = "logging_driver.py";
+    let said = fs::read_to_string(mine.join(program)).unwrap();
+    let said = said.replace("\"projects/", "\"elsewhere/");
+    fs::write(theirs.join(program), said).unwrap();
+    let manifest = fs::read_to_string(mine.join("hmz.toml")).unwrap();
+    fs::write(theirs.join("hmz.toml"), &manifest).unwrap();
+    let home = home.started();
+    let mut client = home.client();
+    let mut logs = || {
+        let (manifest, _) = bundled(&mut client, ONE, false);
+        let all = manifest["sessions"].as_array().unwrap().iter();
+        let count = |one: &Value| one["logs"].as_array().unwrap().len();
+        all.map(count).collect::<Vec<_>>()
+    };
+    assert_eq!(logs(), [1, 0]);
+    let broken = manifest.replace("\"python3\"", "\"/nowhere/python3\"");
+    fs::write(mine.join("hmz.toml"), broken).unwrap();
+    assert_eq!(logs(), [1, 1], "the one behind is driven");
+    fs::write(mine.join("hmz.toml"), &manifest).unwrap();
+    assert_eq!(logs(), [1, 1], "the nearest is driven again");
+}
+
 /// REQ-DAEMON-036: what a bundle holds of the files registered: the bytes of each once, those of a
 /// called flow too, and why any is left out, which is said of them where it is brought in.
 #[test]
@@ -503,6 +548,12 @@ fn files_left_out_of_a_bundle_are_said_to_be() {
         assert!(said.contains(from), "{file}: {said}");
         fs::write(made, said.replace(from, to)).unwrap();
     }
+    // Its program, which is on nobody's PATH.
+    let program = home.env.tmp.path().join(".local/bin/quiet");
+    fs::create_dir_all(program.parent().unwrap()).unwrap();
+    let script = b"#!/bin/sh\necho\necho \" quiet 1.2.3\"\necho more\n";
+    fs::write(&program, script).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
     // An account that says a part of what its model is called, which is no secret.
     home.account("logger", "work", json!({"LOGGER_MODEL": "frontier-large"}));
     let agent = json!({
@@ -577,6 +628,13 @@ fn files_left_out_of_a_bundle_are_said_to_be() {
     }]);
     assert_eq!(manifest["called"], called);
     assert_eq!(manifest["agents"][0]["model"], "vendor/frontier-large");
+    let quiet = json!({
+        "command": "quiet", "executable": program.canonicalize().unwrap(),
+        "version": "quiet 1.2.3", "sha256": hex::encode(Sha256::digest(script)), "logs": false,
+    });
+    assert_eq!(manifest["backends"]["quiet"], quiet);
+    let none = json!({"command": "nobody", "executable": "", "version": "", "sha256": ""});
+    assert_eq!(manifest["backends"]["nobody"], none);
     for (session, said) in [
         "knows no backend called 'nobody'",
         "quiet keeps its sessions to itself",

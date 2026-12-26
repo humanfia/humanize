@@ -35,7 +35,7 @@ fn list(m: u32, n: u32) -> String {
 /// A machine with a virtual nous `v` that takes the cheapest, and prices read from a file.
 async fn machine(root: &Path) -> Places {
     let places = Places::under(root);
-    places.ensure_dirs().unwrap();
+    std::fs::create_dir_all(&places.config).unwrap();
     for name in ["claude", "codex"] {
         let at = places.data.join("harnessdrivers").join(name);
         std::fs::create_dir_all(&at).unwrap();
@@ -104,7 +104,7 @@ async fn a_nous_goes_by_the_list_its_epic_read() {
     let root = root.path().canonicalize().unwrap();
     let places = machine(&root).await;
     std::fs::write(root.join("source.json"), list(1, 9)).unwrap();
-    let shelf = Arc::new(Shelf::new(&places, Drivers::own()));
+    let shelf = Arc::new(Shelf::new(&places, Drivers::own(), Arc::default()));
     assert!(shelf.prices.fetched().await);
     let duration = json!({"duration": 60});
     let first = admits(&shelf, &root, duration.clone()).await;
@@ -124,7 +124,7 @@ async fn a_nous_goes_by_the_list_its_epic_read() {
     let long_ago = SystemTime::now() - Duration::from_secs(3 * 24 * 3600);
     kept.unwrap().set_modified(long_ago).unwrap();
     std::fs::write(root.join("newer.json"), list(1, 9)).unwrap();
-    let shelf = Arc::new(Shelf::new(&places, Drivers::own()));
+    let shelf = Arc::new(Shelf::new(&places, Drivers::own(), Arc::default()));
     let held = admits(&shelf, &root, json!({"cost": 5.0})).await;
     assert_eq!(takes(&held), "claude/m");
 }

@@ -11,8 +11,9 @@ use tempfile::TempDir;
 use super::doubles::{Envs, Installed, Kept, Opened, Opens};
 use super::ending::until;
 pub use super::wire::{Said, Wire};
+pub use crate::flow::descent::is_running as runs;
 use crate::flow::{Epics, Workers};
-use crate::places::Places;
+use crate::places::{Places, ensure_own_dir};
 use crate::seam::Failure;
 use crate::seam::agent::Opening;
 use crate::seam::fake::{FakeAgent, FakeClock, FakeOutworlder, FakeRecord, Heard};
@@ -32,6 +33,18 @@ echo "worker up"
 while test ! -e gone; do test -d "$PWD" || exit 9; sleep 0.02; done
 exit "$(cat gone)"
 "#;
+
+/// Waits until somebody waits on a clock for just so long.
+pub async fn waited(clock: &FakeClock, seconds: u64) {
+    let lasting = Duration::from_secs(seconds);
+    until("the clock is waited on", || clock.is_waited(lasting)).await;
+}
+
+/// Has a wait of just so long on a clock run out, once somebody waits it.
+pub async fn runs_out(clock: &FakeClock, seconds: u64) {
+    waited(clock, seconds).await;
+    clock.passes(Duration::from_secs(seconds + 1));
+}
 
 pub struct Bench {
     pub home: TempDir,
@@ -97,13 +110,6 @@ pub fn over(mut whole: Value, more: Value) -> Value {
     whole
 }
 
-/// Whether a process runs: one that ended and is not reaped does not.
-pub fn runs(pid: i32) -> bool {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-    let state = stat.rsplit_once(") ").map(|one| one.1);
-    state.is_some_and(|one| !one.starts_with(['Z', 'X']))
-}
-
 impl Bench {
     pub fn new(said: Value) -> Self {
         Self::with(said, FakeAgent::new("Fake1", []))
@@ -112,9 +118,10 @@ impl Bench {
     pub fn with(said: Value, agent: Arc<FakeAgent>) -> Self {
         // Under the cache of whoever runs it, whose path is short enough for a socket's.
         let home = tempfile::Builder::new().prefix("hf").tempdir().unwrap();
-        for one in ["flow", "work", "m", "epics", "there"] {
+        for one in ["flow", "work", "epics", "there"] {
             std::fs::create_dir(home.path().join(one)).unwrap();
         }
+        ensure_own_dir(&home.path().join("m")).unwrap();
         let spec = spec(said);
         let agents = spec.agents.iter().filter(|one| !one.outworlder);
         let agents = agents.map(|one| (one.name.clone(), vec!["fake/model".to_owned()]));
@@ -270,8 +277,12 @@ impl Bench {
     /// Waits until somebody waits on the clock for just so long, which a clock moved on before
     /// that would leave waiting.
     pub async fn is_waited(&self, seconds: u64) {
-        let lasting = Duration::from_secs(seconds);
-        until("the clock is waited on", || self.clock.is_waited(lasting)).await;
+        waited(&self.clock, seconds).await;
+    }
+
+    /// Has a wait of just so long run out, once somebody waits it.
+    pub async fn runs_out(&self, seconds: u64) {
+        runs_out(&self.clock, seconds).await;
     }
 
     /// Has the clock move on by a while.

@@ -132,9 +132,9 @@ fn hands(
             logged.push((one, kept));
             continue;
         }
-        let harness = with.harnesses.named(&one.backend).ok().flatten();
+        let been = with.harnesses.been(&one.backend);
         let mut kept = Vec::new();
-        for (name, source) in logs(&root, one, harness.as_ref()) {
+        for (name, source) in logs(&root, one, &been) {
             let under = names.takes(&scrub.struck(&format!("{SESSIONS}/{}/{name}", one.name)));
             let Ok(file) = beneath::opened(&source) else {
                 continue;

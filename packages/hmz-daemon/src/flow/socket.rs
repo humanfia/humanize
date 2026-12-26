@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::io;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,10 +17,16 @@ use tokio_util::sync::CancellationToken;
 
 use super::rpc::too_long;
 use super::talk::{Dispatch, Speaker, Talk};
-use crate::places::ensure_private_dir;
+use crate::places::ensure_own_dir;
 
 /// How long a connection is given to say who it is.
 const GREETING: Duration = Duration::from_secs(30);
+
+/// How many hexadecimal digits a socket is named by, those that say whose it is included: a longer
+/// name would leave fewer directories whose path a socket may have.
+const NAMED: usize = 12;
+/// How many names are tried where each is taken.
+const TRIES: usize = 100;
 
 /// One worker's socket, gone from the disk and shut once let go of.
 pub struct Socket {
@@ -30,12 +36,15 @@ pub struct Socket {
 }
 
 impl Socket {
-    /// Listens under a directory for the connections of one worker.
-    pub fn open(under: &Path, talk: Arc<Talk>, dispatch: Arc<dyn Dispatch>) -> io::Result<Self> {
-        ensure_private_dir(under).map_err(io::Error::other)?;
-        let named = uuid::Uuid::new_v4().simple().to_string();
-        let at = under.join(format!("flow-{}.sock", &named[..12]));
-        let listener = UnixListener::bind(&at)?;
+    /// Listens under a directory for the connections of one worker of a process, named by `whose`.
+    pub fn open(
+        under: &Path,
+        whose: &str,
+        talk: Arc<Talk>,
+        dispatch: Arc<dyn Dispatch>,
+    ) -> io::Result<Self> {
+        ensure_own_dir(under).map_err(io::Error::other)?;
+        let (at, listener) = listens(under, whose)?;
         let open = CancellationToken::new();
         let one = Self {
             at,
@@ -78,6 +87,41 @@ impl Drop for Socket {
         self.open.cancel();
         let _ = fs::remove_file(&self.at);
     }
+}
+
+fn listens(under: &Path, whose: &str) -> io::Result<(PathBuf, UnixListener)> {
+    let mut tries = 1..=TRIES;
+    loop {
+        let own = uuid::Uuid::new_v4().simple().to_string();
+        let own = &own[..NAMED - whose.len()];
+        let at = under.join(format!("flow-{whose}{own}.sock"));
+        match UnixListener::bind(&at) {
+            Err(why) if why.kind() == io::ErrorKind::AddrInUse && tries.next().is_some() => {}
+            bound => return bound.map(|listener| (at, listener)),
+        }
+    }
+}
+
+/// The sockets under a directory that the workers of a process called back on, named by `whose`:
+/// this user's own, and nothing else that has such a name.
+pub fn left(under: &Path, whose: &str) -> Vec<PathBuf> {
+    let own = |name: &str| {
+        let own = name.strip_prefix("flow-")?.strip_suffix(".sock")?;
+        let own = own.strip_prefix(whose)?;
+        let hex = |one: u8| matches!(one, b'0'..=b'9' | b'a'..=b'f');
+        (whose.len() + own.len() == NAMED && own.bytes().all(hex)).then_some(())
+    };
+    let user = nix::unistd::getuid().as_raw();
+    let there = fs::read_dir(under).into_iter().flatten().flatten();
+    there
+        .filter(|one| one.file_name().to_str().and_then(own).is_some())
+        // Of a link, what it is itself.
+        .filter(|one| {
+            let of = one.metadata();
+            of.is_ok_and(|of| of.file_type().is_socket() && of.uid() == user)
+        })
+        .map(|one| one.path())
+        .collect()
 }
 
 async fn serves(

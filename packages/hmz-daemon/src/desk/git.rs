@@ -213,7 +213,14 @@ impl Desk {
         if let Some(role) = env.worked_by(&working).await? {
             return Err(no(format!("{role} is working here; stop it first")));
         }
-        env.on(env.driver.rewind(to, false), PATIENCE).await?;
+        let rewound = env.on(env.driver.rewind(to, false), PATIENCE).await;
+        if rewound.is_err() {
+            // One given up writes until it is dead, which whatever is asked next waits for, though
+            // nobody holds the environment any more. Till then no turn begins, and nobody is told
+            // that they may go on.
+            let _ = tokio::time::timeout(PATIENCE, env.driver.stat(".")).await;
+        }
+        rewound?;
         self.used(&env, by, "rewound", None);
         Ok(Map::new())
     }

@@ -11,6 +11,7 @@ use std::process::Command;
 use serde_json::{Value, json};
 
 use chatting::{Chat, Home, eventually, refused};
+use common::processes::is_there;
 
 fn events(written: &[Value]) -> Vec<&str> {
     let events = written.iter().map(|one| one["event"].as_str().unwrap());
@@ -121,8 +122,8 @@ fn req_daemon_032_a_conversation_lost_between_turns_takes_what_is_said() {
 fn left(home: &Home) {
     let pid = home.env.tmp.path().join(".talker/pid");
     let pid = eventually("its pid", || std::fs::read_to_string(&pid).ok());
-    let process = Path::new("/proc").join(pid);
-    eventually("gone", || (!process.exists()).then_some(()));
+    let pid = pid.trim().parse().unwrap();
+    eventually("gone", || (!is_there(pid)).then_some(()));
 }
 
 /// REQ-DAEMON-032: the person may stop what they said while another conversation is being opened
@@ -150,6 +151,64 @@ fn req_daemon_032_a_turn_is_stopped_while_another_conversation_is_opened() {
     chat.say("echo three");
     assert_eq!(chat.between(), format!("{NOT_KEPT}\n\nthree"));
     assert_eq!(home.prompts(), ["leave", "echo three"]);
+}
+
+/// REQ-DAEMON-032: a turn that failed is over only once that is said, however long its harness
+/// takes to list its commands after it: whoever waits for the turn leaves as it is over.
+#[test]
+fn req_daemon_032_a_turn_that_fails_is_over_once_that_is_said() {
+    let fails = "fails HarnessUnrecoverable no tests here";
+    let done = |one: &Value| one["type"] == "run" && one["turn"] == "done";
+    for first in [true, false] {
+        let home = Home::new();
+        let mut chat = Chat::start(&home, if first { fails } else { "echo one" });
+        if !first {
+            chat.between();
+            chat.say(fails);
+        }
+        eventually("the turn begun", || {
+            home.prompts().iter().any(|one| one == fails).then_some(())
+        });
+        home.told("mute");
+        chat.until("the turn under way", |one| one["turn"] == "running");
+        chat.seen.clear();
+        chat.say("go");
+        let why = chat.until("why it failed", |one| {
+            one["type"] == "ended" || one["kind"] == "failed"
+        });
+        assert!(why.to_string().contains("no tests here"), "{why}");
+        assert!(!chat.seen.iter().any(done), "{:?}", chat.seen);
+    }
+}
+
+/// REQ-DAEMON-032: a turn taken again, in a new conversation in place of one that cannot be
+/// carried on, is under way while that one is being opened.
+#[test]
+fn req_daemon_032_a_turn_taken_again_is_under_way_meanwhile() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let line = "fails SessionError It is gone.";
+    let mut again = Chat::resume(&home, &chat, line);
+    eventually("the turn begun", || {
+        home.prompts().iter().any(|one| one == line).then_some(())
+    });
+    let slow = home.told("slow");
+    let opens = || {
+        let heard = home.heard().into_iter();
+        heard.filter(|one| one["method"] == "session.open").count()
+    };
+    let had = opens();
+    again.say("go");
+    eventually("another opened", || (opens() > had).then_some(()));
+    let status = again.calls("hosts.status", json!({}));
+    assert_eq!(status["result"]["turn"], json!("running"), "{status}");
+    std::fs::remove_file(slow).unwrap();
+    eventually("the turn taken again", || {
+        let taken = home.prompts().into_iter().filter(|one| one == line);
+        (taken.count() == 2).then_some(())
+    });
+    again.say("go");
+    assert!(again.between().ends_with("could not be taken: It is gone."));
 }
 
 /// REQ-DAEMON-032: one stopped once that conversation is open, and lists its commands yet, leaves
@@ -238,12 +297,12 @@ fn req_daemon_032_a_command_is_run_though_the_conversation_is_lost() {
 fn req_daemon_032_a_message_said_again_takes_no_other_with_it() {
     let home = Home::new();
     home.told("sole");
+    // What is said while the first is answered would be a word of that turn otherwise.
+    home.told("deaf");
     let busy = home.told("busy");
     let mut chat = Chat::start(&home, "leave");
-    let deaf = busy.with_file_name("pid");
-    eventually("the turn that takes no word", || {
-        deaf.exists().then_some(())
-    });
+    let pid = busy.with_file_name("pid");
+    eventually("the turn that takes no word", || pid.exists().then_some(()));
     chat.say("echo first");
     chat.say("echo second");
     // Nothing is taken from the lines until its commands are asked after, which is not before the
@@ -481,14 +540,11 @@ fn req_daemon_016_an_answer_waits_on_no_list_of_commands() {
     chat.between();
     let mute = home.told("mute");
     chat.say("echo two");
-    chat.hears("ends");
-    let why = "no turn is open, so there is nothing to stop";
-    eventually("the turn over", || {
-        let stopped = home.client().call("chat.stop", chat.slot());
-        let over = stopped["error"]["message"] == why;
-        over.then_some(())
-    });
     assert_eq!(chat.between(), "two");
+    // A turn still open would be stopped by this.
+    let stopped = home.client().call("chat.stop", chat.slot());
+    let why = "no turn is open, so there is nothing to stop";
+    assert_eq!(stopped["error"]["message"], why, "{stopped}");
     assert!(mute.exists());
     // Those it had stand.
     let listed = chat.calls("chat.commands", json!({}));
@@ -561,6 +617,9 @@ fn req_daemon_032_a_chat_that_ended_takes_nothing_more() {
     let says = |chat: &mut Chat| refused(&chat.calls("chat.say", json!({"text": "echo two"})));
     let ended = "this chat has ended; carry it on with chat.start";
     assert_eq!(says(&mut chat), (409, ended.to_owned()));
+    let set = chat.calls("chat.set", json!({"prefer": "flow"}));
+    assert_eq!(refused(&set), (409, ended.to_owned()));
+    assert_eq!(events(&home.written(&chat.chat)).last(), Some(&"ended"));
     chat.leaves(&home);
     let folded = "this chat has folded away; carry it on with chat.start";
     assert_eq!(says(&mut chat), (409, folded.to_owned()));
@@ -848,6 +907,50 @@ fn req_daemon_016_a_permission_is_changed_between_turns() {
     assert!(last["carry_on"]["id"].is_string(), "{last}");
     assert_eq!(home.get(&chat.chat)["permission"], json!("read-only"));
     assert_eq!(refused(&chat.calls("chat.set", json!({}))).0, 400);
+}
+
+/// REQ-DAEMON-032: a chat carried on whose turn fails still goes on with the conversation it was
+/// had in, under a permission it is set meanwhile.
+#[test]
+fn req_daemon_032_a_turn_that_fails_loses_no_conversation_carried_on() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let down = home.told("down");
+    let mut again = Chat::resume(&home, &chat, "");
+    again.between();
+    let said = again.answered("recall");
+    assert_eq!(said, "That turn could not be taken: It is down.");
+    std::fs::remove_file(down).unwrap();
+    let carried = home.last("session.open")["carry_on"]["id"].clone();
+    again.calls("chat.set", json!({"permission": "read-only"}));
+    assert_eq!(again.answered("recall"), "echo one");
+    let last = home.last("session.open");
+    assert_eq!(last["permission"]["preset"], json!("read-only"));
+    assert_eq!(last["carry_on"]["id"], carried);
+}
+
+/// REQ-DAEMON-016, REQ-DAEMON-001: a chat given the model or the agent it has writes nothing of
+/// it, and one given another keeps it to itself: neither is what a new chat of the workspace is
+/// offered.
+#[test]
+fn req_daemon_016_what_a_chat_has_already_is_not_set() {
+    let home = Home::new();
+    let settings = || std::fs::read_to_string(home.env.settings_toml()).unwrap();
+    let before = settings();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    assert_eq!(chat.answered("/model m"), "now m");
+    let gives = |agent: &str| {
+        let given = json!({"chat": chat.chat, "agent": agent});
+        home.client().does("chat.agent", given);
+    };
+    gives("tlk/m:high");
+    assert_eq!(count(&home.written(&chat.chat), "set"), 0);
+    assert_eq!(settings(), before);
+    gives("talker/n:high");
+    assert_eq!(count(&home.written(&chat.chat), "set"), 1);
+    assert_eq!(home.get(&chat.chat)["agent"], json!("talker/n:high"));
+    assert_eq!(settings(), before);
 }
 
 /// REQ-DAEMON-032: a chat standing by is not carried on under a permission nothing can hold it
@@ -1142,6 +1245,12 @@ fn req_daemon_016_a_title_is_generated_beside_the_chat() {
         json!(format!("title-{}", chat.chat))
     );
     assert_eq!(asked[0]["sessions"], json!(null));
+    // Its driver keeps nothing of it, a home its CLI had say, for as long as the chat goes on.
+    eventually("its conversation closed", || {
+        let heard = home.heard();
+        let mut closed = heard.iter().filter(|one| one["method"] == "session.close");
+        closed.next().map(|_| assert!(closed.next().is_none()))
+    });
     chat.answered("echo two");
     let sum = chat.ends();
     assert_eq!(sum["how"], json!("stopped"));

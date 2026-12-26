@@ -15,14 +15,17 @@ pub fn script(at: &Path, text: &str) {
     std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+/// What a script does to become a program as this test finds it, whatever `PATH` it is run with.
+pub fn as_this_one(runs: &str) -> String {
+    format!("PATH='{}' exec {runs}", std::env::var("PATH").unwrap())
+}
+
 /// What a script of an environment does to be the worker of a flow: writes there what it was
-/// started with, and does as the worker double does.
+/// started with, and does as the worker double does, on the Python this test has: that of macOS
+/// itself is too old for it.
 pub fn works(bin: &Path) -> String {
-    let path = "PATH=/usr/local/bin:/usr/bin:/bin";
-    format!(
-        "echo \"$*\" > '{}'\n{path} exec python3 flow_worker.py",
-        bin.join("ran").display()
-    )
+    let does = as_this_one("python3 flow_worker.py");
+    format!("echo \"$*\" > '{}'\n{does}", bin.join("ran").display())
 }
 
 /// What the [`works`] of an environment was started with, or None where it was not.

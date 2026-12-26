@@ -199,6 +199,42 @@ fn documents_are_drawn_as_python_drew_them() {
     }
 }
 
+/// REQ-DAEMON-038: a pid is given out again, and a program is of whichever held its parent's as it
+/// was started.
+#[test]
+fn a_program_hangs_from_who_held_its_parents_pid_then() {
+    let ran = |pid: i64, ppid: i64, name: &str, began: f64| Program {
+        pid,
+        ppid,
+        name: name.to_owned(),
+        argv: vec![name.to_owned()],
+        began,
+        seen: began,
+        ended: began + 1.0,
+        threads: Vec::new(),
+    };
+    let programs = [
+        ran(10, 1, "first", 100.0),
+        ran(11, 10, "early", 100.5),
+        ran(10, 1, "second", 200.0),
+        ran(12, 10, "late", 200.5),
+    ];
+    let laid = timeline::build(&[], &Had::default(), &[], &programs, &[]);
+    let said = &laid.document;
+    let strings = said["strings"].as_array().unwrap();
+    let all = said["processes"].as_array().unwrap();
+    let name = |one: &Value| strings[one["name"].as_u64().unwrap() as usize].clone();
+    let over = |of: &str| {
+        let one = all
+            .iter()
+            .find(|one| name(one).as_str().unwrap().contains(of));
+        let over = one.unwrap()["parent"].as_u64().unwrap();
+        let over = all.iter().find(|one| one["id"] == over).unwrap();
+        name(over).as_str().unwrap().to_owned()
+    };
+    assert!(over("early").contains("first") && over("late").contains("second"));
+}
+
 const COMPACT: Style = Style {
     compact: true,
     ..Style::DEFAULT
