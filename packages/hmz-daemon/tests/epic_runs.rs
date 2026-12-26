@@ -868,6 +868,30 @@ fn a_start_asks_its_flow_and_its_driver_side_by_side() {
     assert_eq!(kinds, ["driver", "driver", "worker", "worker"], "{all:?}");
 }
 
+/// So is what `flows.check` asks of them.
+#[test]
+fn a_check_asks_its_flow_and_its_driver_side_by_side() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let asked = checking(&env, &tasked(&env, &json!(""), "return"));
+    let started = env.tmp.path().join("started");
+    let meets = |kind: &str| {
+        let (notes, at) = (notes(kind, &started), started.display());
+        format!(
+            "{notes}; n=0\n\
+             until [ $(wc -l < '{at}') -ge 2 ]; do\n\
+             n=$((n + 1)); [ $n -lt 400 ] || exit 3; sleep 0.05; done"
+        )
+    };
+    apart(&env, &meets("worker"));
+    let driver = env.data.join("hmz/harnessdrivers/double");
+    runs_after(&driver, &meets("driver"), "python3 harness_driver.py");
+    client.does("flows.check", asked);
+    assert_eq!(lines(&started).len(), 2, "{:?}", lines(&started));
+}
+
 /// What a flow refuses is told before anything of the driver, and without waiting for it; and the
 /// start leaves no process behind that is still to say hello.
 #[test]

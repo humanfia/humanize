@@ -7,13 +7,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use hmz_wire::harness::AgentCheckResult;
+use hmz_wire::harness::{AgentCheckResult, Permission, Preset, Strictness};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use super::admission::{Check, Checks, Grounds, Listings};
 use super::drivers::Installed;
 use super::epic::Epics;
+use super::holding::Reach;
 use super::readied::Readied;
 use crate::accounts::Accounts;
 use crate::api::{DaemonApp, Part};
@@ -29,7 +30,7 @@ use crate::plugins::drivers::Drivers;
 use crate::plugins::{Kind, discover_plugins};
 use crate::seam::Failure;
 use crate::seam::flow::Flows;
-use crate::seam::reach::{self, Controller, Envs, Parts, Prices, SystemClock};
+use crate::seam::reach::{self, Controller, Envs, Parts, Prices, Route, SystemClock};
 use crate::session::lock;
 use crate::store::secrets::utc_stamp;
 
@@ -258,6 +259,25 @@ impl Checks for Asked {
         self.harnesses.check(asking).await
     }
 
+    async fn readies(&self, role: &str, at: Route) {
+        // Whatever it is held to: the answer is let go of, and most of the time goes into what the
+        // driver loads for the first.
+        let _ = self
+            .agent(Check {
+                role: role.to_owned(),
+                at,
+                strictness: Strictness::Off,
+                permission: Permission {
+                    preset: Preset::ReadOnly,
+                    network: false,
+                    granular: None,
+                },
+                reach: Reach::default(),
+                probe: false,
+            })
+            .await;
+    }
+
     async fn unfenced(&self, driver: &str, name: &str, config: &Value) -> Option<bool> {
         self.envs.unfenced(driver, name, config).await
     }
@@ -265,15 +285,14 @@ impl Checks for Asked {
 
 #[cfg(test)]
 mod tests {
-    use hmz_wire::harness::{Counting, Permission, Predicted, Preset, Strictness};
+    use hmz_wire::harness::{Counting, Predicted};
 
     use serde_json::json;
 
     use super::*;
     use crate::run::drivers::{Drivers as _, Machines};
-    use crate::run::holding::{Reach, reach};
+    use crate::run::holding::reach;
     use crate::run::specs::EnvSpec;
-    use crate::seam::reach::Route;
 
     fn installs(places: &Places, name: &str) {
         let at = places.data.join("harnessdrivers").join(name);
@@ -365,6 +384,23 @@ mod tests {
             let count = heard.matches(&format!("\"{method}\"")).count();
             assert_eq!(count, 1, "{method}");
         }
+    }
+
+    /// The driver of an agent a start names has loaded what it checks one with before the start asks.
+    /// One that is wrong is told of then.
+    #[tokio::test]
+    async fn the_driver_of_a_start_is_asked_ahead_of_it() {
+        let root = tempfile::tempdir().unwrap();
+        let app = DaemonApp::new(Places::under(root.path()));
+        installs(&app.places, "double");
+        let grounds = checking(&app, root.path());
+        let said = json!({"agents": {"coder": "double/m:low", "other": "double/refused:low"}});
+        grounds.wakes(said.as_object().unwrap(), false).await;
+        let at = app.places.data.join("harnessdrivers/double/heard.jsonl");
+        let heard = std::fs::read_to_string(at).unwrap();
+        assert_eq!(heard.matches("\"driver.hello\"").count(), 1);
+        assert_eq!(heard.matches("\"agent.check\"").count(), 2);
+        assert!(heard.contains("\"name\":\"other\""), "{heard}");
     }
 
     /// A driver installed again is asked again, and not the one it took the place of.
