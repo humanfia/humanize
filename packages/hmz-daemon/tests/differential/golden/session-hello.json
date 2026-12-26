@@ -162,10 +162,17 @@
    "session": "odd"
   },
   {
-   "method": "hosts.list",
-   "params": {},
-   "result": {
-    "held": []
+   "error": {
+    "code": -32600,
+    "message": "This session has already said hello."
+   },
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "x"
+    },
+    "protocol": "4.16.0"
    },
    "session": "odd"
   },

@@ -198,6 +198,29 @@ fn req_daemon_015_one_daemon_a_machine() {
     local(&env).does("hosts.list", json!({}));
 }
 
+/// REQ-DAEMON-015: a daemon serves nobody before `daemon.json` is there and names it, however
+/// soon after its socket is bound a client says hello.
+#[test]
+fn req_daemon_015_its_record_is_there_before_it_serves() {
+    let env = IsolatedEnv::new();
+    for _ in 0..10 {
+        let mut command = env.cmd();
+        command.arg("run").stdout(Stdio::null());
+        let mut daemon = DaemonGuard(command.stderr(Stdio::null()).spawn().unwrap());
+        let until = Instant::now() + Duration::from_secs(10);
+        while UnixStream::connect(env.sock()).is_err() {
+            assert!(Instant::now() < until, "it does not listen");
+            std::thread::yield_now();
+        }
+        drop(local(&env));
+        let record = std::fs::read_to_string(env.daemon_json()).unwrap();
+        let record: Value = serde_json::from_str(&record).unwrap();
+        assert_eq!(record["pid"], daemon.0.id());
+        // Leaves its files, which the next one is not to be taken for.
+        daemon.kill();
+    }
+}
+
 /// REQ-DAEMON-015: `run` ends on either signal with status 0, takes its files with it, and does
 /// not hear a hangup; an interrupt it was started ignoring stays ignored.
 #[test]
@@ -244,7 +267,9 @@ fn req_daemon_015_signals_end_it_cleanly() {
 #[test]
 fn req_daemon_015_what_a_dead_daemon_left_is_taken_over() {
     let env = IsolatedEnv::new();
-    env.spawn_foreground().kill();
+    let mut daemon = env.spawn_foreground();
+    drop(local(&env));
+    daemon.kill();
     assert!(env.sock().exists() && env.daemon_json().exists());
     let mut daemon = env.spawn_foreground();
     local(&env).does("hosts.list", json!({}));

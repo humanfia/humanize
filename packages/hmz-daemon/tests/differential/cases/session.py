@@ -64,7 +64,9 @@ def hello(on: Side) -> None:
     odd.call("session.hello", protocol="4.16.0")
     odd.call("session.hello", protocol="4.16.0", client="x")
     odd.call("session.hello", protocol="4.16.0", client={"name": 1, "kind": "cli"})
-    odd.call("hosts.list")
+    # Refused by the method itself, that was its hello. What else it may call then is not
+    # compared: Python carries it out, which asyncapi.yaml forbids.
+    odd.call("session.hello", protocol="4.16.0", client={"name": "x", "kind": "cli"})
     ai = on.session("ai", hello=False)
     ai.call("session.hello", protocol="4.16.0", client={"name": "x", "kind": "ai-chan"})
     twice = on.session("twice")
