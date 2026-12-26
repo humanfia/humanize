@@ -135,7 +135,7 @@ impl Epic {
         let shaped = ask.schema.is_some();
         let answer = if shaped {
             let model = Model {
-                talk: self.talk.clone(),
+                talk: self.talk().clone(),
                 call: outside.call.clone(),
                 ask: id.clone(),
             };

@@ -193,6 +193,7 @@ async fn carries(
         records: Arc::new(Making(places.clone())),
         clock: Arc::new(SystemClock),
     };
+    let workers = shelf.workers.clone();
     let backups = Backups::of(places);
     let runs = Runner {
         places: places.clone(),
@@ -237,13 +238,15 @@ async fn carries(
             touches(record);
         }
         let wanted = carrier.was_reached() || began.elapsed() > GRACE;
-        if wanted && host.is_idle() {
+        if wanted && host.is_idle() && workers.gone().is_some() {
             host.close().await;
         }
     }
     drop(linked);
     // Closed by whoever asked it to, and here once more, which waits for the runs to let go.
     host.close().await;
+    // One that is left has nobody to end it.
+    workers.end().await;
     harnesses.close().await;
     envs.close().await;
     telemetry::flushed(LEAVING).await;

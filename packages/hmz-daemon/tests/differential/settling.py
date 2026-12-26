@@ -7,6 +7,7 @@ to be. Nothing is dropped: a number that is a time stays a number of its type.
 from __future__ import annotations
 
 import functools
+import itertools
 import re
 import socket
 import subprocess
@@ -177,6 +178,14 @@ def settled(said: dict[str, Any], on: Side) -> Any:
             attempts.append(result["attempt"])
         if isinstance(result, dict) and result.get("handle"):
             handles.append(result["handle"])
+        if isinstance(result, dict) and isinstance(result.get("names"), dict):
+            given = (
+                one if isinstance(one, list) else [one]
+                for one in result["names"].values()
+            )
+            for name in itertools.chain.from_iterable(given):
+                if name and name not in names:
+                    names.append(name)
     for sub in said["told"]:
         for one in sub["records"]:
             if one.get("type") == "opened" and one["agent"] not in names:

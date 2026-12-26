@@ -46,7 +46,8 @@ impl Epics {
         if attempt.is_empty() {
             attempt = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 16]>());
         }
-        let admission = Admission::new(self.grounds.clone(), &spec.workspace, spec.said).await?;
+        let admission =
+            Admission::starting(self.grounds.clone(), &spec.workspace, spec.said).await?;
         admission.admit().await?;
         let launch = admission.launch(&task, &attempt, spec.ai);
         let about = launch.admitted.about.clone();
