@@ -556,11 +556,11 @@ fn a_start_starts_all_it_asks_side_by_side() {
 }
 
 /// What a flow refuses is told before anything of the driver, and without waiting for it; and the
-/// start leaves no process behind, neither the daemon's nor its runner's.
+/// start leaves no process behind, neither the daemon's nor its runner's, whose own would go on.
 #[test]
 fn a_start_its_flow_refuses_leaves_no_process() {
     let env = IsolatedEnv::new();
-    let _daemon = env.spawn_foreground();
+    let daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
     let at = json!({"workspace": env.workspace});
@@ -568,11 +568,12 @@ fn a_start_its_flow_refuses_leaves_no_process() {
     let start = tasked(&env, &sub, "return");
     let pids = env.tmp.path().join("pids");
     let keeps = format!("echo $$ >> '{}'", pids.display());
-    // No answer comes before both of the driver are there, which never say hello.
+    // The daemon's own worker answers once all four are there. The rest never do.
     let both = format!(
         "{keeps}; n=0; until [ $(wc -l < '{}') -ge 4 ] || [ $n -ge 400 ]; do\n\
-         n=$((n + 1)); sleep 0.05; done",
-        pids.display()
+         n=$((n + 1)); sleep 0.05; done; [ $PPID = {} ] || exec sleep 600",
+        pids.display(),
+        daemon.0.id()
     );
     let own = apart(&env, &both);
     let driver = env.data.join("hmz/harnessdrivers/double");
@@ -582,7 +583,7 @@ fn a_start_its_flow_refuses_leaves_no_process() {
     let said = client.call("epic.start", start);
     let why = said["error"]["message"].as_str().unwrap();
     assert!(why.contains("flow.describe"), "{said}");
-    assert!(began.elapsed().as_secs() < 30, "it waits for the driver");
+    assert!(began.elapsed().as_secs() < 30, "it waits for the others");
     let all = lines(&pids);
     assert_eq!(all.len(), 4, "{all:?}");
     let until = Instant::now() + Duration::from_secs(30);
