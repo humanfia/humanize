@@ -107,7 +107,7 @@ def steps(run: dict) -> dict:
 
 
 def answers(call: dict) -> None:
-    said = {}
+    said: dict[str, object] = {}
     try:
         match call["method"]:
             case "flow.describe":
@@ -117,7 +117,7 @@ def answers(call: dict) -> None:
             case "flow.run":
                 said["result"] = steps(call["params"])
             case method:
-                raise RefusedError({"code": -32601, "message": method})
+                said["error"] = {"code": -32601, "message": method}
     except RefusedError as why:
         said = {"error": why.error}
     Line().asks("worker.done", id=call["id"], **said)
