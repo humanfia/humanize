@@ -131,11 +131,15 @@ else
           found=$(grep "-l$how" -e "$q" -- "$@")
           IFS=$nl; set -f; set -- $found; unset IFS ;;
         esac
+        # The last line of a name, after a slash that no number of a line begins with, and then the
+        # lines found. No shell reads those: it would a byte at a time.
         for f do
           kill -0 "$PPID" 2>/dev/null || exit
           tr -d "\000" <"$f" | cmp -s - "$f" || continue
-          grep "-n$how" -e "$q" -- "$f" |
-            while IFS= read -r line; do printf "%s\0%s\n" "$f" "$line"; done
-        done' sh "$how" "$said" {} +
+          printf "/%s\n" "${f##*"$nl"}"
+          grep "-n$how" -e "$q" -- "$f"
+        done | LC_ALL=C awk "
+          /^\// { name = substr(\$0, 2); next }
+          { printf \"%s%c\", name, 0; print }"' sh "$how" "$said" {} +
   fi
 fi
