@@ -1316,26 +1316,37 @@ async fn a_rewind_is_there_while_its_git_is() {
     afar.env.close().await;
 }
 
-/// Where the file system has no links and is full, no lock is left that says nothing.
+/// Where the file system has no links and is full, no lock is left that says nothing: neither where
+/// the shell can write no more itself, nor where a copy is begun and not ended.
 #[tokio::test]
 async fn a_lock_that_could_not_be_written_is_not_left() {
-    if found("prlimit").is_none() {
-        eprintln!("there is no prlimit here");
-        return;
+    let writes_no_more = [("ln", "prlimit --pid $PPID --fsize=0\nexit 1")];
+    let copies_nothing = [
+        ("ln", "exit 1"),
+        ("cp", "for to do :; done; : >\"$to\"; exit 1"),
+    ];
+    for full in [&writes_no_more[..], &copies_nothing] {
+        if full == writes_no_more && found("prlimit").is_none() {
+            eprintln!("only Linux has a program that sets the limits of another process");
+            continue;
+        }
+        let afar = Afar::new().await;
+        let tree = &afar.tree;
+        tree.puts("a", "one\n");
+        tree.commits();
+        tree.puts("a", "two\n");
+        for (program, does) in full {
+            afar.has(program, does);
+        }
+        afar.env.rewind("HEAD", false).await.unwrap_err();
+        assert!(!tree.at.join(".git/index.lock").exists(), "{full:?}");
+        assert_eq!(tree.reads("a").as_deref(), Some("two\n"), "{full:?}");
+        afar.mends();
+        afar.env.rewind("HEAD", false).await.unwrap();
+        assert_eq!(tree.reads("a").as_deref(), Some("one\n"));
+        assert!(tree.is_tidy());
+        afar.env.close().await;
     }
-    let afar = Afar::new().await;
-    let tree = &afar.tree;
-    tree.puts("a", "one\n");
-    tree.commits();
-    tree.puts("a", "two\n");
-    afar.has("ln", "prlimit --pid $PPID --fsize=0\nexit 1");
-    afar.env.rewind("HEAD", false).await.unwrap_err();
-    assert!(!tree.at.join(".git/index.lock").exists());
-    afar.mends();
-    afar.env.rewind("HEAD", false).await.unwrap();
-    assert_eq!(tree.reads("a").as_deref(), Some("one\n"));
-    assert!(tree.is_tidy());
-    afar.env.close().await;
 }
 
 /// What is ignored is told by its name on a machine with BusyBox too, whatever is in the name.
