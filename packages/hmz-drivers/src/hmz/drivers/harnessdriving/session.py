@@ -125,6 +125,16 @@ class Session:
         )
         self._listens()
 
+    def _own(self, kept: params.Kept) -> bool:
+        """Whether a kept conversation is one this run had, in a process that is gone.
+
+        Which is where its own CLIs keep theirs: a copy is a directory of its own there, and
+        another run's are elsewhere.
+        """
+        return self.sessions is not None and (
+            Path(kept.at).parent == Path(self.sessions)
+        )
+
     def _keeps_to(self, kept: params.Kept) -> None:
         """Refuses a kept conversation the harness cannot carry on, wherever it works."""
         agent = self.agent
@@ -135,7 +145,10 @@ class Session:
             raise unsupported(
                 f"{agent.harness} cannot carry on a conversation {kept.harness} kept"
             )
-        if agent.profile is None or not agent.profile.forks:
+        profile = agent.profile
+        if profile is None or not (
+            profile.forks or (profile.resumes and self._own(kept))
+        ):
             raise unsupported(f"{agent.harness} cannot fork a session")
 
     def _built(
@@ -164,7 +177,8 @@ class Session:
             hung=self.hung,
             was=None if origin is None else origin.machine,
             follows=origin is not None,
-            carrying=kept is not None,
+            # One of its own is wherever it was had, which is where it is put again.
+            carrying=kept is not None and not self._own(kept),
         )
         if machine is None and (why := waited(agent.missing, cancelled)):
             raise told("HarnessNotInstalled", why)
@@ -200,9 +214,7 @@ class Session:
         engine.epic = self._epic
         try:
             if kept is not None:
-                held = engine.recall(kept.id, Path(kept.at), cwd)
-                self._mirrored(held, config.machine)
-                return engine, held.fork()
+                return engine, self._carried(engine, kept, cwd)
             if origin is not None:
                 return engine, origin.conversation.fork(into=engine, cwd=cwd)
             return engine, engine.new(cwd)
@@ -215,6 +227,22 @@ class Session:
                 said = f"the session cannot be forked: {why}"
                 raise session_error(said) from why
             raise
+
+    def _carried(
+        self, engine: AgentBase, kept: params.Kept, cwd: str | None
+    ) -> SessionBase:
+        """A kept conversation, carried on in a copy of its own where the harness makes one."""
+        from hmz.coganchor.agents.base import afar
+
+        machine, profile = engine.config.machine, self.agent.profile
+        forks = profile is not None and profile.forks
+        if forks and not afar(machine):
+            held = engine.recall(kept.id, Path(kept.at), cwd)
+            self._mirrored(held, machine)
+        else:
+            # Its own, from where its CLI left it: nothing else has it open any more.
+            held = engine.resume(kept.id, cwd)
+        return held.fork() if forks else held
 
     def _mirrored(self, held: SessionBase, machine: MachineConfig | None) -> None:
         """Refuses to carry a conversation on in a mirror its CLI would not find it in.
