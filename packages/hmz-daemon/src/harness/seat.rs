@@ -90,6 +90,10 @@ pub(super) fn session_error(why: impl Into<String>) -> Failure {
     Failure::new(ErrorKind::SessionError.as_str(), why)
 }
 
+fn closed() -> Failure {
+    session_error("the session is closed")
+}
+
 impl Seat {
     /// A conversation at a route, at a rung; opened with whatever it is first asked.
     pub fn new(plan: Arc<Plan>, effort: String, from: From, talk: Weak<Talk>) -> Arc<Self> {
@@ -134,8 +138,7 @@ impl Seat {
     }
 
     fn talk(&self) -> Result<Arc<Talk>, Failure> {
-        let gone = || session_error("the session is closed");
-        self.talk.upgrade().ok_or_else(gone)
+        self.talk.upgrade().ok_or_else(closed)
     }
 
     /// Whether it is a fork, with no turn of its own yet, of a conversation that has gone on.
@@ -194,6 +197,9 @@ impl Seat {
             return Ok(live);
         }
         let talk = self.talk()?;
+        if talk.is_closed() {
+            return Err(closed());
+        }
         let who = &talk.who;
         let driving = who.harnesses.driving(&self.plan.plugin).await?;
         let (fork_of, carry_on) = self.goes_on(&driving)?;
@@ -234,9 +240,16 @@ impl Seat {
             id: id.clone(),
             driving: driving.clone(),
         };
-        let mut state = lock(&self.state);
-        state.live = Some(live.clone());
-        state.named = false;
+        {
+            let mut state = lock(&self.state);
+            state.live = Some(live.clone());
+            state.named = false;
+        }
+        if talk.is_closed() {
+            // Closed meanwhile, which found none to close here.
+            self.close().await;
+            return Err(closed());
+        }
         Ok(live)
     }
 

@@ -307,3 +307,34 @@ async fn req_hrndrv_017_a_fork_is_refused_what_came_after_it() {
         assert_eq!(bench.prompts(id).len(), before);
     }
 }
+
+/// Nothing is opened of a session that is closed, or stays open where it was being
+/// opened meanwhile.
+#[tokio::test]
+async fn a_session_closed_is_not_opened_again() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    session.close().await;
+    assert!(session.natives().await.is_empty());
+    assert_eq!(bench.asked("double", "session.open").len(), 1);
+
+    let session = bench.session().await;
+    assert!(bench.turn(&session, "die").await.is_err());
+    let asks = tokio::spawn({
+        let session = session.clone();
+        async move { session.natives().await }
+    });
+    while bench.asked("double", "driver.hello").len() < 2 {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    session.close().await;
+    assert!(asks.await.unwrap().is_empty());
+    let ids = |method: &str| {
+        let asked = bench.asked("double", method);
+        let ids = asked.iter().map(|one| one["session_id"].clone());
+        ids.collect::<Vec<_>>()
+    };
+    let opened = ids("session.open").split_off(2);
+    let closed = ids("session.close").split_off(1);
+    assert_eq!(opened, closed);
+}
