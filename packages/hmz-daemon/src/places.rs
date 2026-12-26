@@ -386,20 +386,21 @@ impl FileLock {
 mod tests {
     use super::*;
 
-    /// Where this test, run once more with these variables alone, is to write what it finds.
-    const FOUND: &str = "HMZ_TEST_PLACES";
+    /// Writes what it finds where it runs: the test below runs it, with variables of its own.
+    #[test]
+    #[ignore = "run by the test below"]
+    fn says_where_the_places_are() {
+        let at = Places::resolve();
+        let all = [at.config, at.data, at.state, at.cache, at.machine];
+        let all = all.map(|one| one.to_string_lossy().into_owned());
+        fs::write("found", all.join("\n")).unwrap();
+    }
 
     /// The directories of a process are in the bases the variables name, where those are whole
     /// paths, and else where the home has them; and the machine's own is in the runtime
     /// directory, or, where that is none, under the user's number in the temporary one.
     #[test]
     fn the_places_are_where_the_variables_say_and_else_in_the_home() {
-        if let Some(found) = env::var_os(FOUND) {
-            let at = Places::resolve();
-            let all = [at.config, at.data, at.state, at.cache, at.machine];
-            let all = all.map(|one| one.to_string_lossy().into_owned());
-            return fs::write(found, all.join("\n")).unwrap();
-        }
         let root = tempfile::tempdir().unwrap();
         let at = |name: &str| root.path().join(name).to_string_lossy().into_owned();
         for one in ["run", "tmp"] {
@@ -410,13 +411,14 @@ mod tests {
             let mut again = std::process::Command::new(env::current_exe().unwrap());
             again
                 .args([
+                    "--ignored",
                     "--exact",
-                    "places::tests::the_places_are_where_the_variables_say_and_else_in_the_home",
+                    "places::tests::says_where_the_places_are",
                 ])
+                .current_dir(root.path())
                 .env_clear()
                 .env("HOME", at("home"))
-                .env("TMPDIR", at("tmp"))
-                .env(FOUND, at("found"));
+                .env("TMPDIR", at("tmp"));
             for one in &bases {
                 if let Some(base) = base {
                     again.env(one, base(one));
@@ -428,6 +430,7 @@ mod tests {
             let ran = again.output().unwrap();
             assert!(ran.status.success(), "{ran:?}");
             let found = fs::read_to_string(at("found")).unwrap();
+            fs::remove_file(at("found")).unwrap();
             found.lines().map(ToOwned::to_owned).collect::<Vec<_>>()
         };
         let beside = at(&format!("tmp/hmz-{}", nix::unistd::getuid()));
