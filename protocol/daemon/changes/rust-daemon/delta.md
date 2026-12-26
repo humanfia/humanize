@@ -8,7 +8,7 @@ daemon replaces, at 3c92922b0.
 ## Compatibility
 
 - **Level:** `additive`
-- **Migration:** None for a client but D19's: a skill a flow names by `http://` or `git://` is to be named by `https://` or `ssh://`. `info.version` stays 4.16.0: the last release has 4.14.0, so 4.16.0 is still to be released and takes these in.
+- **Migration:** None for a client but D19's: a skill a flow names by `http://` or `git://` is to be named by `https://` or `ssh://` before that flow is installed again. `info.version` stays 4.16.0: the last release has 4.14.0, so 4.16.0 is still to be released and takes these in.
 
 ## Proposals
 
@@ -30,24 +30,24 @@ daemon replaces, at 3c92922b0.
 
 ### D19 Skills of a repository a flow names
 
-- **What:** A role may name a skill, or all skills, of a repository by its URL. The daemon fetches it, from any host, as the flow is installed or as an epic starts, over `https` or `ssh`. It refuses any other scheme, as REQ-DAEMON-047 has it for flows.
-- **Where:** `hmz-daemon/src/catalog/skills/mod.rs:135-147` and `hmz-daemon/src/flow/skills.rs:174-206` hand the URL to `git clone` as it is written, whatever its scheme. `effects.yaml` lists `https://github.com:443/{owner}/{repo}` for skills and nothing else; `docs/builder/skills.md` promises any git URL. The refusal is still to be written.
-- **Python daemon:** It took every scheme `git` takes.
-- **If refused:** The code is to be held to what the contract allows today, skills of github.com over `https`: those on a company's own server, and those in a private repository reached over `ssh`, cannot be used any more.
-- **Advice:** Take it. A skill tells an agent what to do and may hold programs the agent runs, so it is to come as protected as a flow.
+- **What:** A role may name a skill, or all skills, of a repository. The daemon fetches it from any host, as the flow is installed, or, for a flow that is not installed, as an epic of it starts. It is held to what REQ-DAEMON-047 has for flows and drivers: `https`, `ssh` or `file`. `git@host:path` is `ssh`, and a path is `file`, a repository on this machine. Any other scheme is refused, `http` and `git` among them. A flow installed already keeps its skills and starts as before: they were put into it when it was installed, and nothing is fetched.
+- **Where:** `hmz-daemon/src/catalog/skills/mod.rs:138-148` (installing) and `hmz-daemon/src/flow/skills.rs:174-206` (starting) hand what is written to `git clone`, whatever its scheme; `flow/skills.rs:110-117` takes the skills of an installed flow from the flow. `effects.yaml` lists `https://github.com:443/{owner}/{repo}` for skills and nothing else; `docs/builder/skills.md` promises any git URL. The refusal is still to be written.
+- **Python daemon:** It took every scheme `git` takes, and put them into an installed flow as well.
+- **If refused:** The code is to be held to what the contract allows today, skills of github.com over `https`: those on a company's own server, in a private repository reached over `ssh`, or in a repository on this machine cannot be used any more.
+- **Advice:** Take it. A skill tells an agent what to do and may hold programs the agent runs, so it is to come as protected as a flow. A flow that names a skill by `http://` or `git://` can then not be installed, or brought to a new version, until its author changes the URL.
 
 ### D20 Proxy variables in small letters
 
 - **What:** The daemon goes by `http_proxy`, `https_proxy`, `all_proxy` and `no_proxy` as it does by the same names in capitals: for `git`, for the price list and for the news of releases. It belongs to N3 of the connector's proposals.
-- **Where:** `hmz-daemon/src/catalog/git.rs:26-36` hands `git` only the variables it lists; `hmz-daemon/src/catalogue/source.rs:57` still uses no proxy at all. The code is still to be written.
-- **Python daemon:** Yes, every variable in either spelling, for both.
-- **If refused:** Where only the small names are set, as many systems do, flows, drivers and backups cannot be fetched or sent behind a proxy, and new prices and releases are not seen.
+- **Where:** `hmz-daemon/src/catalog/git.rs:25-35` hands `git` only the variables it lists, and the small names are not among them: they are still to be added. `hmz-daemon/src/catalogue/source.rs:55-60`, which reads prices and releases, takes them already.
+- **Python daemon:** Yes, in either spelling, for `git`, prices and releases.
+- **If refused:** Where only the small names are set, as many systems do, flows and drivers cannot be fetched and backups cannot be sent behind a proxy. What reads prices and releases is changed to take the names in capitals alone, and new ones are not seen.
 - **Advice:** Take it, together with N3.
 
 ### D21 A certificate only `git` is told of
 
 - **What:** `git` is handed `GIT_SSL_CAINFO`, the file of certificates it is to trust.
-- **Where:** `hmz-daemon/src/catalog/git.rs:26-36` leaves it out. The line is still to be written.
+- **Where:** `hmz-daemon/src/catalog/git.rs:25-35` leaves it out. The line is still to be written.
 - **Python daemon:** Yes: it handed `git` its whole environment.
 - **If refused:** Whoever named the certificate of a company by this variable alone can fetch no flow or driver over `https`. Whoever set `http.sslCAInfo` in git's own configuration is not touched.
 - **Advice:** Take it.
@@ -62,11 +62,14 @@ daemon replaces, at 3c92922b0.
 
 ### D23 How a start whose machine or agent will not do is refused
 
-- **What:** REQ-DAEMON-011, REQ-DAEMON-012 and REQ-DAEMON-013 have the daemon refuse such a start with `ResourceUnmet` or `CapabilityMissing`. Where the start itself is refused, its answer has a number and a sentence, which names the role and what is lacking, and neither of these names. Where the lack shows only once the environment is up, the start is answered, the epic ends `refused` without its flow having been called, and the `error` of that end is one of these names.
-- **Where:** `hmz-daemon/src/run/roles.rs:20,99-103,152,235-257,323-333` and `src/seam/failure.rs:115-125`, which keeps the name out of the answer; `src/flow/running.rs:177-201`. `openrpc.json` has no field for the name in the answer of `epic.start`.
-- **Python daemon:** The same: a number and a sentence.
-- **To choose:** For a person the sentence says it all, such as `goal: 'worker' needs GoalCommandAgentMixin, which codex does not support`. A program that wants to tell the two apart in a refused start cannot, but by reading the sentence.
-- **If refused:** The answer gets a field with the name, in the code and in `openrpc.json`: a small change that breaks no client.
+- **What:** REQ-DAEMON-011, REQ-DAEMON-012 and REQ-DAEMON-013 have the daemon refuse such a start with `ResourceUnmet` or `CapabilityMissing`. Where the start itself is refused, its answer has a number and a sentence, which names the role and what is lacking, and neither of these names. Where the lack shows only once the environment is up, the start is answered, the epic ends `refused` without its flow having been called, and the `error` of that end is one of these names. Three things of the text are therefore not so:
+  - The name: a start refused at once does not say it.
+  - The time: a machine short of CPUs, memory or GPUs, or of what a mixin needs, is not found out as `epic.start` validates the placement. It is brought up first, a container started or a job of a cluster waited for, and then looked at. What is told at once is a wrong driver, a harness without a mixin, and a role nobody filled.
+  - The place of the flow itself: with `flow_env` left out and no opted-in machine that will do, the start is not refused. The flow runs on the daemon's own machine, which is held to what it declares as any other is, once the epic brings it up.
+- **Where:** `hmz-daemon/src/run/roles.rs:20,99-103,152,235-257,323-333` and `src/seam/failure.rs:115-125`, which keeps the name out of the answer; `src/flow/running.rs:177-201`; `src/flow/opening.rs:42-57,136-145`, the time; `src/run/roles.rs:125-138` and `src/flow/opening.rs:81-87`, the place. `openrpc.json` has no field for the name in the answer of `epic.start`.
+- **Python daemon:** The same: a number and a sentence, a machine looked at once it was up, and a flow on the daemon's own machine, the only place it ran flows.
+- **To choose:** Only whether the name is added. For a person the sentence says it all, such as `goal: 'worker' needs GoalCommandAgentMixin, which codex does not support`. A program that wants to tell the two apart in a refused start cannot, but by reading the sentence.
+- **If refused:** The answer gets a field with the name, in the code and in `openrpc.json`: a small change that breaks no client. The time and the place are to be corrected in the three requirements all the same.
 - **Advice:** Take it: correct the three requirements. The field can be added the day a program needs it.
 
 ## Inbound Contract Diff
@@ -98,7 +101,7 @@ Header comments:
 
 ```diff
  D19
-+# {role:skill} the repository of a skill that a role of a flow names by a URL.
++# {role:skill} the repository of a skill that a role of a flow names, by a URL or a path.
  D21
 -# backup target; {tls:ca} the certificates this system trusts, or SSL_CERT_FILE and SSL_CERT_DIR name.
 +# backup target; {tls:ca} the certificates this system trusts, or SSL_CERT_FILE, SSL_CERT_DIR and, for git, GIT_SSL_CAINFO name.
@@ -107,6 +110,8 @@ Header comments:
 `filesystem.read`:
 
 ```diff
+ D19
++    - "{role:skill}/**"  # by git: a repository on this machine a role names a skill of, cloned
  D17
 -    - /proc/  # Linux: the process table, listed for what is left of a closed terminal's session or of a dead flow worker, and for a trace
 +    - /proc/  # Linux: the process table, listed for what is left of a closed terminal's session or of a dead flow worker, for what the git of a backup started, where that git is killed, and for a trace
@@ -197,7 +202,7 @@ IF the binding given or selected for `flow_env`, an environment role, or an agen
 
 ### Requirement: REQ-DAEMON-012 Layer 2 flow defaults and opt-in auto-selection
 
-WHEN no explicit override is given for `flow_env` or an environment role, the daemon SHALL resolve the binding using flow soft defaults and auto-selection restricted exclusively to machines with `auto` set to `true`. No default fills an agent role: a start that leaves a required one unfilled is refused, naming the role.
+WHEN no explicit override is given for `flow_env` or an environment role, the daemon SHALL resolve the binding using flow soft defaults and auto-selection restricted exclusively to machines with `auto` set to `true`, and to the daemon's own machine for a `flow_env` that none of them will do for. No default fills an agent role: a start that leaves a required one unfilled is refused, naming the role.
 
 #### Scenario: Auto-selecting an opt-in machine when role binding is omitted
 - **GIVEN** a saved machine `machines.ssh.gpu-box` with `auto: true` that satisfies the flow's Layer 1 hard requirements
@@ -208,6 +213,16 @@ WHEN no explicit override is given for `flow_env` or an environment role, the da
 - **GIVEN** a saved machine `machines.ssh.prod-box` with `auto: false` or omitted `auto` and no other saved machine
 - **WHEN** `epic.start` omits the binding of a required environment role
 - **THEN** the daemon does not select `prod-box` and answers `409` with a message that names the role
+
+#### Scenario: No opted-in machine for the flow itself
+- **GIVEN** a flow that declares what its `flow_env` needs, which the daemon's own machine has, and no saved machine with `auto: true` that will do
+- **WHEN** `epic.start` omits `flow_env`
+- **THEN** the flow runs on the daemon's own machine
+
+#### Scenario: Nor the daemon's own machine
+- **GIVEN** a flow whose `flow_env` declares `gpu_count = 1`, no saved machine with `auto: true`, and a daemon's own machine with `0` GPUs
+- **WHEN** `epic.start` omits `flow_env`
+- **THEN** the epic ends `refused` before its flow is called, with `error` `ResourceUnmet`
 
 #### Scenario: An agent role nobody filled
 - **GIVEN** a flow whose required role `coder` declares `default_agent` `claude/opus:high`
@@ -259,7 +274,7 @@ D19:
 
 ### Requirement: REQ-DAEMON-047 Repositories over protected connections only
 
-IF a flowverse, a flow or a driver is named by a `git+` URL, or a skill by a URL, whose scheme is not `https`, `ssh` or `file`, THEN the daemon SHALL refuse it, naming the scheme, and start no `git`.
+IF a flowverse, a flow or a driver is named by a `git+` URL, or a skill to be fetched by a URL, whose scheme is not `https`, `ssh` or `file`, THEN the daemon SHALL refuse it, naming the scheme, and start no `git`. A skill named as `<user>@<host>:<path>` is of the scheme `ssh`, and one named by a path of the scheme `file`.
 
 #### Scenario: Plain http
 - **WHEN** a client calls `envdrivers.install` with the source `git+http://example.com/driver`
@@ -272,10 +287,20 @@ IF a flowverse, a flow or a driver is named by a `git+` URL, or a skill by a URL
 
 #### Scenario: A skill over plain http
 - **GIVEN** a flow with a role that names the skill `http://example.com/skills#one`
-- **WHEN** a client installs that flow, or starts an epic of it
+- **WHEN** a client installs that flow, or starts an epic of it where it is not installed
 - **THEN** it is refused naming `http`, and no `git` is started for it
 
+#### Scenario: A flow installed before with such a skill
+- **GIVEN** an installed flow that names the skill `http://example.com/skills#one` and holds it since it was installed
+- **WHEN** a client starts an epic of it
+- **THEN** the agent of that role has the skill, and no `git` is started for it
+
+#### Scenario: A skill of a repository on this machine
+- **GIVEN** a role that names the skill `/srv/skills#one`, `/srv/skills` being a repository that holds `skills/one`
+- **WHEN** an epic of that flow starts
+- **THEN** the agent of that role has the skill
+
 #### Scenario: A skill of a private repository
-- **GIVEN** a role that names a skill by an `ssh://` URL, of a repository that only a key held by the user's ssh agent can read
+- **GIVEN** a role that names a skill by an `ssh://` URL or as `git@<host>:<path>#<skill>`, of a repository that only a key held by the user's ssh agent can read
 - **WHEN** an epic of that flow starts
 - **THEN** the agent of that role has the skill

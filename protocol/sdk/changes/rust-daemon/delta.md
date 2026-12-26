@@ -14,8 +14,8 @@ daemon replaces, at 3c92922b0.
 
 ### S4 Lines that say the wrong thing, and some that are missing
 
-- **What:** The header names the default of `XDG_CACHE_HOME`, which no line uses any more; `SSLKEYLOGFILE` is said to be for a `tcp` route, while only sentry-sdk goes by it; and the proxies and certificates that sentry-sdk goes by, for the reports a program turned on, are not listed though the TUI's manifest lists them.
-- **Where:** `hmz-sdk-python/src/hmz/sdk/_internal/telemetry.py:234`; `hmz-sdk-python/src/hmz/sdk/_internal/trust/psk.py:255-263` makes a TLS context that goes by no `SSLKEYLOGFILE`; in sentry-sdk 2.71.0, `transport.py:570,582-600`; in urllib3 2.8.0, `util/ssl_.py:321`.
+- **What:** The header names the default of `XDG_CACHE_HOME`, which no line uses any more; `SSLKEYLOGFILE` is said to be for a `tcp` route, while only sentry-sdk goes by it; and the proxies and certificates that sentry-sdk goes by, for the reports a program turned on, are not listed though the TUI's manifest lists most of them.
+- **Where:** `hmz-sdk-python/src/hmz/sdk/_internal/telemetry.py:234`; `hmz-sdk-python/src/hmz/sdk/_internal/trust/psk.py:255-263` makes a TLS context that goes by no `SSLKEYLOGFILE`; in sentry-sdk 2.71.0, `transport.py:570,582-600,769-781,1250`, `client.py:331-378`, `scope.py:531-550` and `spotlight.py:243`; in urllib3 2.8.0, `util/ssl_.py:321`.
 - **Python daemon:** Not to be compared.
 - **If refused:** The manifest says less than is done: a fence drawn by it keeps the reports of a machine behind a proxy from leaving.
 - **Advice:** Take it. Nothing changes in what is done.
@@ -33,7 +33,8 @@ Header comments:
 +# $HOME/.local/share, $HOME/.local/state) where unset, and ${TMPDIR} for the
 -# The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 +# {proxy:url} is the proxy a proxy variable or, on macOS, the system's settings name; {tls:ca}
-+# certifi's certificates, or those SSL_CERT_FILE names.
++# certifi's certificates, or those SSL_CERT_FILE or REQUESTS_CA_BUNDLE names; {sentry:spotlight}
++# the address SENTRY_SPOTLIGHT names, localhost:8969/stream where it only says yes.
 +# The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 ```
 
@@ -41,6 +42,8 @@ Header comments:
 
 ```diff
 +    - "{tls:ca}"  # by sentry-sdk, for a report
++    - ${CLIENT_CERT_FILE}  # the same
++    - ${CLIENT_KEY_FILE}
 ```
 
 `filesystem.write`:
@@ -55,6 +58,8 @@ Header comments:
 ```diff
 +    - "https://{proxy:url}"  # by sentry-sdk, for a report
 +    - "http://{proxy:url}"
++    - "http://{sentry:spotlight}"  # by sentry-sdk, where SENTRY_SPOTLIGHT is set: each report, sent there as well
++    - "https://{sentry:spotlight}"
 ```
 
 `env.read`:
@@ -66,6 +71,17 @@ Header comments:
 +    - NO_PROXY
 +    - REQUEST_METHOD  # by Python's urllib, beside those
 +    - SSL_CERT_FILE  # by sentry-sdk
++    - REQUESTS_CA_BUNDLE  # the same, where SSL_CERT_FILE is not set
++    - CLIENT_CERT_FILE  # by sentry-sdk: a certificate of its own to show, and the key of it
++    - CLIENT_KEY_FILE
++    - SENTRY_ENVIRONMENT  # by sentry-sdk: what a report says it comes from
++    - SENTRY_DEBUG  # by sentry-sdk, as the next six
++    - SENTRY_KEEP_ALIVE
++    - SENTRY_PRINT_ENVELOPES
++    - SENTRY_USE_ENVIRONMENT
++    - SENTRY_TRACE
++    - SENTRY_BAGGAGE
++    - SENTRY_SPOTLIGHT  # an address each report is sent to as well
 -    - SSLKEYLOGFILE  # by Python's ssl
 +    - SSLKEYLOGFILE  # by urllib3, under sentry-sdk
 ```

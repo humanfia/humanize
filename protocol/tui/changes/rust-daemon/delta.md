@@ -14,7 +14,7 @@ daemon replaces, at 3c92922b0.
 
 ### T3 Lines of a `p2p` route it no longer dials itself, and lines that say the wrong thing
 
-- **What:** What only the libraries aiortc, aioice, paho-mqtt, httpx and websockets did, which dialled a `p2p` route before `hmz-connector` did, is taken out: its hosts, its variables, and the C compiler that a search for the C library started. The connector's own manifest lists what it does. What is left of the proxies and certificates is said to be what it is: used by sentry-sdk, for the reports the user agreed to.
+- **What:** What only the libraries aiortc, aioice, paho-mqtt, httpx and websockets did, which dialled a `p2p` route before `hmz-connector` did, is taken out: its hosts, its variables, and the C compiler that a search for the C library started. The connector's own manifest lists what it does. What is left of the proxies and certificates is said to be what it is: used by sentry-sdk, for the reports the user agreed to. What else sentry-sdk goes by, its own variables among it, is added.
 - **Where:** `hmz-tui/src/hmz/tui/_internal/reach/daemons.py:985-1002` starts `hmz-connector`; `hmz-tui/pyproject.toml:12-24` names none of the five libraries; `hmz-tui/src/hmz/tui/_internal/telemetry.py:234`.
 - **Python daemon:** Not to be compared.
 - **If refused:** The manifest allows more than is done, so that a fence drawn by it is wider than it has to be.
@@ -41,7 +41,8 @@ Header comments:
 +# (TMPDIR, TEMP, TMP, macOS's DARWIN_USER_TEMP_DIR, /tmp, /var/tmp). A p2p route is dialled by
 +# hmz-connector, whose effects are in protocol/connector/effects.yaml. {proxy:url} is the proxy a
 +# proxy variable or, on macOS, the system's settings name; {tls:ca} certifi's certificates, or
-+# those SSL_CERT_FILE names.
++# those SSL_CERT_FILE or REQUESTS_CA_BUNDLE names; {sentry:spotlight} the address
++# SENTRY_SPOTLIGHT names, localhost:8969/stream where it only says yes.
 ```
 
 `filesystem.read`:
@@ -49,6 +50,8 @@ Header comments:
 ```diff
 -    - "{tls:ca}"  # certifi's bundle (httpx), OpenSSL's default store, or what SSL_CERT_FILE and SSL_CERT_DIR name: a p2p route's media
 +    - "{tls:ca}"  # by sentry-sdk, for a report
++    - ${CLIENT_CERT_FILE}  # the same
++    - ${CLIENT_KEY_FILE}
 -    - "{libc:candidate}"  # by ctypes.util.find_library, as ifaddr (under aioice) finds the C library: on macOS the paths dyld searches, on Linux what ldconfig, gcc or ld report
 ```
 
@@ -96,6 +99,8 @@ Header comments:
 -    - "https://{media:redirect}"  # by websockets: where a tracker or relay redirects, wss alone, at most WEBSOCKETS_MAX_REDIRECTS times
 -    - "https://{proxy:url}"  # by httpx, websockets and paho-mqtt: the proxy a proxy variable or, on macOS, the system's proxy settings name, for a medium not exempted
 +    - "https://{proxy:url}"  # by sentry-sdk, for a report
++    - "http://{sentry:spotlight}"  # by sentry-sdk, where SENTRY_SPOTLIGHT is set: each report, sent there as well
++    - "https://{sentry:spotlight}"
 ```
 
 `network.listen`:
@@ -111,6 +116,17 @@ Header comments:
 +    - HTTP_PROXY  # by Python's urllib, for sentry-sdk: every variable whose name ends in _proxy, in any case; on macOS also the system's proxy settings
 -    - SSL_CERT_FILE  # by httpx and OpenSSL
 +    - SSL_CERT_FILE  # by sentry-sdk
++    - REQUESTS_CA_BUNDLE  # the same, where SSL_CERT_FILE is not set
++    - CLIENT_CERT_FILE  # by sentry-sdk: a certificate of its own to show, and the key of it
++    - CLIENT_KEY_FILE
++    - SENTRY_ENVIRONMENT  # by sentry-sdk: what a report says it comes from
++    - SENTRY_DEBUG  # by sentry-sdk, as the next six
++    - SENTRY_KEEP_ALIVE
++    - SENTRY_PRINT_ENVELOPES
++    - SENTRY_USE_ENVIRONMENT
++    - SENTRY_TRACE
++    - SENTRY_BAGGAGE
++    - SENTRY_SPOTLIGHT  # an address each report is sent to as well
 -    - SSL_CERT_DIR
 -    - SSLKEYLOGFILE  # by Python's ssl
 +    - SSLKEYLOGFILE  # by urllib3, under sentry-sdk

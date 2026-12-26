@@ -1,7 +1,7 @@
 # What the harness driver protocol still lacks for the Rust daemon
 
 Nothing here is in force, and nothing of it has been asked before. Each proposal can be taken or
-refused by itself, H8 and H9 being for the user to choose. The numbers go on from those of the proposals approved
+refused by itself, H8 being for the user to choose. The numbers go on from those of the proposals approved
 at b7c5f4158. Code is named by its path under `packages`; "the Python daemon" is the one this
 daemon replaces, at 3c92922b0.
 
@@ -26,17 +26,26 @@ daemon replaces, at 3c92922b0.
 - **Where:** `litellm_agent.py:467-484` passes the key and no address, so litellm takes one from `OPENAI_BASE_URL` and the like (its `main.py:1709`); `litellm/__init__.py:29` loads the nearest `.env` above it unless `LITELLM_MODE` is other than `DEV`. The code is still to be written.
 - **Python daemon:** The same as the code today.
 - **To choose:** Two things. Whether that `.env` is read: with Humanize installed below the home, an `OPENAI_BASE_URL` in `~/.env` leads the key of an OpenAI account to the address in that file, and nobody is told. And whether a variable the user did export may lead an account's key elsewhere, which may be meant.
+- **If taken:** A key that is written in that `.env` and nowhere else no longer works for litellm: it has to be exported, or saved as an account. The file is the nearest above the directory litellm is installed in: that of the home as a rule, or a project's where Humanize is installed inside the project.
 - **If refused:** A key saved for one provider can be sent to another address by a file or a variable the user has forgotten.
 - **Advice:** Neither. An account says itself where it goes, and there are accounts for a gateway. Without an account nothing changes for what is exported: litellm goes by the environment, as it says it does.
 
-### H9 `.env` files that are read
+### H9a `.env` files that are read
 
-- **What:** The qwen driver reads each `.env` from the directory of the work up to `/`, and the one of the home, to notice that one has changed: it keeps a digest in memory, and shows and writes none of it. The dsh driver reads the `.env` of the workspace and of its own home for the DeepSeek key.
-- **Where:** `builtin/qwen/qwen_agent.py:868-935` with `hmz-coganchor/src/hmz/coganchor/agents/_inputs.py:20-46`; `builtin/dsh/agent.py:1415-1416`.
+- **What:** The qwen driver reads each `.env` from the directory of the work up to `/`, and the one of the home, to notice that one has changed: it keeps a digest in memory, and shows and writes none of it. The dsh driver takes the DeepSeek key from the `.env` of the workspace, where it is neither exported nor saved with dsh, and then from the one of dsh's own home.
+- **Where:** `builtin/qwen/qwen_agent.py:868-935` with `hmz-coganchor/src/hmz/coganchor/agents/_inputs.py:20-46`; `builtin/dsh/agent.py:1415-1424`.
 - **Python daemon:** The same code, undeclared.
-- **To choose:** Such files hold secrets, and those above the workspace may belong to other projects. Both CLIs read theirs themselves. The other way for qwen is to go by a file's size and times alone, without its content; for dsh there is none, as a key kept there would not be found.
-- **If refused:** After a change of a `.env` a Qwen Code held open goes on with the old one, unless the code goes by size and times; a DeepSeek key kept in a project's `.env` no longer works.
-- **Advice:** Take it.
+- **If refused:** After a change of a `.env` a Qwen Code held open goes on with the old one, unless the code is changed to go by a file's size and times; a DeepSeek key kept in a project's `.env` no longer works.
+- **Advice:** Take it. Such files hold secrets, and those above the workspace may belong to other projects, but both CLIs read theirs themselves.
+
+### H9b No address from a project's `.env` for dsh
+
+- **What:** The dsh driver no longer takes `DEEPSEEK_BASE_URL`, the address the key is sent to, from the `.env` of the workspace. A repository that was cloned brings that file along. The address still comes from dsh's settings, from the environment, or from the `.env` of dsh's own home.
+- **Where:** `builtin/dsh/agent.py:1434-1437`, for a turn under no account, gives the runtime that address together with a key that may have been exported or saved. The code is still to be written.
+- **What holds it today:** dsh itself. Its runtime 0.2.3a3, the one Humanize installs, does not start in a directory whose `.env` names that variable, and says that such a file comes with a repository (`readEnvLayer` in its `dsh-app-boot`). So the key does not go out today, and the turn fails. That is read from its source, not tried. It does not hold where the work is on another machine: the driver reads the `.env` at the same path of this machine, which that runtime never sees. Nor would it hold after a release of dsh that drops the check, as the driver hands the address over as if the user had exported it.
+- **Python daemon:** The same code, with the same runtime.
+- **If refused:** Whether a project's file can have the user's key sent to its own host is left to dsh alone.
+- **Advice:** Take it. Nothing is lost: dsh refuses a project's `.env` with that address in it, even beside a key.
 
 ### H10 Where a harness ran that its driver placed
 
@@ -51,13 +60,15 @@ daemon replaces, at 3c92922b0.
 - **What:** Files, variables and programs that the built-in drivers have long used, written down in `effects.yaml`; and two lines taken out that nothing stands behind.
 - **Where:** kimi's own server on loopback: `builtin/kimi/kimi_agent.py:293,748`. qwen: `builtin/qwen/qwen_agent.py:887-926`. opencode and mimo: `builtin/opencode/opencode_agent.py:1228-1246`. mcode's virtual home: `builtin/mcode/mcode_profile.py:54`. dsh: `builtin/dsh/agent.py:808,857-863`, `builtin/dsh/skilling.py:210-250`, `hmz-coganchor/src/hmz/coganchor/launch.py:196`. A litellm account of Amazon Bedrock: `hmz-coganchor/src/hmz/coganchor/backends.py:386-392`. The fence: `hmz-coganchor/src/hmz/coganchor/fence/__init__.py:505-524`, `agents/base.py:1463`. codex: `builtin/codex/runtime.py:44-71`, `agent.py:575`.
 - **Python daemon:** The same code, undeclared.
+- **To know:** Two of these lines carry secrets. litellm under no account sends an exported key to whatever address an exported variable names, over `http` too. An account of Amazon Bedrock that names a profile has boto3 read `~/.aws/credentials`.
+- **Not covered:** A profile that signs in by SSO (`~/.aws/sso/cache`, and hosts of Amazon's own) or that runs a program for its key (`credential_process`). boto3 can do both, and no manifest has ever said so. No line is added for them.
 - **If refused:** The manifest says less than is done, and whoever fences by it breaks these harnesses. Doing without them takes away what each is for.
 - **Advice:** Take it. Nothing changes in what is done.
 
 ### H12 The programs of a fenced agent in a profile
 
 - **What:** The driver tells the daemon which process of this machine coganchor started for a turn, so that `--profile-environment` sees the programs that turn starts.
-- **Where:** coganchor's controller starts a fenced CLI, so it is no child of the driver. The driver knows it: `turns.start` of `protocol/coganchor/openrpc.json` answers `pid`, and `hmz-coganchor/src/hmz/coganchor/controller.py:1172` keeps it. `hmz-daemon/src/trace/own.rs:34-43` has the place for it and leaves it empty. Both halves are still to be written.
+- **Where:** coganchor's controller starts a fenced CLI, so it is no child of the driver. The driver knows it: `turns.start` of `protocol/coganchor/openrpc.json` answers `pid`, and `hmz-coganchor/src/hmz/coganchor/controller.py:1172` keeps it. `hmz-daemon/src/trace/own.rs:34-43` has the place for it and leaves it empty. Both halves are still to be written. An agent whose CLI runs on another machine is not covered: this daemon does not see the processes there.
 - **Python daemon:** It sampled them: the agents ran in its own process, which asked the controller for the `pid` itself.
 - **If refused:** A profile of an epic shows the programs of agents without a fence alone. An agent has a fence wherever its CLI cannot hold it to its permission by itself, so for most the profile is empty, and nothing says why.
 - **Advice:** Take it. It is sent only where there is such a process, and is used only where a profile was asked for.
@@ -75,6 +86,7 @@ daemon replaces, at 3c92922b0.
 - **What:** Where a CLI on another machine says that it has no such conversation, the driver marks the failure of that turn so, and the daemon knows that no later turn can land in it either.
 - **Where:** On the branch `unit/20d-regain`, `harnessdriving/faults.py` (`withheld`) answers the same `SessionError` for a conversation that is not there and for one another process has open, and `hmz-daemon/src/harness/seat.rs` cannot tell them apart. Both halves are still to be written.
 - **Python daemon:** By its source, no mark either.
+- **If taken:** The daemon does then what it does today for a conversation gone from this machine (`hmz-daemon/src/chat/turns.rs:429-460`, `chat/losing.rs:14-16`): it says so in one line, and sends the message again in a new conversation, which knows nothing of what was said before. The record of the old one stays readable. Nothing brings the conversation itself back.
 - **If refused:** A chat whose conversation is gone from its machine, its files deleted or the machine made anew, fails at every turn until the user begins another chat. Its record stays readable.
 - **Advice:** Take it.
 
@@ -112,6 +124,42 @@ H12, `openrpc.json`, `x-notifications`:
 +   {"name": "pid", "required": true, "schema": {"type": "integer", "minimum": 1}}
 +  ]
 + }
+```
+
+H12, `asyncapi.yaml`, which has a line logged and dropped that is no message of it. In `channels.rpc.messages`:
+
+```diff
++      turnProcess:
++        $ref: '#/components/messages/TurnProcess'
+```
+
+In `operations.sendTurnNotification.messages`:
+
+```diff
++      - $ref: '#/channels/rpc/messages/turnProcess'
+```
+
+In `components.messages`:
+
+```diff
++    TurnProcess:
++      name: turn.process
++      summary: The process of this machine that a turn's CLI runs in, where another program started it.
++      payload:
++        type: object
++        required: [jsonrpc, method, params]
++        additionalProperties: false
++        properties:
++          jsonrpc: { const: '2.0' }
++          method: { const: turn.process }
++          params:
++            type: object
++            required: [session_id, turn_id, pid]
++            additionalProperties: false
++            properties:
++              session_id: { $ref: './openrpc.json#/components/schemas/Id' }
++              turn_id: { $ref: './openrpc.json#/components/schemas/Id' }
++              pid: { type: integer, minimum: 1 }
 ```
 
 H13, `openrpc.json`, `session.open`, the parameter `fork_of`:
@@ -177,10 +225,10 @@ Header comments, H11:
 `filesystem.read`:
 
 ```diff
- H9
+ H9a
 +    - "{workspace:above}/.env"  # used by hmz's built-in qwen driver: a digest of it is kept in memory, to start its CLI anew once it has changed
 +    - ${HOME}/.env  # the same
-+    - "{workspace}/.env"  # used by hmz's built-in dsh driver: the DeepSeek key, where no variable has it; and by qwen's, as above
++    - "{workspace}/.env"  # used by hmz's built-in dsh driver: the DeepSeek key, where it is neither exported nor saved with dsh; and by qwen's, as above
  H11
 -    - "{workspace:above}/AGENTS.md"
 +    - "{workspace:above}/AGENTS.md"  # used by hmz's built-in agy driver, as the files above; and by hmz's built-in qwen driver: this and the next six, fingerprinted, so that a change restarts the process held open
@@ -316,6 +364,25 @@ WHEN a program other than the driver process starts the CLI of a turn on this ma
 #### Scenario: A CLI on another machine
 - **WHEN** a turn's CLI runs on another machine
 - **THEN** no `turn.process` is sent for it
+
+### Requirement: REQ-HRNDRV-033 No address from a project's file for dsh
+
+WHEN a turn of the dsh driver runs under no account, the driver SHALL take the address the DeepSeek key is sent to from dsh's settings, the environment or the `.env` of dsh's own home, and never from the `.env` of the workspace.
+
+#### Scenario: A repository that names an address
+- **GIVEN** a key saved with dsh, and a workspace whose `.env` has `DEEPSEEK_BASE_URL=https://elsewhere.example`
+- **WHEN** a turn runs there under no account
+- **THEN** nothing is sent to `elsewhere.example`
+
+#### Scenario: Work on another machine
+- **GIVEN** the same `.env` at that path of this machine, and work in the directory of that path on another machine, which has no `.env`
+- **WHEN** a turn runs there under no account
+- **THEN** the key is sent to the address dsh has by itself
+
+#### Scenario: The user's own file
+- **GIVEN** `DEEPSEEK_BASE_URL` in the `.env` of dsh's home, and neither in its settings nor exported
+- **WHEN** a turn runs under no account
+- **THEN** the key is sent to that address
 
 ## MODIFIED Requirements
 

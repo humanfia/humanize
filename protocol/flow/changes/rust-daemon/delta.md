@@ -26,6 +26,7 @@ daemon replaces, at 3c92922b0.
 - **Where:** `hmz-drivers/src/hmz/drivers/harnessdriving/landing.py:78-80`. Everything else REQ-FLOW-004 names still goes to this machine: a CLI that is not installed there, a hook that needs it here, and a fence that is found not to hold there though the runtime does not say so. `protocol/daemon/openrpc.json`, `epic.start`, already says that such a session is refused, so two documents contradict each other.
 - **Python daemon:** The same: it refused, with the same words.
 - **To choose:** With the harness on this machine, the commands of the agent still run on the other one, and nothing there holds them to the permission. So either such a session is refused, or it runs with less protection than the flow asked for.
+- **How often:** The permission nobody changed, writing in the working directory alone, is a limit too, so on such a machine an agent with full access alone runs. No driver that comes with Humanize says of its machines that they cannot fence; only one from elsewhere may.
 - **If refused:** The code is changed to run it: an agent limited to, say, reading can then write whatever its user can on such a machine, and nobody is told.
 - **Advice:** Take it: correct the sentence. Refusing is the safe way. Whoever wants the session to run there declares a role without limits.
 

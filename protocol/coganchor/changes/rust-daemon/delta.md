@@ -15,16 +15,16 @@ daemon replaces, at 3c92922b0.
 ### C2 A machine at `tcp://` is never merged with another
 
 - **What:** Two anchors that listen for themselves on one machine, each reached by its own `tcp://` address, stay two, even where they run as the same user.
-- **Where:** `hmz-coganchor/src/controller/nodes.rs:241-258,288-298`. REQ-COGANCHOR-007 has them merged; `coganchor.1.scd:307-312` says an anchor started with `--export` serves those exports alone. Both cannot hold. The code is still to be changed, and with it the test of the requirement, whose two addresses of one machine are `tcp://` ones.
+- **Where:** `hmz-coganchor/src/controller/nodes.rs:241-258,288-298`, where one channel is merged into another. REQ-COGANCHOR-007 has them merged; `coganchor.1.scd:307-312` says an anchor started with `--export` serves those exports alone. Both cannot hold. The code is still to be changed, and with it the test of the requirement, whose two addresses of one machine are `tcp://` ones.
 - **Python daemon:** The same, as coganchor is the same program.
 - **If refused:** Of two anchors started with `--export /a` and `--export /b` on one machine, the second is answered by the first: `/b` is refused, though its owner opened it.
 - **Advice:** Take it. What the owner of a machine opened is what counts.
 
 ### C3 Commands, harnesses and flows each have a channel of their own
 
-- **What:** On another machine, up to three coganchor processes with a channel each serve one user: one for the commands and files of envs, one for harness CLIs, one for flows. The contract promises a single one.
-- **Where:** `hmz-coganchor/src/controller/nodes.rs:456` (anchors), `controller/turns.rs:340` (harnesses), `controller/flows.rs:81` (flows); REQ-COGANCHOR-010, INV-COGANCHOR-003 and INV-COGANCHOR-004.
-- **Python daemon:** The same, but that it ran no flow on another machine.
+- **What:** On another machine, up to three coganchor processes with a channel each serve one user: one for the commands and files of envs, one for harness CLIs, one for flows. The contract promises a single one. Two kinds of target have more: each `tcp://` address a channel of its own (C2), and each anchor of a `slurm://` job one of its own, as each is a program started inside the job.
+- **Where:** `hmz-coganchor/src/controller/nodes.rs:453-470` (anchors), `controller/turns.rs:342` (harnesses), `controller/flows.rs:89-93` (flows); REQ-COGANCHOR-010, INV-COGANCHOR-003 and INV-COGANCHOR-004.
+- **Python daemon:** The same with two: it ran no flow on another machine.
 - **To choose:** Either the contract says what is so, or the code is changed to use the one node. Nobody notices a difference in what works: the single node saves one or two processes and connections on each machine. The change touches how every turn, command and file of another machine travels.
 - **If refused:** The change of the code is to be made as a piece of work of its own, and until then the contract is broken.
 - **Advice:** Take it: have the contract say what is so. The single node can still be made later, when it is worth the risk.
@@ -33,7 +33,7 @@ daemon replaces, at 3c92922b0.
 
 - **What:** A flow that runs on another machine (`--flow-env`) sends every command and file of an env as a call to the daemon, which carries it out and sends the answer back the same way. That is so even where the env is on the flow's own machine. The contract promises the opposite: REQ-COGANCHOR-014 and INV-COGANCHOR-006 have all of it go over an edge between the two machines alone, and never over the control channel or the daemon.
 - **Where:** `hmz-coganchor/src/controller/flows.rs:285-334` brings such an edge up and `src/node/flow.rs:370-411` notes the grant, but nothing reads that note and the worker is told nothing of it; the daemon never calls `flows.grant_scope` (`hmz-daemon/src/coganchor/flows.rs:114`, called by a test alone). What a file holds travels in pieces of at most 45056 bytes (`hmz-wire/src/flow.rs:24`).
-- **Python daemon:** The promise was not kept there either: it had code for a flow on another machine that asked for the grant, which its tests alone ran.
+- **Python daemon:** It took `--flow-env` and ran the flow on its own machine all the same, so nothing had to go round. That a flow really runs on another machine is new. It had code that would have asked for the grant, which its tests alone ran.
 - **To choose:** Either the contract says what is so, or the direct way is built. Nothing works differently, and nobody gets at more than the contract allows. But what the files hold passes through the daemon's machine, large files take longer, and they share the channel with everything else on that machine.
 - **If refused:** The direct way is to be made as a piece of work of its own, and until then the contract is broken. It is a large one: `protocol/flow` has no way for a worker to use an edge, so that contract changes too.
 - **Advice:** Take it: have the contract say what is so. The direct way can still be made later, as a feature. `docs/maintainer/architecture.md`, which says that the control channel never carries what files hold, is corrected with it.
@@ -57,8 +57,8 @@ daemon replaces, at 3c92922b0.
 
 ### C6 What a harness saved is put back into its real home
 
-- **What:** A harness runs in a home laid out for it, made of links to the user's own. Where it wrote a file anew in place of a link, coganchor puts that file back where the link led, whole and never over a newer one, and corrects the paths kept in its databases. It does so in the user's own home of that harness or in the directory that keeps the session, here or on the machine it ran on, within the agent's fence.
-- **Where:** `hmz-coganchor/src/cog/homes.rs:656-676,822-868,886-925`; `cog/homes/records.rs:47`; `cog/homes/scripts.rs:64,98-160`. `effects.yaml` names only `{harness:home}/v2/sqlite/` of all this.
+- **What:** A harness runs in a home laid out for it, made of links to the user's own. Where it wrote a file anew in place of a link, coganchor puts that file back where the link led as the turn ends, whole and never over a newer one. Where the user's own file is itself a link, into a directory of dotfiles say, the file it leads to is the one replaced. The paths kept in the harness's databases are corrected as the turn ends, and once more as the next home is made, for a turn that was killed. The directories its sessions are kept in are made as the home is. All this is done in the user's real home of that harness, or in the directory that keeps the session, on the machine the harness ran on, and within the agent's fence.
+- **Where:** `hmz-coganchor/src/cog/homes.rs:500,606-683,764,771-795,822-868,886-925`; `cog/homes/records.rs:47`; `cog/homes/scripts.rs:64,98-160`. `effects.yaml` names only `{harness:home}/v2/sqlite/` of all this.
 - **Python daemon:** The same.
 - **If refused:** What a harness saves in a turn is lost with the turn: a refreshed sign-in, its settings, its history.
 - **Advice:** Take it. It is the one place where files of the user's own are changed that the manifest does not name.
@@ -70,8 +70,6 @@ daemon replaces, at 3c92922b0.
 - **Python daemon:** The same.
 - **If refused:** The documents say less than is done in some places and more in others.
 - **Advice:** Take it. Nothing changes in what is done.
-
-Not a matter of the contract: the controller sends no `flows.exited` after `flows.stop`, though REQ-COGANCHOR-012 says it does. That is a fault of the code.
 
 ## Inbound Contract Diff
 
@@ -114,11 +112,21 @@ C8, `control.openrpc.json`, the description of `flow.grant_scope`:
 
 ## Outbound Effects Diff
 
+Header comments, C6:
+
+```diff
++# {harness:sessions} is the directory a harness's sessions are kept in where that is not its real
++# home; {harness:linked} the file a link in its real home, or in that directory, leads to, and
++# {harness:linked-dir} the directory that file is in.
+```
+
 `filesystem.read`:
 
 ```diff
  C6
-+    - "{harness:home}/**"  # as a turn of a virtual home ends: whether each file its links led to is still older than what the harness wrote in its place
++    - "{harness:home}/**"  # as a virtual home is made: what it is made of, and its databases, for paths of a home whose turn was killed; as its turn ends: whether each file its links led to is still older than what the harness wrote in its place
++    - "{harness:sessions}/**"  # the same
++    - "{harness:linked}"  # the same
  C7
 +    - /proc/*/{cwd,exe,status}  # Linux, of a supervised turn's processes: where one works, which program it runs, its group of threads and the signals that wait for it
 +    - /proc/*/{fd,fdinfo}/*  # the same: what a descriptor of one names, and that descriptor opened anew where the system does not hand it over
@@ -132,9 +140,15 @@ C8, `control.openrpc.json`, the description of `flow.grant_scope`:
 
 ```diff
  C6
-+    - "{harness:home}/**"  # as a turn of a virtual home ends, within its fence: a file the harness wrote in place of a link, put back where that link led, renamed over what is there unless that is newer; its databases, the paths of the virtual home in them corrected; the directories its sessions are kept in, made where missing
++    - "{harness:home}/**"  # within the agent's fence. As a virtual home is made: the directories its sessions are kept in, where missing, and its databases, the paths of a home whose turn was killed corrected in them. As its turn ends: a file the harness wrote in place of a link, put back where that link led, renamed over what is there unless that is newer; and its databases, the paths of this virtual home corrected in them
++    - "{harness:sessions}/**"  # the same
++    - "{harness:linked}"  # the same: such a file and such a database, where the one in the harness's home or in that directory is itself a link
 +    - "{harness:home}/**/.*.new"  # what such a file is written as first
++    - "{harness:sessions}/**/.*.new"
++    - "{harness:linked-dir}/.*.new"
 +    - "{harness:home}/**/.hmz-back.*"  # the same, on another machine
++    - "{harness:sessions}/**/.hmz-back.*"
++    - "{harness:linked-dir}/.hmz-back.*"
  C7
 +    - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/  # mode 0700
 +    - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/.ssh.*.new  # that directory's `ssh` written aside, then renamed over it
@@ -165,7 +179,11 @@ C8, `control.openrpc.json`, the description of `flow.grant_scope`:
 ```diff
  C6
 +    - "{harness:home}/**/.*.new"  # where it could not be renamed into place
++    - "{harness:sessions}/**/.*.new"
++    - "{harness:linked-dir}/.*.new"
 +    - "{harness:home}/**/.hmz-back.*"
++    - "{harness:sessions}/**/.hmz-back.*"
++    - "{harness:linked-dir}/.hmz-back.*"
  C7
 +    - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/.ssh.*.new  # the same
 +    - ${TMPDIR}/hmz-{uid}/docker-ssh/*/.ssh.*.new
@@ -259,7 +277,7 @@ WHEN `coganchor` is invoked in `node` or `attach node` mode with `--cap`, the bi
 
 ### Requirement: REQ-COGANCHOR-010 Shared channels for controller RPCs
 
-WHEN a client invokes `anchors.*`, `fs.*`, `exec.*`, or `tunnel.*` targeting the same `(machine_id, uid)`, `coganchor controller` SHALL route them over one pooled channel for that pair, all `turns.*` to it over a second, and all `flows.*` to it over a third.
+WHEN a client invokes `anchors.*`, `fs.*`, `exec.*`, or `tunnel.*` for the same `(machine_id, uid)` by targets other than `tcp://` and `slurm://`, `coganchor controller` SHALL route them over one pooled channel for that pair, all `turns.*` to it over a second, and all `flows.*` to it over a third.
 
 #### Scenario: Work, turns and flows on one machine
 - **GIVEN** a target machine whose nodes report `(M1, U1)`
@@ -270,6 +288,11 @@ WHEN a client invokes `anchors.*`, `fs.*`, `exec.*`, or `tunnel.*` targeting the
 - **GIVEN** an active anchor scope and an active turn on `(M1, U1)`
 - **WHEN** the client calls `anchors.close` for the anchor handle
 - **THEN** only that anchor scope closes while the active turn continues running and emitting `turns.output` unaffected
+
+#### Scenario: Two anchors in one job of a cluster
+- **GIVEN** a `slurm://` target, whose job runs as `(M1, U1)`
+- **WHEN** a client calls `anchors.open` twice for it
+- **THEN** each anchor is a program of its own in the job, with a channel of its own, and ending one leaves the other as it is
 
 ### Requirement: REQ-COGANCHOR-014 Scope grants of a running flow
 
@@ -297,19 +320,19 @@ WHEN `flows.grant_scope` names a running flow and an open anchor, `coganchor con
 
 ## MODIFIED Invariants
 
-C2 and C3 both change the first of these. Where only C2 is taken, "for each of work, turns and flows" is left out of it, and the second stays as it is; where only C3 is taken, "but `tcp://` ones" is left out.
+REQ-COGANCHOR-010 and both of these hold what C2 and C3 say together. Where only C2 is taken, the three kinds of channel are left out of them: all work, turns and flows of a pair go over one. Where only C3 is taken, `tcp://` is left out of what they except.
 
 ### Invariant: INV-COGANCHOR-003 Canonical channel pooling per machine and user
 - **Category:** `idempotency`
 - **Verification:** `pbt`
 
-The `coganchor controller` SHALL maintain at most one active pooled control channel per `(machine_id, uid)` pair for each of work, turns and flows, and return an identical `machine_id` for all scopes across routes but `tcp://` ones resolving to that pair.
+The `coganchor controller` SHALL, over targets other than `tcp://` and `slurm://`, maintain at most one active pooled control channel per `(machine_id, uid)` pair for each of work, turns and flows, and return an identical `machine_id` for all scopes across routes resolving to that pair. A `tcp://` target has one for each address and secret, and a `slurm://` target one for each anchor.
 
 ### Invariant: INV-COGANCHOR-004 One node per machine, user and kind of work
 - **Category:** `idempotency`
 - **Verification:** `pbt`
 
-The `coganchor controller` and `coganchor attach` SHALL converge all requests of one kind, `work`, `harness` or `flow`, for a given `(machine_id, uid)` onto at most one shared listener and at most one active pooled control channel.
+The `coganchor controller` and `coganchor attach` SHALL converge all requests of one kind, `work`, `harness` or `flow`, for a given `(machine_id, uid)` onto at most one shared listener and at most one active pooled control channel, except the anchors of `tcp://` targets, each a listener of its owner's, and of `slurm://` targets, each a program of its own.
 
 ## REMOVED Invariants
 

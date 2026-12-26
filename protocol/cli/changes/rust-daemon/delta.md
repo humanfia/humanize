@@ -14,8 +14,8 @@ daemon replaces, at 3c92922b0.
 
 ### L5 Lines of a `p2p` route it no longer dials itself, and lines that say the wrong thing
 
-- **What:** The same as T3 of the TUI's: what the libraries did that dialled a `p2p` route is taken out, and what is left of the proxies and certificates is used by sentry-sdk. `SHELL` and `UV_TOOL_BIN_DIR` are taken out: the daemon asks the login shell now and reads both itself. And the comment above `HMZ_PYTHON` in `env.write` says it is part of what a service is installed with, while it is set on the daemon or connector a command starts.
-- **Where:** `hmz-cli/src/hmz/cli/_internal/reach/daemons.py` starts `hmz-connector`; `hmz-cli/pyproject.toml:12-22` names none of the five libraries; no module of `hmz-cli/src` reads `SHELL` or `UV_TOOL_BIN_DIR`, and `hmz-daemon/src/reach/login.rs:122-153` does; `hmz-cli/src/hmz/cli/__init__.py:141,623`, `connector.py:109`, `serve.py:299`.
+- **What:** The same as T3 of the TUI's: what the libraries did that dialled a `p2p` route is taken out, and what is left of the proxies and certificates is used by sentry-sdk. What else sentry-sdk goes by, its own variables among it, is added. `SHELL` and `UV_TOOL_BIN_DIR` are taken out: the daemon asks the login shell now and reads both itself. And the comment above `HMZ_PYTHON` in `env.write` says it is part of what a service is installed with, while it is set on the daemon or connector a command starts.
+- **Where:** `hmz-cli/src/hmz/cli/_internal/reach/daemons.py` starts `hmz-connector`; `hmz-cli/pyproject.toml:12-22` names none of the five libraries; no module of `hmz-cli/src` reads `SHELL` or `UV_TOOL_BIN_DIR`, and `hmz-daemon/src/reach/login.rs:135,153` does; `hmz-cli/src/hmz/cli/__init__.py:141,623`, `connector.py:109`, `serve.py:299`.
 - **Python daemon:** Not to be compared.
 - **If refused:** The manifest allows more than is done, so that a fence drawn by it is wider than it has to be.
 - **Advice:** Take it. Nothing changes in what is done.
@@ -39,7 +39,8 @@ Header comments:
 +# (TMPDIR, TEMP, TMP, macOS's DARWIN_USER_TEMP_DIR, /tmp, /var/tmp). A p2p route is dialled by
 +# hmz-connector, whose effects are in protocol/connector/effects.yaml. {proxy:url} is the proxy a
 +# proxy variable or, on macOS, the system's settings name; {tls:ca} certifi's certificates, or
-+# those SSL_CERT_FILE names.
++# those SSL_CERT_FILE or REQUESTS_CA_BUNDLE names; {sentry:spotlight} the address
++# SENTRY_SPOTLIGHT names, localhost:8969/stream where it only says yes.
 ```
 
 `filesystem.read`:
@@ -47,6 +48,8 @@ Header comments:
 ```diff
 -    - "{tls:ca}"  # certifi's bundle, OpenSSL's default store, or SSL_CERT_FILE / SSL_CERT_DIR
 +    - "{tls:ca}"  # by sentry-sdk, for a report
++    - ${CLIENT_CERT_FILE}  # the same
++    - ${CLIENT_KEY_FILE}
 -    - "{libc:candidate}"  # ctypes.util.find_library when dialling p2p routes
 ```
 
@@ -94,6 +97,8 @@ Header comments:
 -    - "https://{media:redirect}"
 -    - "https://{proxy:url}"
 +    - "https://{proxy:url}"  # by sentry-sdk, for a report
++    - "http://{sentry:spotlight}"  # by sentry-sdk, where SENTRY_SPOTLIGHT is set: each report, sent there as well
++    - "https://{sentry:spotlight}"
 ```
 
 `network.listen`:
@@ -111,6 +116,17 @@ Header comments:
 +    - HTTP_PROXY  # by Python's urllib, for sentry-sdk: every variable whose name ends in _proxy, in any case; on macOS also the system's proxy settings
 -    - SSL_CERT_FILE
 +    - SSL_CERT_FILE  # by sentry-sdk
++    - REQUESTS_CA_BUNDLE  # the same, where SSL_CERT_FILE is not set
++    - CLIENT_CERT_FILE  # by sentry-sdk: a certificate of its own to show, and the key of it
++    - CLIENT_KEY_FILE
++    - SENTRY_ENVIRONMENT  # by sentry-sdk: what a report says it comes from
++    - SENTRY_DEBUG  # by sentry-sdk, as the next six
++    - SENTRY_KEEP_ALIVE
++    - SENTRY_PRINT_ENVELOPES
++    - SENTRY_USE_ENVIRONMENT
++    - SENTRY_TRACE
++    - SENTRY_BAGGAGE
++    - SENTRY_SPOTLIGHT  # an address each report is sent to as well
 -    - SSL_CERT_DIR
 -    - SSLKEYLOGFILE
 +    - SSLKEYLOGFILE  # by urllib3, under sentry-sdk
