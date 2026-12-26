@@ -325,6 +325,37 @@ mod tests {
         assert_eq!(says(&kept, &["show", "kept:m/w/e/1.log"]), "a\r\n");
     }
 
+    /// REQ-DAEMON-037: a clone that was not written whole is neither read nor added to.
+    #[test]
+    fn a_clone_a_file_could_not_be_written_in_is_not_gone_on_with() {
+        use crate::catalog::git::tests::{Repository, cramped, cramped_at, large};
+        let of = |at: &Path| {
+            let target = target(at.join("kept.git").to_str().unwrap());
+            Clone::of(&Places::under(&at.join("home")), &target).unwrap()
+        };
+        if let Some(at) = cramped_at() {
+            // Again where the first left what it could: git has the branch checked out by then.
+            for _ in 0..2 {
+                let why = of(&at).fetches().unwrap_err().to_string();
+                assert!(why.contains("unable to write file"), "{why}");
+            }
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let kept = Repository::new(&root.path().join("kept.git"));
+        kept.git(&["checkout", "--quiet", "-b", "kept"]);
+        kept.write("m/w/e/1.log", &large());
+        kept.commit();
+        cramped(
+            "backup::git::tests::a_clone_a_file_could_not_be_written_in_is_not_gone_on_with",
+            root.path(),
+        );
+        let clone = of(root.path());
+        clone.fetches().unwrap();
+        let held = std::fs::read_to_string(clone.at.join("m/w/e/1.log")).unwrap();
+        assert_eq!(held, large());
+    }
+
     fn hook(within: &Path, name: &str, said: &str) {
         std::fs::create_dir_all(within).unwrap();
         let at = within.join(name);

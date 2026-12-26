@@ -65,7 +65,7 @@ pub fn earlier_workspace(at: &Path) -> bool {
 
 /// The earlier home as its variable names it, and the default one.
 fn former_homes() -> (Option<PathBuf>, PathBuf) {
-    let default = std::env::home_dir().unwrap_or_default().join(".hmz");
+    let default = crate::places::home().unwrap_or_default().join(".hmz");
     let named = std::env::var_os("HUMANIZE_HOME").filter(|one| !one.is_empty());
     let named = named.and_then(|one| std::path::absolute(PathBuf::from(one)).ok());
     (named.filter(|one| *one != default), default)

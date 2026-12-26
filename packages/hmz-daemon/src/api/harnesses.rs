@@ -106,7 +106,7 @@ pub fn added(settled: &Value) -> Vec<String> {
 }
 
 fn home() -> PathBuf {
-    env::home_dir().unwrap_or_default()
+    crate::places::home().unwrap_or_default()
 }
 
 /// The user-level folders a harness finds skills in: those of its home, then those of the

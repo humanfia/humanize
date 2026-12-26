@@ -70,6 +70,13 @@ class Names:
                     made.remove(one)
                     self._gone[kind].append(one)
 
+    def knows_only(self, kind: str, session: int, those: list[Any]) -> None:
+        """Has a session know exactly those of a kind, the others it knew having gone."""
+        with self._lock:
+            made, gone = self._made[kind, session], self._gone[kind]
+            gone += [one for one in made if one not in those and one not in gone]
+            self._made[kind, session] = those
+
     def one(self, kind: str, whose: str, session: int) -> Any:
         with self._lock:
             if whose == "gone":
@@ -155,6 +162,13 @@ class Line:
         del self.told[:-200]
         for one in message.get("envs", ()) if message.get("type") == "envs" else ():
             self._names.knows("env", self._number, one["id"])
+        for kind, snapshot, key, by in (
+            ("line", "waiting", "queued", "id"),
+            ("question", "pending", "pending", "question"),
+        ):
+            if message.get("type") == snapshot:
+                those = [one[by] for one in message.get(key, ())]
+                self._names.knows_only(kind, self._number, those)
         if isinstance(message.get("epic"), str) and message["epic"]:
             self._names.knows("epic", self._number, message["epic"])
             self._names.knows("chat", self._number, message["epic"])
@@ -351,6 +365,8 @@ def plays(
                 _at_once(lines, sequence, names, root, went, strict=strict)
             else:
                 for at, one in enumerate(sequence):
+                    # What it was told since it last asked, some of which it may name.
+                    lines[one.session].settles(0.001)
                     _asks(lines[one.session], one, names, root, went, at, strict=strict)
                     lines[one.session].settles(
                         STIRRED if one.method in STIRS else STILL
@@ -408,7 +424,13 @@ def _outlives(on: Side, before: dict[str, Any], names: Names) -> list[str]:
         line.close()
     except (OSError, Hung) as why:
         found.append(f"the daemon answers no more: {why}")
-    on.stop()
+    match on.stop():
+        case 0:
+            pass
+        case -9:
+            found.append("the daemon did not end on SIGTERM")
+        case status:
+            found.append(f"the daemon ended with {status}")
     until = time.monotonic() + GOES
     while left := _running(on):
         if time.monotonic() > until:

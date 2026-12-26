@@ -5,8 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use async_trait::async_trait;
 use regex::Regex;
 
-use super::drivers::{AMOUNTS, Drivers, EnvKind, Harness};
+use super::drivers::{Drivers, EnvKind, Harness};
 use crate::harness::spec::Spec;
+use crate::plugins::MACHINE_MIXINS;
 use crate::seam::Failure;
 use crate::seam::reach::{Nous, Reached, Route, Walk};
 
@@ -81,7 +82,7 @@ impl Drivers for Own {
                 here_default: id != "ssh",
                 address: (id == "ssh").then(|| Regex::new(ssh).unwrap()),
                 builtin: true,
-                grants: AMOUNTS.map(|one| one.1.to_owned()).into(),
+                grants: MACHINE_MIXINS.map(|one| one.1.to_owned()).into(),
             };
             (id.to_owned(), kind)
         })

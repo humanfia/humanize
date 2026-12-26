@@ -49,11 +49,17 @@ impl Books {
     /// Those of one run, every client of which was told the same of it.
     pub fn new(lane: &Lane, hands: &[Hand], run: &Value, slot: &str) -> Self {
         let fresh = lane.hand("last".into(), super::dice::Dice::new(1), slot);
-        let epoch = fresh.view().epoch.clone();
+        // Once the run is over a host all of whose clients go at once goes too, and who comes after
+        // finds another: what became of the run is what they were told by the one that had it.
+        let mut started = hands.iter().chain([&fresh]).flat_map(Hand::records);
+        let started = started.find(|one| one.1["type"] == "started" && one.1["run"] == *run);
+        let epoch = started.expect("they were told it started").0.to_owned();
         let mut story: BTreeMap<u64, Value> = BTreeMap::new();
         for one in hands.iter().chain([&fresh]) {
             for (of, said) in one.records() {
-                assert_eq!(of, epoch, "the host is the same one still");
+                if of != epoch {
+                    continue;
+                }
                 let seq = said["seq"].as_u64().unwrap();
                 let was = story.entry(seq).or_insert_with(|| said.clone());
                 assert_eq!(was, said, "{} was told otherwise", one.name);
@@ -109,8 +115,8 @@ impl Books {
     }
 
     /// Everything the harness was told that holds a line. A turn whose process died under it is had
-    /// again in another, which is told all of it again: that is once. So is a word that process had
-    /// not said to be taken, which is refused and given back.
+    /// again in another, which is told all of it again: that is once. A word whose process died
+    /// before it answered is refused and given back, which counts as told to nobody.
     fn told(&self, line: &str) -> Vec<&Value> {
         let ident = line.trim_start_matches("/echo ").trim_start_matches('#');
         let ident = ident.split(' ').next().unwrap();
@@ -121,7 +127,11 @@ impl Books {
                 .iter()
                 .any(|one| one == ident)
         };
-        let refused = self.of("refused").any(|one| one["text"] == line);
+        let is_lost = |one: &&Value| {
+            one["text"] == line
+                && text(one, "because").starts_with("The driver process of hands is gone")
+        };
+        let mut lost = self.of("refused").filter(is_lost).count();
         let mut told: Vec<&Value> = Vec::new();
         let mut died = false;
         for one in &self.told {
@@ -129,11 +139,17 @@ impl Books {
             if !holds(&one) {
                 continue;
             }
-            let again = |last: &&Value| died && (refused || last["text"] == one["text"]);
+            let again = |last: &&Value| died && last["text"] == one["text"];
             if !told.last().is_some_and(again) {
                 told.push(one);
             }
             died = false;
+        }
+        // Whether that process had read it, only its own notes say.
+        let least = usize::from(self.fates(line) == [Fate::Said]);
+        while lost > 0 && told.len() > least && told[0]["how"] == "word" {
+            told.remove(0);
+            lost -= 1;
         }
         told
     }

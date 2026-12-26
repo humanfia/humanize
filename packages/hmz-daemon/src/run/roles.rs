@@ -7,10 +7,11 @@ use hmz_wire::flow::{AgentRole, EnvRole, FlowSpec, Mode};
 use hmz_wire::pyjson::quoted;
 use serde_json::{Map, Value};
 
-use super::drivers::{AMOUNTS, Drivers, EnvKind, Harness, Machines, roles, shell_quoted};
+use super::drivers::{Drivers, EnvKind, Harness, Machines, roles, shell_quoted};
 use super::specs::{AgentSpec, EnvSpec, parse_agents, parse_env};
 use crate::flow_names::known::HERE;
 use crate::placement::place_env;
+use crate::plugins::is_of_a_machine;
 use crate::seam::Failure;
 use crate::seam::reach::{Accounts, Nous};
 
@@ -88,7 +89,7 @@ impl Binding<'_> {
     /// reaching a machine tells of it, and so how much of anything it has, is held to as it is
     /// opened: nothing is reached here.
     fn falls_to(&self, name: &str, role: &EnvRole) -> Result<Vec<EnvSpec>, Failure> {
-        let told = |one: &&String| AMOUNTS.iter().any(|known| known.1 == **one);
+        let told = |one: &&String| is_of_a_machine(one);
         let asked = EnvRole {
             name: name.to_owned(),
             capabilities: role.capabilities.iter().filter(told).cloned().collect(),
@@ -158,7 +159,27 @@ impl Binding<'_> {
                 self.named, spec.driver
             )));
         }
+        if let Some(role) = &self.spec.flow_env {
+            self.serves("flow_env", role, &spec)?;
+        }
         Ok((Some(spec), Vec::new()))
+    }
+
+    /// Refuses an environment given for a role whose driver does not serve a machine mixin that
+    /// the role declares: its package says so, and nothing has to be brought up to tell.
+    fn serves(&self, who: &str, role: &EnvRole, given: &EnvSpec) -> Result<(), Failure> {
+        if !role.capabilities.iter().any(|one| is_of_a_machine(one)) {
+            return Ok(());
+        }
+        let there = self.drivers.envs();
+        let lacking = there.get(&given.driver).and_then(|one| one.lacks(role));
+        lacking.map_or(Ok(()), |names| {
+            let driver = &given.driver;
+            Err(refused(format!(
+                "{}: {who} needs {names}, which a {driver} environment does not support",
+                self.named
+            )))
+        })
     }
 
     fn env(&self, name: &str, said: &str) -> Result<EnvSpec, Failure> {
@@ -302,6 +323,7 @@ impl Binding<'_> {
                     read.driver
                 )));
             }
+            self.serves(&quoted, role, &read)?;
             held.push(read);
         }
         // One of the flow's own environment is that where nobody gives it another.

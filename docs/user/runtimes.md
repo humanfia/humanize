@@ -284,7 +284,7 @@ that machine in place of this one. See
 
 ## Clean up after a killed run
 
-When a run closes its environment, Humanize removes the container, swarm service, Apple container, or Slurm job it started. If a run is killed outright, those resources and the local mirror of the work directory stay behind. Start another run on this machine on the same `docker`, `swarm`, `apple-container`, or `slurm` runtime to remove them automatically.
+When a run closes its environment, Humanize removes the container, swarm service, Apple container, or Slurm job it started. If a run is killed outright, those resources and the local mirror of the work directory stay behind. Start another run on this machine on the same `docker`, `swarm`, `apple-container`, or `slurm` runtime to remove the container, service, or job automatically. On a `slurm` runtime that also removes the local mirror. On the others the mirror stays if it holds any file: delete its directory under `${XDG_STATE_HOME:-~/.local/state}/hmz/envs/mirrors/` once no epic or chat is active.
 
 Humanize checks its labels (`humanize=<uid>`, `humanize.host`, `humanize.pid`) and removes only resources that you started on this host from a process that is no longer running. It never removes resources for another user or host, or a running container named in **Container** on a Docker runtime.
 

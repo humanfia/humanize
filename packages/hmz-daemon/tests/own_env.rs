@@ -28,7 +28,7 @@ fn role(name: &str, local: bool, more: &Value) -> Value {
 impl Home {
     fn new() -> Self {
         let env = IsolatedEnv::new();
-        // Two whose machines are directories here.
+        // Two whose machines are directories here, one of which serves nothing of a machine.
         for id in ["double", "bare"] {
             let to = env.data.join("hmz/envdrivers").join(id);
             std::fs::create_dir_all(&to).unwrap();
@@ -40,6 +40,10 @@ impl Home {
             if id == "bare" {
                 let manifest = std::fs::read_to_string(to.join("hmz.toml")).unwrap();
                 let manifest = manifest.replace("id = \"double\"", "id = \"bare\"");
+                let serves = manifest
+                    .lines()
+                    .filter(|one| !one.starts_with("env-mixins"));
+                let manifest = serves.collect::<Vec<_>>().join("\n");
                 std::fs::write(to.join("hmz.toml"), manifest).unwrap();
             }
         }
@@ -75,6 +79,29 @@ impl Home {
         let all = start.as_object_mut().unwrap();
         all.extend(given.as_object().unwrap().clone());
         start
+    }
+
+    /// Has the flow last written down declare something else.
+    fn says(&self, name: &str, what: &Value) {
+        let at = self.at().join("spec.json");
+        let spec = std::fs::read_to_string(&at).unwrap();
+        let mut spec: Value = serde_json::from_str(&spec).unwrap();
+        spec[name] = what.clone();
+        std::fs::write(at, spec.to_string()).unwrap();
+    }
+
+    /// Has a start refused as a conflict, and a check of the same, in words that say all of these,
+    /// and no epic made.
+    fn refuses(&mut self, start: Value, says: &[&str]) {
+        let checked = self.checks(&start)["error"].clone();
+        let error = self.client.call("epic.start", start)["error"].clone();
+        assert_eq!(error["code"], 409, "{error}");
+        assert_eq!(checked["message"], error["message"]);
+        let why = error["message"].as_str().unwrap();
+        assert!(says.iter().all(|one| why.contains(one)), "{says:?}: {why}");
+        let epics = walkdir::WalkDir::new(self.env.data.join("hmz/epics")).into_iter();
+        let made = epics.flatten().any(|one| one.file_name() == "epic.jsonl");
+        assert!(!made, "no epic is made");
     }
 
     fn at(&self) -> PathBuf {
@@ -231,5 +258,73 @@ fn req_daemon_010_a_role_given_several_environments_is_refused() {
     let (ended, placed) = home.ends(start);
     assert_eq!(ended["how"], "done", "{ended}");
     assert_eq!(works(&placed, "repo"), there, "{placed}");
+    leaves(&home.env, &mut home.client);
+}
+
+/// The machine mixins a role may declare, which a driver's `env-mixins` say it serves.
+const OF_A_MACHINE: [&str; 4] = [
+    "CPUEnvMixin",
+    "MemoryEnvMixin",
+    "GPUEnvMixin",
+    "ImageEnvMixin",
+];
+
+/// REQ-DAEMON-011, REQ-DAEMON-013: a machine given for a role is refused where its driver does
+/// not serve a machine mixin the role declares, which its package says before anything is brought
+/// up: no epic is made. The same is given to one whose driver does.
+#[test]
+fn req_daemon_013_a_machine_given_serves_every_machine_mixin_of_its_role() {
+    let mut home = Home::new();
+    let at = home.directory("there").display().to_string();
+    for mixin in OF_A_MACHINE {
+        for local in [true, false] {
+            let declares = json!({"capabilities": [mixin, "ShellEnvMixin"]});
+            let roles = [role("repo", local, &declares)];
+            let start = home.flow(&roles, &json!({"envs": {"repo": format!("bare{at}")}}));
+            home.refuses(start, &["repo", mixin, "bare"]);
+        }
+    }
+    let start = home.flow(&[], &json!({"flow_env": format!("bare{at}")}));
+    let itself = role("flow_env", true, &json!({"capabilities": OF_A_MACHINE}));
+    home.says("flow_env", &itself);
+    home.refuses(start, &["flow_env", "ImageEnvMixin", "bare"]);
+    home.says("flow_env", &Value::Null);
+    for local in [true, false] {
+        let roles = [role("repo", local, &json!({"capabilities": OF_A_MACHINE}))];
+        let start = home.flow(&roles, &json!({"envs": {"repo": format!("double{at}")}}));
+        let (ended, placed) = home.ends(start);
+        assert_eq!(ended["how"], "done", "{ended}");
+        assert_eq!(works(&placed, "repo"), Path::new(&at));
+    }
+    leaves(&home.env, &mut home.client);
+}
+
+/// REQ-DAEMON-011, REQ-DAEMON-013: nor is one that falls back brought up on a machine whose
+/// driver does not serve what the role declares: the epic ends with why the first refused.
+#[test]
+fn req_daemon_013_no_machine_fallen_back_to_lacks_a_mixin_of_the_role() {
+    let mut home = Home::new();
+    let at = home.directory("there").display().to_string();
+    let settings = home.env.config.join("hmz/settings.toml");
+    let kept = std::fs::read_to_string(&settings).unwrap();
+    let saved = format!(
+        "{kept}\n[runtimes.double.a]\nworkdir = \"{at}\"\ndoes = \"refuse\"\nkind = \"ResourceUnmet\"\n\
+         why = \"none is left\"\nfallback = [\"bare:b\"]\n[runtimes.bare.b]\nworkdir = \"{at}\"\n"
+    );
+    std::fs::write(settings, saved).unwrap();
+    let given = json!({"envs": {"repo": "double@a"}});
+    for (declares, how) in [
+        (json!({}), "done"),
+        (json!({"capabilities": ["ImageEnvMixin"]}), "refused"),
+    ] {
+        let start = home.flow(&[role("repo", false, &declares)], &given);
+        let (ended, placed) = home.ends(start);
+        assert_eq!(ended["how"], how, "{ended}");
+        assert_eq!(placed.is_null(), how == "refused", "{placed}");
+        if how == "refused" {
+            assert_eq!(ended["error"], "ResourceUnmet", "{ended}");
+            assert!(ended["why"].as_str().unwrap().contains("none is left"));
+        }
+    }
     leaves(&home.env, &mut home.client);
 }

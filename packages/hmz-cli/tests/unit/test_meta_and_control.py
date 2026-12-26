@@ -1252,6 +1252,54 @@ def test_the_login_service_runs_as_it_is_written_last(
     assert ("restart" in doing) == (before == "older")
 
 
+@pytest.mark.parametrize("ends", ["refused", "not run", "interrupted"])
+@pytest.mark.parametrize("step", ["daemon-reload", "enable", "restart"])
+def test_a_login_service_not_seen_to_start_anew_is_started_by_the_next_install(
+    unit: Any,
+    step: str,
+    ends: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """hmz-service(1): what is said to be installed runs with the locations of who installs it.
+
+    One that ended before the older process did has the service as it is to be on disk already.
+    """
+    from hmz.cli import service
+
+    at = tmp_path / "hmz-daemon.service"
+    unit()
+    written = at.read_bytes()
+    at.write_bytes(written.replace(b"KillMode=process\n", b""))
+    asked: Any = service.subprocess.run
+    done = asked.return_value
+
+    def runs(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        if argv[2] != step:
+            return done
+        if ends == "interrupted":
+            raise KeyboardInterrupt
+        if ends == "not run":
+            raise FileNotFoundError(errno.ENOENT, "no systemctl")
+        return subprocess.CompletedProcess([], 1, "", "Failed to connect to bus")
+
+    asked.side_effect = runs
+    capsys.readouterr()
+    said = {"interrupted": 130}.get(ends, 1)
+    assert main(["service", "install"]) == said
+    assert "installed" not in capsys.readouterr().out
+
+    asked.side_effect = None
+    asked.reset_mock()
+    unit()
+    assert "restart" in [one.args[0][2] for one in asked.call_args_list]
+    # Which is all there is to it: the next one finds it as it is to be.
+    assert at.read_bytes() == written
+    asked.reset_mock()
+    unit()
+    assert "restart" not in [one.args[0][2] for one in asked.call_args_list]
+
+
 @pytest.mark.usefixtures("unit", "controller")
 def test_a_masked_login_service_is_not_installed(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]

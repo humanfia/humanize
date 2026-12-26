@@ -113,7 +113,7 @@ fn is_convertible(at: &Path) -> bool {
 
 fn items(places: &Places, homes: &[PathBuf]) -> Vec<Item> {
     let whole = |at: &Path| PathBuf::from(resolved(at));
-    let home = whole(&std::env::home_dir().unwrap_or_default());
+    let home = whole(&crate::places::home().unwrap_or_default());
     let (config, data) = (whole(&places.config), whole(&places.data));
     let (state, cache) = (whole(&places.state), whole(&places.cache));
     let now = [&config, &data, &state, &cache];

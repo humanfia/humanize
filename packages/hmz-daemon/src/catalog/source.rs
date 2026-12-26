@@ -121,7 +121,7 @@ pub fn located(written: &str, base: &Path) -> PathBuf {
 
 /// A path with a leading `~` as the home directory it stands for.
 pub fn expanded(written: &str) -> PathBuf {
-    match (written.strip_prefix('~'), std::env::home_dir()) {
+    match (written.strip_prefix('~'), crate::places::home()) {
         (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {
             home.join(rest.trim_start_matches('/'))
         }
