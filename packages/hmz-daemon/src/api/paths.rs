@@ -156,8 +156,8 @@ async fn listed_there(ask: &Ask, env: &str, at: &str) -> Result<Option<Value>, R
     )))
 }
 
-/// What an environment opened for nothing else holds, and its workdir. In a task of its own, so that
-/// the environment and its driver's process are ended whoever asked is gone.
+/// Where an environment opened for nothing else is, whole, and what it holds. In a task of its own,
+/// so that the environment and its driver's process are ended whoever asked is gone.
 async fn looks(places: Places, spec: String) -> Result<(String, Vec<Entry>), Failure> {
     let started = &recorded(&places.daemon_json())["started"];
     let owner = Owner {
@@ -169,9 +169,9 @@ async fn looks(places: Places, spec: String) -> Result<(String, Vec<Entry>), Fai
     let envs = Environments::new(places, owner, Some(controller));
     let found = match envs.open(&spec).await {
         Ok(there) => {
-            let found = there.list(".").await;
+            let found = async { Ok((there.absolute(".").await?, there.list(".").await?)) }.await;
             there.close().await;
-            found.map(|found| (there.workdir().to_owned(), found))
+            found
         }
         Err(why) => Err(why),
     };

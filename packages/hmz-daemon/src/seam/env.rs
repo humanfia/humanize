@@ -126,6 +126,9 @@ pub trait EnvDriver: Send + Sync {
     async fn read(&self, path: &str) -> Result<Vec<u8>, Failure>;
     /// Writes a file whole, making the directories above it.
     async fn write(&self, path: &str, data: &[u8]) -> Result<(), Failure>;
+    /// A path as its machine has it: absolute, `~` resolved to the home there, with its `.` and
+    /// `..` taken out. A relative one is from the working directory.
+    async fn absolute(&self, path: &str) -> Result<String, Failure>;
     /// What a directory holds, directories first and then by name.
     async fn list(&self, path: &str) -> Result<Vec<Entry>, Failure>;
     async fn stat(&self, path: &str) -> Result<Entry, Failure>;

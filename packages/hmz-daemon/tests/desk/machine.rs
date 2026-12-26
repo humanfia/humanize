@@ -292,6 +292,10 @@ impl EnvDriver for Machine {
             .and_then(|()| std::fs::write(at, data))
             .map_err(|why| no(&why, &format!("write {path}")))
     }
+    async fn absolute(&self, path: &str) -> Result<String, Failure> {
+        self.answering().await;
+        Ok(self.path(path)?.to_string_lossy().into_owned())
+    }
     async fn list(&self, path: &str) -> Result<Vec<Entry>, Failure> {
         self.answering().await;
         let found = std::fs::read_dir(self.path(path)?);

@@ -239,6 +239,9 @@ impl EnvDriver for Dir {
     async fn write(&self, path: &str, data: &[u8]) -> Result<(), Failure> {
         std::fs::write(self.at.join(path), data).map_err(missing)
     }
+    async fn absolute(&self, _: &str) -> Result<String, Failure> {
+        unserved()
+    }
     async fn list(&self, _: &str) -> Result<Vec<Entry>, Failure> {
         unserved()
     }

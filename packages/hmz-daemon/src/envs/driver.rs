@@ -350,6 +350,11 @@ impl EnvDriver for Env {
         machine.write(&at, data.to_vec(), beneath.as_deref()).await
     }
 
+    async fn absolute(&self, path: &str) -> Result<String, Failure> {
+        let machine = self.ready().await?;
+        Ok(paths::normal(&self.at(machine, path).await?))
+    }
+
     async fn list(&self, path: &str) -> Result<Vec<Entry>, Failure> {
         let machine = self.ready().await?;
         let mut held = machine.list(&self.at(machine, path).await?).await?;

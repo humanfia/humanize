@@ -121,6 +121,9 @@ impl EnvDriver for Here {
     async fn write(&self, _: &str, _: &[u8]) -> Result<(), Failure> {
         unserved()
     }
+    async fn absolute(&self, _: &str) -> Result<String, Failure> {
+        unserved()
+    }
     async fn list(&self, _: &str) -> Result<Vec<Entry>, Failure> {
         unserved()
     }
