@@ -12,6 +12,8 @@ from .epic import attached, rests
 if TYPE_CHECKING:
     from sides import Session, Side
 
+    from . import Meant
+
 #: A flow that ends in each way there is but by being stopped, and by a flow it called.
 ENDS = '''
 import asyncio
@@ -160,13 +162,31 @@ def at_a_price(on: Side) -> None:
     client.call("runs.usage", workspace=str(on.project))
 
 
+def instead(at: str, was: object, now: object) -> dict[str, Meant]:
+    """That what is told there is that one thing, where Python tells this other one."""
+    why = "REQ-DAEMON-044: a turn is cancelled as it reports what cannot be priced"
+    return {rf"/told/0/records/{at}": (why, lambda mine: now if mine == was else None)}
+
+
+#: What a turn cut off is told as: that it was, and only then its result, which says no figures.
+#: Every other record is the same, and so is all else that these two say.
+CUT_OFF = {
+    **instead("7/kind", "result", "notice"),
+    **instead("7/text", "did: cached: 0", "turn cut off: interrupted"),
+    **instead("7/money", "$0.02+", ""),
+    **instead("7/spent/cache_read", 3.0, "<absent>"),
+    **instead("7/spent/input", 10.0, "<absent>"),
+    **instead("7/spent/output", 7.0, "<absent>"),
+    **instead("7/tokens/claude-haiku-4-5", 20, "<absent>"),
+    **instead("8/kind", "notice", "result"),
+    **instead("8/text", "turn cut off: interrupted", "did: cached: 0"),
+}
+
+
 @case(
     drives=True,
     differs={
-        r"/told/0/records/\d+(/.*)?": (
-            "REQ-DAEMON-044: a turn is cancelled as it reports what cannot be priced",
-            r"(?s).*",
-        ),
+        **CUT_OFF,
         **why_ended(
             1,
             "refused: worker: what its turn spent cannot be counted, so cost=5 cannot hold it",

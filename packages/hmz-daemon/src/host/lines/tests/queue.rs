@@ -407,3 +407,31 @@ async fn a_line_refused_is_not_put_into_the_same_turn_again() {
     run.says(&seat, "ends", "").await;
     assert_eq!(run.begins(&seat).await, ["a word"]);
 }
+
+/// REQ-DAEMON-030, "Steering an open turn": a line said before the agent has heard of its turn is
+/// put into it as soon as the agent has, though it was to be tried again only later. Refused
+/// then, it is put into that turn no more.
+#[tokio::test(start_paused = true)]
+async fn a_line_said_too_early_is_put_in_as_its_agent_is_first_heard() {
+    let held = Held::new(Flows::default());
+    let alice = held.client("alice");
+    let run = held.started(&alice).await;
+    let seat = run.opens("A").await;
+    assert!(run.folds(&seat).await.is_empty());
+    said(&alice, "a word", "").await;
+    landing(&seat).1.send(Err(early())).unwrap();
+    settles().await;
+    assert!(lock(&seat.landing).is_empty(), "it is not asked at once");
+    run.gives(&seat).await;
+    settles().await;
+    let (word, lands) = landing(&seat);
+    assert_eq!(word, "a word");
+    let why = Failure::new("UnsupportedOperation", "it takes no word");
+    lands.send(Err(why)).unwrap();
+    tokio::time::sleep(HELD).await;
+    settles().await;
+    assert!(lock(&seat.landing).is_empty(), "it is asked again");
+    assert_eq!(alice.of("refused").len(), 1);
+    run.says(&seat, "ends", "").await;
+    assert_eq!(run.begins(&seat).await, ["a word"]);
+}
