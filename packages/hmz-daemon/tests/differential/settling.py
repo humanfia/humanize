@@ -10,6 +10,8 @@ import re
 import socket
 from typing import TYPE_CHECKING, Any
 
+from sides import ORACLE, REPO
+
 if TYPE_CHECKING:
     from sides import Side
 
@@ -39,6 +41,9 @@ class _Settles:
         self._seen: dict[str, str] = {}
         self._counts: dict[str, int] = {}
         self._own = [(str(on.root), "<root>"), (socket.gethostname(), "<host>")]
+        # Where this is checked out may be named by what looks like an id.
+        self._own.append((str(REPO), "<repo>"))
+        self._own.append((str(ORACLE.resolve()), "<oracle>"))
         # A workspace's name on disk.
         self._own.append((re.sub(r"[^a-zA-Z0-9]", "-", str(on.root)), "<root>"))
         self._own.sort(key=lambda one: -len(one[0]))
