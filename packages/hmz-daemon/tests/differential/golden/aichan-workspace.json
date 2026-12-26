@@ -2708,7 +2708,7 @@
     "envs": {
      "envs": [
       {
-       "available": true,
+       "available": false,
        "caps": [
         "files",
         "shell",
@@ -2729,7 +2729,7 @@
         "memory": "<int>"
        },
        "id": "1:local@<root>/data/hmz/ai/<hex 4>/1",
-       "open": true,
+       "open": false,
        "parent": null,
        "provider": "",
        "role": "workspace",

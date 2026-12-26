@@ -21,9 +21,17 @@ use crate::session::lock;
 /// How much what one ask or one show has a person read may come to.
 const CONTEXT: usize = 16 << 20;
 
+/// A block as the daemon tells of it, by its `kind` alone: the worker says it as the `type` too.
+fn shown(block: &Block) -> serde_json::Result<Value> {
+    match block.rest.get("kind") {
+        Some(Value::String(kind)) if *kind == block.r#type => serde_json::to_value(&block.rest),
+        _ => serde_json::to_value(block),
+    }
+}
+
 /// The blocks a person is shown, as they are handed on.
 fn blocks(said: &[Block]) -> Result<Vec<Value>, Failure> {
-    let said: Result<Vec<Value>, _> = said.iter().map(serde_json::to_value).collect();
+    let said: Result<Vec<Value>, _> = said.iter().map(shown).collect();
     let said = said.map_err(|why| failure(ErrorKind::ValueError, why.to_string()))?;
     let size: usize = said.iter().map(hmz_wire::line::size).sum();
     if size > CONTEXT {

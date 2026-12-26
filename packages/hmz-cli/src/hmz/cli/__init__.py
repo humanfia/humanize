@@ -748,9 +748,6 @@ def _until_interrupted(command: Callable[[list[str]], int], argv: list[str]) -> 
 #: The commands reading their own line whose first word names one under them.
 _GROUPS = ("ctl", "service", "connector")
 
-#: What asks a command for its help.
-_HELP = ("-h", "--help")
-
 
 def _placed(head: str, before: list[str], rest: list[str]) -> list[str]:
     """The line of a command that reads its own, with what was given before the command in it.
@@ -758,13 +755,13 @@ def _placed(head: str, before: list[str], rest: list[str]) -> list[str]:
     Before all of its own options, so that the later of two is the one given after it, and
     after the word that names one under it.
     """
-    from .parsing import leading
+    from .parsing import HELP, leading
 
     if head not in _GROUPS:
         return [*before, *rest]
     with contextlib.suppress(ValueError):
         left = leading(rest)[1]
-        if not left or left[0] in _HELP:
+        if not left or left[0] in HELP:
             # Named with nothing under it, it says what there is, whatever else is asked.
             return left[:1]
     under = 0 if rest[0].startswith("-") else 1
@@ -799,7 +796,7 @@ def main(argv: list[str] | None = None) -> int:
 
     arguments = sys.argv[1:] if argv is None else argv
     plain = output.plainly(arguments)
-    from .parsing import leading
+    from .parsing import HELP, asks_help, leading, parted
 
     try:
         before, words = leading(arguments)
@@ -807,10 +804,10 @@ def main(argv: list[str] | None = None) -> int:
         _line(plain=plain).error(str(why))
     if not words:
         return _overview()
-    head, rest = words[0], words[1:]
+    head, rest = words[0], parted(words[1:])
     if head in ("--version", "-V") and not rest:
         return _version(before)
-    if head in _HELP:
+    if head in HELP:
         from .commands.help import top
 
         print(top(colour=False if plain else None), end="")
@@ -821,7 +818,7 @@ def main(argv: list[str] | None = None) -> int:
     as_json = "--json" in said
     from . import tree
 
-    if as_json and head in OPTIONAL_COMMANDS and not set(_HELP) & set(said):
+    if as_json and head in OPTIONAL_COMMANDS and not any(map(asks_help, said)):
         # Said before its line is read: no optional command takes `--json`.
         package, extra = OPTIONAL_COMMANDS[head]
         if not _installed(package):

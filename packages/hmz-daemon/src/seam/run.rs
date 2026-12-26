@@ -257,6 +257,8 @@ pub trait Outworlder: Send + Sync {
     /// Shows what nobody is asked to answer.
     fn show(&self, context: Vec<Value>, session: &str, role: &str);
     fn mount(&self, face: Face);
+    /// Says a line its flow printed as it was loaded, before the epic started.
+    fn printed(&self, line: &str);
 }
 
 /// What a chat is started with.

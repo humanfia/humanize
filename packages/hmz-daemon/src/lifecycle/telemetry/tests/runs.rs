@@ -33,6 +33,7 @@ impl Outworlder for Slow {
     }
     fn show(&self, _: Vec<Value>, _: &str, _: &str) {}
     fn mount(&self, _: Face) {}
+    fn printed(&self, _: &str) {}
 }
 
 /// Hands on whom a run is given to ask, which a stage has no use for.

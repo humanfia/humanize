@@ -49,7 +49,7 @@ mod workers;
 
 pub use declares::Declaring;
 pub use loading::Epics;
-pub use ready::Ready;
+pub use ready::{Printed, Ready};
 pub use socket::left as sockets_left;
 pub use workers::{DAEMON, Workers};
 

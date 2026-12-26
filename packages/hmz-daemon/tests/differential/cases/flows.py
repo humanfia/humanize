@@ -322,3 +322,76 @@ def hinted(on: Side) -> None:
     client = on.start()
     client.call("flows.parse", workspace=str(on.project), envs=["box=toy/srv"])
     client.call("flows.parse", envs=["box=toy/srv"])
+
+
+@case(drives=True)
+def set_up(on: Side) -> None:
+    """Everything a workspace can run a flow with, written, read back and refused."""
+    loadable(on)
+    client = on.start()
+    there = {"workspace": str(on.project), "flow": "@local/one"}
+    good = {"agents": {"worker": "dsh/deepseek-v4-pro:max"}, "budget": {"duration": 60}}
+    for more in (
+        good,
+        {**good, "params": {"rounds": 5, "title": 'é "quoted"'}, "envs": {"repo": "local"}},
+        {**good, "profile_flow": True, "profile_environment": True},
+        {**good, "budget": {"cost": 2.5, "output_tokens": 1000, "duration": 90}},
+        {**good, "budget": {"cost": "inf"}},
+        {**good, "resume": True},
+        {**good, "resume": "20260101T000000.000Z-a1b2c3"},
+        {**good, "backup": []},
+        {**good, "backup": ["nowhere"]},
+        {**good, "params": {"rounds": "many"}},
+        {**good, "params": {"nothing": 1}},
+        {**good, "params": None},
+        {**good, "envs": {"repo": "ssh@gone"}},
+        {**good, "envs": {"nobody": "local"}},
+        {**good, "budget": {}},
+        {**good, "agents": {}},
+        {**good, "agents": {"nobody": "claude/x"}},
+        {},
+    ):  # fmt: skip
+        client.call("flows.setup", **there, **more)
+        client.call("flows.get", workspace=str(on.project), name="@local/one")
+    client.call("settings.get")
+    client.call("workspaces.list")
+
+
+@case(
+    drives=True,
+    differs={
+        r"/calls/\d+/error/message": (
+            "REQ-FLOW-027: params refused are told by path and message, without the values",
+            NO_VALUES,
+        )
+    },
+)
+def checked_whole(on: Side) -> None:
+    """What a check says of everything a start may be given, right and wrong."""
+    loadable(on)
+    on.settings('[machines.ssh.lab]\nhost = "lab.example"\n')
+    client = on.start()
+    good = {
+        "workspace": str(on.project), "flow": "@local/one",
+        "agents": {"worker": "dsh/deepseek-v4-pro:max"}, "budget": {"duration": 60},
+    }  # fmt: skip
+    for more in (
+        {"envs": {"repo": "local/srv"}, "flow_env": "local/srv"},
+        {"envs": {"repo": "local"}, "flow_env": None},
+        {"envs": {"repo": f"local{on.root}/gone"}},
+        {"envs": {"repo": "ssh@lab/srv"}},
+        {"envs": {"repo": "ssh@nowhere/srv"}},
+        {"flow_env": "ssh@lab"},
+        {"flow_env": "nope"},
+        {"params": {"title": "x"}, "profile_flow": True, "profile_environment": True},
+        {"params": {"nothing": 1}},
+        {"resume": False},
+        {"resume": "nothing"},
+        {"backup": []},
+        {"backup": ["nowhere"]},
+        {"budget": {"cost": 1}},
+        {"budget": {"output_tokens": 0}},
+        {"flow": "@local/one:none"},
+        {"flow": str(on.project / ".hmz/flows/one")},
+    ):
+        client.call("flows.check", **{**good, **more})

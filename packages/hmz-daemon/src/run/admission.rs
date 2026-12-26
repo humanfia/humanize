@@ -20,7 +20,7 @@ use super::routes::Routes;
 use super::setting::{Settings, Strict, backup};
 use super::specs::EnvSpec;
 use super::waking::beside;
-use crate::flow::Ready;
+use crate::flow::{Printed, Ready};
 use crate::flow_names::refs::unprotected;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
@@ -90,9 +90,9 @@ fn object(said: Option<&Value>) -> Map<String, Value> {
 
 /// How a flow is asked what it declares.
 #[derive(Clone, Copy)]
-enum Asks {
-    /// In the worker its epic runs in, where that is in the workspace.
-    Stays,
+enum Asks<'a> {
+    /// In the worker its epic runs in, where that is in the workspace. What it prints as it is loaded is kept here.
+    Stays(&'a Arc<Printed>),
     Afresh,
 }
 
@@ -115,20 +115,22 @@ impl Admission {
     }
 
     /// The same, of an epic that starts here: it runs in the worker its flow was asked in, where
-    /// it runs in the workspace.
+    /// it runs in the workspace. What the flow prints as it is loaded is in `printed`, whether or
+    /// not this is refused.
     pub async fn starting(
         grounds: Grounds,
         workspace: &Path,
         said: Map<String, Value>,
+        printed: &Arc<Printed>,
     ) -> Result<Self, Failure> {
-        Self::admits(grounds, workspace, said, Asks::Stays).await
+        Self::admits(grounds, workspace, said, Asks::Stays(printed)).await
     }
 
     async fn admits(
         grounds: Grounds,
         workspace: &Path,
         said: Map<String, Value>,
-        asks: Asks,
+        asks: Asks<'_>,
     ) -> Result<Self, Failure> {
         let named = said
             .get("flow")
@@ -140,7 +142,7 @@ impl Admission {
         let params = object(said.get("params"));
         let declares = &grounds.declares;
         let asked = match asks {
-            Asks::Stays => declares.stays(&found, params).await,
+            Asks::Stays(printed) => declares.stays(&found, params, printed).await,
             Asks::Afresh => declares.both(&found, params).await.map(|both| (both, None)),
         };
         let ((spec, params), ready) = asked.map_err(turned_down)?;
@@ -409,6 +411,11 @@ impl Admission {
         .to_json()
     }
 
+    /// Whether the worker its flow was asked in is there for the epic, which then runs in it.
+    pub fn is_kept(&self) -> bool {
+        self.ready.as_ref().is_some_and(|one| one.stands())
+    }
+
     /// What is to run, as it is handed to what runs it. `task` is what it is to do, and `attempt`
     /// what this start is called.
     pub fn launch(&self, task: &str, attempt: &str, ai: bool) -> Launch {
@@ -565,14 +572,17 @@ pub async fn check_awake(
 }
 
 /// Admits an epic that starts here: refused as a check of it is, and then for what only a start
-/// asks. It reaches no environment, and writes nothing down.
+/// asks. It reaches no environment, and writes nothing down. What the flow prints as it is loaded
+/// is in `printed`, whether or not this is refused.
 pub async fn admits(
     grounds: &Grounds,
     workspace: &Path,
     said: &Map<String, Value>,
+    printed: &Arc<Printed>,
 ) -> Result<Admission, Failure> {
     let checks = async {
-        let admission = Admission::starting(grounds.clone(), workspace, said.clone()).await?;
+        let admission =
+            Admission::starting(grounds.clone(), workspace, said.clone(), printed).await?;
         admission.check().await?;
         Ok(admission)
     };

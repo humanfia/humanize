@@ -55,13 +55,22 @@ impl Epics {
         if attempt.is_empty() {
             attempt = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 16]>());
         }
-        let admits = admits(&self.grounds, &spec.workspace, &spec.said);
+        let printed = Arc::default();
+        let admits = admits(&self.grounds, &spec.workspace, &spec.said, &printed);
         let admits = beside(admits, self.grounds.wakes(&spec.said, true));
         let admission = tokio::select! {
             biased;
-            admission = admits => admission?,
+            admission = admits => admission,
             () = spec.left.cancelled() => return Err(refused(UNATTACHED)),
         };
+        // It is told of before the epic is, and where it is refused too. One that runs in another
+        // worker is told by that one, which loads the flow again.
+        if admission.as_ref().map_or(true, Admission::is_kept) {
+            for line in printed.takes() {
+                outworlder.printed(&line);
+            }
+        }
+        let admission = admission?;
         let launch = admission.launch(&task, &attempt, spec.ai);
         let about = launch.admitted.about.clone();
         let running = self.engine.load(launch, outworlder).await?;

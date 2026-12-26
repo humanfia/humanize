@@ -306,7 +306,7 @@ hmz service status [--json]
 
 | Subcommand | What it does |
 | --- | --- |
-| `install` | Installs and starts the service. Prints `hmz service: installed <path>`. Exits 4 without writing anything where `hmz-daemon` is not found from the environment `hmz` runs in, and 1 on any other system or where no executable `hmz` is found for the service to run. |
+| `install` | Installs and starts the service, or on Linux restarts one that runs as an earlier unit had it. Prints `hmz service: installed <path>`. Exits 4 without writing anything where `hmz-daemon` is not found from the environment `hmz` runs in, and 1 on any other system or where no executable `hmz` is found for the service to run. |
 | `uninstall` | Stops and removes the service at the manager's current path. Prints `hmz service: uninstalled <path>`. Exits 1 if none is installed there. An earlier systemd unit at a different path stays available for cleanup through `hmz migrate`. |
 | `status` | Prints whether the service is installed, active and enabled, its process ID where it runs, and its file. Exits 1 where the service manager does not say. |
 

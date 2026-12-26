@@ -567,6 +567,12 @@ impl Outworlder for Outside {
         }
     }
 
+    fn printed(&self, line: &str) {
+        if let Some(host) = self.host.upgrade() {
+            host.printed(line);
+        }
+    }
+
     fn mount(&self, face: Face) {
         if let Some(host) = self.host.upgrade() {
             let mounted = Mounted {
