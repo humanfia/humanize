@@ -7,6 +7,7 @@ use hmz_daemon::seam::env::{EnvDriver, Ran};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 
+use crate::golden::zoned;
 use crate::machine::Machine;
 use crate::running::{Client, going};
 use crate::{TOOLS, b64, bare, bytes, git, hostile, put, repository};
@@ -192,9 +193,10 @@ async fn a_repository_is_read_and_changed() {
         ),
         (&json!("Ada"), 2)
     );
+    let date = zoned(commits[1]["date"].as_str().unwrap());
     assert_eq!(
-        (&commits[1]["subject"], &commits[1]["date"]),
-        (&json!("ours"), &json!("2026-01-02T03:04:05Z"))
+        (&commits[1]["subject"], date.as_str()),
+        (&json!("ours"), "2026-01-02T03:04:05Z")
     );
     let no = client
         .refused("env.git.commit", json!({"message": "nothing"}))

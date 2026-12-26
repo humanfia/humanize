@@ -1,5 +1,8 @@
 //! Black-box tests of Ai-chan's conversations: made, listed, carried on and forgotten, and held
 //! to what each may reach over its scoped link.
+//!
+//! She runs on Linux alone, under bubblewrap: on a Mac her making is refused, and what is refused
+//! before that is held to.
 
 mod chatting;
 mod common;
@@ -72,6 +75,7 @@ fn no(ai: &mut RpcClient, method: &str, params: Value) -> String {
 
 /// REQ-DAEMON-001: a conversation is a chat on a host of its own, and none of its workspace's.
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_001_a_conversation_is_made_listed_renamed_and_forgotten() {
     let home = Home::new();
     let mut one = made(&home, json!({"task": "hello  there\nand more"}));
@@ -284,6 +288,7 @@ fn req_daemon_001_a_conversation_said_wrongly_is_refused() {
 /// REQ-DAEMON-001: a conversation is titled with the first line of what began it, whichever
 /// character ends that line.
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_001_a_conversation_is_titled_with_its_first_line() {
     let home = Home::new();
     for task in ["one\rtwo", "\u{2028} one \u{2028}two", "one\u{85}two"] {
@@ -295,6 +300,7 @@ fn req_daemon_001_a_conversation_is_titled_with_its_first_line() {
 /// REQ-DAEMON-001: what cannot be written down is a failure of the daemon's own, and is not
 /// answered as though it were done.
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_001_a_conversation_that_cannot_be_written_down_is_a_failure() {
     let home = Home::new();
     let one = made(&home, json!({"task": "hello"}));
@@ -319,6 +325,7 @@ fn req_daemon_001_a_conversation_that_cannot_be_written_down_is_a_failure() {
 /// REQ-DAEMON-001: nothing but bubblewrap keeps her harness from the daemon's own socket, so a
 /// machine set to Landlock refuses her.
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_001_landlock_cannot_hold_her() {
     let was = "ai_chan = \"talker/slow\"\n[sandbox]\nbackend = \"landlock\"\n";
     let home = Home::set(was);
@@ -338,6 +345,7 @@ fn req_daemon_001_landlock_cannot_hold_her() {
 /// REQ-DAEMON-001 REQ-DAEMON-021: what comes over her link is held to her reach, by the first
 /// rule that holds, and the lists she is answered are cut to it.
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_001_a_conversation_is_held_to_its_workspace() {
     let home = Home::new();
     let mine = home.workspace();
@@ -458,6 +466,7 @@ fn req_daemon_001_a_conversation_is_held_to_its_workspace() {
 
 /// REQ-DAEMON-001: one of an epic reaches that epic alone, wherever it is.
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_001_a_conversation_of_an_epic_reaches_it_alone() {
     let home = Home::new();
     let mine = home.workspace();
@@ -529,6 +538,7 @@ fn req_daemon_001_a_conversation_of_an_epic_reaches_it_alone() {
 /// REQ-DAEMON-001: whatever her scope, no conversation of hers is reached, nor is an aside whose
 /// agent or directory the call chooses, which its host would confine by no reach.
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_001_the_widest_reach_has_its_ends() {
     let home = Home::new();
     let mut ours = Chat::start(&home, "echo one");
@@ -576,6 +586,7 @@ fn req_daemon_001_the_widest_reach_has_its_ends() {
 /// her host says whose it is; and epics that cannot be listed are said to be so to her as well,
 /// and never as none.
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_001_epics_are_listed_without_hers_and_never_to_her_as_none() {
     let home = Home::new();
     let mine = home.workspace();
@@ -636,6 +647,7 @@ fn req_daemon_001_epics_are_listed_without_hers_and_never_to_her_as_none() {
 /// REQ-DAEMON-032: a conversation whose chat an earlier release kept as an epic is refused until
 /// that is moved: begun anew, it would lose the record it has. Nor is that record hers to read.
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_032_a_conversation_kept_as_an_epic_is_not_begun_anew() {
     let home = Home::new();
     let mine = home.workspace();
@@ -682,6 +694,7 @@ fn req_daemon_032_a_conversation_kept_as_an_epic_is_not_begun_anew() {
 /// REQ-DAEMON-001: her tools are the daemon's methods, over her link, and a call she is refused
 /// fails alone.
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_001_her_program_calls_the_daemon_over_her_link() {
     let home = Home::new();
     let mut one = made(&home, json!({}));
@@ -799,6 +812,7 @@ fn req_daemon_001_a_tool_that_names_no_workspace_is_of_her_scope() {
 
 /// REQ-DAEMON-032: her conversation is spoken to as a chat is, but keeps what it was made with.
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_032_a_conversation_is_said_to_as_a_chat_is() {
     let home = Home::new();
     let mut one = made(&home, json!({}));
@@ -847,6 +861,7 @@ fn req_daemon_032_a_conversation_is_said_to_as_a_chat_is() {
 /// REQ-DAEMON-032: a conversation whose host went is carried on by attaching to its slot, on a
 /// host of it that waits for what is said next.
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_032_a_conversation_is_carried_on_by_attaching_to_it() {
     let home = Home::new();
     let mut one = made(&home, json!({"task": "echo first"}));
@@ -932,6 +947,7 @@ fn req_daemon_032_a_conversation_begun_anew_is_briefed_again() {
 /// REQ-DAEMON-032: a conversation kept without what was last said in it says what she last said,
 /// read out of its record once and written down, or its task where she said nothing.
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_032_what_she_last_said_is_read_out_of_an_older_record() {
     let home = Home::new();
     let logged = json!({"source": common::double("traces")});
@@ -1068,4 +1084,16 @@ fn req_daemon_024_nothing_is_started_that_cannot_be_remembered() {
 
     client.does("chat.start", chat);
     assert_eq!(std::fs::read_to_string(&at).unwrap(), broken);
+}
+
+/// REQ-DAEMON-001: no conversation is made where nothing can hold her harness.
+#[cfg(target_os = "macos")]
+#[test]
+fn req_daemon_001_a_mac_cannot_hold_her() {
+    let home = Home::new();
+    let given = json!({"scope": "daemon", "nous": "talker/m", "task": "hi"});
+    let refusal = refused(&home.client().call("aichan.create", given));
+    let why = "Ai-chan runs on Linux, under bubblewrap, and not yet on macOS";
+    assert_eq!(refusal, (409, why.to_owned()));
+    assert!(listed(&home).is_empty());
 }

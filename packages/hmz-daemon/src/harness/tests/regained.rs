@@ -1,5 +1,8 @@
 //! Conversations gone on with in their place, once the process of their driver is lost.
 
+use nix::sys::signal::{Signal, kill};
+use nix::unistd::Pid;
+
 use super::*;
 use crate::seam::env::Placement;
 
@@ -33,11 +36,9 @@ async fn had_afar(bench: &Bench) -> (Arc<dyn AgentDriver>, Arc<dyn AgentSession>
 /// Kills the process of the double between two turns.
 async fn kills(bench: &Bench) {
     let pid = std::fs::read_to_string(bench.package("double").join("pid")).unwrap();
-    let pid: i32 = pid.parse().unwrap();
-    // SAFETY: a plain system call, of a process of this test.
-    assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
-    let process = Path::new("/proc").join(pid.to_string());
-    waited("end of the driver", || !process.exists()).await;
+    let pid = Pid::from_raw(pid.parse().unwrap());
+    kill(pid, Signal::SIGKILL).unwrap();
+    waited("end of the driver", || kill(pid, None).is_err()).await;
 }
 
 /// How each session was asked to be opened: where, the conversation it goes on with, and whether in

@@ -2066,7 +2066,9 @@ fn a_question_that_hangs_ends_with_the_daemon() {
     let asked = json!({"workspace": home.workspace(), "name": "@local/worked"});
     let asked = json!({"jsonrpc": "2.0", "id": 9, "method": "flows.get", "params": asked});
     client.send_raw(&asked.to_string());
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(40);
     while kept(&at, "workers").is_empty() {
+        assert!(std::time::Instant::now() < until, "no worker was started");
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     let began = std::time::Instant::now();

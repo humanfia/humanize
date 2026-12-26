@@ -124,7 +124,12 @@ fn req_con_001_a_distribution_and_a_socket_are_named_decoded() {
     let above = doubles.0.path().join("a b");
     fs::create_dir(&above).unwrap();
     let listener = UnixListener::bind(above.join("d.sock")).unwrap();
-    let taken = std::thread::spawn(move || drop(listener.accept()));
+    // Held until the client is done: macOS does not say whose the other end was once it is closed,
+    // and one nobody can tell of is refused.
+    let taken = std::thread::spawn(move || {
+        let (mut one, _) = listener.accept().unwrap();
+        std::io::copy(&mut one, &mut std::io::sink()).unwrap();
+    });
     let route = format!("unix:{}/a%20b/d%2Esock", doubles.0.path().display());
     let said = doubles.reaches(&route);
     assert_eq!(said.stdout, b"{\"hmz\":\"stdio/1\"}\n", "{said:?}");

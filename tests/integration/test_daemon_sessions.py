@@ -104,7 +104,8 @@ def served(under: Path) -> Generator[subprocess.Popen[str]]:
         try:
             serving.communicate(timeout=30)
         finally:
-            with contextlib.suppress(ProcessLookupError):
+            # A Mac refuses a group of which nothing is left but what has ended.
+            with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(serving.pid, signal.SIGKILL)
 
 
@@ -128,7 +129,8 @@ def tcp_connector(port: int) -> Generator[subprocess.Popen[str]]:
         try:
             proc.communicate(timeout=30)
         finally:
-            with contextlib.suppress(ProcessLookupError):
+            # A Mac refuses a group of which nothing is left but what has ended.
+            with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(proc.pid, signal.SIGKILL)
 
 

@@ -88,8 +88,9 @@ class Machine:
 
     def ends(self) -> None:
         for one in self.started:
-            # The whole group: what a killed one started is in it still.
-            with contextlib.suppress(ProcessLookupError):
+            # The whole group: what a killed one started is in it still. A Mac refuses it where
+            # nothing of it is left but what has ended.
+            with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(one.pid, signal.SIGKILL)
             one.wait()
         # One a client started leads a session of its own, which it is in no group of here.
