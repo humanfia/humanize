@@ -348,7 +348,7 @@
    "text": ""
   },
   "config/hmz/settings.toml": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n# Written by hand.\nlanguage = \"en\"   # and kept\n\n[nous.\"claude/opus:max\"]\ntries = 2\nthen = \"codex/gpt\"\n\n[nous.cheap]\ngraph = [\"claude/haiku\", \"kimi-code/k2\"]\n\n[nous.round]\ngraph = \"round\"\n\n[[fallbacks]]\nspec = \"codex/gpt\"\ntries = 1\nto = [\"claude/haiku\"]\n"
   }
  },

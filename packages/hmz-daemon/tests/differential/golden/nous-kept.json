@@ -1258,7 +1258,7 @@
    "text": ""
   },
   "config/hmz/settings.toml": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\n\n\n[nous.frugal]\ntries = 0\npolicy = \"exponential-jitter\"\ntimeout = 0.0\ngraph = [\"claude/haiku\", \"kimi/k2\"]\n\n[nous.\"codex/gpt\"]\ntries = 1\npolicy = \"exponential-jitter\"\ntimeout = 0.0\nthen = \"claude/haiku\"\n\n[nous.smart]\ntries = 2\npolicy = \"linear\"\ntimeout = 90.0\nthen = \"frugal\"\n\n[nous.smart.graph]\nstart = \"pick\"\n\n[nous.smart.graph.nodes.pick]\nbalance = \"round-robin\"\nspread = 1\n\n[nous.smart.graph.nodes.pick.among]\n\"claude/opus\" = 3\n\"codex/gpt\" = 1\n\n[nous.smart.graph.nodes.pick.on]\nthrottled = \"last\"\n\"*\" = \"last\"\n\n[nous.smart.graph.nodes.last]\nuse = \"frugal\"\n"
   }
  },
