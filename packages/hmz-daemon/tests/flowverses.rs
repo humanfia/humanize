@@ -719,6 +719,13 @@ fn req_daemon_045_a_newer_version_is_told_of_as_the_daemon_starts() {
     home.starts_again();
     let newer = json!([{ "flow": "@theirs/x", "from": "v1.0.0", "to": "v1.1.0" }]);
     until("v1.1.0 is not told of", || updates(&home) == newer);
+    // The last thing done as it starts: a git killed amid its work may leave a lock.
+    let clones = home.env.data.join("hmz/flowverses/zlast/clones");
+    until("the first start does not come to its end", || {
+        let mut clones = clones.read_dir().unwrap().map(|one| one.unwrap().path());
+        let log = std::fs::read_to_string(clones.next().unwrap().join(".git/logs/HEAD"));
+        log.is_ok_and(|log| log.contains("reset: moving to FETCH_HEAD"))
+    });
 
     std::fs::rename(&repository, home.at("elsewhere")).unwrap();
     flow(&last.join("y"), "y");
