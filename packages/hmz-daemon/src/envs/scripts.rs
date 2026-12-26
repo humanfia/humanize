@@ -209,10 +209,15 @@ staged=$(GIT_INDEX_FILE=$held $git write-tree $unheld)
 kept=$($git commit-tree --no-gpg-sign $on -m "hmz: the index at snapshot $1" "$staged")
 # As patterns from their first byte on: git refuses to leave out by its name what it ignores.
 own=$(printf '%s' "$under" | LC_ALL=C sed 's/[][*?\\]/\\&/g; 1s/^[^\\]/\\&/')[.]hmz
+out=exclude,glob
+# In whichever case, where names are the same in each. Git folds no letter of a pattern that has a
+# backslash before it.
+if [ "$($git config --bool core.ignorecase)" = true ]; then
+  out=$out,icase own=$(printf '%s' "$own" | LC_ALL=C tr ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz)
+fi
 looks "$held" "$held"
 GIT_INDEX_FILE=$held $sees -c advice.addEmbeddedRepo=false add -A -- . \
-  ':(exclude,glob)[.]hmz' ':(exclude,glob)[.]hmz/**' \
-  ":(exclude,glob)$own" ":(exclude,glob)$own/**"
+  ":($out)[.]hmz" ":($out)[.]hmz/**" ":($out)$own" ":($out)$own/**"
 tree=$(GIT_INDEX_FILE=$held $git write-tree $unheld)
 snap=$($git commit-tree --no-gpg-sign $on -p "$kept" -m "hmz: snapshot $1" "$tree")
 $git update-ref -m "hmz: snapshot $1" "$ref" "$snap"

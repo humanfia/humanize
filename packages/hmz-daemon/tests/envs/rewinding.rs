@@ -346,6 +346,62 @@ async fn req_daemon_034_the_hmz_of_a_workspace_is_left() {
     }
 }
 
+/// Where a file system takes every spelling of a name for one, any spelling of `.hmz` is that one,
+/// though git has it by another; elsewhere it is files as others are.
+#[tokio::test]
+async fn req_daemon_034_a_hmz_spelled_otherwise_is_left_where_that_is_the_same() {
+    for folds in [true, false] {
+        let tree = Tree::new();
+        tree.puts("a", "one\n");
+        tree.puts("Sub/a", "one\n");
+        if !folds && tree.at.join("A").exists() {
+            return;
+        }
+        tree.git(&["config", "core.ignorecase", &folds.to_string()]);
+        tree.git(&["add", "a", "Sub/a"]);
+        tree.git(&["commit", "-qm", "one"]);
+        let told = [".HMZ/told", "Sub/.Hmz/told"];
+        for name in told {
+            tree.puts(name, "one\n");
+        }
+        tree.git(&["add", "-f", told[0], told[1]]);
+        tree.git(&["commit", "-qm", "two"]);
+        let new = [".hmz/new", "Sub/.hmz/new"];
+        for name in told.iter().chain(&new) {
+            tree.puts(name, "mine\n");
+        }
+
+        let env = tree.home.envs.local(&tree.at.join("Sub")).await.unwrap();
+        let kept = env.snapshot(Some("kept")).await.unwrap();
+        for name in told {
+            let held = if folds { "one\n" } else { "mine\n" };
+            assert_eq!(
+                tree.has(&kept, Path::new(name)),
+                Some(held.into()),
+                "{name}"
+            );
+        }
+        for (to, is_there) in [("HEAD~1", folds), (&*kept, true)] {
+            env.rewind(to, false).await.unwrap();
+            for name in told {
+                assert_eq!(
+                    tree.at.join(name).exists(),
+                    is_there,
+                    "{name}, {to}, {folds}"
+                );
+                assert!(
+                    !is_there || tree.reads(name).unwrap() == "mine\n",
+                    "{name}, {to}"
+                );
+            }
+            for name in new {
+                assert_eq!(tree.reads(name).as_deref(), Some("mine\n"), "{name}, {to}");
+            }
+        }
+        env.close().await;
+    }
+}
+
 /// A workspace that is ignored, or whose `.hmz/` is, is snapshotted and rewound as any is.
 #[tokio::test]
 async fn an_ignored_hmz_is_no_hindrance() {

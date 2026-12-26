@@ -140,14 +140,16 @@ keeps "$part.there" lists "$part.names" ls-files
 for one in "$under.hmz" .hmz; do spells "$one"; done
 own=$(lists "$part.names" ls-files)
 folds=$($git config --bool core.ignorecase) || folds=
-# Runs awk, by which a name is_own where it is in one of those.
+# Runs awk, by which a name is_own where it is in one of those, in whichever case where that is one.
 sorts() {
   does=$1; shift
   OWN=$own FOLDS=$folds awk "$is_own$does" "$@"
 }
 is_own='
-  BEGIN { many = split(ENVIRON["OWN"], own, "\n"); folds = ENVIRON["FOLDS"] == "true" }
+  function spells(name) { return folds ? tolower(name) : name }
+  BEGIN { folds = ENVIRON["FOLDS"] == "true"; many = split(spells(ENVIRON["OWN"]), own, "\n") }
   function is_own(name, n) {
+    name = spells(name)
     for (n = 1; n <= many; n++) if (index(name "/", own[n] "/") == 1) return 1
     return 0
   }'
@@ -363,7 +365,7 @@ if [ -z "$lacks" ]; then
   # Of the other files to be there, those that would be written over what $1 names, or below it.
   crosses() {
     sorts '
-      { name = folds ? tolower($0) : $0 }
+      { name = spells($0) }
       FILENAME == ARGV[1] {
         sub(/\/$/, "", name); spared[name]
         while (sub("/[^/]*$", "", name)) above[name]
