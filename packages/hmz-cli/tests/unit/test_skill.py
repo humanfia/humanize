@@ -393,7 +393,7 @@ def test_the_skill_says_what_the_commands_declare(
         "- `hmz skill COMMAND ...`: "
     ) in text
     assert "  - `2`: the command line could not be read\n" in text
-    assert text.count("`--daemon`, never exit with status 3") == 1
+    assert text.count("`--target`, never exit with status 3") == 1
     assert (
         "when they refuse: `hmz skill add`, `hmz skill list`, `hmz skill rm`, "
         "`hmz skill show`\n"

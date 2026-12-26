@@ -555,8 +555,8 @@ _HOST: Final = (
     WORKSPACE,
     Arg(
         ("--slot",),
-        "the slot of the host that holds the epic, as `hmz host list` prints it, or "
-        "the workspace's own host",
+        "the slot of the host that holds the epic, as `hmz ctl runners` prints it, "
+        "or the workspace's own host",
         metavar="SLOT",
         default="",
     ),
@@ -910,8 +910,7 @@ COMMANDS = (
                 "host withdraws every waiting question, drops every line waiting to "
                 "be said, stops every epic it runs, lets every frontend go and closes "
                 "every side question; its process exits within 15 seconds. The epic's "
-                "record is kept. `hmz host stop` does the same without attaching; "
-                "`hmz run stop` stops the epic and keeps the host.",
+                "record is kept. `hmz run stop` stops the epic and keeps the host.",
                 args=_HOST,
                 examples=(
                     Example(

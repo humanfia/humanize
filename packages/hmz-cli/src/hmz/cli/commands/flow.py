@@ -626,8 +626,8 @@ COMMANDS = (
         "harnesses that can fill its roles, check an epic before it "
         "starts, save a workspace's set-up of a flow, copy a "
         "flow into a workspace to change it, and install and remove flows out of "
-        "the flowverses `hmz flowverse` lists. Flows cannot be installed or removed "
-        "while an epic is running.",
+        "the flowverses `hmz flow source` lists. Flows cannot be installed or "
+        "removed while an epic is running.",
         commands=(
             Command(
                 "list",

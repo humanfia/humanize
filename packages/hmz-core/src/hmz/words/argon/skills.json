@@ -316,9 +316,9 @@
    "text": "Under `--json`, a refusal, a daemon not reached or a line found wrong once read prints this document instead, and exits with a status other than 0, unless the command's `--help` says otherwise:"
   },
   {
-   "wants": "convention: `--daemon NAME` asks another daemon than this machine's, by the name it is kept under in the daemon list; keep the backticks",
+   "wants": "convention: `--target NAME` asks another daemon than this machine's, by the name it is kept under in the daemon list; keep the backticks",
    "where": "prose of a SKILL.md file read by an AI coding agent that is learning to use the hmz command line; one sentence",
-   "text": "`--daemon NAME` asks another daemon than this machine's, by the name it is kept under in the daemon list."
+   "text": "`--target NAME` asks another daemon than this machine's, by the name it is kept under in the daemon list."
   },
   {
    "wants": "sentence introducing the list of exit statuses every command ends with, besides those a command's `--help` lists as its own; ends with a colon; keep the backticks",
@@ -366,9 +366,9 @@
    "text": "List the runs and export one"
   },
   {
-   "wants": "convention, an exception to the ones before it: these commands only read and write this user's files on this machine, so they take no `--daemon`, never exit with status 3, and exit with 1 when they refuse; the commands follow the sentence, so end with a colon; keep the backticks",
+   "wants": "convention, an exception to the ones before it: these commands only read and write this user's files on this machine, so they take no `--target`, never exit with status 3, and exit with 1 when they refuse; the commands follow the sentence, so end with a colon; keep the backticks",
    "where": "prose of a SKILL.md file read by an AI coding agent that is learning to use the hmz command line; one sentence ending with a colon",
-   "text": "These commands only read and write this user's files on this machine, so they take no `--daemon`, never exit with status 3, and exit with 1 when they refuse:"
+   "text": "These commands only read and write this user's files on this machine, so they take no `--target`, never exit with status 3, and exit with 1 when they refuse:"
   },
   {
    "wants": "sentence before the conventions of the hmz skill: they hold for every command it lists but a group named alone, which prints its commands; the commands named in {commands} read their own line, and their `--help` says what each takes; keep {commands} and the backticks",

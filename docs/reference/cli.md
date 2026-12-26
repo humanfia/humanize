@@ -592,7 +592,7 @@ The line `Removed`.
 
 ### hmz account models
 
-Asks the harness which models it runs as the account, and keeps the answer: it is what `hmz account list` and `hmz nous list` show from then on.
+Asks the harness which models it runs as the account, and keeps the answer: it is what `hmz account list` and `hmz agent list` show from then on.
 
 ```text
 hmz account models CLI [NAME]
@@ -1122,7 +1122,7 @@ hmz backup run EPIC [options]
 
 | Argument or option | What it is |
 | --- | --- |
-| `EPIC` | The epic's name, as `hmz epic list` prints it. |
+| `EPIC` | The epic's name, as `hmz run list` prints it. |
 | `--to NAME` | A backup target to upload to, as `hmz backup list` prints it; when not given, the targets the epic was started with, else the default targets. May be given more than once. |
 | `--no-wait` | Return once the daemon has queued the uploads, without waiting to hear how they went. |
 | `--timeout SECONDS` | How many seconds to wait for the uploads to finish. Default `600`. |
@@ -3784,7 +3784,7 @@ Prints `Closed.`.
 
 ## hmz flow
 
-A flow is what an epic runs. These commands list the flows on offer in a workspace, show what one declares, list the harnesses that can fill its roles, check an epic before it starts, save a workspace's set-up of a flow, copy a flow into a workspace to change it, and install and remove flows out of the flowverses `hmz flowverse` lists. Flows cannot be installed or removed while an epic is running.
+A flow is what an epic runs. These commands list the flows on offer in a workspace, show what one declares, list the harnesses that can fill its roles, check an epic before it starts, save a workspace's set-up of a flow, copy a flow into a workspace to change it, and install and remove flows out of the flowverses `hmz flow source` lists. Flows cannot be installed or removed while an epic is running.
 
 ```text
 hmz flow list [options]
@@ -4535,7 +4535,7 @@ Prints one line per notice as it arrives: its number, the local time, its kind, 
 
 ## hmz remote
 
-The daemons of other machines this machine can reach, each kept under a name with its routes. Give a name to `--daemon` on any command to ask that daemon.
+The daemons of other machines this machine can reach, each kept under a name with its routes. Give a name to `--target` on any command to ask that daemon.
 
 ```text
 hmz remote list
@@ -4556,7 +4556,7 @@ hmz remote list
 | Example | What it does |
 | --- | --- |
 | `hmz remote list` | List the daemons. |
-| `hmz remote list --json \| jq -r '.daemons[].name'` | Print the names `--daemon` takes. |
+| `hmz remote list --json \| jq -r '.daemons[].name'` | Print the names `--target` takes. |
 
 One line per daemon: its name, `secret` where a secret is kept for it and `-` where none is, and its routes.
 
@@ -4577,7 +4577,7 @@ hmz remote add NAME [ROUTE...] [options]
 
 | Argument or option | What it is |
 | --- | --- |
-| `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--daemon` takes. |
+| `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--target` takes. |
 | `ROUTE` | A route, tried in the order given: `ssh://[user@]host[:port]`, `wsl[:distro]`, `tcp://host:port`, `p2p` or `unix:[path]`. |
 | `--replace` | Write over the daemon already kept under this name. |
 
@@ -4606,7 +4606,7 @@ hmz remote rm NAME
 
 | Argument or option | What it is |
 | --- | --- |
-| `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--daemon` takes. |
+| `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--target` takes. |
 
 | Example | What it does |
 | --- | --- |
@@ -4628,7 +4628,7 @@ hmz remote show NAME [options]
 
 | Argument or option | What it is |
 | --- | --- |
-| `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--daemon` takes. |
+| `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--target` takes. |
 | `--connect` | Reach the daemon over its routes and print its state and hmz version; exits with status 3 where it cannot be reached. |
 
 | Example | What it does |
@@ -4656,7 +4656,7 @@ hmz remote ping NAME
 
 | Argument or option | What it is |
 | --- | --- |
-| `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--daemon` takes. |
+| `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--target` takes. |
 
 | Example | What it does |
 | --- | --- |
@@ -4724,7 +4724,7 @@ hmz run start FLOW [TASK] [options]
 | `--away` | Set every role away first, so that no question waits on a person. |
 | `--follow` | Stay attached and write the epic until it ends. |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -4756,7 +4756,7 @@ hmz run attach [options]
 | --- | --- |
 | `--no-replay` | Write only what happens from now on, not what the epic has done. |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -4790,7 +4790,7 @@ hmz run say TEXT [options]
 | `TEXT` | The line to say. |
 | `--to WHO` | Who the line is for: an agent's name, a session as `&lt;agent>/&lt;n>`, or `outworlder:&lt;role>`. |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -4818,7 +4818,7 @@ hmz run answer [TEXT] [options]
 | `--question ID` | The id of the question, as `hmz run status` prints it. |
 | `--value JSON` | The answer as a JSON value of the question's schema, in place of the text. |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -4843,7 +4843,7 @@ hmz run face QUESTION [options]
 | --- | --- |
 | `QUESTION` | The id of a waiting question, as `hmz run status` prints it. |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -4870,7 +4870,7 @@ hmz run stop [options]
 | --- | --- |
 | `--force` | Stop it and close every session that has a turn open. |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -4886,7 +4886,7 @@ One line; with `--force`, how many sessions were closed.
 
 ### hmz run quit
 
-Attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side question; its process exits within 15 seconds. The epic's record is kept. `hmz host stop` does the same without attaching; `hmz run stop` stops the epic and keeps the host.
+Attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side question; its process exits within 15 seconds. The epic's record is kept. `hmz run stop` stops the epic and keeps the host.
 
 ```text
 hmz run quit [options]
@@ -4895,7 +4895,7 @@ hmz run quit [options]
 | Argument or option | What it is |
 | --- | --- |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -4923,7 +4923,7 @@ hmz run board [KEY] [VALUE] [options]
 | `VALUE` | What to write on that line. |
 | `--remove` | Remove the line instead of writing it. |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -4959,7 +4959,7 @@ hmz run claim [ROLE...] [options]
 | `--take` | Take a role from the frontend that claims it now. |
 | `--no-replay` | Write only what happens from now on, not what the epic has done. |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -4988,7 +4988,7 @@ hmz run release ROLE [options]
 | --- | --- |
 | `ROLE` | The role to release. |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -5013,7 +5013,7 @@ hmz run afk [ROLE] [options]
 | `ROLE` | The role, or every role. |
 | `--back` | Set it back instead of away. |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -5038,7 +5038,7 @@ hmz run status [options]
 | Argument or option | What it is |
 | --- | --- |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |

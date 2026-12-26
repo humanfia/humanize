@@ -211,14 +211,14 @@
    "text": "The one word `Removed`."
   },
   {
-   "wants": "paragraph for `hmz remote`, at most 28 words: the daemons of other machines this machine can reach, each kept under a name with its routes; give a name to `--daemon` on any command to ask that daemon. Keep the backticks",
+   "wants": "paragraph for `hmz remote`, at most 28 words: the daemons of other machines this machine can reach, each kept under a name with its routes; give a name to `--target` on any command to ask that daemon. Keep the backticks",
    "where": "paragraph of --help, one or two sentences, at most 28 words in all",
-   "text": "The daemons of other machines this machine can reach, each kept under a name with its routes. Give a name to `--daemon` on any command to ask that daemon."
+   "text": "The daemons of other machines this machine can reach, each kept under a name with its routes. Give a name to `--target` on any command to ask that daemon."
   },
   {
-   "wants": "the NAME argument of the `hmz remote` commands: the name the daemon is kept under: letters, digits, ., _ and -; it is what `--daemon` takes; keep the backticks",
+   "wants": "the NAME argument of the `hmz remote` commands: the name the daemon is kept under: letters, digits, ., _ and -; it is what `--target` takes; keep the backticks",
    "where": "argument description, lower case start, no full stop",
-   "text": "the name the daemon is kept under: letters, digits, ., _ and -; it is what `--daemon` takes"
+   "text": "the name the daemon is kept under: letters, digits, ., _ and -; it is what `--target` takes"
   },
   {
    "wants": "JSON field name: the name the daemon is kept under",
@@ -246,9 +246,9 @@
    "text": "list the daemons"
   },
   {
-   "wants": "example: print the names `--daemon` takes; keep the backticks",
+   "wants": "example: print the names `--target` takes; keep the backticks",
    "where": "what an example command does, lower case start, no full stop",
-   "text": "print the names `--daemon` takes"
+   "text": "print the names `--target` takes"
   },
   {
    "wants": "summary of `hmz remote add`: add a daemon by its routes",

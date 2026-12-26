@@ -471,9 +471,9 @@
    "text": "the id of a waiting question, as `hmz run status` prints it"
   },
   {
-   "wants": "Attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side question; its process exits within 15 seconds. The epic's record is kept. `hmz host stop` does the same without attaching; `hmz run stop` stops the epic and keeps the host.",
+   "wants": "Attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side question; its process exits within 15 seconds. The epic's record is kept. `hmz run stop` stops the epic and keeps the host.",
    "where": "CLI text (run)",
-   "text": "Attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side question; its process exits within 15 seconds. The epic's record is kept. `hmz host stop` does the same without attaching; `hmz run stop` stops the epic and keeps the host."
+   "text": "Attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side question; its process exits within 15 seconds. The epic's record is kept. `hmz run stop` stops the epic and keeps the host."
   },
   {
    "wants": "Claims one or more roles for as long as this command runs, so that no other frontend answers for them, and follows the epic as `hmz run attach` does. Each line typed on standard input answers the oldest question waiting on those roles. The roles are released when the command ends.",
