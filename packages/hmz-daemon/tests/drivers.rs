@@ -273,6 +273,61 @@ fn req_daemon_042_a_failed_install_leaves_what_was_there() {
     assert_eq!(std::fs::read_to_string(at.join("made")).unwrap(), "set\n");
 }
 
+/// REQ-DAEMON-042: a daemon that dies halfway through an install leaves the driver there was, whole.
+#[test]
+fn req_daemon_042_a_daemon_killed_mid_install_leaves_what_was_there() {
+    let mut home = Home::new();
+    let from = home.at("from");
+    own(&from, "env", "one", "");
+    put(&from.join("version"), "1");
+    let mut client = home.client();
+    client.does("envdrivers.install", json!({ "source": from }));
+    let was = client.does("envdrivers.list", json!({}));
+    let at = home.data("envdrivers/one");
+
+    put(&from.join("version"), "2");
+    let started = home.at("started");
+    let setup = format!(
+        "exec.setup = [\"sh\", \"-c\", \"echo $$ > {0}.new; mv {0}.new {0}; exec sleep 60\"]",
+        started.display()
+    );
+    let own = "exec.command = [\"x\"]";
+    package(&from, "env", "one", "1", &format!("{own}\n{setup}"));
+    let asked = json!({
+        "jsonrpc": "2.0", "id": 99, "method": "envdrivers.install", "params": { "source": from },
+    });
+    client.send_raw(&asked.to_string());
+    let until = Instant::now() + Duration::from_secs(20);
+    while !started.exists() {
+        assert!(Instant::now() < until, "it was never set up");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    home.daemon.as_mut().unwrap().kill();
+    let left: i32 = std::fs::read_to_string(&started)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    // SAFETY: a plain system call, on what this test started.
+    unsafe { libc::kill(left, libc::SIGKILL) };
+    let version = || std::fs::read_to_string(at.join("version")).unwrap();
+    assert_eq!(version(), "1");
+
+    home.starts();
+    let mut client = home.client();
+    let said = client.does("envdrivers.list", json!({}));
+    assert_eq!(
+        (&said["env_drivers"], &said["skipped"]),
+        (&was["env_drivers"], &json!([]))
+    );
+    put(
+        &from.join("hmz.toml"),
+        &std::fs::read_to_string(at.join("hmz.toml")).unwrap(),
+    );
+    client.does("envdrivers.install", json!({ "source": from }));
+    assert_eq!(version(), "2");
+}
+
 /// REQ-DAEMON-042: a data directory that is itself a link somewhere is as good as any.
 #[test]
 fn req_daemon_042_the_data_directory_may_be_a_link() {
