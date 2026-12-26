@@ -398,10 +398,10 @@ mod tests {
         let (session, _client) = session(&root);
         let handle = store.create(&session, "a", 6).unwrap();
         for at in [0, 3] {
-            clock.passes(UNUSED);
+            clock.passes(Duration::from_secs(600));
             assert_eq!(store.write(&session, &handle, at, "YWJj").unwrap(), at + 3);
         }
-        clock.passes(UNUSED + Duration::from_millis(1));
+        clock.passes(Duration::from_millis(600_001));
         assert_eq!(held(&root), 1);
         assert_eq!(store.taken(&session, &handle).unwrap_err().code, 404);
         assert_eq!(held(&root), 0);

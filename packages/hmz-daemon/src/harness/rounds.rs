@@ -127,6 +127,13 @@ impl Talk {
                 ask.prompt = format!("{}\n\n{one}", ask.prompt);
             }
         }
+        let (cut, me) = (flight.cut(), self.me());
+        // One cut off meanwhile goes on without: no agent is given it.
+        tokio::select! {
+            biased;
+            () = cut.cancelled() => {}
+            () = self.opening.watch.may_begin(&me) => {}
+        }
         self.tells("begins", ask.prompt.clone());
         let landed = self.walked(flight, ask).await;
         let cut = flight.why();

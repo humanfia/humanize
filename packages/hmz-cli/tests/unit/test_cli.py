@@ -231,7 +231,7 @@ def test_a_daemon_of_an_older_humanize_is_said_and_not_opened(
 ) -> None:
     attach.side_effect = _hmz_reach_local.Older("held by an older Humanize")
     assert opens(app) == 1
-    assert capsys.readouterr().err == "hmz: held by an older Humanize\n"
+    assert capsys.readouterr().err == "hmz tui: held by an older Humanize\n"
     assert app.made == []
 
 
@@ -239,8 +239,11 @@ def test_a_daemon_that_cannot_be_reached_is_said_and_not_opened(
     app: type[_App], attach: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     attach.side_effect = OSError("no fork")
-    assert opens(app) == 1
-    assert capsys.readouterr().err == "hmz: the controller cannot be reached: no fork\n"
+    assert opens(app) == 3
+    assert (
+        capsys.readouterr().err
+        == "hmz tui: the controller cannot be reached: no fork\n"
+    )
     assert app.made == []
 
 

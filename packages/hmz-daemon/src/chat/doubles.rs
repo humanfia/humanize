@@ -47,6 +47,9 @@ impl AgentSession for Fenced {
     async fn relocate(&self, _: Placement) -> Result<bool, Failure> {
         unserved()
     }
+    fn placement(&self) -> Option<Placement> {
+        None
+    }
     async fn natives(&self) -> Vec<NativeCommand> {
         Vec::new()
     }
@@ -193,7 +196,7 @@ impl EnvDriver for Here {
     async fn snapshot(&self, _: Option<&str>) -> Result<String, Failure> {
         unserved()
     }
-    async fn rewind(&self, _: &str) -> Result<(), Failure> {
+    async fn rewind(&self, _: &str, _: bool) -> Result<(), Failure> {
         unserved()
     }
     async fn snapshots(&self) -> Result<Vec<String>, Failure> {

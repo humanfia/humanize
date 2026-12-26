@@ -157,7 +157,7 @@ def raised(error: BaseException, harness: str) -> Fault:
     return unrecoverable(f"{type(error).__name__}: {said}")
 
 
-def withheld(why: Fault, conversation: str) -> Fault | None:
+def withheld(why: Fault, conversation: str, *, own: bool) -> Fault | None:
     """The refusal of a turn whose CLI has no conversation of the name, or not for it.
 
     None for a turn that failed of anything else. That there is no such conversation is said only
@@ -166,6 +166,8 @@ def withheld(why: Fault, conversation: str) -> Fault | None:
     Args:
       why: What the turn is answered with.
       conversation: The name, or "" for a session that carries none on.
+      own: Whether its session was opened with it, of which alone `lost` is said, rather than to
+        fork another that was.
     """
     # Beside its name: that something else is not found says nothing of it.
     beside = str(why).partition(conversation) if conversation else ("", "", "")
@@ -175,7 +177,7 @@ def withheld(why: Fault, conversation: str) -> Fault | None:
     if any(_OPEN.search(one) for one in near):
         return session_error(str(why))
     if any(_GONE.search(one) for one in near):
-        return session_error(str(why), lost=True)
+        return session_error(str(why), **({"lost": True} if own else {}))
     return None
 
 

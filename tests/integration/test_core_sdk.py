@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.flows import Agent, AgentCollection, FlowRuntimeError, flow, load
+from hmz.flows import Agent, AgentCollection, flow, load
 from hmz.sdk import Hmz, Refused
 from hmz.sdk._internal.errors import (
     BudgetExceeded,
@@ -25,6 +25,7 @@ from hmz.sdk._internal.errors import (
     DurationExceeded,
     OutputTokensExceeded,
 )
+from hmz.sdk.running import located
 from tests.support.doubles_core import (
     AGENT,
     MODEL,
@@ -84,17 +85,39 @@ def test_goal_refuses_an_agent_whose_harness_has_no_goal_command(project: Path) 
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=FlowRuntimeError,
-    reason="hmz.flows.load reads a path through the daemon of a flow worker, which a test is not",
-)
 def test_a_flow_object_runs_as_its_path(tmp_path: Path, project: Path) -> None:
+    """REQ-FLOW-035."""
     goal = load(str(project / ".hmz" / "flows" / "goal"))
 
     Hmz(project).run(goal, "win", agents={"worker": AGENT}, budget={"cost": 1}).run()
 
     assert _said(tmp_path) == ["/goal win"]
+
+
+@pytest.mark.parametrize(
+    "ref", ["@local/goal", "./.hmz/flows/goal", ".hmz/flows/goal/"]
+)
+def test_a_flow_a_script_loaded_runs_as_its_ref(
+    tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch, ref: str
+) -> None:
+    """REQ-FLOW-035: a path being the one below the directory it was loaded in."""
+    monkeypatch.chdir(project)
+    goal = load(ref)
+    monkeypatch.chdir(tmp_path)
+
+    Hmz(project).run(goal, "win", agents={"worker": AGENT}, budget={"cost": 1}).run()
+
+    assert _said(tmp_path) == ["/goal win"]
+
+
+def test_a_flow_a_script_loaded_is_sent_as_the_ref_it_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-FLOW-035: nothing of it is looked for, nor imported, to say where it is."""
+    monkeypatch.chdir(tmp_path)
+    for ref in ("@local/none", "none:key", "git+https://example.com/flows#check"):
+        assert located(load(ref)) == ref
+    assert located(load("./none:key")) == f"{tmp_path}/none:key"
 
 
 @pytest.fixture

@@ -252,6 +252,23 @@ def test_what_a_turn_spends_replaces_what_was_said_of_it(
     assert names[-1] == "answer"
 
 
+def test_every_kind_a_turn_is_priced_by_is_said(owner: Owner, work: Path) -> None:
+    """REQ-HRNDRV-012: the caches, the hour of one, and what a dearer price applies to."""
+    talk = Talk(owner, work)
+    kinds = {"input": 7, "output": 3, "cache_read": 50, "cache_write": 20}
+    dear = {"hour": 15, "tiered": {"input>200000": 7, "cache_read>200000": 50}}
+    talk.turn(
+        ["spend", "m", kinds, dear], ["spend", "m", kinds, dear], ["spend", "n", kinds]
+    )
+    twice = {
+        "kinds": {name: 2 * count for name, count in kinds.items()},
+        "hour": 30,
+        "tiered": {"input>200000": 14, "cache_read>200000": 100},
+    }
+    said = owner.of("turn.usage")[-1]["models"]
+    assert said == {"m": twice, "n": {"kinds": kinds}}
+
+
 def test_what_is_reported_late_is_of_the_turn_that_spent_it(
     owner: Owner, work: Path
 ) -> None:
@@ -522,7 +539,11 @@ def test_a_hook_never_answered_counts_as_not_hung(work: Path) -> None:
             done.wait(30)
         return unchanged(moment)
 
-    short = "from hmz.drivers.harnessdriving import moments; moments.HOOK_SECONDS = 0.5"
+    short = (
+        "from hmz.drivers.harnessdriving import moments\n"
+        "assert moments.HOOK_SECONDS == 900\n"
+        "moments.HOOK_SECONDS = 0.5"
+    )
     with Owner(SCRIPTED, before=short) as owner:
         owner.on["hook.invoke"] = hook
         hung = ["pre_tool_use", "ask_user"]

@@ -133,8 +133,18 @@ fn an_epic_is_backed_up_and_pulled() {
         .find(|one| one.ends_with("/epic.jsonl"))
         .unwrap();
     let key = record.strip_suffix("/epic.jsonl").unwrap().to_owned();
-    assert_eq!(key.split('/').count(), 3);
-    assert_eq!(key.split('/').next_back(), Some(ONE));
+    let machine = nix::unistd::gethostname().unwrap();
+    let machine = machine.to_string_lossy().into_owned();
+    // A dash stands for what no directory is named with.
+    let alike = |one: char| one.is_ascii_alphanumeric() || "._-".contains(one);
+    let machine = machine
+        .split('.')
+        .next()
+        .unwrap()
+        .replace(|one| !alike(one), "-");
+    let workspace = epic.at.parent().unwrap().file_name().unwrap();
+    let parts: Vec<_> = key.split('/').collect();
+    assert_eq!(parts, [&*machine, workspace.to_str().unwrap(), ONE]);
     let text = git(&kept, &["show", &format!("main:{record}")]);
     assert!(text.contains("use [redacted]") && !text.contains(SECRET));
     let mut held: Vec<&str> = manifest["held"]

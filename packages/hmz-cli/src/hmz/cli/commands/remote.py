@@ -1,9 +1,9 @@
-"""`hmz remote`: the daemons of other machines this machine keeps, which `--daemon` names.
+"""`hmz remote`: the daemons of other machines this machine keeps, which `--target` names.
 
 The one group of commands that asks no daemon anything to do its work: what it lists and
 writes is the registry of remote daemons, kept on this machine by whoever reaches
 other daemons from it -- this command line, the terminal interface, the SDK -- and not by any
-daemon. `show --connect` reaches the daemon it names over its routes, as `--daemon` does.
+daemon. `show --connect` reaches the daemon it names over its routes, as `--target` does.
 
 The secret a TCP or p2p route needs is never taken from the line, which a shell writes down:
 `add` asks for it at a terminal, and reads one line of standard input otherwise. Nothing here
@@ -205,7 +205,7 @@ def _ping(call: Call) -> None:
 _NAME = Arg(
     ("name",),
     "the name the daemon is kept under: letters, digits, ., _"
-    " and -; it is what `--daemon` takes",
+    " and -; it is what `--target` takes",
 )
 
 #: The fields of one daemon as it is kept.
@@ -221,7 +221,7 @@ COMMANDS = (
         "list, add and remove the daemons of other machines",
         says="The daemons of other machines this machine can reach, "
         "each kept under a name with its routes. Give a name to "
-        "`--daemon` on any command to ask that daemon.",
+        "`--target` on any command to ask that daemon.",
         local=False,
         commands=(
             Command(
@@ -231,7 +231,7 @@ COMMANDS = (
                     Example("hmz remote list", "list the daemons"),
                     Example(
                         "hmz remote list --json | jq -r '.daemons[].name'",
-                        "print the names `--daemon` takes",
+                        "print the names `--target` takes",
                     ),
                 ),
                 prints="One line per daemon: its name, `secret` where a secret is "

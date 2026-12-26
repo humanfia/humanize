@@ -60,6 +60,20 @@ def flow(at: Path, body: str, *rest: str, **entries: Any) -> Path:
 # ------------------------------------------------------------------ taking work, and ending
 
 
+def test_a_flow_has_the_environment_the_daemon_handed_it(tmp_path: Path) -> None:
+    """REQ-FLOW-013: `PWD` as well, which says where the daemon was started and not the flow."""
+    at = flow(tmp_path, "import os; return [os.environ['PWD'], os.getcwd()]")
+    home = tmp_path / "home"
+    handed = ["/", str(home.resolve())]
+    assert value(at, home, agents={"coder": "a0"}) == handed
+
+
+def test_what_the_daemon_calls_a_session_is_no_id_of_it(tmp_path: Path) -> None:
+    """REQ-FLOW-013: a flow that asks for the one its harness gave it is not told another."""
+    at = flow(tmp_path, "return hasattr(await coder.spawn(), 'id')")
+    assert value(at, tmp_path / "home", agents={"coder": "a0"}) is False
+
+
 def test_a_run_is_answered_once_and_the_worker_ends_as_it_is_told(
     tmp_path: Path,
 ) -> None:
@@ -280,6 +294,7 @@ def test_what_a_flow_never_ends_keeps_neither_its_answer_nor_the_worker(
         f"""
 import threading
 from hmz.flows._internal import serving
+assert serving._LEFT == 30
 serving._LEFT = 0.3
 async def stubborn():
     while True:
@@ -310,6 +325,7 @@ def test_a_task_that_caught_a_cancel_and_went_on_is_waited_for_and_left(
         tmp_path,
         """
 from hmz.flows._internal import serving
+assert serving._LEFT == 30
 serving._LEFT = 1.0
 async def polls():
     for _ in range(2):
@@ -620,27 +636,46 @@ for start in range(0, 100, 5):
 
 
 def test_a_blob_that_is_not_what_it_is_called_is_refused(tmp_path: Path) -> None:
-    """INV-FLOW-009."""
+    """INV-FLOW-009: 150 blobs, most of them not the bytes their names state."""
+    seed, dice = seeded()
     at = flow(
         tmp_path,
         """
-try:
-    await work.read("f")
-except FlowRuntimeError as error:
-    return "refused"
+said = []
+for at in range(150):
+    try:
+        said.append((await work.read(str(at))).hex())
+    except FlowRuntimeError as error:
+        said.append(type(error).__name__)
+return said
 """,
     )
+    wanted: list[str] = []
 
-    def torn(ask: Ask) -> Any:
+    def reads(ask: Ask) -> Any:
         del ask
-        name = daemon.keeps(b"x" * 1000)
-        daemon.blobs[name["id"]]["data"][500] = 0
+        data = dice.randbytes(dice.randint(1, 400))
+        name = daemon.keeps(data)
+        held = daemon.blobs[name["id"]]["data"]
+        wrong = dice.choice(["", "byte", "short", "long", "size", "sha256"])
+        if wrong == "byte":
+            held[dice.randrange(len(data))] ^= 1 << dice.randrange(8)
+        elif wrong == "short":
+            del held[dice.randrange(len(data)) :]
+        elif wrong == "long":
+            held += b"x"
+            name["size"] += 1
+        elif wrong == "size":
+            name["size"] += dice.choice([-1, 1])
+        elif wrong == "sha256":
+            name["sha256"] = dice.randbytes(32).hex()
+        wanted.append("FlowRuntimeError" if wrong else data.hex())
         return {"data": {"$blob": name}}
 
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
-        daemon.on["env.read"] = torn
+        daemon.on["env.read"] = reads
         run = started(daemon, at, agents={"coder": "a0"})
-        assert run.result() == {"value": "refused"}
+        assert run.result(120) == {"value": wanted}, seed
         daemon.wrong = [one for one in daemon.wrong if "env.read" not in one]
 
 
@@ -1170,8 +1205,15 @@ if {raises}: raise ValueError
 def test_a_profile_not_asked_for_or_not_kept_changes_nothing(
     tmp_path: Path, *, asked: bool
 ) -> None:
-    """REQ-FLOW-031."""
-    at = flow(tmp_path, "await asyncio.sleep(0.05)\nreturn 1")
+    """REQ-FLOW-031: nor is a run sampled that nobody asked a profile of."""
+    at = flow(
+        tmp_path,
+        """
+import threading
+await asyncio.sleep(0.05)
+return sorted(one.name for one in threading.enumerate())
+""",
+    )
 
     def refuses(ask: Ask) -> Any:
         raise Refused("InternalError", ask.method)
@@ -1179,7 +1221,8 @@ def test_a_profile_not_asked_for_or_not_kept_changes_nothing(
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
         daemon.on["profile.write"] = refuses
         run = started(daemon, at, agents={"coder": "a0"}, profile=asked)
-        assert run.result() == {"value": 1}
+        threads = run.result()["value"]
+        assert any("profile" in name for name in threads) == asked, threads
         assert len(daemon.seen("profile.write")) == asked
 
 
