@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use hmz_wire::harness::{AgentCheckResult, Owner};
 use tokio_util::sync::CancellationToken;
 
-use super::admission::{Books, Check, Checks, Grounds, Listings};
+use super::admission::{Check, Checks, Grounds, Listings};
 use super::drivers::Installed;
 use super::epic::Epics;
 use crate::accounts::Accounts;
@@ -25,7 +25,7 @@ use crate::places::Places;
 use crate::plugins::{Kind, discover_plugins};
 use crate::seam::Failure;
 use crate::seam::flow::Flows;
-use crate::seam::reach::{self, Controller, Nous, Parts, Prices, SystemClock};
+use crate::seam::reach::{self, Controller, Parts, Prices, SystemClock};
 use crate::session::lock;
 use crate::store::secrets::utc_stamp;
 
@@ -68,10 +68,7 @@ impl Shelf {
     pub fn means(&self) -> Means {
         Means {
             prices: Some(self.prices.reads()),
-            nous: Some(self.nous.clone().reads(Some(self.prices.clone()))),
-            accounts: Some(self.accounts.clone()),
-            models: Some(self.accounts.clone()),
-            ..Means::default()
+            ..self.nous.means()
         }
     }
 }
@@ -87,15 +84,6 @@ impl Part for Shelf {
             nous: app.part(),
             prices: PriceList::new(app.places.clone(), Arc::new(SystemClock)),
         }
-    }
-}
-
-#[async_trait]
-impl Books for Shelf {
-    async fn read(&self, roots: &[String]) -> Result<Arc<dyn Nous>, Failure> {
-        let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
-        let prices = self.prices.clone();
-        Ok(Arc::new(self.nous.read(&roots, Some(prices)).await))
     }
 }
 
@@ -119,7 +107,6 @@ impl Listings for Shelf {
 /// What the epics of a workspace are checked against, `harnesses` being asked of its agents.
 pub fn grounds(shelf: &Shelf, workspace: &Path, harnesses: &Arc<Harnesses>) -> Grounds {
     let accounts: Arc<dyn reach::Accounts> = shelf.accounts.clone();
-    let shared = Arc::new(shelf.clone());
     Grounds {
         places: shelf.places.clone(),
         flows: shelf.flows.clone(),
@@ -128,8 +115,8 @@ pub fn grounds(shelf: &Shelf, workspace: &Path, harnesses: &Arc<Harnesses>) -> G
             places: shelf.places.clone(),
             workspace: workspace.to_owned(),
         }),
-        books: shared.clone(),
-        listings: shared,
+        books: shelf.nous.clone(),
+        listings: Arc::new(shelf.clone()),
         checks: Arc::new(Asked {
             harnesses: harnesses.clone(),
             accounts: accounts.clone(),

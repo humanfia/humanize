@@ -223,6 +223,8 @@ pub struct ChatSpec {
     pub worktree: bool,
     /// The environment it works in, or "" for the workspace, or where it worked.
     pub env: String,
+    /// The flows a `$` line of its first message may name instead of a skill.
+    pub flows: Vec<String>,
     pub role: Option<Arc<ChatRole>>,
 }
 

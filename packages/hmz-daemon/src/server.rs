@@ -109,6 +109,7 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
     // The sessions first: a client is to lose its connection, and come back to what it was
     // attached to, not to hear that its host has gone.
     app.sessions.closes();
+    app.part::<crate::aichan::Links>().closes();
     app.hosts.release_all();
     questions.over();
     // What a call runs ends with it, and what it was making is taken away.
