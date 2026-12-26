@@ -1,7 +1,7 @@
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use async_trait::async_trait;
 use hmz_wire::harness::{
@@ -10,7 +10,7 @@ use hmz_wire::harness::{
 
 use super::*;
 use crate::seam::Failure;
-use crate::watch::bill::Unpriced;
+use crate::watch::bill::{Priced, Unpriced};
 
 /// The logs of two harnesses whose rows say themselves what they spent: `all`, whose names for a
 /// request hold across every log, and `one`, whose do not.
@@ -66,9 +66,15 @@ impl Logs for Rows {
 }
 
 /// The prices `tests/golden/record.py` has.
-struct Priced;
+struct Recorded;
 
-impl Pricing for Priced {
+impl Pricing for Recorded {
+    fn now(&self) -> Arc<dyn Priced> {
+        Arc::new(Recorded)
+    }
+}
+
+impl Priced for Recorded {
     fn tiered(&self, request: &Kinds, model: &str, hour: f64, tier: &str) -> Kinds {
         let of = |kind: &str| request.get(kind).copied().unwrap_or(0.0);
         let long = model == "big" && of("input") + of("cache_read") > 1000.0;
@@ -149,7 +155,7 @@ async fn figures_are_as_they_were() {
         let kept = tempfile::tempdir().unwrap();
         let line = line.replace("KEPT", kept.path().to_str().unwrap());
         let steps: Vec<Value> = serde_json::from_str(&line).unwrap();
-        let following = Following::new(Arc::new(Rows), Arc::new(Priced));
+        let following = Following::new(Arc::new(Rows), Arc::new(Recorded));
         let mut tallies = HashMap::new();
         for (at, step) in steps.iter().enumerate() {
             let now = step["now"].as_f64().unwrap_or(0.0);
@@ -184,6 +190,12 @@ async fn figures_are_as_they_were() {
 struct Listed;
 
 impl Pricing for Listed {
+    fn now(&self) -> Arc<dyn Priced> {
+        Arc::new(Listed)
+    }
+}
+
+impl Priced for Listed {
     fn tiered(&self, _request: &Kinds, _model: &str, _hour: f64, _tier: &str) -> Kinds {
         Kinds::new()
     }
@@ -369,4 +381,108 @@ async fn a_row_that_cannot_be_read_does_not_hold_up_the_rest() {
     tally.reads(&broken, &counting.bill, || 1.0).await;
     let figures = following.figures(1.0).unwrap();
     assert_eq!(figures["spending"][0]["tokens"], 15);
+}
+
+/// Those rows, by a driver that does not start the first time it is asked what it is.
+#[derive(Default)]
+struct Late(AtomicBool);
+
+#[async_trait]
+impl Logs for Late {
+    fn harnesses(&self) -> Vec<String> {
+        Rows.harnesses()
+    }
+    async fn info(&self, harness: &str) -> Option<DriverInfo> {
+        if !self.0.swap(true, Ordering::Relaxed) {
+            return None;
+        }
+        Rows.info(harness).await
+    }
+    async fn collect(
+        &self,
+        harness: &str,
+        asked: &TracesCollectParams,
+    ) -> Result<Vec<TraceSession>, Failure> {
+        Rows.collect(harness, asked).await
+    }
+    async fn tally(
+        &self,
+        harness: &str,
+        rows: Vec<Map<String, Value>>,
+    ) -> Result<Vec<TallyEntry>, Failure> {
+        Rows.tally(harness, rows).await
+    }
+}
+
+/// A run that ends soon after a driver did not start still has what its logs say counted.
+#[tokio::test]
+async fn the_last_look_asks_a_driver_that_did_not_start_again() {
+    let kept = tempfile::tempdir().unwrap();
+    appends(&kept.path().join("s1.jsonl"), &[row("r1", 7)]);
+    let late = Arc::new(Late::default());
+    let following = Following::new(late.clone(), Arc::new(Unpriced));
+    let began = mono();
+    following.told(&json!({"type": "started", "run": 1, "began": began}));
+    following.told(&json!({
+        "type": "opened", "run": 1, "key": "ada/1", "agent": "ada", "cli": "all", "model": "big",
+        "counts": ["output"], "person": false, "kept": kept.path(), "wall": 0.0,
+    }));
+    following.told(&json!({
+        "type": "event", "run": 1, "agent": "ada", "session": "ada/1", "ident": "s1",
+        "kind": "begins", "text": "", "whose": "", "tokens": {}, "spent": {}, "mono": began,
+    }));
+    let within = Duration::from_secs(20);
+    let asked = async {
+        while !late.0.load(Ordering::Relaxed) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(within, asked).await.unwrap();
+    following.told(&json!({"type": "ended", "run": 1, "mono": mono()}));
+    let counted = async {
+        while following.figures(mono()).unwrap()["spending"] == json!([]) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(within, counted).await.unwrap();
+    assert_eq!(
+        following.figures(mono()).unwrap()["spending"][0]["tokens"],
+        7
+    );
+}
+
+/// How often the prices were read.
+#[derive(Default)]
+struct Counted(AtomicUsize);
+
+impl Pricing for Counted {
+    fn now(&self) -> Arc<dyn Priced> {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        Arc::new(Recorded)
+    }
+}
+
+/// However many requests a log says, the prices are read once for them all.
+#[tokio::test]
+async fn prices_are_read_once_for_many_requests() {
+    let kept = tempfile::tempdir().unwrap();
+    let rows: Vec<Value> = (0..500).map(|one| row(&format!("r{one}"), 2)).collect();
+    appends(&kept.path().join("s1.jsonl"), &rows);
+    let prices = Arc::new(Counted::default());
+    let following = Following::new(Arc::new(Rows), prices.clone());
+    let (mut tally, counting) = following.begins(&json!({"run": 1, "began": 0.0}));
+    lock(&counting.sessions).push(Seen {
+        agent: "ada".into(),
+        harness: "all".into(),
+        model: "big".into(),
+        idents: ["s1".to_owned()].into(),
+        kept: kept.path().to_str().unwrap().into(),
+        ..Seen::default()
+    });
+    tally.reads(&Rows, &counting.bill, || 1.0).await;
+    assert_eq!(prices.0.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        following.figures(1.0).unwrap()["spending"][0]["tokens"],
+        1000
+    );
 }

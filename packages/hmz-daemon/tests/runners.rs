@@ -1083,38 +1083,23 @@ fn req_daemon_019_figures_are_told_who_asked() {
     assert!(heard.iter().all(|one| one["type"] != "figures"));
 }
 
-/// REQ-DAEMON-019: figures count what the logs of a run's sessions say was spent while a turn
-/// still goes, whichever model it went on, and price it by the list this machine keeps.
-#[test]
-fn req_daemon_019_figures_are_read_of_the_logs_and_priced() {
+/// What figures say was spent on each of `models` models, once they say so: of a run whose one
+/// turn still goes, and whose session's log has these rows, by the prices this machine keeps.
+fn figured(prices: Value, rows: &[Value], models: usize) -> Value {
     let home = Home::new();
     let mut client = home.client();
     client.does(
         "harnessdrivers.install",
         json!({"source": double("traces")}),
     );
-    let rates = json!({"input": 100, "output": 1000, "cache_read": 10, "cache_write": 125});
     let list = json!({
-        "source": "", "etag": "", "fetched": 0, "date": "2026-09-01",
-        "models": {"m": {"provider": "p", "name": "M", "per_million": rates}},
+        "source": "", "etag": "", "fetched": 0, "date": "2026-09-01", "models": prices,
     });
-    std::fs::write(home.env.runtime().join("hmz/prices.json"), list.to_string()).unwrap();
-    let kept = home
-        .env
-        .data
-        .join("hmz/epics/-somewhere/one/sessions/logged");
+    let at = home.env.runtime().join("hmz/prices.json");
+    std::fs::write(at, list.to_string()).unwrap();
+    let epic = home.env.data.join("hmz/epics/-somewhere/one");
+    let kept = epic.join("sessions/logged");
     std::fs::create_dir_all(kept.join("rows")).unwrap();
-    let row = |model: Value, request: &str| {
-        json!({
-            "model": model, "tokens": 1500, "kinds": {"input": 1000, "output": 500},
-            "request": request, "written": null, "hour": 0, "tier": "",
-        })
-    };
-    let rows = [
-        row(Value::Null, "r1"),
-        row(json!("m"), "r2"),
-        row(json!("unlisted"), "r3"),
-    ];
     let rows: String = rows.iter().map(|one| format!("{one}\n")).collect();
     std::fs::write(kept.join("rows/s1.jsonl"), rows).unwrap();
 
@@ -1159,19 +1144,88 @@ fn req_daemon_019_figures_are_read_of_the_logs_and_priced() {
     let over = Instant::now() + Duration::from_secs(30);
     let said = until(&mut client, &sub, |one| {
         assert!(Instant::now() < over, "the logs are not counted: {one}");
-        one["type"] == "figures" && one["spending"].as_array().is_some_and(|one| one.len() == 2)
+        let spending = one["spending"].as_array();
+        one["type"] == "figures" && spending.is_some_and(|one| one.len() == models)
     });
-    let said = said.last().unwrap();
-    assert_eq!(said["agents"][0]["working"], json!(true), "{said}");
-    let spent = |one: &Value| {
-        let named = |name: &str| one[name].clone();
-        ["model", "tokens", "dollars", "money"].map(named)
+    said.last().unwrap().clone()
+}
+
+/// What figures say of one model: its tokens, dollars and money.
+fn spent_on(said: &Value, at: usize) -> [Value; 4] {
+    ["model", "tokens", "dollars", "money"].map(|name| said["spending"][at][name].clone())
+}
+
+/// REQ-DAEMON-019: figures count what the logs of a run's sessions say was spent while a turn
+/// still goes, whichever model it went on, and price it by the list this machine keeps.
+#[test]
+fn req_daemon_019_figures_are_read_of_the_logs_and_priced() {
+    let rates = json!({"input": 100, "output": 1000, "cache_read": 10, "cache_write": 125});
+    let row = |model: Value, request: &str| {
+        json!({
+            "model": model, "tokens": 1500, "kinds": {"input": 1000, "output": 500},
+            "request": request, "written": null, "hour": 0, "tier": "",
+        })
     };
+    let rows = [
+        row(Value::Null, "r1"),
+        row(json!("m"), "r2"),
+        row(json!("unlisted"), "r3"),
+    ];
+    let prices = json!({"m": {"provider": "p", "name": "M", "per_million": rates}});
+    let said = figured(prices, &rows, 2);
+    assert_eq!(said["agents"][0]["working"], json!(true), "{said}");
     // 2000 tokens in at $100 a million, and 1000 out at $1000.
     let listed = [json!("m"), json!(3000), json!(1.2), json!("$1.20")];
-    assert_eq!(spent(&said["spending"][0]), listed);
+    assert_eq!(spent_on(&said, 0), listed);
     let unlisted = [json!("unlisted"), json!(1500), Value::Null, json!("")];
-    assert_eq!(spent(&said["spending"][1]), unlisted);
+    assert_eq!(spent_on(&said, 1), unlisted);
     let tally = said["tally"][1].as_str().unwrap();
     assert!(tally.starts_with("$1.20+ \u{b7} "), "{said}");
+}
+
+/// REQ-DAEMON-019: figures price a request past a long-context line at that line's rates, a cache
+/// write kept for an hour at its own, and a request served fast at what that costs.
+#[test]
+fn req_daemon_019_figures_price_each_request_as_it_was_served() {
+    let rates = json!({"input": 100, "output": 1000, "cache_read": 10, "cache_write": 125,
+                       "cache_write_1h": 200});
+    let past = json!({"input": 200, "output": 1500, "cache_read": 20, "cache_write": 250});
+    let listed =
+        |tiers: Value| json!({"provider": "p", "name": "", "per_million": rates, "tiers": tiers});
+    let prices = json!({
+        "m": listed(json!({"200000": past})),
+        "claude-opus-5": listed(json!({})),
+        "free": {"provider": "p", "name": "", "per_million": {"input": 0, "output": 0}},
+    });
+    let row = |model: &str, request: &str, kinds: Value, hour: u64, tier: &str| {
+        let tokens = kinds.as_object().unwrap().values();
+        let tokens: u64 = tokens.map(|one| one.as_u64().unwrap()).sum();
+        json!({"model": model, "tokens": tokens, "kinds": kinds, "request": request,
+               "written": null, "hour": hour, "tier": tier})
+    };
+    let long = json!({"input": 150_000, "cache_read": 100_000, "output": 1000});
+    let hourly = json!({"input": 1000, "cache_write": 1000, "output": 100});
+    let fast = json!({"input": 1000, "output": 500});
+    let free = json!({"input": 70, "output": 7});
+    let rows = [
+        row("m", "r1", long, 0, ""),
+        row("m", "r2", hourly, 400, ""),
+        row("claude-opus-5", "r3", fast, 0, "fast"),
+        row("free", "r4", free, 0, ""),
+    ];
+    let said = figured(prices, &rows, 3);
+    // 30 + 2 + 1.5 past the line, and 0.1 + 0.075 + 0.08 + 0.1 before it.
+    let near = |at: usize, dollars: f64| {
+        let said = said["spending"][at]["dollars"].as_f64().unwrap();
+        assert!((said - dollars).abs() < 1e-9, "{said} is not {dollars}");
+    };
+    assert_eq!(said["spending"][0]["tokens"], json!(253_100));
+    near(0, 33.855);
+    // Twice the 0.1 + 0.5 it costs as it is served otherwise.
+    near(1, 1.2);
+    // Listed as free, which is a price: the sum is the whole of it, and no floor.
+    let free = [json!("free"), json!(77), json!(0.0), json!("$0.00")];
+    assert_eq!(spent_on(&said, 2), free);
+    let bill = said["tally"][1].as_str().unwrap();
+    assert!(bill.starts_with("$35.05") && !bill.contains('+'), "{said}");
 }

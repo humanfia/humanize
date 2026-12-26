@@ -19,7 +19,7 @@ use crate::seam::Failure;
 use crate::seam::money::Counting;
 use crate::seam::reach::{Clock, Prices, Quote};
 use crate::session::lock;
-use crate::watch::bill::{Kinds, Pricing};
+use crate::watch::bill::{Kinds, Priced, Pricing};
 
 /// The one file OpenLLMPrices is over.
 const SOURCE: &str = "https://openllmprices.com/data/prices.json";
@@ -299,21 +299,38 @@ impl Prices for PriceList {
 
 /// The list as it stands whenever it is asked, for a figure that is only shown.
 impl Pricing for PriceList {
+    fn now(&self) -> Arc<dyn Priced> {
+        match self.read() {
+            Ok(listing) => listing,
+            Err(_) => Arc::new(Unread),
+        }
+    }
+}
+
+impl Priced for Listing {
     fn tiered(&self, request: &Kinds, model: &str, hour: f64, tier: &str) -> Kinds {
         let request = request.iter().map(|(kind, one)| (kind.as_str(), *one));
         let request: Vec<_> = request.collect();
-        // Of one that cannot be read, `cost` is who says so.
-        let listing = self.read().unwrap_or_default();
-        let marked = listing.tiered(&request, model, hour, tier, "");
+        let marked = Self::tiered(self, &request, model, hour, tier, "");
         marked.into_iter().collect()
     }
 
     fn cost(&self, model: &str, tokens: &Tokens) -> Option<f64> {
-        let Ok(listing) = self.read() else {
-            return Some(f64::INFINITY);
-        };
-        let came = listing.reckon(model, &tokens.into());
+        let came = self.reckon(model, &tokens.into());
         came.priced.then_some(came.dollars)
+    }
+}
+
+/// The prices of a list that cannot be read, by which nobody can say what anything came to.
+struct Unread;
+
+impl Priced for Unread {
+    fn tiered(&self, _request: &Kinds, _model: &str, _hour: f64, _tier: &str) -> Kinds {
+        Kinds::new()
+    }
+
+    fn cost(&self, _model: &str, _tokens: &Tokens) -> Option<f64> {
+        Some(f64::INFINITY)
     }
 }
 

@@ -10,18 +10,17 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hmz_wire::harness::{DriverInfo, ErrorKind, TallyEntry};
-use serde_json::{Map, Value};
 use tokio::time::Instant;
 
-use super::bill::{Bill, Kinds, Pricing, Source, Total};
-use super::logs::{self, Appended};
+use super::bill::{Bill, Kinds, Priced, Pricing, Source, Total, Unpriced};
+use super::logs;
 use crate::session::lock;
 use crate::trace::drivers::{Logs, home};
 
 /// The kind that stands for one-hour cache writes, which are part of the cache writes and differ
 /// from the rest only in their price.
 const HOUR: &str = "1h";
-/// About how much of a log a driver is handed at once.
+/// About how much of a log is read and handed to its driver at once.
 const AT_ONCE: usize = 1 << 20;
 /// How often in a row a driver may fail to read some rows before each is asked of apart.
 const PATIENCE: u32 = 3;
@@ -133,6 +132,12 @@ impl Tally {
         self.says(bill, now());
     }
 
+    /// Has the next look ask every driver that did not start again: a run that ends is looked at
+    /// no more after it.
+    pub fn asks_again(&mut self) {
+        self.known.retain(|_, one| one.is_ok());
+    }
+
     /// What a harness is, asked of its driver once: one that does not start is started again only
     /// after a while, and not at every look.
     async fn info(&mut self, logs: &dyn Logs, harness: &str) -> Option<DriverInfo> {
@@ -181,43 +186,69 @@ impl Tally {
             });
             self.read.len() - 1
         });
-        let (path, from) = (path.to_owned(), self.read[at].at);
-        let read = tokio::task::spawn_blocking(move || logs::since(&path, from)).await;
-        let Ok(Ok(Appended { rows, at: to })) = read else {
-            return false;
-        };
         // One row it cannot read is passed over, and is no reason to read nothing after it.
         let alone = self.read[at].failed >= PATIENCE;
-        let mut entries = Vec::new();
-        let mut answered = false;
-        for some in parted(rows, if alone { 0 } else { AT_ONCE }) {
-            // Counted only once every row is answered for, so that none is counted twice.
-            match logs.tally(&seen.harness, some).await {
-                Ok(some) => {
-                    answered = true;
-                    entries.extend(some);
-                }
-                Err(why) if why.kind == ErrorKind::HarnessMissing.as_str() => return true,
-                Err(_) if alone => {}
-                Err(_) => {
-                    self.read[at].failed += 1;
-                    return true;
+        let (mut from, mut entries, mut more) = (self.read[at].at, Vec::new(), true);
+        let mut opened = false;
+        while more {
+            let (path, prices) = (path.to_owned(), self.prices.clone());
+            // Apart from what serves: the prices are read of files too, once for many rows.
+            let read = tokio::task::spawn_blocking(move || {
+                let read = logs::since(&path, from, AT_ONCE).ok()?;
+                let prices: Arc<dyn Priced> = match read.rows.as_slice() {
+                    [] => Arc::new(Unpriced),
+                    _ => prices.now(),
+                };
+                Some((read, prices))
+            });
+            let Ok(Some((read, prices))) = read.await else {
+                return opened;
+            };
+            opened = true;
+            let parts = if alone {
+                read.rows.into_iter().map(|one| vec![one]).collect()
+            } else {
+                vec![read.rows]
+            };
+            (from, more) = (read.at, read.more);
+            let mut answered = !alone;
+            for some in parts.into_iter().filter(|one| !one.is_empty()) {
+                match logs.tally(&seen.harness, some).await {
+                    Ok(some) => {
+                        answered = true;
+                        entries.extend(some);
+                    }
+                    Err(why) if why.kind == ErrorKind::HarnessMissing.as_str() => return true,
+                    Err(_) if alone => {}
+                    Err(_) => {
+                        self.read[at].failed += 1;
+                        return true;
+                    }
                 }
             }
-        }
-        if alone && !answered {
-            // It is the driver that fails, or there is nothing yet after what it fails on.
-            return true;
-        }
-        self.read[at].at = to;
-        self.read[at].failed = 0;
-        for entry in entries {
-            self.counts(at, seen, entry, everywhere);
+            if !answered {
+                // It is the driver that fails, or there is nothing yet after what it fails on:
+                // no further than what it last answered for, unless it does for what follows.
+                continue;
+            }
+            // Counted only once every row is answered for, so that none is counted twice.
+            self.read[at].at = from;
+            self.read[at].failed = 0;
+            for entry in entries.drain(..) {
+                self.counts(at, seen, entry, everywhere, &*prices);
+            }
         }
         true
     }
 
-    fn counts(&mut self, at: usize, seen: &Seen, row: TallyEntry, everywhere: bool) {
+    fn counts(
+        &mut self,
+        at: usize,
+        seen: &Seen,
+        row: TallyEntry,
+        everywhere: bool,
+        prices: &dyn Priced,
+    ) {
         if row.tokens == 0 {
             return;
         }
@@ -251,7 +282,7 @@ impl Tally {
                 if tier.is_empty() {
                     tier.clone_from(&row.tier);
                 }
-                let marks = marked(&*self.prices, &counted, model, tier);
+                let marks = marked(prices, &counted, model, tier);
                 adds(&mut counted, &marks);
                 let mut grown = counted;
                 for (kind, count) in &mut grown {
@@ -263,7 +294,7 @@ impl Tally {
                 counted = grown;
             }
             request => {
-                let marks = marked(&*self.prices, &counted, model, &row.tier);
+                let marks = marked(prices, &counted, model, &row.tier);
                 adds(&mut counted, &marks);
                 if request.is_some() {
                     if request == self.read[at].last {
@@ -287,7 +318,7 @@ impl Tally {
 }
 
 /// One request's tokens again, under the names of the tiers it was priced at.
-fn marked(prices: &dyn Pricing, request: &Counts, model: &str, tier: &str) -> Counts {
+fn marked(prices: &dyn Priced, request: &Counts, model: &str, tier: &str) -> Counts {
     let kinds = request.iter();
     let kinds = kinds.filter(|(kind, _)| !kind.is_empty() && *kind != HOUR);
     let kinds: Kinds = kinds
@@ -296,19 +327,4 @@ fn marked(prices: &dyn Pricing, request: &Counts, model: &str, tier: &str) -> Co
     let hour = request.get(HOUR).copied().unwrap_or(0);
     let marks = prices.tiered(&kinds, model, hour as f64, tier).into_iter();
     marks.map(|(mark, one)| (mark, one as u64)).collect()
-}
-
-/// Rows, in parts a driver is handed one at a time.
-fn parted(rows: Vec<Map<String, Value>>, most: usize) -> Vec<Vec<Map<String, Value>>> {
-    let mut parts: Vec<Vec<_>> = Vec::new();
-    let mut size = most;
-    for row in rows {
-        if size >= most {
-            parts.push(Vec::new());
-            size = 0;
-        }
-        size += serde_json::to_vec(&row).map_or(0, |one| one.len());
-        parts.last_mut().expect("pushed").push(row);
-    }
-    parts
 }

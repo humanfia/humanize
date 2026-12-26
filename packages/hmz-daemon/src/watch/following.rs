@@ -124,6 +124,9 @@ impl Following {
             loop {
                 let over = tokio::time::timeout(EVERY, counting.over.cancelled()).await;
                 // Once more as it ends, for what the last turn wrote on its way out.
+                if over.is_ok() {
+                    tally.asks_again();
+                }
                 tally.reads(&*logs, &counting.bill, mono).await;
                 if over.is_ok() {
                     return;

@@ -1,6 +1,7 @@
 //! What each model of a run has cost, as the harnesses report it and as their logs do.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
 
 use hmz_wire::harness::Usage;
 
@@ -22,8 +23,14 @@ const CACHE_WRITE: &str = "cache_write";
 /// What a price list calls a cache write kept for an hour.
 const HOUR: &str = "cache_write_1h";
 
-/// What puts a price on tokens.
+/// Where the prices are kept.
 pub trait Pricing: Send + Sync {
+    /// The prices as they stand now, which many requests are priced by at once.
+    fn now(&self) -> Arc<dyn Priced>;
+}
+
+/// The prices of one moment.
+pub trait Priced: Send + Sync {
     /// Which of one request's tokens the list prices at another tier than the standard one, by
     /// the names it gives them: `<kind>><tier>`, or `<kind>><line>` past a long-context line.
     fn tiered(&self, request: &Kinds, model: &str, hour: f64, tier: &str) -> Kinds;
@@ -36,6 +43,12 @@ pub trait Pricing: Send + Sync {
 pub struct Unpriced;
 
 impl Pricing for Unpriced {
+    fn now(&self) -> Arc<dyn Priced> {
+        Arc::new(Unpriced)
+    }
+}
+
+impl Priced for Unpriced {
     fn tiered(&self, _request: &Kinds, _model: &str, _hour: f64, _tier: &str) -> Kinds {
         Kinds::new()
     }
@@ -114,7 +127,7 @@ impl Model {
 
     /// What it came to. An hour's writes and a tier's tokens are the most any source said, and no
     /// more than the tokens priced.
-    fn priced(&self, prices: &dyn Pricing) -> Option<f64> {
+    fn priced(&self, prices: &dyn Priced) -> Option<f64> {
         let kinds = self.parts.as_ref().filter(|one| !one.is_empty())?;
         let most = self.said.iter().map(|one| one.1.hour);
         let writes = kinds.get(CACHE_WRITE).copied().unwrap_or(0.0);
@@ -279,12 +292,13 @@ impl Bill {
         let stale = self.figured.is_none_or(|at| now - at >= FIGURED);
         if aged || stale || self.astir {
             let over = WINDOW.min(now - self.began);
+            let prices = prices.now();
             for model in &mut self.models {
                 let recent = self.recent.iter().filter(|one| one.1 == model.name);
                 // Not `sum`, which makes a negative nought of nothing.
                 let lately = recent.fold(0.0, |all, one| all + one.2);
                 model.rate = if over > 0.0 { lately / over } else { 0.0 };
-                model.dollars = model.priced(prices);
+                model.dollars = model.priced(&*prices);
             }
             self.figured = Some(now);
             self.astir = false;
