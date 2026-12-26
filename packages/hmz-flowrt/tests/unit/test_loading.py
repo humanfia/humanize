@@ -383,6 +383,7 @@ def test_a_repository_ref_is_not_fetched_until_it_is_used(
     assert remote.name == "zz_tool"
     flow = load(ref, {})
     assert isinstance(flow, FlowImpl)
+    assert repr(flow) == f"<flow {flow.ref}>"
     assert remote.description is None
     assert remote.resumable is False
     assert remote.expected_params is flow.expected_params

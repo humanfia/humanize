@@ -845,11 +845,16 @@ def test_state_takes_what_json_holds_and_nothing_else(tmp_path: Path) -> None:
         del ctx.state["nothing"]
     except KeyError:
         refused += 1
-    return refused, len(ctx.state)
+    try:
+        ctx.state[1] = 1
+    except StateNotSerializable as error:
+        why = str(error)
+    return refused, len(ctx.state), why
 """,
     )
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
-        assert started(daemon, at).result() == {"value": [9, 0]}
+        said = started(daemon, at).result()
+        assert said == {"value": [9, 0, "a state key is a string, not 1"]}
         assert not daemon.seen("state.set", "state.delete")
 
 
