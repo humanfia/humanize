@@ -60,7 +60,12 @@ fn listed(home: &Home) -> Vec<Value> {
 fn no(ai: &mut RpcClient, method: &str, params: Value) -> String {
     let asked = json!({"jsonrpc": "2.0", "id": 0, "method": method, "params": params});
     ai.send_raw(&asked.to_string());
-    let (code, why) = refused(&ai.read_json());
+    let mut said = ai.read_json();
+    // What a host she is attached to tells comes between.
+    while said.get("method").is_some() {
+        said = ai.read_json();
+    }
+    let (code, why) = refused(&said);
     assert_eq!(code, 403, "{method}: {why}");
     why
 }

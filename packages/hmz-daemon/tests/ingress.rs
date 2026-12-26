@@ -280,6 +280,10 @@ fn req_daemon_023_a_secrets_file_deleted_admits_nobody() {
     let mut client = local(&env);
     client.does("secrets.generate", json!({"name": "phone"}));
     assert!(device_says_hello(&env, "phone"));
+    // Which the daemon writes down, and the file with it.
+    eventually("its use is written down", || {
+        !client.does("secrets.list", json!({}))[0]["used"].is_null()
+    });
     std::fs::remove_file(file(&env)).unwrap();
     assert!(closed(&mut device(&env, "phone")));
     assert_eq!(client.does("secrets.list", json!({})), json!([]));
