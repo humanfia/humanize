@@ -8,7 +8,7 @@ use hmz_wire::flow::FlowSpec;
 use serde_json::{Map, Value};
 
 use super::failure::Failure;
-use super::money::Budget;
+use super::money::{Budget, Cap};
 use super::reach::{Nous, Prices};
 use super::run::{Outworlder, Running};
 
@@ -57,14 +57,12 @@ pub trait Declares: Send + Sync {
 /// What an epic was admitted with, beside what it was given.
 #[derive(Clone, Default)]
 pub struct Admitted {
-    /// What it may spend as it was asked for: [`Launch::budget`] is what is left of that where it
-    /// goes on from another epic.
-    pub asked: Budget,
+    /// What it may spend as it was asked for, and what is left of that once it has picked another
+    /// epic up: [`Launch::budget`] is what was left as it was admitted.
+    pub cap: Cap,
     /// Both as pydantic writes them, whether a limit nobody set is graceful too: as asked, and as
     /// left.
     pub budgets: [Value; 2],
-    /// Whether a cost that is accounted, rather than exact, holds a strict cap.
-    pub accounted: bool,
     /// Whether it is started in a conversation of Ai-chan's.
     pub ai: bool,
     /// Where the first turn of each agent of each role is taken, as `-a` spells it: what a role
@@ -81,8 +79,7 @@ pub struct Admitted {
 impl std::fmt::Debug for Admitted {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut said = f.debug_struct("Admitted");
-        said.field("asked", &self.asked)
-            .field("accounted", &self.accounted)
+        said.field("cap", &self.cap)
             .field("ai", &self.ai)
             .field("concrete", &self.concrete)
             .finish_non_exhaustive()
@@ -114,6 +111,15 @@ pub struct Launch {
     /// The epic picked up, by its directory.
     pub resume: Option<PathBuf>,
     pub admitted: Admitted,
+}
+
+impl Launch {
+    /// What it may spend: what was left of that as it was admitted, until it has picked another
+    /// epic up, and from then on what its line had left by then.
+    pub fn may_spend(&self) -> Budget {
+        let left = self.admitted.cap.left.get();
+        left.copied().unwrap_or(self.budget)
+    }
 }
 
 /// What runs a flow.

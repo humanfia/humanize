@@ -14,16 +14,15 @@ use super::budget::{self, Asked};
 use super::drivers::Machines;
 pub use super::grounds::{Books, Check, Checks, Grounds, Listings};
 use super::holding::{Reach, reach};
-use super::resuming::{Cap, left, picks};
+use super::resuming::{By, left, picks};
 use super::roles::{Agents, Binding, labelled, openable, refused};
 use super::routes::Routes;
 use super::setting::{Settings, Strict, backup};
 use super::specs::EnvSpec;
-use super::taking::By;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
 use crate::seam::flow::{Admitted, Found, Launch};
-use crate::seam::money::Budget;
+use crate::seam::money::{Budget, Cap};
 use crate::seam::reach::{Nous, Prices, Route as Turn};
 
 /// The permission a role declares, as a harness is asked of it.
@@ -140,21 +139,18 @@ impl Admission {
         };
         let strict = settings.strict(&asked)?;
         let (picked, left) = {
-            let (epics, workspace) = (grounds.places.epics_dir(), workspace.to_owned());
-            let (canonical, named) = (spec.r#ref.clone(), named.clone());
+            let (places, workspace) = (grounds.places.clone(), workspace.to_owned());
+            let flows = [spec.r#ref.clone(), named.clone()];
             let (resumable, asked) = (spec.resumable, asked.budget);
             let resume = said.get("resume").cloned();
             let picking = tokio::task::spawn_blocking(move || {
                 let by = By {
-                    epics: &epics,
+                    places: &places,
                     workspace: &workspace,
-                    flows: [&canonical, &named],
+                    flows: &flows,
                 };
                 let picked = picks(by, resumable, resume.as_ref())?;
-                let cap = Cap {
-                    budget: asked,
-                    level: strict.level,
-                };
+                let cap = Cap::new(asked, strict.level);
                 let left = picked.as_ref().map_or(Ok(asked), |one| left(&cap, one))?;
                 Ok::<_, Failure>((picked, left))
             });
@@ -423,9 +419,8 @@ impl Admission {
             backup: self.backup.clone(),
             resume: self.picked.clone(),
             admitted: Admitted {
-                asked: self.asked.budget,
+                cap: Cap::new(self.asked.budget, self.strict.level),
                 budgets: [self.asked.to_json(), self.said_budget()],
-                accounted: self.strict.level == Strictness::Accounted,
                 ai,
                 concrete: spelled(&super::specs::AgentSpec::concrete),
                 about: object(Some(&about)),

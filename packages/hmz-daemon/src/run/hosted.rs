@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use hmz_wire::harness::{Permission, Preset};
+use hmz_wire::harness::{Permission, Preset, Strictness};
 use serde_json::{Value, json};
 
 use super::stage::{Client, House};
@@ -489,7 +489,10 @@ async fn an_epic_is_run_with_what_it_was_admitted_with() {
     eventually("it runs", || runs(&house, 0)).await;
     let launch = &house.run(0).launch;
     assert_eq!(launch.backup, ["b2", "b1"]);
-    assert!(launch.strictly_capped && !launch.admitted.accounted);
+    assert!(launch.strictly_capped);
+    let cap = &launch.admitted.cap;
+    assert_eq!(cap.level, Strictness::Exact);
+    assert_eq!(cap.budget.cost.unwrap().most, 5.0);
     // Waited for once, as it was admitted, and not again as it began.
     let fetched = [0, 1].map(|at| house.bench.fetched[at].load(Ordering::Relaxed));
     assert_eq!(fetched, [1, 0]);

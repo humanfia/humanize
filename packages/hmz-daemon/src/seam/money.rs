@@ -1,5 +1,8 @@
 //! What is spent, and what may be.
 
+use std::sync::{Arc, OnceLock};
+
+use hmz_wire::harness::Strictness;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -87,6 +90,36 @@ impl Budget {
             "output_tokens": self.output_tokens.map(|one| one.most),
             "graceful": graceful,
         })
+    }
+}
+
+/// How the budget of a run that picks an epic up is held: its cost limit is its line's, so that
+/// what the line spent before it counts against it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cap {
+    /// As it was asked for.
+    pub budget: Budget,
+    /// How well the cost has to be known.
+    pub level: Strictness,
+    /// What is left of the budget, set as the epic is picked up: its line may have spent more
+    /// since the run was admitted.
+    pub left: Arc<OnceLock<Budget>>,
+}
+
+impl Cap {
+    pub fn new(budget: Budget, level: Strictness) -> Self {
+        Self {
+            budget,
+            level,
+            left: Arc::default(),
+        }
+    }
+}
+
+/// Holds nothing back.
+impl Default for Cap {
+    fn default() -> Self {
+        Self::new(Budget::default(), Strictness::Off)
     }
 }
 

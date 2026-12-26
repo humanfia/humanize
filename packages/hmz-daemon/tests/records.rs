@@ -15,7 +15,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use hmz_daemon::epic::{self, Check, Liveness, Making, Uncarried};
 use hmz_daemon::places::Places;
 use hmz_daemon::seam::Failure;
+use hmz_daemon::seam::money::{Budget, Cap, Limit};
 use hmz_daemon::seam::record::{ChatBegins, Ending, EpicBegins, Record, Records, SessionLine};
+use hmz_wire::harness::Strictness;
 use jsonschema::Validator;
 use proptest::prelude::*;
 use serde_json::{Map, Value, json};
@@ -247,6 +249,12 @@ fn one_epic_alone_goes_on_from_another() {
     for why in lost.into_iter().map(refused) {
         assert_eq!(why.code, Some(409), "{why:?}");
         assert_eq!(why.fields.get("unsaved"), None);
+        let (own, won) = (name(&epic), name(won.path()));
+        let said = format!(
+            "{own} cannot be resumed: it was picked up already by {won}; the newest epic of its \
+             line is {won}"
+        );
+        assert_eq!(why.message, said);
     }
     let began = recorded(won.path()).remove(0);
     assert_eq!(began["picked_up"], json!(name(&epic)));
@@ -803,6 +811,57 @@ fn a_pick_up_refused_as_it_is_made_leaves_the_epic_to_another() {
     assert_eq!(refused(made).message, "its budget is spent");
     assert!(before == machine.files());
     making.epic(begins()).unwrap();
+}
+
+/// REQ-DAEMON-029: what an epic may cost is its line's: looked at again as it is picked up, by
+/// what the line has spent by then, whatever was left of it as the run was admitted.
+#[test]
+fn a_pick_up_is_held_to_what_its_line_spent_by_then() {
+    let machine = Machine::new();
+    let epic = machine.saved();
+    // What a record says last is all it spent.
+    let spends = |cost: f64| {
+        let at = epic.join("epic.jsonl");
+        let mut record = fs::OpenOptions::new().append(true).open(at).unwrap();
+        let said = json!({"event": "usage", "at": "2026-01-01T00:00:00.000Z", "cost": cost});
+        writeln!(record, "{said}").unwrap();
+    };
+    let limit = |most| {
+        Some(Limit {
+            most,
+            graceful: true,
+        })
+    };
+    let budget = |most| Budget {
+        cost: limit(most),
+        duration: limit(60.0),
+        ..Budget::default()
+    };
+    let begins = |cap: &Cap| EpicBegins {
+        resumes: Some(epic.clone()),
+        cap: cap.clone(),
+        ..machine.begins()
+    };
+    spends(1.25);
+    let cap = Cap::new(budget(2.0), Strictness::Exact);
+    let admitted = cap.over(epic::outlay(&epic), epic::certified(&epic), &epic);
+    assert_eq!(admitted.unwrap(), budget(0.75));
+    spends(2.25);
+    let before = machine.files();
+    let why = refused(machine.epic(begins(&cap)));
+    let own = name(&epic);
+    let said = format!(
+        "{own} cannot be resumed: its line has spent $2.25 of cost=2 already; raise budget.cost \
+         to go on"
+    );
+    assert_eq!((why.code, why.message), (Some(409), said));
+    assert!(before == machine.files() && cap.left.get().is_none());
+
+    // One that holds takes what is left by now, and that is what the run goes on by.
+    let cap = Cap::new(budget(5.0), Strictness::Exact);
+    let made = machine.epic(begins(&cap)).unwrap();
+    assert_eq!(cap.left.get(), Some(&budget(2.75)));
+    assert_eq!(recorded(made.path())[0]["spent_before"], 2.25);
 }
 
 /// REQ-DAEMON-029: a commit a partial clone left out is looked for here alone.
