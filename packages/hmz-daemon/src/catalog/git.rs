@@ -737,25 +737,18 @@ pub mod tests {
     fn a_clone_without_a_log_is_known_after_a_fetch_that_went_wrong() {
         let root = tempfile::tempdir().unwrap();
         let theirs = Repository::new(&root.path().join("theirs"));
-        let oldest = theirs.commit();
-        // At the very first commit, which is known by what was fetched last alone.
-        theirs.git(&["tag", "-a", "v0", "-m", "x"]);
-        let to = root.path().join("first");
-        clone(&theirs.url(), &to, Some("v0")).unwrap();
-        refresh(&to, &theirs.url(), Some("v0")).unwrap();
-        fs::remove_dir_all(to.join(".git/logs")).unwrap();
-        assert!(is_untouched(&to));
         let writes = |text: &str| {
             theirs.write("a", text);
-            theirs.commit()
+            let commit = theirs.commit();
+            theirs.git(&["tag", "--force", "-a", "v1", "-m", "x"]);
+            theirs.git(&["branch", "--force", "other"]);
+            commit
         };
         let first = writes("1");
-        theirs.git(&["tag", "-a", "v1", "-m", "x"]);
-        theirs.git(&["branch", "other"]);
         let mut second = writes("2");
         for (at, of, moves) in [
             ("default", None, true),
-            ("tag", Some("v1"), false),
+            ("tag", Some("v1"), true),
             ("branch", Some("other"), true),
             ("ref", Some("refs/heads/main"), true),
             ("commit", Some(first.as_str()), false),
@@ -766,7 +759,6 @@ pub mod tests {
                 clone(&theirs.url(), &to, of).unwrap();
                 let cloned = standing(&to);
                 second = writes(&second);
-                theirs.git(&["branch", "--force", "other"]);
                 refresh(&to, &theirs.url(), of).unwrap();
                 assert_eq!(standing(&to) != cloned, moves, "{at}");
                 let mine = Repository(to.clone());
@@ -782,7 +774,6 @@ pub mod tests {
                 }
                 if is_cut_short {
                     second = writes(&second);
-                    theirs.git(&["branch", "--force", "other"]);
                     let of = of.unwrap_or("HEAD");
                     mine.git(&["fetch", "--depth", "1", "--", &theirs.url(), of]);
                 } else {
@@ -806,15 +797,18 @@ pub mod tests {
                 assert!(is_untouched(&to), "{at}: not taken on again");
             }
         }
-        // That one too is known by the log alone once a fetch went wrong, whatever is set there.
-        let to = root.path().join("oldest");
-        clone(&theirs.url(), &to, Some(&oldest)).unwrap();
-        Repository(to.clone()).git(&["config", "core.logAllRefUpdates", "false"]);
+        // Who goes back once a fetch went wrong is known by the log alone, whatever is set there.
+        let to = root.path().join("back");
+        clone(&theirs.url(), &to, None).unwrap();
+        let (mine, cloned) = (Repository(to.clone()), standing(&to));
+        mine.git(&["config", "core.logAllRefUpdates", "false"]);
         fs::remove_dir_all(to.join(".git/logs")).unwrap();
-        refresh(&to, &theirs.url(), Some(&oldest)).unwrap();
-        refresh(&to, "file:///nowhere/at-all", Some(&oldest)).unwrap_err();
-        assert_eq!(standing(&to), oldest);
+        writes(&second);
+        refresh(&to, &theirs.url(), None).unwrap();
+        refresh(&to, "file:///nowhere/at-all", None).unwrap_err();
         assert!(is_untouched(&to));
+        mine.git(&["reset", "--hard", &cloned]);
+        assert!(!is_untouched(&to));
     }
 
     /// A repository of skills, and the clone of it that a flow which names it works by.
