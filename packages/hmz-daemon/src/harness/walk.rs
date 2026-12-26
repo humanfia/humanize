@@ -92,7 +92,9 @@ impl Talk {
         ask: &Ask,
     ) -> Result<(TurnResult, String), Failure> {
         let root = self.root();
-        let mut walk: Box<dyn Walk> = match self.who.book(&root).await? {
+        let nous = self.who.book()?;
+        let begins = nous.as_deref().and_then(|nous| self.who.begins(nous));
+        let mut walk: Box<dyn Walk> = match nous {
             Some(nous) => nous.carries(&root, &self.picked, self.who.listed())?,
             None => Box::new(Once(Some(self.current().plan.route()))),
         };
@@ -143,7 +145,7 @@ impl Talk {
             };
             let gone = lost.as_ref().map(|one| &one.1);
             let found = tokio::select! {
-                found = self.stands(&route, ask, gone) => found,
+                found = self.stands(&route, begins.as_deref(), ask, gone) => found,
                 () = cut.cancelled() => Err(None),
             };
             let at = match found {
@@ -232,7 +234,7 @@ impl Talk {
             prompt: ask.prompt.clone(),
             goal: Some(ask.goal),
             native: Some(ask.native),
-            onward: Some(flight.tries(&answers::spelled(&plan.route()))),
+            onward: Some(flight.tries(&at.seat)),
             effort: at.effort.clone(),
             hooks: hooks::hung(&self.opening.hooks, &plan.capabilities()),
             output_schema: ask.output_schema.clone(),
@@ -247,20 +249,30 @@ impl Talk {
     async fn stands(
         &self,
         route: &Route,
+        begins: Option<&str>,
         ask: &Ask,
         gone: Option<&Arc<Seat>>,
     ) -> Result<At, Option<Lost>> {
         let who = &self.who;
-        let plan = who.plan(route).await.ok_or(None)?;
+        let plan = who.plan(route, begins).await.ok_or(None)?;
+        let own = Arc::ptr_eq(&plan, &who.own);
+        // The entry is held to the rung it now names, whatever its conversation was opened at.
+        let pin = if own && who.written {
+            &route.effort
+        } else {
+            &plan.effort
+        };
         let asked = ask.effort.as_deref();
         let effort = match asked {
-            Some(asked) => Some(who.rung(&plan, Some(asked)).await),
+            Some(asked) => Some(who.rung(&plan, pin, Some(asked)).await),
             None => None,
         };
         let mut seats = self.seats().into_iter();
         let same = |one: &Arc<Seat>| {
             Arc::ptr_eq(&one.plan, &plan)
-                || answers::spelled(&one.plan.route()) == answers::spelled(&plan.route())
+                // Its own conversation is the entry's alone, whatever rung that was opened at.
+                || !Arc::ptr_eq(&one.plan, &who.own)
+                    && answers::spelled(&one.plan.route()) == answers::spelled(&plan.route())
         };
         let held = seats.find(same);
         if held
@@ -270,7 +282,6 @@ impl Talk {
         {
             return Err(None);
         }
-        let own = Arc::ptr_eq(&plan, &who.own);
         if !own && ask.goal && !plan.capabilities().contains("goal-command") {
             return Err(None);
         }
@@ -293,7 +304,7 @@ impl Talk {
         let seat = match held {
             Some(seat) => seat,
             None => {
-                let rung = who.rung(&plan, None).await;
+                let rung = who.rung(&plan, pin, None).await;
                 Seat::new(plan, rung, From::Nothing, self.weak())
             }
         };

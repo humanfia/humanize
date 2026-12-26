@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
+use futures_util::future::join_all;
 use hmz_wire::harness::{Account, Agent, Profile, Strictness};
 use serde_json::Value;
 
@@ -118,10 +119,10 @@ impl Who {
         self.harnesses.means.prices.as_ref()?().ok()
     }
 
-    /// The book a turn from `root` is walked by: the one its run read, or as it stands now.
-    pub async fn book(&self, root: &str) -> Result<Option<Arc<dyn Nous>>, Failure> {
+    /// The book a turn is walked by: the one its run read, or as it stands now.
+    pub fn book(&self) -> Result<Option<Arc<dyn Nous>>, Failure> {
         match (&self.how.nous, &self.harnesses.means.nous) {
-            (None, Some(books)) => books.read(&[root.to_owned()]).await.map(Some),
+            (None, Some(books)) => books.read().map(Some),
             _ => Ok(self.nous.clone()),
         }
     }
@@ -130,14 +131,39 @@ impl Who {
         self.how.strictness.unwrap_or(Strictness::Off)
     }
 
-    /// Whether a route is this agent's own: at its rung, or at none but where a nous somebody wrote
-    /// has that as another node than its entry.
-    fn owns(&self, route: &Route) -> bool {
-        let (own, rung) = (&self.own, named(&route.effort));
-        own.harness == route.harness
-            && own.provider == route.provider
-            && own.model == route.model
-            && (rung.unwrap_or_default() == own.effort || rung.is_none() && !self.written)
+    /// The rung a reading of the nous somebody wrote now begins at, "" for none said, where that
+    /// is still this agent's own model: its conversation goes on there, whatever rung it was
+    /// opened at.
+    pub fn begins(&self, nous: &dyn Nous) -> Option<String> {
+        let mut entry = self.written.then(|| nous.entry(&self.root).ok())??;
+        if let Some(harness) = self.called(&entry.harness) {
+            entry.harness = harness;
+        }
+        self.runs(&entry).then_some(entry.effort)
+    }
+
+    /// What the harness of a name is called.
+    fn called(&self, name: &str) -> Option<String> {
+        let found = super::finds(&self.harnesses.places, name);
+        Some(found.ok()??.2)
+    }
+
+    fn runs(&self, route: &Route) -> bool {
+        let own = &self.own;
+        own.harness == route.harness && own.provider == route.provider && own.model == route.model
+    }
+
+    /// Whether a route is this agent's own: the one a nous somebody wrote `begins` at, and no other
+    /// node of it, or else at its rung or at none.
+    fn owns(&self, route: &Route, begins: Option<&str>) -> bool {
+        let rung = named(&route.effort);
+        let at = |effort| rung == named(effort);
+        let own = if self.written {
+            begins.is_some_and(at)
+        } else {
+            rung.is_none() || at(&self.own.effort)
+        };
+        own && self.runs(route)
     }
 
     /// Whether a conversation is had at this agent's own route, by it or by one it is a copy of.
@@ -148,25 +174,27 @@ impl Who {
             effort,
             ..of.plan.route()
         };
-        Arc::ptr_eq(&of.plan, &self.own) || self.how.copies && self.owns(&at)
+        let opened = Some(&*self.own.effort);
+        Arc::ptr_eq(&of.plan, &self.own) || self.how.copies && self.owns(&at, opened)
     }
 
     /// The route made out: this agent's own, another, or None where nothing here can take a turn
     /// there.
-    pub async fn plan(&self, route: &Route) -> Option<Arc<Plan>> {
+    pub async fn plan(&self, route: &Route, begins: Option<&str>) -> Option<Arc<Plan>> {
         // As it was opened, whatever has become since of a CLI somebody added.
-        if self.owns(route) {
+        if self.owns(route, begins) {
             return Some(self.own.clone());
         }
-        let found = self.harnesses.finds(&route.harness).await;
-        let (plugin, command, harness) = found.ok()??;
+        let harness = self.called(&route.harness)?;
         let route = Route {
             harness,
             ..route.clone()
         };
-        if self.owns(&route) {
+        if self.owns(&route, begins) {
             return Some(self.own.clone());
         }
+        let found = self.harnesses.finds(&route.harness).await;
+        let (plugin, command, _) = found.ok()??;
         let account = self.harnesses.account(&route.harness, &route.provider);
         Some(Arc::new(Plan {
             plugin,
@@ -179,10 +207,11 @@ impl Who {
         }))
     }
 
-    /// The rung a turn at a route is taken at, "" for the harness's own: the route's, else the
-    /// agent's, else the one asked for this turn, in the words of the harness there.
-    pub async fn rung(&self, at: &Plan, requested: Option<&str>) -> String {
-        if let Some(pinned) = named(&at.effort) {
+    /// The rung a turn at a route is taken at, "" for the harness's own: the one the route is
+    /// `pinned` to, else the agent's, else the one asked for this turn, in the words of the harness
+    /// there.
+    pub async fn rung(&self, at: &Plan, pinned: &str, requested: Option<&str>) -> String {
+        if let Some(pinned) = named(pinned) {
             return pinned.to_owned();
         }
         let level = named(&self.effort).or_else(|| requested.and_then(named));
@@ -235,14 +264,22 @@ impl Who {
         })
     }
 
-    /// Every route its turns may take, its own first.
-    pub async fn routes(&self) -> Result<Vec<Route>, Failure> {
-        let mut routes = vec![self.own.route()];
-        if let Some(nous) = self.book(&self.root).await? {
-            let all = nous.routes(&self.root)?;
-            routes.extend(all.into_iter().filter(|one| !self.owns(one)));
-        }
-        Ok(routes)
+    /// Every other route its turns may take, made out.
+    pub async fn others(&self) -> Result<Vec<(Route, Option<Arc<Plan>>)>, Failure> {
+        let Some(nous) = self.book()? else {
+            return Ok(Vec::new());
+        };
+        let begins = self.begins(&*nous);
+        let mut all = nous.routes(std::slice::from_ref(&self.root)).await;
+        let all = all.pop().expect("one for each nous")?;
+        // At once, so that those that are not ready are waited for together.
+        let all = all.into_iter().map(async |one| {
+            let plan = self.plan(&one.route, begins.as_deref()).await;
+            (one.route, plan)
+        });
+        let all = join_all(all).await.into_iter();
+        let own = |plan: &Arc<Plan>| Arc::ptr_eq(plan, &self.own);
+        Ok(all.filter(|one| !one.1.as_ref().is_some_and(own)).collect())
     }
 }
 

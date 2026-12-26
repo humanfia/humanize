@@ -257,8 +257,14 @@ impl Driving {
             blobs: blobs.clone(),
             routes: routes.clone(),
         };
-        let process = Process::start(plugin, Arc::new(owning))
-            .map_err(|why| Failure::new(ErrorKind::HarnessUnrecoverable.as_str(), why))?;
+        let process = Process::start(plugin, Arc::new(owning)).map_err(|one| {
+            let kind = if one.passes {
+                ErrorKind::HarnessDropped
+            } else {
+                ErrorKind::HarnessUnrecoverable
+            };
+            Failure::new(kind.as_str(), one.why)
+        })?;
         let driving = Self {
             process,
             blobs,

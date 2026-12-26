@@ -14,7 +14,7 @@ use sysinfo::{MemoryRefreshKind, RefreshKind, System};
 use self::asking::Asking;
 use super::workspace::{self, aside};
 use super::{Ask, DaemonApp};
-use crate::plugins::{DiscoveredPlugin, Kind, discover_plugins};
+use crate::plugins::{DiscoveredPlugin, Kind, discover_plugins, lacks};
 use crate::rpc::{RpcError, RpcResult};
 use crate::store::machines::{self, Machine, is_own};
 use crate::store::settings;
@@ -137,7 +137,10 @@ async fn described(plugin: DiscoveredPlugin) -> Value {
 /// Starts the driver of an id, or says there is none.
 async fn driving(app: &DaemonApp, driver: &str) -> Result<Asking, String> {
     let found = discover_plugins(&app.places, Kind::Env).remove(driver);
-    let plugin = found.ok_or_else(|| format!("there is no env driver {driver}"))?;
+    let plugin = found.ok_or_else(|| {
+        let none = || format!("there is no env driver {driver}");
+        lacks(Kind::Env, driver).unwrap_or_else(none)
+    })?;
     Asking::start(&plugin).await
 }
 

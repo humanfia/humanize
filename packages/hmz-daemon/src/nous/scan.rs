@@ -96,7 +96,7 @@ impl Scans {
     }
 }
 
-async fn scans(accounts: Arc<Accounts>, stale: bool) -> Found {
+pub(super) async fn scans(accounts: Arc<Accounts>, stale: bool) -> Found {
     let known = accounts.known();
     let saved = accounts.store.all(&known);
     let mut asked = Vec::new();

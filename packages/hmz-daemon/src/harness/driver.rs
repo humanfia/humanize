@@ -4,9 +4,9 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, Weak};
 
 use async_trait::async_trait;
-use hmz_wire::harness::ErrorKind;
+use hmz_wire::harness::{AgentCheckResult, ErrorKind};
 
-use super::plan::Who;
+use super::plan::{Plan, Who};
 use super::seat::{Seat, absent, ran_at, session_error};
 use super::session::Talk;
 use super::walk::admits;
@@ -60,6 +60,11 @@ impl Driver {
             return all(&lock(&self.who.harnesses.open));
         }
         lock(&self.open).as_ref().map(all).unwrap_or_default()
+    }
+
+    async fn admitted(&self, at: &Plan, asked: &Admission) -> Result<AgentCheckResult, Failure> {
+        let effort = self.who.rung(at, &at.effort, None).await;
+        admits(&self.who, at, (&at.model, &effort), asked).await
     }
 
     /// The conversation a fork of a session goes on from, where there can be one there.
@@ -153,13 +158,10 @@ impl AgentDriver for Driver {
     }
 
     async fn check(&self, asked: &Admission) -> Result<Vec<Admitted>, Failure> {
-        let mut said = Vec::new();
-        for route in self.who.routes().await? {
-            let answer = match self.who.plan(&route).await {
-                Some(plan) => {
-                    let effort = self.who.rung(&plan, None).await;
-                    admits(&self.who, &plan, (&plan.model, &effort), asked).await
-                }
+        let mut said = vec![self.starts(asked).await?];
+        for (route, plan) in self.who.others().await? {
+            let answer = match plan {
+                Some(plan) => self.admitted(&plan, asked).await,
                 None => {
                     let why = format!("nothing here can take a turn at {}", route.nous);
                     let why = Failure::new(ErrorKind::HarnessMissing.as_str(), why);
@@ -172,6 +174,14 @@ impl AgentDriver for Driver {
             });
         }
         Ok(said)
+    }
+
+    async fn starts(&self, asked: &Admission) -> Result<Admitted, Failure> {
+        let own = &self.who.own;
+        Ok(Admitted {
+            route: own.route(),
+            said: self.admitted(own, asked).await,
+        })
     }
 
     async fn open(&self, mut opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
