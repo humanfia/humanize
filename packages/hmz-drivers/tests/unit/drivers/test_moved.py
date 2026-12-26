@@ -98,6 +98,50 @@ def test_a_fork_of_a_session_moved_since_its_last_turn_knows_what_was_said(
     assert host.turn(copy, "recall")["text"] == "remember me"
 
 
+@pytest.mark.parametrize(
+    ("anchor", "at", "why"),
+    [
+        (BOX, 0, "scripted cannot fork a session onto another machine"),
+        (None, 1, "scripted cannot fork a session into another workdir"),
+    ],
+)
+def test_a_copy_is_refused_where_its_harness_cannot_carry_it(
+    host: Host,
+    desks: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    anchor: dict[str, Any] | None,
+    at: int,
+    why: str,
+) -> None:
+    """REQ-HRNDRV-009."""
+    session = host.opens(None, workdir=desks[0])
+    host.turn(session)
+    monkeypatch.setattr(type(session.conversation), "forks_elsewhere", False)
+    origin = session.origin()
+    assert host.opens(None, workdir=desks[0], forked=origin)
+    said = refusal(
+        lambda: host.opens(anchor, workdir=desks[at], forked=origin),
+        "UnsupportedOperation",
+    )
+    assert said == why
+
+
+def test_a_copy_not_cut_yet_is_refused_once_its_original_goes_on(
+    host: Host, desks: list[str]
+) -> None:
+    """REQ-HRNDRV-009."""
+    session = host.opens(None, workdir=desks[0])
+    host.turn(session)
+    copy, cut = (
+        host.opens(None, workdir=desks[0], forked=session.origin()) for _ in range(2)
+    )
+    host.turn(cut)
+    host.turn(session)
+    said = refusal(lambda: host.turn(copy), "SessionError")
+    assert said.endswith("has taken a turn since; fork it again")
+    assert host.turn(cut)["text"] == "did: go"
+
+
 # ------------------------------------------------------------------------------ its hooks
 
 
