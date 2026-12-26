@@ -21,6 +21,8 @@ use crate::common::partial::Partial;
 use crate::controller::{Double, Over};
 use crate::home::{Home, soon};
 
+mod spared;
+
 /// A repository, and the home of the environments opened in it.
 struct Tree {
     home: Home,
@@ -533,7 +535,7 @@ fi
 PATH={paths} exec '$0' "$@""#;
 const PROGRAMS: &[&str] = &[
     "git", "awk", "sed", "cat", "rm", "mv", "cp", "ln", "sort", "mktemp", "grep", "uname",
-    "readlink", "find", "xargs", "head", "wc", "cmp", "ls", "touch",
+    "readlink", "find", "xargs", "head", "wc", "cmp", "ls", "id", "chmod", "touch",
 ];
 
 /// A process group a test had begin, which goes as the test does.

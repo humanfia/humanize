@@ -3,12 +3,13 @@
 /// `$git`, which starts no program that a repository names: whoever wrote that, an agent too, would
 /// have it run as Humanize is, outside every fence. The filters of its files are run, as git needs
 /// them to know what large file storage keeps. No index it writes is in two parts, or git would
-/// forget the shared part of the user's own, by its age, for one of these that is thrown away.
+/// forget the shared part of the user's own, by its age, for one of these that is thrown away. And
+/// submodules are left to themselves, whatever the repository says of them.
 macro_rules! git {
     () => {
         r#"
 git='git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.splitIndex=false'
-git="$git -c splitIndex.sharedIndexExpire=never"
+git="$git -c splitIndex.sharedIndexExpire=never -c submodule.recurse=false"
 "#
     };
 }
@@ -21,7 +22,11 @@ macro_rules! to_top {
             git!(),
             r#"
 set -eu
-top=$($git rev-parse --show-toplevel) || exit 3
+nl='
+'
+# A name may end in a newline, and a `$(...)` takes every one off.
+top=$($git rev-parse --show-toplevel && echo x) || exit 3
+top=${top%x}; top=${top%"$nl"}
 [ -n "$top" ] || { echo "$PWD is not in a git worktree" >&2; exit 3; }
 under=$($git rev-parse --show-prefix)
 cd -- "$top"
@@ -177,11 +182,13 @@ rm -rf -- "$gone"
 /// copy of the index, whose stat cache saves reading what did not change, kept beside the real one
 /// so that a split index finds what it shares, and with its time, by which git knows a file that
 /// changed as the index was written. The commits are Humanize's, whoever the repository
-/// says commits, and never signed. The `.hmz/` at the top and that of the workspace are left
+/// says commits, and never signed. A file git was told not to look at, or that is there though a
+/// sparse checkout leaves it out, is recorded as any other is. The `.hmz/` at the top and that of the workspace are left
 /// out: any other is files as others are. What the index names and a partial clone left out is named
 /// all the same, as the clone itself names it.
 pub const SNAPSHOT: &str = concat!(
     to_top!(),
+    include_str!("looking.sh"),
     r#"
 export $shut
 ref=refs/hmz/snapshots/$1
@@ -191,7 +198,7 @@ export GIT_AUTHOR_NAME=humanize GIT_AUTHOR_EMAIL=humanize@localhost \
 index=$($git rev-parse --git-path index)
 case $index in /*) ;; *) index=$PWD/$index ;; esac
 held=$index.hmz-snapshot.$$
-trap 'rm -f -- "$held" "$held.lock"' EXIT
+trap 'rm -f -- "$held" "$held".*' EXIT
 trap 'exit 143' HUP INT TERM
 rm -f -- "$held"
 [ ! -f "$index" ] || cp -p -- "$index" "$held"
@@ -202,7 +209,8 @@ staged=$(GIT_INDEX_FILE=$held $git write-tree $unheld)
 kept=$($git commit-tree --no-gpg-sign $on -m "hmz: the index at snapshot $1" "$staged")
 # As patterns from their first byte on: git refuses to leave out by its name what it ignores.
 own=$(printf '%s' "$under" | LC_ALL=C sed 's/[][*?\\]/\\&/g; 1s/^[^\\]/\\&/')[.]hmz
-GIT_INDEX_FILE=$held $git -c advice.addEmbeddedRepo=false add -A -- . \
+looks "$held" "$held"
+GIT_INDEX_FILE=$held $sees -c advice.addEmbeddedRepo=false add -A -- . \
   ':(exclude,glob)[.]hmz' ':(exclude,glob)[.]hmz/**' \
   ":(exclude,glob)$own" ":(exclude,glob)$own/**"
 tree=$(GIT_INDEX_FILE=$held $git write-tree $unheld)
@@ -234,6 +242,7 @@ printf '%s\n' "$ref"
 pub const REWIND: &str = concat!(
     to_top!(),
     include_str!("locking.sh"),
+    include_str!("looking.sh"),
     include_str!("rewind.sh")
 );
 
