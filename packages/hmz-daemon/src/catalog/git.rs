@@ -16,7 +16,7 @@ use walkdir::WalkDir;
 use super::digest::blake2b;
 use super::names::plain;
 use super::placing::{Holding, Turn, keeps_private, put, unmoved};
-use super::program::{run, told};
+use super::program::{run, told, wanted};
 use super::source::{host_of, protects_skills, unprotected};
 use crate::epic::whole;
 use crate::lifecycle::apart;
@@ -287,7 +287,6 @@ const TAKEN: &str = "reset: moving to FETCH_HEAD";
 /// but for what its repository ignores or a reset that was cut short, and at the commit it was last
 /// taken to, by whatever way it came back there.
 pub fn is_untouched(clone: &Path) -> bool {
-    let said = ["status", "--porcelain", "--untracked-files=all"];
     // Not with what gpg says of each, which the user's settings may ask for.
     let log = ["log", "--walk-reflogs", "--no-show-signature"];
     let log = [&log[..], &["--format=%H %gs"]].concat();
@@ -302,7 +301,7 @@ pub fn is_untouched(clone: &Path) -> bool {
     };
     is_clone(clone)
         && git(&at(clone, &log)).is_ok_and(stands_so)
-        && (git(&at(clone, &said)).is_ok_and(|said| said.trim().is_empty()) || is_cut_short(clone))
+        && (is_clean(clone) || is_cut_short(clone))
 }
 
 /// Whether taking a clone to what was fetched was cut short, and nobody wrote into it since: git
@@ -431,15 +430,35 @@ pub fn refresh(clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> 
     refreshed(By::User, clone, url, to)
 }
 
-/// As [`refresh`], where nobody asked for it: a file that somebody has there is not written over.
+/// Why a clone is not taken on where nobody asked for it: something may have been added, changed or
+/// committed there.
+pub const EDITED: &str = "somebody may have been at work in it";
+
+/// As [`refresh`], where nobody asked for it: nothing that somebody has there is written over, nor
+/// what they write or commit while it is fetched. Where git cannot tell, somebody has.
 pub fn refresh_unasked(clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> {
+    let stays = |is_so: bool| match is_so {
+        true => Ok(()),
+        // What git was not let say, as nobody wants it any more, is no edit.
+        false => wanted().and(Err(EDITED.to_owned())),
+    };
+    stays(is_untouched(clone))?;
     unlocks(clone, OVER);
     finishes(clone)?;
+    let stands = standing(clone);
     fetches(By::User, clone, url, to)?;
-    if let Some(one) = in_the_way(clone)? {
+    let in_the_way = in_the_way(clone);
+    stays(is_clean(clone) && !stands.is_empty() && standing(clone) == stands)?;
+    if let Some(one) = in_the_way? {
         return Err(format!("{IN_THE_WAY}{}", clone.join(one).display()));
     }
     takes(By::User, clone)
+}
+
+/// Whether nothing in a clone is other than what is committed there, or added to it.
+fn is_clean(clone: &Path) -> bool {
+    let said = ["status", "--porcelain", "--untracked-files=all"];
+    git(&at(clone, &said)).is_ok_and(|said| said.trim().is_empty())
 }
 
 /// How it is said that somebody's own file is where one that was fetched goes.
