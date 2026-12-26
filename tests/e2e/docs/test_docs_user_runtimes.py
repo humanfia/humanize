@@ -56,7 +56,8 @@ _TASK = "Add a discount code to checkout"
 #: `ssh -G`, which reads the person's own config and reaches nothing, answered for the
 #: made-up hosts: the real `ssh` would read the config of whoever runs the suite. The host
 #: named in the file `down` beside it does not answer, as one switched off does not. Anything
-#: else is the anchor tests' stand-in, which runs it here.
+#: else is the anchor tests' stand-in, which runs it here, and where Claude Code's own home is
+#: on this machine is nothing the server knows.
 _SSH = """#!{python}
 import os, sys
 HOSTS = {{"gpu-box": "10.0.0.12", "build-1": "10.0.0.20", "staging": "10.0.0.31"}}
@@ -75,6 +76,7 @@ if down and down in sys.argv[1:]:
         "ssh: connect to host " + HOSTS[down] + " port 22: Operation timed out\\n"
     )
     sys.exit(255)
+os.environ.pop("CLAUDE_CONFIG_DIR", None)
 os.execv({far!r}, [{far!r}, *sys.argv[1:]])
 """
 
