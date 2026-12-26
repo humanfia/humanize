@@ -10,10 +10,12 @@ use hmz_wire::peer::CallError;
 use hmz_wire::{Call, Fault, Serve};
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
+use tokio_util::sync::CancellationToken;
 
 use super::{DiscoveredPlugin, Kind, Process};
 use crate::api::{DaemonApp, Part};
 use crate::catalog::manifest::FILE;
+use crate::catalog::program::{ENDING, GIVEN_UP};
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::session::lock;
@@ -272,16 +274,26 @@ impl Drivers {
     }
 
     /// Has a driver install what its package depends on, in a process of its own: the package is
-    /// not in its place yet.
-    pub async fn prepare(&self, plugin: &DiscoveredPlugin) -> Result<(), String> {
-        let prepared = async {
-            let process = start(plugin, &self.0.owner).await?;
-            let _own = Own(&process);
-            let said = asks(&process, plugin, "driver.prepare", json!({}), PREPARING).await;
-            process.close().await;
-            said
+    /// not in its place yet. One given up is let take away what it had so far.
+    pub async fn prepare(
+        &self,
+        plugin: &DiscoveredPlugin,
+        cancelled: &CancellationToken,
+    ) -> Result<(), String> {
+        let process = tokio::select! {
+            started = start(plugin, &self.0.owner) => started.map_err(|why| why.message)?,
+            () = cancelled.cancelled() => return Err(GIVEN_UP.to_owned()),
         };
-        prepared.await.map(|_| ()).map_err(|why| why.message)
+        let _own = Own(&process);
+        let said = tokio::select! {
+            said = asks(&process, plugin, "driver.prepare", json!({}), PREPARING) => said,
+            () = cancelled.cancelled() => {
+                process.close_within(ENDING).await;
+                return Err(GIVEN_UP.to_owned());
+            }
+        };
+        process.close().await;
+        said.map(|_| ()).map_err(|why| why.message)
     }
 
     /// Whether nobody was told yet that a package is passed over, for why.
@@ -403,7 +415,8 @@ mod tests {
         let mut one = package(root.path(), "env-driver", says);
         let command = &mut one.manifest.exec.as_mut().unwrap().command;
         let (pid, program) = (root.path().join("pid"), command.join(" "));
-        let script = format!("echo $$ > {}; exec {program}", pid.display());
+        // One that goes on once its input ended.
+        let script = format!("echo $$ > {}; {program}; sleep 60", pid.display());
         *command = vec!["sh".into(), "-c".into(), script];
         let pool = pool(IDLE);
         let heard = || std::fs::read_to_string(root.path().join("heard")).unwrap_or_default();
@@ -412,10 +425,13 @@ mod tests {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         };
-        tokio::select! {
-            _ = pool.prepare(&one) => panic!("it never ends by itself"),
-            () = asked => {}
-        }
+        let call = CancellationToken::new();
+        let gives_up = async {
+            asked.await;
+            call.cancel();
+        };
+        let (prepared, ()) = tokio::join!(pool.prepare(&one, &call), gives_up);
+        assert_eq!(prepared.unwrap_err(), GIVEN_UP);
         let pid: i32 = std::fs::read_to_string(pid)
             .unwrap()
             .trim()

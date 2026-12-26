@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
+use std::io::{self, BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -41,8 +42,7 @@ const TOLD: [&str; 13] = [
     "XDG_CACHE_HOME",
     "XDG_RUNTIME_DIR",
 ];
-/// How large a file is that is looked through for where it was made: scripts and settings are
-/// small.
+/// How much of a file is looked through for where it was made: scripts and settings are small.
 const SMALL: u64 = 256 << 10;
 /// How old what a killed install left is before the next one of its name sweeps it away: longer
 /// than an install takes.
@@ -242,7 +242,7 @@ pub fn written(held: &Path, record: &impl Serialize) -> Result<(), String> {
 }
 
 /// Runs, in the copy of a format 1 package about to be installed, the one command it is set up by.
-/// The copy is moved to its place after, so that one that says where it was is refused.
+/// The copy is moved to its place after, so that one that is run by where it was is refused.
 pub fn setup(held: &Path, manifest: &PluginManifest) -> Result<(), String> {
     let said = manifest.exec.as_ref().and_then(|exec| exec.setup.as_ref());
     let Some((program, args)) = said.and_then(|all| all.split_first()) else {
@@ -273,23 +273,44 @@ pub fn setup(held: &Path, manifest: &PluginManifest) -> Result<(), String> {
     }
 }
 
-/// The first small text file or link in a copy, by its path there, that says where the copy is. That
-/// is told by the name of the directory made for it, which nothing else is called.
+/// The first file or link in a copy, by its path there, that will be looked up from its place by
+/// the directory it was made in. That is told by the name of the directory made for the copy, which
+/// nothing else is called. What else names it, as what a build keeps of itself does, is let be.
 fn unmovable(held: &Path) -> Option<PathBuf> {
     let made = name_of(held.parent()?);
     let says = |text: &[u8]| text.windows(made.len()).any(|some| some == made.as_bytes());
     let mut files = WalkDir::new(held).sort_by_file_name().into_iter().flatten();
     let one = files.find(|one| {
-        let small = || one.metadata().is_ok_and(|of| of.len() <= SMALL);
         if one.path_is_symlink() {
             let to = one.path().read_link().unwrap_or_default();
             says(to.as_os_str().as_encoded_bytes())
-        } else if one.file_type().is_file() && small() {
-            let text = fs::read(one.path()).unwrap_or_default();
-            !text.contains(&0) && says(&text)
         } else {
-            false
+            one.file_type().is_file() && says(&looked_up(one.path()).unwrap_or_default())
         }
     })?;
     Some(one.path().strip_prefix(held).ok()?.to_owned())
+}
+
+/// What a file says of where other files are to whoever starts a program there: the settings of a
+/// Python, and the line a script is run by.
+fn looked_up(at: &Path) -> io::Result<Vec<u8>> {
+    let mut from = fs::File::open(at)?.take(SMALL);
+    let mut text = Vec::new();
+    if at.extension().is_some_and(|one| one == "pth") || name_of(at) == "pyvenv.cfg" {
+        from.read_to_end(&mut text)?;
+        return Ok(text);
+    }
+    from.by_ref().take(2).read_to_end(&mut text)?;
+    if text != b"#!" {
+        return Ok(Vec::new());
+    }
+    let mut from = io::BufReader::new(from);
+    from.read_until(b'\n', &mut text)?;
+    // One whose line would be too long has a shell run what its next one names.
+    let mut next = Vec::new();
+    from.read_until(b'\n', &mut next)?;
+    if next.starts_with(b"'''exec' ") {
+        text.extend(next);
+    }
+    Ok(text)
 }

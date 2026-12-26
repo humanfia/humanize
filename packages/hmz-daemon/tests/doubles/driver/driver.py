@@ -1,8 +1,9 @@
 """A driver process of either kind and format, which says what its package has it say.
 
 `says.json` in the package holds what it does when it is asked something, by method: an `answer` in
-place of the plain one, a `refuse` of a kind and why, the status it is to `die` with, or `hang` for
-no answer at all. Every process adds a line, the directory of the package and the method, to what
+place of the plain one, a `refuse` of a kind and why, the status it is to `die` with, `hang` for
+no answer at all, or `half` for none and a file of that name, which it takes a while to take away
+once its input ends. Every process adds a line, the directory of the package and the method, to what
 `HMZ_TEST_HEARD` names, or to `heard` in the package, for each message it hears.
 """
 
@@ -10,9 +11,11 @@ import hashlib
 import json
 import os
 import sys
+import time
 import tomllib
 from pathlib import Path
 
+HALF: list[Path] = []
 CODES = {"MethodNotFound": -32601, "EnvUnavailable": 503, "HarnessUnrecoverable": 500}
 
 
@@ -66,6 +69,10 @@ def answer(method: str, root: Path) -> dict | None:
         os._exit(does["die"])
     if "hang" in does:
         return None
+    if "half" in does:
+        HALF.append(Path(does["half"]))
+        HALF[-1].touch()
+        return None
     if "refuse" in does:
         raise RefusedError(*does["refuse"])
     if "answer" in does:
@@ -105,6 +112,9 @@ def main() -> None:
             }
         sys.stdout.buffer.write(json.dumps(said).encode() + b"\n")
         sys.stdout.buffer.flush()
+    for half in HALF:
+        time.sleep(0.3)
+        half.unlink()
 
 
 main()

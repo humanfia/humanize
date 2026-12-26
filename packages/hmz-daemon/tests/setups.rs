@@ -144,6 +144,38 @@ fn req_daemon_022_a_setup_ends_with_its_connection() {
     until("the daemon stayed", || !going.env.daemon_json().exists());
 }
 
+/// REQ-DAEMON-003, REQ-DAEMON-022: an install its lost connection gave up made no change, so that
+/// asking for it again under the same key carries it out, and once.
+#[test]
+fn req_daemon_003_an_install_cut_off_is_asked_for_again() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let root = env.tmp.path().canonicalize().unwrap();
+    let (from, ran) = (root.join("from"), root.join("ran"));
+    let script = format!(
+        "echo 1 >> {0}; [ $(wc -l < {0}) -gt 1 ] || sleep 60",
+        ran.display()
+    );
+    package(&from, "env-driver", &script);
+    let asked = json!({ "source": from, "idem": "the-same" });
+    let mut cut = client(&env);
+    let call = json!({
+        "jsonrpc": "2.0", "id": 99, "method": "envdrivers.install", "params": asked,
+    });
+    cut.send_raw(&call.to_string());
+    until("it was never set up", || ran.exists());
+    cut.reader
+        .get_ref()
+        .shutdown(std::net::Shutdown::Both)
+        .unwrap();
+    let mut again = client(&env);
+    let first = again.does("envdrivers.install", asked.clone());
+    assert_eq!(first["said"], "installed one current");
+    assert!(env.data.join("hmz/envdrivers/one/hmz.toml").is_file());
+    assert_eq!(again.does("envdrivers.install", asked), first);
+    assert_eq!(std::fs::read_to_string(&ran).unwrap(), "1\n1\n");
+}
+
 /// REQ-DAEMON-022: a daemon told to stop ends what it runs, and takes away what was half done,
 /// before it goes.
 #[test]
@@ -238,13 +270,27 @@ fn req_daemon_042_a_setup_that_cannot_be_moved_is_no_install() {
         ),
     ];
     for (from, kind, method, asked, at) in cases {
-        // What is found where it is, and a program, which may say where it was built.
-        package(&from, kind, "echo 1 > made; printf \"\\0$PWD\" > program");
+        // What a build leaves beside its program names where it was built, and is not read there.
+        package(
+            &from,
+            kind,
+            "echo 1 > made; mkdir -p target/release; cd target/release; \
+             echo \"$PWD/program: $PWD/main.rs\" > program.d; \
+             echo \"CMAKE_HOME_DIRECTORY:INTERNAL=$PWD\" > CMakeCache.txt; \
+             echo \"{\\\"url\\\": \\\"file://$PWD\\\"}\" > direct_url.json; \
+             printf \"#!/bin/sh\\n# built in $PWD\\n\" > run; printf \"\\0$PWD\" > program",
+        );
         client.does(method, asked.clone());
+        assert!(at.join("target/release/program.d").is_file());
         for (file, writes) in [
             (
                 ".venv/bin/pip",
                 "mkdir -p .venv/bin; echo \"#!$PWD/.venv/bin/python\" > .venv/bin/pip",
+            ),
+            // As pip writes one whose path is too long for a `#!` line.
+            (
+                "bin/tool",
+                "mkdir bin; printf \"#!/bin/sh\\n'''exec' \\\"$PWD/python\\\" \\\"\\$0\\\"\\n\" > bin/tool",
             ),
             (
                 ".venv/pyvenv.cfg",
