@@ -281,39 +281,56 @@ fn req_daemon_015_signals_end_it_cleanly() {
     assert_eq!(ended(&mut daemon.0, Duration::from_secs(5)).code(), Some(0));
 }
 
-/// hmz-daemon(1), `run`: it is a second interrupt that ends it at once, and one that comes while
-/// a terminate is carried out leaves nothing behind.
-#[test]
-fn req_daemon_015_an_interrupt_after_a_terminate_is_let_be() {
-    let env = IsolatedEnv::new();
-    // A log nobody reads, and full: writing the last of it is what the daemon waits for.
+/// A daemon told to stop with `how`, which waits for a log nobody reads, and that log.
+fn stopping(env: &IsolatedEnv, how: i32) -> (DaemonGuard, std::io::PipeReader) {
+    // Full, and writing the last of it is what the daemon waits for.
     let (unread, mut full) = std::io::pipe().unwrap();
-    let how = nix::fcntl::OFlag::O_NONBLOCK;
-    nix::fcntl::fcntl(&full, nix::fcntl::FcntlArg::F_SETFL(how)).unwrap();
+    let flags = nix::fcntl::OFlag::O_NONBLOCK;
+    nix::fcntl::fcntl(&full, nix::fcntl::FcntlArg::F_SETFL(flags)).unwrap();
     while full.write(&[b'.'; 512]).is_ok() {}
     while full.write(b".").is_ok() {}
-    let how = nix::fcntl::OFlag::empty();
-    nix::fcntl::fcntl(&full, nix::fcntl::FcntlArg::F_SETFL(how)).unwrap();
+    let flags = nix::fcntl::OFlag::empty();
+    nix::fcntl::fcntl(&full, nix::fcntl::FcntlArg::F_SETFL(flags)).unwrap();
     let mut command = env.cmd();
     command.arg("run").stdout(Stdio::null()).stderr(full);
     let mut daemon = DaemonGuard(command.spawn().unwrap());
     drop(command);
     daemon.comes_up(&env.sock());
-    local(&env).does("hosts.list", json!({}));
+    local(env).does("hosts.list", json!({}));
     let mut refused = RpcClient::connect(&env.ingress_sock());
     refused.send_unless_closed("no preamble");
     assert!(refused.is_closed_unanswered());
-    let mut client = local(&env);
-    let pid = i64::from(daemon.0.id());
-    signals(pid, libc::SIGTERM);
+    let mut client = local(env);
+    signals(i64::from(daemon.0.id()), how);
     // Which it is carrying out once it has closed its sessions.
     assert!(client.is_closed_unanswered());
     assert!(daemon.0.try_wait().unwrap().is_none(), "it did not wait");
-    signals(pid, libc::SIGINT);
+    (daemon, unread)
+}
+
+/// hmz-daemon(1), `run`: it is a second interrupt that ends it at once, and one that comes while
+/// a terminate is carried out leaves nothing behind.
+#[test]
+fn req_daemon_015_an_interrupt_after_a_terminate_is_let_be() {
+    let env = IsolatedEnv::new();
+    let (mut daemon, unread) = stopping(&env, libc::SIGTERM);
+    signals(i64::from(daemon.0.id()), libc::SIGINT);
     assert_eq!(ended(&mut daemon.0, Duration::from_secs(5)).code(), Some(0));
     for one in [env.sock(), env.ingress_sock(), env.daemon_json()] {
         assert!(!one.exists(), "{} is left", one.display());
     }
+    drop(unread);
+}
+
+/// hmz-daemon(1), `run`: a second interrupt ends it there and then, whatever it still waits for:
+/// its files are not taken away, which the next daemon does.
+#[test]
+fn req_daemon_015_a_second_interrupt_waits_for_nothing() {
+    let env = IsolatedEnv::new();
+    let (mut daemon, unread) = stopping(&env, libc::SIGINT);
+    signals(i64::from(daemon.0.id()), libc::SIGINT);
+    assert_eq!(ended(&mut daemon.0, Duration::from_secs(5)).code(), Some(0));
+    assert!(env.daemon_json().exists(), "it went on stopping");
     drop(unread);
 }
 

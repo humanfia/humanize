@@ -133,6 +133,9 @@ fn req_daemon_021_a_protocol_it_does_not_speak_is_refused() {
         let said = json!({"protocol": protocol, "client": {"name": "x", "kind": "cli"}});
         client.call("session.hello", said)
     };
+    let named = nix::unistd::gethostname().unwrap();
+    let named = named.to_str().unwrap().split('.').next().unwrap();
+    assert_eq!(hello("4.16.0")["result"]["machine"], json!(named));
     for good in ["4.16.0", "4.0.0", "4.16.9", "4.2.1"] {
         assert!(hello(good).get("result").is_some(), "{good}");
     }
