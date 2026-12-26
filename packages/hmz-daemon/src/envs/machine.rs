@@ -100,9 +100,11 @@ pub trait Machine: Send + Sync {
     async fn absolute(&self, path: &str) -> Result<String, Failure>;
     /// Humanize's state directory there.
     async fn state(&self) -> Result<String, Failure>;
-    /// Starts a program with nothing on its standard input, in a process group of its own.
+    /// Starts a program with nothing on its standard input, in a process group of its own; none
+    /// once the work it is a part of is called off, however long the machine took to be reached.
     async fn start(
         &self,
+        work: &Arc<Work>,
         argv: &[String],
         cwd: &str,
         env: &Env,
@@ -115,8 +117,10 @@ pub trait Machine: Send + Sync {
     async fn list(&self, path: &str) -> Result<Vec<Entry>, Failure>;
     async fn stat(&self, path: &str) -> Result<Entry, Failure>;
     async fn rename(&self, path: &str, to: &str) -> Result<(), Failure>;
+    /// As [`start`](Self::start), on a terminal of its own.
     async fn pty(
         &self,
+        work: &Arc<Work>,
         argv: &[String],
         cwd: &str,
         cols: u16,
@@ -126,7 +130,7 @@ pub trait Machine: Send + Sync {
     async fn claim(&self, path: &str) -> Result<Option<Claim>, Failure>;
     /// Removes a tree; one that is not there is removed already. What it takes a command to do is
     /// killed with the work it is a part of.
-    async fn remove(&self, work: &Work, path: &str) -> Result<(), Failure>;
+    async fn remove(&self, work: &Arc<Work>, path: &str) -> Result<(), Failure>;
     /// Lets go of what is held open for the workspaces in a directory.
     async fn let_go_of(&self, under: &str);
     /// Lets go of the connection. Again, it does nothing.
@@ -136,7 +140,7 @@ pub trait Machine: Send + Sync {
 /// Runs a program to its end, for its status and what it wrote.
 pub async fn runs(
     machine: &dyn Machine,
-    work: &Work,
+    work: &Arc<Work>,
     argv: &[String],
     cwd: &str,
 ) -> Result<(i32, String, String), Failure> {
@@ -146,19 +150,24 @@ pub async fn runs(
     Ok((said.status, text(&said.out), text(&said.err)))
 }
 
-/// Starts a program, unless the work it is a part of was called off.
+/// Starts a program, for work that is not called off.
 pub async fn starts(
     machine: &dyn Machine,
-    work: &Work,
+    work: &Arc<Work>,
     argv: &[String],
     cwd: &str,
     env: &Env,
     shown: &str,
 ) -> Result<Arc<dyn Running>, Failure> {
-    if work.is_called_off() {
-        return Err(killed(shown));
-    }
-    machine.start(argv, cwd, env).await
+    work.goes_on().map_err(|_| killed(shown))?;
+    let started = work.while_open(machine.start(work, argv, cwd, env)).await;
+    started.map_err(|why| {
+        if work.is_called_off() {
+            killed(shown)
+        } else {
+            why
+        }
+    })
 }
 
 pub fn killed(command: &str) -> Failure {
@@ -178,7 +187,7 @@ pub fn script(script: &str, given: &[&str]) -> Vec<String> {
 }
 
 /// Removes a tree with a script, as is done on any machine but this one.
-pub async fn removes(machine: &dyn Machine, work: &Work, path: &str) -> Result<(), Failure> {
+pub async fn removes(machine: &dyn Machine, work: &Arc<Work>, path: &str) -> Result<(), Failure> {
     let (status, _, err) = runs(machine, work, &script(scripts::REMOVE, &[path]), "/").await?;
     if status != 0 {
         let why = said(status, &err);
@@ -190,7 +199,7 @@ pub async fn removes(machine: &dyn Machine, work: &Work, path: &str) -> Result<(
 /// Copies a tree to where it is not, or finds the copy already made there.
 pub async fn copies(
     machine: &dyn Machine,
-    work: &Work,
+    work: &Arc<Work>,
     source: &str,
     target: &str,
 ) -> Result<(), Failure> {
@@ -213,13 +222,14 @@ fn said(status: i32, err: &str) -> String {
 /// Adds a worktree of the repository a directory is in, detached.
 pub async fn adds_worktree(
     machine: &dyn Machine,
-    work: &Work,
+    work: &Arc<Work>,
     source: &str,
     target: &str,
     git_ref: Option<&str>,
 ) -> Result<(), Failure> {
     // Where it cannot be made git says why.
-    let _ = machine.mkdir(&super::paths::parent(target), None).await;
+    let parent = super::paths::parent(target);
+    let _ = work.while_wanted(machine.mkdir(&parent, None)).await;
     let argv = [
         // No hook of the repository, and no file system monitor, is run while it is added.
         "git",

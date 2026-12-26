@@ -41,10 +41,9 @@ pub struct Double {
     pub is_mac: AtomicBool,
     /// Why no anchor is opened any more, where one is not.
     pub refuses: Mutex<Option<Failure>>,
-    /// How long a command goes on before what started it is told so.
-    pub starts_late: Mutex<Duration>,
-    /// How long a signal takes to get there.
-    pub signals_late: Mutex<Duration>,
+    /// How long the calls of a method take: to be done, or for a command that is started there, to
+    /// be answered.
+    pub late: Mutex<HashMap<&'static str, Duration>>,
 }
 
 /// What a controller answers a call with, where the road to the target is gone.
@@ -67,6 +66,7 @@ fn refused(errno: Errno, path: &str) -> Failure {
 
 struct Running {
     pid: i32,
+    ended: AtomicBool,
     stdin: tokio::sync::Mutex<Option<ChildStdin>>,
     /// The terminal it is on, where it is on one.
     tty: Option<OwnedFd>,
@@ -89,6 +89,18 @@ impl Double {
         let asked = self.asked.lock().unwrap();
         let asked = asked.iter().filter(|one| one.0 == method);
         asked.map(|one| one.1.clone()).collect()
+    }
+
+    pub fn is_late(&self, method: &'static str, by: Duration) {
+        self.late.lock().unwrap().insert(method, by);
+    }
+
+    /// Waits for as long as the calls of a method take.
+    async fn takes(&self, method: &str) {
+        let late = self.late.lock().unwrap().get(method).copied();
+        if let Some(late) = late {
+            tokio::time::sleep(late).await;
+        }
     }
 
     /// Ends every session there is, as a controller that dies does.
@@ -344,6 +356,7 @@ impl Session {
         let (exec, sub) = (self.number("exec"), self.number("sub"));
         let running = Arc::new(Running {
             pid: child.id().unwrap() as i32,
+            ended: AtomicBool::default(),
             stdin: tokio::sync::Mutex::new(child.stdin.take()),
             tty,
         });
@@ -368,6 +381,7 @@ impl Session {
             };
             let (status, ()) = tokio::join!(child.wait(), reads);
             let status = status.unwrap();
+            running.ended.store(true, Ordering::SeqCst);
             let ended = match status.signal() {
                 Some(signal) => json!({"exit_code": null, "signal": signal}),
                 None => json!({"exit_code": status.code(), "signal": null}),
@@ -395,8 +409,6 @@ impl Session {
                 }
             }
             "exec.signal" => {
-                let late = *self.double.signals_late.lock().unwrap();
-                tokio::time::sleep(late).await;
                 let sig = params["sig"].as_i64().unwrap() as i32;
                 // SAFETY: it is a system call, of a group started here and not yet reaped.
                 unsafe { libc::killpg(running.pid, sig) };
@@ -431,6 +443,9 @@ impl ControllerSession for Speaks {
         if self.0.broken.load(Ordering::SeqCst) {
             return Err(gone("the session to the controller ended"));
         }
+        if method != "exec.start" {
+            self.0.double.takes(method).await;
+        }
         match method {
             "anchors.open" => {
                 if let Some(why) = self.0.double.refuses.lock().unwrap().clone() {
@@ -450,12 +465,22 @@ impl ControllerSession for Speaks {
             "anchors.close" => {
                 let anchor = params["anchor"].as_str().unwrap();
                 self.0.exports.lock().unwrap().remove(anchor);
+                // What was started on it is ended, as late as a signal is.
+                let session = self.0.clone();
+                tokio::spawn(async move {
+                    session.double.takes("exec.signal").await;
+                    for one in session.running.lock().unwrap().values() {
+                        if !one.ended.load(Ordering::SeqCst) {
+                            // SAFETY: it is a system call, of a group not yet reaped.
+                            unsafe { libc::killpg(one.pid, libc::SIGKILL) };
+                        }
+                    }
+                });
                 Ok(json!({}))
             }
             "exec.start" => {
                 let started = self.0.clone().starts(&params);
-                let late = *self.0.double.starts_late.lock().unwrap();
-                tokio::time::sleep(late).await;
+                self.0.double.takes(method).await;
                 started
             }
             method if method.starts_with("exec.") => self.0.execs(method, &params).await,

@@ -146,6 +146,7 @@ impl Machine for Here {
 
     async fn start(
         &self,
+        _work: &Arc<Work>,
         argv: &[String],
         cwd: &str,
         env: &Env,
@@ -211,6 +212,7 @@ impl Machine for Here {
 
     async fn pty(
         &self,
+        work: &Arc<Work>,
         argv: &[String],
         cwd: &str,
         cols: u16,
@@ -219,6 +221,7 @@ impl Machine for Here {
         if !self.is_dir(cwd).await? {
             return Err(unavailable(format!("the workdir {cwd} is not there")));
         }
+        work.goes_on()?;
         let opened = Arc::new(LocalPty::start(argv, cwd, cols, rows)?);
         Ok((opened.clone(), opened))
     }
@@ -231,7 +234,7 @@ impl Machine for Here {
     }
 
     /// To its end, though the work is called off.
-    async fn remove(&self, _work: &Work, path: &str) -> Result<(), Failure> {
+    async fn remove(&self, _work: &Arc<Work>, path: &str) -> Result<(), Failure> {
         let at = path.to_owned();
         let done = aside(move || files::remove(Path::new(&at))).await;
         done.map_err(|why| why.failure(&format!("could not remove {path}"), false, None))

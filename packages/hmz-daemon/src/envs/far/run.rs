@@ -14,6 +14,7 @@ use crate::envs::here::KILLED_WITHIN;
 use crate::envs::machine::{Ended, Env, Running, text};
 use crate::envs::trouble::{Trouble, error};
 use crate::envs::words;
+use crate::envs::work::Work;
 use crate::seam::Failure;
 
 /// What `env` exits with where it cannot run the program it was given.
@@ -32,6 +33,7 @@ impl FarRun {
     pub async fn start(
         link: Arc<Link>,
         anchor: Arc<Anchor>,
+        work: &Arc<Work>,
         argv: &[String],
         cwd: &str,
         env: &Env,
@@ -69,8 +71,12 @@ impl FarRun {
             cwd: cwd.to_owned(),
             unsets,
         };
-        let over = anchor.clone();
+        let (over, work) = (anchor.clone(), work.clone());
         tokio::spawn(async move {
+            // Right before it is asked for, with nothing waited for in between.
+            if work.is_called_off() {
+                return;
+            }
             let exec = match over.start(&words, &waited.cwd, &set, None).await {
                 // A command nothing could be asked about is no command: it failed to start.
                 Err(why) if !why.reported => {

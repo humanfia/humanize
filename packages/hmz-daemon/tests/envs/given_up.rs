@@ -38,7 +38,7 @@ async fn there() -> (Home, Arc<dyn EnvDriver>, Arc<Double>) {
     let home = Home::with(MACHINES, Some(over));
     *double.state.lock().unwrap() = Some(home.work().with_file_name("theirs"));
     let env = soon(home.envs.open(&home.spec("b"))).await.unwrap();
-    *double.signals_late.lock().unwrap() = LATE;
+    double.is_late("exec.signal", LATE);
     (home, env, double)
 }
 
@@ -152,16 +152,106 @@ async fn a_command_there_is_dead_as_closing_is_over() {
     assert!(is_gone(pid));
 }
 
-/// One nobody was told of yet, since it was given up as it was being started.
+/// One nobody was told of yet, since it was given up as it was being started, is killed once
+/// it is known.
 #[tokio::test]
-async fn a_command_there_that_was_being_started_is_dead_as_closing_is_over() {
+async fn a_command_there_that_was_being_started_is_killed_once_it_is_known() {
     let (home, env, double) = there().await;
-    *double.starts_late.lock().unwrap() = LATE;
+    double.is_late("exec.start", LATE);
+
     let pid = gives_up(env.exec(lasting(), None, &[]), home.pid("pid")).await;
 
-    soon(env.close()).await;
+    ends(pid).await;
+}
 
-    assert!(is_gone(pid));
+/// Closing does not wait for an answer that may never come: it closes the road there, which ends
+/// what was started over it.
+#[tokio::test]
+async fn closing_waits_for_no_answer_of_a_machine_that_gives_none() {
+    let never = Duration::from_secs(600);
+    for method in ["exec.start", "fs.mkdir", "anchors.open"] {
+        let (home, env, double) = there().await;
+        double.is_late(method, never);
+        let asked = env.clone();
+        let waiting = match method {
+            "exec.start" => tokio::spawn(async move {
+                let ran = asked.exec(lasting(), None, &[]).await;
+                ran.map(drop)
+            }),
+            "fs.mkdir" => tokio::spawn(async move { asked.scratch("id").await.map(drop) }),
+            _ => {
+                double.breaks();
+                let lost = soon(env.exec(lasting(), None, &[])).await;
+                assert_eq!(lost.unwrap_err().kind, "EnvConnectionError");
+                tokio::spawn(async move { asked.exec(lasting(), None, &[]).await.map(drop) })
+            }
+        };
+        let asks = double.asked(method).len();
+        soon(async {
+            while double.asked(method).len() == asks {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+
+        let began = std::time::Instant::now();
+        soon(env.close()).await;
+
+        assert!(began.elapsed() < Duration::from_secs(5), "{method}");
+        assert!(soon(waiting).await.unwrap().is_err(), "{method}");
+        if method == "exec.start" {
+            ends(home.pid("pid").await).await;
+        }
+    }
+}
+
+/// What a machine that is reached again is not asked for: what was given up, or whose environment
+/// was closed, while it was not reached.
+#[tokio::test]
+async fn nothing_given_up_is_done_once_the_machine_is_back() {
+    for closes in [false, true] {
+        for what in ["exec", "pty", "remove"] {
+            let (home, env, double) = there().await;
+            let made = home.work().join("made");
+            fs::write(home.work().join("file"), "held").unwrap();
+            double.breaks();
+            let lost = soon(env.read("/etc/hostname")).await.unwrap_err();
+            assert_eq!(lost.kind, "EnvConnectionError");
+            double.is_late("anchors.open", LATE);
+            let opened = double.asked("anchors.open").len();
+            let again = async {
+                while double.asked("anchors.open").len() == opened {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                0
+            };
+            let said = "echo x >made";
+            let argv = ["sh", "-c", said].map(str::to_owned).to_vec();
+            let asked = env.clone();
+            let asking = async move {
+                match what {
+                    "exec" => drop(asked.exec(Command::Argv(argv), None, &[]).await),
+                    "pty" => drop(asked.pty(Some(argv), 80, 24).await),
+                    _ => drop(asked.remove("file").await),
+                }
+            };
+            if closes {
+                let asking = tokio::spawn(asking);
+                soon(again).await;
+                soon(env.close()).await;
+                soon(asking).await.unwrap();
+            } else {
+                gives_up(asking, again).await;
+            }
+            tokio::time::sleep(LATE * 3).await;
+
+            assert!(!made.exists(), "{what}, {closes}");
+            assert!(home.work().join("file").exists(), "{what}, {closes}");
+            let started = double.asked("exec.start");
+            let ours = |one: &&serde_json::Value| one["argv"].to_string().contains(said);
+            assert_eq!(started.iter().filter(ours).count(), 0, "{what}, {closes}");
+        }
+    }
 }
 
 #[tokio::test]
@@ -208,14 +298,9 @@ async fn a_terminal_whose_opener_is_gone_as_it_is_ready_is_ended() {
         let said = "echo $$ >pid; sleep 60";
         let argv = ["sh", "-c", said].map(str::to_owned).to_vec();
         let mut opening = env.pty(Some(argv), 80, 24);
-        soon(async {
-            while !home.work().join("pid").exists() {
-                let polled = poll_fn(|cx| Poll::Ready(opening.as_mut().poll(cx).is_pending()));
-                assert!(polled.await);
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
-        })
-        .await;
+        // Once, so that it is asked for, and not again, so that it hears nothing of it.
+        let polled = poll_fn(|cx| Poll::Ready(opening.as_mut().poll(cx).is_pending()));
+        assert!(polled.await);
         let pid = home.pid("pid").await;
 
         drop(opening);

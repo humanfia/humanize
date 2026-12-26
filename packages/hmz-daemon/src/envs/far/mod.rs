@@ -457,12 +457,13 @@ impl Machine for Far {
 
     async fn start(
         &self,
+        work: &Arc<Work>,
         argv: &[String],
         cwd: &str,
         env: &Env,
     ) -> Result<Arc<dyn Running>, Failure> {
-        let (anchor, _) = self.0.connected().await?;
-        let run = FarRun::start(self.0.clone(), anchor, argv, cwd, env).await?;
+        let (anchor, _) = work.while_wanted(self.0.connected()).await?;
+        let run = FarRun::start(self.0.clone(), anchor, work, argv, cwd, env).await?;
         Ok(Arc::new(run))
     }
 
@@ -526,16 +527,18 @@ impl Machine for Far {
 
     async fn pty(
         &self,
+        work: &Arc<Work>,
         argv: &[String],
         cwd: &str,
         cols: u16,
         rows: u16,
     ) -> Result<Terminal, Failure> {
-        if !self.is_dir(cwd).await? {
+        if !work.while_wanted(self.is_dir(cwd)).await? {
             return Err(unavailable(format!("the workdir {cwd} is not there")));
         }
-        let (anchor, _) = self.0.connected().await?;
-        let opened = FarPty::start(self.0.clone(), anchor, argv, cwd, cols, rows).await?;
+        let (anchor, _) = work.while_wanted(self.0.connected()).await?;
+        let window = (cols, rows);
+        let opened = FarPty::start(self.0.clone(), anchor, work, argv, cwd, window).await?;
         let opened = Arc::new(opened);
         Ok((opened.clone(), opened))
     }
@@ -546,9 +549,9 @@ impl Machine for Far {
     }
 
     /// The anchors of the workspaces in it are let go of first.
-    async fn remove(&self, work: &Work, path: &str) -> Result<(), Failure> {
+    async fn remove(&self, work: &Arc<Work>, path: &str) -> Result<(), Failure> {
         self.let_go_of(path).await;
-        match self.stat(path).await {
+        match work.while_wanted(self.stat(path)).await {
             Err(why) if why.kind == kind::NOT_FOUND => return Ok(()),
             Err(why) => return Err(why),
             Ok(there) if there.kind == EntryKind::Dir => {
@@ -556,14 +559,18 @@ impl Machine for Far {
             }
             Ok(_) => {}
         }
-        let (anchor, _) = self.0.connected().await?;
-        match anchor.fs("unlink", path, Value::Null).await {
-            Err(why) if why.errno != Errno::ENOENT as i32 => {
-                let doing = format!("could not remove {path}");
-                Err(self.0.failed(&why, &doing, false, None, Some(&anchor)))
+        let (anchor, _) = work.while_wanted(self.0.connected()).await?;
+        work.goes_on()?;
+        let unlinks = async {
+            match anchor.fs("unlink", path, Value::Null).await {
+                Err(why) if why.errno != Errno::ENOENT as i32 => {
+                    let doing = format!("could not remove {path}");
+                    Err(self.0.failed(&why, &doing, false, None, Some(&anchor)))
+                }
+                _ => Ok(()),
             }
-            _ => Ok(()),
-        }
+        };
+        work.while_open(unlinks).await
     }
 
     /// Each is closed once no call goes through it any more. The next relative path under one of

@@ -410,16 +410,19 @@ impl EnvDriver for Env {
         let given_up = begun.given_up();
         let (ready, opened) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
-            let (opened, running) = match machine.pty(&argv, &cwd, cols, rows).await {
+            let work = begun.work();
+            let opening = machine.pty(work, &argv, &cwd, cols, rows);
+            let (opened, running) = match work.while_open(opening).await {
                 Ok(opened) => opened,
+                Err(_) if work.is_called_off() => return drop(ready),
                 Err(why) => return drop(ready.send(Err(why))),
             };
-            if begun.work().is_called_off() {
+            if work.is_called_off() {
                 running.kill().await;
                 return drop(ready);
             }
             let _ = ready.send(Ok(opened));
-            begun.work().ends(&*running).await;
+            work.ends(&*running).await;
         });
         let opened = opened.await.unwrap_or_else(|_| Err(self.closed()));
         let opened = opened.map_err(|why| self.unseen(why))?;
@@ -513,7 +516,7 @@ impl EnvDriver for Env {
             let _turn = turn;
             let claim: Option<Claim> = match holds::drops(&key) {
                 Some(claim) => claim,
-                None if !machine.is_dir(&target).await? => return Ok(()),
+                None if !work.while_wanted(machine.is_dir(&target)).await? => return Ok(()),
                 None => match machine.claim(&target).await {
                     Ok(claim) => claim,
                     // Another process's, and so not this run's to remove.
@@ -537,9 +540,9 @@ impl EnvDriver for Env {
         let turn = holds::turn(&(machine.identity(), target.clone())).await;
         self.open()?;
         let at = target.clone();
-        let made = machine.shared().begins(None).does(|_| async move {
+        let made = machine.shared().begins(None).does(|work| async move {
             let _turn = turn;
-            machine.mkdir(&at, None).await
+            work.while_open(machine.mkdir(&at, None)).await
         });
         let made = made.await;
         made.map_err(|why| scratch(why, &format!("make {target}")))?;

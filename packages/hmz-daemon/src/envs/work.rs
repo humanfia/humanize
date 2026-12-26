@@ -2,7 +2,7 @@
 //! gives it up is not waited for by it, and what is to come after it waits for it.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -18,12 +18,17 @@ use crate::session::lock;
 /// How long closing waits for what it called off, which is longer than any command is given to die.
 const OVER_WITHIN: Duration = Duration::from_secs(2 * KILLED_WITHIN.as_secs());
 
+/// Why called off work comes to nothing, as whoever still waits for it is told.
+fn gone() -> Failure {
+    error("the environment was closed")
+}
+
 /// One piece of work.
 #[derive(Default)]
 pub struct Work {
     called_off: CancellationToken,
     /// Whether it was called off by its environment, which was closed.
-    closing: AtomicBool,
+    closing: CancellationToken,
     over: CancellationToken,
 }
 
@@ -33,8 +38,43 @@ impl Work {
     }
 
     fn closes(&self) {
-        self.closing.store(true, Ordering::SeqCst);
+        self.closing.cancel();
         self.called_off.cancel();
+    }
+
+    /// Refuses to go on once it is called off. Looked at right before anything is asked of a
+    /// machine that is not to be asked for work nobody waits for.
+    pub fn goes_on(&self) -> Result<(), Failure> {
+        if self.is_called_off() {
+            return Err(gone());
+        }
+        Ok(())
+    }
+
+    /// Waits for what changes nothing, or is no matter if it does, for as long as this is not
+    /// called off.
+    pub async fn while_wanted<T>(
+        &self,
+        does: impl Future<Output = Result<T, Failure>>,
+    ) -> Result<T, Failure> {
+        tokio::select! {
+            biased;
+            () = self.called_off.cancelled() => Err(gone()),
+            done = does => done,
+        }
+    }
+
+    /// Waits for a change asked of a machine, whose answer may never come: closing the environment
+    /// closes the road to it, and waits no longer.
+    pub async fn while_open<T>(
+        &self,
+        does: impl Future<Output = Result<T, Failure>>,
+    ) -> Result<T, Failure> {
+        tokio::select! {
+            biased;
+            () = self.closing.cancelled() => Err(gone()),
+            done = does => done,
+        }
     }
 
     /// Waits for a command to end. Where the work is called off it is killed, and dead once this
@@ -48,7 +88,7 @@ impl Work {
             }
             said = running.finished() => said,
         };
-        if self.closing.load(Ordering::SeqCst) {
+        if self.closing.is_cancelled() {
             return Err(killed(shown));
         }
         said

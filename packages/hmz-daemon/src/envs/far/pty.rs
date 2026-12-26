@@ -15,6 +15,7 @@ use crate::envs::here::{KILLED_WITHIN, TERM};
 use crate::envs::machine::{Ended, Running};
 use crate::envs::trouble::{Trouble, error};
 use crate::envs::words;
+use crate::envs::work::Work;
 use crate::seam::Failure;
 use crate::seam::env::Pty;
 use crate::session::lock;
@@ -62,10 +63,10 @@ impl FarPty {
     pub async fn start(
         link: Arc<Link>,
         anchor: Arc<Anchor>,
+        work: &Arc<Work>,
         argv: &[String],
         cwd: &str,
-        cols: u16,
-        rows: u16,
+        (cols, rows): (u16, u16),
     ) -> Result<Self, Failure> {
         let screen = Arc::new(Screen {
             exec: Mutex::default(),
@@ -78,7 +79,12 @@ impl FarPty {
         let (argv, cwd) = (argv.to_vec(), cwd.to_owned());
         let doing = format!("could not run {}", words::repr(&argv[0]));
         let attending = (link.clone(), anchor.clone(), screen.clone(), killed.clone());
+        let work = work.clone();
         tokio::spawn(async move {
+            // Right before it is asked for, with nothing waited for in between.
+            if work.is_called_off() {
+                return;
+            }
             let (link, anchor, screen, killed) = attending;
             let env = HashMap::from([("TERM".to_owned(), TERM.to_owned())]);
             let heard = match anchor.start(&argv, &cwd, &env, Some((cols, rows))).await {

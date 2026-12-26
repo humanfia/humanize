@@ -17,7 +17,7 @@ fn bares(home: &Home, id: &str, address: Option<&str>) {
     fs::write(&manifest, said).unwrap();
 }
 
-/// Each refusal is worded as the one of `hmz run -e`, but for the role.
+/// Each refusal is worded as the one of `hmz run -e`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_its_driver_does_not_take_is_refused() {
     let home = Home::new("[runtimes.double.a]\n[runtimes.bare.a]\n");
@@ -26,7 +26,7 @@ async fn a_machine_its_driver_does_not_take_is_refused() {
     let work = home.work();
     let w = work.display();
     let unnamed = "/<workdir> may be left off only for a runtime saved with one";
-    let unnamed = format!("expected <driver>[@<provider>][/<workdir>]; {unnamed}");
+    let unnamed = format!("expected <role>=<driver>[@<provider>][/<workdir>]; {unnamed}");
     let no_address = "bare takes no machine nobody saved; bare@<name> names a bare runtime saved \
                       on the runtimes page of /settings";
     let nothing = "has nothing on this machine; name a runtime saved for it: write";
@@ -35,19 +35,19 @@ async fn a_machine_its_driver_does_not_take_is_refused() {
     for (spec, why) in [
         (
             format!("local@gpubox{w}"),
-            format!("local takes no provider; write local{w}"),
+            format!("local takes no provider; write env=local{w}"),
         ),
         (
             format!("local@[me@host]{w}"),
-            format!("local takes no provider; write local{w}"),
+            format!("local takes no provider; write env=local{w}"),
         ),
         (
             format!("double@{w}"),
-            format!("an @ is written only before a provider; write double{w}"),
+            format!("an @ is written only before a provider; write env=double{w}"),
         ),
         (
             format!("double@no[rth{w}"),
-            "expected <driver>[@<provider>][/<workdir>]".to_owned(),
+            "expected <role>=<driver>[@<provider>][/<workdir>]".to_owned(),
         ),
         ("local".to_owned(), unnamed.clone()),
         ("double".to_owned(), unnamed.clone()),
@@ -62,20 +62,54 @@ async fn a_machine_its_driver_does_not_take_is_refused() {
             "'box:x' is not an address host takes in brackets".to_owned(),
         ),
         (format!("bare@[box]{w}"), no_address.to_owned()),
-        (format!("bare{w}"), format!("bare {nothing} bare@<name>{w}")),
+        (
+            format!("bare{w}"),
+            format!("bare {nothing} env=bare@<name>{w}"),
+        ),
         (
             "host".to_owned(),
-            format!("host {nothing} host@<name>/<workdir>, or host@[<address>]/<workdir> {host}"),
+            format!(
+                "host {nothing} env=host@<name>/<workdir>, or host@[<address>]/<workdir> {host}"
+            ),
         ),
     ] {
         let refused = home.refuses(&spec).await;
 
         assert_eq!(refused.code, Some(400), "{spec}: {refused}");
-        assert_eq!(refused.message, format!("-e '{spec}': {why}"));
+        assert_eq!(refused.message, format!("-e 'env={spec}': {why}"));
     }
     for id in ["double", "bare", "host"] {
         assert_eq!(home.heard_by(id), [] as [Value; 0]);
     }
+}
+
+/// The first `@` of a directory's name is no machine's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_directory_may_have_an_at_sign_in_its_name() {
+    let home = Home::new("");
+    let repo = home.work().join("repo@v2");
+    fs::create_dir(&repo).unwrap();
+
+    for driver in ["local", "double", "double@[north]"] {
+        let spec = format!("{driver}{}", repo.display());
+        let env = soon(home.envs.open(&spec)).await.unwrap();
+
+        assert_eq!(env.workdir(), repo.to_str().unwrap());
+    }
+}
+
+/// The pattern is Python's, and not every one of those is one here.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_address_no_pattern_here_can_hold_is_for_the_driver_to_judge() {
+    let home = Home::new("");
+    let manifest = home.driver("double").join("hmz.toml");
+    let said = fs::read_to_string(&manifest).unwrap();
+    fs::write(&manifest, said.replace("[a-z]+", "(?!-)[a-z]+")).unwrap();
+
+    let env = soon(home.envs.open(&home.spec("[north]"))).await.unwrap();
+
+    assert_eq!(env.provider(), "[north]");
+    assert_eq!(home.heard("env.address"), [json!({"address": "north"})]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

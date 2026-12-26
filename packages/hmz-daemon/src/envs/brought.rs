@@ -380,11 +380,13 @@ impl Machine for Brought {
 
     async fn start(
         &self,
+        work: &Arc<Work>,
         argv: &[String],
         cwd: &str,
         env: &Env,
     ) -> Result<Arc<dyn Running>, Failure> {
-        self.on().await?.start(argv, cwd, env).await
+        let on = work.while_wanted(self.on()).await?;
+        on.start(work, argv, cwd, env).await
     }
 
     async fn read(&self, path: &str, beneath: Option<&str>) -> Result<Vec<u8>, Failure> {
@@ -417,20 +419,23 @@ impl Machine for Brought {
 
     async fn pty(
         &self,
+        work: &Arc<Work>,
         argv: &[String],
         cwd: &str,
         cols: u16,
         rows: u16,
     ) -> Result<Terminal, Failure> {
-        self.on().await?.pty(argv, cwd, cols, rows).await
+        let on = work.while_wanted(self.on()).await?;
+        on.pty(work, argv, cwd, cols, rows).await
     }
 
     async fn claim(&self, path: &str) -> Result<Option<Claim>, Failure> {
         self.on().await?.claim(path).await
     }
 
-    async fn remove(&self, work: &Work, path: &str) -> Result<(), Failure> {
-        self.on().await?.remove(work, path).await
+    async fn remove(&self, work: &Arc<Work>, path: &str) -> Result<(), Failure> {
+        let on = work.while_wanted(self.on()).await?;
+        on.remove(work, path).await
     }
 
     async fn let_go_of(&self, under: &str) {

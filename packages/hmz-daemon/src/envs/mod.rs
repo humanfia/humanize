@@ -35,7 +35,7 @@ use driver::Env;
 use drivers::{Drivers, Host};
 use here::Here;
 use machine::{Machine, Shared};
-use spec::{Chosen, Spec};
+use spec::{Chosen, Spec, choose, machine};
 use trouble::{error, kind, unavailable};
 
 /// Opens environments, the drivers of their machines in processes of their own.
@@ -77,7 +77,7 @@ impl Environments {
 
     /// The environment at a spec, nothing asked of its machine yet.
     fn at(&self, spec: &Spec, need: &Need) -> Result<Arc<Env>, Failure> {
-        let (plugin, config, address) = match spec.choose(&self.places)? {
+        let (plugin, config, address) = match choose(&self.places, spec)? {
             Chosen::Here => return self.here(&spec.workdir, false),
             Chosen::Driver {
                 plugin,
@@ -168,7 +168,7 @@ impl Envs for Environments {
     }
 
     async fn open(&self, spec: &str) -> Result<Arc<dyn EnvDriver>, Failure> {
-        let spec = Spec::read(&self.places, spec)?;
+        let (spec, _) = spec::read(&self.places, "", spec)?;
         Ok(self.holds(&spec, &Need::default()).await?)
     }
 
@@ -178,8 +178,7 @@ impl Envs for Environments {
         need: &Need,
         moved: &(dyn Fn(String) + Send + Sync),
     ) -> Result<Arc<dyn EnvDriver>, Failure> {
-        let spec = Spec::read(&self.places, spec)?;
-        let mut onward = spec.fallbacks(&self.places)?;
+        let (spec, mut onward) = spec::read(&self.places, &need.role, spec)?;
         if let Some(driver) = &need.driver {
             onward.retain(|one| one.driver == *driver);
         }
@@ -190,14 +189,14 @@ impl Envs for Environments {
             match self.holds(&one, need).await {
                 Ok(env) => {
                     if !refused.is_empty() {
-                        moved(format!("{}; using {}", refused.join("; "), one.machine()));
+                        moved(format!("{}; using {}", refused.join("; "), machine(&one)));
                     }
                     return Ok(env);
                 }
                 Err(why) if !falls || why.is_cancelled() => return Err(why),
                 Err(why) => {
                     let role = words::repr(&need.role);
-                    refused.push(format!("{} cannot hold {role}: {why}", one.machine()));
+                    refused.push(format!("{} cannot hold {role}: {why}", machine(&one)));
                     last = Some(why);
                 }
             }

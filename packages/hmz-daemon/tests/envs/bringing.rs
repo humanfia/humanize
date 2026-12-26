@@ -397,12 +397,14 @@ async fn a_machine_that_is_not_there_is_unavailable_and_says_what_to_do() {
     let settings = home.places.settings_toml();
     let settings = settings.display();
 
-    let why = home.refuses(&home.spec("nobody")).await;
-    assert_eq!(why.kind, "EnvUnavailable");
+    let spec = home.spec("nobody");
+    let why = home.refuses(&spec).await;
+    assert_eq!(why.code, Some(400));
+    let work = home.work();
+    let work = work.display();
     let said = format!(
-        "no double runtime is saved as 'nobody': add one as runtimes.double.nobody in \
-         {settings}, or name none for the driver's defaults, as double/<workdir>, or name one \
-         not saved as double@[nobody]"
+        "-e 'env={spec}': no double runtime is saved as 'nobody'; write \
+         env=double@[nobody]{work} for one not saved"
     );
     assert_eq!(why.message, said);
 
@@ -414,8 +416,28 @@ async fn a_machine_that_is_not_there_is_unavailable_and_says_what_to_do() {
     assert_eq!((why.kind.as_str(), why.message), ("EnvUnavailable", said));
 
     let why = home.refuses("nothing/w").await;
-    assert_eq!(why.message, "there is no env driver nothing");
+    let said = "-e 'env=nothing/w': 'nothing' is not a driver; one of ";
+    assert!(why.message.starts_with(said), "{why}");
     assert_eq!(home.methods(), [] as [String; 0]);
+}
+
+/// What a machine falls back to is not read as an `-e` is, and says so as it is opened.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_fallen_back_to_that_is_not_there_says_what_to_do() {
+    let refuses = "does = \"refuse\"\nkind = \"ResourceUnmet\"\nwhy = \"none is left\"";
+    let saved = format!("[runtimes.double.a]\n{refuses}\nfallback = [\"double:nobody\"]\n");
+    let home = Home::new(&saved);
+    let settings = home.places.settings_toml();
+
+    let why = home.settles("a", &need("w")).await.err().unwrap();
+
+    let said = format!(
+        "double:a cannot hold 'w': none is left; double:nobody cannot hold 'w': no double \
+         runtime is saved as 'nobody': add one as runtimes.double.nobody in {}, or name none for \
+         the driver's defaults, as double/<workdir>, or name one not saved as double@[nobody]",
+        settings.display()
+    );
+    assert_eq!((why.kind.as_str(), why.message), ("EnvUnavailable", said));
 }
 
 /// INV-ENVDRV-001: which drivers there are, and what is wrong with a spec, starts no process.
