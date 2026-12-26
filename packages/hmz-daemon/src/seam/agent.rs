@@ -342,6 +342,10 @@ pub trait AgentDriver: Send + Sync {
     fn name(&self) -> &str;
     /// The harness, by its driver's id.
     fn harness(&self) -> &str;
+    /// The name its CLI is known by: its harness's own, or the one it was added by hand under.
+    fn cli(&self) -> &str {
+        self.harness()
+    }
     fn model(&self) -> &str;
     /// The effort in the harness's own words, or "" for its default.
     fn effort(&self) -> &str;

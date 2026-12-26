@@ -165,6 +165,7 @@ def adopted(on: Side) -> None:
     client = on.start()
     client.call("chat.harness.get", workspace=where, harness="claude", session=ident)
     named = {"workspace": where, "harness": "claude", "session": ident}
+    client.call("chat.harness.get", **named, trace=True)
     client.call("chat.harness.adopt", **{**named, "session": "x"})
     client.call("chat.harness.adopt", **named, agent="nope/x")
     client.call("chat.harness.adopt", **named, agent=AGENT)

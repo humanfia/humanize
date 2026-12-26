@@ -160,6 +160,7 @@ struct Noted {
     journal: Option<Arc<Journal>>,
     id: u64,
     role: String,
+    harness: String,
     model: String,
 }
 
@@ -179,7 +180,7 @@ impl Record for Noted {
                 "t": "session",
                 "id": self.id,
                 "role": self.role,
-                "harness": line.backend,
+                "harness": self.harness,
                 "model": self.model,
                 "session": line.ident,
             }));
@@ -433,6 +434,7 @@ impl Epic {
                 journal: self.journal.get().cloned(),
                 id: owner.call.journaled,
                 role: owner.role.clone(),
+                harness: owner.driver.harness().to_owned(),
                 model: owner.driver.model().to_owned(),
             }),
         })

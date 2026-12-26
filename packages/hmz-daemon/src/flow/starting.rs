@@ -101,7 +101,7 @@ impl Flowing {
                 let starts = concrete.and_then(|all| all.1.get(at));
                 let starts = starts.and_then(|said| Spec::read(said, &|_| Ok(true)).ok());
                 let starts = starts.unwrap_or_else(|| Spec {
-                    harness: one.harness().to_owned(),
+                    harness: one.cli().to_owned(),
                     provider: one.provider().to_owned(),
                     model: one.model().to_owned(),
                     effort: one.effort().to_owned(),

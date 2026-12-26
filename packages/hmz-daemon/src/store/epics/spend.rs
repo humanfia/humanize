@@ -6,8 +6,8 @@ use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 
 use crate::epic::{self, Had};
-use crate::hosts::figures::words::{lasting, thousands};
 use crate::seam::money::spelled;
+use crate::watch::said::{lasting, thousands};
 
 /// What a run spent, each figure said in words beside it: a cost not known in none.
 pub fn labelled(spent: &Map<String, Value>) -> Map<String, Value> {
