@@ -21,6 +21,7 @@ python -m hmz ...
 | --- | --- |
 | `hmz` | Prints a short help and the plugins and extras installed, and exits 0. It starts no daemon. `hmz tui` opens [the terminal interface](../user/terminal.md). |
 | `hmz --version` | Prints `hmz <version>` and exits 0. Works only as the whole command line. |
+| `hmz version` | The same. `-q` prints the bare version; `-v` adds the installed `hmz-` packages, Python and the platform; `--json` prints `version`, `python`, `platform` and `packages`. |
 | `hmz --help`, `hmz -h` | Prints what `hmz` is, every command under what it is about, the options and exit statuses commands share, and what to run next. The same page as `hmz help`. |
 | `hmz COMMAND --help` | Prints the help of one command. |
 | `hmz help --json` | Prints every command as one JSON document. See [hmz help](#hmz-help). |
@@ -73,7 +74,7 @@ When the terminal interface closes, it waits up to 15 seconds for queued backups
 | `0` | The command succeeded. For `run`, the flow returned or spent its budget. For `web`, `serve` and `ctl run`, a signal stopped it. |
 | `1` | Execution failed: the daemon refused, or is incompatible with `tui`, `run` or `web`, the flow or chat turn failed, a backup target failed, the update did not complete, a delete was not confirmed, a socket could not be listened on, the daemon `serve` started ended by itself, a connector of `serve` could not be run, or `ctl stop` found no daemon running. |
 | `2` | Usage error, or a refusal before start. `run` and `chat` write `hmz run: error: <reason>` or `hmz chat: error: <reason>`. |
-| `3` | `tui`, `run`, `web` or a [declared command](#declared-commands) could not reach the daemon, or got no answer in time, `ctl status` found none running, or `ctl stop` saw it still running after 5 seconds. |
+| `3` | `tui`, `run`, `web` or a [declared command](#declared-commands) could not reach the daemon, or got no answer in time, `ctl status` found none running, `ctl status` or `ctl stop` got no answer, or `ctl stop` saw it still running after 5 seconds. |
 | `4` | A part of Humanize the command needs is not installed: `hmz-daemon`, `hmz-connector`, or the extra of `tui` or `web`. |
 | `126` | `coganchor internal fence` could not put the fence up. |
 | `127` | A turn under `--native` found no such harness on the target, or `coganchor internal fence` could not start its program. |
@@ -225,7 +226,7 @@ See [Events and records](events.md).
 | The flow returns | | `0` |
 | The budget is spent | Prints one line on stderr. | `0` |
 | The flow fails or crashes | Prints the exception or traceback on stderr. | `1` |
-| The daemon cannot be reached | `hmz: the daemon cannot be reached: <why>` | `1` |
+| The daemon cannot be reached | `hmz run: the daemon cannot be reached: <why>` | `3` |
 | The line is refused before start | `hmz run: error: <reason>` | `2` |
 | The epic ends refused: under [strict cost caps](../user/budgets.md#strict), a turn spent what cannot be counted | `hmz run: error: <reason>` | `2` |
 | SIGINT, SIGTERM or SIGHUP | Stops and unwinds the epic, waiting for completion. | `130`, `143`, `129` |
@@ -269,7 +270,7 @@ hmz ctl runners [--running] [--target NAME] [--json]
 | Subcommand | What it does |
 | --- | --- |
 | `run` | Runs `hmz-daemon` in the foreground until SIGINT or SIGTERM. SIGHUP is ignored, so closing the terminal does not stop it. Exits 1 if a daemon already runs. |
-| `status` | Prints `running (pid <pid>) at <socket>` and exits 0, or `not running (<socket>)` and exits 3. |
+| `status` | Prints `running (pid <pid>) at <socket>`, then the daemon's version, its other socket and how many hosts it has, and exits 0. Prints `not running (<socket>)` and exits 3 where none runs, and exits 3 with a line on stderr where one is there and does not answer. |
 | `stop` | Asks the daemon to stop. The hosts it started go on, and the next daemon takes them over. Exits 1 where none runs, and 3 where it still runs after 5 seconds. |
 | `runners` | Lists the daemon's hosts, or with `--running` those running an epic. `-t`, `--target` asks the daemon kept under `NAME`. |
 
@@ -306,7 +307,7 @@ hmz service status [--json]
 | --- | --- |
 | `install` | Installs and starts the service. Prints `hmz service: installed <path>`. Exits 4 without writing anything where `hmz-daemon` is not found from the environment `hmz` runs in, and 1 on any other system or where no executable `hmz` is found for the service to run. |
 | `uninstall` | Stops and removes the service at the manager's current path. Prints `hmz service: uninstalled <path>`. Exits 1 if none is installed there. An earlier systemd unit at a different path stays available for cleanup through `hmz migrate`. |
-| `status` | Prints whether the service is installed, whether it is active, and its file. |
+| `status` | Prints whether the service is installed, active and enabled, its process ID where it runs, and its file. Exits 1 where the service manager does not say. |
 
 The service runs without `--listen`, using only the listeners of the settings. See [Run it at login](../user/daemon.md#run-it-at-login).
 

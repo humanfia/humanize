@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import itertools
 import json
 import os
 import subprocess
@@ -21,6 +22,10 @@ KNOWN_CONNECTORS: Final[tuple[str, ...]] = ("stdio", "tcp", "p2p")
 
 #: What follows `stdio` where it is this machine's controller that is reached.
 _HERE: Final[tuple[list[str], ...]] = ([], ["--route", "unix:"], ["--route=unix:"])
+
+
+#: The options every command takes, which are this one's: the program has none of them.
+_OURS: Final = ("--no-color", "-q", "--quiet", "-v", "--verbose")
 
 
 def missing_connector(command: str, *, as_json: bool = False) -> int:
@@ -88,6 +93,20 @@ def _unstarted() -> str | None:
     return None
 
 
+def _passed_on(words: list[str]) -> list[str]:
+    """What of a line is the program's: all but the options every command of hmz takes."""
+    left: list[str] = []
+    each = iter(words)
+    for word in each:
+        if word == "--":
+            return [*left, word, *each]
+        if word == "--route":
+            left += [word, *itertools.islice(each, 1)]
+        elif word not in _OURS:
+            left.append(word)
+    return left
+
+
 def _help_text() -> str:
     return (
         "usage: hmz connector <command> [args...]\n\n"
@@ -122,6 +141,7 @@ def connector(argv: list[str]) -> int:
     if binary is None:
         return missing_connector(f"connector {kind}", as_json="--json" in rest)
 
+    rest = _passed_on(rest)
     env = dict(os.environ)
     env.setdefault("HMZ_PYTHON", sys.executable)
     argv_exec = [str(binary), kind, *rest]

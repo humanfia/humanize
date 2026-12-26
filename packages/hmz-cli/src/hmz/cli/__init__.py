@@ -226,7 +226,7 @@ def _runs(argv: list[str]) -> int:
                 out.aside(str(why) or type(why).__name__)
                 return 1
             elif isinstance(why, OSError):
-                print(unreached(why), file=sys.stderr)
+                print(f"hmz run: {unreached(why)}", file=sys.stderr)
                 raise SystemExit(_unreached(why)) from why
             else:
                 raise
@@ -266,7 +266,7 @@ def _before() -> Generator[None]:
         print(f"hmz run: error: {error}", file=sys.stderr)
         raise SystemExit(2) from error
     except OSError as error:
-        print(unreached(error), file=sys.stderr)
+        print(f"hmz run: {unreached(error)}", file=sys.stderr)
         raise SystemExit(_unreached(error)) from error
 
 
@@ -701,13 +701,21 @@ COMMANDS = {
 
 def _overview() -> int:
     """Prints concise help and installed plugin overview for bare `hmz`."""
+    import importlib.util
+
     from hmz.cli._internal.reach import connector as connector_bin
 
     from .commands.help import top
 
     print(top(colour=None), end="")
+    extras = [
+        extra
+        for package, extra in OPTIONAL_COMMANDS.values()
+        if importlib.util.find_spec(package.replace("-", ".")) is not None
+    ]
+    print(f"\nInstalled extras: {', '.join(extras) or 'none'}")
     if connector_bin.found() is not None:
-        print("\nInstalled connectors: p2p, stdio, tcp")
+        print("Installed connectors: p2p, stdio, tcp")
     return 0
 
 

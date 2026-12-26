@@ -41,7 +41,7 @@ def offer(*, explicit: bool = False, terminal: bool = True) -> int:
         try:
             notice(say, status=explicit)
         except BlockingIOError:
-            say(_BUSY)
+            say(f"hmz migrate: {_BUSY}")
             return 1
         except (OSError, ValueError) as why:
             say(f"hmz migrate: {why}. {RETRY}")
@@ -50,7 +50,7 @@ def offer(*, explicit: bool = False, terminal: bool = True) -> int:
     try:
         migrate(explicit=explicit, ask=ask, say=say)
     except BlockingIOError:
-        say(_BUSY)
+        say(f"hmz migrate: {_BUSY}")
         return 1
     except KeyboardInterrupt:
         say(f"\nMigration interrupted. {RETRY}")

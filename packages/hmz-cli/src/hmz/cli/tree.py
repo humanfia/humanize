@@ -888,7 +888,7 @@ def _unreached(why: OSError) -> str:
     """What is said of a daemon that could not be reached, as every command says it."""
     from .output import unreached
 
-    return unreached(why).removeprefix("hmz: ")
+    return unreached(why)
 
 
 def _failed(call: Call | None, path: Sequence[str], code: int, message: str) -> None:
