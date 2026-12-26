@@ -204,6 +204,25 @@ WHEN `flows.grant_scope` grants a running flow worker access to a target `Env` o
 - **WHEN** `flows.stop` is called for that flow
 - **THEN** `NodeFlow` revokes the granted scope so further `env.exec`, `env.read`, or `env.write` requests for that grant fail immediately without touching `NodeWork`
 
+### Requirement: REQ-COGANCHOR-015 Callback given up by its worker
+
+WHEN a flow worker closes a callback connection whose line has not been answered, the node and the controller SHALL tell the daemon session that was called, by `session.cancel` with the id of that call.
+
+#### Scenario: A worker hangs up while a turn runs
+- **GIVEN** a flow worker on another machine that called for a turn, not answered yet
+- **WHEN** the worker closes that connection and goes on running
+- **THEN** the daemon session gets `session.cancel` with the id of that `flows.callback`
+
+#### Scenario: Another connection of the same worker
+- **GIVEN** two callback connections of one worker, each with a call that waits
+- **WHEN** the worker closes one of them
+- **THEN** only the call of that one is given up, and the other is answered
+
+#### Scenario: Answered already
+- **GIVEN** a callback connection whose every line was answered
+- **WHEN** the worker closes it
+- **THEN** no `session.cancel` is sent
+
 ## Invariants
 
 ### Invariant: INV-COGANCHOR-001 Discovery record schema validity
