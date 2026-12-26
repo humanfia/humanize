@@ -3,6 +3,7 @@
 mod reaching;
 
 use std::env;
+use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -43,32 +44,26 @@ impl Places {
         places
     }
 
-    pub fn resolve() -> Self {
-        let home = env::home_dir().unwrap_or_else(|| PathBuf::from("/tmp"));
+    /// Those of this process. One that has no home, and whose variables do not name every
+    /// base, has none: a directory anyone may write in is no place for them.
+    pub fn resolve() -> Result<Self> {
+        Self::found(env::home_dir(), |name| env::var_os(name))
+    }
 
-        let xdg = |var: &str, default_sub: &str| -> PathBuf {
-            if let Some(val) = env::var_os(var) {
-                let p = PathBuf::from(val);
-                if p.is_absolute() {
-                    return p.join("hmz");
-                }
-            }
-            home.join(default_sub).join("hmz")
+    fn found(home: Option<PathBuf>, var: impl Fn(&str) -> Option<OsString>) -> Result<Self> {
+        let xdg = |name: &str, otherwise: &str| {
+            let said = var(name).map(PathBuf::from).filter(|at| at.is_absolute());
+            let base = said.or_else(|| Some(home.as_ref()?.join(otherwise)));
+            let base = base.context("Could not determine home directory.")?;
+            anyhow::Ok(base.join("hmz"))
         };
-
-        let config = xdg("XDG_CONFIG_HOME", ".config");
-        let data = xdg("XDG_DATA_HOME", ".local/share");
-        let state = xdg("XDG_STATE_HOME", ".local/state");
-        let cache = xdg("XDG_CACHE_HOME", ".cache");
-        let machine = resolve_machine_dir();
-
-        Self {
-            config,
-            data,
-            state,
-            cache,
-            machine,
-        }
+        Ok(Self {
+            config: xdg("XDG_CONFIG_HOME", ".config")?,
+            data: xdg("XDG_DATA_HOME", ".local/share")?,
+            state: xdg("XDG_STATE_HOME", ".local/state")?,
+            cache: xdg("XDG_CACHE_HOME", ".cache")?,
+            machine: resolve_machine_dir(),
+        })
     }
 
     /// Makes the directories of this machine, and that of the data, which only this user may look
@@ -449,10 +444,25 @@ mod tests {
     #[test]
     #[ignore = "run by the test below"]
     fn says_where_the_places_are() {
-        let at = Places::resolve();
+        let at = Places::resolve().unwrap();
         let all = [at.config, at.data, at.state, at.cache, at.machine];
         let all = all.map(|one| one.to_string_lossy().into_owned());
         fs::write("found", all.join("\n")).unwrap();
+    }
+
+    /// A user no home is known of has places where the variables name every base, and else none:
+    /// they are not looked for in a directory that is everybody's.
+    #[test]
+    fn there_are_no_places_without_a_home() {
+        let all = |name: &str| Some(format!("/base/{name}").into());
+        let found = Places::found(None, all).unwrap();
+        assert_eq!(found.state, Path::new("/base/XDG_STATE_HOME/hmz"));
+        for base in ["CONFIG", "DATA", "STATE", "CACHE"] {
+            let missing = format!("XDG_{base}_HOME");
+            let why = Places::found(None, |name| all(name).filter(|_| name != missing));
+            let why = why.unwrap_err().to_string();
+            assert_eq!(why, "Could not determine home directory.");
+        }
     }
 
     /// The directories of a process are in the bases the variables name, where those are whole
