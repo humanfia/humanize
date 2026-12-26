@@ -93,7 +93,7 @@ impl Doing {
 
     /// Opens a session that works where a machine is.
     pub fn opens(&self, role: &str, machine: &Machine) -> Arc<dyn AgentSession> {
-        let session: Arc<dyn AgentSession> = Arc::new(Idle);
+        let session: Arc<dyn AgentSession> = Arc::new(Idle(Mutex::new(machine.placement())));
         let about = Opened {
             role: role.to_owned(),
             agent: role.to_owned(),
@@ -102,6 +102,12 @@ impl Doing {
         };
         self.told().unwrap().opened(&session, &about);
         session
+    }
+
+    /// Waits until a session's next turn may begin.
+    pub async fn may_begin(&self, session: &Arc<dyn AgentSession>) {
+        let told = self.told().unwrap();
+        told.may_begin(session).await;
     }
 
     /// Has a session begin a turn, or end one.
@@ -174,8 +180,8 @@ impl Runs for Makes {
     }
 }
 
-/// A session that takes no turn.
-struct Idle;
+/// A session that takes no turn, where it works now.
+struct Idle(Mutex<Placement>);
 
 #[async_trait]
 impl AgentSession for Idle {
@@ -197,8 +203,12 @@ impl AgentSession for Idle {
     async fn keep(&self, _: &Path) -> Result<Kept, Failure> {
         unreachable!("it is not kept")
     }
-    async fn relocate(&self, _: Placement) -> Result<bool, Failure> {
+    async fn relocate(&self, placement: Placement) -> Result<bool, Failure> {
+        *self.0.lock().unwrap() = placement;
         Ok(false)
+    }
+    fn placement(&self) -> Option<Placement> {
+        Some(self.0.lock().unwrap().clone())
     }
     async fn natives(&self) -> Vec<NativeCommand> {
         Vec::new()

@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 from hmz.tui._internal.model import Refused
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
     from types import TracebackType
 
     from hmz.tui._internal.reach import Route
@@ -1005,10 +1005,19 @@ def _secured(
         proc.stdin.flush()
         pipe = ProcessPipe(proc, trusted=False)
         opened(pipe)
+        with _within(route, pipe, until):
+            pipe.opens()
         return pipe, until
     pipe = dial(route, timeout=OPENING)
     opened(pipe)
     # Its 30 seconds include the handshake.
+    with _within(route, pipe, until):
+        return psk.dial(pipe, key, name), until
+
+
+@contextlib.contextmanager
+def _within(route: Route, pipe: Pipe, until: float) -> Generator[None]:
+    """Closes a carrier still opening when its time is over, and says that this is why it failed."""
     late = threading.Event()
 
     def gives_up() -> None:
@@ -1018,10 +1027,12 @@ def _secured(
     timer = threading.Timer(max(until - time.monotonic(), 0), gives_up)
     timer.start()
     try:
-        return psk.dial(pipe, key, name), until
+        yield
     except Exception as why:
         if late.is_set():
             # Closed from this side: the far one refused nothing.
+            from hmz.tui._internal.reach import OPENING
+
             msg = f"{route} did not open within {OPENING:g} seconds."
             raise TimeoutError(msg) from why
         raise

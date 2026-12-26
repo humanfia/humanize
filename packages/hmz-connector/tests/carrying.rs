@@ -279,6 +279,102 @@ async fn req_con_001_what_a_daemon_said_last_comes_to_a_client_that_is_writing()
     ends(&mut child, Duration::from_secs(2)).await;
 }
 
+/// REQ-CON-001, REQ-CON-003: what a client said last comes to a daemon that is talking, though the
+/// client left what that says unread.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn req_con_001_what_a_client_said_last_comes_to_a_daemon_that_is_talking() {
+    let listening = Listening::begun(256);
+    let route = format!("tcp://{}", listening.to);
+    let secret = listening.secret.clone();
+    let opening = tokio::task::spawn_blocking(move || stdio(&route, Some(&secret)));
+    let daemon = timeout(LONG, listening.reached()).await.unwrap();
+    let mut child = opening.await.unwrap();
+    let (mut hears, mut talks) = tokio::io::split(daemon);
+    let mut talking =
+        tokio::spawn(async move { while talks.write_all(&[b'x'; 65536]).await.is_ok() {} });
+    // Until nothing of what it says is taken any more.
+    sleep(Duration::from_secs(1)).await;
+
+    let last = pattern(8 << 20);
+    let (said, mut stdin) = (last.clone(), child.stdin.take().unwrap());
+    let saying = tokio::task::spawn_blocking(move || stdin.write_all(&said).unwrap());
+    let (mut heard, mut held) = (Vec::new(), vec![0; 65536]);
+    loop {
+        // It hears no more of a peer it cannot answer, as the daemon does.
+        let read = tokio::select! {
+            biased;
+            _ = &mut talking => break,
+            read = timeout(LONG, hears.read(&mut held)) => read.unwrap(),
+        };
+        let Ok(read @ 1..) = read else { break };
+        heard.extend_from_slice(&held[..read]);
+        // So that some of it always waits to be read.
+        sleep(Duration::from_millis(1)).await;
+    }
+    talking.abort();
+    drop(hears);
+    saying.await.unwrap();
+    assert_eq!(heard.len(), last.len());
+    assert!(heard == last);
+    ends(&mut child, Duration::from_secs(5)).await;
+}
+
+/// Says things for as long as they are taken, once its peer has told it that no more comes, and
+/// answers how long that was. Each is so small that it never waits.
+async fn talks_on(mut daemon: UnixStream) -> Duration {
+    let mut rest = Vec::new();
+    timeout(LONG, daemon.read_to_end(&mut rest))
+        .await
+        .expect("the daemon is told")
+        .unwrap();
+    let since = Instant::now();
+    while daemon.write_all(b"late\n").await.is_ok() {
+        assert!(since.elapsed() < LONG, "it is still heard");
+        sleep(Duration::from_millis(10)).await;
+    }
+    since.elapsed()
+}
+
+/// REQ-CON-003: half-close is not used. Once a client has ended, nothing the daemon says reaches
+/// it, and all is over within five seconds, though the daemon talks on and never closes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn req_con_003_nothing_is_carried_to_a_client_that_ended() {
+    let listening = Listening::begun(256);
+    let before = listening.descriptors();
+    let (mut client, daemon) = listening.opened().await;
+    client.shutdown().await.unwrap();
+    let talking = tokio::spawn(talks_on(daemon));
+    let mut said = Vec::new();
+    // Ended or broken off, as TLS has it.
+    let _ = timeout(Duration::from_secs(2), client.read_to_end(&mut said))
+        .await
+        .expect("the client is told");
+    assert!(said.is_empty(), "{said:?}");
+    let after = talking.await.unwrap();
+    // And one more, for a machine that is slow.
+    assert!(after < Duration::from_secs(6), "over after {after:?}");
+    listening.lets_go(before, Duration::from_secs(2)).await;
+}
+
+/// REQ-CON-001: likewise of standard input that has ended. A client waits five seconds for that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn req_con_001_nothing_is_carried_to_standard_output_once_the_input_ended() {
+    let at = TempDir::new().unwrap();
+    let path = at.path().join("daemon.sock");
+    let listener = UnixListener::bind(&path).unwrap();
+    let mut child = stdio(&format!("unix:{}", path.display()), None);
+    let (daemon, _) = listener.accept().await.unwrap();
+    let mut stdout = child.stdout.take().unwrap();
+    drop(child.stdin.take());
+    let talking = tokio::spawn(talks_on(daemon));
+    ends(&mut child, Duration::from_secs(5)).await;
+    let mut said = Vec::new();
+    stdout.read_to_end(&mut said).unwrap();
+    assert!(said.is_empty(), "{said:?}");
+    let after = talking.await.unwrap();
+    assert!(after < Duration::from_secs(5), "over after {after:?}");
+}
+
 /// REQ-CON-001, REQ-CON-003: a daemon killed amid a frame ends the carrier at both programs, once
 /// what there was of the frame has come.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

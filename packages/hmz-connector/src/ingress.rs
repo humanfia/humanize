@@ -67,6 +67,22 @@ const LOOKS: Duration = Duration::from_millis(250);
 /// How long an end that is still there may take over what is left once the other is gone.
 pub(crate) const PARTING: Duration = Duration::from_secs(5);
 
+/// How long an end that is told that no more comes may say nothing before it is taken to stay.
+const SILENCE: Duration = Duration::from_secs(1);
+
+/// Tells an end that no more comes, and reads away what it still says until it closes: closed
+/// over that, it could not say it, and would hear no more of what it was told before.
+pub(crate) async fn parts(mut reads: impl AsyncRead + Unpin, mut writes: impl AsyncWrite + Unpin) {
+    let reads_away = async {
+        let mut held = vec![0; 16 * 1024];
+        while let Ok(Ok(1..)) = timeout(SILENCE, reads.read(&mut held)).await {}
+    };
+    let _ = timeout(PARTING, async {
+        tokio::join!(writes.shutdown(), reads_away)
+    })
+    .await;
+}
+
 /// Until the other end of `stream` is found closed, though what it said last is still unread.
 async fn closed(stream: &UnixStream) {
     loop {
@@ -108,11 +124,13 @@ where
                     std::future::pending::<()>().await;
                 }
             };
-            return tokio::select! {
+            tokio::select! {
                 () = unheard(&mut client_read) => {}
                 () = stays => {}
-            };
+            }
+            return false;
         }
+        true
     };
 
     let outwards = async {
@@ -140,10 +158,15 @@ where
         matches!(timeout(PARTING, client_write.shutdown()).await, Ok(Ok(())))
     };
 
-    let told = tokio::select! {
-        () = inwards => false,
-        told = outwards => told,
+    let (heard, told) = tokio::select! {
+        heard = inwards => (heard, false),
+        told = outwards => (false, told),
     };
+    if heard {
+        drop((client_read, client_write));
+        parts(daemon_read, daemon_write).await;
+        return;
+    }
     drop((daemon_read, daemon_write));
     if told {
         let _ = timeout(PARTING, unheard(&mut client_read)).await;
@@ -197,14 +220,23 @@ mod tests {
         let (theirs, daemon) = UnixStream::pair().unwrap();
         tokio::spawn(splice_no_half_close(ours, theirs));
         let (mut hears, mut talks) = daemon.into_split();
-        tokio::spawn(async move { while talks.write_all(&[b'x'; 4096]).await.is_ok() {} });
+        // The daemon reads no more once it cannot say something, as its peers do.
+        let mut talking =
+            tokio::spawn(async move { while talks.write_all(&[b'x'; 4096]).await.is_ok() {} });
         tokio::spawn(async move { client.write_all(&[b'y'; SAID]).await });
         let (mut heard, mut held) = (0, vec![0; 16 * 1024]);
-        while let Ok(read @ 1..) = hears.read(&mut held).await {
+        loop {
+            let read = tokio::select! {
+                biased;
+                _ = &mut talking => break,
+                read = hears.read(&mut held) => read,
+            };
+            let Ok(read @ 1..) = read else { break };
             heard += read;
             // So that some of it always waits to be read.
             sleep(LOOKS / 250).await;
         }
+        talking.abort();
         assert_eq!(heard, SAID);
     }
 }

@@ -8,6 +8,7 @@ use tokio_util::sync::CancellationToken;
 use super::seat::{Live, Seat};
 use crate::seam::Failure;
 use crate::session::lock;
+use crate::trace::own::{self, Hosted};
 
 /// Why a turn past a limit that is not graceful is cut off.
 pub const SPENT: &str = "its budget is spent";
@@ -31,6 +32,8 @@ struct State {
     /// Words the round that begins next goes on with.
     steers: Vec<String>,
     running: Option<Running>,
+    /// The processes that attempt runs in, where its driver did not start them.
+    hosted: Vec<Hosted>,
     /// Whether any attempt of the round going was asked for: an agent has had its prompt.
     given: bool,
     /// What cuts the round going off, and why.
@@ -93,7 +96,22 @@ impl Flight {
     }
 
     pub fn runs(&self, running: Option<Running>) {
-        lock(&self.state).running = running;
+        let mut state = lock(&self.state);
+        state.running = running;
+        state.hosted.clear();
+    }
+
+    /// Counts a process its agent runs in among the run's programs, until the attempt it is told
+    /// for is answered; one told for another is none of it.
+    pub fn hosts(&self, turn_id: &str, pid: i32) {
+        let mut state = lock(&self.state);
+        let is_its = state
+            .running
+            .as_ref()
+            .is_some_and(|one| one.turn_id == turn_id);
+        if is_its && state.hosted.iter().all(|one| one.pid() != pid) {
+            state.hosted.extend(own::hosts(pid));
+        }
     }
 
     /// Notes that an agent has the prompt of the round going.
@@ -123,6 +141,24 @@ impl Flight {
     /// Notes an attempt of it, before it is asked for.
     pub fn attempts(&self, turn_id: &str) {
         lock(&self.attempts).insert(turn_id.to_owned());
+    }
+
+    /// Notes that one begins from nothing, which nothing was tried in.
+    pub fn restarts(&self, conversation: &Seat) {
+        lock(&self.tried).retain(|one| !std::ptr::eq(&raw const **one, conversation));
+    }
+
+    /// Takes an attempt back that its driver sent nobody, as there was no conversation to send it
+    /// in.
+    pub fn takes_back(&self, turn_id: &str) {
+        let is_first = {
+            let mut attempts = lock(&self.attempts);
+            attempts.remove(turn_id);
+            attempts.is_empty()
+        };
+        if is_first {
+            lock(&self.state).given = false;
+        }
     }
 
     /// What it fails with where its conversation is lost: whether any attempt of it was asked for

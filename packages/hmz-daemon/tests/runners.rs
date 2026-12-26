@@ -4,6 +4,7 @@
 mod common;
 
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -59,6 +60,38 @@ impl Home {
             .map(|one| one.path())
             .filter(|one| one.extension().is_some_and(|kind| kind == "json"))
             .collect()
+    }
+
+    /// The lock of the record of a runner of the workspace, whose directory is made for it.
+    fn lock(&self, slot: &str) -> PathBuf {
+        let hosts = self.env.runtime().join("hmz/hosts");
+        let private = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+        std::fs::create_dir_all(&hosts).unwrap();
+        std::fs::set_permissions(&hosts, private).unwrap();
+        let key = sha2::Sha256::digest(format!("{}\0{slot}", self.workspace()));
+        hosts.join(format!("{}.json.lock", hex::encode(&key[..8])))
+    }
+
+    /// The state each record says, every one as runner-record.schema.json has it.
+    fn stated(&self) -> Vec<Value> {
+        let schema = include_str!("../../../protocol/daemon/schemas/runner-record.schema.json");
+        let schema: Value = serde_json::from_str(schema).unwrap();
+        let schema = jsonschema::validator_for(&schema).unwrap();
+        let mut stated: Vec<Value> = self
+            .records()
+            .iter()
+            .map(|at| {
+                let text = std::fs::read_to_string(at).unwrap();
+                let said: Value = serde_json::from_str(&text).unwrap();
+                assert!(schema.is_valid(&said), "{text}");
+                let mode = std::fs::metadata(at).unwrap().permissions().mode();
+                assert_eq!(mode & 0o777, 0o600);
+                assert_eq!(said["workspace"], json!(self.workspace()));
+                json!([said["slot"], said["pid"], said["state"], said["status"]])
+            })
+            .collect();
+        stated.sort_by_key(ToString::to_string);
+        stated
     }
 
     fn restarts(&mut self) {
@@ -341,6 +374,89 @@ fn req_daemon_025_one_runner_is_started_however_many_ask() {
     assert_eq!(home.records().len(), 1);
 }
 
+/// REQ-DAEMON-025: a host opened while the last runner there still holds its record, on its way
+/// out, is answered with a runner started once that let go.
+#[test]
+fn req_daemon_025_a_runner_on_its_way_out_is_waited_out() {
+    let home = Home::new();
+    let workspace = home.workspace();
+    let going = std::fs::File::create(home.lock("")).unwrap();
+    going.lock().unwrap();
+    let mut client = home.client();
+    let opens = std::thread::spawn(move || {
+        client.does("hosts.open", json!({ "workspace": workspace }))["pid"].clone()
+    });
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(!opens.is_finished(), "it is held still");
+    assert!(home.records().is_empty());
+    drop(going);
+    assert!(opens.join().unwrap().is_u64());
+    assert_eq!(home.records().len(), 1);
+}
+
+/// REQ-DAEMON-025: a runner that finds its record held, which it was not as it was started, ends;
+/// whoever opened its host is answered with another, started once that let go.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_daemon_025_a_runner_that_finds_its_record_held_is_started_again() {
+    let home = Home::new();
+    let daemon = home.daemon.as_ref().unwrap().0.id();
+    let refused = || {
+        let log = home.env.runtime().join("hmz/daemon.log");
+        let log = std::fs::read_to_string(log).unwrap_or_default();
+        log.contains(" is held by pid ")
+    };
+    // The record is to be taken after the daemon looked and before its runner does: tried until
+    // it once is.
+    for nth in 0..50 {
+        let slot = format!("exec:{nth:012x}");
+        let held = std::fs::File::create(home.lock(&slot)).unwrap();
+        let (mut client, workspace) = (home.client(), home.workspace());
+        let opens = std::thread::spawn(move || {
+            let of = json!({"workspace": workspace, "slot": slot});
+            client.does("hosts.open", of)["pid"].clone()
+        });
+        let over = Instant::now() + Duration::from_secs(20);
+        let runner = loop {
+            assert!(Instant::now() < over, "no runner is started");
+            if let Some(one) = runner_of(daemon, nth) {
+                break one;
+            }
+        };
+        signals(runner, nix::sys::signal::Signal::SIGSTOP);
+        let took = held.try_lock().is_ok();
+        signals(runner, nix::sys::signal::Signal::SIGCONT);
+        if took {
+            waits("a runner that finds its record held", refused);
+            assert!(!opens.is_finished(), "it is held still");
+        }
+        drop(held);
+        let pid = opens.join().unwrap();
+        if took {
+            assert!(pid.is_i64() && pid != json!(runner));
+            return;
+        }
+    }
+    panic!("no record was taken in time");
+}
+
+/// The runner of an `exec:` slot that a daemon started, once it is one.
+#[cfg(target_os = "linux")]
+fn runner_of(daemon: u32, nth: u32) -> Option<i64> {
+    let slot = format!("\0exec:{nth:012x}\0");
+    let tasks = std::fs::read_dir(format!("/proc/{daemon}/task")).unwrap();
+    let children = tasks
+        .flatten()
+        .map(|one| std::fs::read_to_string(one.path().join("children")).unwrap_or_default())
+        .collect::<String>();
+    let mut children = children.split_whitespace();
+    let found = children.find(|one| {
+        let line = std::fs::read(format!("/proc/{one}/cmdline")).unwrap_or_default();
+        String::from_utf8_lossy(&line).contains(&slot)
+    });
+    found?.parse().ok()
+}
+
 /// REQ-DAEMON-025: every answer about a host with nothing going, and of one no longer there.
 #[test]
 fn req_daemon_025_what_is_said_of_a_host() {
@@ -479,6 +595,20 @@ fn req_daemon_019_the_order_of_attaching() {
         )
     };
     let (epoch, records, live) = arrives(json!({}));
+    // The answer comes before anything of the subscription it names.
+    for _ in 0..5 {
+        let mut raw = home.client();
+        let asked = json!({
+            "jsonrpc": "2.0", "id": "first", "method": "epic.attach", "params": at(json!({})),
+        });
+        raw.send_raw(&asked.to_string());
+        let said = raw.read_json();
+        assert_eq!(said["id"], "first", "{said}");
+        let sub = said["result"]["sub"].clone();
+        let said = raw.read_json();
+        assert_eq!(said["params"]["sub"], sub, "{said}");
+        assert_eq!(said["params"]["message"]["type"], "welcome", "{said}");
+    }
     let numbered = seqs(&records);
     assert_eq!(
         numbered,
@@ -536,13 +666,19 @@ fn req_daemon_020_a_client_that_stops_reading() {
     )
     .unwrap();
     let at = json!({"workspace": home.workspace()});
-    let (mut reads, mut idles) = (home.client(), home.client());
-    let slow = idles.does("epic.attach", at.clone())["sub"].clone();
-    let sub = reads.does("epic.attach", at.clone())["sub"].clone();
+    let (mut reads, mut idles, mut late) = (home.client(), home.client(), home.client());
+    let attaches = |by: &mut RpcClient| by.does("epic.attach", at.clone())["sub"].clone();
+    let behind = attaches(&mut late);
+    let slow = [attaches(&mut idles), attaches(&mut idles)];
+    let sub = attaches(&mut reads);
     let tags = tag.lock().unwrap().clone();
+    // Answered all the same, however much of the rest is let go of.
+    let kept = json!({"jsonrpc": "2.0", "id": "kept", "method": "rpc.discover"});
+    idles.send_raw(&kept.to_string());
     let text = "x".repeat(1 << 20);
     for seq in 1..=80 {
-        for tag in &tags {
+        // What waits for `late` stays under the limit.
+        for tag in &tags[usize::from(seq > 60)..] {
             let said = json!({"type": "printed", "seq": seq, "text": text});
             _runner.tells(tag, said);
         }
@@ -550,17 +686,33 @@ fn req_daemon_020_a_client_that_stops_reading() {
         let said = until(&mut reads, &sub, is("printed"));
         assert_eq!(said.last().unwrap()["seq"], json!(seq));
     }
-    let said = until(&mut idles, &slow, is("gone"));
-    let gone = said.last().unwrap();
-    assert_eq!(gone["why"], json!("too far behind; attach again"));
-    assert!(said.len() < 80, "{}", said.len());
-    // Its answers still arrive, and it attaches again.
-    idles.does("epic.attach", at);
-    refused(
-        &idles.call("epic.status", json!({"sub": slow})),
-        410,
-        &format!("There is no subscription {}.", slow.as_str().unwrap()),
-    );
+    let said = until(&mut late, &behind, |one| {
+        one["type"] == "gone" || one["seq"] == 60
+    });
+    let printed = said.iter().filter(|one| one["type"] == "printed");
+    assert_eq!(printed.count(), 60, "it was let go of before its time");
+    let (mut gone, mut answered, mut heard) = (Vec::new(), false, 0);
+    while gone.len() < slow.len() || !answered {
+        let mut said = idles.read_json();
+        answered |= said["id"] == "kept";
+        heard += 1;
+        let said = said["params"].take();
+        if said["message"]["type"] == "gone" {
+            assert_eq!(said["message"]["why"], "too far behind; attach again");
+            gone.push(said["sub"].clone());
+        }
+    }
+    assert!(slow.iter().all(|one| gone.contains(one)), "{gone:?}");
+    assert!(heard < 80, "{heard}");
+    // It attaches again.
+    attaches(&mut idles);
+    for one in &slow {
+        refused(
+            &idles.call("epic.status", json!({"sub": one})),
+            410,
+            &format!("There is no subscription {}.", one.as_str().unwrap()),
+        );
+    }
 }
 
 /// REQ-DAEMON-025: a second runner is refused, and the first keeps its host.
@@ -761,21 +913,24 @@ fn req_daemon_026_a_runner_is_killed() {
     assert_ne!(again["pid"], json!(pid));
 }
 
-/// REQ-DAEMON-026: what a runner left while no daemon ran is found by the next.
+/// REQ-DAEMON-026, INV-DAEMON-002: what a runner left while no daemon ran is found by the next.
 #[test]
 fn req_daemon_026_a_runner_ends_while_no_daemon_runs() {
     let mut home = Home::new();
     let mut client = home.client();
     let workspace = home.workspace();
-    let slots = [json!(""), json!("exec:")].map(|slot| {
+    let slots = [json!(""), json!("exec:0a1b")].map(|slot| {
         let at = json!({"workspace": workspace, "slot": slot});
         client.does("hosts.open", at)["pid"].as_i64().unwrap()
     });
+    let runs = |at: usize, slot: &str| json!([slot, slots[at], "running", null]);
+    assert_eq!(home.stated(), [runs(0, ""), runs(1, "exec:0a1b")]);
     home.daemon.take();
     let ended = nix::unistd::Pid::from_raw(slots[0] as i32);
     nix::sys::signal::kill(ended, nix::sys::signal::Signal::SIGTERM).unwrap();
     waits("its end", || nix::sys::signal::kill(ended, None).is_err());
-    assert_eq!(home.records().len(), 2);
+    let left = json!(["", slots[0], "ended", 0]);
+    assert_eq!(home.stated(), [left, runs(1, "exec:0a1b")]);
     home.restarts();
     let mut client = home.client();
     waits("the other's dialling", || {
@@ -1332,4 +1487,171 @@ fn req_daemon_019_figures_price_each_request_as_it_was_served() {
     assert_eq!(spent_on(&said, 2), free);
     let bill = said["tally"][1].as_str().unwrap();
     assert!(bill.starts_with("$35.06") && !bill.contains('+'), "{said}");
+}
+
+/// A home whose workspace is a repository, with a run in it going that nothing works in, and how
+/// to ask to rewind it.
+struct Rewound {
+    home: Home,
+    client: RpcClient,
+    asks: Value,
+}
+
+impl Rewound {
+    fn new() -> Self {
+        let home = Home::with_double();
+        let work = &home.env.workspace;
+        for args in [
+            &["init", "-q"][..],
+            &[
+                "-c",
+                "user.name=A",
+                "-c",
+                "user.email=a@example.com",
+                "commit",
+                "-qm",
+                "a",
+                "--allow-empty",
+            ],
+        ] {
+            let mut git = std::process::Command::new("git");
+            let ran = git.args(args).current_dir(work).status();
+            assert!(ran.unwrap().success(), "{args:?}");
+        }
+        let mut client = home.client();
+        let at = json!({"workspace": home.workspace()});
+        let sub = client.does("epic.attach", at)["sub"].clone();
+        let given = common::flows::tasked(&home.env, &sub, "wait");
+        client.does("epic.start", given);
+        common::flows::waits(&home.env);
+        let envs = until(&mut client, &sub, |one| {
+            one["type"] == "envs" && one["envs"].as_array().is_some_and(|some| !some.is_empty())
+        });
+        let env = envs.last().unwrap()["envs"][0]["id"].clone();
+        let asks = json!({"sub": sub, "env": env, "ref": "HEAD"});
+        Self { home, client, asks }
+    }
+
+    fn asks(&mut self) -> Value {
+        let patient = Some(Duration::from_secs(20));
+        self.client
+            .reader
+            .get_ref()
+            .set_read_timeout(patient)
+            .unwrap();
+        self.client.call("env.git.rewind", self.asks.clone())
+    }
+}
+
+/// REQ-DAEMON-034: another host has its turns wait for a rewind, and is let go on after; and one
+/// that does not say whether a turn of its is open there counts as one that has.
+#[test]
+fn req_daemon_034_every_other_host_is_asked_before_a_rewind() {
+    let mut rewound = Rewound::new();
+    let workspace = rewound.home.workspace();
+    let pid = std::process::id();
+    assert_eq!(rewound.asks()["result"], json!({}));
+
+    let working = Arc::new(Mutex::new(json!([])));
+    let says = working.clone();
+    let idles = idle(json!({}));
+    let answers: Answers = Box::new(move |played, method, params| match method {
+        "hold" => Some(json!({ "working": *says.lock().unwrap() })),
+        _ => idles(played, method, params),
+    });
+    let said = hello(&rewound.home, "exec:01", json!({}));
+    let runner = Played::dials(&rewound.home, "runner", said, answers).unwrap();
+    assert_eq!(rewound.asks()["result"], json!({}));
+    let held = runner.was_asked("hold").unwrap();
+    assert_eq!(
+        held["on"],
+        json!({"driver": "local", "provider": "", "target": null})
+    );
+    waits("the host let go on", || {
+        runner.was_asked("unhold").is_some()
+    });
+    assert_eq!(runner.was_asked("unhold").unwrap()["hold"], held["hold"]);
+
+    *working.lock().unwrap() = json!([{"role": "scribe", "workdir": workspace}]);
+    let why = "scribe is working here; stop it first";
+    refused(&rewound.asks(), 409, why);
+    *working.lock().unwrap() = json!([{"role": "scribe", "workdir": "/"}]);
+    assert_eq!(rewound.asks()["result"], json!({}));
+    runner.hangs_up();
+
+    // One that does not answer.
+    let said = hello(&rewound.home, "exec:02", json!({}));
+    let runner = Played::dials(&rewound.home, "runner", said, Box::new(|_, _, _| None)).unwrap();
+    let why = format!(
+        "The host of {workspace} (pid {pid}) does not answer, so whether a turn of its is open \
+         here is not known, and nothing is rewound."
+    );
+    refused(&rewound.asks(), 409, &why);
+    waits("the host let go on", || {
+        runner.was_asked("unhold").is_some()
+    });
+    runner.hangs_up();
+}
+
+/// REQ-DAEMON-034: a host of an earlier release, which cannot say where its turns are, counts as
+/// one with a turn open there for as long as it runs something.
+#[test]
+fn req_daemon_034_an_earlier_host_counts_while_it_runs_something() {
+    let mut rewound = Rewound::new();
+    for (n, status, is_working) in [
+        (1, json!({}), false),
+        (2, json!({"state": "running"}), true),
+        (3, json!({"state": "stopping"}), true),
+        (4, json!({"state": "running", "turn": "running"}), true),
+        (5, json!({"state": "running", "turn": "done"}), false),
+    ] {
+        let stream = UnixStream::connect(rewound.home.env.sock()).unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut writer = stream.try_clone().unwrap();
+        let mut says = move |said: Value| {
+            let _ = writer.write_all(format!("{said}\n").as_bytes());
+        };
+        let client = json!({"protocol": PROTOCOL, "client": {"name": "old", "kind": "runner"}});
+        let slot = format!("exec:0{n}");
+        let own = hello(&rewound.home, &slot, json!({"version": "0.0.1"}));
+        for (id, method, params) in [(1, "session.hello", client), (2, "runners.hello", own)] {
+            says(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            assert!(!line.contains("\"error\""), "{line}");
+        }
+        let plays = std::thread::spawn(move || {
+            for line in reader.lines() {
+                let Ok(line) = line else { return };
+                let said: Value = serde_json::from_str(&line).unwrap();
+                let Some(id) = said.get("id").filter(|_| said["method"].is_string()) else {
+                    continue;
+                };
+                let mut answer = json!({"jsonrpc": "2.0", "id": id});
+                if said["method"] == "status" {
+                    answer["result"] = json!({"state": "idle"});
+                    for (key, one) in status.as_object().unwrap() {
+                        answer["result"][key] = one.clone();
+                    }
+                } else {
+                    let why = json!({"code": -32601, "message": "There is no such method."});
+                    answer["error"] = why;
+                }
+                says(answer);
+            }
+        });
+        if is_working {
+            let why = format!(
+                "The host of {} (pid {}) runs an earlier release of hmz, which cannot tell \
+                 whether a turn of its is open here; rewind once what it runs has ended.",
+                rewound.home.workspace(),
+                std::process::id()
+            );
+            refused(&rewound.asks(), 409, &why);
+        } else {
+            assert_eq!(rewound.asks()["result"], json!({}), "{n}");
+        }
+        stream.shutdown(std::net::Shutdown::Both).unwrap();
+        plays.join().unwrap();
+    }
 }

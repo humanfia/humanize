@@ -8,7 +8,8 @@ import subprocess
 import time
 from typing import TYPE_CHECKING
 
-from records import Record, began
+from records import Record, began, journal
+from sides import Side
 
 from . import case
 from .chat import AGENT, standin
@@ -18,10 +19,8 @@ from .runs import DONE, ONE, SPENT, TWO
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from sides import Side
-
 GIT = {
-    r"/calls/\d+/found/.*manifest.json/(python|machine)": "who made it, which is no Python",
+    r"/calls/\d+/found/.*manifest.json/(said/)?(python|machine)": "who made it, which is no Python",
     r"/files/.*/manifest\.json/text": "the same, as it is kept",
 }
 #: How an epic is told of and kept, which the cases of `epic` hold both to.
@@ -87,10 +86,11 @@ def target(name: str, url: Path | str, more: str = "") -> str:
     return f'[[backup.targets]]\nname = "{name}"\nurl = "{url}"\n{more}'
 
 
-def went(epic: Record, many: int) -> None:
-    """Waits for so many backups of an epic to have gone some way."""
+def went(epic: Path, many: int) -> None:
+    """Waits for so many backups of an epic, or a chat, to have gone some way."""
     until = time.monotonic() + 30
-    while (epic.at / epic.own).read_text().count('"backed"') < many:
+    own = epic / ("chat.jsonl" if "chats" in epic.parts else "epic.jsonl")
+    while own.read_text().count('"backed"') < many:
         assert time.monotonic() < until
         time.sleep(0.05)
 
@@ -111,10 +111,10 @@ def kept(on: Side) -> None:
     chat = Record(on, TWO, began(on, kind="chat", flow=""), DONE, chat=True)
     client = on.start()
     client.call("runs.backup", name=ONE)
-    went(epic, 1)
+    went(epic.at, 1)
     # Nothing has changed but how it was backed up: no commit is made of that.
     client.call("runs.backup", name=ONE, to=["own", "own"])
-    went(epic, 2)
+    went(epic.at, 2)
     client.call("runs.backup", name=ONE, to=[])
     client.call("runs.backup", name=ONE, to=["no", "own", "none"])
     client.call("runs.backup", name=ONE, to=[1])
@@ -191,3 +191,134 @@ def none_set(on: Side) -> None:
     client.call("backups.epics", target="own")
     client.call("backups.pull", target="own", key="a/b/c")
     assert epic.at.is_dir()
+
+
+def holds(at: Path) -> dict[str, object]:
+    """All a repository holds: what was committed, and each file with its mode."""
+    found = {}
+    for one in git(at, "ls-tree", "-r", "-z", "main").split("\0")[:-1]:
+        mode, _, name = one.partition(" ")
+        name = name.partition("\t")[2]
+        text = git(at, "show", f"main:{name}")
+        manifest = name.endswith("manifest.json")
+        found[name] = {"mode": mode, "said": json.loads(text) if manifest else text}
+    log = git(at, "log", "--format=%s|%an|%ae|%cn", "main").splitlines()
+    return {"commits": log, "files": found}
+
+
+def modes(epic: Path) -> dict[str, str]:
+    """An epic's directory and all under it, each with its mode."""
+    return {
+        str(at.relative_to(epic)): oct(at.stat().st_mode & 0o777)
+        for at in (epic, *sorted(epic.rglob("*")))
+    }
+
+
+def whole(on: Side) -> list[Record]:
+    """An epic with a file of each kind an epic keeps, and a chat."""
+    session = {
+        "event": "opened", "at": "2026-01-02T00:00:01.000Z", "agent": "builder",
+        "backend": "claude", "provider": "work", "session": "s1", "name": "builder-claude@work-s1",
+        "where": "sessions/claude@work",
+    }  # fmt: skip
+    called = "epic.inner.1.jsonl"
+    epic = Record(on, ONE, began(on, resumable=True, backup=["own"]), session)
+    log = epic.holds(
+        "sessions/claude@work/projects/p/s1.jsonl", b'{"a": 1}\r\n\xff\n{"b"'
+    )
+    log.chmod(0o755)
+    epic.holds("sessions/claude@work/projects/p/s1/subagents/a \u00e9.jsonl", "{}\n")
+    epic.holds("sessions/claude@work/projects/p/other.jsonl", "of no session\n")
+    epic.holds("sessions/claude@work/.credentials.json", "never carried")
+    epic.holds("resume.jsonl", journal(None, 1, {"a": "\u4e2d"}))
+    epic.holds("profile.jsonl", json.dumps({"argv": ["x"]}) + "\n")
+    epic.holds("flow-profile.jsonl", "")
+    epic.holds("traces/t.trace.json", json.dumps({"traceEvents": []}))
+    epic.holds("host.log", "never carried")
+    epic.registers("out.txt", b"made")
+    epic.says(
+        {"event": "called", "at": "2026-01-02T00:00:02.000Z", "flow": "inner", "task": "t",
+         "epic": called},
+        {"event": "returned", "at": "2026-01-02T00:00:03.000Z", "epic": called, "how": "done"},
+        SPENT, DONE,
+    )  # fmt: skip
+    epic.says(began(on, flow="inner"), DONE, record=called)
+    opened = session | {"where": "sessions/claude", "provider": ""}
+    chat = Record(on, TWO, began(on, kind="chat", flow=""), opened, chat=True)
+    chat.holds("sessions/claude/projects/p/s1.jsonl", "{}\n")
+    chat.says(DONE)
+    return [epic, chat]
+
+
+@case(drives=True, differs=GIT, unrecorded="needs both daemons")
+def shared(on: Side) -> None:
+    """Each daemon goes on with the repository, the clone and the home the other left, and back."""
+    own = repository(on, "own.git")
+    on.settings(target("own", own))
+    kept = whole(on)
+    client = on.start()
+
+    def backs_up(what: str) -> int:
+        """Backs both up, and says what that left: how many commits it made."""
+        had = made()
+        for one in kept:
+            many = (one.at / one.own).read_text().count('"backed"')
+            if one.own == "chat.jsonl":
+                client.call("chat.backup", chat=one.at.name, to=["own"])
+            else:
+                client.call("runs.backup", name=one.at.name, to=["own"])
+            went(one.at, many + 1)
+        on.says(what, holds(own))
+        return made() - had
+
+    def made() -> int:
+        return int(git(own, "rev-list", "--count", "--all"))
+
+    backs_up("first")
+    for turn in ("other", "back"):
+        client = on.swaps()
+        client.call("backups.epics", target="own")
+        # What has not changed is no commit, whichever daemon made the last.
+        assert backs_up(f"{turn}: unchanged") == 0
+        for one in kept:
+            one.says(SPENT)
+        assert backs_up(f"{turn}: changed") == len(kept)
+        stored = client.call("backups.epics", target="own")["epics"]
+        keys = {there["epic"]: there["key"] for there in stored}
+        for one in kept:
+            key = keys[one.at.name]
+            client.call("backups.pull", target="own", key=key)
+            shutil.rmtree(one.at)
+            said = client.call("backups.pull", target="own", key=key)
+            assert "error" not in said, said
+            client.call("runs.get", name=one.at.name)
+            client.call("chat.get", chat=one.at.name)
+            on.says("modes", modes(one.at))
+        backs_up(f"{turn}: brought in")
+
+
+@case(drives=True, unrecorded="needs both daemons")
+def together(on: Side) -> None:
+    """Two daemons, one of each, back up to one repository, and nothing of either is lost.
+
+    One of each at a time: a push that came second is made again, and only once.
+    """
+    own = repository(on, "own.git")
+    names = [f"2026010{n}T000000.000Z-aaaaaa" for n in range(1, 7)]
+    with Side("rust" if on.side == "python" else "python") as other:
+        both = []
+        for side in (on, other):
+            side.settings(target("own", own))
+            both.append((side, side.start()))
+        for name in names:
+            made = [Record(side, name, began(side), SPENT, DONE) for side, _ in both]
+            for _, client in both:
+                client.call("runs.backup", name=name, to=["own"])
+            for one in made:
+                went(one.at, 1)
+                last = json.loads((one.at / one.own).read_text().splitlines()[-1])
+                assert last["ok"], last
+    kept = git(own, "ls-tree", "-r", "--name-only", "main").split()
+    assert sum(one.endswith("/epic.jsonl") for one in kept) == 2 * len(names)
+    assert int(git(own, "rev-list", "--count", "main")) == 2 * len(names)
+    git(own, "fsck", "--strict")
