@@ -144,7 +144,7 @@ const ENTRIES: [&str; 7] = [
 ];
 
 /// One case, given no longer than a minute: one that hangs fails, and holds up nobody.
-async fn limited<T>(case: impl Future<Output = T>) -> T {
+pub async fn limited<T>(case: impl Future<Output = T>) -> T {
     let ran = tokio::time::timeout(Duration::from_secs(60), case).await;
     ran.expect("it ends within 60 s")
 }
@@ -153,18 +153,17 @@ fn agent(turns: Vec<Takes>) -> Arc<FakeAgent> {
     FakeAgent::serving("Fake1", &["steering", "fork-in-place"], turns)
 }
 
-/// An epic of one of the flows above, declared and its params written by the worker itself, on
-/// the interpreter of this repository.
-async fn bench(entry: &str, takes: Vec<Takes>) -> Bench {
-    let mut bench = Bench::with(json!({}), agent(takes));
+/// Makes the flow of a bench a package of a source, run by the worker Humanize brings on the
+/// interpreter of this repository, with records made as the daemon makes them.
+pub fn packs(bench: &mut Bench, source: &str, entries: &[&str], entry: &str) -> Declaring {
     let at = bench.launch.flow.at.clone();
     let mut manifest =
         "format = \"1\"\ntype = \"flow\"\nid = \"demo\"\nname = \"demo\"\n".to_owned();
-    for one in ENTRIES {
+    for one in entries {
         manifest += &format!("[entries.{one}]\nfunction = \"__init__:{one}\"\n");
     }
     std::fs::write(at.join("hmz.toml"), manifest).unwrap();
-    std::fs::write(at.join("__init__.py"), FLOW).unwrap();
+    std::fs::write(at.join("__init__.py"), source).unwrap();
     let python = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.venv/bin/python");
     assert!(
         Path::new(python).exists(),
@@ -173,12 +172,19 @@ async fn bench(entry: &str, takes: Vec<Takes>) -> Bench {
     let command = [python, "-Pm", "hmz.flows.worker"];
     bench.launch.flow.exec = Some(command.map(str::to_owned).into());
     entry.clone_into(&mut bench.launch.flow.entry);
-    let declaring = Declaring {
+    bench.records = Some(Arc::new(Making(bench.places())));
+    Declaring {
         places: bench.places(),
         flows: bench.installed.clone(),
         workspace: bench.launch.workspace.clone(),
         clock: Arc::new(SystemClock),
-    };
+    }
+}
+
+/// An epic of one of the flows above, declared and its params written by the worker itself.
+async fn bench(entry: &str, takes: Vec<Takes>) -> Bench {
+    let mut bench = Bench::with(json!({}), agent(takes));
+    let declaring = packs(&mut bench, FLOW, &ENTRIES, entry);
     bench.launch.spec = declaring.describe(&bench.launch.flow).await.unwrap();
     let given = match entry {
         "main" => json!({"size": 5}),
@@ -191,11 +197,10 @@ async fn bench(entry: &str, takes: Vec<Takes>) -> Bench {
     if entry != "blocks" && entry != "raises" {
         bench.launch.agents = vec![("coder".into(), vec!["fake/model".into()])];
     }
-    bench.records = Some(Arc::new(Making(bench.places())));
     bench
 }
 
-fn printed(bench: &Bench) -> Vec<String> {
+pub fn printed(bench: &Bench) -> Vec<String> {
     let all = bench.told.all().into_iter();
     all.filter(|one| one.0 == "printed")
         .map(|one| one.1)
@@ -203,7 +208,7 @@ fn printed(bench: &Bench) -> Vec<String> {
 }
 
 /// How the record of an epic says it ended, and the class it names.
-fn ended(at: &Path) -> [Value; 2] {
+pub fn ended(at: &Path) -> [Value; 2] {
     let all = events(&journal(at));
     let last = all.into_iter().rfind(|one| one["event"] == "ended");
     let last = last.expect("it says how it ended");
