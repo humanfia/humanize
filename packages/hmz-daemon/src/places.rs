@@ -341,6 +341,10 @@ fn write_beside(at: &Path, bytes: &[u8], mode: u32) -> Result<()> {
 
 /// Exclusive advisory `flock(2)` guard.
 pub struct FileLock {
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(dead_code, reason = "the lock is held for as long as it is open")
+    )]
     file: File,
 }
 

@@ -318,6 +318,11 @@ impl Host {
         state.held.get(&shown)?.driven.running().at()
     }
 
+    /// Moves on when [`Host::record`] may be another, and at whatever else a wait may be on.
+    pub fn changes(&self) -> watch::Receiver<u64> {
+        lock(&self.state).spoke.subscribe()
+    }
+
     /// Does what one frontend asked, and answers it.
     pub async fn asked(self: &Arc<Self>, client: &str, said: Map<String, Value>) -> Done {
         let does = said.get("do").and_then(Value::as_str).unwrap_or("");
@@ -405,11 +410,11 @@ impl Host {
                 state.closed = true;
                 state.wakes();
             }
-            state.asides.lets_go(None);
+            let sides = state.asides.ends();
             let until = *state
                 .letting_go
                 .get_or_insert_with(|| Instant::now() + LETTING_GO);
-            (runs, until, state.asides.closed())
+            (runs, until, sides)
         };
         for one in runs {
             one.force();

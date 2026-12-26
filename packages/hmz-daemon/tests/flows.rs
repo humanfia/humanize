@@ -2548,6 +2548,90 @@ async fn one_clone_is_made_for_two_at_once() {
     assert_eq!(clones, 1, "{asked}");
 }
 
+/// REQ-DAEMON-047: a flow of a repository nothing protects on its way here is refused by the
+/// scheme that names it, and nothing is asked of its host.
+#[tokio::test]
+async fn req_daemon_047_a_flow_over_a_connection_nothing_protects_is_refused() {
+    let served = Served::new();
+    let host = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    host.set_nonblocking(true).unwrap();
+    let at = host.local_addr().unwrap();
+    for (scheme, as_read) in [("http", "http"), ("git", "git"), ("HTTP", "http")] {
+        let named = format!("git+{scheme}://me:key@{at}/r@v1#sub");
+        let refused = format!(
+            "'git+{scheme}://***@{at}/r@v1#sub': git+{as_read} is refused, as nothing protects \
+             it on the way: git+https, git+ssh or git+file"
+        );
+        let found = served.finds(&named, None).await.unwrap_err();
+        assert_eq!(found, ("FlowRefError".to_owned(), refused.clone()));
+        let workspace = &served.home.env.workspace;
+        let said = json!({ "flow": named });
+        let checked = served
+            .serving
+            .checked(workspace, said.as_object().unwrap(), &*served.admits)
+            .await;
+        assert_eq!(why(checked), (400, refused));
+    }
+    let nobody = host.accept().unwrap_err().kind();
+    assert_eq!(nobody, std::io::ErrorKind::WouldBlock);
+}
+
+/// REQ-DAEMON-047: a flow of a repository over ssh is fetched with what the user's own git would
+/// reach it by: the agent that holds the key, the proxies, and the certificates that are trusted.
+#[tokio::test]
+async fn req_daemon_047_a_named_flow_is_fetched_as_the_user_reaches_it() {
+    // Run again by itself, as what this process is told is what is asked about.
+    const NAME: &str = "req_daemon_047_a_named_flow_is_fetched_as_the_user_reaches_it";
+    const TOLD: [&str; 7] = [
+        "SSH_AUTH_SOCK",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+    ];
+    let Some(told) = std::env::var_os("SSH_TOLD") else {
+        let root = tempfile::tempdir().unwrap();
+        let (ssh, told) = (root.path().join("ssh"), root.path().join("told"));
+        // The host is this one: what git would have run there is run here.
+        let said = format!(
+            "#!/bin/sh\nenv > '{}'\nfor asked; do :; done\nexec sh -c \"$asked\"\n",
+            told.display()
+        );
+        writes(&ssh, &said);
+        fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut again = Command::new(std::env::current_exe().unwrap());
+        again.args(["--exact", NAME]).env("SSH_TOLD", &told);
+        again.env("GIT_SSH_COMMAND", &ssh);
+        again.env("OF_THE_USERS_OWN", "x");
+        for name in TOLD {
+            again.env(name, format!("/of/{name}"));
+        }
+        let done = again.output().unwrap();
+        let said = String::from_utf8_lossy(&done.stdout);
+        assert!(done.status.success() && said.contains("1 passed"), "{said}");
+        return;
+    };
+    let served = Served::new();
+    let repository = served.home.env.tmp.path().join("repository");
+    flow(&repository, "far", &[("main", "")]);
+    git(&repository, &["init", "-q", "-b", "main"]);
+    git(&repository, &["add", "."]);
+    git(&repository, &["commit", "-qm", "one"]);
+    let named = format!("git+ssh://git@host.example{}", repository.display());
+    let found = served.finds(&named, None).await.unwrap();
+    assert_eq!(found.entry, "main");
+    let told = fs::read_to_string(told).unwrap();
+    let told: Vec<&str> = told.lines().collect();
+    let missing: Vec<&str> = TOLD
+        .into_iter()
+        .filter(|name| !told.contains(&format!("{name}=/of/{name}").as_str()))
+        .collect();
+    assert!(missing.is_empty(), "{missing:?}");
+    assert!(!told.iter().any(|one| one.starts_with("OF_THE_USERS_OWN")));
+}
+
 /// REQ-DAEMON-014: a commit says what a flow of it is, so a link out of its checkout is no flow.
 #[tokio::test]
 async fn a_link_out_of_a_checkout_is_no_flow_of_it() {
