@@ -129,7 +129,11 @@ impl reach::Nous for Reading {
         let root = reads(&self.known, root).unwrap_or_else(|| root.to_owned());
         let landed = lock(&picked.0).clone();
         let walk = Walk::new(&root, self.book.clone(), self.means.clone(), landed);
-        Ok(Box::new(Turn::new(self.means.clone(), walk, picked.clone())))
+        Ok(Box::new(Turn::new(
+            self.means.clone(),
+            walk,
+            picked.clone(),
+        )))
     }
 
     fn routes(&self, root: &str) -> Result<Vec<Route>, Failure> {

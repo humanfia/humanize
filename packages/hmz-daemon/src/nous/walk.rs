@@ -47,7 +47,10 @@ pub struct Run {
 pub enum Next {
     Run(Run),
     /// A wait before a virtual nous is walked again.
-    Wait { lasting: Duration, again: Again },
+    Wait {
+        lasting: Duration,
+        again: Again,
+    },
 }
 
 /// What a walk hands whoever carries it out, and is handed back.
