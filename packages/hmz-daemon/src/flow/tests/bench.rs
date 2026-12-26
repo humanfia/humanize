@@ -16,7 +16,7 @@ use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::agent::Opening;
 use crate::seam::fake::{FakeAgent, FakeClock, FakeOutworlder, FakeRecord, Heard};
-use crate::seam::flow::{Engine, Found, Launch};
+use crate::seam::flow::{Admitted, Engine, Found, Launch};
 use crate::seam::money::Budget;
 use crate::seam::reach::{Controller, Parts};
 use crate::seam::run::{Outcome, Running};
@@ -128,6 +128,7 @@ impl Bench {
             profile_environment: false,
             backup: Vec::new(),
             resume: None,
+            admitted: Admitted::default(),
             spec,
         };
         Self {

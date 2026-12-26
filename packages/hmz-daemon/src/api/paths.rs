@@ -10,7 +10,6 @@ use serde_json::{Value, json};
 use super::Ask;
 use super::workspace::{self, aside};
 use crate::envs::LocalEnvs;
-use crate::placement::parse_env_spec;
 use crate::plugins::{Kind, discover_plugins};
 use crate::rpc::{RpcError, RpcResult};
 use crate::seam::Failure;
@@ -102,21 +101,21 @@ fn listed(ask: &Ask) -> RpcResult {
 async fn listed_there(ask: &Ask, env: &str, at: &str) -> Result<Option<Value>, RpcError> {
     let said = if at.is_empty() { "~" } else { at };
     let spec = format!("{env}/{}", said.trim_start_matches('/'));
-    let there = parse_env_spec(&spec).map_err(|why| RpcError::not_found(why.message))?;
+    let (driver, there) = spec.split_at(spec.find(['@', '/', '[', ']']).unwrap_or(spec.len()));
     let drivers = drivers(ask);
-    if !drivers.contains(&there.driver) {
+    if !drivers.contains(driver) {
         let (said, drivers) = (
             quoted(&format!("workspace={spec}")),
             Vec::from_iter(drivers).join(", "),
         );
         let why = format!(
             "-e {said}: {} is not a driver; one of {drivers}",
-            quoted(&there.driver)
+            quoted(driver)
         );
         return Err(RpcError::not_found(why));
     }
-    if there.driver != "ssh" {
-        if there.machine.is_none() && there.address.is_none() {
+    if driver != "ssh" {
+        if !there.starts_with('@') {
             // Itself, or a container here, which is handed a directory of this machine.
             return Ok(None);
         }

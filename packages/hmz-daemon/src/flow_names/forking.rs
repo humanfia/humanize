@@ -14,7 +14,7 @@ use nix::sys::stat::{FileStat, Mode, SFlag, fstat, fstatat};
 
 use super::finding::Place;
 use super::naming::{LOCAL, USER, called, keyed, plain};
-use super::shelves::{Held, Manifest};
+use super::package::{Kind, read};
 use crate::epic::copying::filled;
 
 /// What an installed flow says of the release it is of, and what Python writes beside a module.
@@ -43,21 +43,18 @@ pub fn fork(place: &Place<'_>, user: &Path, named: &str) -> Result<(PathBuf, Str
     let found = place
         .at(named)
         .ok_or_else(|| format!("there is no flow called {shown} to copy"))?;
-    let id = match place.shelves.read(&found) {
-        Ok(Manifest::Flow(flow)) => flow.id,
-        Ok(Manifest::Ref { .. }) => return Err(format!("{shown} is a ref, not a flow to copy")),
-        Ok(Manifest::Other(kind)) => {
-            return Err(format!("{shown} is a {kind}, not a flow to copy"));
-        }
+    let id = match read(&found) {
+        Ok(Kind::Flow(flow)) => flow.id,
+        Ok(Kind::Other(kind)) => return Err(format!("{shown} is a {kind}, not a flow to copy")),
         Err(why) => return Err(format!("{shown} is no flow to copy: {why}")),
     };
-    let project = place.workspace.join(".hmz");
+    let project = place.catalog.workspace.join(".hmz");
     let (verse, mine) = if is_earlier_home(&project) {
         (USER, user.to_owned())
     } else {
         (LOCAL, project.join("flows"))
     };
-    let Held { flows, .. } = place.shelves.held(&mine, true);
+    let flows = place.catalog.held(&mine, true).flows;
     if let Some((at, _)) = flows.iter().find(|one| one.1.id == id) {
         let at = at.display();
         return Err(format!(

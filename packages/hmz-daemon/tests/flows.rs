@@ -11,9 +11,9 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use common::{IsolatedEnv, RpcClient, contract, double};
+use hmz_daemon::catalog::Catalog;
 use hmz_daemon::flow_names::known::Here;
 use hmz_daemon::flow_names::serving::{Admission, Installed, Resumable, Serving, Start, Whose};
-use hmz_daemon::flow_names::shelves::{Held, Manifest, OnDisk, Shelves, Verse};
 use hmz_daemon::placement::{Nous, read_flow_env};
 use hmz_daemon::places::Places;
 use hmz_daemon::rpc::{RpcError, RpcResult};
@@ -1119,42 +1119,17 @@ async fn a_flow_is_set_up_and_remembered() {
     assert_eq!(said["remembered"]["agents"], json!({"coder": "smart"}));
 }
 
-/// The places on disk, where one flowverse is known to list more than is installed out of it.
-struct Listing(OnDisk);
-
-impl Shelves for Listing {
-    fn verses(&self, workspace: &Path) -> Vec<Verse> {
-        self.0.verses(workspace)
-    }
-
-    fn held(&self, under: &Path, mine: bool) -> Held {
-        self.0.held(under, mine)
-    }
-
-    fn opened(&self, at: &Path) -> Result<PathBuf, String> {
-        self.0.opened(at)
-    }
-
-    fn read(&self, at: &Path) -> Result<Manifest, String> {
-        self.0.read(at)
-    }
-
-    fn lists(&self, verse: &Verse, flow: &str) -> bool {
-        verse.name == "team" && flow == "sized"
-    }
-}
-
 /// REQ-DAEMON-001: a flow a flowverse lists and nobody installed is told of before the
 /// workspace's own of that name, as Python tells it (`flows-not-installed` of the goldens).
 #[tokio::test]
 async fn a_missing_install_is_told_of_first() {
-    let mut served = Served::new();
-    served.serving.shelves = Arc::new(Listing(OnDisk::new(&served.serving.places)));
+    let served = Served::new();
     let catalog = served.home.env.tmp.path().join("catalog");
     writes(
         &catalog.join("hmz.toml"),
         "format = \"0\"\ntype = \"flowverse\"\nname = \"Team\"\nflows = \".\"\n",
     );
+    flow(&catalog.join("sized"), "sized", &[("main", "")]);
     let team = "format = \"0\"\ntype = \"ref\"\n[ref]\nof = \"flowverse\"\nurl = ";
     let team = format!("{team}\"{}\"\n", catalog.display());
     writes(&served.home.own.join("team/hmz.toml"), &team);
@@ -1173,6 +1148,40 @@ async fn a_missing_install_is_told_of_first() {
         let said = json!({"flow": name, "budget": {"cost": 1}});
         assert_eq!(why(served.sets(said).await), (404, expected));
     }
+}
+
+/// REQ-DAEMON-001: a clone of the URL a flowverse had before is none of the one it has now, and
+/// lists nothing for it.
+#[tokio::test]
+async fn a_clone_of_another_url_is_not_the_flowverses() {
+    let served = Served::new();
+    let upstream = |name: &str| {
+        let at = served.home.env.tmp.path().join(name);
+        let text = "format = \"0\"\ntype = \"flowverse\"\nname = \"Team\"\nflows = \".\"\n";
+        writes(&at.join("hmz.toml"), text);
+        flow(&at.join("sized"), "sized", &[("main", "")]);
+        git(&at, &["init", "--quiet"]);
+        git(&at, &["add", "--all"]);
+        git(&at, &["commit", "--quiet", "--message", "x"]);
+        format!("git+file://{}", at.display())
+    };
+    let (was, now) = (upstream("was"), upstream("now"));
+    let points = |url: &str| {
+        let text = "format = \"0\"\ntype = \"ref\"\n[ref]\nof = \"flowverse\"\nurl = ";
+        writes(&served.home.own.join("team/hmz.toml"), &format!("{text}\"{url}\"\n"));
+    };
+    let asked = async || why(served.serving.got(served.whose(), "@team/sized").await).1;
+    let unfetched = "@team/sized is not a flow on offer here -- the team flowverse has not been \
+                     fetched yet -- fetch it from /flow";
+    points(&was);
+    assert_eq!(asked().await, unfetched);
+    let catalog = Catalog::new(&served.serving.places, Some(served.whose().workspace));
+    catalog.fetch("team").unwrap();
+    let listed = "@team/sized is not a flow on offer here -- not installed -- install it from \
+                  /flow (flowverse team)";
+    assert_eq!(asked().await, listed);
+    points(&now);
+    assert_eq!(asked().await, unfetched);
 }
 
 /// REQ-DAEMON-024: settings that cannot be read are neither written over nor taken for written.

@@ -8,15 +8,15 @@ use hmz_wire::flow::FlowSpec;
 use serde_json::{Map, Value, json};
 use tokio::task::spawn_blocking;
 
-use super::fetching::Pins;
 use super::finding::{Finding, Place, about};
 use super::forking;
 use super::given::{parse_agents, parse_envs};
 use super::known::{HERE, Here, Known};
 use super::naming::{plain, stripped};
+use super::package::{self, Kind};
 use super::roles::{agent_role, env_role, pool_role, set_agents};
 use super::setups::{self, Setup};
-use super::shelves::{Manifest, OnDisk, Shelves};
+use crate::catalog::Catalog;
 use crate::placement::{Nous, holds_flow_env, read_flow_env};
 use crate::places::Places;
 use crate::rpc::RpcError;
@@ -60,7 +60,6 @@ pub struct Start {
 #[derive(Clone)]
 pub struct Serving {
     pub places: Places,
-    pub shelves: Arc<dyn Shelves>,
     pub flows: Arc<dyn Flows>,
     /// What of the daemon has yet to be put in place is None, and what needs it refused.
     pub declares: Option<Arc<dyn Declares>>,
@@ -78,14 +77,9 @@ pub struct Whose {
 
 impl Serving {
     pub fn new(places: &Places) -> Self {
-        let shelves: Arc<dyn Shelves> = Arc::new(OnDisk::new(places));
         Self {
             places: places.clone(),
-            flows: Arc::new(Finding {
-                shelves: shelves.clone(),
-                pins: Pins::new(places),
-            }),
-            shelves,
+            flows: Arc::new(Finding::new(places)),
             declares: None,
             installed: None,
             epics: None,
@@ -99,14 +93,9 @@ impl Serving {
         workspace: &Path,
         what: impl FnOnce(&Self, Place<'_>) -> T + Send + 'static,
     ) -> T {
-        let (serving, workspace) = (self.clone(), workspace.to_owned());
-        let read = spawn_blocking(move || {
-            let place = Place {
-                shelves: &*serving.shelves,
-                workspace: &workspace,
-            };
-            what(&serving, place)
-        });
+        let serving = self.clone();
+        let catalog = Catalog::new(&self.places, Some(workspace.to_owned()));
+        let read = spawn_blocking(move || what(&serving, Place { catalog: &catalog }));
         read.await.expect("reading of flows does not panic")
     }
 
@@ -129,7 +118,7 @@ impl Serving {
             });
             json!({
                 "flows": flows.collect::<Vec<_>>(),
-                "flow": setups::flow(&serving.settings(), place.workspace),
+                "flow": setups::flow(&serving.settings(), &place.catalog.workspace),
                 "skipped": skipped.collect::<Vec<_>>(),
                 "running": [],
             })
@@ -188,15 +177,15 @@ impl Serving {
         };
         let (said, at, entry) = (name.to_owned(), found.at.clone(), found.entry.clone());
         let read = self.reads(workspace, move |serving, place| {
-            let line = match place.shelves.read(&at) {
-                Ok(Manifest::Flow(flow)) => about(&flow, &entry).to_owned(),
+            let line = match package::read(&at) {
+                Ok(Kind::Flow(flow)) => about(&flow, &entry).to_owned(),
                 _ => String::new(),
             };
-            let known = Here::new(&serving.places, place.workspace);
+            let known = Here::new(&serving.places, &place.catalog.workspace);
             let settings = serving.settings();
             (
                 line,
-                setups::remembered(&known, &settings, place.workspace, &said),
+                setups::remembered(&known, &settings, &place.catalog.workspace, &said),
             )
         });
         let (line, remembered) = read.await;
@@ -404,7 +393,7 @@ impl Serving {
     ) -> Result<Value, RpcError> {
         let (agents, envs) = (texts(said, "agents")?, texts(said, "envs")?);
         self.reads(workspace, move |serving, place| {
-            let known = Here::new(&serving.places, place.workspace);
+            let known = Here::new(&serving.places, &place.catalog.workspace);
             let agents = parse_agents(&known, &agents).map_err(RpcError::bad_request)?;
             let envs = parse_envs(&known, &envs).map_err(RpcError::bad_request)?;
             let agents = agents.into_iter().map(|one| {
