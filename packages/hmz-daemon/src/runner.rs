@@ -98,7 +98,7 @@ pub async fn holds(workspace: &Path, slot: &str, ready: impl FnOnce()) -> anyhow
     let named = workspace.to_string_lossy().into_owned();
     let record = places.host_record(&named, slot);
     ensure_private_dir(&places.machine.join("hosts"))?;
-    let Some(_held) = holding(&record)? else {
+    let Some(held) = holding(&record)? else {
         let pid = &recorded(&record)["pid"];
         let pid = if pid.is_null() {
             "?".to_owned()
@@ -107,6 +107,9 @@ pub async fn holds(workspace: &Path, slot: &str, ready: impl FnOnce()) -> anyhow
         };
         bail!("{} is held by pid {pid}", record.display());
     };
+    // For as long as this process lasts, a panic that ends it and the report of that included: a
+    // daemon ends what is left of a runner whose record nobody holds.
+    std::mem::forget(held);
     let writes = Recorded {
         at: record.clone(),
         said: json!({
@@ -213,7 +216,7 @@ async fn carries(
     harnesses.close().await;
     telemetry::flushed(LEAVING).await;
     // How it stood as it goes, which nobody can ask of it after.
-    if let Some(peer) = link.peer {
+    if let Some(peer) = link.peer.take() {
         let _ = peer.notify("went", carrier.status());
         peer.flush_then_close();
         let _ = tokio::time::timeout(LEAVING, peer.closed()).await;
@@ -351,6 +354,15 @@ struct Link {
     pause: Duration,
     /// Whether the last dial was refused, which is written down once.
     refused: bool,
+}
+
+/// Closed however the runner ends: one that a panic is ending answers nobody.
+impl Drop for Link {
+    fn drop(&mut self) {
+        if let Some(peer) = &self.peer {
+            peer.close();
+        }
+    }
 }
 
 impl Link {

@@ -2,7 +2,7 @@
 //! the user says yes. Sent to a server of the test's own.
 
 use std::collections::BTreeMap;
-use std::io::{BufRead, Read};
+use std::io::{BufRead, Read as _};
 use std::path::Path;
 use std::process::Stdio;
 
@@ -90,11 +90,9 @@ Traceback (most recent call last):
   File "/home/eve/venv/lib/python3.12/site-packages/theirs/x.py", line 8, in theirs
   File "/opt/v/lib/python3.12/site-packages/../../secret.py", line 3, in climbs
   File "/home/eve/lib/python3.12/work.py", line 4, in work
-RuntimeError: boom"#;
-    let why = failed(
-        "Command 'claude -p the secret' returned non-zero under /home/eve/x",
-        traceback,
-    );
+RuntimeError: "#;
+    let message = "Command 'claude -p the secret' returned non-zero under /home/eve/x";
+    let why = failed(message, &format!("{traceback}{message}\n"));
     on.reports.crash(
         &Crash::from(&why),
         &[("doing", "a flow at /Users/alice/secret")],
@@ -315,6 +313,43 @@ fn a_panic_is_a_crash() {
     assert_eq!(file, "packages/hmz-daemon/src/lifecycle/telemetry/tests.rs");
 }
 
+/// A process that does what `does` names, and what has it panic once its input is closed.
+async fn begun(root: &Path, url: &str, does: &str) -> tokio::process::Child {
+    let this = module_path!().split_once("::").unwrap().1;
+    let mut process = tokio::process::Command::new(std::env::current_exe().unwrap());
+    process
+        .args(["--exact", "--ignored", &format!("{this}::a_process")])
+        .env("HOME", root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    for (name, at) in [
+        ("XDG_CONFIG_HOME", "config"),
+        ("XDG_DATA_HOME", "data"),
+        ("XDG_STATE_HOME", "state"),
+        ("XDG_CACHE_HOME", "cache"),
+        ("XDG_RUNTIME_DIR", "run"),
+    ] {
+        process.env(name, root.join(at));
+    }
+    let mut process = process.spawn().unwrap();
+    let given = json!({"root": root, "url": url, "does": does});
+    let stdin = process.stdin.as_mut().unwrap();
+    stdin
+        .write_all(format!("{given}\n").as_bytes())
+        .await
+        .unwrap();
+    process
+}
+
+async fn unwound(mut process: tokio::process::Child) {
+    let ended = tokio::time::timeout(Duration::from_secs(20), process.wait()).await;
+    let ended = ended.expect("it does not hang").unwrap();
+    // The harness says 101 of a test that panicked; a signal is an abort.
+    assert_eq!(ended.code(), Some(101), "it panicked, and unwound: {ended}");
+}
+
 /// What a process with these settings has sent, once it did what `does` names. Reporting is one
 /// to a process, and so is what is done as one panics.
 async fn process(settings: &str, does: &str) -> Vec<Vec<Value>> {
@@ -323,26 +358,9 @@ async fn process(settings: &str, does: &str) -> Vec<Vec<Value>> {
     let places = Places::under(root.path());
     std::fs::create_dir_all(&places.config).unwrap();
     std::fs::write(places.settings_toml(), settings).unwrap();
-    let mut process = tokio::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "--ignored",
-            &format!("{}::a_process", module_path!().split_once("::").unwrap().1),
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .unwrap();
-    let given = json!({"root": root.path(), "url": server.url, "does": does}).to_string();
-    let mut stdin = process.stdin.take().unwrap();
-    stdin.write_all(given.as_bytes()).await.unwrap();
-    drop(stdin);
-    let ended = tokio::time::timeout(Duration::from_secs(20), process.wait()).await;
-    let ended = ended.expect("it does not hang").unwrap();
-    // The harness says 101 of a test that panicked; a signal is an abort.
-    assert_eq!(ended.code(), Some(101), "it panicked, and unwound: {ended}");
+    let mut process = begun(root.path(), &server.url, does).await;
+    drop(process.stdin.take());
+    unwound(process).await;
     let heard = server.heard();
     heard.iter().map(|one| pieces(one)).collect()
 }
@@ -351,7 +369,7 @@ async fn process(settings: &str, does: &str) -> Vec<Vec<Value>> {
 #[ignore = "what `process` starts"]
 fn a_process() {
     let mut given = String::new();
-    std::io::stdin().read_to_string(&mut given).unwrap();
+    std::io::stdin().read_line(&mut given).unwrap();
     let given: Value = serde_json::from_str(&given).unwrap();
     let places = Places::under(Path::new(given["root"].as_str().unwrap()));
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -361,7 +379,7 @@ fn a_process() {
         .unwrap();
     let held = Arc::new(Mutex::new("released"));
     carried(runtime, async {
-        starts(&places, given["url"].as_str().unwrap());
+        let is_on = starts(&places, given["url"].as_str().unwrap());
         about("fine", || Some(json!("fine")));
         match given["does"].as_str().unwrap() {
             "describes" => {
@@ -374,6 +392,16 @@ fn a_process() {
                 about("held", move || Some(json!(*lock(&holds))));
                 let _held = lock(&held);
                 panic!("the end");
+            }
+            "runs" => {
+                // Else the runner would start reporting itself, and to Humanize's own project.
+                assert!(is_on);
+                let over = tokio::task::spawn_blocking(|| std::io::stdin().read(&mut [0]));
+                let root = Path::new(given["root"].as_str().unwrap());
+                tokio::select! {
+                    held = crate::runner::holds(root, "", || {}) => held.unwrap(),
+                    _ = over => panic!("the end"),
+                }
             }
             _ => panic!("the end"),
         }
@@ -449,7 +477,17 @@ async fn a_description_may_wait_for_what_panicked_to_let_go() {
 
 /// Where a failure with a traceback is said to have been raised, by the frames of its report.
 fn raised(message: &str, traceback: &str) -> Vec<u64> {
-    let crash = Crash::from(&failed(message, traceback)).to_json();
+    raised_as("builtins.RuntimeError", message, traceback)
+}
+
+fn raised_as(class: &str, message: &str, traceback: &str) -> Vec<u64> {
+    let mut why = failed(message, traceback);
+    why.fields.insert("type".into(), json!(class));
+    places_of(&why)
+}
+
+fn places_of(why: &Failure) -> Vec<u64> {
+    let crash = Crash::from(why).to_json();
     let frames = crash["stacktrace"]["frames"].as_array().unwrap();
     frames
         .iter()
@@ -478,7 +516,7 @@ fn a_crash_is_where_it_was_raised_itself() {
     +------------------------------------
 "#;
     let grouped = "unhandled errors in a TaskGroup (1 sub-exception)";
-    assert_eq!(raised(grouped, group), [8, 5]);
+    assert_eq!(raised_as("builtins.ExceptionGroup", grouped, group), [8, 5]);
 
     let inner = r#"Traceback (most recent call last):
   File "/opt/flow.py", line 13, in inner
@@ -503,6 +541,7 @@ KeyError: 'k'
     let embedded = format!("{outer}RuntimeError: {message}\n");
     assert_eq!(raised(&message, &embedded), [21, 16]);
     // A note is said after the message.
+    let cause = "\nThe above exception was the direct cause of the following exception:\n\n";
     let noted = r#"Traceback (most recent call last):
   File "/opt/flow.py", line 2, in noted
 RuntimeError: died
@@ -511,13 +550,32 @@ Traceback (most recent call last):
 OSError: x
 a note"#;
     assert_eq!(raised("died", noted), [2]);
+    let noted = format!("{outer}RuntimeError: died\nit was:\n{inner}");
+    assert_eq!(raised("died", &noted), [21, 16]);
 
-    let cause = "\nThe above exception was the direct cause of the following exception:\n\n";
-    assert_eq!(raised("'k'", inner), [14]);
+    // The wire cuts the message of an error, and says the whole of it beside.
+    let long = format!("{}\n{inner}", "x".repeat(9000));
+    let mut cut = failed(&long[..8192], &format!("{outer}RuntimeError: {long}\n"));
+    assert_eq!(places_of(&cut), [0; 0]);
+    cut.fields.insert("message".into(), json!(long));
+    assert_eq!(places_of(&cut), [21, 16]);
+
+    let after = r#"Traceback (most recent call last):
+  File "/opt/flow.py", line 3, in again
+RuntimeError: died
+"#;
+    // One raised again with what it said before, and one whose note quotes such a chain: only of
+    // the first is it plain where it was raised.
+    let again = format!("{outer}RuntimeError: died\n{cause}{after}");
+    assert_eq!(raised("died", &again), [3]);
+    let chain = format!("{outer}RuntimeError: died\na note:\n{again}");
+    assert_eq!(raised("died", &chain), [0; 0]);
+
+    assert_eq!(raised_as("builtins.KeyError", "'k'", inner), [14]);
     let after = format!("{group}{cause}{outer}RuntimeError: after\n");
     assert_eq!(raised("after", &after), [21, 16]);
     let after = format!("{inner}{cause}{group}");
-    assert_eq!(raised(grouped, &after), [8, 5]);
+    assert_eq!(raised_as("ExceptionGroup", grouped, &after), [8, 5]);
     assert_eq!(raised("", &format!("{outer}RuntimeError\n")), [21, 16]);
     assert_eq!(raised("x", "RuntimeError: x"), [0; 0]);
 }
@@ -533,4 +591,54 @@ async fn crashes_from_nowhere_are_told_apart_by_what_they_say() {
         on.reports.crash(&Crash::from(&why), &[]);
     }
     assert_eq!(on.sent().await.len(), 2);
+}
+
+/// Answers whatever a runner says as its daemon does, and tells of each hello.
+struct Hears(tokio::sync::mpsc::UnboundedSender<String>);
+
+impl hmz_wire::peer::Serve for Hears {
+    fn serve(&self, call: hmz_wire::peer::Call) {
+        let _ = self.0.send(call.method.clone());
+        call.answer(json!({}));
+    }
+}
+
+/// REQ-DAEMON-005, REQ-DAEMON-007: while the panic of a runner is being sent, it serves nobody,
+/// and its record is held: no daemon takes it for dead and ends it before the report is out.
+#[tokio::test]
+async fn a_runner_a_panic_ends_is_held_and_unreachable_until_it_is_gone() {
+    let root = tempfile::tempdir().unwrap();
+    let places = Places::under(root.path());
+    places.ensure_dirs().unwrap();
+    std::fs::write(places.settings_toml(), "enable_sentry = true\n").unwrap();
+    std::fs::write(places.prices_json(), "{}").unwrap();
+    let daemon = tokio::net::UnixListener::bind(places.daemon_sock()).unwrap();
+    let reports = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/", reports.local_addr().unwrap());
+
+    let mut runner = begun(root.path(), &url, "runs").await;
+    let (stream, _) = daemon.accept().await.unwrap();
+    let (tells, mut told) = tokio::sync::mpsc::unbounded_channel();
+    let config = hmz_wire::peer::PeerConfig::SESSION;
+    let (from, to) = stream.into_split();
+    let link = hmz_wire::peer::Peer::new(from, to, config, Arc::new(Hears(tells)));
+    while told.recv().await.unwrap() != "runners.hello" {}
+    link.call("status", json!({})).await.unwrap();
+    let record = places.host_record(root.path().to_str().unwrap(), "");
+    assert!(crate::hosts::holding(&record).unwrap().is_none());
+
+    drop(runner.stdin.take());
+    // Heard, and left unanswered: it waits for as long as it may.
+    let (sending, _) = reports.accept().await.unwrap();
+    let closed = tokio::time::timeout(Duration::from_millis(500), link.closed()).await;
+    assert!(closed.is_ok(), "its link is still served");
+    assert!(runner.try_wait().unwrap().is_none(), "it is gone already");
+    assert!(
+        crate::hosts::holding(&record).unwrap().is_none(),
+        "nobody holds its record"
+    );
+    assert_eq!(crate::hosts::recorded(&record)["state"], "running");
+    drop(sending);
+    unwound(runner).await;
+    assert!(crate::hosts::holding(&record).unwrap().is_some());
 }

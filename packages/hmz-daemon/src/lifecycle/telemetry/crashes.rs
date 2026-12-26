@@ -17,6 +17,11 @@ const THEIRS: &str = "<not Humanize>";
 /// Where Python's traceback says a call was.
 static CALL: LazyLock<Regex> =
     LazyLock::new(|| pattern(r#"^  File "([^"]+)", line (\d+), in (.+)"#));
+/// What Python begins a traceback with, and that of a group before it, whose lines stand after a
+/// margin.
+const TRACEBACK: &str = "Traceback (most recent call last):";
+const GROUP: &str = "  + Exception Group ";
+const MARGIN: &str = "  | ";
 /// What Python says between the failures of a chain, the last of which was not caught.
 const CHAINED: [&str; 2] = [
     "During handling of the above exception, another exception occurred:",
@@ -61,7 +66,9 @@ impl From<&Failure> for Crash {
     fn from(why: &Failure) -> Self {
         let text = |name: &str| why.fields.get(name).and_then(Value::as_str);
         let kind = text("type").unwrap_or(&why.kind);
-        let stack = own_stack(text("traceback").unwrap_or(""), &why.message);
+        // The wire cuts the message of an error, and says the whole of it among its fields.
+        let message = text("message").unwrap_or(&why.message);
+        let stack = own_stack(text("traceback").unwrap_or(""), text("type"), message);
         let calls: Vec<_> = stack.iter().filter_map(|one| CALL.captures(one)).collect();
         let roots = roots(
             calls
@@ -88,23 +95,79 @@ impl From<&Failure> for Crash {
     }
 }
 
-/// The lines that say where a failure itself was raised. A traceback may hold others: of what it
-/// was raised by, before it; of the members of a group, after it; and in what it says.
-fn own_stack<'a>(traced: &'a str, message: &str) -> Vec<&'a str> {
-    let before = traced.trim_end().strip_suffix(message.trim_end());
-    let mut lines: Vec<_> = before.unwrap_or(traced).lines().collect();
-    if let Some(last) = lines.iter().rposition(|one| CHAINED.contains(one)) {
-        lines.drain(..=last);
+/// The lines that say where a failure of a class was raised itself. A traceback may hold others:
+/// of what it was raised by, before it; of the members of a group, after it; and in what it says
+/// and is noted with. None where they cannot be told apart.
+fn own_stack<'a>(traced: &'a str, class: Option<&str>, message: &str) -> Vec<&'a str> {
+    let lines: Vec<_> = traced.lines().collect();
+    if traced.matches(TRACEBACK).count() == 0 {
+        return stack(&lines, "");
     }
-    let header = |one: &&str| one.ends_with("Traceback (most recent call last):");
-    let after = lines.iter().position(header).map_or(0, |at| at + 1);
-    let is_group = after > 0 && lines[after - 1].starts_with("  + ");
-    let margin = if is_group { "  | " } else { "" };
+    // One in what another says stands after something else than the words of a chain.
+    let begins = |at: &usize| {
+        let header = lines[*at];
+        (header == TRACEBACK || header.strip_prefix(GROUP) == Some(TRACEBACK))
+            && match at {
+                0 => true,
+                1 => false,
+                at => lines[at - 1].is_empty() && CHAINED.contains(&lines[at - 2]),
+            }
+    };
+    let mut own: Option<(Vec<&str>, usize)> = None;
+    let is_only = traced.matches(TRACEBACK).count() == 1;
+    for at in (0..lines.len()).filter(begins) {
+        let margin = if lines[at] == TRACEBACK { "" } else { MARGIN };
+        let stack = stack(&lines[at + 1..], margin);
+        let after = at + 1 + stack.len();
+        let Some(ends) = says(&lines[after..], margin, class, message) else {
+            if is_only {
+                return stack;
+            }
+            continue;
+        };
+        if let Some((_, before)) = &own {
+            // Raised again as it was; else either may be what the other quotes.
+            let mut between = lines[*before..at].iter().filter(|one| !one.is_empty());
+            if between.next().is_none_or(|one| !CHAINED.contains(one)) || between.next().is_some() {
+                return Vec::new();
+            }
+        }
+        own = Some((stack, after + ends));
+    }
+    own.map_or_else(Vec::new, |one| one.0)
+}
+
+/// The calls at the start of some lines, each with what is said under it.
+fn stack<'a>(lines: &[&'a str], margin: &str) -> Vec<&'a str> {
     lines
-        .drain(after..)
+        .iter()
         .map(|one| one.strip_prefix(margin).unwrap_or(one))
-        .take_while(|one| one.is_empty() || one.starts_with("  "))
+        .take_while(|one| one.starts_with("  "))
         .collect()
+}
+
+/// How many of some lines are a failure of this class saying this, where they begin so.
+fn says(lines: &[&str], margin: &str, class: Option<&str>, message: &str) -> Option<usize> {
+    let mut lines = lines.iter().map(|one| one.strip_prefix(margin));
+    let mut message = message.lines();
+    let first = lines.next()??;
+    let named = match message.next() {
+        Some(says) => first.strip_suffix(says)?.strip_suffix(": ")?,
+        None => first,
+    };
+    let last = |one: &str| one.rsplit('.').next().map(str::to_owned);
+    if class.is_some_and(|class| last(class) != last(named)) {
+        return None;
+    }
+    let mut count = 1;
+    for says in message {
+        // An empty line may have lost the end of its margin.
+        if lines.next()?.unwrap_or("") != says {
+            return None;
+        }
+        count += 1;
+    }
+    Some(count)
 }
 
 /// The directories whose files a report names: the one Humanize is in, which what it is
