@@ -3,22 +3,20 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::SystemTime;
 
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
+use tokio::time::Instant;
 
-use super::bus::spending;
 use super::questions::Outside;
 use super::{By, Done, FOLD, Host, No, State, members};
+use crate::run::ending::{End, ending};
 use crate::seam::Failure;
 use crate::seam::agent::{AgentSession, Opened, Said, Watch};
 use crate::seam::env::Placement;
-use crate::seam::run::{Chatting, EpicSpec, LiveCall, Outcome, Running, Told, mono};
+use crate::seam::run::{Chatting, EpicSpec, Running, Told, mono};
 use crate::session::lock;
-
-/// How often what a run has spent is said, at most.
-const SPENDING: Duration = Duration::from_secs(1);
 
 #[derive(Clone)]
 pub(super) enum Driven {
@@ -42,7 +40,7 @@ impl Driven {
     }
 
     /// The name of its record, where it has one and is of a kind.
-    fn named(&self, kind: &str) -> String {
+    pub fn named(&self, kind: &str) -> String {
         let run = self.running();
         let at = run.at().filter(|_| run.kind() == kind);
         let name = at.as_deref().and_then(Path::file_name);
@@ -105,155 +103,32 @@ fn placed(at: Option<&Placement>) -> Value {
     })
 }
 
-/// How a run ended: the word for it, why, the class of the flow API it ended with and what that
-/// class adds.
-fn ending(
-    said: Result<Outcome, Failure>,
-) -> (&'static str, String, String, Map<String, Value>, Value) {
-    let ended = |how| (how, String::new(), String::new(), Map::new(), Value::Null);
-    let why = match said {
-        Ok(Outcome::Done(value)) => {
-            let mut said = ended("done");
-            said.4 = value;
-            return said;
-        }
-        Ok(Outcome::Stopped) => return ended("stopped"),
-        Err(why) => why,
-    };
-    match why.kind.as_str() {
-        "Cancelled" => ended("stopped"),
-        "InternalError" => {
-            let mut said = ended("crashed");
-            said.1 = why.message;
-            said
-        }
-        _ if why.code.is_some() => {
-            let error = if why.kind == "Refused" {
-                String::new()
-            } else {
-                why.kind
-            };
-            ("refused", why.message, error, *why.fields, Value::Null)
-        }
-        "BudgetExceeded" | "DurationExceeded" | "CostExceeded" | "OutputTokensExceeded" => {
-            ("budget", why.message, why.kind, *why.fields, Value::Null)
-        }
-        _ => {
-            let message = format!("{}: {}", why.kind, why.message);
-            ("failed", message, why.kind, *why.fields, Value::Null)
-        }
-    }
-}
+/// What `started` says of a run, in the order it says it.
+const STARTED: [&str; 21] = [
+    "run",
+    "kind",
+    "flow",
+    "ref",
+    "attempt",
+    "task",
+    "by",
+    "client",
+    "roles",
+    "names",
+    "outworlders",
+    "agents",
+    "envs",
+    "params",
+    "budget",
+    "profile_flow",
+    "profile_environment",
+    "backup",
+    "resume",
+    "began",
+    "at",
+];
 
 impl State {
-    pub fn shown(&self) -> Option<&Run> {
-        self.held
-            .get(&self.current.or(self.stopping).or(self.last)?)
-    }
-
-    pub fn going(&self) -> Option<&Run> {
-        self.held.get(&self.current?)
-    }
-
-    pub fn going_mut(&mut self) -> Option<&mut Run> {
-        self.held.get_mut(&self.current?)
-    }
-
-    fn stands(&self) -> &'static str {
-        match (self.current, self.stopping) {
-            (Some(_), _) => "running",
-            (None, Some(_)) => "stopping",
-            _ => "idle",
-        }
-    }
-
-    /// Where a chat is in its turn, and where it works: nothing for a flow.
-    pub fn turn(&self, shown: Option<&Run>) -> Map<String, Value> {
-        let Some((run, chat)) = shown.and_then(|run| Some((run, run.driven.chat()?))) else {
-            return Map::new();
-        };
-        let listening = |one: &super::Question| one.run == run.number && one.listens;
-        let done = self.current != Some(run.number)
-            || chat.between()
-            || self.questions.iter().any(listening);
-        members(json!({"turn": if done { "done" } else { "running" }, "env": chat.env()}))
-    }
-
-    pub fn snap_run(&mut self) {
-        let shown = self
-            .current
-            .or(self.last)
-            .and_then(|one| self.held.get(&one));
-        let mut said = members(json!({"state": self.stands()}));
-        match shown {
-            Some(run) => said.extend(run.started.clone()),
-            None => {
-                said.insert("run".into(), json!(0));
-            }
-        }
-        let named = |kind| shown.map_or(String::new(), |run| run.driven.named(kind));
-        said.extend(members(json!({
-            "stopping": self.stopping, "epic": named("flow"), "chat": named("chat"),
-            "slot": self.slot,
-        })));
-        said.extend(self.turn(shown));
-        self.snap("run", Value::Object(said));
-    }
-
-    pub fn snap_sessions(&mut self, shown: Option<u64>) {
-        let seats = shown.and_then(|one| self.held.get(&one));
-        let seats = seats.map_or(&[][..], |run| &run.seats);
-        let open: Vec<&str> = seats.iter().map(|one| one.key.as_str()).collect();
-        let working = seats.iter().filter(|one| one.working);
-        let working: Vec<&str> = working.map(|one| one.key.as_str()).collect();
-        let said = json!({"run": shown.unwrap_or(0), "open": open, "working": working});
-        self.snap("sessions", said);
-    }
-
-    /// Every flow call going: since when, or, asked at a moment, for how long.
-    fn calls(&self, now: Option<f64>) -> Vec<Value> {
-        let going = self.current.or(self.stopping);
-        let run = going.and_then(|one| self.held.get(&one));
-        let calls = run.map_or(Vec::new(), |run| run.driven.running().calls());
-        let at = |id: &String| calls.iter().position(|one| one.id == *id);
-        let said = |one: &LiveCall| {
-            let mut said = members(json!({
-                "ref": one.canonical, "name": one.name, "depth": one.depth, "id": one.id,
-                "parent": one.parent.as_ref().and_then(at),
-                "done": one.done, "total": one.total,
-            }));
-            match now {
-                None => said.insert("since".into(), json!(one.since)),
-                Some(now) => {
-                    let lasted = ((now - one.since) * 1e3).round() / 1e3;
-                    said.insert("seconds".into(), json!(lasted))
-                }
-            };
-            Value::Object(said)
-        };
-        calls.iter().map(said).collect()
-    }
-
-    pub fn snap_calls(&mut self) {
-        let calls = self.calls(None);
-        self.snap("calls", json!({ "calls": calls }));
-    }
-
-    /// Says what the run going has spent, once a second at most, and at once where what it is
-    /// held to changed.
-    pub fn snap_spending(&mut self) {
-        let Some(run) = self.going().map(|run| (run.number, run.driven.running())) else {
-            return;
-        };
-        let budget = run.1.budget().unwrap_or(Value::Null);
-        let lately = self.spent_at.is_some_and(|at| at.elapsed() < SPENDING);
-        if !lately || budget != self.budgeted {
-            self.spent_at = Some(Instant::now());
-            self.budgeted.clone_from(&budget);
-            self.snap_usage(run.0, Some(run.1.usage()), budget);
-        }
-    }
-
     /// Folds a chat away that has been between turns with nobody attached for long enough, as
     /// an empty next message ends it.
     pub fn folds(&mut self) {
@@ -312,7 +187,12 @@ impl Host {
         if flow.is_empty() {
             return Err(No::new("a flow to start is named"));
         }
-        let (number, workspace) = {
+        let named = |all: &Vec<Value>| all.iter().all(Value::is_string);
+        let backup = said.get("backup").filter(|one| !one.is_null());
+        if backup.is_some_and(|one| !one.as_array().is_some_and(named)) {
+            return Err(No::new("backup is a list of backup target names"));
+        }
+        let (number, workspace, ai) = {
             let mut state = lock(&self.state);
             let why = if state.closed {
                 "this host has closed"
@@ -334,25 +214,32 @@ impl Host {
             }
             state.starting = true;
             if !attempt.is_empty() {
-                state.unsettled.insert(attempt.clone(), None);
+                state.unsettled.push((attempt.clone(), None));
             }
-            (state.numbered + 1, state.workspace.clone())
+            let ai = state.slot.starts_with("ai:");
+            (state.numbered + 1, state.workspace.clone(), ai)
         };
-        let starting = Starting(self, attempt.clone());
+        let starting = Starting::new(self, attempt);
         let spec = EpicSpec {
             workspace: workspace.into(),
             said,
+            ai,
         };
         let outside = Arc::new(Outside {
             host: Arc::downgrade(self),
             run: number,
         });
         let run = self.runs.epic(spec, outside).await?;
-        let mut started = members(json!({
+        let mut all = run.about();
+        all.extend(members(json!({
             "run": number, "kind": run.kind(), "flow": flow, "task": task, "by": by.name,
             "client": by.client, "budget": run.budget(), "began": mono(), "at": wall(),
-        }));
-        started.extend(run.about());
+        })));
+        let told = STARTED
+            .iter()
+            .filter_map(|name| all.shift_remove_entry(*name));
+        let mut started: Map<String, Value> = told.collect();
+        started.extend(all);
         let attempt = started.get("attempt").cloned().unwrap_or(Value::Null);
         self.begins(starting, number, Driven::Flow(run), started)?;
         Ok(members(json!({"run": number, "attempt": attempt})))
@@ -366,14 +253,14 @@ impl Host {
         driven: Driven,
         started: Map<String, Value>,
     ) -> Result<(), No> {
-        drop(starting);
         let mut state = lock(&self.state);
         if state.closed {
             return Err(No::with(409, "this host has closed"));
         }
+        starting.settles(&mut state);
         let attempt = started.get("attempt").and_then(Value::as_str).unwrap_or("");
         if !attempt.is_empty() {
-            state.unsettled.insert(attempt.to_owned(), Some(number));
+            state.unsettled.push((attempt.to_owned(), Some(number)));
         }
         let budget = started.get("budget").cloned().unwrap_or(Value::Null);
         let run = Run {
@@ -422,11 +309,17 @@ impl Host {
         let said = tokio::spawn(run.clone().run(telling)).await;
         let said = said.unwrap_or_else(|why| Err(Failure::new("InternalError", why.to_string())));
         let failed = said.as_ref().err().cloned();
-        let (how, why, error, fields, result) = ending(said);
+        let End {
+            how,
+            why,
+            error,
+            fields,
+            result,
+        } = ending(said);
         let (usage, budget) = (run.usage(), run.budget().unwrap_or(Value::Null));
         let mut state = lock(&self.state);
         let is_exec = state.slot.starts_with("exec:");
-        state.unsettled.retain(|_, one| *one != Some(number));
+        state.unsettled.retain(|one| one.1 != Some(number));
         if state.stopping == Some(number) {
             state.stopping = None;
         }
@@ -498,7 +391,8 @@ impl Host {
 
     pub(super) fn force(&self, by: &By) -> Done {
         let mut state = lock(&self.state);
-        if let Some(number) = state.current {
+        let going = state.current;
+        if let Some(number) = going {
             state.stops(number, by);
         }
         let Some(number) = state.stopping.take() else {
@@ -518,67 +412,50 @@ impl Host {
         state.snap_sessions(Some(shown));
         drop(state);
         if let Some(running) = running {
+            if going.is_some() {
+                running.stop();
+            }
             running.force();
         }
         self.lists_envs();
         Ok(members(json!({ "closed": closed })))
     }
-
-    /// What there is to say about the runs here, for somebody asking from outside them.
-    pub fn status(&self) -> Map<String, Value> {
-        let state = lock(&self.state);
-        let shown = state.shown();
-        let clients = state.clients_of();
-        let pending = |one: &super::Question| {
-            json!({
-                "question": one.id, "role": one.role, "text": one.text, "mode": one.mode(),
-            })
-        };
-        let unnamed = |run: &Option<u64>| {
-            let run = run.and_then(|one| state.held.get(&one));
-            run.is_none_or(|run| run.driven.running().at().is_none())
-        };
-        let starting = state.unsettled.iter().filter(|one| unnamed(one.1));
-        let calls = state.calls(Some(mono()));
-        let running = shown.map(|run| run.driven.running());
-        let named = |kind| shown.map_or(String::new(), |run| run.driven.named(kind));
-        let mut said = members(json!({
-            "attached": clients.len(),
-            "clients": clients,
-            "slot": state.slot,
-            "state": state.stands(),
-            "run": shown.map_or(0, |run| run.number),
-            "epic_kind": running.as_ref().map_or("", |run| run.kind()),
-            "flow": running.as_ref().map_or("", |run| run.flow()),
-            "epic": named("flow"),
-            "chat": named("chat"),
-            "starting": starting.map(|one| one.0).collect::<Vec<_>>(),
-            "task": shown.and_then(|run| run.started.get("task")).unwrap_or(&json!("")),
-            "pending": state.questions.iter().map(pending).collect::<Vec<_>>(),
-            "ended": state.ended,
-        }));
-        said.extend(state.turn(shown));
-        let going = state.going().map(|run| run.driven.running());
-        said.insert(
-            "budget".into(),
-            json!(going.as_ref().and_then(|run| run.budget())),
-        );
-        said.extend(spending(going.map(|run| run.usage())));
-        let refs: Vec<&Value> = calls.iter().map(|one| &one["ref"]).collect();
-        said.insert("flows".into(), json!(refs));
-        said.insert("calls".into(), json!(calls));
-        said
-    }
 }
 
 /// A start under way, over once this is dropped, however it went.
-pub(super) struct Starting<'a>(pub &'a Host, pub String);
+pub(super) struct Starting<'a> {
+    host: &'a Host,
+    /// What it is called, or "".
+    attempt: String,
+    settled: bool,
+}
+
+impl<'a> Starting<'a> {
+    pub fn new(host: &'a Host, attempt: String) -> Self {
+        Self {
+            host,
+            attempt,
+            settled: false,
+        }
+    }
+
+    fn ends(&self, state: &mut State) {
+        state.starting = false;
+        state.unsettled.retain(|one| one.0 != self.attempt);
+    }
+
+    /// Ends it under the lock its run is taken on under, so that nobody sees neither.
+    fn settles(mut self, state: &mut State) {
+        self.settled = true;
+        self.ends(state);
+    }
+}
 
 impl Drop for Starting<'_> {
     fn drop(&mut self) {
-        let mut state = lock(&self.0.state);
-        state.starting = false;
-        state.unsettled.remove(&self.1);
+        if !self.settled {
+            self.ends(&mut lock(&self.host.state));
+        }
     }
 }
 

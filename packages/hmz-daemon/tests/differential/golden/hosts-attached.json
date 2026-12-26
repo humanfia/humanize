@@ -41,7 +41,7 @@
     "pid": "<int>",
     "protocol": "4.16.0",
     "slot": "",
-    "started": "<time 1>",
+    "started": "<time>",
     "workspace": "<root>/project"
    },
    "session": "test"
@@ -54,7 +54,7 @@
      {
       "pid": "<int>",
       "slot": "",
-      "started": "<time 1>",
+      "started": "<time>",
       "workspace": "<root>/project"
      }
     ]
@@ -122,7 +122,7 @@
  ],
  "files": {
   "config/hmz/settings.toml": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
   }
  },
@@ -139,11 +139,6 @@
      "slot": "",
      "type": "welcome",
      "workspace": "<root>/project"
-    },
-    {
-     "elided": 0,
-     "seq": 0,
-     "type": "live"
     },
     {
      "type": "gone",
@@ -181,6 +176,11 @@
     "envs": {
      "envs": [],
      "type": "envs"
+    },
+    "live": {
+     "elided": 0,
+     "seq": "<last>",
+     "type": "live"
     },
     "pending": {
      "pending": [],
