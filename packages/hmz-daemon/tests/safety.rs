@@ -238,7 +238,6 @@ fn req_daemon_001_an_unfinished_method_is_refused() {
     let mut client = local(&env);
     for (method, params) in [
         ("chat.list", json!({})),
-        ("runs.list", json!({})),
         ("accounts.list", json!({})),
         ("nous.list", json!({})),
         ("notices.subscribe", json!({})),

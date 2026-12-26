@@ -277,7 +277,8 @@ mod tests {
         let _chat = runs("chat:1", of("chat:1", data));
         assert_eq!(runners(&places, "/w").0.len(), 2);
         assert_eq!(runners(&places, "/other").0.len(), 0);
-        drop(own);
+        // Let go of for a program another test is starting too, which has it until it runs.
+        locks(&own, libc::LOCK_UN).unwrap();
         let (slots, unseen) = runners(&places, "/w");
         assert_eq!((slots.len(), unseen.len()), (1, 0));
         let _odd = runs("chat:2", json!({"slot": 1}));
