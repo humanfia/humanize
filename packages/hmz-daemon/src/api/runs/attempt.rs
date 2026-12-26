@@ -287,5 +287,11 @@ mod tests {
         let _far = runs("chat:3", of("chat:3", "/elsewhere"));
         let (slots, unseen) = runners(&places, "/w");
         assert_eq!((slots.len(), unseen.len()), (1, 2), "{unseen:?}");
+        // One that says this very store by a link to it is of it.
+        let linked = root.path().join("linked");
+        std::fs::create_dir_all(&places.data).unwrap();
+        std::os::unix::fs::symlink(&places.data, &linked).unwrap();
+        let _linked = runs("chat:4", of("chat:4", linked.to_str().unwrap()));
+        assert_eq!(runners(&places, "/w").0.len(), 2);
     }
 }
