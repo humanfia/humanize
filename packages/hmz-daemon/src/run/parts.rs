@@ -205,6 +205,11 @@ impl Checks for Asked {
     }
 
     async fn readies(&self, role: &str, at: Route) {
+        // One that names what it depends on may install it for this, which is tried but once.
+        let driver = self.harnesses.driver(&at.harness).await;
+        if driver.is_some_and(|one| !one.manifest.dependencies.is_empty()) {
+            return;
+        }
         // Whatever it is held to: the answer is let go of, and most of the time goes into what the
         // driver loads for the first.
         let _ = self
