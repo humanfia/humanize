@@ -86,13 +86,26 @@ impl Flow {
         told.said(&(session.clone() as Arc<dyn AgentSession>), &said);
     }
 
-    /// Starts a turn, and answers what was said meanwhile that it is to be told too.
+    /// Starts a turn its agent is given, and answers what was said meanwhile that it is told too.
     pub async fn begins(&self, session: &Arc<Seated>) -> Vec<String> {
+        let words = self.folds(session).await;
+        self.gives(session).await;
+        words
+    }
+
+    /// Starts one whose prompt no agent has yet.
+    pub async fn folds(&self, session: &Arc<Seated>) -> Vec<String> {
         let told = self.told().await;
         let as_said: Arc<dyn AgentSession> = session.clone();
-        let words = told.waiting(&as_said).await;
+        let words = told.may_begin(&as_said, true).await;
         self.says(session, "begins", "").await;
         words
+    }
+
+    /// Has the agent of a session have the prompt of its turn.
+    pub async fn gives(&self, session: &Arc<Seated>) {
+        let told = self.told().await;
+        told.given(&(session.clone() as Arc<dyn AgentSession>));
     }
 
     pub async fn closes(&self, session: &Arc<Seated>) {

@@ -185,10 +185,14 @@ impl crate::seam::agent::Watch for Hush {
     }
     fn said(&self, _: &Arc<dyn crate::seam::agent::AgentSession>, _: &Said) {}
     fn closed(&self, _: &Arc<dyn crate::seam::agent::AgentSession>) {}
-    async fn waiting(&self, _: &Arc<dyn crate::seam::agent::AgentSession>) -> Vec<String> {
+    async fn may_begin(
+        &self,
+        _: &Arc<dyn crate::seam::agent::AgentSession>,
+        _: bool,
+    ) -> Vec<String> {
         Vec::new()
     }
-    async fn may_begin(&self, _: &Arc<dyn crate::seam::agent::AgentSession>) {}
+    fn given(&self, _: &Arc<dyn crate::seam::agent::AgentSession>) {}
 }
 
 impl crate::seam::run::Told for Hush {

@@ -425,13 +425,15 @@ impl Watch for Holds {
     fn opened(&self, _: &Arc<dyn AgentSession>, _: &Opened) {}
     fn said(&self, _: &Arc<dyn AgentSession>, _: &Said) {}
     fn closed(&self, _: &Arc<dyn AgentSession>) {}
-    async fn waiting(&self, _: &Arc<dyn AgentSession>) -> Vec<String> {
+    async fn may_begin(&self, _: &Arc<dyn AgentSession>, _: bool) -> Vec<String> {
         self.asked.notify_one();
         self.goes.notified().await;
         self.took.store(true, std::sync::atomic::Ordering::SeqCst);
         vec!["a line".into()]
     }
-    async fn may_begin(&self, _: &Arc<dyn AgentSession>) {}
+    fn given(&self, _: &Arc<dyn AgentSession>) {
+        panic!("no agent is given its turn");
+    }
 }
 
 /// REQ-HRNDRV-014, REQ-DAEMON-030: a turn given up while it waits for a line takes none, which
@@ -476,17 +478,19 @@ impl Watch for Rewinds {
     fn closed(&self, session: &Arc<dyn AgentSession>) {
         self.0.closed(session);
     }
-    async fn waiting(&self, session: &Arc<dyn AgentSession>) -> Vec<String> {
-        self.0.waiting(session).await
-    }
-    async fn may_begin(&self, _: &Arc<dyn AgentSession>) {
+    async fn may_begin(&self, session: &Arc<dyn AgentSession>, takes: bool) -> Vec<String> {
         self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.2.notified().await;
+        self.0.may_begin(session, takes).await
+    }
+    fn given(&self, session: &Arc<dyn AgentSession>) {
+        self.0.given(session);
     }
 }
 
 /// REQ-DAEMON-034: no round of a turn is put to an agent before it may begin, a command of the
-/// harness's own among them; and one given up meanwhile never is.
+/// harness's own among them, which takes no line; and one given up meanwhile never is, and leaves
+/// what was to go with it.
 #[tokio::test]
 async fn req_daemon_034_a_turn_begins_as_it_may() {
     let bench = Bench::new();
@@ -520,8 +524,10 @@ async fn req_daemon_034_a_turn_begins_as_it_may() {
         asked(n + 1).await;
         assert_eq!(bench.count("begins"), n);
         assert_eq!(bench.asked("double", "turn.start").len(), n);
+        lock(&bench.heard.lines).push("a line".into());
         watch.2.notify_one();
         assert!(taken.await.unwrap().is_ok());
+        assert_eq!(lock(&bench.heard.lines).len(), n);
     }
     let (of, sink) = (session.clone(), bench.spent.clone());
     let taken = tokio::spawn(async move { of.turn(asks("echo on"), sink).await });
@@ -529,6 +535,60 @@ async fn req_daemon_034_a_turn_begins_as_it_may() {
     session.interrupt();
     assert!(taken.await.unwrap().is_err());
     assert_eq!(bench.asked("double", "turn.start").len(), 2);
+    assert_eq!(*lock(&bench.heard.lines), ["a line"]);
+}
+
+/// REQ-DAEMON-030: what was to go with a turn that no agent was given is left for another, whatever
+/// ended that; and it goes with the next round of a turn steered before.
+#[tokio::test]
+async fn req_daemon_030_what_no_agent_was_given_is_left() {
+    let given = |bench: &Bench| bench.heard.given.load(std::sync::atomic::Ordering::SeqCst);
+    let left = |bench: &Bench| lock(&bench.heard.lines).clone();
+    let bench = Bench::new();
+    let session = bench.session().await;
+    lock(&bench.heard.lines).push("a line".into());
+    assert_eq!(bench.turn(&session, "echo on").await, text("on\n\na line"));
+    assert_eq!((given(&bench), left(&bench)), (1, Vec::new()));
+
+    // A conversation gone on with is known not to be lost once it answers.
+    assert!(bench.turn(&session, "die").await.is_err());
+    lock(&bench.heard.lines).push("a line".into());
+    assert!(bench.turn(&session, "echo on").await.is_ok());
+    assert_eq!((given(&bench), left(&bench)), (3, Vec::new()));
+
+    // Refused as it is opened again: the directory it works in is gone.
+    let tree = bench.at("tree");
+    std::fs::create_dir(&tree).unwrap();
+    let opening = Opening {
+        placement: placed(&tree),
+        ..bench.opening()
+    };
+    let agent = bench.agent("double/m:high").await;
+    let session = agent.open(opening).await.unwrap();
+    assert!(bench.turn(&session, "die").await.is_err());
+    std::fs::remove_dir(&tree).unwrap();
+    lock(&bench.heard.lines).push("another".into());
+    assert!(bench.turn(&session, "echo on").await.is_err());
+    assert_eq!(bench.said("begins").last().unwrap(), "echo on\n\nanother");
+    assert_eq!((given(&bench), left(&bench)), (4, vec!["another".into()]));
+
+    // Cut off as it waits for its route.
+    let here = "double/m:high";
+    let book = Book {
+        roots: HashMap::from([(here, vec![wait(60), take(here)])]),
+        ..Book::default()
+    };
+    let bench = Bench::new().walked(book).still();
+    let session = bench.session().await;
+    lock(&bench.heard.lines).push("a line".into());
+    let taken = bench.takes(&session, asks("the task"), "begins").await;
+    session.steer("and this", false).await.unwrap();
+    bench.until("begins", 2).await;
+    let whole = "the task\n\nand this\n\na line";
+    assert_eq!(bench.said("begins"), ["the task\n\na line", whole]);
+    session.interrupt();
+    assert!(taken.await.unwrap().is_err());
+    assert_eq!((given(&bench), left(&bench)), (0, vec!["a line".into()]));
 }
 
 /// Two turns of one session are one after the other.

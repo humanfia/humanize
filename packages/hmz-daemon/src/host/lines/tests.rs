@@ -122,6 +122,8 @@ enum Moves {
     /// The words still being put into turns that have ended come to this for as long as it
     /// waits for them.
     Begins(usize, u8),
+    /// A seat's agent has the prompt of its turn.
+    Gives(usize),
     Ends(usize),
     /// A word being put into a seat's turn comes to this.
     Lands(usize, u8),
@@ -138,6 +140,7 @@ fn moves() -> impl Strategy<Value = Moves> {
         4 => (0..SAID_TO.len()).prop_map(Moves::Says),
         1 => (0..12usize).prop_map(Moves::Unsays),
         3 => (seat.clone(), 0..5u8).prop_map(|(seat, how)| Moves::Begins(seat, how)),
+        3 => seat.clone().prop_map(Moves::Gives),
         3 => seat.clone().prop_map(Moves::Ends),
         5 => (seat.clone(), 0..5u8).prop_map(|(seat, how)| Moves::Lands(seat, how)),
         3 => seat.prop_map(Moves::Took),
@@ -154,6 +157,8 @@ struct Played {
     late: [usize; SEATS.len()],
     /// The words written into each seat's turn that its agent has not said it has.
     written: [Vec<String>; SEATS.len()],
+    /// The words in the prompt of each seat's turn, which its agent does not have yet.
+    folded: [Vec<String>; SEATS.len()],
     /// Every word that reached an agent, by the seat it did.
     reached: Vec<(String, usize)>,
     said: Vec<(String, &'static str)>,
@@ -195,7 +200,8 @@ impl Played {
         let going = (0..SEATS.len()).filter(|&at| self.working[at]);
         let going = going.flat_map(|at| {
             let landing = lock(&self.seats[at].landing);
-            landing.iter().map(|one| one.0.clone()).collect::<Vec<_>>()
+            let landing = landing.iter().map(|one| one.0.clone());
+            landing.chain(self.folded[at].clone()).collect::<Vec<_>>()
         });
         going.collect()
     }
@@ -225,7 +231,7 @@ impl Played {
             }
             Moves::Begins(at, how) if !self.working[at] => {
                 let (run, seat) = (self.run.clone(), self.seats[at].clone());
-                let began = tokio::spawn(async move { run.begins(&seat).await });
+                let began = tokio::spawn(async move { run.folds(&seat).await });
                 settles().await;
                 for ended in 0..SEATS.len() {
                     while !began.is_finished() && self.late[ended] > 0 {
@@ -237,14 +243,19 @@ impl Played {
                     began.is_finished(),
                     "it waits for a word of no turn that ended"
                 );
-                let words = began.await.unwrap();
+                self.folded[at] = began.await.unwrap();
                 self.working[at] = true;
+            }
+            Moves::Gives(at) if self.working[at] => {
+                let words = std::mem::take(&mut self.folded[at]);
                 self.reached.extend(words.into_iter().map(|one| (one, at)));
+                self.run.gives(&self.seats[at].clone()).await;
             }
             Moves::Ends(at) if self.working[at] => {
                 self.working[at] = false;
                 self.late[at] = lock(&self.seats[at].landing).len();
                 self.written[at].clear();
+                self.folded[at].clear();
                 let seat = self.seats[at].clone();
                 self.run.says(&seat, "ends", "").await;
             }
@@ -334,6 +345,7 @@ async fn comes_out(all: Vec<Moves>) -> Result<(), TestCaseError> {
         working: Default::default(),
         late: Default::default(),
         written: Default::default(),
+        folded: Default::default(),
         reached: Vec::new(),
         said: Vec::new(),
         passed: Vec::new(),
@@ -388,16 +400,19 @@ async fn comes_out(all: Vec<Moves>) -> Result<(), TestCaseError> {
 /// A line put into a turn that is going, as a turn that waited begins and has the next.
 #[test]
 fn a_line_passed_as_it_is_put_into_a_turn_going_is_no_disorder() {
-    use Moves::{Begins, Ends, Lands, Says};
+    use Moves::{Begins, Ends, Gives, Lands, Says};
     let all = [
         Says(0),
         Says(1),
         Begins(0, 0),
+        Gives(0),
         Begins(1, 0),
+        Gives(1),
         Says(0),
         Says(0),
         Ends(0),
         Begins(0, 0),
+        Gives(0),
         Lands(1, 0),
     ];
     paused(comes_out(all.into())).unwrap();
@@ -406,11 +421,13 @@ fn a_line_passed_as_it_is_put_into_a_turn_going_is_no_disorder() {
 /// A turn that waits for a word of a conversation's turn before the one it has going now.
 #[test]
 fn a_word_of_a_turn_before_the_one_going_is_landed_too() {
-    use Moves::{Begins, Ends, Says};
+    use Moves::{Begins, Ends, Gives, Says};
     let all = [
         Begins(0, 0),
+        Gives(0),
         Says(0),
         Begins(1, 0),
+        Gives(1),
         Says(0),
         Says(3),
         Ends(1),
@@ -418,7 +435,9 @@ fn a_word_of_a_turn_before_the_one_going_is_landed_too() {
         Ends(0),
         Says(0),
         Begins(1, 0),
+        Gives(1),
         Begins(2, 0),
+        Gives(2),
     ];
     paused(comes_out(all.into())).unwrap();
 }

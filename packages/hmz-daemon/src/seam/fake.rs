@@ -5,7 +5,7 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -345,14 +345,14 @@ impl AgentSession for FakeSession {
         }
         let me: Arc<dyn AgentSession> = self.me.upgrade().expect("held by whoever asks it");
         let mut request = request;
-        for one in self.opening.watch.waiting(&me).await {
+        for one in self.opening.watch.may_begin(&me, true).await {
             request.prompt = format!("{}\n\n{one}", request.prompt);
         }
-        self.opening.watch.may_begin(&me).await;
         lock(&self.script.asked).push((self.ident.clone(), request.clone()));
         self.interrupted.store(false, Ordering::SeqCst);
         self.working.store(true, Ordering::SeqCst);
         self.says("begins", &request.prompt);
+        self.opening.watch.given(&me);
         let _working = Working(self);
         let takes = lock(&self.script.turns).pop_front();
         let takes = takes.unwrap_or(Takes::Answers(request.prompt, Usage::default()));
@@ -599,6 +599,10 @@ pub struct Heard {
     all: Mutex<Vec<(String, String)>>,
     /// What the next turn is told besides its prompt.
     pub lines: Mutex<Vec<String>>,
+    /// What the turn going was told so, until an agent has it.
+    folded: Mutex<Vec<String>>,
+    /// How many turns an agent was given.
+    pub given: AtomicUsize,
     /// The kind of thing the next of which has it panic.
     pub panics: Mutex<Option<&'static str>>,
     /// The kinds of token the CLI of each session opened counts.
@@ -625,15 +629,27 @@ impl Watch for Heard {
         self.hears("opened", &about.role);
     }
     fn said(&self, _session: &Arc<dyn AgentSession>, said: &Said) {
+        if said.kind == "ends" {
+            let folded = std::mem::take(&mut *lock(&self.folded));
+            lock(&self.lines).splice(..0, folded);
+        }
         self.hears(&said.kind, &said.text);
     }
     fn closed(&self, session: &Arc<dyn AgentSession>) {
         self.hears("closed", &session.id().unwrap_or_default());
     }
-    async fn waiting(&self, _session: &Arc<dyn AgentSession>) -> Vec<String> {
-        std::mem::take(&mut *lock(&self.lines))
+    async fn may_begin(&self, _session: &Arc<dyn AgentSession>, takes: bool) -> Vec<String> {
+        if !takes {
+            return Vec::new();
+        }
+        let lines = std::mem::take(&mut *lock(&self.lines));
+        lock(&self.folded).clone_from(&lines);
+        lines
     }
-    async fn may_begin(&self, _session: &Arc<dyn AgentSession>) {}
+    fn given(&self, _session: &Arc<dyn AgentSession>) {
+        lock(&self.folded).clear();
+        self.given.fetch_add(1, Ordering::SeqCst);
+    }
 }
 
 impl Told for Heard {
