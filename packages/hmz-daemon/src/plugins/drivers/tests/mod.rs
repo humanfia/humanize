@@ -89,6 +89,13 @@ async fn until(what: &str, holds: impl AsyncFn() -> bool) {
     }
 }
 
+/// Has a while pass for whoever waits, at once.
+async fn passes(a_while: Duration) {
+    tokio::time::pause();
+    tokio::time::sleep(a_while).await;
+    tokio::time::resume();
+}
+
 /// REQ-DAEMON-016: one process serves whoever asks, until nobody has for a while.
 #[tokio::test]
 async fn a_process_is_shared_and_ends_once_it_is_idle() {
@@ -165,29 +172,72 @@ async fn a_process_that_dies_fails_its_call_and_is_started_again() {
     );
 }
 
-/// REQ-DAEMON-022: an install given up takes with it what installs the dependencies.
+/// REQ-DAEMON-022: an install given up takes with it what installs the dependencies. A harness
+/// driver that does not go once its input ended is ended.
 #[tokio::test]
 async fn one_no_longer_prepared_is_ended() {
     let root = tempfile::tempdir().unwrap();
-    let says = r#"{"driver.prepare": {"hang": 1}}"#;
-    let mut one = package(root.path(), "env-driver", says);
+    let mut one = harness(root.path(), r#"{"driver.prepare": {"hang": 1}}"#);
     let command = &mut one.manifest.exec.as_mut().unwrap().command;
     let pid = lasting(root.path(), command);
     let pool = pool(None);
     let heard = || std::fs::read_to_string(root.path().join("heard")).unwrap_or_default();
-    let asked = async {
-        while !heard().contains("driver.prepare") {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    };
     let call = CancellationToken::new();
     let gives_up = async {
-        asked.await;
+        until("it was not asked", async || {
+            heard().contains("driver.prepare")
+        })
+        .await;
         call.cancel();
     };
     let (prepared, ()) = tokio::join!(pool.prepare(&one, &call), gives_up);
     assert_eq!(prepared.unwrap_err(), GIVEN_UP);
+    passes(Process::ENDING * 2).await;
     until("it was left running", async || is_gone(&pid)).await;
+}
+
+/// REQ-ENVDRV-020: an env driver whose input ended takes as long as it needs to go, whether what
+/// it was preparing is done or given up.
+#[tokio::test]
+async fn an_env_driver_that_prepared_is_let_finish() {
+    for says in [
+        r#"{"driver.prepare": {"answer": {}}}"#,
+        r#"{"driver.prepare": {"hang": 1}}"#,
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let mut one = package(root.path(), "env-driver", says);
+        let at = |name: &str| root.path().join(name);
+        let command = &mut one.manifest.exec.as_mut().unwrap().command;
+        let script = format!(
+            "{}; cd {}; touch began; while [ -e closing ]; do sleep 0.02; done; touch closed",
+            command.join(" "),
+            root.path().display()
+        );
+        *command = vec!["sh".into(), "-c".into(), script];
+        std::fs::write(at("closing"), "").unwrap();
+        let pool = pool(None);
+        let given_up = says.contains("hang");
+        let call = CancellationToken::new();
+        let heard = || std::fs::read_to_string(at("heard")).unwrap_or_default();
+        let ends = async {
+            until("it was not asked", async || {
+                heard().contains("driver.prepare")
+            })
+            .await;
+            if given_up {
+                call.cancel();
+            }
+            until("its input did not end", async || at("began").exists()).await;
+            // Whoever waits for it waits no longer than this.
+            passes(Process::ENDING * 2).await;
+        };
+        let (prepared, ()) = tokio::join!(pool.prepare(&one, &call), ends);
+        assert_eq!(prepared.is_err(), given_up, "{says}: {prepared:?}");
+        passes(Process::ENDING * 2).await;
+
+        std::fs::remove_file(at("closing")).unwrap();
+        until("it was ended", async || at("closed").exists()).await;
+    }
 }
 
 /// REQ-DAEMON-016 (A driver that does not answer): the call is given up, and says so.
@@ -284,7 +334,7 @@ async fn one_still_asked_as_they_are_closed_is_not_started_again() {
     })
     .await;
     pool.close().await;
-    assert_eq!(asked.await.unwrap().unwrap_err().kind, "HarnessDropped");
+    assert_eq!(asked.await.unwrap().unwrap_err().kind, "Cancelled");
     assert_eq!(hellos(root.path()), 1);
     assert!(pool.using(&one).await.is_err());
 }
@@ -316,4 +366,50 @@ async fn so_many_are_loaded_at_once() {
     };
     let (asked, ()) = tokio::join!(asked, looks);
     assert!(asked[2].as_ref().unwrap().is_some());
+}
+
+/// REQ-DAEMON-016: a pool that is closed waits for no driver that is slow to say hello, and starts
+/// none after.
+#[tokio::test]
+async fn a_pool_that_closes_gives_up_one_that_starts() {
+    let root = tempfile::tempdir().unwrap();
+    let mut one = harness(root.path(), r#"{"driver.hello": {"hang": 1}}"#);
+    let pid = lasting(
+        root.path(),
+        &mut one.manifest.exec.as_mut().unwrap().command,
+    );
+    let pool = pool(None);
+    let (asked, ()) = tokio::join!(pool.using(&one), async {
+        until("it was not started", async || pid.exists()).await;
+        let closes = tokio::time::timeout(Duration::from_secs(10), pool.close());
+        closes.await.expect("it waits for the driver");
+    });
+    assert_eq!(asked.err().unwrap().kind, "Cancelled");
+    until("it was left running", async || is_gone(&pid)).await;
+    std::fs::remove_file(&pid).unwrap();
+    assert!(pool.using(&one).await.is_err());
+    assert!(!pid.exists());
+}
+
+/// REQ-DAEMON-016: a pool that rests ends what nobody uses, and the rest once nobody does; one
+/// used anew is kept again.
+#[tokio::test]
+async fn a_pool_that_rests_keeps_what_is_used() {
+    let root = tempfile::tempdir().unwrap();
+    let one = harness(root.path(), "{}");
+    let pool = pool(None);
+    drop(pool.using(&one).await.unwrap());
+    let slot = lock(&pool.0.held)[root.path()].clone();
+    let is_kept = async || slot.process.lock().await.is_some();
+    pool.rests();
+    until("one nobody uses is kept", async || !is_kept().await).await;
+    let used = pool.using(&one).await.unwrap();
+    pool.rests();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(is_kept().await && !used.is_closed());
+    drop(used);
+    until("one used no more is kept", async || !is_kept().await).await;
+    drop(pool.using(&one).await.unwrap());
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(is_kept().await, "it goes on resting");
 }

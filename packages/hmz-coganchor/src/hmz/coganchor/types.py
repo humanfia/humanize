@@ -63,47 +63,42 @@ __all__ = [
 
 #: Which module each of them is written in, imported the first time one of its names is asked for.
 _WRITTEN = {
-    "hmz.coganchor._internal.model.accounts": (
-        "Asked",
-        "Model",
-        "Provider",
-        "Way",
-    ),
-    "hmz.coganchor._internal.model.agents": (
-        "Found",
-        "How",
-        "NativeCommand",
-        "Runs",
-        "Sigil",
-    ),
-    "hmz.coganchor._internal.model.budget": (
-        "Billing",
-        "Counting",
-        "Strictness",
-    ),
-    "hmz.coganchor._internal.model.machines": (
-        "Machine",
-        "Runtime",
-        "SSHHost",
-    ),
-    "hmz.coganchor._internal.model.nous": (
-        "Graph",
-        "Member",
-        "Node",
-        "Nous",
-        "Policy",
-        "Strategy",
-    ),
-    "hmz.coganchor._internal.model.reflective": ("ReflectiveToolProtocol",),
-    "hmz.coganchor._internal.rpc": (
-        "Closed",
-        "Code",
-        "RpcError",
-        "Unsent",
-        "Untaken",
-    ),
+    "Asked": "hmz.coganchor._internal.model.accounts",
+    "Billing": "hmz.coganchor._internal.model.budget",
+    "Closed": "hmz.coganchor._internal.rpc",
+    "Code": "hmz.coganchor._internal.rpc",
+    "Counting": "hmz.coganchor._internal.model.budget",
+    "Found": "hmz.coganchor._internal.model.agents",
+    "Graph": "hmz.coganchor._internal.model.nous",
+    "How": "hmz.coganchor._internal.model.agents",
+    "Machine": "hmz.coganchor._internal.model.machines",
+    "Member": "hmz.coganchor._internal.model.nous",
+    "Model": "hmz.coganchor._internal.model.accounts",
+    "NativeCommand": "hmz.coganchor._internal.model.agents",
+    "Node": "hmz.coganchor._internal.model.nous",
+    "Nous": "hmz.coganchor._internal.model.nous",
+    "Policy": "hmz.coganchor._internal.model.nous",
+    "Provider": "hmz.coganchor._internal.model.accounts",
+    "ReflectiveToolProtocol": "hmz.coganchor._internal.model.reflective",
+    "RpcError": "hmz.coganchor._internal.rpc",
+    "Runs": "hmz.coganchor._internal.model.agents",
+    "Runtime": "hmz.coganchor._internal.model.machines",
+    "SSHHost": "hmz.coganchor._internal.model.machines",
+    "Sigil": "hmz.coganchor._internal.model.agents",
+    "Strategy": "hmz.coganchor._internal.model.nous",
+    "Strictness": "hmz.coganchor._internal.model.budget",
+    "Unsent": "hmz.coganchor._internal.rpc",
+    "Untaken": "hmz.coganchor._internal.rpc",
+    "Way": "hmz.coganchor._internal.model.accounts",
 }
-_WHERE = {name: module for module, names in _WRITTEN.items() for name in names}
+
+#: The modules of the model that are offered whole.
+_WHOLE = {
+    "accounts": "hmz.coganchor._internal.model.accounts",
+    "agents": "hmz.coganchor._internal.model.agents",
+    "machines": "hmz.coganchor._internal.model.machines",
+    "nous": "hmz.coganchor._internal.model.nous",
+}
 
 
 def __getattr__(name: str) -> object:
@@ -114,10 +109,10 @@ def __getattr__(name: str) -> object:
     """
     from importlib import import_module
 
-    if name in __all__ and name not in _WHERE:  # a module of the model, whole
-        found: object = import_module(f"hmz.coganchor._internal.model.{name}")
-    elif name in _WHERE:
-        found = getattr(import_module(_WHERE[name]), name)
+    if name in _WHOLE:
+        found: object = import_module(_WHOLE[name])
+    elif name in _WRITTEN:
+        found = getattr(import_module(_WRITTEN[name]), name)
     else:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     globals()[name] = found

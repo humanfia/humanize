@@ -14,7 +14,6 @@ use super::turn::Flight;
 use super::{answers, efforts, hooks, tools};
 use crate::seam::Failure;
 use crate::seam::agent::Admission;
-use crate::seam::failure::Lost;
 use crate::seam::reach::{Route, Step, Walk};
 
 /// What one round asks, wherever it is taken.
@@ -38,6 +37,9 @@ impl Walk for Once {
     }
     fn landed(&mut self) {}
 }
+
+/// A conversation that is lost, and what it was refused with.
+type Lost = Box<(Failure, Arc<Seat>)>;
 
 /// Where a step of the walk is taken, and the rung of this turn alone.
 struct At {
@@ -100,8 +102,8 @@ impl Talk {
         let mut skipped = root;
         // What the last attempt failed with, by which fault, and where.
         let mut last: Option<(Failure, String, Arc<Seat>)> = None;
-        // A conversation at one of the routes that is lost, which takes no turn from now on.
-        let mut lost = None;
+        // The conversation the session is had in, where it is lost: it takes no turn any more.
+        let mut lost: Option<Lost> = None;
         let mut step = walk.next(None, false);
         loop {
             if cut.is_cancelled() {
@@ -109,10 +111,16 @@ impl Talk {
                 return Err(last.map_or_else(gone, |one| one.0));
             }
             let fault = last.as_ref().map(|one| one.1.clone());
+            // What a route no turn can be taken at is passed over for.
+            let passed = fault.clone().filter(|one| !one.is_empty());
+            let passed = passed.unwrap_or_else(|| "missing".to_owned());
             let route = match step {
                 Step::Spent => {
                     let went = last.map(|one| one.0);
-                    let why = went.clone();
+                    let refused = lost.map(|one| one.0);
+                    let lost = refused.as_ref().and_then(|why| why.lost.clone());
+                    // What an agent was asked for and failed at, before what it was not asked for.
+                    let why = went.clone().or(refused);
                     let mut why = why.unwrap_or_else(|| self.nowhere(&skipped, ask));
                     why.lost = lost;
                     return Err(flight.loses(why, went));
@@ -135,8 +143,9 @@ impl Talk {
                 }
                 Step::Take(route) => route,
             };
+            let gone = lost.as_ref().map(|one| &one.1);
             let found = tokio::select! {
-                found = self.stands(&route, begins.as_deref(), ask) => found,
+                found = self.stands(&route, begins.as_deref(), ask, gone) => found,
                 () = cut.cancelled() => Err(None),
             };
             let at = match found {
@@ -144,8 +153,7 @@ impl Talk {
                 Err(found) => {
                     lost = found.or(lost);
                     skipped = route.nous;
-                    let fault = fault.filter(|one| !one.is_empty());
-                    step = walk.next(Some(fault.as_deref().unwrap_or("missing")), true);
+                    step = walk.next(Some(&passed), true);
                     continue;
                 }
             };
@@ -177,8 +185,14 @@ impl Talk {
                 }
                 return Err(why);
             }
+            if why.lost.is_some() {
+                lost = Some(Box::new((why, at.seat)));
+                skipped = route.nous;
+                step = walk.next(Some(&passed), true);
+                continue;
+            }
             let Some(fault) = answers::fault_of(&why) else {
-                return Err(flight.loses(why, last.map(|one| one.0)));
+                return Err(why);
             };
             let plan = &at.seat.plan;
             let why = answers::answered(why, &fault, || {
@@ -230,13 +244,14 @@ impl Talk {
         at.seat.attempts(flight, turn_id, asked).await
     }
 
-    /// The conversation a route's turns are taken in; or, where this turn cannot be taken there,
-    /// what is lost with it, if it is for that.
+    /// The conversation a route's turns are taken in, but for one that is `gone`; or, where this
+    /// turn cannot be taken there, the one that is lost, if it is for that.
     async fn stands(
         &self,
         route: &Route,
         begins: Option<&str>,
         ask: &Ask,
+        gone: Option<&Arc<Seat>>,
     ) -> Result<At, Option<Lost>> {
         let who = &self.who;
         let plan = who.plan(route, begins).await.ok_or(None)?;
@@ -248,6 +263,13 @@ impl Talk {
             None => None,
         };
         let held = efforts::held(who, &self.seats(), &plan);
+        if held
+            .as_ref()
+            .zip(gone)
+            .is_some_and(|(one, gone)| Arc::ptr_eq(one, gone))
+        {
+            return Err(None);
+        }
         if !own && ask.goal && !plan.capabilities().contains("goal-command") {
             return Err(None);
         }
@@ -275,7 +297,7 @@ impl Talk {
             && bars(&why)
             && !seat.is_outrun()
         {
-            return Err(why.lost);
+            return Err(why.lost.is_some().then(|| Box::new((why, seat))));
         }
         if !self.seats().iter().any(|one| Arc::ptr_eq(one, &seat)) {
             self.holds(&seat);

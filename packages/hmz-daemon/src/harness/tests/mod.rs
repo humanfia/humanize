@@ -5,6 +5,7 @@ mod books;
 mod efforts;
 mod given_up;
 mod limits;
+mod lost;
 mod metering;
 mod orders;
 mod sessions;
