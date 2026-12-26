@@ -182,6 +182,7 @@ class Side:
         self.settings("")
         self._sessions: list[Session] = []
         self._daemon: subprocess.Popen[bytes] | None = None
+        self._confined = True
         self.env = {
             "HOME": str(self.home),
             "PATH": f"{self.bin}:/usr/bin:/bin",
@@ -240,6 +241,20 @@ class Side:
         at.write_text(f"#!/usr/bin/python3\n{source}")
         at.chmod(0o755)
 
+    def fences(self) -> None:
+        """Leaves the daemon bubblewrap, which some agents are held by and nothing else will do."""
+        command = ["bwrap", "--unshare-user", "--unshare-pid", "--ro-bind", "/", "/"]
+        command += ["--proc", "/proc", "/bin/true"]
+        try:
+            can = subprocess.run(
+                command, check=False, capture_output=True, timeout=PATIENCE
+            )
+        except FileNotFoundError:
+            raise Elsewhere("no bwrap on this machine") from None
+        if can.returncode:
+            raise Elsewhere("bwrap can fence nothing on this machine")
+        self._confined = False
+
     def start(self) -> Session:
         """Starts the daemon, and gives a session with it that has said hello."""
         if self.side == "python":
@@ -247,7 +262,8 @@ class Side:
         else:
             command = [str(RUST), "run"]
             env = {**self.env, "HMZ_PYTHON": str(PYTHON)} if HAS_PYTHON else self.env
-        command = [sys.executable, str(CONFINED), *command]
+        if self._confined:
+            command = [sys.executable, str(CONFINED), *command]
         log = (self.root / "daemon.out").open("ab")
         self._daemon = subprocess.Popen(
             command, env=env, cwd=self.home, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
