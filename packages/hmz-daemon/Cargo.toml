@@ -31,7 +31,7 @@ hmz-wire = { path = "../hmz-wire" }
 jiff = "0.2"
 libc = "0.2"
 lzma-rs = "0.3"
-nix = { version = "0.32", features = ["fs", "hostname", "ioctl", "net", "process", "signal", "socket", "term", "user"] }
+nix = { version = "0.32", features = ["dir", "fs", "hostname", "ioctl", "net", "process", "signal", "socket", "term", "user"] }
 pep440_rs = "0.7"
 percent-encoding = "2"
 rand = "0.10"

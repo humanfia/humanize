@@ -372,6 +372,99 @@ fn a_fork_reads_nothing_out_of_the_flow() {
     }
 }
 
+/// REQ-DAEMON-001: the links of a virtual environment are kept as they are, wherever they lead,
+/// and nothing they lead to is read. A flow that holds one is held to its own links as any is.
+#[test]
+fn a_flow_with_an_environment_in_it_is_forked() {
+    use std::os::unix::fs::symlink;
+    let home = Home::new();
+    let _daemon = home.env.spawn_foreground();
+    let mut client = RpcClient::connect(&home.env.sock());
+    client.hello();
+    let secret = home.env.tmp.path().join("secrets/key");
+    writes(&secret, "secret");
+    let theirs = home.data.join("flowverses/theirs/installed");
+    let mut fork = |name: &str, link: Option<&str>| {
+        let at = theirs.join(name);
+        flow(&at, name, &[("main", "")]);
+        writes(&at.join(".venv/lib/python/x.py"), "x");
+        fs::create_dir(at.join(".venv/bin")).unwrap();
+        symlink(&secret, at.join(".venv/bin/python")).unwrap();
+        symlink("python", at.join(".venv/bin/python3")).unwrap();
+        symlink("nowhere", at.join(".venv/bin/gone")).unwrap();
+        symlink("lib", at.join(".venv/lib64")).unwrap();
+        if name == "feigned" {
+            symlink(at.join("hmz.toml"), at.join(".venv/pyvenv.cfg")).unwrap();
+        } else {
+            writes(&at.join(".venv/pyvenv.cfg"), "home = /usr/bin\n");
+        }
+        if let Some(link) = link {
+            symlink(&secret, at.join(link)).unwrap();
+        }
+        let asked = json!({"workspace": home.workspace(), "flow": format!("@theirs/{name}")});
+        called(&mut client, "flows.fork", asked)
+    };
+    fork("whole", None).unwrap();
+    let copied = home.own.join("whole/.venv");
+    for (link, to) in [
+        ("bin/python", secret.as_path()),
+        ("bin/python3", Path::new("python")),
+        ("bin/gone", Path::new("nowhere")),
+        ("lib64", Path::new("lib")),
+    ] {
+        assert_eq!(fs::read_link(copied.join(link)).unwrap(), to);
+    }
+    let kept = fs::read_to_string(copied.join("lib/python/x.py")).unwrap();
+    assert_eq!(kept, "x");
+    for (name, link, refused) in [
+        ("beside", Some("note.md"), "note.md"),
+        // What makes an environment of a directory is a file of its own.
+        ("feigned", None, ".venv/bin/"),
+    ] {
+        let (code, why) = fork(name, link).unwrap_err();
+        assert_eq!(code, 400);
+        assert!(why.contains(&format!("/{name}/{refused}")), "{why}");
+        assert!(!home.own.join(name).exists());
+    }
+}
+
+/// REQ-DAEMON-001: a file that turns into a link while it is copied is not read through.
+#[test]
+fn a_file_swapped_for_a_link_is_not_read_by_a_fork() {
+    let home = Home::new();
+    let _daemon = home.env.spawn_foreground();
+    let mut client = RpcClient::connect(&home.env.sock());
+    client.hello();
+    let root = home.env.tmp.path();
+    let secret = root.join("secrets/key");
+    writes(&secret, "secret");
+    let note = home.data.join("flowverses/theirs/installed/review/note.md");
+    writes(&note, "how");
+    let (link, file) = (root.join("link"), root.join("file"));
+    let forked = std::thread::scope(|scope| {
+        let forking = scope.spawn(|| {
+            let asked = json!({"workspace": home.workspace(), "flow": "@theirs/review"});
+            let forked = (0..400).filter_map(|_| {
+                called(&mut client, "flows.fork", asked.clone()).ok()?;
+                let copied = home.own.join("review");
+                let said = fs::read_to_string(copied.join("note.md")).unwrap();
+                fs::remove_dir_all(copied).unwrap();
+                Some(said)
+            });
+            forked.collect::<Vec<String>>()
+        });
+        while !forking.is_finished() {
+            std::os::unix::fs::symlink(&secret, &link).unwrap();
+            fs::rename(&link, &note).unwrap();
+            fs::write(&file, "how").unwrap();
+            fs::rename(&file, &note).unwrap();
+        }
+        forking.join().unwrap()
+    });
+    assert!(!forked.is_empty());
+    assert!(forked.iter().all(|said| said == "how"), "{forked:?}");
+}
+
 /// REQ-DAEMON-001: a flow whose directory holds the workspace's own flows is copied without the
 /// copy being made of it.
 #[test]
