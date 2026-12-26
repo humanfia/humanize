@@ -20,7 +20,7 @@ use tokio::sync::{Notify, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use crate::fault::{Fault, code};
-use crate::line;
+use crate::{line, whole};
 
 /// How one wire differs from another.
 #[derive(Debug, Clone)]
@@ -116,6 +116,9 @@ pub struct Call {
     pub peer: Peer,
     pub method: String,
     pub params: Map<String, Value>,
+    /// Whether every whole number sent is in `params` as itself: one past 64 bits is there as the
+    /// float nearest to it.
+    pub exact: bool,
     /// None for a notification, which nothing answers.
     pub id: Option<Value>,
     /// Set once the other end gives the call up, or the session closes.
@@ -524,7 +527,7 @@ impl Peer {
             return self.refuse(Value::Null, code::INVALID_REQUEST, NONE);
         }
         if said.contains_key("method") {
-            self.called(said);
+            self.called(said, whole::is_exact(line));
         } else if said.contains_key("id")
             && (said.contains_key("result") || said.contains_key("error"))
         {
@@ -541,7 +544,7 @@ impl Peer {
         }
     }
 
-    fn called(&self, mut said: Map<String, Value>) {
+    fn called(&self, mut said: Map<String, Value>, exact: bool) {
         const NONE: &str = "That is not a JSON-RPC 2.0 request.";
         let id = said.remove("id");
         let named = match said.remove("method") {
@@ -589,6 +592,7 @@ impl Peer {
             peer: self.clone(),
             method,
             params,
+            exact,
             id,
             cancelled,
             answered: false,

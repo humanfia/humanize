@@ -3,6 +3,21 @@ use serde_json::{Value, json};
 
 use super::*;
 
+/// A recorded value, in which `{"\0toml": <text>}` stands for what JSON has no form for.
+fn recorded(value: &Value) -> Value {
+    match value {
+        Value::Object(all) => match all.get("\0toml") {
+            Some(raw) => literal(raw.as_str().unwrap()),
+            None => {
+                let all = all.iter().map(|(key, one)| (key.clone(), recorded(one)));
+                Value::Object(all.collect())
+            }
+        },
+        Value::Array(all) => all.iter().map(recorded).collect(),
+        other => other.clone(),
+    }
+}
+
 /// What tomlkit 0.15.1 read of a document, wrote back of it, and wrote once what it holds was
 /// changed as the Python daemon changes its settings.
 #[test]
@@ -13,10 +28,15 @@ fn documents_are_written_as_tomlkit_writes_them() {
         let document = Document::parse(text).unwrap_or_else(|_| panic!("refused: {text}"));
         let was = Value::Object(document.value().unwrap());
         // Compared as text, which says the order of the keys too.
-        assert_eq!(was.to_string(), case["was"].to_string(), "{text}");
+        assert_eq!(
+            was.to_string(),
+            recorded(&case["was"]).to_string(),
+            "{text}"
+        );
         let again = case["again"].as_str().unwrap_or(text);
         assert_eq!(document.text(), again);
-        document.becomes(case["held"].as_object().unwrap()).unwrap();
+        let held = recorded(&case["held"]);
+        document.becomes(held.as_object().unwrap()).unwrap();
         assert_eq!(document.text(), case["written"].as_str().unwrap(), "{text}");
     }
     for case in golden["refused"].as_array().unwrap() {
@@ -58,21 +78,14 @@ fn table(of: impl Strategy<Value = Value>) -> impl Strategy<Value = Map<String, 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
-    /// INV-DAEMON-004: what is written is what is read back, from nothing and over what there is.
+    /// What is written is what is read back, from nothing and in place over what there is.
     #[test]
     fn what_is_written_is_read_back(all in prop::collection::vec(table(value()), 1..4)) {
         let mut text = String::new();
         for held in &all {
             let document = Document::parse(&text).unwrap();
-            // A file is never left as what it was not told to hold: where the text there is
-            // cannot be made to say it, it is written anew.
-            let laid = document.becomes(held).ok().map(|()| document.text());
-            let laid = laid.filter(|text| standard(text).as_ref() == Some(held));
-            text = laid.unwrap_or_else(|| {
-                let new = Document::new();
-                new.becomes(held).unwrap();
-                new.text()
-            });
+            prop_assert_eq!(document.becomes(held), Ok(()), "{:?} over {}", held, text);
+            text = document.text();
             let read = standard(&text);
             prop_assert_eq!(read.as_ref(), Some(held), "{}", text);
         }
@@ -89,5 +102,36 @@ proptest! {
         let held = document.value().unwrap();
         document.becomes(&held).unwrap();
         prop_assert_eq!(document.text(), text);
+    }
+
+    /// What nobody changes keeps its comments and its layout beside what somebody does: moved, only
+    /// its name is spelled again.
+    #[test]
+    fn what_is_beside_a_change_is_left(
+        was in table(value()),
+        now in table(value()),
+        gone in any::<u8>(),
+    ) {
+        const MINE: &str = "# Mine.\n  by_hand = [ 1, # one\n  2 ]  # both\n";
+        const TABLE: &str = "[a_table] # whose\n# above\nx.y = 0x1F # beside\n";
+        let document = Document::new();
+        document.becomes(&was).unwrap();
+        // Values go before the tables, and a table after them.
+        let text = format!("{MINE}{}\n{TABLE}", document.text());
+        let document = Document::parse(&text).unwrap();
+        let mut held = document.value().unwrap();
+        let mut at = 0;
+        held.retain(|name, _| {
+            at += 1;
+            !was.contains_key(name) || gone >> (at % 8) & 1 == 0
+        });
+        held.extend(now);
+        prop_assert_eq!(document.becomes(&held), Ok(()), "{:?} over {}", held, text);
+        let changed = document.text();
+        let read = standard(&changed);
+        prop_assert_eq!(read.as_ref(), Some(&held), "{}", changed);
+        for mine in [MINE, TABLE] {
+            prop_assert!(changed.contains(mine), "{mine} is lost: {changed}");
+        }
     }
 }

@@ -387,6 +387,7 @@ fn settings_keep_what_json_cannot_hold() {
     let hand = "\
 # Mine.
 most = inf # no end
+big = 1e400
 least = -inf
 none = nan
 born = 1979-05-27T07:32:00.123-08:00 # a day
@@ -439,17 +440,178 @@ fn settings_turn_reports_on_and_off() {
     }
 }
 
-/// openrpc.json `settings.set`: "A bad value is 400 and nothing is written."
+/// openrpc.json `settings.set`: "A bad value is 400 and nothing is written". A whole number past 64
+/// bits is one wherever it is sent, and is never written as the float nearest to it.
 #[test]
 fn settings_refuse_a_number_toml_has_no_room_for() {
     let hand = "# mine\n";
     let mut home = home(hand);
     let here = home.here.clone();
-    let why = (400, format!("A number is at most {}.", i64::MAX));
-    let big = json!({ "agents": {}, "params": { "n": [i64::MAX as u64 + 1] } });
-    let sent = json!({ "details": true, "workspace": here, "flow": "./f.py", "remembered": big });
-    assert_eq!(home.refused("settings.set", sent), why);
-    assert_eq!(home.kept(), hand);
+    let why = "A whole number is from -9223372036854775808 to 9223372036854775807.";
+    for big in [
+        "9223372036854775808",
+        "18446744073709551616",
+        "-9223372036854775809",
+        "[1, {\"deep\": [18446744073709551616]}]",
+        "{\"\\\"\": \"\\\\\", \"n\": -100000000000000000000000}",
+    ] {
+        let sent = format!(
+            r#"{{"jsonrpc":"2.0","id":77,"method":"settings.set","params":{{"details":true,
+            "workspace":{here:?},"flow":"./f.py","remembered":{{"agents":{{}},"params":{{"n":{big}}}}}}}}}"#
+        );
+        home.client.send_raw(&sent.replace('\n', ""));
+        let said = home.client.read_json();
+        assert_eq!(
+            said["error"],
+            json!({ "code": 400, "message": why }),
+            "{big}"
+        );
+        assert_eq!(home.kept(), hand);
+    }
+    let params = json!({
+        "most": i64::MAX, "least": i64::MIN, "float": 1e19, "whole": -1e300,
+        "text": "18446744073709551616",
+    });
+    let set_up = json!({ "agents": {}, "params": params });
+    let sent = json!({ "workspace": here, "flow": "./f.py", "remembered": set_up });
+    let said = home.does("settings.set", sent);
+    assert_eq!(said["remembered"]["params"], params);
+}
+
+/// REQ-DAEMON-024 is for what cannot be read. A file the Python daemon wrote can be, whatever the
+/// numbers in it, which stay as they are.
+#[test]
+fn settings_keep_a_number_past_64_bits() {
+    let hand = "\
+details = true
+most = 1e400 # past any float
+
+[workspaces.\"$HERE\"]
+flow = \"./f.py\"
+
+[workspaces.\"$HERE\".flows.\"./f.py\".params]
+seed = 18446744073709551616 # kept
+next = 9223372036854775808
+less = -9_223_372_036_854_775_809
+hex = 0xFFFF_FFFF_FFFF_FFFF_FF
+all = [ 18446744073709551616, 1 ]
+said = \"18446744073709551616\"
+";
+    let mut home = home(hand);
+    let here = home.here.clone();
+    let asked = json!({ "workspace": here, "flow": "./f.py" });
+    let said = home.does("settings.get", asked);
+    assert_eq!(said["details"], json!(true));
+    let params = &said["remembered"]["params"];
+    // A number where JSON has it whole here, or else its digits: never another number.
+    assert_eq!(params["next"], json!(9_223_372_036_854_775_808_u64));
+    assert_eq!(params["seed"], json!("18446744073709551616"));
+    assert_eq!(params["less"], json!("-9223372036854775809"));
+    home.does(
+        "settings.set",
+        json!({ "reports": false, "prefer": "flow" }),
+    );
+    let kept = home.kept();
+    for line in hand.lines() {
+        assert!(kept.contains(line), "{line:?} is lost: {kept}");
+    }
+}
+
+/// settings.schema.json `notifications`, `backup` and a target of it: "unknown keys are kept".
+#[test]
+fn settings_keep_the_keys_nobody_knows_beside_what_is_set() {
+    let hand = "\
+[notifications]
+system = true
+sound = \"bell\" # loud
+since = 1979-05-27
+
+[notifications.kinds]
+paused = false # new
+
+[backup]
+defaults = [\"a\"]
+every_day = true
+
+[[backup.targets]]
+name = \"a\"
+url = \"https://me:pass@h/a\"
+note = \"mine\" # whose
+born = 07:32:00
+
+[[backup.targets]]
+name = \"b\"
+url = \"u\"
+note = \"gone with it\"
+";
+    let mut home = home(hand);
+    let mut backup = home.does("settings.get", json!({}))["backup"].clone();
+    backup["targets"].as_array_mut().unwrap().pop();
+    backup["targets"][0]["branch"] = json!("other");
+    let notifications = json!({ "system": false, "kinds": { "done": false } });
+    home.does(
+        "settings.set",
+        json!({ "backup": backup, "notifications": notifications }),
+    );
+    let kept: toml::Value = toml::from_str(&home.kept()).unwrap();
+    let is = |at: &toml::Value, said: &str| {
+        let at = at
+            .as_datetime()
+            .map_or_else(|| at.to_string(), ToString::to_string);
+        assert_eq!(at, said, "{kept}");
+    };
+    let told = &kept["notifications"];
+    is(&told["system"], "false");
+    is(&told["kinds"]["done"], "false");
+    is(&told["kinds"]["paused"], "false");
+    is(&told["sound"], "\"bell\"");
+    is(&told["since"], "1979-05-27");
+    let backup = &kept["backup"];
+    is(&backup["every_day"], "true");
+    assert_eq!(backup["targets"].as_array().unwrap().len(), 1);
+    let target = &backup["targets"][0];
+    is(&target["branch"], "\"other\"");
+    is(&target["url"], "\"https://me:pass@h/a\"");
+    is(&target["note"], "\"mine\"");
+    is(&target["born"], "07:32:00");
+}
+
+/// What this daemon says a date by within itself is nothing a client can say: what is sent is
+/// kept as it is sent.
+#[test]
+fn settings_take_no_value_for_a_date() {
+    let mut home = home("");
+    let here = home.here.clone();
+    let params = json!({ "x": { "\0toml": "hi" }, "y": { "\0toml": "1979-05-27" } });
+    let set_up = json!({ "agents": {}, "params": params });
+    let sent = json!({ "workspace": here, "flow": "./f.py", "remembered": set_up });
+    let said = home.does("settings.set", sent);
+    assert_eq!(said["remembered"]["params"], params);
+}
+
+/// openrpc.json `settings.set`: "a word no active harness or added CLI answers to being a virtual
+/// nous by name": a CLI added under `[clis]` is a harness wherever an agent is said.
+#[test]
+#[ignore = "waits for unit 19's harness::known"]
+fn settings_know_the_clis_added() {
+    let hand = "[clis.mycli]\ncommand = [\"mycli\", \"--acp\"]\n";
+    let mut home = home(hand);
+    let here = json!({ "workspace": home.here });
+    let mut sent = here.clone();
+    sent["chat"] = json!("mycli/m:high");
+    sent["ai_chan"] = json!("mycli/m:low");
+    let said = home.does("settings.set", sent);
+    assert_eq!(said["chat"], json!("mycli/m:high"));
+    assert_eq!(said["ai_chan"], json!("mycli/m:low"));
+    assert_eq!(
+        home.does("settings.get", here.clone())["chat"],
+        said["chat"]
+    );
+    let mut bare = here;
+    bare["flow"] = json!("./f.py");
+    bare["remembered"] = json!({ "agents": { "a": "mycli" } });
+    let why = "a is not given an agent as -a spells one: mycli.";
+    assert_eq!(home.refused("settings.set", bare), (400, why.into()));
 }
 
 /// settings.schema.json: "applies one change to the file as it then is": forgetting the last

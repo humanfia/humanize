@@ -10,7 +10,7 @@ use super::{APPEARANCES, KINDS, LANGUAGES, LOOK, key, preferences, refs, refused
 use crate::chat::assistant;
 use crate::places::Places;
 use crate::rpc::RpcError;
-use crate::store::backups;
+use crate::store::backups::{self, Target};
 use crate::store::machines::spelled;
 
 /// A value as a sentence names it: text as it is.
@@ -73,7 +73,22 @@ pub fn notifications(sent: &Value, held: &Value) -> Result<Value, RpcError> {
             _ => return Err(wrong()),
         }
     }
+    let was = &held["notifications"];
+    beside(&mut now["kinds"], &was["kinds"]);
+    beside(&mut now, was);
     Ok(now)
+}
+
+/// Keeps in a table what it had and is not given again: the keys nobody here knows.
+fn beside(now: &mut Value, was: &Value) {
+    let Some(now) = now.as_object_mut() else {
+        return;
+    };
+    for (name, one) in was.as_object().into_iter().flatten() {
+        if !now.contains_key(name) {
+            now.insert(name.clone(), one.clone());
+        }
+    }
 }
 
 /// How the terminal interface looks once what was sent is taken, beside whatever else is kept
@@ -195,8 +210,19 @@ pub fn backup(sent: &Value, held: &Value) -> Result<Value, RpcError> {
         }
     }
     let defaults: Vec<String> = defaults.iter().map(said).collect();
-    backups::kept(&kept, &defaults).map_err(|why| {
+    let mut now = backups::kept(&kept, &defaults).map_err(|why| {
         let first = why.get(..1).unwrap_or_default().to_uppercase();
         refused(format!("{first}{}.", why.get(1..).unwrap_or_default()))
-    })
+    })?;
+    let was = &held["backup"];
+    for one in now["targets"].as_array_mut().into_iter().flatten() {
+        // The one that is read, where a name is there twice.
+        let mut all = was["targets"].as_array().into_iter().flatten();
+        let same = all.find(|was| Target::read(was).is_ok_and(|was| one["name"] == was.name));
+        if let Some(same) = same {
+            beside(one, same);
+        }
+    }
+    beside(&mut now, was);
+    Ok(now)
 }

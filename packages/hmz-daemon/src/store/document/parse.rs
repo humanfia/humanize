@@ -3,22 +3,34 @@
 //! What `tomlkit` reads is read, which is TOML 1.1; a carriage return is none of it, whoever reads
 //! the file having made each line end in a newline alone.
 
+use std::ops::Range;
+
 use serde_json::{Value, json};
 
 use super::item::{Item, Key, Kind, Part, Trivia};
 use super::table::Container;
-use super::{Broken, Res, literal};
+use super::{Broken, Res, as_literal, literal};
 
 /// How deep an array, a table on one line and a dotted key may go.
 const DEEPEST: usize = 100;
 
 pub fn parse(text: &str) -> Res<Container> {
+    read(text).map(|(body, _)| body)
+}
+
+/// Where the numbers are that no `i64` or `f64` holds, in order, and what each is.
+pub fn wide(text: &str) -> Res<Vec<(Range<usize>, String)>> {
+    read(text).map(|(_, wide)| wide)
+}
+
+fn read(text: &str) -> Res<(Container, Vec<(Range<usize>, String)>)> {
     let mut parser = Parser {
         text,
         at: 0,
         mark: 0,
         arrays: Vec::new(),
         depth: 0,
+        wide: Vec::new(),
     };
     let body = Container::new(true);
     while !parser.ended() && parser.now() != '[' {
@@ -36,7 +48,7 @@ pub fn parse(text: &str) -> Res<Container> {
         body.append(Some(key), one, true)?;
     }
     body.read();
-    Ok(body)
+    Ok((body, parser.wide))
 }
 
 /// Adds a part just read, joining the space it may be to the space before it.
@@ -64,6 +76,7 @@ struct Parser<'a> {
     /// The arrays of tables being read, outermost first.
     arrays: Vec<Vec<String>>,
     depth: usize,
+    wide: Vec<(Range<usize>, String)>,
 }
 
 impl<'a> Parser<'a> {
@@ -236,6 +249,11 @@ impl<'a> Parser<'a> {
                 self.skip(stops);
                 let raw = &self.text[start..self.at];
                 if let Some(said) = number(raw) {
+                    if let Some(whole) = as_literal(&said)
+                        && !(raw.ends_with("inf") || raw.ends_with("nan"))
+                    {
+                        self.wide.push((start..self.at, whole.to_owned()));
+                    }
                     said
                 } else {
                     return self.moment(raw);
@@ -553,7 +571,7 @@ impl<'a> Parser<'a> {
     }
 }
 
-/// A number as it is written, or None for what is none. One that no `i64` holds is none.
+/// A number as it is written, or None for what is none.
 fn number(raw: &str) -> Option<Value> {
     let (sign, digits) = match raw.strip_prefix(['+', '-']) {
         Some(digits) => (&raw[..1], digits),
@@ -589,9 +607,13 @@ fn number(raw: &str) -> Option<Value> {
     }
     let clean = body.replace('_', "").to_lowercase();
     if !clean.is_empty() && clean.chars().all(|one| one.is_digit(base)) {
-        return i64::from_str_radix(&format!("{sign}{clean}"), base)
-            .ok()
-            .map(Value::from);
+        let held = i64::from_str_radix(&format!("{sign}{clean}"), base);
+        let past = |_| match u128::from_str_radix(&clean, base) {
+            Ok(whole) => literal(format!("{sign}{whole}")),
+            Err(_) if based => literal(format!("{}{clean}", &digits[..2])),
+            Err(_) => literal(format!("{sign}{clean}")),
+        };
+        return Some(held.map_or_else(past, Value::from));
     }
     if based {
         return None;

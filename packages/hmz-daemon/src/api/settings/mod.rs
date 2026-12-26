@@ -98,10 +98,7 @@ fn written(
     flow: Option<&(String, remembered::SetUp)>,
 ) -> Result<(), RpcError> {
     let sent = |name: &str| ask.params.get(name);
-    if is_too_big(&ask.params) {
-        let why = format!("A number is at most {}.", i64::MAX);
-        return Err(refused(why));
-    }
+    ask.fits()?;
     let at = ask.app.places.settings_toml();
     let held = settings::read_settings_json(&at)?;
     let chat = ask
@@ -122,9 +119,8 @@ fn written(
     let listen = sent("listen").map(taken::listen).transpose()?;
     let servers = sent("ice_servers").map(|one| taken::ice(one, &ice_servers(&held)));
     let servers = servers.transpose()?;
-    let backup = sent("backup")
-        .map(|one| taken::backup(one, &held))
-        .transpose()?;
+    let backup = sent("backup");
+    backup.map(|one| taken::backup(one, &held)).transpose()?;
 
     // One change apiece, as each part of the file is laid out by itself.
     let changes = |change: Change| {
@@ -136,8 +132,13 @@ fn written(
             Ok(())
         })
     };
-    if let Some(backup) = &backup {
-        sets("backup", backup)?;
+    if let Some(sent) = backup {
+        changes(&|held| {
+            // Merged into the file as it is now, as the notifications are.
+            let now = Value::Object(held.clone());
+            held.insert("backup".into(), taken::backup(sent, &now)?);
+            Ok(())
+        })?;
     }
     if listen.is_some() || servers.is_some() || notifications.is_some() || look.is_some() {
         changes(&|held| {
@@ -146,7 +147,6 @@ fn written(
                     held.insert(name.to_owned(), value.clone());
                 }
             }
-            // Merged into the file as it is now.
             let now = Value::Object(held.clone());
             if let Some(sent) = notifications {
                 held.insert("notifications".into(), taken::notifications(sent, &now)?);
@@ -188,16 +188,6 @@ fn written(
         })?;
     }
     Ok(())
-}
-
-/// Whether there is a whole number in a value that TOML has no room for.
-fn is_too_big(said: &Value) -> bool {
-    match said {
-        Value::Number(one) => one.as_u64().is_some_and(|one| i64::try_from(one).is_err()),
-        Value::Array(all) => all.iter().any(is_too_big),
-        Value::Object(all) => all.values().any(is_too_big),
-        _ => false,
-    }
 }
 
 /// What a client is shown of the settings, and of one workspace's.

@@ -210,6 +210,20 @@ fn req_daemon_006_what_is_no_machine_is_refused() {
     assert_eq!(replaced["machines"][0]["config"], json!({ "host": "x" }));
 }
 
+/// REQ-DAEMON-006: a whole number past 64 bits is refused, never saved as the float nearest to it.
+#[test]
+fn req_daemon_006_a_number_past_64_bits_is_refused() {
+    let mut lab = lab(HAND);
+    let sent = r#"{"jsonrpc":"2.0","id":77,"method":"machines.set","params":{"driver":"ssh","name":"n","config":{"host":"h","options":{"n":18446744073709551616}}}}"#;
+    lab.client.send_raw(sent);
+    let said = lab.client.read_json();
+    assert_eq!(said["error"]["code"], json!(400), "{said}");
+    assert_eq!(
+        std::fs::read_to_string(lab.env.settings_toml()).unwrap(),
+        HAND
+    );
+}
+
 /// REQ-DAEMON-008: of many who save a machine of one name at once, one does.
 #[test]
 fn req_daemon_008_a_name_is_taken_once() {

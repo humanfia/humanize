@@ -143,6 +143,7 @@ async fn driving(app: &DaemonApp, driver: &str) -> Result<Asking, String> {
 
 /// The machine a call describes, which its driver takes, and which is written nowhere.
 async fn described_by(ask: &Ask) -> Result<Machine, RpcError> {
+    ask.fits()?;
     let (driver, name) = (ask.text("driver"), ask.text("name"));
     let mut fields = match ask.params.get("config") {
         Some(Value::Object(config)) => config.clone(),
