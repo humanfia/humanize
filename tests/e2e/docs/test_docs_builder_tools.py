@@ -212,7 +212,7 @@ def test_the_command_line_as_the_agent_finds_it(world: World) -> None:
     reel = shots.Reel(f"{_PAGE}-cli")
     reel.cli(["tix", "--help"], rows=13, hold=2.6)
     reel.cli(["tix", "file", "--help"], rows=13, hold=2.6)
-    reel.cli(["tix", "file"], rows=13, hold=2.2)
+    reel.cli(["tix", "file"], rows=13, hold=2.2, status=2)
     reel.cli(["tix", "file", "--title", "the build is red"], rows=13, hold=2.2)
     reel.save()
 
