@@ -163,6 +163,7 @@ impl Epic {
         budget: Option<&hmz_wire::flow::Budget>,
     ) -> Result<(), Failure> {
         let budget = budget.map(budget::read).transpose()?;
+        call.asks_more();
         self.limits(call, budget.as_ref()).map(drop)
     }
 }

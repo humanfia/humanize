@@ -13,7 +13,7 @@ use crate::seam::Failure;
 use crate::watch::bill::{Priced, Unpriced};
 
 /// The logs of two harnesses whose rows say themselves what they spent: `all`, whose names for a
-/// request hold across every log, and `one`, whose do not.
+/// request hold across every log, and `one`, whose do not. A third, `mute`, keeps no logs to read.
 pub(super) struct Rows;
 
 #[async_trait]
@@ -33,7 +33,7 @@ impl Logs for Rows {
             accounts: None,
             mirror: None,
             adoption: None,
-            tally: Some(Tallying {
+            tally: (harness != "mute").then(|| Tallying {
                 kinds: kinds.map(|one| (one.into(), one.into())).into(),
                 everywhere: harness == "all",
             }),
@@ -41,7 +41,7 @@ impl Logs for Rows {
             traces: false,
             skills: false,
         };
-        ["all", "one"].contains(&harness).then_some(info)
+        ["all", "one", "mute"].contains(&harness).then_some(info)
     }
     async fn collect(
         &self,
@@ -239,6 +239,15 @@ async fn nothing_is_said_before_any_run() {
     following.told(&json!({"type": "run", "state": "running", "run": 2, "began": 1.0}));
     let said = following.figures(3.0).unwrap();
     assert_eq!((&said["run"], &said["elapsed"]), (&json!(2), &json!(2.0)));
+    // Nor is a model named that took no tokens, or fewer.
+    for (count, spending) in [(0, 0), (-5, 0), (5, 1)] {
+        following.told(&json!({
+            "type": "event", "run": 2, "agent": "ada", "session": "ada/1", "ident": "", "kind": "",
+            "text": "", "whose": "", "tokens": {"m": count}, "spent": {"input": count}, "mono": 3.0,
+        }));
+        let said = following.figures(3.0).unwrap();
+        assert_eq!(said["spending"].as_array().unwrap().len(), spending);
+    }
 }
 
 /// A session of `ada`'s whose log is `<ident>.jsonl` under `kept`.
@@ -365,13 +374,14 @@ async fn prices_are_read_once_for_many_requests() {
     assert_eq!(read(), 3);
 }
 
-/// A session whose harness nobody drives is passed over, and those after it are counted.
+/// A session whose harness nobody drives, or keeps no logs that say what was spent, is passed
+/// over, and those after it are counted.
 #[tokio::test]
-async fn a_session_nobody_drives_is_passed_over() {
+async fn a_session_that_cannot_be_read_is_passed_over() {
     let kept = tempfile::tempdir().unwrap();
     let following = Following::new(Arc::new(Rows), Arc::new(Recorded));
     let (mut tally, counting) = following.begins(&json!({"run": 1, "began": 0.0}));
-    for (harness, ident, output) in [("nobody", "s1", 5), ("all", "s2", 7)] {
+    for (harness, ident, output) in [("nobody", "s1", 5), ("mute", "s2", 6), ("all", "s3", 7)] {
         let log = kept.path().join(format!("{ident}.jsonl"));
         appends(&log, &[row(ident, output)]);
         lock(&counting.sessions).push(seen(harness, ident, kept.path()));

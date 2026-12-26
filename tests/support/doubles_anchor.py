@@ -487,8 +487,10 @@ if tool == "sbatch":
             env={"HOME": os.environ["FAKE_HOME"], "USER": "me", "PATH": "/usr/bin:/bin", **kept},
             stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True,
         )
-    with open(os.path.join(state, job + ".json"), "w", encoding="utf-8") as one:
+    written = os.path.join(state, job)
+    with open(written, "w", encoding="utf-8") as one:
         json.dump({"pid": made.pid, "comment": flags.get("--comment", "")}, one)
+    os.replace(written, written + ".json")  # there once it can be read whole
     print(job)
 elif tool == "squeue":
     asked = args[args.index("--jobs") + 1] if "--jobs" in args else ""

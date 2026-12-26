@@ -475,6 +475,22 @@ async fn a_turn_the_harness_cut_off_is_told_of() {
     assert_eq!(bench.said("result"), ["so far "]);
 }
 
+/// One whose driver says by itself that it was cut off is told of once.
+#[tokio::test]
+async fn a_turn_its_driver_says_was_cut_off_is_told_of_once() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    let said = "turn cut off: too long";
+    let cut =
+        does(json!([{"event": "notice", "text": said}, {"answer": "so far", "cut": "too long"}]));
+    bench.turn(&session, &cut).await.unwrap();
+    assert_eq!(bench.said("notice"), [said]);
+    // The next one is told of all the same.
+    let cut = does(json!([{"answer": "so far", "cut": "too long"}]));
+    bench.turn(&session, &cut).await.unwrap();
+    assert_eq!(bench.said("notice"), [said; 2]);
+}
+
 /// A turn steered before any agent had its prompt goes on with both.
 #[tokio::test]
 async fn a_prompt_nobody_was_given_is_not_lost() {

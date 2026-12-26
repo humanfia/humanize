@@ -1,0 +1,1272 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.start",
+   "params": {
+    "agent": "claude/claude-haiku-4-5",
+    "permission": "danger-full-access",
+    "task": "one",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "chat": "<stamp 1>",
+    "slot": "chat:<hex 2>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.attach",
+   "params": {
+    "slot": "chat:<hex 2>",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "client": "c1",
+    "slot": "chat:<hex 2>",
+    "sub": "s1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.commands",
+   "params": {
+    "slot": "chat:<hex 2>",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "entries": [
+     {
+      "about": "change the model this conversation runs on",
+      "how": "call",
+      "name": "model",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "change how hard this conversation thinks",
+      "how": "call",
+      "name": "effort",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "config",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "mcp",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "agents",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "login",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "logout",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "permissions",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "doctor",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "ide",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "terminal-setup",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "vim",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "theme",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "statusline",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "hooks",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "run a shell command; its output goes into the next turn",
+      "how": "emulate",
+      "name": "",
+      "sigil": "!",
+      "source": "native"
+     },
+     {
+      "about": "a file, read into the message",
+      "how": "pass",
+      "name": "",
+      "sigil": "@",
+      "source": "native"
+     },
+     {
+      "about": "",
+      "how": "",
+      "name": "btw",
+      "sigil": "/",
+      "source": "hmz"
+     },
+     {
+      "about": "",
+      "how": "",
+      "name": "chat",
+      "sigil": "/",
+      "source": "hmz"
+     },
+     {
+      "about": "",
+      "how": "",
+      "name": "clear",
+      "sigil": "/",
+      "source": "hmz"
+     },
+     {
+      "about": "",
+      "how": "",
+      "name": "epics",
+      "sigil": "/",
+      "source": "hmz"
+     },
+     {
+      "about": "",
+      "how": "",
+      "name": "exit",
+      "sigil": "/",
+      "source": "hmz"
+     },
+     {
+      "about": "",
+      "how": "",
+      "name": "flow",
+      "sigil": "/",
+      "source": "hmz"
+     },
+     {
+      "about": "",
+      "how": "",
+      "name": "prefer",
+      "sigil": "/",
+      "source": "hmz"
+     },
+     {
+      "about": "",
+      "how": "",
+      "name": "quit",
+      "sigil": "/",
+      "source": "hmz"
+     },
+     {
+      "about": "",
+      "how": "",
+      "name": "resume",
+      "sigil": "/",
+      "source": "hmz"
+     },
+     {
+      "about": "",
+      "how": "",
+      "name": "settings",
+      "sigil": "/",
+      "source": "hmz"
+     }
+    ],
+    "listed": true,
+    "permission": "danger-full-access",
+    "prefer": "native",
+    "prefer_from": "settings"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "/nope cannot be said here: no such command: /nope"
+   },
+   "method": "chat.say",
+   "params": {
+    "slot": "chat:<hex 2>",
+    "text": "/nope",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "/hmz cannot be said here: no such command: /hmz"
+   },
+   "method": "chat.say",
+   "params": {
+    "slot": "chat:<hex 2>",
+    "text": "/hmz",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.say",
+   "params": {
+    "slot": "chat:<hex 2>",
+    "text": "!echo out; echo err >&2; exit 3",
+    "workspace": "<root>/project"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "method": "chat.say",
+   "params": {
+    "slot": "chat:<hex 2>",
+    "text": "!  ",
+    "workspace": "<root>/project"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "method": "chat.say",
+   "params": {
+    "slot": "chat:<hex 2>",
+    "text": "$nope",
+    "workspace": "<root>/project"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "method": "chat.say",
+   "params": {
+    "slot": "chat:<hex 2>",
+    "text": "what did it say",
+    "workspace": "<root>/project"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "method": "chat.set",
+   "params": {
+    "prefer": "flow",
+    "slot": "chat:<hex 2>",
+    "workspace": "<root>/project"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "method": "chat.set",
+   "params": {
+    "permission": "workspace-write",
+    "slot": "chat:<hex 2>",
+    "workspace": "<root>/project"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "method": "chat.say",
+   "params": {
+    "slot": "chat:<hex 2>",
+    "text": "!echo held > held; cat held",
+    "workspace": "<root>/project"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "method": "chat.commands",
+   "params": {
+    "slot": "chat:<hex 2>",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "entries": [
+     {
+      "about": "change the model this conversation runs on",
+      "how": "call",
+      "name": "model",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "change how hard this conversation thinks",
+      "how": "call",
+      "name": "effort",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "config",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "mcp",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "agents",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "login",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "logout",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "permissions",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "doctor",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "ide",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "terminal-setup",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "vim",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "theme",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "statusline",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "served only by Claude Code's own interactive interface",
+      "how": "refuse",
+      "name": "hooks",
+      "sigil": "/",
+      "source": "native"
+     },
+     {
+      "about": "run a shell command; its output goes into the next turn",
+      "how": "emulate",
+      "name": "",
+      "sigil": "!",
+      "source": "native"
+     },
+     {
+      "about": "a file, read into the message",
+      "how": "pass",
+      "name": "",
+      "sigil": "@",
+      "source": "native"
+     },
+     {
+      "about": "",
+      "how": "",
+      "name": "btw",
+      "sigil": "/",
+      "source": "hmz"
+     },
+     {
+      "about": "",
+      "how": "",
+      "name": "chat",
+      "sigil": "/",
+      "source": "hmz"
+     },
+     {
+      "about": "",
+      "how": "",
+      "name": "clear",
+      "sigil": "/",
+      "source": "hmz"
+     },
+     {
+      "about": "",
+      "how": "",
+      "name": "epics",
+      "sigil": "/",
+      "source": "hmz"
+     },
+     {
+      "about": "",
+      "how": "",
+      "name": "exit",
+      "sigil": "/",
+      "source": "hmz"
+     },
+     {
+      "about": "",
+      "how": "",
+      "name": "flow",
+      "sigil": "/",
+      "source": "hmz"
+     },
+     {
+      "about": "",
+      "how": "",
+      "name": "prefer",
+      "sigil": "/",
+      "source": "hmz"
+     },
+     {
+      "about": "",
+      "how": "",
+      "name": "quit",
+      "sigil": "/",
+      "source": "hmz"
+     },
+     {
+      "about": "",
+      "how": "",
+      "name": "resume",
+      "sigil": "/",
+      "source": "hmz"
+     },
+     {
+      "about": "",
+      "how": "",
+      "name": "settings",
+      "sigil": "/",
+      "source": "hmz"
+     }
+    ],
+    "listed": true,
+    "permission": "workspace-write",
+    "prefer": "flow",
+    "prefer_from": "chat"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.say",
+   "params": {
+    "slot": "chat:<hex 2>",
+    "text": "",
+    "workspace": "<root>/project"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "case": "left",
+   "found": [
+    "held",
+    "landed.txt"
+   ]
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/chats/<root>-project/<stamp 1>/.held": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/chats/<root>-project/<stamp 1>/chat.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"one\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"permission\": \"danger-full-access\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"<agent 1>-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"none\", \"limitations\": []}}\n{\"event\": \"set\", \"at\": \"<time>\", \"prefer\": \"flow\"}\n{\"event\": \"set\", \"at\": \"<time>\", \"permission\": \"workspace-write\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 21, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
+  },
+  "data/hmz/chats/<root>-project/<stamp 1>/sessions/claude/projects/<root>-project/<uuid 1>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 2>\", \"message\": {\"role\": \"user\", \"content\": \"one\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 3>\", \"message\": {\"id\": \"<uuid 4>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: one\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 5>\", \"message\": {\"role\": \"user\", \"content\": \"<bash-input>echo out; echo err >&2; exit 3</bash-input>\\n<bash-stdout>out</bash-stdout><bash-stderr>err</bash-stderr>\\n<bash-input></bash-input>\\n<bash-stdout></bash-stdout><bash-stderr></bash-stderr>\\n$nope\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 6>\", \"message\": {\"id\": \"<uuid 7>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: <bash-input>echo out; echo err >&2; exit 3</bash-input>\\n<bash-stdout>out</bash-stdout><bash-stderr>err</bash-stderr>\\n<bash-input></bash-input>\\n<bash-stdout></bash-stdout><bash-stderr></bash-stderr>\\n$nope\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 8>\", \"message\": {\"role\": \"user\", \"content\": \"what did it say\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 9>\", \"message\": {\"id\": \"<uuid 10>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: what did it say\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+  }
+ },
+ "told": [
+  {
+   "records": [
+    {
+     "client": "c1",
+     "epoch": "<hex 3>",
+     "kind": "cli",
+     "name": "test",
+     "pid": "<int>",
+     "protocol": "4.16.0",
+     "slot": "chat:<hex 2>",
+     "type": "welcome",
+     "workspace": "<root>/project"
+    },
+    {
+     "agents": {
+      "assistant": "claude/claude-haiku-4-5"
+     },
+     "at": "<float>",
+     "backup": [],
+     "began": "<float>",
+     "budget": null,
+     "by": "test",
+     "client": "",
+     "envs": {},
+     "flow": "",
+     "kind": "chat",
+     "names": {},
+     "outworlders": [],
+     "params": null,
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "",
+     "resume": null,
+     "roles": [
+      "assistant"
+     ],
+     "run": 1,
+     "seq": 1,
+     "task": "one",
+     "type": "started"
+    },
+    {
+     "agent": "<agent 1>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/chats/<root>-project/<stamp 1>/sessions/claude",
+     "key": "<agent 1>/1",
+     "model": "claude-haiku-4-5",
+     "mono": "<float>",
+     "person": false,
+     "role": "assistant",
+     "run": 1,
+     "seq": 2,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/1",
+     "kind": "begins",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 3,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "one",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "text",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 4,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "did: one",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "result",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 5,
+     "session": "<agent 1>/1",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "did: one",
+     "tokens": {
+      "claude-haiku-4-5": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "ends",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 6,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "context": [],
+     "face": null,
+     "key": "",
+     "mode": "listen",
+     "options": [],
+     "question": "q1",
+     "role": "human",
+     "run": 1,
+     "schema": null,
+     "seq": 7,
+     "session": "",
+     "text": "did: one",
+     "type": "asked"
+    },
+    {
+     "by": "test",
+     "client": "",
+     "question": "q1",
+     "role": "human",
+     "run": 1,
+     "seq": 8,
+     "text": "!echo out; echo err >&2; exit 3",
+     "type": "answered"
+    },
+    {
+     "command": "echo out; echo err >&2; exit 3",
+     "err": "err\n",
+     "key": "<agent 1>/1",
+     "out": "out\n",
+     "run": 1,
+     "seq": 9,
+     "status": 3,
+     "type": "shell"
+    },
+    {
+     "context": [],
+     "face": null,
+     "key": "",
+     "mode": "listen",
+     "options": [],
+     "question": "q2",
+     "role": "human",
+     "run": 1,
+     "schema": null,
+     "seq": 10,
+     "session": "",
+     "text": "",
+     "type": "asked"
+    },
+    {
+     "by": "test",
+     "client": "",
+     "question": "q2",
+     "role": "human",
+     "run": 1,
+     "seq": 11,
+     "text": "!  ",
+     "type": "answered"
+    },
+    {
+     "command": "",
+     "err": "",
+     "key": "<agent 1>/1",
+     "out": "",
+     "run": 1,
+     "seq": 12,
+     "status": 0,
+     "type": "shell"
+    },
+    {
+     "context": [],
+     "face": null,
+     "key": "",
+     "mode": "listen",
+     "options": [],
+     "question": "q3",
+     "role": "human",
+     "run": 1,
+     "schema": null,
+     "seq": 13,
+     "session": "",
+     "text": "",
+     "type": "asked"
+    },
+    {
+     "by": "test",
+     "client": "",
+     "question": "q3",
+     "role": "human",
+     "run": 1,
+     "seq": 14,
+     "text": "$nope",
+     "type": "answered"
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "begins",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 15,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "<bash-input>echo out; echo err >&2; exit 3</bash-input>\n<bash-stdout>out</bash-stdout><bash-stderr>err</bash-stderr>\n<bash-input></bash-input>\n<bash-stdout></bash-stdout><bash-stderr></bash-stderr>\n$nope",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "text",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 16,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "did: <bash-input>echo out; echo err >&2; exit 3</bash-input>\n<bash-stdout>out</bash-stdout><bash-stderr>err</bash-stderr>\n<bash-input></bash-input>\n<bash-stdout></bash-stdout><bash-stderr></bash-stderr>\n$nope",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "result",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 17,
+     "session": "<agent 1>/1",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "did: <bash-input>echo out; echo err >&2; exit 3</bash-input>\n<bash-stdout>out</bash-stdout><bash-stderr>err</bash-stderr>\n<bash-input></bash-input>\n<bash-stdout></bash-stdout><bash-stderr></bash-stderr>\n$nope",
+     "tokens": {
+      "claude-haiku-4-5": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "ends",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 18,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "context": [],
+     "face": null,
+     "key": "",
+     "mode": "listen",
+     "options": [],
+     "question": "q4",
+     "role": "human",
+     "run": 1,
+     "schema": null,
+     "seq": 19,
+     "session": "",
+     "text": "did: <bash-input>echo out; echo err >&2; exit 3</bash-input>\n<bash-stdout>out</bash-stdout><bash-stderr>err</bash-stderr>\n<bash-input></bash-input>\n<bash-stdout></bash-stdout><bash-stderr></bash-stderr>\n$nope",
+     "type": "asked"
+    },
+    {
+     "by": "test",
+     "client": "",
+     "question": "q4",
+     "role": "human",
+     "run": 1,
+     "seq": 20,
+     "text": "what did it say",
+     "type": "answered"
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "begins",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 21,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "what did it say",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "text",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 22,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "did: what did it say",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "result",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 23,
+     "session": "<agent 1>/1",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "did: what did it say",
+     "tokens": {
+      "claude-haiku-4-5": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "ends",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 24,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "context": [],
+     "face": null,
+     "key": "",
+     "mode": "listen",
+     "options": [],
+     "question": "q5",
+     "role": "human",
+     "run": 1,
+     "schema": null,
+     "seq": 25,
+     "session": "",
+     "text": "did: what did it say",
+     "type": "asked"
+    },
+    {
+     "by": "test",
+     "client": "",
+     "question": "q5",
+     "role": "human",
+     "run": 1,
+     "seq": 26,
+     "text": "!echo held > held; cat held",
+     "type": "answered"
+    },
+    {
+     "agent": "<agent 1>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/chats/<root>-project/<stamp 1>/sessions/claude",
+     "key": "<agent 1>/2",
+     "model": "claude-haiku-4-5",
+     "mono": "<float>",
+     "person": false,
+     "role": "assistant",
+     "run": 1,
+     "seq": 27,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "command": "echo held > held; cat held",
+     "err": "",
+     "key": "<agent 1>/2",
+     "out": "held\n",
+     "run": 1,
+     "seq": 28,
+     "status": 0,
+     "type": "shell"
+    },
+    {
+     "context": [],
+     "face": null,
+     "key": "",
+     "mode": "listen",
+     "options": [],
+     "question": "q6",
+     "role": "human",
+     "run": 1,
+     "schema": null,
+     "seq": 29,
+     "session": "",
+     "text": "",
+     "type": "asked"
+    },
+    {
+     "by": "test",
+     "client": "",
+     "question": "q6",
+     "role": "human",
+     "run": 1,
+     "seq": 30,
+     "text": "",
+     "type": "answered"
+    },
+    {
+     "error": "",
+     "fields": {},
+     "how": "stopped",
+     "mono": "<float>",
+     "result": null,
+     "run": 1,
+     "seq": 31,
+     "type": "ended",
+     "why": ""
+    }
+   ],
+   "stands": {
+    "away": {
+     "all": false,
+     "of": {},
+     "type": "away"
+    },
+    "board": {
+     "items": null,
+     "type": "board"
+    },
+    "calls": {
+     "calls": [],
+     "type": "calls"
+    },
+    "claims": {
+     "claims": {},
+     "type": "claims"
+    },
+    "clients": {
+     "clients": [
+      {
+       "client": "c1",
+       "kind": "cli",
+       "name": "test"
+      }
+     ],
+     "type": "clients"
+    },
+    "envs": {
+     "envs": [
+      {
+       "available": true,
+       "caps": [
+        "files",
+        "shell",
+        "bash",
+        "git",
+        "git_worktree",
+        "rewind",
+        "scratch",
+        "temp_clone"
+       ],
+       "chain": "workspace",
+       "declared": [],
+       "driver": "local",
+       "facts": {
+        "cpu": "<int>",
+        "gpu_count": "<int>",
+        "gpu_memory": "<int>",
+        "memory": "<int>"
+       },
+       "id": "1:local@<root>/project",
+       "open": true,
+       "parent": null,
+       "provider": "",
+       "role": "workspace",
+       "run": 1,
+       "workdir": "<root>/project"
+      }
+     ],
+     "type": "envs"
+    },
+    "live": {
+     "elided": 0,
+     "seq": "<last>",
+     "type": "live"
+    },
+    "pending": {
+     "pending": [],
+     "type": "pending"
+    },
+    "run": {
+     "agents": {
+      "assistant": "claude/claude-haiku-4-5"
+     },
+     "at": "<float>",
+     "backup": [],
+     "began": "<float>",
+     "budget": null,
+     "by": "test",
+     "chat": "<stamp 1>",
+     "client": "",
+     "env": "",
+     "envs": {},
+     "epic": "",
+     "flow": "",
+     "kind": "chat",
+     "names": {},
+     "outworlders": [],
+     "params": null,
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "",
+     "resume": null,
+     "roles": [
+      "assistant"
+     ],
+     "run": 1,
+     "slot": "chat:<hex 2>",
+     "state": "running",
+     "stopping": null,
+     "task": "one",
+     "turn": "done",
+     "type": "run"
+    },
+    "sessions": {
+     "open": [],
+     "run": 1,
+     "type": "sessions",
+     "working": []
+    },
+    "usage": {
+     "api_equivalent": 0.0,
+     "budget": null,
+     "cost_accounted": false,
+     "cost_complete": false,
+     "run": 1,
+     "type": "usage",
+     "usage": {
+      "cost": 0.0,
+      "duration": "<lasting>",
+      "output_tokens": 21
+     }
+    },
+    "waiting": {
+     "given": [],
+     "queued": [],
+     "type": "waiting"
+    }
+   }
+  }
+ ]
+}

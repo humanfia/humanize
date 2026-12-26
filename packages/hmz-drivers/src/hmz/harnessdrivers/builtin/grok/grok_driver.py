@@ -30,13 +30,14 @@ from hmz.harnessdrivers.builtin.claude.claude_profile import CLAUDE_HOOK_HANDLER
 from hmz.harnessdrivers.engine import mapping
 
 from . import hosted, reader
-from .agent import GrokBuildAgent, GrokBuildAgentConfig
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
     from hmz.harnessdrivers.engine import Fence, Session
+
+    from .agent import GrokBuildAgent, GrokBuildAgentConfig
 
 __all__ = ["PROFILE", "GrokDriver", "installed"]
 
@@ -344,8 +345,20 @@ class GrokDriver:
     """The harness driver its `hmz.toml` names: Grok Build, and every capability it has."""
 
     profile = PROFILE
-    agent = GrokBuildAgent
-    config = GrokBuildAgentConfig
+
+    @property
+    def agent(self) -> type[GrokBuildAgent]:
+        """The class driving it, imported with the engine it is written on."""
+        from .agent import GrokBuildAgent
+
+        return GrokBuildAgent
+
+    @property
+    def config(self) -> type[GrokBuildAgentConfig]:
+        """What that is built from."""
+        from .agent import GrokBuildAgentConfig
+
+        return GrokBuildAgentConfig
 
     def listing(self) -> Listing:
         """How Grok Build is asked which models it runs: `grok models`."""

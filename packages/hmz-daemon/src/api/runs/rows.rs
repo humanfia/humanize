@@ -272,6 +272,39 @@ fn folderless(places: &Places, workspace: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// An epic is held by a host of flows, as it names it or by its flow and task: never by the
+    /// host of a chat, whatever that says.
+    #[test]
+    fn a_host_of_a_chat_holds_no_epic() {
+        let run = |name: &str, flow: &str| {
+            Arc::new(Had {
+                at: Path::new("/epics").join(name),
+                flow: flow.into(),
+                task: "do".into(),
+                workspace: "/w".into(),
+                ..Had::default()
+            })
+        };
+        let runs = [run("2", ""), run("1", "f")];
+        for (epic, flow, held) in [("1", "f", "1"), ("", "f", "1"), ("", "", "2")] {
+            let going = |chat: bool| Going {
+                chat,
+                flow: flow.into(),
+                epic: epic.into(),
+                task: "do".into(),
+                workspace: "/w".into(),
+                slot: String::new(),
+                asking: Vec::new(),
+            };
+            let holds = |one: &Going| -> Vec<PathBuf> {
+                let held = held_by(&runs, [one], &HashMap::new());
+                held.into_keys().collect()
+            };
+            assert!(holds(&going(true)).is_empty(), "{epic} {flow}");
+            assert_eq!(holds(&going(false)), [Path::new("/epics").join(held)]);
+        }
+    }
+
     #[test]
     fn a_task_is_said_by_its_first_line() {
         assert_eq!(first(" \n\u{1f}do\u{2028}this"), "do");

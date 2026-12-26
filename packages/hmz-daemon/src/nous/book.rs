@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use super::answers::{FAULTS, STRATEGIES, is_policy};
 use super::graph::{ANY, DEFAULT, Graph, Node, Nous, counted};
-use super::names::{anywhere, bare, is_away, is_virtual, is_word, reads};
+use super::names::{anywhere, bare, is_away, is_virtual, is_word, lacks, reads};
 use crate::accounts::known::Known;
 
 /// Where the settings hold them, by name.
@@ -124,6 +124,13 @@ impl Book {
         self.away.iter().any(|one| one.name == name)
     }
 
+    /// Why a nous that is written down is not one there is now, where a harness of Humanize's own is
+    /// what it lacks.
+    pub fn lacks(&self, known: &Known, name: &str) -> Option<String> {
+        let one = self.away.iter().find(|one| one.name == name)?;
+        one.names().iter().find_map(|name| lacks(known, name))
+    }
+
     fn is_written(&self, name: &str) -> bool {
         self.get(name).is_some() || self.is_away(name)
     }
@@ -145,7 +152,11 @@ impl Book {
     pub fn with(&self, one: Nous, known: &Known) -> Result<Self, String> {
         let shape = "expected HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name";
         let name = reads(known, &one.name);
-        let name = name.ok_or_else(|| format!("{} is not a nous: {shape}", quoted(&one.name)))?;
+        let why = || {
+            let none = || format!("{} is not a nous: {shape}", quoted(&one.name));
+            lacks(known, &one.name).unwrap_or_else(none)
+        };
+        let name = name.ok_or_else(why)?;
         match (name.contains('/'), one.graph.is_some()) {
             (true, true) => return Err(format!("{name} is a concrete nous, and has no graph")),
             (false, false) => {
@@ -398,7 +409,11 @@ fn node(known: &Known, name: &str, ids: &[String], mut one: Node) -> Result<Node
         }
     }
     let nous = |said: &str| {
-        let why = || format!("{name}: node {id}: {} is not a nous", quoted(said));
+        let why = || {
+            let none = || format!("{} is not a nous", quoted(said));
+            let why = lacks(known, said).unwrap_or_else(none);
+            format!("{name}: node {id}: {why}")
+        };
         reads(known, said).ok_or_else(why)
     };
     if !one.uses.is_empty() {
