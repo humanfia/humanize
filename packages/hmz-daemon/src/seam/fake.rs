@@ -229,6 +229,7 @@ impl AgentDriver for FakeAgent {
             me: me.clone(),
             ident,
             script: self.script.clone(),
+            capabilities: self.capabilities.clone(),
             opening,
             turning: tokio::sync::Mutex::new(()),
             working: AtomicBool::new(false),
@@ -261,6 +262,7 @@ pub struct FakeSession {
     me: std::sync::Weak<Self>,
     ident: String,
     script: Arc<Script>,
+    capabilities: BTreeSet<String>,
     opening: Opening,
     turning: tokio::sync::Mutex<()>,
     working: AtomicBool,
@@ -362,9 +364,8 @@ impl AgentSession for FakeSession {
             },
             Takes::Waits => self.waits().await,
         };
-        match &answered {
-            Ok(answer) => self.says("result", &answer.clone().text()),
-            Err(why) => self.says("failed", &why.message),
+        if let Ok(answer) = &answered {
+            self.says("result", &answer.clone().text());
         }
         answered
     }
@@ -400,6 +401,15 @@ impl AgentSession for FakeSession {
 
     fn runs_at(&self) -> (String, String) {
         ("model".to_owned(), String::new())
+    }
+
+    fn forks(&self) -> bool {
+        self.capabilities.contains("fork")
+    }
+
+    fn copies(&self, name: &str) -> Arc<dyn AgentDriver> {
+        let able: Vec<&str> = self.capabilities.iter().map(String::as_str).collect();
+        FakeAgent::serving(name, &able, Vec::new())
     }
 
     fn interrupt(&self) {
@@ -551,6 +561,8 @@ pub struct Heard {
     pub lines: Mutex<Vec<String>>,
     /// The kind of thing the next of which has it panic.
     pub panics: Mutex<Option<&'static str>>,
+    /// The kinds of token the CLI of each session opened counts.
+    pub counts: Mutex<Vec<Vec<String>>>,
 }
 
 impl Heard {
@@ -569,6 +581,7 @@ impl Heard {
 #[async_trait]
 impl Watch for Heard {
     fn opened(&self, _session: &Arc<dyn AgentSession>, about: &Opened) {
+        lock(&self.counts).push(about.counts.clone());
         self.hears("opened", &about.role);
     }
     fn said(&self, _session: &Arc<dyn AgentSession>, said: &Said) {

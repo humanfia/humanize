@@ -156,6 +156,7 @@ pub trait Part: Send + Sync + 'static {
 pub const BEGUN: &[fn(&Arc<DaemonApp>)] = &[
     crate::store::migration::begins,
     crate::nous::scan::begins,
+    flowverses::begins,
     crate::catalogue::begins,
     crate::watch::notices::Notices::begins,
     crate::aichan::begins,

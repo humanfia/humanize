@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
+use common::flows::tasked;
 use common::{DaemonGuard, IsolatedEnv, RpcClient};
 
 /// The manifest of an env driver of the user's own, which nothing here starts.
@@ -112,6 +113,55 @@ fn a_malformed_flow_env_is_refused() {
     }
     let said = home.client.does("epic.status", json!({"sub": sub}));
     assert_eq!((&said["state"], &said["run"]), (&json!("idle"), &json!(0)));
+    home.stops("");
+}
+
+/// REQ-DAEMON-012 (An agent role nobody filled): the refusal names the role, and the agent the
+/// author of the flow meant for it, as the `-a` that takes it. No agent is started.
+#[test]
+fn req_daemon_012_a_role_nobody_filled_is_refused_with_the_agent_its_author_meant() {
+    let mut home = Home::new("");
+    let sub = home.attach("");
+    let mut start = tasked(&home.env, &sub, "return");
+    start["agents"] = json!({});
+    let at = home.env.workspace.join("tasked/spec.json");
+    let spec: Value = serde_json::from_str(&std::fs::read_to_string(&at).unwrap()).unwrap();
+    let mut asks = |defaults: &[(&str, Option<&str>)]| {
+        let mut spec = spec.clone();
+        let role = spec["agents"][0].clone();
+        let roles = defaults.iter().map(|(name, default)| {
+            let mut role = role.clone();
+            role["name"] = json!(name);
+            if let Some(default) = default {
+                role["default_agent"] = json!(default);
+            }
+            role
+        });
+        spec["agents"] = roles.collect();
+        std::fs::write(&at, spec.to_string()).unwrap();
+        let (code, why) = home.refused("epic.start", start.clone());
+        assert_eq!(code, 409, "{why}");
+        why
+    };
+    let needs = "needs an agent for 'coder'; specify each with -a ROLE=CLI/MODEL:EFFORT";
+    let why = asks(&[("coder", Some("claude/opus:high"))]);
+    let meant = format!("{needs}; its author suggests -a coder=claude/opus:high");
+    assert!(why.ends_with(&meant), "{why}");
+    let why = asks(&[
+        ("coder", Some("double/m")),
+        ("critic", None),
+        ("judge", Some("$(id)/m;n")),
+    ]);
+    let meant = "; its author suggests -a coder=double/m -a 'judge=$(id)/m;n'";
+    assert!(why.contains("'coder', 'critic', 'judge'"), "{why}");
+    assert!(why.ends_with(meant), "{why}");
+    for none in [None, Some("double/m\u{1b}[2J")] {
+        let why = asks(&[("coder", none)]);
+        assert!(why.ends_with(needs), "{why}");
+    }
+    let said = home.client.does("epic.status", json!({"sub": sub}));
+    assert_eq!((&said["state"], &said["run"]), (&json!("idle"), &json!(0)));
+    assert!(!home.env.workspace.join("tasked/waiting").exists());
     home.stops("");
 }
 

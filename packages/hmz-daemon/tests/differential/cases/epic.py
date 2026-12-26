@@ -132,21 +132,24 @@ def saves(on: Side) -> None:
         time.sleep(0.02)
 
 
-def going(on: Side, client: Session, sub: str, run: int) -> None:
+def going(
+    on: Side, client: Session, sub: str, run: int, *more: str
+) -> dict[str, dict[str, Any]]:
     """Keeps what is told of a run while its flow goes on, once all of it has been told.
 
     A host looks at that twice a second. Of a run over before it did, nothing is ever told.
+    `more` names what else is to be told of it, each by its message, which says something then.
     """
-    stands: dict[str, Any] = {}
+    stands: dict[str, dict[str, Any]] = {}
 
     def told(one: dict[str, Any]) -> bool:
-        if one["type"] in ("run", "calls", "envs"):
+        if one["type"] in ("run", "calls", "envs", *more):
             stands[one["type"]] = one
         return (
-            len(stands) == 3
+            len(stands) == 3 + len(more)
             and stands["run"]["run"] == run
             and bool(stands["run"]["epic"])
-            and bool(stands["calls"]["calls"])
+            and all(stands[name][name] for name in ("calls", *more))
             # With what its flow was handed of it.
             and any(
                 one["run"] == run and one["declared"] for one in stands["envs"]["envs"]
@@ -156,6 +159,7 @@ def going(on: Side, client: Session, sub: str, run: int) -> None:
     client.until(told)
     on.says(f"while run {run} goes", stands)
     client.call("epic.status", sub=sub)
+    return stands
 
 
 def rests(client: Session, sub: str) -> None:
@@ -226,6 +230,56 @@ def refused(on: Side) -> None:
         client.call(
             "epic.start", sub=sub, **{"flow": one, "task": "it", **good, **more}
         )
+
+
+#: A flow whose author suggests an agent for some of its roles.
+MEANS = '''
+from hmz.flows import Agent, AgentCollection, LocalEnv, flow
+
+
+class Coder(Agent):
+    default_agent = "claude/opus:high"
+
+
+class Judge(Agent):
+    default_agent = "codex/m;n"
+
+
+class Agents(AgentCollection):
+    coder: Coder
+    critic: Agent
+    judge: Judge
+    spare: Coder | None = None
+
+
+@flow(agents=Agents)
+async def means(task, *, agents, envs, params, ctx):
+    """Is never called."""
+'''
+
+
+@case(
+    differs={
+        r"/calls/2/error/message": (
+            "REQ-DAEMON-012: the refusal names the agent the flow's author suggests",
+            r".* its author suggests -a coder=claude/opus:high -a 'judge=codex/m;n'",
+        )
+    }
+)
+def unfilled(on: Side) -> None:
+    client = on.start()
+    at = on.project / "means"
+    at.mkdir()
+    (at / "__init__.py").write_text(MEANS)
+    (at / "hmz.toml").write_text(
+        'format = "0"\ntype = "flow"\nid = "means"\nname = "means"\n\n'
+        '[entries.means]\nfunction = "__init__:means"\n'
+    )
+    sub = attached(client, str(on.project))
+    given = {"flow": "./means:means", "task": "it", "budget": {"cost": 1}}
+    client.call("epic.start", sub=sub, **given, agents={})
+    client.call("epic.start", sub=sub, **given, agents={"critic": AGENT, "zed": AGENT})
+    client.call("epic.status", sub=sub)
 
 
 @case()

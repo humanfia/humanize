@@ -1,0 +1,4670 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.attach",
+   "params": {
+    "slot": "",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "client": "c1",
+    "slot": "",
+    "sub": "s1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "v-shuffle"
+    },
+    "budget": {
+     "duration": "<int>"
+    },
+    "flow": "./goes:goes",
+    "sub": "s1",
+    "task": "[[\"a\", \"one\"], [\"b\", \"two\"], [\"c\", \"three\"], [\"d\", \"four\"]]"
+   },
+   "result": {
+    "attempt": "<attempt 1>",
+    "run": 1,
+    "slot": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.status",
+   "params": {
+    "sub": "s1"
+   },
+   "result": {
+    "api_equivalent": null,
+    "attached": 1,
+    "budget": null,
+    "calls": [],
+    "chat": "",
+    "clients": [
+     {
+      "client": "c1",
+      "kind": "cli",
+      "name": "test"
+     }
+    ],
+    "cost_accounted": null,
+    "cost_complete": null,
+    "ended": {
+     "at": "<float>",
+     "chat": "",
+     "epic": "<stamp 1>",
+     "error": "",
+     "fields": {},
+     "flow": "./goes:goes",
+     "how": "done",
+     "kind": "flow",
+     "run": 1,
+     "task": "[[\"a\", \"one\"], [\"b\", \"two\"], [\"c\", \"three\"], [\"d\", \"four\"]]",
+     "why": ""
+    },
+    "epic": "<stamp 1>",
+    "epic_kind": "flow",
+    "flow": "./goes:goes",
+    "flows": [],
+    "pending": [],
+    "run": 1,
+    "slot": "",
+    "starting": [],
+    "state": "idle",
+    "task": "[[\"a\", \"one\"], [\"b\", \"two\"], [\"c\", \"three\"], [\"d\", \"four\"]]",
+    "usage": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "v-robin"
+    },
+    "budget": {
+     "duration": "<int>"
+    },
+    "flow": "./goes:goes",
+    "sub": "s1",
+    "task": "[[\"a\", \"one\"], [\"b\", \"two\"], [\"c\", \"three\"], [\"d\", \"four\"], [\"b\", \"five\"], [\"e\", \"six\"]]"
+   },
+   "result": {
+    "attempt": "<attempt 2>",
+    "run": 2,
+    "slot": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.status",
+   "params": {
+    "sub": "s1"
+   },
+   "result": {
+    "api_equivalent": null,
+    "attached": 1,
+    "budget": null,
+    "calls": [],
+    "chat": "",
+    "clients": [
+     {
+      "client": "c1",
+      "kind": "cli",
+      "name": "test"
+     }
+    ],
+    "cost_accounted": null,
+    "cost_complete": null,
+    "ended": {
+     "at": "<float>",
+     "chat": "",
+     "epic": "<stamp 2>",
+     "error": "",
+     "fields": {},
+     "flow": "./goes:goes",
+     "how": "done",
+     "kind": "flow",
+     "run": 2,
+     "task": "[[\"a\", \"one\"], [\"b\", \"two\"], [\"c\", \"three\"], [\"d\", \"four\"], [\"b\", \"five\"], [\"e\", \"six\"]]",
+     "why": ""
+    },
+    "epic": "<stamp 2>",
+    "epic_kind": "flow",
+    "flow": "./goes:goes",
+    "flows": [],
+    "pending": [],
+    "run": 2,
+    "slot": "",
+    "starting": [],
+    "state": "idle",
+    "task": "[[\"a\", \"one\"], [\"b\", \"two\"], [\"c\", \"three\"], [\"d\", \"four\"], [\"b\", \"five\"], [\"e\", \"six\"]]",
+    "usage": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "v-busy"
+    },
+    "budget": {
+     "duration": "<int>"
+    },
+    "flow": "./goes:goes",
+    "sub": "s1",
+    "task": "[[\"a\", \"hold\"], [\"b\", \"two\"], [\"c\", \"three\"]]"
+   },
+   "result": {
+    "attempt": "<attempt 3>",
+    "run": 3,
+    "slot": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.status",
+   "params": {
+    "sub": "s1"
+   },
+   "result": {
+    "api_equivalent": null,
+    "attached": 1,
+    "budget": null,
+    "calls": [],
+    "chat": "",
+    "clients": [
+     {
+      "client": "c1",
+      "kind": "cli",
+      "name": "test"
+     }
+    ],
+    "cost_accounted": null,
+    "cost_complete": null,
+    "ended": {
+     "at": "<float>",
+     "chat": "",
+     "epic": "<stamp 3>",
+     "error": "",
+     "fields": {},
+     "flow": "./goes:goes",
+     "how": "done",
+     "kind": "flow",
+     "run": 3,
+     "task": "[[\"a\", \"hold\"], [\"b\", \"two\"], [\"c\", \"three\"]]",
+     "why": ""
+    },
+    "epic": "<stamp 3>",
+    "epic_kind": "flow",
+    "flow": "./goes:goes",
+    "flows": [],
+    "pending": [],
+    "run": 3,
+    "slot": "",
+    "starting": [],
+    "state": "idle",
+    "task": "[[\"a\", \"hold\"], [\"b\", \"two\"], [\"c\", \"three\"]]",
+    "usage": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "v-fast"
+    },
+    "budget": {
+     "duration": "<int>"
+    },
+    "flow": "./goes:goes",
+    "sub": "s1",
+    "task": "[[\"a\", \"one\"], [\"b\", \"two\"], [\"c\", \"three\"], [\"d\", \"four\"]]"
+   },
+   "result": {
+    "attempt": "<attempt 4>",
+    "run": 4,
+    "slot": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.status",
+   "params": {
+    "sub": "s1"
+   },
+   "result": {
+    "api_equivalent": null,
+    "attached": 1,
+    "budget": null,
+    "calls": [],
+    "chat": "",
+    "clients": [
+     {
+      "client": "c1",
+      "kind": "cli",
+      "name": "test"
+     }
+    ],
+    "cost_accounted": null,
+    "cost_complete": null,
+    "ended": {
+     "at": "<float>",
+     "chat": "",
+     "epic": "<stamp 4>",
+     "error": "",
+     "fields": {},
+     "flow": "./goes:goes",
+     "how": "crashed",
+     "kind": "flow",
+     "run": 4,
+     "task": "[[\"a\", \"one\"], [\"b\", \"two\"], [\"c\", \"three\"], [\"d\", \"four\"]]",
+     "why": "Traceback (most recent call last):\n  <frames>\n  File \"<root>/project/goes/__init__.py\", line 48, in goes\n    said.append(await held)\n                      ^^^^\nUnboundLocalError: cannot access local variable 'held' where it is not associated with a value"
+    },
+    "epic": "<stamp 4>",
+    "epic_kind": "flow",
+    "flow": "./goes:goes",
+    "flows": [],
+    "pending": [],
+    "run": 4,
+    "slot": "",
+    "starting": [],
+    "state": "idle",
+    "task": "[[\"a\", \"one\"], [\"b\", \"two\"], [\"c\", \"three\"], [\"d\", \"four\"]]",
+    "usage": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "v-usage"
+    },
+    "budget": {
+     "duration": "<int>"
+    },
+    "flow": "./goes:goes",
+    "sub": "s1",
+    "task": "[[\"a\", \"one\"], [\"b\", \"two\"], [\"c\", \"three\"], [\"d\", \"four\"]]"
+   },
+   "result": {
+    "attempt": "<attempt 5>",
+    "run": 5,
+    "slot": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.status",
+   "params": {
+    "sub": "s1"
+   },
+   "result": {
+    "api_equivalent": null,
+    "attached": 1,
+    "budget": null,
+    "calls": [],
+    "chat": "",
+    "clients": [
+     {
+      "client": "c1",
+      "kind": "cli",
+      "name": "test"
+     }
+    ],
+    "cost_accounted": null,
+    "cost_complete": null,
+    "ended": {
+     "at": "<float>",
+     "chat": "",
+     "epic": "<stamp 5>",
+     "error": "",
+     "fields": {},
+     "flow": "./goes:goes",
+     "how": "crashed",
+     "kind": "flow",
+     "run": 5,
+     "task": "[[\"a\", \"one\"], [\"b\", \"two\"], [\"c\", \"three\"], [\"d\", \"four\"]]",
+     "why": "Traceback (most recent call last):\n  <frames>\n  File \"<root>/project/goes/__init__.py\", line 48, in goes\n    said.append(await held)\n                      ^^^^\nUnboundLocalError: cannot access local variable 'held' where it is not associated with a value"
+    },
+    "epic": "<stamp 5>",
+    "epic_kind": "flow",
+    "flow": "./goes:goes",
+    "flows": [],
+    "pending": [],
+    "run": 5,
+    "slot": "",
+    "starting": [],
+    "state": "idle",
+    "task": "[[\"a\", \"one\"], [\"b\", \"two\"], [\"c\", \"three\"], [\"d\", \"four\"]]",
+    "usage": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "v-cost"
+    },
+    "budget": {
+     "duration": "<int>"
+    },
+    "flow": "./goes:goes",
+    "sub": "s1",
+    "task": "[[\"a\", \"one\"], [\"b\", \"two\"], [\"c\", \"three\"], [\"d\", \"four\"]]"
+   },
+   "result": {
+    "attempt": "<attempt 6>",
+    "run": 6,
+    "slot": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.status",
+   "params": {
+    "sub": "s1"
+   },
+   "result": {
+    "api_equivalent": null,
+    "attached": 1,
+    "budget": null,
+    "calls": [],
+    "chat": "",
+    "clients": [
+     {
+      "client": "c1",
+      "kind": "cli",
+      "name": "test"
+     }
+    ],
+    "cost_accounted": null,
+    "cost_complete": null,
+    "ended": {
+     "at": "<float>",
+     "chat": "",
+     "epic": "<stamp 6>",
+     "error": "",
+     "fields": {},
+     "flow": "./goes:goes",
+     "how": "crashed",
+     "kind": "flow",
+     "run": 6,
+     "task": "[[\"a\", \"one\"], [\"b\", \"two\"], [\"c\", \"three\"], [\"d\", \"four\"]]",
+     "why": "Traceback (most recent call last):\n  <frames>\n  File \"<root>/project/goes/__init__.py\", line 48, in goes\n    said.append(await held)\n                      ^^^^\nUnboundLocalError: cannot access local variable 'held' where it is not associated with a value"
+    },
+    "epic": "<stamp 6>",
+    "epic_kind": "flow",
+    "flow": "./goes:goes",
+    "flows": [],
+    "pending": [],
+    "run": 6,
+    "slot": "",
+    "starting": [],
+    "state": "idle",
+    "task": "[[\"a\", \"one\"], [\"b\", \"two\"], [\"c\", \"three\"], [\"d\", \"four\"]]",
+    "usage": null
+   },
+   "session": "test"
+  },
+  {
+   "case": "where each turn was taken",
+   "found": [
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-good",
+     "said": "one"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-good",
+     "said": "two"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-good",
+     "said": "three"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-good",
+     "said": "four"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-dear",
+     "said": "one"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-good",
+     "said": "two"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-dear",
+     "said": "three"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-dear",
+     "said": "four"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-good",
+     "said": "five"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-good",
+     "said": "six"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-dear",
+     "said": "hold"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-good",
+     "said": "two"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-good",
+     "said": "three"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-late",
+     "said": "one"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-good",
+     "said": "two"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-good",
+     "said": "three"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-good",
+     "said": "four"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-good",
+     "said": "one"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-good",
+     "said": "two"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-good",
+     "said": "three"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-good",
+     "said": "four"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-dear",
+     "said": "one"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-dear",
+     "said": "two"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-dear",
+     "said": "three"
+    },
+    {
+     "effort": "",
+     "goes_on": false,
+     "key": "",
+     "model": "m-dear",
+     "said": "four"
+    }
+   ]
+  },
+  {
+   "case": "the record of epic",
+   "found": [
+    "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./goes:goes\", \"task\": \"[[\\\"a\\\", \\\"one\\\"], [\\\"b\\\", \\\"two\\\"], [\\\"c\\\", \\\"three\\\"], [\\\"d\\\", \\\"four\\\"]]\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 1>\", \"ref\": \"goes:goes\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"m-dear\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 2>\"}}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 1>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 2>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 2>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 14, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 14, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 3>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 3>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 21, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 21, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 4>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 4>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 28, \"seconds\": <float>}",
+    "{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 28, \"seconds\": <float>}",
+    "{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}"
+   ]
+  },
+  {
+   "case": "the record of epic",
+   "found": [
+    "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./goes:goes\", \"task\": \"[[\\\"a\\\", \\\"one\\\"], [\\\"b\\\", \\\"two\\\"], [\\\"c\\\", \\\"three\\\"], [\\\"d\\\", \\\"four\\\"], [\\\"b\\\", \\\"five\\\"], [\\\"e\\\", \\\"six\\\"]]\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 2>\", \"ref\": \"goes:goes\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"m-dear\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 2>\"}], \"envs\": [], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 3>\"}}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 5>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 5>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 90, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 90, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 6>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 6>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 97, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 97, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 7>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 7>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 187, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 187, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 8>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 8>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 277, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 277, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 284, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 284, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 9>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 9>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 291, \"seconds\": <float>}",
+    "{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 291, \"seconds\": <float>}",
+    "{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}"
+   ]
+  },
+  {
+   "case": "the record of epic",
+   "found": [
+    "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./goes:goes\", \"task\": \"[[\\\"a\\\", \\\"hold\\\"], [\\\"b\\\", \\\"two\\\"], [\\\"c\\\", \\\"three\\\"]]\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 3>\", \"ref\": \"goes:goes\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"m-dear\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 3>\"}], \"envs\": [], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 4>\"}}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 10>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 10>\"}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 11>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 11>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 12>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 12>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 14, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 104, \"seconds\": <float>}",
+    "{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 104, \"seconds\": <float>}",
+    "{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}"
+   ]
+  },
+  {
+   "case": "the record of epic",
+   "found": [
+    "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./goes:goes\", \"task\": \"[[\\\"a\\\", \\\"one\\\"], [\\\"b\\\", \\\"two\\\"], [\\\"c\\\", \\\"three\\\"], [\\\"d\\\", \\\"four\\\"]]\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 4>\", \"ref\": \"goes:goes\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"m-late\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 4>\"}], \"envs\": [], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 5>\"}}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 13>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 13>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 14>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 14>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 14, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 14, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 15>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 15>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 21, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 21, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 16>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 16>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 28, \"seconds\": <float>}",
+    "{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 28, \"seconds\": <float>}",
+    "{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"failed\"}"
+   ]
+  },
+  {
+   "case": "the record of epic",
+   "found": [
+    "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./goes:goes\", \"task\": \"[[\\\"a\\\", \\\"one\\\"], [\\\"b\\\", \\\"two\\\"], [\\\"c\\\", \\\"three\\\"], [\\\"d\\\", \\\"four\\\"]]\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 5>\", \"ref\": \"goes:goes\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"m-dear\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 5>\"}], \"envs\": [], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 6>\"}}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 17>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 17>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 18>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 18>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 14, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 14, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 19>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 19>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 21, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 21, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 20>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 20>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 28, \"seconds\": <float>}",
+    "{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 28, \"seconds\": <float>}",
+    "{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"failed\"}"
+   ]
+  },
+  {
+   "case": "the record of epic",
+   "found": [
+    "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./goes:goes\", \"task\": \"[[\\\"a\\\", \\\"one\\\"], [\\\"b\\\", \\\"two\\\"], [\\\"c\\\", \\\"three\\\"], [\\\"d\\\", \\\"four\\\"]]\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 6>\", \"ref\": \"goes:goes\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"m-dear\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 6>\"}], \"envs\": [], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 7>\"}}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 21>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 21>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 90, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 90, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 22>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 22>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 180, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 180, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 23>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 23>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 270, \"seconds\": <float>}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 270, \"seconds\": <float>}",
+    "{\"event\": \"opened\", \"at\": \"<time>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 24>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}, \"called\": \"-claude@local-<uuid 24>\"}",
+    "{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 360, \"seconds\": <float>}",
+    "{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 360, \"seconds\": <float>}",
+    "{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"failed\"}"
+   ]
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n[nous.v-shuffle.graph]\nstart = \"a\"\n[nous.v-shuffle.graph.nodes.a]\nbalance = \"shuffle\"\namong = { \"claude/m-dear\" = 1, \"claude/m-good\" = <hex 9> }\n[nous.v-robin.graph]\nstart = \"a\"\n[nous.v-robin.graph.nodes.a]\nbalance = \"round-robin\"\namong = { \"claude/m-dear\" = 2, \"claude/m-good\" = 1 }\n[nous.v-busy.graph]\nstart = \"a\"\n[nous.v-busy.graph.nodes.a]\nbalance = \"least-busy\"\namong = { \"claude/m-dear\" = 1, \"claude/m-good\" = 1 }\n[nous.v-fast.graph]\nstart = \"a\"\n[nous.v-fast.graph.nodes.a]\nbalance = \"latency\"\namong = { \"claude/m-late\" = 1, \"claude/m-good\" = 1 }\n[nous.v-usage.graph]\nstart = \"a\"\n[nous.v-usage.graph.nodes.a]\nbalance = \"usage\"\namong = { \"claude/m-dear\" = 1, \"claude/m-good\" = 1 }\n[nous.v-cost.graph]\nstart = \"a\"\n[nous.v-cost.graph.nodes.a]\nbalance = \"cost\"\namong = { \"claude/m-dear\" = 1, \"claude/m-unlisted\" = 1, \"claude/m-cheap\" = 1 }\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/.held": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./goes:goes\", \"task\": \"[[\\\"a\\\", \\\"one\\\"], [\\\"b\\\", \\\"two\\\"], [\\\"c\\\", \\\"three\\\"], [\\\"d\\\", \\\"four\\\"]]\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 1>\", \"ref\": \"goes:goes\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"m-dear\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 2>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos768\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"NeiKos768-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos667\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 2>\", \"name\": \"NeiKos667-claude@local-<uuid 2>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 14, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 14, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Fovos032\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 3>\", \"name\": \"Fovos032-claude@local-<uuid 3>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 21, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 21, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"PalinSkopos529\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 4>\", \"name\": \"PalinSkopos529-claude@local-<uuid 4>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 28, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 28, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/sessions/claude/projects/<root>-project/<uuid 1>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 1>-0\", \"message\": {\"role\": \"user\", \"content\": \"one\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 1>-1\", \"message\": {\"id\": \"<uuid 1>-1\", \"model\": \"m-good\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-good did: one\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/sessions/claude/projects/<root>-project/<uuid 2>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 2>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 2>-0\", \"message\": {\"role\": \"user\", \"content\": \"two\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 2>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 2>-1\", \"message\": {\"id\": \"<uuid 2>-1\", \"model\": \"m-good\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-good did: two\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/sessions/claude/projects/<root>-project/<uuid 3>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 3>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 3>-0\", \"message\": {\"role\": \"user\", \"content\": \"three\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 3>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 3>-1\", \"message\": {\"id\": \"<uuid 3>-1\", \"model\": \"m-good\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-good did: three\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/sessions/claude/projects/<root>-project/<uuid 4>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 4>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 4>-0\", \"message\": {\"role\": \"user\", \"content\": \"four\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 4>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 4>-1\", \"message\": {\"id\": \"<uuid 4>-1\", \"model\": \"m-good\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-good did: four\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/.held": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./goes:goes\", \"task\": \"[[\\\"a\\\", \\\"one\\\"], [\\\"b\\\", \\\"two\\\"], [\\\"c\\\", \\\"three\\\"], [\\\"d\\\", \\\"four\\\"], [\\\"b\\\", \\\"five\\\"], [\\\"e\\\", \\\"six\\\"]]\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 2>\", \"ref\": \"goes:goes\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"m-dear\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 2>\"}], \"envs\": [], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 3>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 2>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 5>\", \"name\": \"<agent 2>-claude@local-<uuid 5>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 90, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 90, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"HertA\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 6>\", \"name\": \"HertA-claude@local-<uuid 6>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 97, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 97, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 2>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 7>\", \"name\": \"<agent 2>-claude@local-<uuid 7>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 187, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 187, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 2>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 8>\", \"name\": \"<agent 2>-claude@local-<uuid 8>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 277, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 277, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 284, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 284, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"EpieiKeia216\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 9>\", \"name\": \"EpieiKeia216-claude@local-<uuid 9>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 291, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 291, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/sessions/claude/projects/<root>-project/<uuid 5>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 5>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 5>-0\", \"message\": {\"role\": \"user\", \"content\": \"one\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 5>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 5>-1\", \"message\": {\"id\": \"<uuid 5>-1\", \"model\": \"m-dear\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-dear did: one\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 90}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/sessions/claude/projects/<root>-project/<uuid 6>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 6>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 6>-0\", \"message\": {\"role\": \"user\", \"content\": \"two\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 6>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 6>-1\", \"message\": {\"id\": \"<uuid 6>-1\", \"model\": \"m-good\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-good did: two\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n{\"type\": \"user\", \"sessionId\": \"<uuid 6>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 6>-2\", \"message\": {\"role\": \"user\", \"content\": \"five\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 6>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 6>-3\", \"message\": {\"id\": \"<uuid 6>-3\", \"model\": \"m-good\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-good did: five\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/sessions/claude/projects/<root>-project/<uuid 7>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 7>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 7>-0\", \"message\": {\"role\": \"user\", \"content\": \"three\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 7>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 7>-1\", \"message\": {\"id\": \"<uuid 7>-1\", \"model\": \"m-dear\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-dear did: three\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 90}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/sessions/claude/projects/<root>-project/<uuid 8>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 8>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 8>-0\", \"message\": {\"role\": \"user\", \"content\": \"four\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 8>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 8>-1\", \"message\": {\"id\": \"<uuid 8>-1\", \"model\": \"m-dear\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-dear did: four\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 90}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/sessions/claude/projects/<root>-project/<uuid 9>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 9>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 9>-0\", \"message\": {\"role\": \"user\", \"content\": \"six\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 9>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 9>-1\", \"message\": {\"id\": \"<uuid 9>-1\", \"model\": \"m-good\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-good did: six\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/.held": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./goes:goes\", \"task\": \"[[\\\"a\\\", \\\"hold\\\"], [\\\"b\\\", \\\"two\\\"], [\\\"c\\\", \\\"three\\\"]]\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 3>\", \"ref\": \"goes:goes\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"m-dear\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 3>\"}], \"envs\": [], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 4>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 3>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 10>\", \"name\": \"<agent 3>-claude@local-<uuid 10>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 11>\", \"name\": \"NeiKos496-claude@local-<uuid 11>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Doril816\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 12>\", \"name\": \"Doril816-claude@local-<uuid 12>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 14, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 104, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 104, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/sessions/claude/projects/<root>-project/<uuid 10>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 10>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 10>-0\", \"message\": {\"role\": \"user\", \"content\": \"hold\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 10>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 10>-1\", \"message\": {\"id\": \"<uuid 10>-1\", \"model\": \"m-dear\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-dear did: hold\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 90}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/sessions/claude/projects/<root>-project/<uuid 11>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 11>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 11>-0\", \"message\": {\"role\": \"user\", \"content\": \"two\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 11>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 11>-1\", \"message\": {\"id\": \"<uuid 11>-1\", \"model\": \"m-good\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-good did: two\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/sessions/claude/projects/<root>-project/<uuid 12>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 12>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 12>-0\", \"message\": {\"role\": \"user\", \"content\": \"three\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 12>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 12>-1\", \"message\": {\"id\": \"<uuid 12>-1\", \"model\": \"m-good\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-good did: three\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 4>/.held": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/epics/<root>-project/<stamp 4>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./goes:goes\", \"task\": \"[[\\\"a\\\", \\\"one\\\"], [\\\"b\\\", \\\"two\\\"], [\\\"c\\\", \\\"three\\\"], [\\\"d\\\", \\\"four\\\"]]\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 4>\", \"ref\": \"goes:goes\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"m-late\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 4>\"}], \"envs\": [], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 5>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 4>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 13>\", \"name\": \"<agent 4>-claude@local-<uuid 13>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Eumyia03\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 14>\", \"name\": \"Eumyia03-claude@local-<uuid 14>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 14, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 14, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Utop13\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 15>\", \"name\": \"Utop13-claude@local-<uuid 15>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 21, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 21, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"ScreW\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 16>\", \"name\": \"ScreW-claude@local-<uuid 16>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 28, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 28, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"failed\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 4>/sessions/claude/projects/<root>-project/<uuid 13>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 13>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 13>-0\", \"message\": {\"role\": \"user\", \"content\": \"one\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 13>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 13>-1\", \"message\": {\"id\": \"<uuid 13>-1\", \"model\": \"m-late\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-late did: one\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 4>/sessions/claude/projects/<root>-project/<uuid 14>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 14>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 14>-0\", \"message\": {\"role\": \"user\", \"content\": \"two\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 14>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 14>-1\", \"message\": {\"id\": \"<uuid 14>-1\", \"model\": \"m-good\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-good did: two\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 4>/sessions/claude/projects/<root>-project/<uuid 15>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 15>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 15>-0\", \"message\": {\"role\": \"user\", \"content\": \"three\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 15>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 15>-1\", \"message\": {\"id\": \"<uuid 15>-1\", \"model\": \"m-good\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-good did: three\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 4>/sessions/claude/projects/<root>-project/<uuid 16>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 16>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 16>-0\", \"message\": {\"role\": \"user\", \"content\": \"four\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 16>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 16>-1\", \"message\": {\"id\": \"<uuid 16>-1\", \"model\": \"m-good\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-good did: four\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 5>/.held": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/epics/<root>-project/<stamp 5>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./goes:goes\", \"task\": \"[[\\\"a\\\", \\\"one\\\"], [\\\"b\\\", \\\"two\\\"], [\\\"c\\\", \\\"three\\\"], [\\\"d\\\", \\\"four\\\"]]\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 5>\", \"ref\": \"goes:goes\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"m-dear\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 5>\"}], \"envs\": [], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 6>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"PhiLia093\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 17>\", \"name\": \"PhiLia093-claude@local-<uuid 17>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"SkeMma259\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 18>\", \"name\": \"SkeMma259-claude@local-<uuid 18>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 14, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 14, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Doril704\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 19>\", \"name\": \"Doril704-claude@local-<uuid 19>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 21, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 21, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"KaLos704\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 20>\", \"name\": \"KaLos704-claude@local-<uuid 20>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 28, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 28, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"failed\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 5>/sessions/claude/projects/<root>-project/<uuid 17>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 17>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 17>-0\", \"message\": {\"role\": \"user\", \"content\": \"one\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 17>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 17>-1\", \"message\": {\"id\": \"<uuid 17>-1\", \"model\": \"m-good\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-good did: one\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 5>/sessions/claude/projects/<root>-project/<uuid 18>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 18>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 18>-0\", \"message\": {\"role\": \"user\", \"content\": \"two\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 18>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 18>-1\", \"message\": {\"id\": \"<uuid 18>-1\", \"model\": \"m-good\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-good did: two\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 5>/sessions/claude/projects/<root>-project/<uuid 19>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 19>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 19>-0\", \"message\": {\"role\": \"user\", \"content\": \"three\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 19>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 19>-1\", \"message\": {\"id\": \"<uuid 19>-1\", \"model\": \"m-good\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-good did: three\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 5>/sessions/claude/projects/<root>-project/<uuid 20>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 20>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 20>-0\", \"message\": {\"role\": \"user\", \"content\": \"four\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 20>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 20>-1\", \"message\": {\"id\": \"<uuid 20>-1\", \"model\": \"m-good\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-good did: four\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 6>/.held": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/epics/<root>-project/<stamp 6>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./goes:goes\", \"task\": \"[[\\\"a\\\", \\\"one\\\"], [\\\"b\\\", \\\"two\\\"], [\\\"c\\\", \\\"three\\\"], [\\\"d\\\", \\\"four\\\"]]\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 6>\", \"ref\": \"goes:goes\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"m-dear\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 6>\"}], \"envs\": [], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 7>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 6>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 21>\", \"name\": \"<agent 6>-claude@local-<uuid 21>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 90, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 90, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 6>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 22>\", \"name\": \"<agent 6>-claude@local-<uuid 22>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 180, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 180, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 6>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 23>\", \"name\": \"<agent 6>-claude@local-<uuid 23>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 270, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 270, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 6>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 24>\", \"name\": \"<agent 6>-claude@local-<uuid 24>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 360, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 360, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"failed\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 6>/sessions/claude/projects/<root>-project/<uuid 21>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 21>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 21>-0\", \"message\": {\"role\": \"user\", \"content\": \"one\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 21>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 21>-1\", \"message\": {\"id\": \"<uuid 21>-1\", \"model\": \"m-dear\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-dear did: one\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 90}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 6>/sessions/claude/projects/<root>-project/<uuid 22>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 22>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 22>-0\", \"message\": {\"role\": \"user\", \"content\": \"two\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 22>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 22>-1\", \"message\": {\"id\": \"<uuid 22>-1\", \"model\": \"m-dear\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-dear did: two\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 90}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 6>/sessions/claude/projects/<root>-project/<uuid 23>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 23>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 23>-0\", \"message\": {\"role\": \"user\", \"content\": \"three\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 23>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 23>-1\", \"message\": {\"id\": \"<uuid 23>-1\", \"model\": \"m-dear\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-dear did: three\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 90}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 6>/sessions/claude/projects/<root>-project/<uuid 24>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 24>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 24>-0\", \"message\": {\"role\": \"user\", \"content\": \"four\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 24>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 24>-1\", \"message\": {\"id\": \"<uuid 24>-1\", \"model\": \"m-dear\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"m-dear did: four\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 90}}}\n"
+  }
+ },
+ "told": [
+  {
+   "records": [
+    {
+     "client": "c1",
+     "epoch": "<hex 8>",
+     "kind": "cli",
+     "name": "test",
+     "pid": "<int>",
+     "protocol": "4.16.0",
+     "slot": "",
+     "type": "welcome",
+     "workspace": "<root>/project"
+    },
+    {
+     "agents": {
+      "worker": "v-shuffle"
+     },
+     "at": "<float>",
+     "attempt": "<attempt 1>",
+     "backup": [],
+     "began": "<float>",
+     "budget": {
+      "cost": null,
+      "duration": "PT10M",
+      "graceful": true,
+      "output_tokens": null
+     },
+     "by": "test",
+     "client": "c1",
+     "envs": {},
+     "flow": "./goes:goes",
+     "kind": "flow",
+     "names": {
+      "worker": "<agent 1>"
+     },
+     "outworlders": [],
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "goes:goes",
+     "resume": "",
+     "roles": [
+      "worker"
+     ],
+     "run": 1,
+     "seq": 1,
+     "task": "[[\"a\", \"one\"], [\"b\", \"two\"], [\"c\", \"three\"], [\"d\", \"four\"]]",
+     "type": "started"
+    },
+    {
+     "agent": "<agent 1>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 1>/sessions/claude",
+     "key": "<agent 1>/1",
+     "model": "m-dear",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 1,
+     "seq": 2,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/1",
+     "kind": "begins",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 3,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "one",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/1",
+     "kind": "notice",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 4,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/1",
+     "kind": "text",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 5,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "m-good did: one",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "result",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 6,
+     "session": "<agent 1>/1",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "m-good did: one",
+     "tokens": {
+      "m-good": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "ends",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 7,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 1>/sessions/claude",
+     "key": "<agent 1>/2",
+     "model": "m-dear",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 1,
+     "seq": 8,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/2",
+     "kind": "begins",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 9,
+     "session": "<agent 1>/2",
+     "spent": {},
+     "text": "two",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/2",
+     "kind": "notice",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 10,
+     "session": "<agent 1>/2",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/2",
+     "kind": "text",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 11,
+     "session": "<agent 1>/2",
+     "spent": {},
+     "text": "m-good did: two",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 2>",
+     "key": "<agent 1>/2",
+     "kind": "result",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 12,
+     "session": "<agent 1>/2",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "m-good did: two",
+     "tokens": {
+      "m-good": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 2>",
+     "key": "<agent 1>/2",
+     "kind": "ends",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 13,
+     "session": "<agent 1>/2",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 1>/sessions/claude",
+     "key": "<agent 1>/3",
+     "model": "m-dear",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 1,
+     "seq": 14,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/3",
+     "kind": "begins",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 15,
+     "session": "<agent 1>/3",
+     "spent": {},
+     "text": "three",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/3",
+     "kind": "notice",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 16,
+     "session": "<agent 1>/3",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/3",
+     "kind": "text",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 17,
+     "session": "<agent 1>/3",
+     "spent": {},
+     "text": "m-good did: three",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 3>",
+     "key": "<agent 1>/3",
+     "kind": "result",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 18,
+     "session": "<agent 1>/3",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "m-good did: three",
+     "tokens": {
+      "m-good": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 3>",
+     "key": "<agent 1>/3",
+     "kind": "ends",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 19,
+     "session": "<agent 1>/3",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 1>/sessions/claude",
+     "key": "<agent 1>/4",
+     "model": "m-dear",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 1,
+     "seq": 20,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/4",
+     "kind": "begins",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 21,
+     "session": "<agent 1>/4",
+     "spent": {},
+     "text": "four",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/4",
+     "kind": "notice",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 22,
+     "session": "<agent 1>/4",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/4",
+     "kind": "text",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 23,
+     "session": "<agent 1>/4",
+     "spent": {},
+     "text": "m-good did: four",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 4>",
+     "key": "<agent 1>/4",
+     "kind": "result",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 24,
+     "session": "<agent 1>/4",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "m-good did: four",
+     "tokens": {
+      "m-good": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 4>",
+     "key": "<agent 1>/4",
+     "kind": "ends",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 25,
+     "session": "<agent 1>/4",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "error": "",
+     "fields": {},
+     "how": "done",
+     "mono": "<float>",
+     "result": {
+      "said": [
+       "m-good did: one",
+       "m-good did: two",
+       "m-good did: three",
+       "m-good did: four"
+      ]
+     },
+     "run": 1,
+     "seq": 26,
+     "type": "ended",
+     "why": ""
+    },
+    {
+     "agents": {
+      "worker": "v-robin"
+     },
+     "at": "<float>",
+     "attempt": "<attempt 2>",
+     "backup": [],
+     "began": "<float>",
+     "budget": {
+      "cost": null,
+      "duration": "PT10M",
+      "graceful": true,
+      "output_tokens": null
+     },
+     "by": "test",
+     "client": "c1",
+     "envs": {},
+     "flow": "./goes:goes",
+     "kind": "flow",
+     "names": {
+      "worker": "<agent 2>"
+     },
+     "outworlders": [],
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "goes:goes",
+     "resume": "",
+     "roles": [
+      "worker"
+     ],
+     "run": 2,
+     "seq": 27,
+     "task": "[[\"a\", \"one\"], [\"b\", \"two\"], [\"c\", \"three\"], [\"d\", \"four\"], [\"b\", \"five\"], [\"e\", \"six\"]]",
+     "type": "started"
+    },
+    {
+     "agent": "<agent 2>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 2>/sessions/claude",
+     "key": "<agent 2>/1",
+     "model": "m-dear",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 2,
+     "seq": 28,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 2>/1",
+     "kind": "begins",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 29,
+     "session": "<agent 2>/1",
+     "spent": {},
+     "text": "one",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 2>/1",
+     "kind": "notice",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 30,
+     "session": "<agent 2>/1",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 5>",
+     "key": "<agent 2>/1",
+     "kind": "text",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 31,
+     "session": "<agent 2>/1",
+     "spent": {},
+     "text": "m-dear did: one",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 5>",
+     "key": "<agent 2>/1",
+     "kind": "result",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 32,
+     "session": "<agent 2>/1",
+     "spent": {
+      "input": 10.0,
+      "output": 90.0
+     },
+     "text": "m-dear did: one",
+     "tokens": {
+      "m-dear": 100
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 5>",
+     "key": "<agent 2>/1",
+     "kind": "ends",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 33,
+     "session": "<agent 2>/1",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 2>/sessions/claude",
+     "key": "<agent 2>/2",
+     "model": "m-dear",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 2,
+     "seq": 34,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 2>/2",
+     "kind": "begins",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 35,
+     "session": "<agent 2>/2",
+     "spent": {},
+     "text": "two",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 2>/2",
+     "kind": "notice",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 36,
+     "session": "<agent 2>/2",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 2>/2",
+     "kind": "text",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 37,
+     "session": "<agent 2>/2",
+     "spent": {},
+     "text": "m-good did: two",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 6>",
+     "key": "<agent 2>/2",
+     "kind": "result",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 38,
+     "session": "<agent 2>/2",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "m-good did: two",
+     "tokens": {
+      "m-good": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 6>",
+     "key": "<agent 2>/2",
+     "kind": "ends",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 39,
+     "session": "<agent 2>/2",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 2>/sessions/claude",
+     "key": "<agent 2>/3",
+     "model": "m-dear",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 2,
+     "seq": 40,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 2>/3",
+     "kind": "begins",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 41,
+     "session": "<agent 2>/3",
+     "spent": {},
+     "text": "three",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 2>/3",
+     "kind": "notice",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 42,
+     "session": "<agent 2>/3",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 7>",
+     "key": "<agent 2>/3",
+     "kind": "text",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 43,
+     "session": "<agent 2>/3",
+     "spent": {},
+     "text": "m-dear did: three",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 7>",
+     "key": "<agent 2>/3",
+     "kind": "result",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 44,
+     "session": "<agent 2>/3",
+     "spent": {
+      "input": 10.0,
+      "output": 90.0
+     },
+     "text": "m-dear did: three",
+     "tokens": {
+      "m-dear": 100
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 7>",
+     "key": "<agent 2>/3",
+     "kind": "ends",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 45,
+     "session": "<agent 2>/3",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 2>/sessions/claude",
+     "key": "<agent 2>/4",
+     "model": "m-dear",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 2,
+     "seq": 46,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 2>/4",
+     "kind": "begins",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 47,
+     "session": "<agent 2>/4",
+     "spent": {},
+     "text": "four",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 2>/4",
+     "kind": "notice",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 48,
+     "session": "<agent 2>/4",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 8>",
+     "key": "<agent 2>/4",
+     "kind": "text",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 49,
+     "session": "<agent 2>/4",
+     "spent": {},
+     "text": "m-dear did: four",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 8>",
+     "key": "<agent 2>/4",
+     "kind": "result",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 50,
+     "session": "<agent 2>/4",
+     "spent": {
+      "input": 10.0,
+      "output": 90.0
+     },
+     "text": "m-dear did: four",
+     "tokens": {
+      "m-dear": 100
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 8>",
+     "key": "<agent 2>/4",
+     "kind": "ends",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 51,
+     "session": "<agent 2>/4",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 6>",
+     "key": "<agent 2>/2",
+     "kind": "begins",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 52,
+     "session": "<agent 2>/2",
+     "spent": {},
+     "text": "five",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 6>",
+     "key": "<agent 2>/2",
+     "kind": "text",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 53,
+     "session": "<agent 2>/2",
+     "spent": {},
+     "text": "m-good did: five",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 6>",
+     "key": "<agent 2>/2",
+     "kind": "result",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 54,
+     "session": "<agent 2>/2",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "m-good did: five",
+     "tokens": {
+      "m-good": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 6>",
+     "key": "<agent 2>/2",
+     "kind": "ends",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 55,
+     "session": "<agent 2>/2",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 2>/sessions/claude",
+     "key": "<agent 2>/5",
+     "model": "m-dear",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 2,
+     "seq": 56,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 2>/5",
+     "kind": "begins",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 57,
+     "session": "<agent 2>/5",
+     "spent": {},
+     "text": "six",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 2>/5",
+     "kind": "notice",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 58,
+     "session": "<agent 2>/5",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 2>/5",
+     "kind": "text",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 59,
+     "session": "<agent 2>/5",
+     "spent": {},
+     "text": "m-good did: six",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 9>",
+     "key": "<agent 2>/5",
+     "kind": "result",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 60,
+     "session": "<agent 2>/5",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "m-good did: six",
+     "tokens": {
+      "m-good": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 9>",
+     "key": "<agent 2>/5",
+     "kind": "ends",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 61,
+     "session": "<agent 2>/5",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "error": "",
+     "fields": {},
+     "how": "done",
+     "mono": "<float>",
+     "result": {
+      "said": [
+       "m-dear did: one",
+       "m-good did: two",
+       "m-dear did: three",
+       "m-dear did: four",
+       "m-good did: five",
+       "m-good did: six"
+      ]
+     },
+     "run": 2,
+     "seq": 62,
+     "type": "ended",
+     "why": ""
+    },
+    {
+     "agents": {
+      "worker": "v-busy"
+     },
+     "at": "<float>",
+     "attempt": "<attempt 3>",
+     "backup": [],
+     "began": "<float>",
+     "budget": {
+      "cost": null,
+      "duration": "PT10M",
+      "graceful": true,
+      "output_tokens": null
+     },
+     "by": "test",
+     "client": "c1",
+     "envs": {},
+     "flow": "./goes:goes",
+     "kind": "flow",
+     "names": {
+      "worker": "<agent 3>"
+     },
+     "outworlders": [],
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "goes:goes",
+     "resume": "",
+     "roles": [
+      "worker"
+     ],
+     "run": 3,
+     "seq": 63,
+     "task": "[[\"a\", \"hold\"], [\"b\", \"two\"], [\"c\", \"three\"]]",
+     "type": "started"
+    },
+    {
+     "agent": "<agent 3>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 3>/sessions/claude",
+     "key": "<agent 3>/1",
+     "model": "m-dear",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 3,
+     "seq": 64,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 3>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 3>/1",
+     "kind": "begins",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 3,
+     "seq": 65,
+     "session": "<agent 3>/1",
+     "spent": {},
+     "text": "hold",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 3>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 3>/1",
+     "kind": "notice",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 3,
+     "seq": 66,
+     "session": "<agent 3>/1",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 3>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 3>/sessions/claude",
+     "key": "<agent 3>/2",
+     "model": "m-dear",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 3,
+     "seq": 67,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 3>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 3>/2",
+     "kind": "begins",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 3,
+     "seq": 68,
+     "session": "<agent 3>/2",
+     "spent": {},
+     "text": "two",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 3>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 3>/2",
+     "kind": "notice",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 3,
+     "seq": 69,
+     "session": "<agent 3>/2",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 3>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 3>/2",
+     "kind": "text",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 3,
+     "seq": 70,
+     "session": "<agent 3>/2",
+     "spent": {},
+     "text": "m-good did: two",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 3>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 11>",
+     "key": "<agent 3>/2",
+     "kind": "result",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 3,
+     "seq": 71,
+     "session": "<agent 3>/2",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "m-good did: two",
+     "tokens": {
+      "m-good": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 3>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 11>",
+     "key": "<agent 3>/2",
+     "kind": "ends",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 3,
+     "seq": 72,
+     "session": "<agent 3>/2",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 3>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 3>/sessions/claude",
+     "key": "<agent 3>/3",
+     "model": "m-dear",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 3,
+     "seq": 73,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 3>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 3>/3",
+     "kind": "begins",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 3,
+     "seq": 74,
+     "session": "<agent 3>/3",
+     "spent": {},
+     "text": "three",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 3>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 3>/3",
+     "kind": "notice",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 3,
+     "seq": 75,
+     "session": "<agent 3>/3",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 3>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 3>/3",
+     "kind": "text",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 3,
+     "seq": 76,
+     "session": "<agent 3>/3",
+     "spent": {},
+     "text": "m-good did: three",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 3>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 12>",
+     "key": "<agent 3>/3",
+     "kind": "result",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 3,
+     "seq": 77,
+     "session": "<agent 3>/3",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "m-good did: three",
+     "tokens": {
+      "m-good": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 3>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 12>",
+     "key": "<agent 3>/3",
+     "kind": "ends",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 3,
+     "seq": 78,
+     "session": "<agent 3>/3",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 3>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 10>",
+     "key": "<agent 3>/1",
+     "kind": "text",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 3,
+     "seq": 79,
+     "session": "<agent 3>/1",
+     "spent": {},
+     "text": "m-dear did: hold",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 3>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 10>",
+     "key": "<agent 3>/1",
+     "kind": "result",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 3,
+     "seq": 80,
+     "session": "<agent 3>/1",
+     "spent": {
+      "input": 10.0,
+      "output": 90.0
+     },
+     "text": "m-dear did: hold",
+     "tokens": {
+      "m-dear": 100
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 3>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 10>",
+     "key": "<agent 3>/1",
+     "kind": "ends",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 3,
+     "seq": 81,
+     "session": "<agent 3>/1",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "error": "",
+     "fields": {},
+     "how": "done",
+     "mono": "<float>",
+     "result": {
+      "said": [
+       "m-good did: two",
+       "m-good did: three",
+       "m-dear did: hold"
+      ]
+     },
+     "run": 3,
+     "seq": 82,
+     "type": "ended",
+     "why": ""
+    },
+    {
+     "agents": {
+      "worker": "v-fast"
+     },
+     "at": "<float>",
+     "attempt": "<attempt 4>",
+     "backup": [],
+     "began": "<float>",
+     "budget": {
+      "cost": null,
+      "duration": "PT10M",
+      "graceful": true,
+      "output_tokens": null
+     },
+     "by": "test",
+     "client": "c1",
+     "envs": {},
+     "flow": "./goes:goes",
+     "kind": "flow",
+     "names": {
+      "worker": "<agent 4>"
+     },
+     "outworlders": [],
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "goes:goes",
+     "resume": "",
+     "roles": [
+      "worker"
+     ],
+     "run": 4,
+     "seq": 83,
+     "task": "[[\"a\", \"one\"], [\"b\", \"two\"], [\"c\", \"three\"], [\"d\", \"four\"]]",
+     "type": "started"
+    },
+    {
+     "agent": "<agent 4>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 4>/sessions/claude",
+     "key": "<agent 4>/1",
+     "model": "m-late",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 4,
+     "seq": 84,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 4>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 4>/1",
+     "kind": "begins",
+     "model": "m-late",
+     "money": "",
+     "mono": "<float>",
+     "run": 4,
+     "seq": 85,
+     "session": "<agent 4>/1",
+     "spent": {},
+     "text": "one",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 4>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 4>/1",
+     "kind": "notice",
+     "model": "m-late",
+     "money": "",
+     "mono": "<float>",
+     "run": 4,
+     "seq": 86,
+     "session": "<agent 4>/1",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 4>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 13>",
+     "key": "<agent 4>/1",
+     "kind": "text",
+     "model": "m-late",
+     "money": "",
+     "mono": "<float>",
+     "run": 4,
+     "seq": 87,
+     "session": "<agent 4>/1",
+     "spent": {},
+     "text": "m-late did: one",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 4>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 13>",
+     "key": "<agent 4>/1",
+     "kind": "result",
+     "model": "m-late",
+     "money": "",
+     "mono": "<float>",
+     "run": 4,
+     "seq": 88,
+     "session": "<agent 4>/1",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "m-late did: one",
+     "tokens": {
+      "m-late": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 4>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 13>",
+     "key": "<agent 4>/1",
+     "kind": "ends",
+     "model": "m-late",
+     "money": "",
+     "mono": "<float>",
+     "run": 4,
+     "seq": 89,
+     "session": "<agent 4>/1",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 4>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 4>/sessions/claude",
+     "key": "<agent 4>/2",
+     "model": "m-late",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 4,
+     "seq": 90,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 4>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 4>/2",
+     "kind": "begins",
+     "model": "m-late",
+     "money": "",
+     "mono": "<float>",
+     "run": 4,
+     "seq": 91,
+     "session": "<agent 4>/2",
+     "spent": {},
+     "text": "two",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 4>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 4>/2",
+     "kind": "notice",
+     "model": "m-late",
+     "money": "",
+     "mono": "<float>",
+     "run": 4,
+     "seq": 92,
+     "session": "<agent 4>/2",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 4>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 4>/2",
+     "kind": "text",
+     "model": "m-late",
+     "money": "",
+     "mono": "<float>",
+     "run": 4,
+     "seq": 93,
+     "session": "<agent 4>/2",
+     "spent": {},
+     "text": "m-good did: two",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 4>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 14>",
+     "key": "<agent 4>/2",
+     "kind": "result",
+     "model": "m-late",
+     "money": "",
+     "mono": "<float>",
+     "run": 4,
+     "seq": 94,
+     "session": "<agent 4>/2",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "m-good did: two",
+     "tokens": {
+      "m-good": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 4>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 14>",
+     "key": "<agent 4>/2",
+     "kind": "ends",
+     "model": "m-late",
+     "money": "",
+     "mono": "<float>",
+     "run": 4,
+     "seq": 95,
+     "session": "<agent 4>/2",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 4>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 4>/sessions/claude",
+     "key": "<agent 4>/3",
+     "model": "m-late",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 4,
+     "seq": 96,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 4>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 4>/3",
+     "kind": "begins",
+     "model": "m-late",
+     "money": "",
+     "mono": "<float>",
+     "run": 4,
+     "seq": 97,
+     "session": "<agent 4>/3",
+     "spent": {},
+     "text": "three",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 4>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 4>/3",
+     "kind": "notice",
+     "model": "m-late",
+     "money": "",
+     "mono": "<float>",
+     "run": 4,
+     "seq": 98,
+     "session": "<agent 4>/3",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 4>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 4>/3",
+     "kind": "text",
+     "model": "m-late",
+     "money": "",
+     "mono": "<float>",
+     "run": 4,
+     "seq": 99,
+     "session": "<agent 4>/3",
+     "spent": {},
+     "text": "m-good did: three",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 4>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 15>",
+     "key": "<agent 4>/3",
+     "kind": "result",
+     "model": "m-late",
+     "money": "",
+     "mono": "<float>",
+     "run": 4,
+     "seq": 100,
+     "session": "<agent 4>/3",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "m-good did: three",
+     "tokens": {
+      "m-good": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 4>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 15>",
+     "key": "<agent 4>/3",
+     "kind": "ends",
+     "model": "m-late",
+     "money": "",
+     "mono": "<float>",
+     "run": 4,
+     "seq": 101,
+     "session": "<agent 4>/3",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 4>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 4>/sessions/claude",
+     "key": "<agent 4>/4",
+     "model": "m-late",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 4,
+     "seq": 102,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 4>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 4>/4",
+     "kind": "begins",
+     "model": "m-late",
+     "money": "",
+     "mono": "<float>",
+     "run": 4,
+     "seq": 103,
+     "session": "<agent 4>/4",
+     "spent": {},
+     "text": "four",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 4>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 4>/4",
+     "kind": "notice",
+     "model": "m-late",
+     "money": "",
+     "mono": "<float>",
+     "run": 4,
+     "seq": 104,
+     "session": "<agent 4>/4",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 4>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 4>/4",
+     "kind": "text",
+     "model": "m-late",
+     "money": "",
+     "mono": "<float>",
+     "run": 4,
+     "seq": 105,
+     "session": "<agent 4>/4",
+     "spent": {},
+     "text": "m-good did: four",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 4>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 16>",
+     "key": "<agent 4>/4",
+     "kind": "result",
+     "model": "m-late",
+     "money": "",
+     "mono": "<float>",
+     "run": 4,
+     "seq": 106,
+     "session": "<agent 4>/4",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "m-good did: four",
+     "tokens": {
+      "m-good": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 4>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 16>",
+     "key": "<agent 4>/4",
+     "kind": "ends",
+     "model": "m-late",
+     "money": "",
+     "mono": "<float>",
+     "run": 4,
+     "seq": 107,
+     "session": "<agent 4>/4",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "error": "",
+     "fields": {},
+     "how": "crashed",
+     "mono": "<float>",
+     "result": null,
+     "run": 4,
+     "seq": 108,
+     "type": "ended",
+     "why": "Traceback (most recent call last):\n  <frames>\n  File \"<root>/project/goes/__init__.py\", line 48, in goes\n    said.append(await held)\n                      ^^^^\nUnboundLocalError: cannot access local variable 'held' where it is not associated with a value"
+    },
+    {
+     "agents": {
+      "worker": "v-usage"
+     },
+     "at": "<float>",
+     "attempt": "<attempt 5>",
+     "backup": [],
+     "began": "<float>",
+     "budget": {
+      "cost": null,
+      "duration": "PT10M",
+      "graceful": true,
+      "output_tokens": null
+     },
+     "by": "test",
+     "client": "c1",
+     "envs": {},
+     "flow": "./goes:goes",
+     "kind": "flow",
+     "names": {
+      "worker": "<agent 5>"
+     },
+     "outworlders": [],
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "goes:goes",
+     "resume": "",
+     "roles": [
+      "worker"
+     ],
+     "run": 5,
+     "seq": 109,
+     "task": "[[\"a\", \"one\"], [\"b\", \"two\"], [\"c\", \"three\"], [\"d\", \"four\"]]",
+     "type": "started"
+    },
+    {
+     "agent": "<agent 5>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 5>/sessions/claude",
+     "key": "<agent 5>/1",
+     "model": "m-dear",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 5,
+     "seq": 110,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 5>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 5>/1",
+     "kind": "begins",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 5,
+     "seq": 111,
+     "session": "<agent 5>/1",
+     "spent": {},
+     "text": "one",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 5>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 5>/1",
+     "kind": "notice",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 5,
+     "seq": 112,
+     "session": "<agent 5>/1",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 5>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 5>/1",
+     "kind": "text",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 5,
+     "seq": 113,
+     "session": "<agent 5>/1",
+     "spent": {},
+     "text": "m-good did: one",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 5>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 17>",
+     "key": "<agent 5>/1",
+     "kind": "result",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 5,
+     "seq": 114,
+     "session": "<agent 5>/1",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "m-good did: one",
+     "tokens": {
+      "m-good": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 5>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 17>",
+     "key": "<agent 5>/1",
+     "kind": "ends",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 5,
+     "seq": 115,
+     "session": "<agent 5>/1",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 5>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 5>/sessions/claude",
+     "key": "<agent 5>/2",
+     "model": "m-dear",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 5,
+     "seq": 116,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 5>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 5>/2",
+     "kind": "begins",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 5,
+     "seq": 117,
+     "session": "<agent 5>/2",
+     "spent": {},
+     "text": "two",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 5>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 5>/2",
+     "kind": "notice",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 5,
+     "seq": 118,
+     "session": "<agent 5>/2",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 5>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 5>/2",
+     "kind": "text",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 5,
+     "seq": 119,
+     "session": "<agent 5>/2",
+     "spent": {},
+     "text": "m-good did: two",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 5>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 18>",
+     "key": "<agent 5>/2",
+     "kind": "result",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 5,
+     "seq": 120,
+     "session": "<agent 5>/2",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "m-good did: two",
+     "tokens": {
+      "m-good": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 5>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 18>",
+     "key": "<agent 5>/2",
+     "kind": "ends",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 5,
+     "seq": 121,
+     "session": "<agent 5>/2",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 5>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 5>/sessions/claude",
+     "key": "<agent 5>/3",
+     "model": "m-dear",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 5,
+     "seq": 122,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 5>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 5>/3",
+     "kind": "begins",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 5,
+     "seq": 123,
+     "session": "<agent 5>/3",
+     "spent": {},
+     "text": "three",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 5>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 5>/3",
+     "kind": "notice",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 5,
+     "seq": 124,
+     "session": "<agent 5>/3",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 5>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 5>/3",
+     "kind": "text",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 5,
+     "seq": 125,
+     "session": "<agent 5>/3",
+     "spent": {},
+     "text": "m-good did: three",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 5>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 19>",
+     "key": "<agent 5>/3",
+     "kind": "result",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 5,
+     "seq": 126,
+     "session": "<agent 5>/3",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "m-good did: three",
+     "tokens": {
+      "m-good": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 5>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 19>",
+     "key": "<agent 5>/3",
+     "kind": "ends",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 5,
+     "seq": 127,
+     "session": "<agent 5>/3",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 5>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 5>/sessions/claude",
+     "key": "<agent 5>/4",
+     "model": "m-dear",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 5,
+     "seq": 128,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 5>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 5>/4",
+     "kind": "begins",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 5,
+     "seq": 129,
+     "session": "<agent 5>/4",
+     "spent": {},
+     "text": "four",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 5>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 5>/4",
+     "kind": "notice",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 5,
+     "seq": 130,
+     "session": "<agent 5>/4",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 5>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 5>/4",
+     "kind": "text",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 5,
+     "seq": 131,
+     "session": "<agent 5>/4",
+     "spent": {},
+     "text": "m-good did: four",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 5>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 20>",
+     "key": "<agent 5>/4",
+     "kind": "result",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 5,
+     "seq": 132,
+     "session": "<agent 5>/4",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "m-good did: four",
+     "tokens": {
+      "m-good": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 5>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 20>",
+     "key": "<agent 5>/4",
+     "kind": "ends",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 5,
+     "seq": 133,
+     "session": "<agent 5>/4",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "error": "",
+     "fields": {},
+     "how": "crashed",
+     "mono": "<float>",
+     "result": null,
+     "run": 5,
+     "seq": 134,
+     "type": "ended",
+     "why": "Traceback (most recent call last):\n  <frames>\n  File \"<root>/project/goes/__init__.py\", line 48, in goes\n    said.append(await held)\n                      ^^^^\nUnboundLocalError: cannot access local variable 'held' where it is not associated with a value"
+    },
+    {
+     "agents": {
+      "worker": "v-cost"
+     },
+     "at": "<float>",
+     "attempt": "<attempt 6>",
+     "backup": [],
+     "began": "<float>",
+     "budget": {
+      "cost": null,
+      "duration": "PT10M",
+      "graceful": true,
+      "output_tokens": null
+     },
+     "by": "test",
+     "client": "c1",
+     "envs": {},
+     "flow": "./goes:goes",
+     "kind": "flow",
+     "names": {
+      "worker": "<agent 6>"
+     },
+     "outworlders": [],
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "goes:goes",
+     "resume": "",
+     "roles": [
+      "worker"
+     ],
+     "run": 6,
+     "seq": 135,
+     "task": "[[\"a\", \"one\"], [\"b\", \"two\"], [\"c\", \"three\"], [\"d\", \"four\"]]",
+     "type": "started"
+    },
+    {
+     "agent": "<agent 6>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 6>/sessions/claude",
+     "key": "<agent 6>/1",
+     "model": "m-dear",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 6,
+     "seq": 136,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 6>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 6>/1",
+     "kind": "begins",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 6,
+     "seq": 137,
+     "session": "<agent 6>/1",
+     "spent": {},
+     "text": "one",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 6>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 6>/1",
+     "kind": "notice",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 6,
+     "seq": 138,
+     "session": "<agent 6>/1",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 6>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 21>",
+     "key": "<agent 6>/1",
+     "kind": "text",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 6,
+     "seq": 139,
+     "session": "<agent 6>/1",
+     "spent": {},
+     "text": "m-dear did: one",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 6>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 21>",
+     "key": "<agent 6>/1",
+     "kind": "result",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 6,
+     "seq": 140,
+     "session": "<agent 6>/1",
+     "spent": {
+      "input": 10.0,
+      "output": 90.0
+     },
+     "text": "m-dear did: one",
+     "tokens": {
+      "m-dear": 100
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 6>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 21>",
+     "key": "<agent 6>/1",
+     "kind": "ends",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 6,
+     "seq": 141,
+     "session": "<agent 6>/1",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 6>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 6>/sessions/claude",
+     "key": "<agent 6>/2",
+     "model": "m-dear",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 6,
+     "seq": 142,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 6>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 6>/2",
+     "kind": "begins",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 6,
+     "seq": 143,
+     "session": "<agent 6>/2",
+     "spent": {},
+     "text": "two",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 6>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 6>/2",
+     "kind": "notice",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 6,
+     "seq": 144,
+     "session": "<agent 6>/2",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 6>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 22>",
+     "key": "<agent 6>/2",
+     "kind": "text",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 6,
+     "seq": 145,
+     "session": "<agent 6>/2",
+     "spent": {},
+     "text": "m-dear did: two",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 6>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 22>",
+     "key": "<agent 6>/2",
+     "kind": "result",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 6,
+     "seq": 146,
+     "session": "<agent 6>/2",
+     "spent": {
+      "input": 10.0,
+      "output": 90.0
+     },
+     "text": "m-dear did: two",
+     "tokens": {
+      "m-dear": 100
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 6>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 22>",
+     "key": "<agent 6>/2",
+     "kind": "ends",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 6,
+     "seq": 147,
+     "session": "<agent 6>/2",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 6>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 6>/sessions/claude",
+     "key": "<agent 6>/3",
+     "model": "m-dear",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 6,
+     "seq": 148,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 6>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 6>/3",
+     "kind": "begins",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 6,
+     "seq": 149,
+     "session": "<agent 6>/3",
+     "spent": {},
+     "text": "three",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 6>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 6>/3",
+     "kind": "notice",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 6,
+     "seq": 150,
+     "session": "<agent 6>/3",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 6>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 23>",
+     "key": "<agent 6>/3",
+     "kind": "text",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 6,
+     "seq": 151,
+     "session": "<agent 6>/3",
+     "spent": {},
+     "text": "m-dear did: three",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 6>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 23>",
+     "key": "<agent 6>/3",
+     "kind": "result",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 6,
+     "seq": 152,
+     "session": "<agent 6>/3",
+     "spent": {
+      "input": 10.0,
+      "output": 90.0
+     },
+     "text": "m-dear did: three",
+     "tokens": {
+      "m-dear": 100
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 6>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 23>",
+     "key": "<agent 6>/3",
+     "kind": "ends",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 6,
+     "seq": 153,
+     "session": "<agent 6>/3",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 6>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "workspace",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 6>/sessions/claude",
+     "key": "<agent 6>/4",
+     "model": "m-dear",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 6,
+     "seq": 154,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 6>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 6>/4",
+     "kind": "begins",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 6,
+     "seq": 155,
+     "session": "<agent 6>/4",
+     "spent": {},
+     "text": "four",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 6>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 6>/4",
+     "kind": "notice",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 6,
+     "seq": 156,
+     "session": "<agent 6>/4",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 6>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 24>",
+     "key": "<agent 6>/4",
+     "kind": "text",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 6,
+     "seq": 157,
+     "session": "<agent 6>/4",
+     "spent": {},
+     "text": "m-dear did: four",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 6>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 24>",
+     "key": "<agent 6>/4",
+     "kind": "result",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 6,
+     "seq": 158,
+     "session": "<agent 6>/4",
+     "spent": {
+      "input": 10.0,
+      "output": 90.0
+     },
+     "text": "m-dear did: four",
+     "tokens": {
+      "m-dear": 100
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 6>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 24>",
+     "key": "<agent 6>/4",
+     "kind": "ends",
+     "model": "m-dear",
+     "money": "",
+     "mono": "<float>",
+     "run": 6,
+     "seq": 159,
+     "session": "<agent 6>/4",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "error": "",
+     "fields": {},
+     "how": "crashed",
+     "mono": "<float>",
+     "result": null,
+     "run": 6,
+     "seq": 160,
+     "type": "ended",
+     "why": "Traceback (most recent call last):\n  <frames>\n  File \"<root>/project/goes/__init__.py\", line 48, in goes\n    said.append(await held)\n                      ^^^^\nUnboundLocalError: cannot access local variable 'held' where it is not associated with a value"
+    }
+   ],
+   "stands": {
+    "away": {
+     "all": false,
+     "of": {},
+     "type": "away"
+    },
+    "board": {
+     "items": null,
+     "type": "board"
+    },
+    "calls": {
+     "calls": [],
+     "type": "calls"
+    },
+    "claims": {
+     "claims": {},
+     "type": "claims"
+    },
+    "clients": {
+     "clients": [
+      {
+       "client": "c1",
+       "kind": "cli",
+       "name": "test"
+      }
+     ],
+     "type": "clients"
+    },
+    "envs": {
+     "envs": [
+      {
+       "available": false,
+       "caps": [
+        "files",
+        "shell",
+        "bash",
+        "git",
+        "git_worktree",
+        "rewind",
+        "scratch",
+        "temp_clone"
+       ],
+       "chain": "workspace",
+       "declared": [
+        "files",
+        "shell",
+        "scratch",
+        "temp_clone"
+       ],
+       "driver": "local",
+       "facts": {
+        "cpu": "<int>",
+        "gpu_count": "<int>",
+        "gpu_memory": "<int>",
+        "memory": "<int>"
+       },
+       "id": "6:local@<root>/project",
+       "open": false,
+       "parent": null,
+       "provider": "",
+       "role": "workspace",
+       "run": 6,
+       "workdir": "<root>/project"
+      }
+     ],
+     "type": "envs"
+    },
+    "live": {
+     "elided": 0,
+     "seq": "<last>",
+     "type": "live"
+    },
+    "pending": {
+     "pending": [],
+     "type": "pending"
+    },
+    "run": {
+     "agents": {
+      "worker": "v-cost"
+     },
+     "at": "<float>",
+     "attempt": "<attempt 6>",
+     "backup": [],
+     "began": "<float>",
+     "budget": {
+      "cost": null,
+      "duration": "PT10M",
+      "graceful": true,
+      "output_tokens": null
+     },
+     "by": "test",
+     "chat": "",
+     "client": "c1",
+     "envs": {},
+     "epic": "<stamp 6>",
+     "flow": "./goes:goes",
+     "kind": "flow",
+     "names": {
+      "worker": "<agent 6>"
+     },
+     "outworlders": [],
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "goes:goes",
+     "resume": "",
+     "roles": [
+      "worker"
+     ],
+     "run": 6,
+     "slot": "",
+     "state": "idle",
+     "stopping": null,
+     "task": "[[\"a\", \"one\"], [\"b\", \"two\"], [\"c\", \"three\"], [\"d\", \"four\"]]",
+     "type": "run"
+    },
+    "sessions": {
+     "open": [],
+     "run": 6,
+     "type": "sessions",
+     "working": []
+    },
+    "usage": {
+     "api_equivalent": 0.0,
+     "budget": {
+      "cost": null,
+      "duration": "PT10M",
+      "graceful": true,
+      "output_tokens": null
+     },
+     "cost_accounted": false,
+     "cost_complete": false,
+     "run": 6,
+     "type": "usage",
+     "usage": {
+      "cost": 0.0,
+      "duration": "<lasting>",
+      "output_tokens": 360
+     }
+    },
+    "waiting": {
+     "given": [],
+     "queued": [],
+     "type": "waiting"
+    }
+   }
+  }
+ ]
+}

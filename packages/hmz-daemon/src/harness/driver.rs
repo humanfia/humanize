@@ -26,18 +26,6 @@ fn unserved(why: String) -> Failure {
     Failure::new(ErrorKind::UnsupportedOperation.as_str(), why)
 }
 
-/// The kinds of token the CLI of a harness of Humanize's own counts, sorted. The contract has no
-/// driver say which its CLI does, so that nothing is said of any other's.
-fn counts(harness: &str) -> &'static [&'static str] {
-    match harness {
-        "agy" => &["cache_read", "input", "output", "reasoning"],
-        "mimo" | "opencode" => &["cache_read", "cache_write", "input", "output", "reasoning"],
-        "claude" | "codex" | "cursor-agent" | "devin" | "dsh" | "grok" | "kimi" | "litellm"
-        | "mcode" | "omp" | "pi" | "qwen" => &["cache_read", "cache_write", "input", "output"],
-        _ => &[],
-    }
-}
-
 /// Whether two placements are on one machine.
 fn beside(one: &Placement, other: &Placement) -> bool {
     let of = |at: &Placement| {
@@ -53,6 +41,13 @@ fn beside(one: &Placement, other: &Placement) -> bool {
 }
 
 impl Driver {
+    pub fn of(who: Who) -> Self {
+        Self {
+            who: Arc::new(who),
+            open: Mutex::new(Some(Vec::new())),
+        }
+    }
+
     /// The sessions it may fork: its own, and for a copy those of whichever it is a copy of.
     fn sessions(&self) -> Vec<Arc<Talk>> {
         let all = |open: &Vec<Weak<Talk>>| open.iter().filter_map(Weak::upgrade).collect();
@@ -83,13 +78,16 @@ impl Driver {
             let why = "a session is forked only by the agent it is a session of";
             return Err(session_error(why));
         };
-        if of.is_closed() {
+        let copies = self.who.how.copies;
+        if of.is_closed() && !copies {
             return Err(session_error("the session to fork is closed"));
         }
-        // It is a copy its own harness makes, which may be another than the agent's by now.
+        // It is a copy its own harness makes, which may be another than the agent's by now: a
+        // copy of the agent asks no more of its own.
         let seat = of.current();
         let harness = seat.plan.id();
-        for one in [&self.who.own, &seat.plan] {
+        let own = (!copies).then_some(&self.who.own);
+        for one in own.into_iter().chain([&seat.plan]) {
             if !one.forks() {
                 let why = format!("{} cannot fork a session", one.id());
                 return Err(unserved(why));
@@ -227,13 +225,13 @@ impl AgentDriver for Driver {
         if let Some(why) = absent(&opening.placement) {
             return Err(why);
         }
-        let about = Opened {
+        let mut about = Opened {
             role: opening.role.clone(),
             agent: self.who.name.clone(),
             cli: own.harness.clone(),
             model: own.model.clone(),
             provider: own.provider.clone(),
-            counts: counts(harness).iter().map(|&one| one.to_owned()).collect(),
+            counts: Vec::new(),
             forks: own.forks(),
             kept: super::kept(&opening.sessions)
                 .map_or(String::new(), |one| super::said(&one.join(&own.harness))),
@@ -257,6 +255,9 @@ impl AgentDriver for Driver {
             open.retain(|one| one.strong_count() > 0);
             open.push(Arc::downgrade(&talk));
         }
+        // Asked once its process is up, which answers at once. What it does not say is unknown.
+        let info = self.who.harnesses.info(&own.plugin).await;
+        about.counts = info.and_then(|one| one.counts.clone()).unwrap_or_default();
         let session: Arc<dyn AgentSession> = talk;
         watch.opened(&session, &about);
         Ok(session)

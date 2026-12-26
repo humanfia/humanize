@@ -74,7 +74,7 @@ When a flowverse lists a newer `v<semver>` version for an installed flow, the si
 
 ![A flowverse is added by its repository and lists its flow](/shots/user-flows-add.svg)
 
-Click **Fetch** (the round arrow next to the flowverse name) to fetch the flowverse again and check for new versions. Click **Remove** and confirm to delete the flowverse and uninstall all flows from it. Right-click a flowverse tab for **Open**, **Fetch**, and **Copy URL**.
+Click **Fetch** (the round arrow next to the flowverse name) to fetch the flowverse again and check for new versions. The daemon does so by itself once each time it starts, for every flowverse whose fetched files nobody changed; one it cannot reach stays as it was. Click **Remove** and confirm to delete the flowverse and uninstall all flows from it. Right-click a flowverse tab for **Open**, **Fetch**, and **Copy URL**.
 
 Under its address, a flowverse says whether it is a git repository, an archive, or on the daemon's machine, and who named it: Humanize's own, a ref to a flowverse in this workspace's `.hmz/flows` (`named in this workspace`), or one in your own flows, written by **Add flowverse** or by hand (`named in your flows`). If your user flows and the workspace both name a flowverse, your ref wins. The `skipped` line under the tabs explains why Humanize passed over the other ref. An unfetched flowverse displays `Not fetched yet.` with a **Fetch** button. One with no `hmz.toml` of type `flowverse` at its root says why instead of listing flows, and its tab is underlined; point at the tab to read why. If it contains invalid entries or refs to flows whose repository cannot be reached, expand the `skipped` line to see each entry and why it failed.
 

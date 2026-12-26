@@ -21,8 +21,9 @@ const PATIENCE: Duration = Duration::from_secs(60);
 const CHECKING_OUT: Duration = Duration::from_secs(120);
 
 /// All that git is told of this process's environment: where it and what it runs are, where its
-/// settings are, and how it reaches a host over ssh.
-const TOLD: [&str; 9] = [
+/// settings are, and how it reaches a host: by which ssh, with the keys of which agent, through
+/// which proxy, and trusting whom.
+const TOLD: [&str; 15] = [
     "PATH",
     "HOME",
     "XDG_CONFIG_HOME",
@@ -31,7 +32,13 @@ const TOLD: [&str; 9] = [
     "LOGNAME",
     "GIT_SSH_COMMAND",
     "GIT_SSH",
+    "SSH_AUTH_SOCK",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
     "NO_PROXY",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
 ];
 
 fn git(words: &[&OsStr]) -> Result<String, String> {
@@ -102,6 +109,19 @@ pub fn standing(clone: &Path) -> String {
 pub fn is_edited(clone: &Path) -> bool {
     let said = ["status", "--porcelain", "--untracked-files=no"];
     is_clone(clone) && git(&at(clone, &said)).is_ok_and(|said| !said.trim().is_empty())
+}
+
+/// Whether a clone is known to be as it was fetched: with nothing written into it, and nothing
+/// committed or checked out there since.
+pub fn is_untouched(clone: &Path) -> bool {
+    let said = ["status", "--porcelain", "--untracked-files=no"];
+    let last = ["log", "--walk-reflogs", "--max-count=1", "--format=%gs"];
+    is_clone(clone)
+        && git(&at(clone, &said)).is_ok_and(|said| said.trim().is_empty())
+        && git(&at(clone, &last)).is_ok_and(|said| {
+            let said = said.trim();
+            said.is_empty() || said.starts_with("clone:") || said == "reset: moving to FETCH_HEAD"
+        })
 }
 
 /// Takes what a repository says now into a clone of it, whatever is in that.

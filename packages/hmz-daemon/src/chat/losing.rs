@@ -15,6 +15,18 @@ pub(super) fn restarted(why: &str) -> String {
     format!("This conversation could not be carried on ({why}), so this is a new one.")
 }
 
+/// A conversation opened that is the chat's once this is emptied: closed where it is given up
+/// before that.
+pub(super) struct Opened(pub(super) Option<Arc<dyn AgentSession>>);
+
+impl Drop for Opened {
+    fn drop(&mut self) {
+        if let Some(session) = self.0.take() {
+            tokio::spawn(async move { session.close().await });
+        }
+    }
+}
+
 /// What opening another comes to: None where the person stopped it.
 type Renewed = Option<Result<Arc<dyn AgentSession>, Failure>>;
 

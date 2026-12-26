@@ -193,6 +193,11 @@ impl Harnesses {
         self.drivers.info(plugin).await.ok()?
     }
 
+    /// Ends the processes nobody uses, and the others once nobody does.
+    pub fn rests(&self) {
+        self.drivers.rests();
+    }
+
     /// Ends every process.
     pub async fn close(&self) {
         self.drivers.close().await;
@@ -267,10 +272,7 @@ impl Agents for Arc<Harnesses> {
                 why
             }
         })?;
-        Ok(Arc::new(Driver {
-            who: Arc::new(who),
-            open: Mutex::new(Some(Vec::new())),
-        }))
+        Ok(Arc::new(Driver::of(who)))
     }
 }
 

@@ -552,13 +552,38 @@
      "whose": ""
     },
     {
+     "context": [],
+     "face": null,
+     "key": "",
+     "mode": "listen",
+     "options": [],
+     "question": "q3",
+     "role": "human",
+     "run": 1,
+     "schema": null,
+     "seq": 23,
+     "session": "",
+     "text": "did: second",
+     "type": "asked"
+    },
+    {
+     "by": "test",
+     "client": "",
+     "question": "q3",
+     "role": "human",
+     "run": 1,
+     "seq": 24,
+     "text": "",
+     "type": "answered"
+    },
+    {
      "error": "",
      "fields": {},
      "how": "stopped",
      "mono": "<float>",
      "result": null,
      "run": 1,
-     "seq": 23,
+     "seq": 25,
      "type": "ended",
      "why": ""
     }
@@ -665,7 +690,7 @@
      "state": "running",
      "stopping": null,
      "task": "one",
-     "turn": "running",
+     "turn": "done",
      "type": "run"
     },
     "sessions": {
