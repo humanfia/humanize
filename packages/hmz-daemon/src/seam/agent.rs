@@ -152,8 +152,8 @@ impl HookTable {
 /// What an agent said as it worked, `begins` to `ends`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Said {
-    /// `begins`, `ends`, `result` and `failed`, which bracket a turn, or a kind of the
-    /// contract's `Event`.
+    /// `begins`, `ends` and `result`, which bracket a turn, or a kind of the contract's `Event`.
+    /// `failed` is a chat's to say: a turn of a flow's may be got over.
     pub kind: String,
     pub text: String,
     /// The CLI's id of the subagent it is about, or "".

@@ -67,6 +67,7 @@ PROFILE = Profile(
         "thread-writer-locks",
         "shell_snapshots",
     ),
+    counts=("cache_read", "cache_write", "input", "output"),
     efforts=_LADDER,
     # Four places, which is what `skills/list` answers with: its own home, the shared
     # one under yours, and both of the directories a project may keep them in. A turn is

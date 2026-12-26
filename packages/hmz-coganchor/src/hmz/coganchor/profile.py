@@ -366,6 +366,9 @@ class Profile:
         account points it at instead. Read off each CLI's own bundle rather than off its
         documentation. Empty for a backend nothing is written down about, which such a flow
         then lets reach nothing at all.
+      counts: The kinds of token its reports name, out of :data:`hmz.coganchor.agents.KINDS`
+        and sorted: those the class driving it reads. Said here too, so that a driver asked
+        what it is need not import that class. Empty where nobody knows.
       launchers: Project files with settings that can act on the CLI's machine, searched for
         in the directory it works in and every one above it up to the workspace. Empty for
         a CLI that reads none, or one nobody has written down.
@@ -410,6 +413,7 @@ class Profile:
     journal: tuple[str, ...] = ()
     installs: str = ""
     hosts: tuple[str, ...] = ()
+    counts: tuple[str, ...] = ()
     launchers: tuple[Launcher, ...] = ()
 
     def takes(self, effort: str) -> bool:

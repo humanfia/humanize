@@ -99,6 +99,7 @@ PROFILE = Profile(
     # What it says in the result when its request did not reach the model -- a gateway
     # timeout among them -- which none of the shared signs read.
     signs=(Sign("dropped", r"network issue connecting to the server"),),
+    counts=("cache_read", "input", "output", "reasoning"),
     efforts=_AGY,
     # Two places: the `skills/` of its own home, which is the global customization root it
     # loads whatever else it is doing, and `.agents/skills` under the workspace, which it

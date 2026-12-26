@@ -100,10 +100,10 @@ def test_a_conversation_goes_on_in_a_copy_after_its_process_was_lost_in_a_turn(
 
 @pytest.mark.usefixtures("held")
 @pytest.mark.parametrize("harness", ["agy", "mcode"])
-def test_a_harness_that_makes_no_copy_goes_on_with_no_conversation(
+def test_a_harness_that_makes_no_copy_goes_on_only_in_the_lost_conversation_itself(
     tmp_path: Path, harness: str
 ) -> None:
-    """REQ-HRNDRV-017: which it could only by writing into the one that is kept."""
+    """REQ-HRNDRV-017, REQ-HRNDRV-028."""
     work, sessions = tmp_path / "project", tmp_path / "run"
     over: dict[str, Any] = {
         "agent": agent(harness=harness, model="gemini-stand-in"),
@@ -118,9 +118,53 @@ def test_a_harness_that_makes_no_copy_goes_on_with_no_conversation(
     with Owner(BUILTIN / harness) as another:
         asked = opening(work, **over, carry_on=kept)
         why = another.refused("session.open", **asked)
+        assert why.kind == "UnsupportedOperation"
+        assert f"{harness} cannot fork a session" in why.message
+        never = {**kept, "id": "never-had"}
+        asked = opening(work, **over, carry_on=never, regain=True)
+        assert another.refused("session.open", **asked).kind == "SessionError"
 
-    assert why.kind == "UnsupportedOperation"
-    assert f"{harness} cannot fork a session" in why.message
+        talk = Talk(another, work, **over, carry_on=kept, regain=True)
+        said = talk.turn(prompt="two")
+        assert {one["conversation"] for one in another.of("session.record")} == {id_}
+        if harness == "agy":  # what this one answers is all it was told
+            assert said["text"] == "one,two"
+        # Two CLIs would write into it.
+        asked = opening(work, "s2", **over, carry_on=kept, regain=True)
+        why = another.refused("session.open", **asked)
+        assert why.kind == "SessionError"
+        assert "is open in another session" in why.message
+        asked = opening(work, "s3", **over, regain=True)
+        assert another.refused("session.open", **asked).kind == "InvalidParams"
+
+
+def test_a_harness_that_makes_copies_makes_none_of_the_lost_conversation_it_regains(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-HRNDRV-028."""
+    work, sessions = doubles_core.install(tmp_path, monkeypatch), tmp_path / "run"
+    (tmp_path / "home").mkdir()
+    over: dict[str, Any] = {
+        "agent": agent(harness="claude", model=doubles_core.MODEL),
+        "sessions": str(sessions),
+    }
+    owner = Owner(BUILTIN / "claude")
+    Talk(owner, work, **over).turn(prompt="one")
+    lost(owner)
+    (id_,) = {one["conversation"] for one in owner.of("session.record")}
+    (kept,) = sessions.glob("claude/projects/*/*.jsonl")
+    was = kept.read_text(encoding="utf-8")
+
+    with Owner(BUILTIN / "claude") as another:
+        carry_on = {"harness": "claude", "id": id_, "at": str(sessions / "claude")}
+        talk = Talk(another, work, **over, carry_on=carry_on, regain=True)
+        assert talk.turn(prompt="two")["text"] == "did: two"
+        assert {one["conversation"] for one in another.of("session.record")} == {id_}
+
+    assert list(sessions.glob("claude/projects/*/*.jsonl")) == [kept]
+    now = kept.read_text(encoding="utf-8")
+    assert now.startswith(was)
+    assert len(now) > len(was)
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="only Linux says a parent died")

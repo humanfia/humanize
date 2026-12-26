@@ -47,9 +47,10 @@ _log = logging.getLogger(__name__)
 _WAITING = 256
 #: How long the calls given up at the end are waited for before what is up is closed.
 _SOON = 5.0
-#: How long whatever is still stopping then is given. An owner that lives ends this process
-#: far sooner; this is for one that is gone.
+#: How long what is still stopping then is given, where it leaves no sandbox up.
 _LATE = 900.0
+#: The calls that may leave one up as they stop, and so are waited for as long as that takes.
+_MOVING = frozenset({"env.open", "env.close"})
 
 
 def _found(plugin: Plugin) -> finding.Driver:
@@ -87,6 +88,8 @@ class Env:
         self._host = Host(hello.plugin, lambda: _found(hello.plugin))
         self._installing = Installing(lambda: _found(hello.plugin))
         self._running: set[asyncio.Task[None]] = set()
+        #: Those of them of `_MOVING`.
+        self._moving: set[asyncio.Task[None]] = set()
         self._loop = asyncio.new_event_loop()
         self._loop.set_default_executor(ThreadPoolExecutor(_WAITING))
         threading.Thread(
@@ -123,6 +126,9 @@ class Env:
             task = self._loop.create_task(self._carries(call, does(call, asked)))
             self._running.add(task)
             task.add_done_callback(self._running.discard)
+            if call.method in _MOVING:
+                self._moving.add(task)
+                task.add_done_callback(self._moving.discard)
 
         self._loop.call_soon_threadsafe(begins)
 
@@ -131,21 +137,31 @@ class Env:
         return fault(error)
 
     def ends(self) -> None:
-        """Waits for the calls given up to stop, and closes every sandbox still up."""
+        """Waits for the calls given up to stop, and closes every sandbox still up.
+
+        However long a sandbox takes to go: nobody else takes it down.
+        """
         ending = asyncio.run_coroutine_threadsafe(self._ending(), self._loop)
         try:
-            ending.result(2 * _LATE)
+            ending.result()
         except Exception:  # noqa: BLE001 -- and the process ends all the same
             _log.exception("not everything was ended")
 
     async def _ending(self) -> None:
-        for patience in (_SOON, _LATE):
-            if self._running:
-                await asyncio.wait(self._running, timeout=patience)
+        if self._running:
+            await asyncio.wait(self._running, timeout=_SOON)
+        may_leave = bool(self._moving)
+        await asyncio.gather(self._host.closes_all(), self._stopping())
+        # An open under way may have brought one up since, or held the name of another.
+        if may_leave and self._host.is_keeping:
             await self._host.closes_all()
-            # An open under way may have held the name of one that did not go, and ended since.
-            if not self._running and not self._host.is_keeping:
-                return
+
+    async def _stopping(self) -> None:
+        """Waits for what did not stop at once, for good where it may leave a sandbox up."""
+        if self._moving:
+            await asyncio.wait(self._moving)
+        if self._running:
+            await asyncio.wait(self._running, timeout=_LATE)
 
     async def _carries(self, call: Call, does: Awaitable[Answer]) -> None:
         """Carries out one call and answers it, given up or not, once it is over."""

@@ -75,6 +75,7 @@ PROFILE = Profile(
     # tells where to keep them.
     sessions=("sessions",),
     told=True,
+    counts=("cache_read", "cache_write", "input", "output"),
     efforts=EFFORTS,
     # No skill globs: the runtime finds skills its own way -- from the project's root, the
     # project's before the user's -- which `agents/skills.py` reads it by instead, and the

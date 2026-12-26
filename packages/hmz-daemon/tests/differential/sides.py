@@ -6,6 +6,7 @@ import contextlib
 import itertools
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -90,7 +91,12 @@ class Session:
         self._numbers = itertools.count(1)
         self._told: deque[dict[str, Any]] = deque()
         self._kept = kept
+        #: The conversations each subscription was last told are open, and those told of an end
+        #: and of none since.
+        self._open: dict[str, list[str]] = {}
+        self._over: set[str] = set()
         self.name = name
+        self.closed = False
         if preamble is not None:
             self.says(preamble)
 
@@ -149,10 +155,28 @@ class Session:
     def _takes(self, said: dict[str, Any]) -> dict[str, Any]:
         params = said["params"]
         message = params.get("message", params)
-        self._kept.append({"session": self.name, "sub": params["sub"], "told": message})
+        sub = params["sub"]
+        self._kept.append({"session": self.name, "sub": sub, "told": message})
+        if message.get("type") == "sessions":
+            self._open[sub] = message["open"]
+            self._over.discard(sub)
+        elif message.get("type") == "ended":
+            self._over.add(sub)
         return message
 
+    def closes(self) -> None:
+        """Takes in what is told of a run's conversations right after its end.
+
+        A case may have waited for no more than the end. What else is told meanwhile it did not
+        see, and is left out.
+        """
+        while any(self._open.get(sub) for sub in self._over):
+            seen = len(self._kept)
+            self.until(lambda one: one.get("type") == "sessions")
+            del self._kept[seen:-1]
+
     def close(self) -> None:
+        self.closed = True
         self._socket.close()
 
 
@@ -280,6 +304,8 @@ class Side:
     def stop(self) -> None:
         """Ends the daemon as a service manager does, leaving its runners."""
         for one in self._sessions:
+            if self.side == "rust" and not one.closed:
+                one.closes()
             one.close()
         self._sessions.clear()
         if self._daemon is not None:
@@ -312,19 +338,22 @@ class Side:
         """Everything asked and told, and every file left."""
         self.stop()
         calls = [one for one in self.kept if "told" not in one]
+        python = self.side == "python"
         subs: dict[str, dict[str, Any]] = {}
         for one in self.kept:
             if "told" in one:
                 sub = subs.setdefault(one["sub"], {"records": [], "stands": {}})
                 message = one["told"]
                 over = any(told.get("type") == "ended" for told in sub["records"])
-                if message.get("type") == "sessions" and self.side == "python" and over:
+                if message.get("type") == "sessions" and python and over:
                     # Once a run is over, Python says a conversation of it open for as long as no
-                    # garbage is collected.
+                    # garbage is collected; and before that, whether it closed is a matter of time.
                     message = {**message, "open": []}
-                if message.get("type") == "ended" and "sessions" in sub["stands"]:
-                    # Whether it was told that they closed before its end, or is only after it, is
-                    # a matter of time.
+                if (
+                    message.get("type") == "ended"
+                    and python
+                    and "sessions" in sub["stands"]
+                ):
                     sub["stands"]["sessions"] = {
                         **sub["stands"]["sessions"],
                         "open": [],
@@ -347,7 +376,7 @@ class Side:
             f"{base.name}/{at.relative_to(base)}": self._read(at)
             for base in (self.config, self.data)
             for at in sorted(base.rglob("*"))
-            if at.is_file() or at.is_symlink()
+            if (at.is_file() or at.is_symlink()) and at.parent.name != "__pycache__"
         }
         return {"calls": calls, "told": list(subs.values()), "files": files}
 
@@ -358,6 +387,9 @@ class Side:
             text = at.read_text()
         except UnicodeDecodeError:
             return {"bytes": at.stat().st_size}
+        if at.is_relative_to(self.data / "hmz/ai") and at.suffix == ".yaml":
+            # Python quotes what it must, and Rust every string.
+            text = re.sub(r"""(?m)(?<=[:-] )(['"])(.*)\1$""", r"\2", text)
         # A record is written by several at once, in no order between them; its lines are held to
         # their text, which says the order of the keys too.
         return {"mode": oct(at.stat().st_mode & 0o777), "text": text}

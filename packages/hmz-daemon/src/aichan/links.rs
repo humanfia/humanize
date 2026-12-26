@@ -31,6 +31,9 @@ use crate::store::secrets::utc_stamp;
 const NAMING: Duration = Duration::from_millis(200);
 const FOLLOWING: Duration = Duration::from_secs(1);
 
+/// What her harness, and all it runs, finds her link by.
+const LINK: &str = "HUMANIZE_AICHAN_LINK";
+
 /// The first question a host asks in its life, which a chat carried on with nothing said waits
 /// on as it comes up.
 const FIRST: &str = "q1";
@@ -191,7 +194,8 @@ impl Keeps for Links {
         let one = one.ok_or_else(|| missing(slot))?;
         let deaf = |why| RpcError::conflict(format!("Ai-chan could not start: {why:#}"));
         self.listens(&one).map_err(deaf)?;
-        Ok(Vec::new())
+        let link = at(&self.places, slot).to_string_lossy().into_owned();
+        Ok(vec![(LINK.to_owned(), link)])
     }
 
     async fn after(&self, hosted: &Arc<Hosted>) -> anyhow::Result<()> {

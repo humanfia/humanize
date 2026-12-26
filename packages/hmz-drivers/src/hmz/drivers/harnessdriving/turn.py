@@ -12,7 +12,14 @@ from hmz.coganchor.types import Strictness
 from hmz.flows.wire import Fault
 
 from .configuring import AUTO
-from .faults import missing, raised, session_error, unrecoverable, unsupported
+from .faults import (
+    missing,
+    raised,
+    session_error,
+    unrecoverable,
+    unsupported,
+    withheld,
+)
 from .landing import crossed
 from .waiting import waited
 
@@ -102,6 +109,8 @@ class Turn:
             why = Fault.cancelled()
         elif failed is not None:
             why = raised(failed, self._session.agent.harness)
+            if withheld(why, self._session.resumes):
+                why = session_error(str(why))
         else:
             return self._landed
         channel.gives_up()

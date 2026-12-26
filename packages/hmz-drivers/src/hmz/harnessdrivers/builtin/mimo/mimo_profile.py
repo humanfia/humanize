@@ -69,6 +69,7 @@ PROFILE = Profile(
     logs=(),
     # opencode's, under its own name: the database, and the per-session diffs.
     sessions=("mimocode.db*", "storage"),
+    counts=("cache_read", "cache_write", "input", "output", "reasoning"),
     efforts=VARIANTS,
     # Its own and the open standard's, and nobody else's: 0.1.15 reads Claude Code's,
     # Codex's and opencode's only where `MIMOCODE_ENABLE_CLAUDE_CODE_SKILLS` and its two

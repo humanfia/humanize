@@ -10,8 +10,7 @@ use crate::aichan::{self, Entry, Links, PRESETS, ROLE, SCOPES, preview, store, t
 use crate::chat::assistant;
 use crate::chat::rows::cut;
 use crate::chat::shelf::{Shelf, ran_in};
-use crate::epic::{Kept, first_line};
-use crate::harness::known;
+use crate::epic::first_line;
 use crate::hosts::Hosted;
 use crate::lifecycle::logs;
 use crate::places::ensure_private_dir;
@@ -38,7 +37,8 @@ fn bad(why: impl Into<String>) -> RpcError {
 /// The nous a conversation is made with: the one given, or the one last used.
 fn nous(ask: &Ask) -> Result<String, RpcError> {
     let places = &ask.app.places;
-    let held = read_settings_json(&places.settings_toml()).unwrap_or(Value::Null);
+    // It is written there for the next one, so a file that cannot be read makes none.
+    let held = read_settings_json(&places.settings_toml())?;
     let nous = match ask.text("nous") {
         "" => held[ROLE].as_str().unwrap_or(""),
         nous => nous,
@@ -162,8 +162,7 @@ async fn recorded(app: &Arc<DaemonApp>, record: &str) -> Option<String> {
     }
     let story = app.part::<Shelf>().named(record).ok()?;
     let (sessions, whole) = app.part::<Runs>().transcribed(&story).await.ok()?;
-    let here = |one: &Kept| known(&app.places, &one.backend).unwrap_or(false);
-    if !whole && story.sessions.iter().all(here) {
+    if !whole {
         return None;
     }
     let actions = |one: &Value| one["actions"].as_array().cloned().unwrap_or_default();

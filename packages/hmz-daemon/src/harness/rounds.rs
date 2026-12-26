@@ -145,10 +145,8 @@ impl Talk {
                 self.says(&self.meter.result(said.clone(), None));
                 Ok(said)
             }
-            Err(why) => {
-                self.tells("failed", why.message.clone());
-                Err(why)
-            }
+            // Whoever asked for the turn is answered why, and says so where it is not got over.
+            Err(why) => Err(why),
         };
         self.tells("ends", "");
         ended

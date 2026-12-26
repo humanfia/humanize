@@ -56,6 +56,7 @@ _PLAIN = (
 def described(driver: HarnessDriver) -> dict[str, Any]:
     """The whole of what a driver says it is, a capability it lacks being null or false."""
     return {
+        "counts": sorted(set(driver.profile.counts)),
         "profile": profiled(driver.profile),
         "models": (
             {"advisory": list(driver.listing().advisory)}

@@ -128,6 +128,7 @@ class Owner:
         *,
         pid: int | None = None,
         env: Mapping[str, str] | None = None,
+        prints_to: int | None = None,
     ) -> None:
         self.pid = os.getpid() if pid is None else pid
         self.faults: list[str] = []
@@ -143,7 +144,7 @@ class Owner:
                 [sys.executable, "-Pm", "hmz.drivers"],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
-                stderr=errors,
+                stderr=errors if prints_to is None else prints_to,
                 env={**os.environ, **(env or {})},
                 start_new_session=True,
             )

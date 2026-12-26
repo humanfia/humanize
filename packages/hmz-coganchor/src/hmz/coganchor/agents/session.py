@@ -594,6 +594,9 @@ class SessionBase(ABC):
         #: That recalled conversation, held by a fork of it until its first turn brings it in:
         #: held strongly, unlike `_forked_at`, since nothing else holds it at all.
         self._recalled: SessionBase | None = None
+        #: Whether this conversation was had in a process that is gone before it was had here
+        #: (:meth:`AgentBase.resume`), so that no turn here opens it.
+        self._taken_up = False
         #: How many turns have been sent to this conversation. Only a fork reads it, and only
         #: to know whether the conversation has moved since it was asked for.
         self._turns = 0
@@ -1696,6 +1699,11 @@ class SessionBase(ABC):
                 if why := self._cutting() or answered.cut:
                     self._short(why, answered.text)
                     answered = replace(answered, cut=why)
+                if self._taken_up:
+                    # Its first turn here, which opened nothing: noted as one that did is.
+                    self._tells(self.id, strictly=True)
+                    self._taken_up = False
+                    self._told_of(self.id)
                 yield answered
 
     def _rung(self, effort: str | None) -> str | None:
@@ -3163,10 +3171,14 @@ class SessionBase(ABC):
             self._tells(session_id, strictly=True)
             self._id = session_id
             self._forked_at_route = None
-            self._agent._opens(session_id)
-            if self._agent._tail is not None:
-                # And let go of, for a session nobody closes, rather than copied for ever.
-                weakref.finalize(self, self._agent._closes, session_id, wait=False)
+            self._told_of(session_id)
+
+    def _told_of(self, session_id: str) -> None:
+        """Has the agent take note of a session a turn has landed in, and follow what it logs."""
+        self._agent._opens(session_id)
+        if self._agent._tail is not None:
+            # And let go of, for a session nobody closes, rather than copied for ever.
+            weakref.finalize(self, self._agent._closes, session_id, wait=False)
 
     def _tells(self, session_id: str, *, strictly: bool = False) -> None:
         """Writes this session into the run it is one of, once, as soon as the backend names it.

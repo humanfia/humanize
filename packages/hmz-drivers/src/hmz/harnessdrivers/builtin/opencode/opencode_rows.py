@@ -115,6 +115,24 @@ def open_readonly(path: pathlib.Path) -> sqlite3.Connection:
     return connection
 
 
+def has(home: pathlib.Path, ident: str) -> bool:
+    """Whether a database of the CLI's holds a session, as one that cannot be read may.
+
+    Args:
+      home: Where they are; the CLI names them for the channel it was built on.
+      ident: The session's id.
+    """
+    for database in home.glob("*.db"):
+        try:
+            with closing(open_readonly(database)) as connection:
+                _, rows = session_rows(connection)
+        except sqlite3.Error:
+            return True
+        if any(row["id"] == ident for row in rows):
+            return True
+    return False
+
+
 def session_rows(connection: sqlite3.Connection) -> tuple[bool, list[sqlite3.Row]]:
     """Whether this is a v2 store, and every session it holds, oldest first.
 

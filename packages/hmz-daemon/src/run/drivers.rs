@@ -78,6 +78,8 @@ pub trait Drivers: Send + Sync {
     async fn driven(&self, harness: Harness) -> Harness {
         harness
     }
+    /// Ends the processes of harness drivers nobody uses, and the others once nobody does.
+    fn rests(&self) {}
     fn envs(&self) -> BTreeMap<String, EnvKind>;
     /// How to install an env driver only the workspace has, which runs from no workspace.
     fn uninstalled(&self, _env: &str) -> Option<String> {
@@ -141,7 +143,7 @@ impl Installed {
 }
 
 /// A word as a shell reads it back.
-fn shell_quoted(said: &str) -> String {
+pub fn shell_quoted(said: &str) -> String {
     let plain = |one: char| one.is_ascii_alphanumeric() || "@%+=:,./-_".contains(one);
     if !said.is_empty() && said.chars().all(plain) {
         return said.to_owned();
@@ -171,6 +173,10 @@ impl Drivers for Installed {
             cli: harness.cli,
             ..Harness::of(&one.manifest)
         }
+    }
+
+    fn rests(&self) {
+        self.harnesses.rests();
     }
 
     fn envs(&self) -> BTreeMap<String, EnvKind> {
