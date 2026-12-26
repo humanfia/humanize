@@ -114,9 +114,9 @@ The **Terminal** panel opens login shells in the environment's folder on its hos
 
 ## In the terminal
 
-In `hmz`, run `/env` to list the environments for the current chat or epic. Press <kbd>enter</kbd> to open one, or <kbd>/</kbd> to filter the list. Run `/env coder` to open the `coder` role's environment directly.
+Run `/env` to list the environments for the current chat or epic. Press <kbd>enter</kbd> to open one, or <kbd>/</kbd> to filter the list. Run `/env coder` to open the `coder` role's environment directly.
 
-After you pick an earlier chat with `/resume`, `/env` works before you send a message: it brings the chat back up with nothing said, then opens the environments list, or the role you named. If no epic or chat environment is open, `/env` is refused with `no environment is open here`.
+After you pick an earlier chat with `/resume`, `/env` works before you send a message: it brings the chat back up with nothing said, then opens the environments list, or the role you named. If no epic or chat environment is open, `/env` is refused with `No environment is open here.`
 
 ![The terminal interface: /env lists the environments, one is opened on its Files page, a file is opened in the editor, and the Changes page shows a diff](/shots/user-environment-panels-tui.svg)
 
@@ -175,7 +175,7 @@ Each pane lists its keys at its foot.
 
 **Changes** shows the status list with the diff of the selected file under it. Move with <kbd>↑</kbd> and <kbd>↓</kbd>; the diff follows. <kbd>s</kbd> stages, <kbd>u</kbd> unstages, <kbd>x</kbd> discards after asking, <kbd>shift+s</kbd> and <kbd>shift+u</kbd> stage or unstage everything, and <kbd>c</kbd> opens the commit form with `message` and `amend`. <kbd>l</kbd> lists the commits. <kbd>p</kbd> lists the snapshots, where <kbd>enter</kbd> rewinds to one after asking. <kbd>backspace</kbd> returns to the changes.
 
-**Terminal** shows the environment's terminals as tabs and draws the selected one live in the pane. It opens a shell if none is running and gives it the keys. While you type in it, every key goes to the shell, <kbd>esc</kbd> included. Type `~.` at the start of a line to return to the tabs and leave the shell running. On the tabs, <kbd>enter</kbd> types in the terminal again, <kbd>←</kbd> and <kbd>→</kbd> switch terminals, <kbd>n</kbd> opens another, and <kbd>x</kbd> closes one after asking. <kbd>ctrl+c</kbd> stays with `hmz`, so use the Shell page of `/env` for a program you need to interrupt.
+**Terminal** shows the environment's terminals as tabs and draws the selected one live in the pane. It opens a shell if none is running and gives it the keys. While you type in it, every key goes to the shell, <kbd>esc</kbd> included. Type `~.` at the start of a line to return to the tabs and leave the shell running. On the tabs, <kbd>enter</kbd> types in the terminal again, <kbd>←</kbd> and <kbd>→</kbd> switch terminals, <kbd>n</kbd> opens another, and <kbd>x</kbd> closes one after asking. <kbd>ctrl+c</kbd> stays with `hmz`, so use the Terminal page of `/env` for a program you need to interrupt.
 
 ## From the command line
 
@@ -212,4 +212,4 @@ Add `--json` to any command for one JSON document, and `--help` for everything i
 - The run history records under your name every file write, stage, discard, commit, and opened terminal, but not what you type in a terminal.
 - In the app, pictures open as images, files over 5 MiB or non-UTF-8 files open read-only, and files over 20 MiB do not open. In the terminal, the built-in editor refuses both; press <kbd>e</kbd> to open them in your external editor.
 - An unwatched terminal closes after 600 seconds. All terminals close when their environment closes.
-- Sessions over a secret (`tcp` or `p2p`) can open terminals only when the host machine sets `envs.paired_terminals: true`. See [Security](security.md).
+- Sessions over a secret (`tcp` or `p2p`) can open terminals only when the host machine sets `envs.paired_terminals` to `true`. See [Security](security.md).

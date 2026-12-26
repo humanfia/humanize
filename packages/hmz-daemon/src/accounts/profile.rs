@@ -100,7 +100,7 @@ fn home() -> PathBuf {
 }
 
 /// The CLI's own home here.
-fn directory(profile: &Profile) -> PathBuf {
+pub fn directory(profile: &Profile) -> PathBuf {
     let within = profile.home_in.as_deref().unwrap_or_default();
     let moved = Some(&profile.home_var).filter(|name| !name.is_empty());
     let moved = moved.and_then(env::var_os).filter(|one| !one.is_empty());

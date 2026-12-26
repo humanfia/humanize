@@ -40,6 +40,27 @@ fn beside(one: &Placement, other: &Placement) -> bool {
     of(one) == of(other)
 }
 
+/// Refuses a conversation had at `was` somewhere its harness cannot make a copy of it go on.
+pub(super) fn reaches(
+    plan: &Plan,
+    was: &Placement,
+    to: &Placement,
+    doing: &str,
+) -> Result<(), Failure> {
+    let harness = plan.id();
+    let no = |to: &str| Err(unserved(format!("{harness} cannot {doing} a session{to}")));
+    if !plan.forks() {
+        return no("");
+    }
+    if !beside(was, to) {
+        return no(" onto another machine");
+    }
+    if !plan.capabilities().contains("fork") && was.wire.workdir != to.wire.workdir {
+        return no(" into another workdir");
+    }
+    Ok(())
+}
+
 impl Driver {
     pub fn of(who: Who) -> Self {
         Self {
@@ -85,24 +106,11 @@ impl Driver {
         // It is a copy its own harness makes, which may be another than the agent's by now: a
         // copy of the agent asks no more of its own.
         let seat = of.current();
-        let harness = seat.plan.id();
-        let own = (!copies).then_some(&self.who.own);
-        for one in own.into_iter().chain([&seat.plan]) {
-            if !one.forks() {
-                let why = format!("{} cannot fork a session", one.id());
-                return Err(unserved(why));
-            }
+        let own = &self.who.own;
+        if !copies && !own.forks() {
+            return Err(unserved(format!("{} cannot fork a session", own.id())));
         }
-        let was = of.placement();
-        if !beside(&was, placement) {
-            let why = format!("{harness} cannot fork a session onto another machine");
-            return Err(unserved(why));
-        }
-        let able = seat.plan.capabilities();
-        if !able.contains("fork") && was.wire.workdir != placement.wire.workdir {
-            let why = format!("{harness} cannot fork a session into another workdir");
-            return Err(unserved(why));
-        }
+        reaches(&seat.plan, &of.placement(), placement, "fork")?;
         if seat.ident().is_none() {
             let why = "the session to fork has taken no turn to carry on from";
             return Err(session_error(why));

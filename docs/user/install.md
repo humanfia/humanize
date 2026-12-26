@@ -67,7 +67,7 @@ Other ways to install or run it:
 | --- | --- |
 | `pipx install hmz` | Installs `hmz` in an isolated environment, like `uv tool`. |
 | `pip install hmz` | Installs into the active Python environment. |
-| `uvx --python '>=3.13' hmz` | Runs `hmz` without installing it. |
+| `uvx --python '>=3.13' hmz run --help` | Runs a command of `hmz` without installing it. With an extra: `uvx --python '>=3.13' --from 'hmz[tui]' hmz tui`. |
 
 With `pipx` or `pip`, use Python 3.13 or newer; on an older Python they install the newest release that Python supports.
 
@@ -78,6 +78,8 @@ Install optional extras for interfaces or for agents packaged in Python:
 - Interfaces: `[tui]` (`hmz-tui`), `[web]` (`hmz-web`).
 - Coding agents: `[dsh]`, `[kimi]`, `[litellm]` (see [Coding agents](agents.md)).
 - `[all]` for every extra above, e.g. `uv tool install --python '>=3.13' 'hmz[all]'`.
+
+What some extras need has no ready-made package for every Linux: there is none for `[dsh]` on Alpine or with glibc older than 2.28, for `[litellm]` with glibc older than 2.28, and for `[tui]` on Alpine on ARM64. There, leave out that extra and `[all]`, and install the others by name.
 
 Updates keep the extras you installed. Running a plugin command whose extra is not installed exits with status `4` and prints the install hint.
 

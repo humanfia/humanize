@@ -14,11 +14,12 @@ use hmz_wire::harness::{
 };
 use serde_json::{Map, Value, json};
 
-use super::plan::Plan;
+use super::plan::{Plan, Who};
 use super::process::Route;
 use super::session::Talk;
 use super::turn::{Flight, Running};
-use super::{fence, hooks, said, tools};
+use super::{driver, fence, hooks, said, tools};
+use crate::accounts::profile;
 use crate::plugins::drivers::Using;
 use crate::seam::Failure;
 use crate::seam::env::Placement;
@@ -172,10 +173,13 @@ fn closed() -> Failure {
     session_error("the session is closed")
 }
 
+fn by_role(talk: &Talk, why: Failure) -> Failure {
+    given_as(&talk.who, &talk.opening.role, why)
+}
+
 /// What a driver refuses an agent with names it as it was told of it, by what the run calls it.
 /// Whoever gave the agent knows it by its role and what they wrote for it, as `-a` spells both.
-fn by_role(talk: &Talk, mut why: Failure) -> Failure {
-    let (who, role) = (&talk.who, &talk.opening.role);
+pub(super) fn given_as(who: &Who, role: &str, mut why: Failure) -> Failure {
     let named = why.message.strip_prefix(&who.name);
     let rest = named.and_then(|rest| rest.strip_prefix('='));
     let Some(rest) = rest.filter(|_| !role.is_empty()) else {
@@ -448,6 +452,14 @@ impl Seat {
         let driving = who.harnesses.driving(&self.plan.plugin).await?;
         let mut from = self.goes_on(&driving)?;
         from.regain &= !leaves;
+        let unkept = |one: &&mut Kept| !Path::new(&one.at).is_absolute();
+        if let Some(kept) = from.carry_on.as_mut().filter(unkept)
+            && let Some(profile) = who.profile(&self.plan).await
+        {
+            // No run keeps it, so it is where its CLI keeps its own.
+            let home = profile::directory(&profile);
+            kept.at = said(&std::path::absolute(&home).unwrap_or(home));
+        }
         let opening = &talk.opening;
         let (model, effort) = self.runs_at();
         let (tools, clis) = tools::offers(&opening.tools);
@@ -591,16 +603,13 @@ impl Seat {
                 lock(&self.state).sent -= 1;
                 flight.takes_back(turn_id);
             }
-            // Refused before anything was heard of it: no agent had it.
-            Err(why) if why.kind == ErrorKind::SessionError.as_str() && !flight.is_heard() => {
-                flight.takes_back(turn_id);
-            }
+            Err(why) if flight.is_unsent(why) => flight.takes_back(turn_id),
             Err(why) if why.kind == ErrorKind::HarnessDropped.as_str() && driving.is_closed() => {
                 talk.meter.unknown(turn_id);
             }
             Err(_) => {}
         }
-        talk.given();
+        talk.given(Some(turn_id));
         answered
     }
 
@@ -630,11 +639,19 @@ impl Seat {
 
     /// Has it work somewhere else from its next turn on where the directory it worked in is gone, in
     /// which no process can go on with it: in a copy of what was kept of it. False where its process
-    /// still is, which can move it.
+    /// still is, which can move it, or refuse to.
     async fn departs(&self, talk: &Talk, to: &Placement) -> Result<bool, Failure> {
         let _opening = self.opening.lock().await;
         if self.live().is_some() {
             return Ok(false);
+        }
+        let is_had = {
+            let state = lock(&self.state);
+            state.ident.is_some() || matches!(state.from, From::Fork(..))
+        };
+        if is_had {
+            // No driver knows where it was had, so none would refuse it.
+            driver::reaches(&self.plan, &talk.placement(), to, "move")?;
         }
         self.leaves().await;
         self.regains().await?;
@@ -727,7 +744,7 @@ impl Route for Seat {
         };
         written.map_err(|why| internal(why.to_string()))?;
         // Its CLI has begun it.
-        talk.given();
+        talk.given(None);
         let mut state = lock(&self.state);
         state.ident = Some(line.ident);
         state.parent = line.parent;
@@ -743,7 +760,7 @@ impl Route for Seat {
         let flight = talk.flight().filter(|one| one.attempted(&asked.turn_id));
         let cut = || talk.is_closed() || flight.as_ref().is_some_and(|one| one.is_cut());
         if flight.is_some() {
-            talk.given();
+            talk.given(Some(&asked.turn_id));
         }
         let hung = &talk.opening.hooks;
         let able = self.plan.capabilities();
@@ -768,7 +785,7 @@ impl Route for Seat {
 
     async fn tool(&self, asked: ToolInvokeParams) -> Result<ToolInvokeResult, Fault> {
         let talk = self.talk().map_err(|why| hooks::fault(&why))?;
-        talk.given();
+        talk.given(Some(&asked.turn_id));
         Ok(tools::calls(&talk.opening.tools, asked.call).await)
     }
 }

@@ -8,6 +8,7 @@ checks it, and the sheets one is made, found, corrected and picked on. The page 
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 from collections.abc import Mapping
@@ -1460,7 +1461,7 @@ class Discovering(Form[Found]):
             said
             and self._daemon == LOCAL_DAEMON
             and not said.startswith("~")
-            and Path(said).exists()
+            and os.path.exists(said)  # noqa: PTH110 -- `Path` raises on 3.13
         ):
             # Typed in this terminal, where a relative path is under its directory: the
             # daemon reading it was started somewhere else.

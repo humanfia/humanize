@@ -110,7 +110,7 @@ In the form, enter a comma-separated list in `Falls back to`, such as `ssh:build
 
 ## From the command line
 
-Pass the machine name after `@` using the unified spec grammar `DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR`. Use `-e ROLE=SPEC` for environment roles (including overriding a flow's `LocalEnv` role), `--flow-env SPEC` to place the flow's own execution environment, and `-e SPEC` with `hmz chat`.
+Pass the machine name after `@` using the unified spec grammar `DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR`. Use `-e ROLE=SPEC` for environment roles, `--flow-env SPEC` to place the flow's own execution environment, which its `LocalEnv` roles are, and `-e SPEC` with `hmz chat`.
 
 ```sh
 hmz run -f @local/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box --flow-env ssh@gpu-box/srv/work -p budget.output_tokens=20000 "Add a discount code to checkout"
@@ -307,6 +307,6 @@ Find Apple container IDs with `container list --all` and your `humanize-…` Slu
 - Apple containers do not support GPUs and refuse roles that request one.
 - On a Mac, the CLI cannot run on this machine for work on a runtime, because its local copy of the project needs Linux: install the CLI on the runtime. For an Apple container, use an image with the CLI installed.
 - Every container, swarm task and Apple container Humanize starts gets the `SYS_PTRACE` capability, so that a fence can cut the network inside it. See [The sandbox](sandbox.md).
-- In the app, **Falls back to** edits the list a row at a time: **Add** offers every other saved runtime of any driver as `DRIVER:NAME`, and each row has **Move down** and **Remove**. To name a runtime that is not saved yet, use the terminal's `falls back to` row or `settings.toml`.
+- In the app, **Falls back to** edits the list a row at a time: **Add** offers every other saved runtime of any driver as `DRIVER:NAME`, and each row has **Move down** and **Remove**. To name a runtime that is not saved yet, use the terminal's `Falls back to` row or `settings.toml`.
 - Runtimes with invalid `settings.toml` entries are hidden from lists and rejected by `-e`.
 - For a full walkthrough, see [Run the work on a server or in a container](../tutorials/work-on-a-server.md).

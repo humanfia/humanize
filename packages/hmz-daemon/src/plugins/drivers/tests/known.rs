@@ -175,6 +175,82 @@ async fn one_that_writes_in_its_own_package_is_not_started_for_it() {
     assert!(!process.is_closed());
 }
 
+/// A driver in a directory, with some files beside it, that runs a line of shell each time it
+/// starts.
+fn starts(at: &Path, files: &[&str], line: &str) {
+    driver(at, "{}");
+    for file in files {
+        let file = at.join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "").unwrap();
+    }
+    let program = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/doubles/driver/driver.py"
+    );
+    let manifest = std::fs::read_to_string(at.join(FILE)).unwrap();
+    let before = manifest.split("command = ").next().unwrap();
+    let command = json!([
+        "sh",
+        "-c",
+        format!("{line}; exec python3 {program}"),
+        "beside"
+    ]);
+    std::fs::write(at.join(FILE), format!("{before}command = {command}\n")).unwrap();
+}
+
+/// REQ-DAEMON-038: a driver edited as it is asked what it is, by whoever works on it, is one edited:
+/// what it said then may be of its program as it was, whichever of its files that was.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_edited_as_it_is_asked_is_asked_again() {
+    for edited in ["parts/more.py", "parts/more.js", "hmz.toml", "beside"] {
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
+        let at = places.harnessdrivers_dir().join("one");
+        let (says, once) = (at.join(edited), root.path().join("once"));
+        let (says, once) = (says.display(), once.display());
+        let edits = format!("test -e {once} || echo '# more' >> {says}; touch {once}");
+        starts(&at, &["parts/more.py", "parts/more.js", "beside"], &edits);
+        let logs = Reads::at(places, pool(None)).reading();
+        for _ in 0..3 {
+            assert!(logs.info("one").await.is_some());
+        }
+        assert_eq!(hellos(&at), 2, "{edited}");
+        std::fs::write(at.join("parts/more.js"), "edited").unwrap();
+        for _ in 0..3 {
+            assert!(logs.info("one").await.is_some());
+        }
+        assert_eq!(hellos(&at), 3, "{edited}");
+    }
+}
+
+/// REQ-DAEMON-038: a driver that writes a file of its own package each time it starts is not one
+/// edited each time: only what somebody else writes there has it asked again.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_that_writes_its_own_files_as_it_starts_is_not_asked_for_ever() {
+    for own in ["parts/made.py", "parts/made.json"] {
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
+        let at = places.harnessdrivers_dir().join("one");
+        let made = at.join(own);
+        starts(
+            &at,
+            &[own, "more.py"],
+            &format!("echo made > {}", made.display()),
+        );
+        let logs = Reads::at(places, pool(None)).reading();
+        for _ in 0..4 {
+            assert!(logs.info("one").await.is_some());
+        }
+        assert_eq!(hellos(&at), 2, "{own}");
+        std::fs::write(at.join("more.py"), "edited").unwrap();
+        for _ in 0..3 {
+            assert!(logs.info("one").await.is_some());
+        }
+        assert_eq!(hellos(&at), 3, "{own}");
+    }
+}
+
 /// REQ-DAEMON-016: to drive an agent, what a package depends on is installed as it is looked at, and
 /// one that proves not to load then is passed over at once.
 #[tokio::test]

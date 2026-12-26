@@ -2325,7 +2325,42 @@ async fn a_ref_comes_to_a_flow() {
     let theirs = data.join("flowverses/theirs/installed");
     let review = theirs.join("review");
     let user = data.join("flows/deep/er/goal");
+    // Of nobody's place, and further down in one than its flows are.
+    let nowhere = served.home.env.tmp.path().join("nowhere");
+    let deeper = theirs.join("alice/kernel");
+    for (at, id) in [
+        (nowhere.join("asks"), "asks"),
+        (nowhere.join("goal"), "goal"),
+        (deeper.clone(), "kernel"),
+    ] {
+        flow(&at, id, &[("main", "")]);
+    }
+    let asks = nowhere.join("asks");
+    let beside = nowhere.join("goal").canonicalize().unwrap();
+    let whole = own.join("goal").canonicalize().unwrap();
+    let whole = whole.to_str().unwrap();
     for (named, from, at, called) in [
+        (whole, None, own.join("goal"), whole),
+        (
+            "goal",
+            Some(&asks),
+            beside.clone(),
+            beside.to_str().unwrap(),
+        ),
+        (
+            "helper",
+            Some(&asks),
+            theirs.join("helper"),
+            "@theirs/helper",
+        ),
+        ("goal", Some(&deeper), theirs.join("goal"), "@theirs/goal"),
+        // One installed comes to a workspace's by its whole name alone.
+        (
+            "@local/many:do",
+            Some(&review),
+            own.join("many"),
+            "@local/many:do",
+        ),
         // A person's bare name is their own flow, or one installed out of any flowverse.
         ("goal", None, user.clone(), "@user/goal"),
         ("helper", None, theirs.join("helper"), "@theirs/helper"),
@@ -2408,6 +2443,11 @@ async fn a_ref_comes_to_a_flow() {
             "./x: there is no flow at ./x".to_owned(),
         ),
         (
+            "@nowhere/x",
+            "FlowNotFound",
+            "@nowhere/x: no flow is called '@nowhere/x'".to_owned(),
+        ),
+        (
             "./.hmz",
             "FlowDefinitionError",
             format!("{} has no hmz.toml", own.strip_suffix("/flows").unwrap()),
@@ -2423,6 +2463,14 @@ async fn a_ref_comes_to_a_flow() {
             (kind.to_owned(), message)
         );
     }
+    assert_eq!(
+        served.finds("many", Some(&review)).await.unwrap_err(),
+        (
+            "FlowNotFound".to_owned(),
+            "many: no flow is called 'many' -- The separate workspace flow is @local/many."
+                .to_owned()
+        )
+    );
     // One in an archive is named by where that is, and what is no archive holds none.
     let packed = served.home.env.workspace.join("packed.tar.gz");
     let into = flate2::write::GzEncoder::new(
@@ -2530,6 +2578,13 @@ async fn a_flow_of_a_repository_is_pinned() {
         .unwrap_err();
     let end = "has no flow in nowhere, which holds no hmz.toml";
     assert!(message.ends_with(end), "{message}");
+    let whole = served.finds(&format!("{url}@{sha}"), None).await;
+    let (kind, message) = whole.unwrap_err();
+    let end = "has no flow in its root, which holds no hmz.toml";
+    assert!(
+        kind == "FlowNotFound" && message.ends_with(end),
+        "{message}"
+    );
 }
 
 /// REQ-DAEMON-014: two asking for a flow of one repository at once make one clone between them.

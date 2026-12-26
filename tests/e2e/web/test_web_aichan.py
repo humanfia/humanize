@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from playwright.sync_api import expect
 
-from tests.e2e.web.doubles_browser import ENGINES, Wire, go, opened
+from tests.e2e.web.doubles_browser import ENGINES, Wire, go, opened, settled
 from tests.support.doubles_core import install
 from tests.support.doubles_web import Browser, served
 
@@ -859,7 +859,7 @@ def test_in_the_macos_app_a_narrow_drawers_head_keeps_clear_of_the_lights(
     ):
         go(page, "/new/chat")
         drawer = _drawer(page)
-        assert _box(drawer)["x"] == 0
+        assert settled(drawer)["x"] == 0
         # Nothing of its head stands under the window's own buttons, and it is the bar's height.
         assert _box(drawer.locator(".aichan-head h2"))["x"] >= lights
         assert _box(drawer.locator(".aichan-head"))["height"] == 44

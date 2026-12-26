@@ -42,7 +42,7 @@ async def part(task, *, agents: Lone, envs: EnvCollection, params: FlowParams, c
 async def steps(task, *, agents: Lone, envs: EnvCollection, params: FlowParams, ctx):
     with open("pid", "w") as file: file.write(str(os.getpid()))
     coder = agents["coder"]
-    for n in range(4):
+    for n in range(5):
         if n < len(ctx.state.get("done", [])): continue
         if n == 2:
             said = await part(str(n), agents={"coder": coder}, envs={}, params={})
@@ -115,10 +115,15 @@ impl Cut {
     }
 }
 
-/// The turn, and the call around it, that a cut lands in.
-const TARGET: &str = "2";
+/// The turns `steps` takes.
+const TURNS: u8 = 5;
+/// The ones a cut lands in: two of the flow's own, before and after it called another, and the one
+/// of that call. None is the last: a flow that is over before it hears of a stop is done.
+const TARGETS: [&str; 3] = ["1", "2", "3"];
+/// The one that has a call around it.
+const CALLED: &str = "2";
 
-/// Every moment there is, and whether the turn gets any further by itself.
+/// Every moment there is, those of a call first and last, and whether the turn gets any further by itself.
 const MOMENTS: [(Moment, Then); 11] = [
     (Moment::Begun, Then::GoesOn),
     (Moment::Opening, Then::GoesOn),
@@ -162,14 +167,14 @@ fn kept(epic: &Path) -> Vec<String> {
     let last = |key: &str| set.iter().rfind(|one| one["key"] == *key);
     let done = last("done").map_or(0, |one| one["value"].as_array().unwrap().len());
     let part = last("said").is_some();
-    let all = (0..4).filter(|one| *one < done || (*one == 2 && part));
+    let all = (0..TURNS.into()).filter(|one| *one < done || (*one == 2 && part));
     all.map(|one| one.to_string()).collect()
 }
 
 /// REQ-FLOW-017, REQ-FLOW-023, REQ-DAEMON-044: cut at any moment, a run says all it spent and
 /// leaves nothing open, and the epic that picks it up does what was not kept, and that alone.
-async fn is_cut(mut bench: Bench, cut: Cut, (at, then): (Moment, Then)) {
-    let case = format!("{cut:?} at {at:?}, {then:?}");
+async fn is_cut(mut bench: Bench, cut: Cut, target: &'static str, (at, then): (Moment, Then)) {
+    let case = format!("{cut:?} at {at:?} of {target}, {then:?}");
     let making = bench.records.clone().unwrap();
     let steps_of = steps(&mut bench, &making);
     // One given up is still leaving while the rest of the run ends.
@@ -180,8 +185,14 @@ async fn is_cut(mut bench: Bench, cut: Cut, (at, then): (Moment, Then)) {
     let landed = Arc::new(AtomicBool::new(false));
     let lands = landed.clone();
     steps_of.at(move |moment, of| {
-        if moment != at || of != TARGET || done.swap(true, Ordering::SeqCst) {
-            return Then::GoesOn;
+        if moment != at || of != target || done.swap(true, Ordering::SeqCst) {
+            // None after it gets anywhere, however long the flow takes to hear that it is cut.
+            let is_after = moment == Moment::Asked && lands.load(Ordering::SeqCst);
+            return if is_after && of != target {
+                Then::Holds
+            } else {
+                Then::GoesOn
+            };
         }
         cut.does(&*cuts, &home);
         lands.store(true, Ordering::SeqCst);
@@ -203,8 +214,8 @@ async fn is_cut(mut bench: Bench, cut: Cut, (at, then): (Moment, Then)) {
     assert!(picks_up(&bench.places(), &first), "{case}");
 
     let kept = kept(&first);
-    let left: Vec<String> = (0..4)
-        .map(|one: u8| one.to_string())
+    let left: Vec<String> = (0..TURNS)
+        .map(|one| one.to_string())
         .filter(|one| !kept.contains(one))
         .collect();
     // What the flow had gone on from is kept, whatever came after.
@@ -214,13 +225,17 @@ async fn is_cut(mut bench: Bench, cut: Cut, (at, then): (Moment, Then)) {
         before.extend(last);
     }
     let is_kept = before.iter().all(|one| kept.contains(one));
-    assert!(kept.len() >= 2 && is_kept, "{case}: {kept:?} of {before:?}");
+    let least = target.parse::<usize>().unwrap();
+    assert!(
+        kept.len() >= least && is_kept,
+        "{case}: {kept:?} of {before:?}"
+    );
     let again = steps(&mut bench, &making);
     bench.launch.resume = Some(first.clone());
     let running = bench.loads().await.unwrap();
     let ran = running.clone().run(bench.told.clone()).await;
-    let all = json!(["did 0", "did 1", "did 2", "did 3"]);
-    assert_eq!(ran.unwrap(), Outcome::Done(all), "{case}");
+    let all: Vec<String> = (0..TURNS).map(|one| format!("did {one}")).collect();
+    assert_eq!(ran.unwrap(), Outcome::Done(json!(all)), "{case}");
     assert_eq!(again.asked(), left, "{case}");
     assert_eq!(usage(&*running), said(again.spent()), "{case}");
     // Along the line each turn is counted, and each once.
@@ -231,11 +246,17 @@ async fn is_cut(mut bench: Bench, cut: Cut, (at, then): (Moment, Then)) {
 
 async fn all_are_cut(cut: Cut) {
     let declared: FlowSpec = bench("steps", None).await.launch.spec;
-    let cases = MOMENTS.map(|moment| {
+    let all = TARGETS
+        .iter()
+        .flat_map(|target| MOMENTS.map(|moment| (*target, moment)));
+    let there = |(target, (at, _)): &(&str, (Moment, Then))| {
+        *target == CALLED || !matches!(at, Moment::Begun | Moment::Over)
+    };
+    let cases = all.filter(there).map(|(target, moment)| {
         let declared = declared.clone();
         async move {
             let bench = bench("steps", Some(declared)).await;
-            limited(is_cut(bench, cut, moment)).await;
+            limited(is_cut(bench, cut, target, moment)).await;
         }
     });
     stream::iter(cases)

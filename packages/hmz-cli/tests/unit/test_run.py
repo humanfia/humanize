@@ -138,7 +138,9 @@ def test_a_daemon_that_cannot_be_reached_is_said_and_exits_three(
     with pytest.raises(SystemExit) as raised:
         main(["run", "x"])
     assert raised.value.code == 3
-    assert capsys.readouterr().err == "hmz: the daemon cannot be reached: no socket\n"
+    assert capsys.readouterr().err == (
+        "hmz run: the daemon cannot be reached: no socket\n"
+    )
 
 
 def test_a_daemon_of_another_version_is_said_as_it_refused(
@@ -149,7 +151,7 @@ def test_a_daemon_of_another_version_is_said_as_it_refused(
     with pytest.raises(SystemExit) as raised:
         main(["run", "x"])
     assert raised.value.code == 1
-    assert capsys.readouterr().err == "hmz: held by an older Humanize\n"
+    assert capsys.readouterr().err == "hmz run: held by an older Humanize\n"
 
 
 def test_what_the_run_notices_is_said_aside(

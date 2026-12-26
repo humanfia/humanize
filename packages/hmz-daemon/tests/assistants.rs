@@ -4,9 +4,7 @@
 mod chatting;
 mod common;
 
-use std::fs::Permissions;
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
@@ -28,16 +26,6 @@ fn opened(home: &Home) -> Vec<Value> {
     let heard = home.heard().into_iter();
     let opens = heard.filter(|one| one["method"] == "session.open");
     opens.map(|one| one["params"].clone()).collect()
-}
-
-/// Makes a conversation of Ai-chan's, follows it, and gives its place in the list.
-fn hers(home: &Home, task: &str) -> (Chat, i64) {
-    let given = json!({"scope": "daemon", "nous": "talker/m:high", "task": task});
-    let made = home.client().does("aichan.create", given);
-    let text = |name: &str| made[name].as_str().unwrap().to_owned();
-    let mut chat = Chat::follows(home, &text("workspace"), &text("slot"));
-    chat.between();
-    (chat, made["id"].as_i64().unwrap())
 }
 
 /// Puts a session of the harness's own where it keeps them.
@@ -100,32 +88,6 @@ fn req_daemon_016_an_assistant_is_opened_as_its_chat_says() {
             heard.any(|one| closed(&one)).then_some(())
         });
     }
-}
-
-/// REQ-DAEMON-016: a harness is given only what its driver says it takes: no question of its own
-/// to ask where it cannot, and none of her tools where it takes none.
-#[test]
-fn req_daemon_016_a_harness_is_given_only_what_it_takes() {
-    let home = Home::new();
-    let manifest = home.env.data.join("hmz/harnessdrivers/talker/hmz.toml");
-    let said = std::fs::read_to_string(&manifest).unwrap();
-    hers(&home, "echo one");
-    let whole = home.last("session.open");
-    assert!(!whole["hooks"].as_array().unwrap().is_empty(), "{whole}");
-    assert_eq!(whole["clis"], json!(["hmz-ai"]), "{whole}");
-    assert_eq!(whole["tools"], json!([]), "{whole}");
-    assert_eq!(whole["agent"]["fence_backend"], json!("bwrap"), "{whole}");
-
-    let less = said
-        .replace("\"ask-user-hook\", ", "")
-        .replace("[\"cli\"]", "[]");
-    assert_ne!(said, less);
-    std::fs::write(&manifest, less).unwrap();
-    hers(&home, "echo one");
-    let least = home.last("session.open");
-    assert_eq!(least["hooks"], json!([]), "{least}");
-    assert_eq!(least["clis"], json!([]), "{least}");
-    assert_eq!(least["tools"], json!([]), "{least}");
 }
 
 /// REQ-DAEMON-032: a conversation carried on that cannot take its first turn is put down for a new
@@ -365,7 +327,7 @@ fn req_daemon_001_the_sessions_of_every_harness_are_one_list() {
     ] {
         let package = tmp.join(id);
         std::fs::create_dir(&package).unwrap();
-        for file in ["base.py", "harness_driver.py", "hmz.toml"] {
+        for file in ["base.py", "harness_driver.py", "hmz.toml", "host.py"] {
             let said = std::fs::read_to_string(tmp.join("talker").join(file)).unwrap();
             let mut said = said
                 .replace("\"tlk\"", &format!("\"{id}-alias\""))
@@ -412,68 +374,6 @@ fn req_daemon_001_the_sessions_of_every_harness_are_one_list() {
     let said = home.client().call("chat.harness.adopt", given);
     let why = "A session of other cannot be continued in a chat.";
     assert_eq!(refused(&said), (409, why.to_owned()));
-}
-
-/// REQ-DAEMON-001: what a chat of any workspace, an epic or Ai-chan opened is no session of the
-/// harness's own, by the harness it was opened at; and a conversation of hers that her host alone
-/// says is hers is on no list of chats.
-#[test]
-fn req_daemon_001_what_was_opened_here_is_no_session_of_the_harness() {
-    let home = Home::new();
-    let sessions = |chat: &str| {
-        let written = home.written(chat).into_iter();
-        let opened = written.filter(|one| one["event"] == "opened");
-        let ids = opened.map(|one| one["session"].as_str().unwrap().to_owned());
-        ids.collect::<Vec<_>>()
-    };
-    let (mut one, _) = hers(&home, "echo one");
-    let of_hers = home.client().does("hosts.status", one.slot())["chat"].clone();
-    let of_hers = of_hers.as_str().unwrap().to_owned();
-    let mut idents = sessions(&of_hers);
-
-    let other = home.env.tmp.path().join("other");
-    std::fs::create_dir(&other).unwrap();
-    let given = json!({"workspace": other, "agent": "talker/m", "task": "echo two"});
-    let chat = home.client().does("chat.start", given)["chat"].clone();
-    let chat = chat.as_str().unwrap();
-    let of_chat = || Some(sessions(chat)).filter(|ids| !ids.is_empty());
-    idents.extend(eventually("opened", of_chat));
-    assert_eq!(idents.len(), 2);
-
-    // An epic that opened one of each harness.
-    let epic = home
-        .env
-        .data
-        .join("hmz/epics/-other/20260101T000000.000Z-aaaaaa");
-    std::fs::create_dir_all(&epic).unwrap();
-    let mut said = String::new();
-    for (backend, session) in [("talker", "of-an-epic"), ("another", "own")] {
-        let mut opened = home.written(chat).into_iter();
-        let mut opened = opened.rfind(|one| one["event"] == "opened").unwrap();
-        (opened["backend"], opened["session"]) = (json!(backend), json!(session));
-        said += &format!("{opened}\n");
-    }
-    std::fs::write(epic.join("epic.jsonl"), said).unwrap();
-    idents.push("of-an-epic".to_owned());
-
-    for one in &idents {
-        logged(&home, one, json!({}));
-    }
-    logged(&home, "own", json!({}));
-    let of = json!({"workspace": home.workspace()});
-    let listed = home.client().does("chat.harness.list", of);
-    assert_eq!(listed["total"], json!(1), "{listed}");
-    assert_eq!(listed["sessions"][0]["id"], json!("own"));
-
-    // As her entry stands until it is written down which chat it is.
-    let kept = Path::new(&one.workspace).join("conversations.yaml");
-    let said = std::fs::read_to_string(&kept).unwrap();
-    assert!(said.contains(&of_hers), "{said}");
-    std::fs::write(&kept, said.replace(&of_hers, "")).unwrap();
-    let listed = home.client().does("chat.list", json!({}));
-    assert!(!listed.to_string().contains(&of_hers), "{listed}");
-    std::fs::write(&kept, said).unwrap();
-    one.ends();
 }
 
 /// REQ-DAEMON-001: a chat keeps the harness and the account it runs as, and says what to do for
@@ -571,67 +471,175 @@ fn req_daemon_016_a_name_that_is_both_goes_by_what_is_preferred() {
     }
 }
 
-/// REQ-DAEMON-032: she is briefed ahead of the first words of every conversation, one put in for
-/// one that is lost among them, and never ahead of a command of her harness's own.
-#[test]
-fn req_daemon_032_she_is_briefed_at_the_first_words_of_every_conversation() {
-    let home = Home::new();
-    let (mut chat, _) = hers(&home, "/echo hello");
-    assert_eq!(home.prompts(), ["/echo hello"]);
-    let briefed = |nth: usize, words: &str| {
-        let prompt = home.prompts().remove(nth);
-        assert!(prompt.starts_with("You are Ai-chan, "), "{prompt}");
-        assert!(prompt.ends_with(&format!("\n\n{words}")), "{prompt}");
-    };
-    chat.answered("echo one");
-    briefed(1, "echo one");
-    home.told("sole");
-    assert_eq!(chat.answered("leave"), "gone");
-    assert_eq!(home.prompts()[2], "leave");
-    let pid = home.env.tmp.path().join(".talker/pid");
-    let process = Path::new("/proc").join(std::fs::read_to_string(pid).unwrap());
-    eventually("gone", || (!process.exists()).then_some(()));
-    let said = chat.answered("echo two");
-    assert!(said.starts_with(&anew("nothing of it is kept")), "{said}");
-    briefed(home.prompts().len() - 1, "echo two");
-    assert_eq!(chat.answered("echo three"), "three");
-}
+/// Those that have a conversation of Ai-chan's, who runs on Linux alone, under bubblewrap.
+#[cfg(target_os = "linux")]
+mod with_hers {
+    use std::fs::Permissions;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
 
-/// REQ-DAEMON-001: a conversation her host refuses remembers no nous and is not kept; a title she
-/// is given is cut at what one holds; and the setting she is shown to write is one there is.
-#[test]
-fn req_daemon_001_what_is_kept_of_a_conversation_of_hers() {
-    let home = Home::new();
-    let given = |nous: &str| json!({"scope": "daemon", "nous": nous, "task": "echo one"});
-    let settings = std::fs::read(home.env.settings_toml()).unwrap();
-    // Where her link cannot be made, her host is not started.
-    let machine = home.env.runtime().join("hmz");
-    let mode = |mode| std::fs::set_permissions(&machine, Permissions::from_mode(mode)).unwrap();
-    let mut client = home.client();
-    mode(0o500);
-    let said = client.call("aichan.create", given("talker/m:high"));
-    mode(0o700);
-    let (code, why) = refused(&said);
-    assert_eq!(code, 409, "{why}");
-    assert!(why.starts_with("Ai-chan could not start: "), "{why}");
-    assert_eq!(std::fs::read(home.env.settings_toml()).unwrap(), settings);
-    let listed = client.does("aichan.list", json!({}));
-    assert_eq!(listed["conversations"], json!([]), "{listed}");
+    use super::*;
 
-    let (_chat, id) = hers(&home, "echo two");
-    let long = json!({"id": id, "title": "é".repeat(300)});
-    home.client().does("aichan.rename", long);
-    let listed = home.client().does("aichan.list", json!({}));
-    let mut listed = listed["conversations"].as_array().unwrap().iter();
-    let title = listed.find(|one| one["id"] == json!(id)).unwrap()["title"].clone();
-    assert_eq!(title.as_str().unwrap().chars().count(), 240);
+    /// Makes a conversation of Ai-chan's, follows it, and gives its place in the list.
+    fn hers(home: &Home, task: &str) -> (Chat, i64) {
+        let given = json!({"scope": "daemon", "nous": "talker/m:high", "task": task});
+        let made = home.client().does("aichan.create", given);
+        let text = |name: &str| made[name].as_str().unwrap().to_owned();
+        let mut chat = Chat::follows(home, &text("workspace"), &text("slot"));
+        chat.between();
+        (chat, made["id"].as_i64().unwrap())
+    }
 
-    let tools: Value = serde_json::from_str(include_str!("../src/aichan/tools.json")).unwrap();
-    let mut tools = tools.as_array().unwrap().iter();
-    let sets = tools.find(|one| one["name"] == "settings_set").unwrap();
-    let about = &sets["takes"]["properties"]["values"]["description"];
-    let (_, example) = about.as_str().unwrap().split_once("e.g. ").unwrap();
-    let example: Value = serde_json::from_str(example.trim_end_matches('.')).unwrap();
-    let set = home.client().call("settings.set", example);
-    assert!(set.get("result").is_some(), "{set}");
+    /// REQ-DAEMON-016: a harness is given only what its driver says it takes: no question of its own
+    /// to ask where it cannot, and none of her tools where it takes none.
+    #[test]
+    fn req_daemon_016_a_harness_is_given_only_what_it_takes() {
+        let home = Home::new();
+        let manifest = home.env.data.join("hmz/harnessdrivers/talker/hmz.toml");
+        let said = std::fs::read_to_string(&manifest).unwrap();
+        hers(&home, "echo one");
+        let whole = home.last("session.open");
+        assert!(!whole["hooks"].as_array().unwrap().is_empty(), "{whole}");
+        assert_eq!(whole["clis"], json!(["hmz-ai"]), "{whole}");
+        assert_eq!(whole["tools"], json!([]), "{whole}");
+        assert_eq!(whole["agent"]["fence_backend"], json!("bwrap"), "{whole}");
+
+        let less = said
+            .replace("\"ask-user-hook\", ", "")
+            .replace("[\"cli\"]", "[]");
+        assert_ne!(said, less);
+        std::fs::write(&manifest, less).unwrap();
+        hers(&home, "echo one");
+        let least = home.last("session.open");
+        assert_eq!(least["hooks"], json!([]), "{least}");
+        assert_eq!(least["clis"], json!([]), "{least}");
+        assert_eq!(least["tools"], json!([]), "{least}");
+    }
+
+    /// REQ-DAEMON-001: what a chat of any workspace, an epic or Ai-chan opened is no session of the
+    /// harness's own, by the harness it was opened at; and a conversation of hers that her host alone
+    /// says is hers is on no list of chats.
+    #[test]
+    fn req_daemon_001_what_was_opened_here_is_no_session_of_the_harness() {
+        let home = Home::new();
+        let sessions = |chat: &str| {
+            let written = home.written(chat).into_iter();
+            let opened = written.filter(|one| one["event"] == "opened");
+            let ids = opened.map(|one| one["session"].as_str().unwrap().to_owned());
+            ids.collect::<Vec<_>>()
+        };
+        let (mut one, _) = hers(&home, "echo one");
+        let of_hers = home.client().does("hosts.status", one.slot())["chat"].clone();
+        let of_hers = of_hers.as_str().unwrap().to_owned();
+        let mut idents = sessions(&of_hers);
+
+        let other = home.env.tmp.path().join("other");
+        std::fs::create_dir(&other).unwrap();
+        let given = json!({"workspace": other, "agent": "talker/m", "task": "echo two"});
+        let chat = home.client().does("chat.start", given)["chat"].clone();
+        let chat = chat.as_str().unwrap();
+        let of_chat = || Some(sessions(chat)).filter(|ids| !ids.is_empty());
+        idents.extend(eventually("opened", of_chat));
+        assert_eq!(idents.len(), 2);
+
+        // An epic that opened one of each harness.
+        let epic = home
+            .env
+            .data
+            .join("hmz/epics/-other/20260101T000000.000Z-aaaaaa");
+        std::fs::create_dir_all(&epic).unwrap();
+        let mut said = String::new();
+        for (backend, session) in [("talker", "of-an-epic"), ("another", "own")] {
+            let mut opened = home.written(chat).into_iter();
+            let mut opened = opened.rfind(|one| one["event"] == "opened").unwrap();
+            (opened["backend"], opened["session"]) = (json!(backend), json!(session));
+            said += &format!("{opened}\n");
+        }
+        std::fs::write(epic.join("epic.jsonl"), said).unwrap();
+        idents.push("of-an-epic".to_owned());
+
+        for one in &idents {
+            logged(&home, one, json!({}));
+        }
+        logged(&home, "own", json!({}));
+        let of = json!({"workspace": home.workspace()});
+        let listed = home.client().does("chat.harness.list", of);
+        assert_eq!(listed["total"], json!(1), "{listed}");
+        assert_eq!(listed["sessions"][0]["id"], json!("own"));
+
+        // As her entry stands until it is written down which chat it is.
+        let kept = Path::new(&one.workspace).join("conversations.yaml");
+        let said = std::fs::read_to_string(&kept).unwrap();
+        assert!(said.contains(&of_hers), "{said}");
+        std::fs::write(&kept, said.replace(&of_hers, "")).unwrap();
+        let listed = home.client().does("chat.list", json!({}));
+        assert!(!listed.to_string().contains(&of_hers), "{listed}");
+        std::fs::write(&kept, said).unwrap();
+        one.ends();
+    }
+
+    /// REQ-DAEMON-032: she is briefed ahead of the first words of every conversation, one put in for
+    /// one that is lost among them, and never ahead of a command of her harness's own.
+    #[test]
+    fn req_daemon_032_she_is_briefed_at_the_first_words_of_every_conversation() {
+        let home = Home::new();
+        let (mut chat, _) = hers(&home, "/echo hello");
+        assert_eq!(home.prompts(), ["/echo hello"]);
+        let briefed = |nth: usize, words: &str| {
+            let prompt = home.prompts().remove(nth);
+            assert!(prompt.starts_with("You are Ai-chan, "), "{prompt}");
+            assert!(prompt.ends_with(&format!("\n\n{words}")), "{prompt}");
+        };
+        chat.answered("echo one");
+        briefed(1, "echo one");
+        home.told("sole");
+        assert_eq!(chat.answered("leave"), "gone");
+        assert_eq!(home.prompts()[2], "leave");
+        let pid = home.env.tmp.path().join(".talker/pid");
+        let process = Path::new("/proc").join(std::fs::read_to_string(pid).unwrap());
+        eventually("gone", || (!process.exists()).then_some(()));
+        let said = chat.answered("echo two");
+        assert!(said.starts_with(&anew("nothing of it is kept")), "{said}");
+        briefed(home.prompts().len() - 1, "echo two");
+        assert_eq!(chat.answered("echo three"), "three");
+    }
+
+    /// REQ-DAEMON-001: a conversation her host refuses remembers no nous and is not kept; a title she
+    /// is given is cut at what one holds; and the setting she is shown to write is one there is.
+    #[test]
+    fn req_daemon_001_what_is_kept_of_a_conversation_of_hers() {
+        let home = Home::new();
+        let given = |nous: &str| json!({"scope": "daemon", "nous": nous, "task": "echo one"});
+        let settings = std::fs::read(home.env.settings_toml()).unwrap();
+        // Where her link cannot be made, her host is not started.
+        let machine = home.env.runtime().join("hmz");
+        let mode = |mode| std::fs::set_permissions(&machine, Permissions::from_mode(mode)).unwrap();
+        let mut client = home.client();
+        mode(0o500);
+        let said = client.call("aichan.create", given("talker/m:high"));
+        mode(0o700);
+        let (code, why) = refused(&said);
+        assert_eq!(code, 409, "{why}");
+        assert!(why.starts_with("Ai-chan could not start: "), "{why}");
+        assert_eq!(std::fs::read(home.env.settings_toml()).unwrap(), settings);
+        let listed = client.does("aichan.list", json!({}));
+        assert_eq!(listed["conversations"], json!([]), "{listed}");
+
+        let (_chat, id) = hers(&home, "echo two");
+        let long = json!({"id": id, "title": "é".repeat(300)});
+        home.client().does("aichan.rename", long);
+        let listed = home.client().does("aichan.list", json!({}));
+        let mut listed = listed["conversations"].as_array().unwrap().iter();
+        let title = listed.find(|one| one["id"] == json!(id)).unwrap()["title"].clone();
+        assert_eq!(title.as_str().unwrap().chars().count(), 240);
+
+        let tools: Value = serde_json::from_str(include_str!("../src/aichan/tools.json")).unwrap();
+        let mut tools = tools.as_array().unwrap().iter();
+        let sets = tools.find(|one| one["name"] == "settings_set").unwrap();
+        let about = &sets["takes"]["properties"]["values"]["description"];
+        let (_, example) = about.as_str().unwrap().split_once("e.g. ").unwrap();
+        let example: Value = serde_json::from_str(example.trim_end_matches('.')).unwrap();
+        let set = home.client().call("settings.set", example);
+        assert!(set.get("result").is_some(), "{set}");
+    }
 }

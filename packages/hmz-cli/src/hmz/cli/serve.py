@@ -231,7 +231,8 @@ def serve(argv: list[str]) -> int:
             routes.listener(spec)
         except ValueError as why:
             parser.error(f"argument --listen: {why}")
-        explicit_specs.append(spec)
+        if spec not in explicit_specs:
+            explicit_specs.append(spec)
 
     config_specs: list[str] = []
     for spec in _configured_listeners():
@@ -239,15 +240,14 @@ def serve(argv: list[str]) -> int:
             routes.listener(spec)
         except ValueError:
             continue
-        if spec not in explicit_specs:
+        if spec not in (*explicit_specs, *config_specs):
             config_specs.append(spec)
 
     binary = connector_bin.found()
 
     # Explicit --listen specs require the standalone `hmz-connector` binary.
-    for spec in explicit_specs:
-        if binary is None:
-            return missing_connector(f"serve --listen {spec}")
+    if explicit_specs and binary is None:
+        return missing_connector("serve")
 
     active_specs: list[str] = list(explicit_specs)
     for spec in config_specs:
@@ -264,7 +264,11 @@ def serve(argv: list[str]) -> int:
     children: list[_Child] = []
     # A controller somebody else started, such as an `hmz serve` ended by force, is let be, and
     # one is started here once it ends.
-    watched = _controller()
+    try:
+        watched = _controller()
+    except OSError as why:
+        print(f"hmz serve: {why}", file=sys.stderr)
+        return REFUSED
     if watched is None:
         daemon_path = daemon_bin.found()
         if daemon_path is None:

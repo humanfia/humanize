@@ -489,6 +489,28 @@ async fn req_daemon_026_the_next_daemon_settles_and_kills_nobody() {
     assert!(record.exists(), "the one that has the slot is let be");
 }
 
+/// REQ-DAEMON-025: a runner whose record is replaced while a daemon lists them is found all the
+/// same, by its lock.
+#[test]
+fn req_daemon_025_a_record_replaced_as_it_is_listed_is_found() {
+    let root = tempfile::tempdir().unwrap();
+    let at = |name: &str| root.path().join(name);
+    for one in [
+        "a.json",
+        "a.json.lock",
+        "b.json",
+        "gone.json.lock",
+        "a.sock",
+    ] {
+        fs::write(at(one), "").unwrap();
+    }
+    let listed = ["a.json.lock", "b.json", "gone.json.lock", "a.sock"];
+    let found = starting::records(listed.into_iter().map(at));
+    assert_eq!(found, [at("a.json"), at("b.json")].into());
+    let whole = fs::read_dir(root.path()).unwrap().flatten();
+    assert_eq!(starting::records(whole.map(|one| one.path())), found);
+}
+
 /// REQ-DAEMON-049, schemas/runner-record.schema.json: the record of a dead runner says that its
 /// group was killed for as long as its runs are not settled, and nothing is sent to the group of
 /// one that says so, whose runs are settled all the same.
@@ -1435,7 +1457,7 @@ async fn sockets_that_may_be_a_living_runners_stay() {
     let (record, _lock) = daemon.record("", &left("ended", json!(0)));
     let said = whose(&record);
     let machine = &daemon.app.places.machine;
-    let [socket, longer, others] = ["0a1f", "0a1f0", "0A1F"]
+    let [socket, longer, others] = ["0a1f", "0a1f0", "0B1F"]
         .map(|own| machine.join(format!("flow-{said}{own}.sock")))
         .map(|at| {
             drop(std::os::unix::net::UnixListener::bind(&at).unwrap());
@@ -1448,7 +1470,9 @@ async fn sockets_that_may_be_a_living_runners_stay() {
     assert!(daemon.hosts().settles(&record).await.unwrap());
     assert!(!record.exists() && socket.exists());
 
-    drop(lives);
+    // Let go of for a program another test is starting too, which has it until it runs.
+    // SAFETY: the descriptor is this file's, open for as long as the call.
+    assert_eq!(unsafe { libc::flock(lives.as_raw_fd(), libc::LOCK_UN) }, 0);
     // Its record has gone already, as where somebody else settled it.
     assert!(daemon.hosts().settles(&record).await.unwrap());
     assert!(!socket.exists() && longer.exists() && others.exists());

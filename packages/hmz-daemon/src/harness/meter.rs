@@ -87,6 +87,12 @@ fn wrote(tokens: &Tokens) -> f64 {
     of("output") + of("reasoning")
 }
 
+/// Whether anything was spent, which only an agent does.
+pub fn spent(charge: &Charge) -> bool {
+    let kinds = |one: &Tokens| one.kinds.values().any(|count| *count > 0.0);
+    charge.models.values().any(kinds)
+}
+
 /// Refuses a turn given nothing to spend.
 pub fn afford(limits: &Limits, now: Instant) -> Result<(), Failure> {
     let (kind, why) = if limits.deadline.is_some_and(|one| one <= now) {

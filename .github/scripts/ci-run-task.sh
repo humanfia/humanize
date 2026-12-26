@@ -249,10 +249,58 @@ task_pkg_daemon() {
   # The golden records were made where bubblewrap works: without it a permission that Landlock
   # alone cannot hold is refused, as Python's daemon refuses it too.
   ensure_linux_userns_open
-  cargo test --locked --no-fail-fast -p hmz-wire -p hmz-daemon
+  # They run the `coganchor` beside the daemon, whichever build of it is there.
+  [[ -x target/debug/coganchor ]] || cargo build --locked -p coganchor
+  # The golden records mostly wait, so they are gone through beside every other test.
+  cargo test --locked --no-run -p hmz-wire -p hmz-daemon
+  local golden status=0 goldens=0 homes left
+  # Every home of these tests, and nobody else's, of a path short enough for the sockets in it.
+  homes="$(mktemp -d /tmp/hmz.XXXXXX)"
+  TMPDIR="$homes" cargo test --locked -p hmz-wire -p hmz-daemon --test golden >"$homes/golden.log" 2>&1 &
+  golden=$!
+  TMPDIR="$homes" cargo test --locked --no-fail-fast -p hmz-wire -p hmz-daemon -- --exact --skip every_golden_is_met || status=$?
+  wait "$golden" || goldens=$?
+  cat "$homes/golden.log"
+  # On a runner the homes of the golden records are nobody else's either.
+  left="$(strays "$homes" ${GITHUB_ACTIONS:+"$HOME/.cache/hd"})"
+  rm -rf "$homes" || true
+  if ((status != 0 || goldens != 0)); then
+    echo "::error::the golden records ended with $goldens, every other test with $status" >&2
+    return 1
+  fi
+  if [[ -n "$left" ]]; then
+    printf '%s\n' "$left" >&2
+    echo "::error::a test ends what it started, and these were left" >&2
+    return 1
+  fi
   if [[ "${GITHUB_ACTIONS:-}" == true && -x /usr/bin/rg ]]; then
     searches_without_rg
   fi
+  if [[ "${GITHUB_ACTIONS:-}" == true && "$(uname -s)" == Linux ]]; then
+    installs_on_a_full_disk
+  fi
+}
+
+# Every process started with one of these directories in its arguments or its environment that still
+# runs once those that end by themselves have had ten seconds to.
+strays() {
+  local all left turn homes
+  homes="$(printf '%s\n' "$@")"
+  for turn in {1..10}; do
+    left=
+    if [[ -d /proc/self ]]; then
+      for all in $(grep -lsF -- "$homes" /proc/[0-9]*/{cmdline,environ} | cut -d/ -f3 | sort -un); do
+        left+="$(ps -ww -o pid=,ppid=,args= -p "$all" || true)"$'\n'
+      done
+    else
+      all="$(ps -AEww -o pid=,ppid=,command=)"
+      left="$(grep -F -- "$homes" <<<"$all" || true)"
+    fi
+    left="$(sed '/^$/d' <<<"$left")"
+    [[ -n "$left" ]] || return 0
+    sleep 1
+  done
+  printf '%s\n' "$left"
 }
 
 # Tests above need ripgrep, and the searches recorded without it are skipped where there is one: on
@@ -266,6 +314,21 @@ searches_without_rg() {
   echo "$said"
   if ((status != 0)) || [[ "$(grep -c '^same ' <<<"$said")" != 2 ]]; then
     echo "::error::the searches without ripgrep are not both the same as Python's" >&2
+    return 1
+  fi
+}
+
+# What is installed on a disk that fills is recorded too, and skipped where the homes are on no small
+# disk of their own: on a runner one is mounted where they are, which keeps their paths as long.
+installs_on_a_full_disk() {
+  local homes="$HOME/.cache/hd" said status=0
+  mkdir -p "$homes"
+  sudo mount -t tmpfs -o "size=200m,mode=700,uid=$(id -u),gid=$(id -g)" tmpfs "$homes"
+  said="$(python3 packages/hmz-daemon/tests/differential --left golden broken-full)" || status=$?
+  sudo umount "$homes" || sudo umount --lazy "$homes"
+  echo "$said"
+  if ((status != 0)) || ! grep -q '^same  *broken-full$' <<<"$said"; then
+    echo "::error::what is installed on a full disk is not the same as Python's" >&2
     return 1
   fi
 }

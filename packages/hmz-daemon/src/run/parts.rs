@@ -205,9 +205,9 @@ impl Checks for Asked {
     }
 
     async fn readies(&self, role: &str, at: Route) {
-        // One that names what it depends on may install it for this, which is tried but once.
-        let driver = self.harnesses.driver(&at.harness).await;
-        if driver.is_some_and(|one| !one.manifest.dependencies.is_empty()) {
+        // One whose dependencies are not there yet would install them for this, which is tried but
+        // once.
+        if self.harnesses.is_unprepared(&at.harness) {
             return;
         }
         // Whatever it is held to: the answer is let go of, and most of the time goes into what the
@@ -251,7 +251,7 @@ mod tests {
         let at = places.data.join("harnessdrivers").join(name);
         std::fs::create_dir_all(&at).unwrap();
         let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/doubles/harness");
-        for one in ["hmz.toml", "harness_driver.py"] {
+        for one in ["hmz.toml", "harness_driver.py", "host.py"] {
             std::fs::copy(from.join(one), at.join(one)).unwrap();
         }
     }

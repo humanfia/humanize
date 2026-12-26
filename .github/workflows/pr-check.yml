@@ -2,10 +2,12 @@
 #
 # Three-stage topology:
 #   1. `dispatch`: checks PR title Conventional Commits, evaluates `dorny/paths-filter` to select
-#      only affected 1-to-1 package/integration/repo checks, warms the Linux static musl debug
-#      binary cache once on miss (when any integration check is selected), and emits one flat matrix.
-#   2. `run`: single unified `ubuntu-latest` matrix executing each matched check 1-to-1 (`static`,
-#      `docs`, `hmz-*`, `integration/*`) via `.github/scripts/ci-run-task.sh run`.
+#      only affected 1-to-1 package/integration/repo checks, and emits them as two flat matrices:
+#      those that run the static musl debug binaries, and those that do not.
+#   2. `run` and `run-built`: each matched check 1-to-1 (`static`, `docs`, `hmz-*`, `integration/*`)
+#      on `ubuntu-latest` via `.github/scripts/ci-run-task.sh run`, with one definition of the steps.
+#      `run` starts at once; `run-built` waits for `debug-bins`, which warms the cache of the
+#      binaries once on a miss, and is skipped with it where no check needs them.
 #   3. `merge-ready`: single required branch-protection gate (`re-actors/alls-green`).
 #
 # macOS, Windows, and multi-kernel QEMU Landlock verification run in `full-check.yml`.
@@ -31,8 +33,7 @@ env:
   ASYNCAPI: "6.3.1"
 
 jobs:
-  # Stage 1 — Validate PR policy, run path filters, emit 1-to-1 flat matrix, and warm musl debug
-  # binaries once on cache miss when any integration check is selected.
+  # Stage 1 — Validate PR policy, run path filters, and emit the 1-to-1 flat matrices.
   dispatch:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -41,6 +42,7 @@ jobs:
       pull-requests: read
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      built_matrix: ${{ steps.plan.outputs.built_matrix }}
       debug_bins: ${{ steps.plan.outputs.debug_bins }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -388,8 +390,8 @@ jobs:
             run_all=true
           elif [[ "$WORKFLOW" == true ]]; then
             if [[ -n "$BASE" ]] && gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$here?ref=$BASE" > "$RUNNER_TEMP/base.yml"; then
-              same() { [[ "$(yq -o=json "$1" "$RUNNER_TEMP/base.yml")" == "$(yq -o=json "$1" "$here")" ]]; }
-              if ! (same '.env' && same '.permissions' && same '.on' && same '.jobs.run'); then
+              same() { [[ "$(yq -o=json "explode(.) | $1" "$RUNNER_TEMP/base.yml")" == "$(yq -o=json "explode(.) | $1" "$here")" ]]; }
+              if ! (same '.env' && same '.permissions' && same '.on' && same '.jobs["debug-bins"]' && same '.jobs.run' && same '.jobs["run-built"]'); then
                 run_all=true
               fi
             else
@@ -473,8 +475,7 @@ jobs:
               + (if hit("rust-hmz-daemon") then
                    [item("hmz-daemon"; "hmz-daemon"; {
                      timeout: 30, needs_uv: true, needs_rust: true,
-                     rust_cache_key: "daemon-native",
-                     needs_debug_bins: true, needs_bwrap: true
+                     rust_cache_key: "daemon-native", needs_bwrap: true
                    })]
                  else [] end)
               + ( (hit("unit-hmz-drivers")) as $u
@@ -493,15 +494,29 @@ jobs:
                     })
                 ]
             | . as $matrix
-            | "matrix=\($matrix | tojson)",
+            | "matrix=\($matrix | map(select(.needs_debug_bins | not)) | tojson)",
+              "built_matrix=\($matrix | map(select(.needs_debug_bins)) | tojson)",
               "debug_bins=\(($matrix | any(.needs_debug_bins)) | tostring)"' \
             | tee -a "$GITHUB_OUTPUT"
 
-      # Inline optional static musl debug-bin cache warm: hits in ~2s on Python/JS/docs PRs, and
-      # compiles once (instead of up to 9x across matrix jobs) on Rust-touching PRs.
+  # Stage 2 — Every matched repo, package, and topic check, 1-to-1.
+  #
+  # The static musl debug binaries, compiled once rather than by each check that runs them, or
+  # found in the cache.
+  debug-bins:
+    needs: dispatch
+    if: ${{ needs.dispatch.outputs.debug_bins == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: coganchor-built
-        if: ${{ steps.plan.outputs.debug_bins == 'true' }}
         with:
           path: |
             target/debug/coganchor
@@ -510,16 +525,16 @@ jobs:
           key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/src/**', 'packages/hmz-wire/Cargo.toml', 'packages/hmz-wire/src/**', 'protocol/*/openrpc.json') }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: ${{ steps.plan.outputs.debug_bins == 'true' && steps.coganchor-built.outputs.cache-hit != 'true' }}
+        if: ${{ steps.coganchor-built.outputs.cache-hit != 'true' }}
         with:
           shared-key: coganchor-musl
           save-if: false
 
       - name: Build static musl debug binaries
-        if: ${{ steps.plan.outputs.debug_bins == 'true' && steps.coganchor-built.outputs.cache-hit != 'true' }}
+        if: ${{ steps.coganchor-built.outputs.cache-hit != 'true' }}
         run: .github/scripts/build-coganchor-debug.sh
 
-  # Stage 2 — Single unified 1-to-1 matrix executing every matched repo, package, and topic check.
+  # The checks that run none of them.
   run:
     name: ${{ matrix.id }}
     needs: dispatch
@@ -531,7 +546,7 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.dispatch.outputs.matrix) }}
-    steps:
+    steps: &check
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: ${{ matrix.fetch_depth }}
@@ -607,11 +622,11 @@ jobs:
           cp target/debug/hmz-connector "$RUNNER_TEMP/musl-debug-bins/hmz-connector"
           cp target/debug/hmz-daemon "$RUNNER_TEMP/musl-debug-bins/hmz-daemon"
 
-      - name: Install bubblewrap and account shells
+      - name: Install bubblewrap, account shells and what prints manual pages
         if: ${{ matrix.needs_bwrap }}
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends bubblewrap tcsh zsh
+          sudo apt-get install -y -qq --no-install-recommends bubblewrap ksh scdoc tcsh zsh
 
       - name: Install ripgrep
         if: ${{ matrix.task == 'hmz-daemon' }}
@@ -631,13 +646,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/ci-run-task.sh run "$TASK"
 
+  # The checks that do.
+  run-built:
+    name: ${{ matrix.id }}
+    needs: [dispatch, debug-bins]
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.timeout }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.dispatch.outputs.built_matrix) }}
+    steps: *check
+
   # Stage 3 — Single required branch-protection gate.
   merge-ready:
     if: always()
-    needs: [dispatch, run]
+    needs: [dispatch, debug-bins, run, run-built]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
         with:
           jobs: ${{ toJSON(needs) }}
+          # No check needs the binaries then. Skipped for any other reason, they fail this.
+          allowed-skips: ${{ needs.dispatch.outputs.debug_bins == 'false' && 'debug-bins, run-built' || '' }}

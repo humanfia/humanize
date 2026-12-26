@@ -29,7 +29,8 @@ if TYPE_CHECKING:
     from sides import Session, Side
 
 #: A program that waits while it is asked for something `word` holds every word of, until `goes`
-#: is there.
+#: is there. It says which process of it clones Humanize's own flowverse, as a daemon does once it
+#: has started.
 _WAITS = """\
 #!/bin/sh
 here={root}/held
@@ -44,6 +45,9 @@ if [ -e $here/word ]; then
     rm $here/asked
   fi
 fi
+case "{name} $*" in
+  "git "*"clone "*/humanfia/flowverse*) echo $$ > $here/new; mv $here/new $here/official ;;
+esac
 {does}
 """
 
@@ -90,12 +94,14 @@ class Held:
 
     def killed(self, client: Session, word: str, method: str, **params: Any) -> Session:
         """Kills the daemon, with all it started, where a call waits at `word`; and starts it."""
+        settles(self.on)
         with self.at_word(word):
             asked = {"jsonrpc": "2.0", "id": "x", "method": method, "params": params}
             client.says(asked)
             self.waits()
             kills(self.on)
             (self.at / "asked").unlink()
+        (self.at / "official").unlink()
         return self.on.start()
 
 
@@ -104,6 +110,26 @@ def until(holds: Callable[[], object], why: str) -> None:
     while not holds():
         assert time.monotonic() < last, why
         time.sleep(0.02)
+
+
+def settles(on: Side) -> None:
+    """Waits for the clone of Humanize's own flowverse, begun as the daemon starts, to end.
+
+    In the middle of it there is what it is making, and stays where the daemon is killed: no case
+    here is about that. The programs of :class:`Held` say which process it is.
+    """
+    clones = on.data / "hmz/flowverses/official/clones"
+
+    def over() -> bool:
+        try:
+            os.kill(int((on.root / "held/official").read_text()), 0)
+        except FileNotFoundError:
+            return False
+        except ProcessLookupError:
+            return not any(clones.glob(".*"))
+        return False
+
+    until(over, "the clone of the official flowverse did not begin and end")
 
 
 def kills(on: Side) -> None:
@@ -157,21 +183,22 @@ def at_once(on: Side, *calls: tuple[Session, str, dict[str, Any]]) -> None:
     )
 
 
-def tidies(on: Side, killed: bool = False) -> None:
-    """Takes away what is hidden beside a place, and says what it was: of one that was killed too.
+def tidies(on: Side) -> None:
+    """Takes away what is hidden beside a place, and says what it was, with no name of chance in it.
 
     With it goes what is in a clone, of which it is only compared where it stands.
     """
+    settles(on)
     found = []
     for base in (on.data / "hmz", on.root / "cache/hmz"):
         for at in sorted(base.rglob(".*")):
-            if at.name == ".git":
+            if at.name == ".git" and at.is_dir():
                 shutil.rmtree(at)
             elif at.is_dir() and at.name != ".downloads":
-                found.append(f"{at.parent.relative_to(on.root)}/{at.name}")
+                name = re.sub(r"\.(\w{8}|[0-9a-f]{32})$", ".<other>", at.name)
+                found.append(f"{at.parent.relative_to(on.root)}/{name}")
                 shutil.rmtree(at)
-    if not killed:
-        on.says("left beside", found)
+    on.says("left beside", found)
 
 
 def held_by(on: Side, *names: str) -> None:
@@ -228,7 +255,15 @@ def tags(on: Side, version: str) -> None:
     commit(held, f"v{version}")
 
 
-@case(differs=UNREAD)
+@case(
+    differs=UNREAD
+    | {
+        r"/calls/\d+/found": (
+            "a clone's hidden directory, swept once it is old, is there before its git is started",
+            r'\["data/hmz/flowverses/theirs/clones/\.<hex \d+>\.<other>"\]',
+        )
+    }
+)
 def adding(on: Side) -> None:
     """Killed while a flowverse is cloned for the first time."""
     _, url = theirs(on)
@@ -239,7 +274,7 @@ def adding(on: Side) -> None:
     client.call("flowverses.add", url=url)
     client.call("flowverses.get", name="theirs")
     client.call("flowverses.install", flow="@theirs/x")
-    tidies(on, killed=True)
+    tidies(on)
 
 
 @case(differs=UNREAD)
@@ -261,7 +296,7 @@ def fetching(on: Side) -> None:
         time.sleep(0.5)
         client.call("flowverses.fetch", name="theirs")
         client.call("flowverses.get", name="theirs")
-    tidies(on, killed=True)
+    tidies(on)
 
 
 @case(differs=UNREAD)
@@ -281,7 +316,7 @@ def installing(on: Side) -> None:
         held_by(on, "version")
         client.call("flowverses.install", **what)
     held_by(on, "version")
-    tidies(on, killed=True)
+    tidies(on)
 
 
 @case(differs=UNREAD)
@@ -308,7 +343,7 @@ def skills(on: Side) -> None:
     client.call("flowverses.fetch", name="theirs")
     client.call("flowverses.install", **what)
     client.call("flowverses.list")
-    tidies(on, killed=True)
+    tidies(on)
 
 
 @case(drives=True)
@@ -340,13 +375,14 @@ def drivers(on: Side) -> None:
         held_by(on, "half.py", "whole.py")
         drives(on, client, f"{kind}drivers.remove", id="one")
         drives(on, client, f"{kind}drivers.get", id="one")
-    tidies(on, killed=True)
+    tidies(on)
 
 
 @case(differs=UNREAD)
 def flows_at_once(on: Side) -> None:
     """Two clients add, fetch, install, switch and remove the same at once."""
     _, url = theirs(on)
+    Held(on)
     one = on.start()
     other = on.session("other")
     add = {"url": url, "name": "theirs"}
@@ -425,6 +461,7 @@ def flows_that_load_not(on: Side) -> None:
     """A newer version that holds no flow, another, or none that is whole."""
     there, url = theirs(on)
     held = on.root / "srv/flows"
+    Held(on)
     client = on.start()
     client.call("flowverses.add", url=url)
     client.call("flowverses.install", flow="@theirs/x")
@@ -504,6 +541,7 @@ def read_only(on: Side) -> None:
     _, url = theirs(on)
     one = on.root / "one"
     package(one, "env", "one")
+    Held(on)
     client = on.start()
     client.call("flowverses.add", url=url)
     client.call("flowverses.install", flow="@theirs/x")
@@ -540,7 +578,7 @@ def read_only(on: Side) -> None:
 _SMALL = 1 << 30
 
 
-@case(drives=True)
+@case(drives=True, differs=UNREAD)
 def full(on: Side) -> None:
     """A disk that fills while a flowverse, a flow or a driver is brought to it.
 

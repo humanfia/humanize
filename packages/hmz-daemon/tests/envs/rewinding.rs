@@ -228,7 +228,9 @@ async fn req_daemon_034_an_ignored_file_is_not_written_over() {
     tree.puts("data", "mine\n");
     tree.rewinds("", "HEAD~1", false).await.unwrap();
     assert_eq!(tree.reads("data").as_deref(), Some("mine\n"));
-    assert!(!tree.at.join("Data").exists() && tree.at.join("settings").exists());
+    let named = fs::read_dir(&tree.at).unwrap();
+    let named: Vec<_> = named.map(|one| one.unwrap().file_name()).collect();
+    assert!(!named.contains(&"Data".into()) && named.contains(&"settings".into()));
 }
 
 /// A directory where git has a file is ignored as any other is, a repository of its own too.
@@ -524,7 +526,7 @@ while ! (set -C; : >"$n") 2>/dev/null; do n=$((n + 1)); done
 cd "$OLDPWD"
 read -r at <{at}
 if [ "$n" = "$at" ]; then
-  cut -d' ' -f5 /proc/$$/stat >{at}.pid
+  ps -o pgid= -p $$ >{at}.pid
   PATH={paths} exec sleep 60
 fi
 PATH={paths} exec '$0' "$@""#;
@@ -641,6 +643,56 @@ async fn req_daemon_034_a_rewind_killed_anywhere_is_whole_the_second_time() {
     }
 }
 
+/// An index in two parts, of which git forgets the shared one in time, is still whole after both.
+#[tokio::test]
+async fn a_split_index_is_whole_after_a_snapshot_and_a_rewind() {
+    for expires in ["2.weeks.ago", "now"] {
+        let tree = Tree::new();
+        for n in 0..50 {
+            tree.puts(&format!("f{n}"), "one\n");
+        }
+        tree.commits();
+        tree.git(&["update-index", "--split-index"]);
+        tree.git(&["config", "core.splitIndex", "true"]);
+        tree.git(&["config", "splitIndex.sharedIndexExpire", expires]);
+        let ages = || {
+            let then = std::time::SystemTime::now() - std::time::Duration::from_hours(3 * 7 * 24);
+            let mut shared = 0;
+            for one in fs::read_dir(tree.at.join(".git")).unwrap() {
+                let one = one.unwrap();
+                if one
+                    .file_name()
+                    .to_str()
+                    .unwrap()
+                    .starts_with("sharedindex.")
+                {
+                    let file = fs::File::options().write(true).open(one.path());
+                    file.unwrap().set_modified(then).unwrap();
+                    shared += 1;
+                }
+            }
+            shared
+        };
+        tree.puts("f1", "two\n");
+        assert_eq!(ages(), 1);
+        let env = tree.home.envs.local(&tree.at).await.unwrap();
+        let kept = env.snapshot(Some("kept")).await.unwrap();
+        assert_eq!(tree.git(&["show", &format!("{kept}:f1")]), "two\n");
+        for to in [&*kept, &kept, "HEAD", &kept] {
+            ages();
+            env.rewind(to, false).await.unwrap();
+            ages();
+            let staged = tree.git(&["ls-files"]);
+            assert_eq!(staged.lines().count(), 50, "{expires}");
+            let f1 = if to == "HEAD" { "one\n" } else { "two\n" };
+            assert_eq!(tree.reads("f1").as_deref(), Some(f1));
+        }
+        tree.git(&["add", "f1"]);
+        assert_eq!(tree.git(&["diff", "--cached", "--name-only"]), "f1\n");
+        env.close().await;
+    }
+}
+
 /// No git, nor another rewind, comes in between, however long one takes; and one whose files are
 /// taken from it all the same removes nothing any more.
 #[tokio::test]
@@ -653,7 +705,7 @@ async fn req_daemon_034_a_rewind_under_way_has_the_repository_to_itself() {
         for name in ["a", "loose", ".hmz/f"] {
             tree.puts(name, "two\n");
         }
-        let waits = "case \" $* \" in *\" -u \"*) cut -d' ' -f5 /proc/$$/stat >.git/pid
+        let waits = "case \" $* \" in *\" -u \"*) ps -o pgid= -p $$ >.git/pid
             while [ -e .git/pid ]; do sleep 0.1; done ;; esac\nexec '$0' \"$@\"";
         afar.has("git", waits);
         let other = async {
@@ -686,20 +738,30 @@ async fn req_daemon_034_a_rewind_under_way_has_the_repository_to_itself() {
     }
 }
 
+/// Which pids those of this process are among, where the system has more than one kind.
+fn pids() -> String {
+    let said = fs::read_link("/proc/self/ns/pid").unwrap_or_default();
+    assert!(!said.as_os_str().is_empty() || cfg!(target_os = "macos"));
+    said.display().to_string()
+}
+
 /// A lock is one a rewind that is gone left where it says so: not where it is of another git, nor
 /// where nobody here can tell, but for its age.
 #[tokio::test]
 async fn a_lock_is_taken_away_where_a_rewind_that_is_gone_left_it() {
     let node = nix::unistd::gethostname().unwrap().into_string().unwrap();
-    let pids = fs::read_link("/proc/self/ns/pid").unwrap();
-    let here = format!("{node} {}", pids.display());
+    let here = format!("aBcDeF {node} {}", pids());
     let mine = std::process::id();
     for (said, is_old, is_gone) in [
         // Of a pid no process has, and of one that is no rewind.
         (format!("hmz-rewind 4194999 {here}\n"), false, true),
         (format!("hmz-rewind {mine} {here}\n"), false, true),
-        ("hmz-rewind 1 elsewhere pid:[1]\n".to_owned(), false, false),
-        ("hmz-rewind 1 elsewhere pid:[1]\n".to_owned(), true, true),
+        (
+            "hmz-rewind 1 aBcDeF elsewhere pid:[1]\n".into(),
+            false,
+            false,
+        ),
+        ("hmz-rewind 1 aBcDeF elsewhere pid:[1]\n".into(), true, true),
         (String::new(), true, false),
         ("DIRC\0\0\0\u{2}".to_owned(), true, false),
     ] {
@@ -708,7 +770,9 @@ async fn a_lock_is_taken_away_where_a_rewind_that_is_gone_left_it() {
         tree.commits();
         tree.puts("a", "two\n");
         tree.puts(".git/index.lock", &said);
-        tree.puts(&format!(".git/index.hmz-rewind.{mine}.raw"), "");
+        for name in ["aBcDeF", "aBcDeF.raw"] {
+            tree.puts(&format!(".git/index.hmz-rewind.{name}"), "");
+        }
         if is_old {
             tree.ages();
         }
@@ -720,6 +784,141 @@ async fn a_lock_is_taken_away_where_a_rewind_that_is_gone_left_it() {
         if !is_gone {
             assert_eq!(tree.reads(".git/index.lock"), Some(said));
         }
+    }
+}
+
+/// Where a file system has no hard links, the lock still says whose it is.
+#[tokio::test]
+async fn a_lock_says_whose_it_is_without_hard_links() {
+    let soft = "case \" $* \" in *\" -s \"*) exec '$0' \"$@\" ;; esac\nexit 1";
+    for links in [soft, "exit 1"] {
+        let afar = Afar::new().await;
+        let tree = &afar.tree;
+        tree.puts("a", "one\n");
+        tree.commits();
+        tree.puts("a", "two\n");
+        afar.has("ln", links);
+        afar.has(
+            "git",
+            "case \" $* \" in *\" -u \"*) ps -o pgid= -p $$ >.git/pid
+            exec sleep 60 ;; esac\nexec '$0' \"$@\"",
+        );
+        let kills = async {
+            let pid = tree.home.pid(".git/pid").await;
+            let lock = tree.at.join(".git/index.lock");
+            let said = fs::read_link(&lock);
+            // From the first, being made with it.
+            assert_eq!(said.is_ok(), links == soft);
+            let said = said.map(|one| one.to_str().unwrap().to_owned());
+            let said = said.unwrap_or_else(|_| fs::read_to_string(&lock).unwrap());
+            assert!(said.starts_with(&format!("hmz-rewind {pid} ")), "{said}");
+            let mut adds = Command::new("git");
+            let adds = adds.args(["add", "a"]).current_dir(&tree.at);
+            assert!(!adds.output().unwrap().status.success());
+            killpg(Pid::from_raw(pid), Signal::SIGKILL).unwrap();
+        };
+        let (said, ()) = soon(async { tokio::join!(afar.env.rewind("HEAD", false), kills) }).await;
+        said.unwrap_err();
+        afar.has("git", "exec '$0' \"$@\"");
+        fs::remove_file(tree.at.join(".git/pid")).unwrap();
+        afar.env.rewind("HEAD", false).await.unwrap();
+        assert_eq!(tree.reads("a").as_deref(), Some("one\n"));
+        assert!(tree.is_tidy());
+        afar.env.close().await;
+    }
+}
+
+/// An index that is a link is locked and replaced where it leads, as git does, whose words name the
+/// link all the same.
+#[tokio::test]
+async fn an_index_that_is_a_link_stays_one() {
+    let afar = Afar::new().await;
+    let tree = &afar.tree;
+    tree.puts("a", "one\n");
+    tree.commits();
+    let (index, real) = (tree.at.join(".git/index"), tree.at.join(".git/real"));
+    fs::rename(&index, &real).unwrap();
+    std::os::unix::fs::symlink("real", &index).unwrap();
+    tree.puts("a", "two\n");
+    tree.puts("p", "two\n");
+    let adds = "case \" $* \" in *\" -u \"*) env -u GIT_INDEX_FILE '$0' add p 2>.git/said \\
+        && : >.git/added ;; esac; exec '$0' \"$@\"";
+    afar.has("git", adds);
+    for _ in 0..2 {
+        afar.env.rewind("HEAD", false).await.unwrap();
+        let said = tree.reads(".git/said").unwrap();
+        assert!(!tree.at.join(".git/added").exists());
+        assert!(said.contains("index.lock"), "{said}");
+        assert!(fs::symlink_metadata(&index).unwrap().is_symlink());
+        assert_eq!(tree.git(&["status", "--porcelain"]), "");
+    }
+    let mut left = fs::read_dir(tree.at.join(".git")).unwrap();
+    assert!(!left.any(|one| {
+        one.unwrap()
+            .file_name()
+            .to_str()
+            .unwrap()
+            .starts_with("real.")
+    }));
+    afar.env.close().await;
+}
+
+/// The repository of a workspace may be anywhere, whatever the bytes of its path.
+#[tokio::test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "a disk of a Mac takes no name that is not UTF-8"
+)]
+async fn a_repository_at_a_path_of_any_bytes_is_rewound() {
+    let home = Home::new("");
+    let at = home.work();
+    let main = at.with_file_name(std::ffi::OsString::from_vec(b"x\xff".to_vec()));
+    fs::create_dir(&main).unwrap();
+    asks(&main, &["init", "-q"]);
+    puts(&main, "a", "one\n");
+    asks(&main, &["add", "a"]);
+    asks(&main, &["commit", "-qm", "one"]);
+    asks(&main, &["worktree", "add", "-q", at.to_str().unwrap()]);
+    let tree = Tree { home, at };
+    tree.puts("a", "two\n");
+    tree.rewinds("", "HEAD", false).await.unwrap();
+    assert_eq!(tree.reads("a").as_deref(), Some("one\n"));
+}
+
+/// Of two that find the lock of one that is gone, one takes it away, and the other never takes
+/// what a git has put there since.
+#[tokio::test]
+async fn a_lock_taken_since_is_left_to_whom_it_is() {
+    let node = nix::unistd::gethostname().unwrap().into_string().unwrap();
+    let stale = format!("hmz-rewind 4194999 aBcDeF {node} {}\n", pids());
+    for links in ["exec '$0' \"$@\"", "exit 1"] {
+        let afar = Afar::new().await;
+        let tree = &afar.tree;
+        tree.puts("a", "one\n");
+        tree.commits();
+        tree.puts("a", "two\n");
+        tree.puts(".git/index.lock", &stale);
+        tree.puts(".git/index.hmz-rewind.aBcDeF", &stale);
+        afar.has("ln", links);
+        let waits = "[ -e .git/was ] || { ps -o pgid= -p $$ >.git/pid; : >.git/was; }
+            while [ -e .git/pid ]; do sleep 0.1; done\nexec '$0' \"$@\"";
+        afar.has("mv", waits);
+        let other = async {
+            tree.home.pid(".git/pid").await;
+            tree.rewinds("", "HEAD", false).await.unwrap();
+            tree.puts("a", "mine\n");
+            // Git's own is empty as it begins.
+            tree.puts(".git/index.lock", "");
+            fs::remove_file(tree.at.join(".git/pid")).unwrap();
+        };
+        let (said, ()) = soon(async { tokio::join!(afar.env.rewind("HEAD", false), other) }).await;
+        let why = said.unwrap_err().to_string();
+        assert!(why.contains("another git is at work"), "{why}");
+        assert_eq!(tree.reads(".git/index.lock").as_deref(), Some(""));
+        assert_eq!(tree.reads("a").as_deref(), Some("mine\n"));
+        fs::remove_file(tree.at.join(".git/index.lock")).unwrap();
+        assert!(tree.is_tidy());
+        afar.env.close().await;
     }
 }
 
@@ -754,8 +953,10 @@ async fn req_daemon_034_names_are_the_same_to_busybox() {
 /// On a full disk some awks and seds write nothing and say that all is well.
 #[tokio::test]
 async fn req_daemon_034_nothing_is_lost_to_a_list_that_could_not_be_written() {
-    let quiet = "[ ! -f /proc/self/fd/1 ] || exec >/dev/full 2>/dev/null\n'$0' \"$@\"\nexit 0";
-    let loud = "[ ! -f /proc/self/fd/1 ] || exec >/dev/full\nexec '$0' \"$@\"";
+    // Not every system has a file that is always full: to one open for reading alone nothing can be
+    // written either. One that is shut would do less, as some programs open another in its place.
+    let quiet = "[ ! -f /dev/fd/1 ] || exec 1</dev/null 2>/dev/null\n'$0' \"$@\"\nexit 0";
+    let loud = "[ ! -f /dev/fd/1 ] || exec 1</dev/null\nexec '$0' \"$@\"";
     for is_full in [false, true] {
         let afar = Afar::new().await;
         let tree = &afar.tree;
@@ -984,6 +1185,24 @@ fn req_daemon_034_nothing_ignored_is_lost_in_any_tree() {
         }
         tree.puts("a file", "one\n");
         tree.commits();
+        // A name is spelled in one way here, where the file system takes several for one.
+        let folds = tree.at.join("A FILE").exists();
+        let one_way = |one: &Path| {
+            let one = one.to_str().unwrap();
+            PathBuf::from(if folds { one.to_lowercase() } else { one.to_owned() })
+        };
+        let spelled = |all: Vec<PathBuf>| all.iter().map(|one| one_way(one)).collect::<Vec<_>>();
+        let holds = || {
+            let all = tree.holds().into_iter();
+            all.map(|(name, held)| (one_way(&name), held)).collect::<BTreeMap<_, _>>()
+        };
+        // What a commit has, each by its name so spelled.
+        let of_commit = |to: &str| {
+            let all = tree.names(&["ls-tree", "-rz", "--name-only", to]).into_iter();
+            all.map(|one| (one_way(&one), one)).collect::<BTreeMap<_, _>>()
+        };
+        let mine = one_way(Path::new(from));
+        let mine = mine.to_str().unwrap();
         tree.does(&then, "then");
         // As far as nothing is in its way, it is there.
         let stands = || {
@@ -996,10 +1215,13 @@ fn req_daemon_034_nothing_ignored_is_lost_in_any_tree() {
                 let env = afar.env.subdir(from).await.unwrap();
                 env.snapshot(Some("kept")).await.unwrap()
             });
-            let ignored = tree.names(&["ls-files", "-zio", "--exclude-standard"]);
-            for (name, held) in tree.holds() {
+            let ignored = spelled(tree.names(&["ls-files", "-zio", "--exclude-standard"]));
+            let from = if from.is_empty() { "" } else { mine };
+            let kept = of_commit(&to);
+            for (name, held) in holds() {
                 if !ignored.contains(&name) && !is_hmz(from, &name) {
-                    prop_assert_eq!(tree.has(&to, &name), Some(held.0), "{:?}", name);
+                    let has = kept.get(&name).and_then(|name| tree.has(&to, name));
+                    prop_assert_eq!(has, Some(held.0), "{:?}", name);
                 }
             }
             to
@@ -1009,11 +1231,12 @@ fn req_daemon_034_nothing_ignored_is_lost_in_any_tree() {
         };
         tree.does(&now, "now");
         let from = stands();
-        let ignored = tree.names(&["ls-files", "-zio", "--exclude-standard"]);
-        let before = tree.holds();
+        let mine = if from.is_empty() { "" } else { mine };
+        let ignored = spelled(tree.names(&["ls-files", "-zio", "--exclude-standard"]));
+        let before = holds();
         let spared: Vec<&PathBuf> = before
             .keys()
-            .filter(|one| is_hmz(from, one) || ignored.contains(one))
+            .filter(|one| is_hmz(mine, one) || ignored.contains(one))
             .collect();
 
         let rewinds = async {
@@ -1023,21 +1246,21 @@ fn req_daemon_034_nothing_ignored_is_lost_in_any_tree() {
         };
         runtime.block_on(rewinds).expect("it is over within a minute").unwrap();
 
-        let after = tree.holds();
+        let after = holds();
         for name in &spared {
             prop_assert_eq!(after.get(*name), before.get(*name), "{:?}", name);
         }
-        let named = tree.names(&["ls-tree", "-rz", "--name-only", &to]);
-        for name in &named {
-            if is_hmz(from, name) || spared.iter().any(|one| cross(one, name)) {
+        let named = of_commit(&to);
+        for (name, theirs) in &named {
+            if is_hmz(mine, name) || spared.iter().any(|one| cross(one, name)) {
                 continue;
             }
             let held = after.get(name).map(|one| one.0.clone());
-            prop_assert_eq!(held, tree.has(&to, name), "{:?}", name);
+            prop_assert_eq!(held, tree.has(&to, theirs), "{:?}", name);
         }
-        let ignored = tree.names(&["ls-files", "-zio", "--exclude-standard"]);
+        let ignored = spelled(tree.names(&["ls-files", "-zio", "--exclude-standard"]));
         for name in after.keys() {
-            let is_told = spared.contains(&name) || named.contains(name) || ignored.contains(name);
+            let is_told = spared.contains(&name) || named.contains_key(name) || ignored.contains(name);
             prop_assert!(is_told, "{:?} is left", name);
         }
         let staged = if snaps { format!("{to}^2") } else { to };

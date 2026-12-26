@@ -82,6 +82,100 @@ fn req_daemon_028_an_epic_ends_as_its_flow_does() {
     leaves(&env, &mut client);
 }
 
+/// `host.log` of hmz-daemon(1): an epic that neither returned nor was stopped says there why, all a
+/// client is told of it, by when it is told: its record has the class alone, and nobody may be
+/// attached. One refused before it has a record says so in `daemon.log`.
+#[test]
+fn why_an_epic_failed_is_in_its_log() {
+    let env = IsolatedEnv::new();
+    // What one kind of machine takes to be brought up.
+    let python = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.venv/bin/python");
+    let mut command = env.cmd();
+    command.env("HMZ_PYTHON", python);
+    let _daemon = env.spawns(command);
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let at = json!({"workspace": env.workspace, "slot": ""});
+    let runner = client.does("hosts.open", at.clone())["pid"].as_i64();
+    let runner = i32::try_from(runner.unwrap()).unwrap();
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    let (mut epic, mut wrong) = (String::new(), Vec::new());
+    for (what, how, why) in [
+        ("return", "done", ""),
+        ("raise", "crashed", "no such thing"),
+        ("fail", "failed", "FlowNotFound: it could not"),
+        ("absent", "failed", "double is not installed here"),
+        ("small", "refused", "100000"),
+        ("spent", "budget", "duration"),
+        ("dies", "failed", "ended with status 3 before"),
+        ("killed", "failed", "ended by signal 9 before"),
+        ("wait", "stopped", ""),
+    ] {
+        let _ = std::fs::remove_file(env.workspace.join("tasked/waiting"));
+        let waiting = ["spent", "killed", "wait"].contains(&what);
+        let mut start = tasked(&env, &sub, if waiting { "wait" } else { what });
+        match what {
+            "absent" => start["agents"] = json!({"worker": "double/absent"}),
+            "spent" => start["budget"] = json!({"duration": 4}),
+            "small" => {
+                let spec = env.workspace.join("tasked/spec.json");
+                let said = std::fs::read_to_string(&spec).unwrap();
+                let mut said: Value = serde_json::from_str(&said).unwrap();
+                said["envs"] = json!([{
+                    "name": "one", "required": true, "local": false, "capabilities": [],
+                    "amounts": {"cpu_count": 100_000},
+                }]);
+                std::fs::write(spec, said.to_string()).unwrap();
+                start["envs"] = json!({"one": format!("local{}", env.workspace.display())});
+            }
+            _ => {}
+        }
+        client.does("epic.start", start);
+        // Refused before it has a record, it says why where the runner of none does.
+        let is_kept = what != "small";
+        if is_kept {
+            epic = begun(&mut client, &epic);
+        }
+        if waiting {
+            waits(&env);
+        }
+        match what {
+            // SAFETY: the worker is of this test's own daemon.
+            "killed" => unsafe {
+                libc::kill(worker_of(&env, runner), libc::SIGKILL);
+            },
+            "wait" => {
+                client.does("epic.stop", json!({"sub": sub}));
+            }
+            _ => {}
+        }
+        let ended = hears(&mut client, "ended");
+        let told = ended["why"].as_str().unwrap_or("");
+        let at = match is_kept {
+            true => kept(&env, &epic).join("host.log"),
+            false => env.runtime().join("hmz/daemon.log"),
+        };
+        let line = format!("the epic ended {how}: {told}\n");
+        let until = Instant::now() + Duration::from_secs(if is_kept { 0 } else { 10 });
+        let log = loop {
+            let log = std::fs::read_to_string(&at).unwrap_or_default();
+            if log.contains(&line) || Instant::now() >= until {
+                break log;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let is_said = match why {
+            "" => !log.contains("the epic ended"),
+            why => told.contains(why) && log.matches(&line).count() == 1,
+        };
+        if ended["how"] != how || !is_said {
+            wrong.push(format!("{what}: {ended}, and its log: {log}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    leaves(&env, &mut client);
+}
+
 /// REQ-DAEMON-028: each client is told once how an epic ended: as one whose budget is used up, or
 /// as one that is done where its flow returns as it is stopped.
 #[test]
@@ -608,6 +702,51 @@ fn req_daemon_014_a_runner_that_goes_has_its_epic_recorded_to_its_end() {
     );
 }
 
+/// openrpc.json, `hosts.status`: a slot no host holds is 404. The host of an epic stopped with nobody
+/// attached goes in its own time once the epic has ended: until then it says that it is idle, and
+/// from then on it is not found, while the epic is listed all along.
+#[test]
+fn a_host_nobody_is_attached_to_goes_once_its_epic_is_stopped() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let at = json!({"workspace": env.workspace, "slot": ""});
+    let runner = client.does("hosts.open", at.clone())["pid"].as_i64();
+    let runner = i32::try_from(runner.unwrap()).unwrap();
+    let sub = client.does("epic.attach", at.clone())["sub"].clone();
+    client.does("epic.start", tasked(&env, &sub, "wait"));
+    waits(&env);
+    let epic = begun(&mut client, "");
+    client.does("epic.stop", json!({"sub": sub}));
+    client.does("epic.detach", json!({"sub": sub}));
+
+    let (mut seen, until) = (Vec::new(), Instant::now() + Duration::from_secs(60));
+    while seen.last().is_none_or(|one| one != "gone") || is_there(runner) {
+        assert!(Instant::now() < until, "{seen:?}");
+        let runs = client.does("runs.list", json!({"workspace": env.workspace}))["runs"].clone();
+        assert_eq!(runs[0]["name"], json!(epic), "{seen:?}: {runs}");
+        let said = client.call("hosts.status", at.clone());
+        let state = if let Some(status) = said.get("result") {
+            if status["state"] == "idle" {
+                assert_eq!(status["ended"]["how"], "stopped", "{status}");
+            }
+            // One that is going says nothing of itself any more.
+            status["state"].as_str().unwrap_or("silent").to_owned()
+        } else {
+            assert_eq!(said["error"]["code"], 404, "{said}");
+            "gone".to_owned()
+        };
+        if seen.last() != Some(&state) {
+            seen.push(state);
+        }
+    }
+    let order = ["running", "stopping", "idle", "silent", "gone"];
+    let met = seen.iter().map(|one| order.iter().position(|is| is == one));
+    assert!(met.is_sorted(), "{seen:?}");
+    assert_eq!(record(&env, &epic).pop().unwrap()["how"], "stopped");
+}
+
 /// Stops a process of this test's, and waits until it stands still: every thread of it, where the
 /// system says how each is.
 fn halts(pid: i32) {
@@ -873,35 +1012,40 @@ fn a_start_after_its_check_starts_the_worker_it_runs_in_alone() {
     client.does("epic.start", start);
 }
 
-/// A flow checked again, as each `hmz run` checks its own, is asked nothing where none of its files
-/// has changed. What was declared then refuses nothing by itself.
+/// A check says what a start would be told now: its flow is asked each time, as what it answers may
+/// have changed where none of its files has. So is a start, though the daemon goes by the check.
 #[test]
-fn a_flow_that_stands_as_it_was_is_checked_with_no_worker() {
+fn a_flow_that_stands_as_it_was_is_asked_again() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
-    let mut asked = checking(&env, &tasked(&env, &json!(""), "return"));
+    let at = json!({"workspace": env.workspace});
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    let start = tasked(&env, &sub, "return");
+    let asked = checking(&env, &start);
     let own = apart(&env, "");
-    let started = || lines(&own.join("workers")).len();
-    let first = client.does("flows.check", asked.clone());
-    for _ in 0..2 {
-        assert_eq!(
-            client.does("flows.check", asked.clone())["declared"],
-            first["declared"]
-        );
-    }
-    assert_eq!(started(), 1);
-    std::fs::write(env.workspace.join("tasked/new.py"), "").unwrap();
     client.does("flows.check", asked.clone());
-    assert_eq!(started(), 2);
 
-    let was = std::fs::read_to_string(own.join("spec.json")).unwrap();
-    let now = was.replace("\"name\":\"worker\"", "\"name\":\"other\"");
-    std::fs::write(own.join("spec.json"), now).unwrap();
-    asked["agents"] = json!({"other": asked["agents"]["worker"]});
-    client.does("flows.check", asked);
-    assert_eq!(started(), 3);
+    let kept = |name: &str| std::fs::read_to_string(own.join(name)).unwrap();
+    let (params, spec) = (kept("params.json"), kept("spec.json"));
+    let gone = json!({"refused": [{"path": ["plan"], "message": "is no file"}]});
+    let other = spec.replace("\"name\":\"worker\"", "\"name\":\"other\"");
+    for (name, was, now, why) in [
+        ("params.json", &params, &gone.to_string(), "refused"),
+        ("spec.json", &spec, &other, "worker"),
+    ] {
+        std::fs::write(own.join(name), now).unwrap();
+        for (method, given, code) in [("epic.start", &start, 409), ("flows.check", &asked, 400)] {
+            let said = client.call(method, given.clone());
+            assert_eq!(said["error"]["code"], code, "{method} {name}: {said}");
+            let told = said["error"]["message"].as_str().unwrap();
+            assert!(told.contains(why), "{method} {name}: {said}");
+        }
+        assert_eq!(recorded(&env), 0);
+        std::fs::write(own.join(name), was).unwrap();
+        client.does("flows.check", asked.clone());
+    }
 }
 
 /// What a process of a start writes down of itself as it starts: what it is, whose it is, and its
@@ -1055,7 +1199,7 @@ fn req_daemon_014_a_runner_that_refuses_a_start_keeps_no_driver() {
     let ready = env.tmp.path().join("ready");
     // Refused once the driver has said hello, and what it is.
     let refuses = format!(
-        "{}\n[ $PPID = {} ] || {{ until [ -e '{}' ]; do sleep 0.05; done; exit 3; }}",
+        "{}\n[ $PPID = {} ] || {{ until [ -e '{}' ] || [ ! -d \"$PWD\" ]; do sleep 0.05; done; exit 3; }}",
         notes("worker", &pids),
         daemon.0.id(),
         ready.display()
@@ -1154,7 +1298,7 @@ fn a_start_the_daemon_refuses_leaves_its_runner_nothing() {
     start["remember"] = json!(true);
     let (pids, goes_on) = (env.tmp.path().join("pids"), env.tmp.path().join("go"));
     let waits = format!(
-        "{}\n[ $PPID != {} ] || until [ -e '{}' ]; do sleep 0.05; done",
+        "{}\n[ $PPID != {} ] || until [ -e '{}' ] || [ ! -d \"$PWD\" ]; do sleep 0.05; done",
         notes("worker", &pids),
         daemon.0.id(),
         goes_on.display()
@@ -1194,7 +1338,7 @@ fn a_start_runs_its_flow_as_it_was_checked() {
     let start = tasked(&env, &sub, "return");
     let (pids, goes_on) = (env.tmp.path().join("pids"), env.tmp.path().join("go"));
     let waits = format!(
-        "{}\n[ $PPID != {} ] || until [ -e '{}' ]; do sleep 0.05; done",
+        "{}\n[ $PPID != {} ] || until [ -e '{}' ] || [ ! -d \"$PWD\" ]; do sleep 0.05; done",
         notes("worker", &pids),
         daemon.0.id(),
         goes_on.display()

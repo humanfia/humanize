@@ -65,9 +65,9 @@ pub(super) fn ahead(unkept: &str, answered: &str) -> String {
     }
 }
 
-/// Whether a turn failed for a conversation that cannot be carried on.
+/// Whether a turn that no agent had failed for a conversation that cannot be carried on.
 fn is_uncarried(why: &Failure) -> bool {
-    why.kind == "SessionError"
+    why.kind == "SessionError" && !why.asked
 }
 
 /// The chat between the messages said to it, held from each to its answer.
@@ -463,6 +463,9 @@ impl Chat {
                 }
                 continue;
             }
+            // One that an agent had, and that failed, says nothing of whether the conversation it was
+            // to go on with can be carried on: the next that is said finds that out.
+            let untold = carrying && taken.as_ref().is_err_and(|why| why.asked);
             let answered = match taken {
                 Ok(answered) => {
                     if sets {
@@ -487,7 +490,7 @@ impl Chat {
                 }
                 Err(why) if carrying && is_uncarried(&why) => {
                     // Only one that cannot be carried on is put down for a new one: a turn that
-                    // failed otherwise is said instead.
+                    // failed otherwise, or that an agent had, is said instead.
                     let (anew, stopped) = self.renews().await;
                     match anew {
                         Some(Ok(anew)) => {
@@ -507,7 +510,7 @@ impl Chat {
                 }
                 Err(why) => self.untaken(&session, &why.message),
             };
-            (opening, carrying) = (false, false);
+            (opening, carrying) = (false, untold);
             let answered = ahead(&std::mem::take(&mut unkept), &answered);
             message = holding.next(&answered).await;
         }

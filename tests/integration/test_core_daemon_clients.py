@@ -27,6 +27,7 @@ from hmz.sdk._internal.errors import (
     DurationExceeded,
     EnvCommandFailed,
     HarnessThrottled,
+    OutworlderAway,
 )
 from hmz.sdk.client import Client
 from tests.support.doubles_core import AGENT, install, write_flow
@@ -435,9 +436,14 @@ def test_hmz_run_killed_outright_leaves_its_epic_going_in_the_daemon(
         stderr=subprocess.PIPE,
     )
     try:
-        assert _until(
-            lambda: any(one["slot"].startswith("exec:") for one in _running())
+        held = _until(
+            lambda: (
+                going.poll() is not None
+                or any(one["slot"].startswith("exec:") for one in _running())
+            )
         )
+        assert going.poll() is None, going.communicate()
+        assert held
         going.send_signal(signal.SIGKILL)
         going.wait(30)
     finally:
@@ -505,7 +511,7 @@ def test_hmz_run_with_no_daemon_to_be_had_says_so(
     del monkeypatch
 
     assert ran.returncode == 3
-    assert ran.stderr.startswith("hmz: the daemon cannot be reached: ")
+    assert ran.stderr.startswith("hmz run: the daemon cannot be reached: ")
 
 
 def test_a_run_of_a_pooled_flow_refuses_params_that_are_not_its_own(
@@ -578,3 +584,28 @@ def test_an_outworlder_is_told_the_schema_its_answer_is_a_value_of(
     (ask,) = human.asks
     assert ask.schema is not None
     assert ask.schema["title"] == "Review"
+
+
+class _Leaves(_Reviewer):
+    """Somebody who is asked, and goes away over it."""
+
+    async def run(self, ask: Ask, role: str) -> dict[str, Any]:
+        await super().run(ask, role)
+        raise OutworlderAway
+
+
+@pytest.mark.usefixtures("daemon")
+def test_an_outworlder_who_leaves_is_asked_once_and_named_what_was_asked(
+    project: Path,
+) -> None:
+    write_flow(project / ".hmz" / "flows", "reviewed", REVIEWED)
+    human = _Leaves()
+
+    with pytest.raises(OutworlderAway, match="a Review"):
+        (
+            Hmz(project)
+            .run("@local/reviewed:reviewed", "this", outworlder=human, budget=_BUDGET)
+            .run()
+        )
+
+    assert [ask.errors for ask in human.asks] == [()]

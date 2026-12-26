@@ -42,6 +42,7 @@ class El extends EventTarget {
     return {
       contains: (name) => has().includes(name),
       add: (...names) => this.setAttribute('class', [...new Set([...has(), ...names])].join(' ')),
+      remove: (...names) => this.setAttribute('class', has().filter((one) => !names.includes(one)).join(' ')),
       toggle: (name, on = !has().includes(name)) => this.setAttribute('class', [...has().filter((one) => one !== name), ...(on ? [name] : [])].join(' ')),
     }
   }
@@ -69,6 +70,16 @@ class El extends EventTarget {
   replaceChildren(...kids) {
     for (const kid of [...this.kids]) kid.remove()
     this.append(...kids)
+  }
+  /** The elements it holds, its texts left out. */
+  get children() {
+    return this.kids.filter((kid) => kid.tagName !== '#TEXT')
+  }
+  get parentElement() {
+    return this.parent
+  }
+  get firstChild() {
+    return this.kids[0] ?? null
   }
   get lastChild() {
     return this.kids.at(-1) ?? null

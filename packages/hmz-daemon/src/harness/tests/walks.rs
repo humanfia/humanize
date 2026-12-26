@@ -147,11 +147,22 @@ async fn req_daemon_043_an_agent_goes_on_as_an_account_removed_since() {
     let opened = bench.asked("other", "session.open").pop().unwrap();
     assert_eq!(opened["agent"]["account"]["name"], "work");
 
+    // A copy of it that goes on from its conversation does so there too, as a side question does.
+    let forks = Opening {
+        fork_of: Some(session.clone()),
+        ..bench.opening()
+    };
+    let fork = session.copies("a copy").open(forks).await.unwrap();
+    assert_eq!(bench.turn(&fork, &prompt).await, text("from there"));
+    let opened = bench.asked("other", "session.open").pop().unwrap();
+    assert_eq!(opened["agent"]["account"]["name"], "work");
+    assert!(opened["fork_of"].is_string());
+
     let later = bench.agent(HERE).await;
     let later = later.open(bench.opening()).await.unwrap();
     let failed = bench.turn(&later, &prompt).await.unwrap_err();
     assert_eq!(failed.fields["fault"], "refused");
-    assert_eq!(bench.prompts("other").len(), 3);
+    assert_eq!(bench.prompts("other").len(), 4);
 }
 
 /// What the fence of a session takes away is said of it once, not at each route again, and again
@@ -251,8 +262,13 @@ async fn req_daemon_043_a_wait_ends_with_the_time_there_was() {
     };
     let taken = bench.takes(&session, asked, "notice").await;
     bench.clock.passes(Duration::from_secs(59));
-    tokio::time::sleep(Duration::from_millis(30)).await;
-    assert!(!taken.is_finished());
+    // Nor by what the time of day is set to, which is no time that passed.
+    for wall in [400, 0] {
+        let wall = Duration::from_secs(wall * 86400);
+        bench.clock.sets(std::time::UNIX_EPOCH + wall);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert!(!taken.is_finished());
+    }
     bench.clock.passes(Duration::from_secs(1));
     let ended = tokio::time::timeout(Duration::from_secs(20), taken).await;
     let ended = ended.expect("it waits no longer than it may").unwrap();
@@ -328,6 +344,31 @@ async fn req_daemon_043_a_harness_not_installed_fails_the_turn_there() {
         }
         assert_eq!(lock(&told)[2], ("missing".to_owned(), false));
     }
+}
+
+/// REQ-DAEMON-043: a harness that works nowhere has no shell for a program of the flow's, whether or
+/// not its manifest says so, and takes no turn of an agent offered one.
+#[tokio::test]
+async fn req_daemon_043_a_route_with_no_shell_is_passed_over() {
+    let steps = [take(HERE), take("called/n"), take(HERE)];
+    let mut bench = Bench::new().walked(book(&[(HERE, &steps)]));
+    bench.means.accounts = Some(Arc::new(Saved));
+    bench.installs("called", |said| said + "environment = false\n");
+    let tool = Tool {
+        name: "look".into(),
+        description: String::new(),
+        parameters: json!({}),
+        cli: true,
+        call: Arc::new(turns::Says),
+    };
+    let opening = Opening {
+        tools: vec![tool],
+        ..bench.opening()
+    };
+    let session = bench.agent(HERE).await.open(opening).await.unwrap();
+    let prompt = does(json!([[failing("missing")], [{"say": "after all"}]]));
+    assert_eq!(bench.turn(&session, &prompt).await, text("after all"));
+    assert!(bench.asked("called", "session.open").is_empty());
 }
 
 /// A nous that comes to no agent at all fails as a harness that is missing.

@@ -295,6 +295,15 @@ class Side:
                 ("http_proxy", "https_proxy", "all_proxy"), "http://127.0.0.1:9"
             ),
         }
+        if sys.platform == "darwin":
+            # A login shell there has the system's own programs before any other, and so before
+            # what a case puts in their place. This one leaves what the daemon asks it as it was.
+            shell = self.root / "shell"
+            shell.write_text(
+                '#!/bin/sh\n[ "$1" = -ilc ] && exec /bin/sh -c "$2"\nexec /bin/bash "$@"\n'
+            )
+            shell.chmod(0o755)
+            self.env["SHELL"] = str(shell)
 
     @staticmethod
     def _made(above: Path) -> Path:
@@ -460,11 +469,14 @@ class Side:
                     sub["stands"][message["type"]] = message
                 elif message.get("type") == "live":
                     # Said once what came before is told again: how much that was is a matter of
-                    # time, but it names the last of it.
-                    told = max(
-                        (one["seq"] for one in sub["records"] if "seq" in one),
-                        default=0,
-                    )
+                    # time, but it names the last of it: of what this attachment was told, where
+                    # that is anything. One before may have been to another run, by the same name.
+                    told = was = 0
+                    for each in sub["records"]:
+                        if each.get("type") == "welcome":
+                            told, was = 0, told or was
+                        told = each.get("seq", told)
+                    told = told or was
                     sub["stands"]["live"] = {
                         **message, "seq": "<last>" if message["seq"] == told else message["seq"],
                     }  # fmt: skip

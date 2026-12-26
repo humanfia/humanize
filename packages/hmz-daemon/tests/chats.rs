@@ -118,6 +118,45 @@ fn req_daemon_032_a_conversation_lost_between_turns_takes_what_is_said() {
     }
 }
 
+/// REQ-DAEMON-032: a chat carried on whose first turn goes with its harness, and finds its
+/// conversation still had by another process, keeps that and says so: the agent that had the turn
+/// may have acted on it, and no other is given it. One that nobody had is taken in a new one, be it
+/// the first or the one after such a turn.
+#[test]
+fn req_daemon_032_a_turn_an_agent_had_is_given_to_no_other() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let mut again = Chat::resume(&home, &chat, "die elsewhere");
+    let said = again.between();
+    assert!(said.starts_with("That turn could not be taken: "), "{said}");
+    assert!(!said.contains("in use"), "{said}");
+    assert_eq!(
+        home.prompts(),
+        ["echo one", "die elsewhere", "die elsewhere"]
+    );
+    let heard = home.heard().into_iter();
+    let opens = heard.filter(|one| one["method"] == "session.open");
+    let anew = opens.filter(|one| one["params"]["carry_on"].is_null());
+    assert_eq!(anew.count(), 1);
+    std::fs::remove_file(home.told("elsewhere")).unwrap();
+    assert_eq!(again.answered("recall"), "echo one");
+    again.ends();
+
+    home.told("elsewhere");
+    let mut again = Chat::resume(&home, &chat, "echo two");
+    let anew = "This conversation could not be carried on (It is already in use.), so this is a \
+                new one.\n\ntwo";
+    assert_eq!(again.between(), anew);
+    again.ends();
+
+    std::fs::remove_file(home.told("elsewhere")).unwrap();
+    let mut again = Chat::resume(&home, &chat, "die elsewhere");
+    let said = again.between();
+    assert!(said.starts_with("That turn could not be taken: "), "{said}");
+    assert_eq!(again.answered("echo two"), anew);
+    assert_eq!(again.answered("recall"), "echo two");
+}
+
 /// Has the chat's harness go once it has answered, and waits until it has.
 fn left(home: &Home) {
     let pid = home.env.tmp.path().join(".talker/pid");
@@ -1531,7 +1570,7 @@ fn req_daemon_016_a_command_that_runs_is_no_turn() {
     let home = Home::new();
     let mut chat = Chat::start(&home, "echo one");
     chat.between();
-    chat.say("!touch began; while [ ! -e landed ]; do sleep 0.05; done");
+    chat.say("!touch began; while [ -d \"$PWD\" ] && [ ! -e landed ]; do sleep 0.05; done");
     let began = home.env.workspace.join("began");
     eventually("the command run", || began.exists().then_some(()));
 
@@ -1550,12 +1589,41 @@ fn req_daemon_016_a_command_that_runs_is_no_turn() {
     assert!(chat.answered("still here").ends_with("\nstill here"));
 }
 
+/// effects.yaml, `signal://SIGKILL` to a command given up: a `!` command goes with the host of its
+/// chat, whether that is stopped or its runner is told to go.
+#[test]
+fn a_command_that_runs_goes_with_its_host() {
+    for by_signal in [false, true] {
+        let home = Home::new();
+        let mut chat = Chat::start(&home, "echo one");
+        chat.between();
+        chat.say("!echo $$ > pid; while [ -d \"$PWD\" ]; do sleep 0.05; done");
+        let said = home.env.workspace.join("pid");
+        let command = eventually("the command run", || {
+            let said = std::fs::read_to_string(&said).ok()?;
+            said.strip_suffix('\n')?.parse::<i32>().ok()
+        });
+        if by_signal {
+            let status = chat.calls("hosts.status", json!({}));
+            let runner = status["result"]["pid"].as_i64().unwrap();
+            // SAFETY: the runner is of this test's own daemon.
+            unsafe { libc::kill(runner as i32, libc::SIGTERM) };
+        } else {
+            chat.calls("hosts.stop", json!({}));
+        }
+        eventually("the command to go", || {
+            (!common::processes::runs(command)).then_some(())
+        });
+    }
+}
+
 /// REQ-DAEMON-016: a chat begun with a `!` command has done with what it was asked only once what
 /// that printed is told, which whoever waits for it leaves after.
 #[test]
 fn req_daemon_016_a_chat_begun_with_a_command_is_done_once_it_is_told() {
     let home = Home::new();
-    let line = "!touch began; while [ ! -e landed ]; do sleep 0.05; done; echo printed";
+    let line =
+        "!touch began; while [ -d \"$PWD\" ] && [ ! -e landed ]; do sleep 0.05; done; echo printed";
     let mut chat = Chat::start(&home, line);
     let began = home.env.workspace.join("began");
     eventually("the command run", || began.exists().then_some(()));

@@ -211,7 +211,7 @@ An epic belongs to the daemon, not your script. If the script exits while the ep
 - Added a project flow and ran it with `Hmz().run(...)`.
 - Followed sessions and events with `opened` and `watch`.
 - Answered the flow's question in code with `outworlder=`.
-- Read the result, usage, and epic directory from the `Run`.
+- Read the result, usage, and epic name from the `Run`.
 - Stopped a slow run with `stop()`.
 
 ## Next

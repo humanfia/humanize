@@ -55,7 +55,7 @@ Bug Fixes, Performance, Reverts) with a full changelog link.
    one of this run's, byte for byte; then the missing ones are uploaded by trusted publishing, with
    attestations, and the run checks that PyPI holds exactly this run's files. It is one job after
    another, each package after all it depends on: `hmz-flowrt`, `hmz-coganchor`, `hmz-sdk`,
-   `hmz-tui` and `hmz-web`; then `hmz-drivers` and `hmz-cli`; then `hmz-daemon`; and last `hmz`.
+   `hmz-tui` and `hmz-web`; then `hmz-daemon` and `hmz-cli`; then `hmz-drivers`; and last `hmz`.
    From here on the version is out.
 6. **publish the release** (environment `release`, authenticated as the `humanfia-release` GitHub App): a draft release holding exactly this run's files, each checked by its
    sha256; the annotated tag `vX.Y.Z` on the commit, its message its name; and, last, the release
@@ -153,7 +153,7 @@ for package in hmz hmz-cli hmz-sdk hmz-flowrt hmz-drivers hmz-coganchor hmz-tui 
 done
 uvx twine check --strict dist/*
 uv venv /tmp/hmz-check && uv pip install --python /tmp/hmz-check --find-links dist hmz==0.0.0
-/tmp/hmz-check/bin/hmz version
+/tmp/hmz-check/bin/hmz version -v
 ```
 
 ## Yanking

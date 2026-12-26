@@ -74,7 +74,7 @@ impl Socket {
                         () = open.cancelled() => {}
                         _ = serves(stream, &token, &talk, &speaker, &*dispatch) => {}
                     }
-                    talk.hung_up(&speaker);
+                    talk.hung_up(&speaker).await;
                 });
             }
         });

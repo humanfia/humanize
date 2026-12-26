@@ -1,6 +1,6 @@
 //! Where flows and their roles are placed.
 
-use hmz_daemon::placement::{Machine, Nous, holds_agent, holds_env, place_agent, place_env};
+use hmz_daemon::placement::{Machine, Nous, holds_agent, holds_env, place_env};
 use hmz_wire::flow::{AgentRole, Amounts, EnvRole, Mode, Permission, Preset, Tool};
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -70,12 +70,10 @@ fn agent_role(harness: Option<&str>, capabilities: &[&str], tools: &[Mode]) -> A
     }
 }
 
-fn nous(spec: &str, auto: bool, is_default: bool) -> Nous {
+fn nous(spec: &str) -> Nous {
     Nous {
         spec: spec.into(),
         harness: spec.split('/').next().unwrap().into(),
-        auto,
-        is_default,
         capabilities: words(&["ForkAgentMixin"]),
         reflective: vec![Mode::Mcp, Mode::Cli],
     }
@@ -243,35 +241,20 @@ fn a_machine_given_is_taken_or_refused() {
     assert_eq!(why.kind, "ResourceUnmet");
 }
 
-/// REQ-DAEMON-011, REQ-DAEMON-012, REQ-DAEMON-013: agents are placed by the same three layers.
+/// REQ-DAEMON-011: an agent of another harness than its role is bound to, or without a mixin the role
+/// declares, is refused.
 #[test]
-fn agents_are_placed_alike() {
-    let bound = agent_role(Some("claude"), &["ForkAgentMixin"], &[]);
-    let any = AgentRole {
-        default_agent: Some("codex/gpt-5".into()),
-        ..agent_role(None, &[], &[])
+fn an_agent_that_is_not_what_its_role_declares_is_refused() {
+    let role = agent_role(Some("claude"), &["ForkAgentMixin"], &[]);
+    let said = |one: &Nous| holds_agent(&role, one).map_err(|why| why.kind);
+    let bare = Nous {
+        capabilities: vec![],
+        ..nous("claude/sonnet")
     };
-    let all = [
-        nous("claude/sonnet", false, false),
-        nous("claude/opus", true, false),
-        nous("codex/gpt-5", false, true),
-    ];
-    let spec = |role: &AgentRole, given| {
-        let found = place_agent(role, &all, given);
-        found
-            .map(|one| (one.spec, one.layer))
-            .map_err(|why| why.kind)
-    };
-    assert_eq!(spec(&bound, None), Ok(("claude/opus".into(), 2)));
-    assert_eq!(spec(&any, None), Ok(("codex/gpt-5".into(), 2)));
-    assert_eq!(spec(&bound, Some(&all[0])), Ok(("claude/sonnet".into(), 3)));
-    assert_eq!(spec(&bound, Some(&all[2])), Err("CapabilityMissing".into()));
-    let why = place_agent(&bound, &all[..1], None).unwrap_err();
-    assert_eq!(why.kind, "CapabilityMissing");
-    assert_eq!(
-        why.message,
-        "coder: no default or opt-in nous available for auto-selection"
-    );
+    let missing = Err("CapabilityMissing".to_owned());
+    assert_eq!(said(&nous("claude/sonnet")), Ok(()));
+    assert_eq!(said(&nous("codex/gpt-5")), missing);
+    assert_eq!(said(&bare), missing);
 }
 
 /// REQ-DAEMON-011: an agent whose harness takes no tool of a mode the role declares is refused.
@@ -279,7 +262,7 @@ fn agents_are_placed_alike() {
 fn an_agent_that_takes_no_such_tool_is_refused() {
     let one = |takes: &[Mode]| Nous {
         reflective: takes.to_vec(),
-        ..nous("raw/x", true, false)
+        ..nous("raw/x")
     };
     let said = |tools: &[Mode], takes: &[Mode]| {
         let held = holds_agent(&agent_role(None, &[], tools), &one(takes));
