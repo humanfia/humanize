@@ -12,7 +12,7 @@ use super::keeping::said;
 use crate::epic::{Making, events, journal};
 use crate::seam::Failure;
 use crate::seam::fake::{FakeAgent, Takes};
-use crate::seam::record::Ending;
+use crate::seam::record::{Ending, Record};
 use crate::seam::run::Outcome;
 use crate::session::lock;
 
@@ -29,7 +29,8 @@ pub fn none_is_left(bench: &Bench) {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agent_is_recorded_with_its_name_last() {
     let flow = json!({"agents": [agent("worker", json!(null))]});
-    let bench = Bench::with(flow, FakeAgent::new("Fake1", []));
+    let mut bench = Bench::with(flow, FakeAgent::new("Fake1", []));
+    bench.records = Some(Arc::new(Making(bench.places())));
     let running = bench.loads().await.unwrap();
     let ran = bench.drives(running.clone(), Wire::default(), |_| async {
         Ok(json!({"value": null}))
@@ -544,4 +545,19 @@ async fn a_failure_is_told_by_what_it_is() {
     why.own = Some(true);
     let ran = bench.runs(|_| async move { Err(why.fault("late")) });
     assert_eq!(ran.await.unwrap_err().fields["own"], Value::Bool(true));
+}
+
+/// REQ-DAEMON-037: an epic whose journal cannot be made has a record all the same, which is told
+/// of: what is done at the end of one that has a record is done of it too.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_epic_whose_journal_cannot_be_made_is_told_of() {
+    let mut bench = Bench::new(json!({"resumable": true}));
+    bench.launch.task = "unjournaled".to_owned();
+    let ran = bench.runs(|_: Wire| async { panic!("its flow is never run") });
+    let why = ran.await.unwrap_err();
+    assert!(why.message.contains("The journal of the epic"), "{why}");
+    assert!(matches!(bench.record().ended(), Some(Ending::Failed(_))));
+    let at = bench.record().path().to_string_lossy().into_owned();
+    let began = ("began".to_owned(), at);
+    assert!(bench.told.all().contains(&began));
 }
