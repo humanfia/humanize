@@ -352,7 +352,15 @@ class _Artifacts:
 
     def add(self, name: str, data: bytes) -> None:
         """Keeps one file for this run, as :meth:`hmz.flows.Artifacts.add` says."""
-        kept = base64.b64encode(data).decode("ascii")
+        why = None
+        if not isinstance(name, str):  # pyright: ignore[reportUnnecessaryIsInstance] -- a flow's value
+            why = "is a string"
+        elif any("\ud800" <= one <= "\udfff" for one in name):
+            # Half a surrogate pair, which would be told as another character.
+            why = "is made of characters that are drawn"
+        if why is not None:
+            raise FlowRuntimeError(f"{self._call.flow.ref}: an artifact's name {why}")
+        kept = base64.b64encode(bytes(data)).decode("ascii")
         asks("artifact.add", {"call": self._call.id, "name": name, "data": kept})
 
 
@@ -429,9 +437,15 @@ class Call:
 
     def progress(self, done: float, total: float | None = None) -> None:
         """Reports how far along this call is; `total` left out keeps the last one."""
-        said: dict[str, Any] = {"call": self.id, "done": number_said(done)}
-        if total is not None:
-            said["total"] = number_said(total)
+        said: dict[str, Any] = {"call": self.id}
+        try:
+            said["done"] = number_said(done)
+            if total is not None:
+                said["total"] = number_said(total)
+        except (TypeError, ValueError, OverflowError) as why:
+            # Only shown, and so nothing to fail a flow for.
+            log.warning("how far %s is was not told: %s", self.flow.ref, why)
+            return
         asks("call.progress", said)
 
     def _status(self) -> Mapping[str, Any]:
