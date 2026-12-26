@@ -905,10 +905,11 @@ fn settings_are_set_over_what_is_no_table() {
 /// takes its place.
 #[test]
 fn settings_of_the_wrong_shape_say_nothing() {
-    let mut home = home("harness_sessions = \"yes\"\nworkspaces = 3\n");
+    let said = home("harness_sessions = \"yes\"\n").does("settings.get", json!({}));
+    assert_eq!(said["harness_sessions"], json!(false));
+    let mut home = home("workspaces = 3\n");
     let here = home.here.clone();
     let said = home.does("settings.get", json!({ "workspace": here }));
-    assert_eq!(said["harness_sessions"], json!(false));
     assert_eq!(said["flows"], json!([]));
     let sent = json!({
         "workspace": here, "flow": "./f",

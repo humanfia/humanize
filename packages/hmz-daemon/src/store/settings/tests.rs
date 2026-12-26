@@ -51,7 +51,13 @@ fn a_file_made_anew_is_its_owners_alone() {
     );
     assert_eq!(held["every_epic"], Value::Null);
     assert_eq!(fs::read_to_string(&yaml).unwrap(), "every_epic: true\n");
-    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 2);
+    let there = fs::read_dir(root.path()).unwrap();
+    let mut there: Vec<_> = there.map(|one| one.unwrap().file_name()).collect();
+    there.sort();
+    assert_eq!(
+        there,
+        [".settings.toml.lock", "settings.toml", "settings.yaml"]
+    );
 }
 
 /// REQ-DAEMON-007: an environment of an earlier release is meant by the machines there were as it

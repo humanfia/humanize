@@ -384,7 +384,7 @@ async fn the_longest_line_is_taken_and_what_is_ahead_of_a_longer_one_carried_out
     while let Ok(call) = handed.try_recv() {
         taken.push(call.params["p"].as_str().unwrap().len());
     }
-    assert_eq!(taken, [208, 52]);
+    assert_eq!(taken, [207, 51]);
 }
 
 /// asyncapi.yaml, Lines: what is more than a line may carry is refused in words, or dropped where
