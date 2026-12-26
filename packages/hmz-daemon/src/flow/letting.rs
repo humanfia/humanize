@@ -21,10 +21,30 @@ impl Epic {
                 }
             }
             releases(at.lets_go()).await;
+            lock(&at.live).cleaned = true;
+            at.moved.notify_waiters();
             match &at.parent {
                 Some(above) if above.flow.is_some() => at = above.clone(),
                 _ => return,
             }
+        }
+    }
+
+    /// Waits for what a call that is over made to be gone, where the calls under it are over
+    /// too: the last of them may still be letting go of its own, and then of this one's.
+    pub async fn cleaned(&self, call: &Arc<Call>) {
+        let under = |one: &Arc<Call>| one.around().any(|above| std::ptr::eq(above, &**call));
+        if self.going().iter().any(under) {
+            return;
+        }
+        loop {
+            let moved = call.moved.notified();
+            tokio::pin!(moved);
+            moved.as_mut().enable();
+            if lock(&call.live).cleaned {
+                return;
+            }
+            moved.await;
         }
     }
 

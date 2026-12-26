@@ -78,6 +78,8 @@ pub struct Live {
     pub going: usize,
     /// Whether what it made was let go of.
     pub released: bool,
+    /// Whether that is done.
+    pub cleaned: bool,
     /// How many turns are under way, its own and those of every call under it.
     pub turns: usize,
     /// Whether its deadline stopped it.

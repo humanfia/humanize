@@ -467,6 +467,7 @@ async fn a_hook_that_does_not_return_is_given_up_after_fifteen_minutes() {
         wire.takes("rpc.cancel").await;
         assert_eq!(wire.taken("rpc.cancel").len(), 1);
         assert!(!stops.is_finished());
+        stops.abort();
         Ok(json!({"value": null}))
     });
     ran.await.unwrap();

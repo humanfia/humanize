@@ -98,7 +98,7 @@ async fn flows_called_too_deep_are_refused() {
 async fn a_callee_is_handed_no_more_than_its_caller_holds() {
     let bench = Bench::with(
         json!({
-            "agents": [agent("worker", json!(null)), agent("extra", json!({"required": false}))],
+            "agents": [agent("worker", json!(null))],
             "envs": [env("here", &["ShellEnvMixin"], json!({"local": true}))],
         }),
         FakeAgent::serving("Fake1", &["steering"], []),
@@ -137,7 +137,10 @@ async fn a_callee_is_handed_no_more_than_its_caller_holds() {
             refused(one.clone(), json!({"agents": {"a": here}})).await.0,
             "RequirementError"
         );
-        let many = json!({"agents": [agent("a", json!({"multiple": true}))]});
+        let many = json!({"agents": [
+            agent("a", json!({"multiple": true})),
+            agent("extra", json!({"required": false})),
+        ]});
         assert_eq!(
             refused(many.clone(), given.clone()).await,
             is(
@@ -164,7 +167,7 @@ async fn a_callee_is_handed_no_more_than_its_caller_holds() {
         );
         assert_ne!(handed[0]["agent"], handed[1]["agent"]);
         // A role left out that need not be filled is not there.
-        assert!(top["agents"].get("extra").is_none());
+        assert!(sub["agents"].get("extra").is_none());
         // What one call was handed is no other's to use once it is over.
         wire.ends(&sub, true).await?;
         let session = json!({"agent": handed[0]["agent"]});
@@ -197,11 +200,19 @@ async fn what_a_call_made_goes_once_every_call_under_it_is_over() {
         let sub = json!({"envs": [env("e", &["ShellEnvMixin"], json!({}))]});
         let given = json!({"envs": {"e": clone["env"]}});
         let sub = wire.call("call.begin", begins(&top, sub, given)).await?;
-        wire.ends(&top, true).await?;
+        let works = "touch begun; while test ! -e go; do sleep 0.02; done";
+        let works = json!({"env": sub["envs"]["e"]["env"], "argv": ["/bin/sh", "-c", works]});
+        let at = std::path::PathBuf::from(clone["workdir"].as_str().unwrap());
         let gone = "destroyed temp_clone copy".to_owned();
-        assert!(!envs.log().contains(&gone));
-        let exec = json!({"env": sub["envs"]["e"]["env"], "argv": ["true"]});
-        assert_eq!(wire.call("env.exec", exec).await?["returncode"], 0);
+        let (worked, ()) = tokio::join!(wire.call("env.exec", works), async {
+            while !at.join("begun").exists() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            wire.ends(&top, true).await.unwrap();
+            assert!(!envs.log().contains(&gone));
+            std::fs::write(at.join("go"), "").unwrap();
+        });
+        assert_eq!(worked?["returncode"], 0);
         let late = json!({"env": top["envs"]["one"]["env"], "argv": ["true"]});
         let why = wire.call("env.exec", late).await.unwrap_err();
         assert_eq!(why.kind(), "FlowCancelled");

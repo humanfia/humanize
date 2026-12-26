@@ -389,7 +389,11 @@ proptest! {
             bench.launch.flow_env = Some("base".into());
             lock(&bench.envs.capabilities).clone_from(&serves);
             lock(&bench.envs.hardware).cpus = cpus.1;
-            let met = needs.iter().all(|one| serves.contains(one)) && cpus.0 <= cpus.1;
+            // What copies a directory makes one in it too.
+            let makes = ["TemporaryClonedDirEnvMixin", "ScratchDirEnvMixin"];
+            let subdir = serves.iter().any(|one| makes.contains(one));
+            let has = |one: &&str| serves.contains(one) || (subdir && *one == "SubdirEnvMixin");
+            let met = needs.iter().all(has) && cpus.0 <= cpus.1;
             assert_eq!(bench.loads().await.is_ok(), met, "{needs:?} of {serves:?}, {cpus:?}");
         });
     }

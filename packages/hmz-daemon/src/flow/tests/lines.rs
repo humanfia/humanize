@@ -151,6 +151,7 @@ async fn a_line_too_long_closes_its_connection_and_a_blob_carries_what_no_line_d
         let read = wire.call("env.read", read).await?;
         assert_eq!(read["data"]["$blob"]["size"], 200_000);
         assert_eq!(read["data"]["$blob"]["sha256"], json!(sha256));
+        wire.call("blob.close", json!({"blob": blob})).await?;
         let why = wire.call("blob.read", json!({"blob": blob, "offset": 0, "length": 1}));
         assert_eq!(why.await.unwrap_err().kind(), "NotFound");
         Ok(json!({"value": "y".repeat(100)}))
@@ -233,7 +234,8 @@ async fn redeems(
                 .unwrap(),
         );
     }
-    String::from_utf8(whole).unwrap()
+    // Of a place the contract states no shape of, it is the JSON of what was there.
+    serde_json::from_slice(&whole).unwrap()
 }
 
 proptest! {

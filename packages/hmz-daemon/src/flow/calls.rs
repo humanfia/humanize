@@ -49,7 +49,10 @@ impl Epic {
         self.closes_out(&call, said.ok);
         self.changed();
         let (me, ended) = (self.own(), call.clone());
-        let releasing = self.reaps(async move { me.over(&ended).await });
+        let releasing = self.reaps(async move {
+            me.over(&ended).await;
+            me.cleaned(&ended).await;
+        });
         tokio::select! {
             _ = releasing => {}
             () = self.parts.clock.sleep(REAP) => {

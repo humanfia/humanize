@@ -482,6 +482,7 @@ impl Wire {
         let (mut runs, mut cancels) = (Some(runs), Some(cancels));
         let mut line = self.connects(None).await;
         let mut running = Value::Null;
+        let mut unanswered: Vec<Value> = Vec::new();
         let protocol = lock(&self.0.protocol).clone();
         let protocol = Some(protocol).filter(|one| !one.is_empty());
         let mut said = json!({"protocol": protocol.as_deref().unwrap_or("1"), "wait": 25});
@@ -505,6 +506,9 @@ impl Wire {
                 if method == "rpc.cancel" && params["id"] == running {
                     cancels.take().map(|one| one.send(()));
                 }
+                if method == "rpc.cancel" && unanswered.contains(&params["id"]) {
+                    self.done(&params["id"], Err(Fault::cancelled())).await;
+                }
                 if call.get("id").is_none() {
                     continue;
                 }
@@ -515,8 +519,9 @@ impl Wire {
                     let params = &params["params"];
                     (method == "flow.params").then(|| Ok(json!({"params": params})))
                 });
-                if let Some(answer) = answer {
-                    self.done(&call["id"], answer).await;
+                match answer {
+                    Some(answer) => self.done(&call["id"], answer).await,
+                    None => unanswered.push(call["id"].clone()),
                 }
             }
             if taken["stop"] == true {

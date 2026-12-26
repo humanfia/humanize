@@ -100,7 +100,7 @@ async fn a_flow_that_is_not_resumable_keeps_no_state() {
     let top = bench.launch.spec.clone();
     let ran = bench.runs(|wire: Wire| async move {
         let call = wire.begins(&top).await?;
-        assert!(call.get("state").is_none());
+        assert!(call["state"].is_null());
         let set = json!({"call": call["call"], "key": "n", "value": "3"});
         let why = wire.call("state.set", set).await.unwrap_err();
         assert_eq!(
