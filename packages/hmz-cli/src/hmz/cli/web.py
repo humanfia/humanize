@@ -310,6 +310,10 @@ def web(argv: list[str]) -> int:
         # An interrupt before its handler was put in place, or after it was taken away:
         # nothing is left to unwind.
         return 0
+    except BrokenPipeError as why:
+        # Of what this prints its address to: a controller not reached is told of otherwise.
+        print(f"hmz web: the web interface cannot be served: {why}", file=sys.stderr)
+        return REFUSED
     except ConnectionError as why:
         if why.errno == errno.EADDRINUSE:
             print(f"hmz web: {why}", file=sys.stderr)

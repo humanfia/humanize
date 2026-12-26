@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import sys
 import types
@@ -333,6 +334,27 @@ def test_web_where_the_page_is_not_installed_says_what_to_install(
     with pytest.raises(SystemExit) as ended:
         main(["web", "--help"])
     assert ended.value.code == 0
+
+
+def test_an_address_nobody_reads_is_no_controller_that_cannot_be_reached(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """hmz-web(1): 3 only where the controller "could not be reached or started"."""
+
+    def serve(*, shown: Callable[[str], None], **_: object) -> None:
+        shown("http://127.0.0.1:7777/")
+
+    page = mock.Mock(serve=serve)
+    monkeypatch.setattr("hmz.cli.web._page", lambda: page)
+    broken = BrokenPipeError(errno.EPIPE, "Broken pipe")
+    unread = mock.Mock(write=mock.Mock(side_effect=broken))
+    monkeypatch.setattr(sys, "stdout", unread)
+
+    assert main(["web", "--no-open"]) == 1
+    said = capsys.readouterr().err
+    assert said == (
+        "hmz web: the web interface cannot be served: [Errno 32] Broken pipe\n"
+    )
 
 
 def test_a_clock_is_up_while_the_runs_are_reached_and_down_before_the_interface(
