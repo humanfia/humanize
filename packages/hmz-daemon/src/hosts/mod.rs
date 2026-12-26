@@ -6,271 +6,48 @@
 //! opens is a frontend this daemon attaches to the host for it, whose messages come back up the
 //! link tagged with the subscription.
 
+mod attempts;
+mod figures;
+mod following;
+mod hosted;
 mod starting;
+mod stopping;
 mod subscription;
+#[cfg(test)]
+mod tests;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use hmz_wire::peer::CallError;
-use hmz_wire::{Call, Peer};
-use serde_json::{Map, Value, json};
+use futures_util::future::join_all;
+use serde_json::Value;
 use tokio::sync::{oneshot, watch};
 use tokio::time::Instant;
 
 use crate::places::Places;
 use crate::rpc::RpcError;
+use crate::seam::reach::Prices;
 use crate::session::{Session, lock};
 
+use figures::Figures;
+use hosted::ANSWERING;
+
+pub use attempts::{Handing, checked};
+pub use following::{Conversations, Settling};
+pub use hosted::{CLOSED, Hosted};
 pub use starting::{holding, recorded};
 pub use subscription::Subscription;
 
 /// How long a daemon coming up waits for the runners left running to dial it again.
 const REDIALLING: Duration = Duration::from_secs(3);
-/// How long a host is given to say how it stands before it is answered for.
-const ANSWERING: Duration = Duration::from_secs(5);
-/// How long a host told to close is given before its runner is terminated, and then killed.
-const FORCING: Duration = Duration::from_secs(20);
 /// How many hosts that went are kept as they last stood, where nobody asks.
 const LEFT: usize = 200;
 
-/// What a host that is going, or has gone, refuses what it is asked with.
-pub const CLOSED: &str = "this host has closed";
 const WENT_AWAY: &str = "the host went away";
 
 pub type Key = (String, String);
-
-/// One host this daemon took on, reached down its link.
-pub struct Hosted {
-    pub workspace: String,
-    pub slot: String,
-    /// What it said of itself: `pid`, `workspace`, `started`, `slot`, `kind`, `protocol`.
-    pub said: Map<String, Value>,
-    pub peer: Peer,
-    /// Whether its runner is of an earlier release than this daemon.
-    pub older: bool,
-    /// The record of its runner, whose `pid` is what ends it by force.
-    pub record: PathBuf,
-    /// How it stood as it went, as it said last of all.
-    last: OnceLock<Value>,
-    let_go: OnceLock<()>,
-    subs: Mutex<HashMap<String, Arc<Subscription>>>,
-}
-
-impl Hosted {
-    fn keyed(&self, keys: &[&str]) -> Map<String, Value> {
-        keys.iter()
-            .map(|key| {
-                let said = self.said.get(*key).cloned().unwrap_or(Value::Null);
-                ((*key).to_owned(), said)
-            })
-            .collect()
-    }
-
-    /// Its entry in `hosts.list`.
-    pub fn listed(&self) -> Value {
-        Value::Object(self.keyed(&["pid", "workspace", "started", "slot"]))
-    }
-
-    /// Its host-process keys.
-    pub fn keys(&self) -> Map<String, Value> {
-        self.keyed(&["pid", "workspace", "started", "kind", "protocol"])
-    }
-
-    pub fn key(&self) -> Key {
-        (self.workspace.clone(), self.slot.clone())
-    }
-
-    /// Takes one message the host sent up its link, for the subscription it names.
-    pub fn told(&self, mut call: Call) {
-        match call.method.as_str() {
-            "went" => {
-                let last = std::mem::take(&mut call.params);
-                let _ = self.last.set(Value::Object(last));
-            }
-            "told" => {
-                let tag = call.params.get("tag").and_then(Value::as_str);
-                let sub = tag.and_then(|tag| lock(&self.subs).get(tag).cloned());
-                if let (Some(sub), Some(message @ Value::Object(_))) =
-                    (sub, call.params.remove("message"))
-                {
-                    sub.told(message);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// Attaches one frontend for a subscription, and keeps its client id there.
-    pub async fn attach(
-        &self,
-        sub: &Arc<Subscription>,
-        replay: bool,
-        since: Option<&Value>,
-        user: &str,
-    ) -> Result<(), RpcError> {
-        lock(&self.subs).insert(sub.tag.clone(), sub.clone());
-        let (name, kind) = (sub.session.name(), sub.session.kind());
-        let name = if name.is_empty() {
-            format!("{user}@{kind}")
-        } else {
-            name.to_owned()
-        };
-        let said = json!({
-            "tag": sub.tag, "name": name, "kind": kind, "replay": replay, "since": since,
-        });
-        match self.call("attach", said).await {
-            Ok(said) => {
-                sub.is_client(said["client"].as_str().unwrap_or(""));
-                Ok(())
-            }
-            Err(why) => {
-                self.forget(sub);
-                Err(why)
-            }
-        }
-    }
-
-    /// Asks the host what one frontend asked: what it answered, or what it refused it with.
-    pub async fn ask(&self, client: &str, said: Map<String, Value>) -> Result<Value, RpcError> {
-        accepted(
-            self.call("ask", json!({"client": client, "said": said}))
-                .await?,
-        )
-    }
-
-    /// Asks the chat held there what `chat.*` asks.
-    pub async fn chat(&self, said: Value) -> Result<Value, RpcError> {
-        if said["do"] == "start" {
-            self.starts()?;
-        }
-        accepted(self.call("chat", json!({ "said": said })).await?)
-    }
-
-    /// Asks the host for one `hosts.env.*`, attaching nobody.
-    pub async fn env(&self, said: Map<String, Value>) -> Result<Value, RpcError> {
-        accepted(self.call("env", json!({ "said": said })).await?)
-    }
-
-    /// Refuses a new run on a runner of an earlier release, leaving what it runs alone.
-    pub fn starts(&self) -> Result<(), RpcError> {
-        if !self.older {
-            return Ok(());
-        }
-        let quoted = |one: &str| format!("'{}'", one.replace('\'', r"'\''"));
-        let mut stop = format!("hmz host stop -w {}", quoted(&self.workspace));
-        if !self.slot.is_empty() {
-            stop.push_str(&format!(" --slot {}", self.slot));
-        }
-        Err(RpcError::conflict(format!(
-            "The host (pid {}) runs an earlier release of hmz, so once its runs end, run \
-             `{stop}` on the daemon's machine and retry.",
-            self.said["pid"]
-        )))
-    }
-
-    /// Lets one frontend go, without waiting on the host.
-    pub fn detach(self: &Arc<Self>, client: &str) {
-        let (hosted, said) = (self.clone(), json!({ "client": client }));
-        tokio::spawn(async move {
-            let _ = tokio::time::timeout(ANSWERING, hosted.call("detach", said)).await;
-        });
-    }
-
-    /// How the host stands, or what is known of it where it will not say.
-    pub async fn status(&self) -> Value {
-        let said = tokio::time::timeout(ANSWERING, self.call("status", json!({}))).await;
-        if let Ok(Ok(said @ Value::Object(_))) = said {
-            return said;
-        }
-        let mut said = self.keys();
-        said.insert("slot".into(), json!(self.slot));
-        said.insert("attached".into(), json!(0));
-        said.insert("flows".into(), json!([]));
-        said.insert("calls".into(), json!([]));
-        Value::Object(said)
-    }
-
-    /// Lets every frontend go, and answers how many.
-    pub async fn detach_all(&self) -> u64 {
-        let said = tokio::time::timeout(ANSWERING, self.call("detach_all", json!({}))).await;
-        match said {
-            Ok(Ok(said)) => said["let_go"].as_u64().unwrap_or(0),
-            _ => 0,
-        }
-    }
-
-    /// Closes the host, which then goes: by force, where it has not within a while.
-    pub fn stop(self: &Arc<Self>) {
-        let _ = self.peer.notify("close", json!({}));
-        let hosted = self.clone();
-        tokio::spawn(async move {
-            if tokio::time::timeout(FORCING, hosted.peer.closed())
-                .await
-                .is_ok()
-            {
-                return;
-            }
-            for how in [libc::SIGTERM, libc::SIGKILL] {
-                let pid = starting::recorded(&hosted.record)["pid"].as_i64();
-                let Some(pid) = pid.filter(|_| starting::running(&hosted.record)) else {
-                    return;
-                };
-                starting::signal(pid as i32, how);
-                let until = Instant::now() + FORCING;
-                while Instant::now() < until && starting::running(&hosted.record) {
-                    tokio::time::sleep(Duration::from_millis(200)).await;
-                }
-            }
-        });
-    }
-
-    fn forget(&self, sub: &Subscription) {
-        let mut subs = lock(&self.subs);
-        if subs.get(&sub.tag).is_some_and(|one| one.is(sub)) {
-            subs.remove(&sub.tag);
-        }
-    }
-
-    async fn call(&self, method: &str, params: Value) -> Result<Value, RpcError> {
-        self.peer
-            .call(method, params)
-            .await
-            .map_err(|why| match why {
-                // It never went, so it was never carried out.
-                CallError::Unsent => RpcError::conflict(CLOSED),
-                // It may have been carried out, which is said apart.
-                CallError::Closed => RpcError::with_data(409, CLOSED, json!({"lost": true})),
-                CallError::Refused(why) => RpcError::conflict(
-                    why.message
-                        .strip_prefix("Something went wrong here: ")
-                        .unwrap_or(&why.message),
-                ),
-            })
-    }
-}
-
-/// What a host answered without its `ok`; refused with the code and data it says, 409 without.
-fn accepted(answer: Value) -> Result<Value, RpcError> {
-    let Value::Object(mut answer) = answer else {
-        return Err(RpcError::conflict("no answer"));
-    };
-    if answer.shift_remove("ok") == Some(json!(true)) {
-        return Ok(Value::Object(answer));
-    }
-    Err(RpcError {
-        code: answer.get("code").and_then(Value::as_i64).unwrap_or(409),
-        message: answer
-            .get("why")
-            .and_then(Value::as_str)
-            .filter(|why| !why.is_empty())
-            .unwrap_or("refused")
-            .to_owned(),
-        data: answer.remove("data").filter(Value::is_object),
-    })
-}
 
 type Started = watch::Receiver<Option<Result<Arc<Hosted>, RpcError>>>;
 
@@ -297,6 +74,14 @@ struct State {
 pub struct Hosts {
     places: Places,
     state: Mutex<State>,
+    ai: OnceLock<Arc<dyn Conversations>>,
+    settling: OnceLock<Arc<dyn Settling>>,
+    prices: OnceLock<Arc<dyn Prices>>,
+}
+
+/// How each of some hosts stands, all asked at once.
+pub async fn stand(hosts: &[Arc<Hosted>]) -> Vec<Value> {
+    join_all(hosts.iter().map(|one| one.status())).await
 }
 
 impl Hosts {
@@ -304,7 +89,26 @@ impl Hosts {
         Arc::new(Self {
             places,
             state: Mutex::default(),
+            ai: OnceLock::new(),
+            settling: OnceLock::new(),
+            prices: OnceLock::new(),
         })
+    }
+
+    /// Has the hosts of Ai-chan's conversations started and followed by this: until it is said,
+    /// there is no such conversation.
+    pub fn converses(&self, ai: Arc<dyn Conversations>) {
+        let _ = self.ai.set(ai);
+    }
+
+    /// Has what a dead runner left settled by this: until it is said, its record is kept.
+    pub fn settled_by(&self, settling: Arc<dyn Settling>) {
+        let _ = self.settling.set(settling);
+    }
+
+    /// Has what epics spent priced by this in their figures: until it is said, nobody prices it.
+    pub fn priced_by(&self, prices: Arc<dyn Prices>) {
+        let _ = self.prices.set(prices);
     }
 
     pub fn listed(&self) -> Vec<Arc<Hosted>> {
@@ -356,6 +160,11 @@ impl Hosts {
             if let Some(held) = state.find(workspace, &slot) {
                 return Ok(held.clone());
             }
+            if slot.starts_with("ai:") && self.ai.get().is_none() {
+                return Err(RpcError::not_found(format!(
+                    "There is no Ai-chan conversation {slot}."
+                )));
+            }
             if state.gone.contains(&key) {
                 return Err(RpcError::conflict(if slot.starts_with("chat:") {
                     "This chat has folded away."
@@ -370,8 +179,7 @@ impl Hosts {
                 state.starting.insert(key.clone(), starting.clone());
                 let hosts = self.clone();
                 tokio::spawn(async move {
-                    let said = hosts.starts(&key.0, &key.1).await;
-                    let _ = settles.send(Some(hosts.started(&key, said)));
+                    let _ = settles.send(Some(hosts.comes_up(&key).await));
                 });
                 starting
             }
@@ -380,6 +188,37 @@ impl Hosts {
         said.map_err(|_| RpcError::internal("the host's start was given up"))?
             .clone()
             .expect("waited for")
+    }
+
+    /// Starts the host of a slot, and its conversation where it is Ai-chan's.
+    async fn comes_up(&self, key: &Key) -> Result<Arc<Hosted>, RpcError> {
+        let Some(ai) = self.ai.get().filter(|_| key.1.starts_with("ai:")) else {
+            let said = self.starts(&key.0, &key.1, Vec::new()).await;
+            return self.started(key, said);
+        };
+        let said = match ai.before(&key.0, &key.1).await {
+            Ok(env) => self.starts(&key.0, &key.1, env).await,
+            Err(why) => Err(why.into()),
+        };
+        if said.is_err() {
+            ai.went(&key.1);
+        }
+        let hosted = self.started(key, said)?;
+        // An older runner that dialled meanwhile holds its conversation still.
+        let talks = if hosted.older {
+            ai.again(&hosted).await
+        } else {
+            ai.after(&hosted).await
+        };
+        let Err(why) = talks else {
+            return Ok(hosted);
+        };
+        if !hosted.older {
+            hosted.stop();
+        }
+        Err(why
+            .downcast::<RpcError>()
+            .unwrap_or_else(|why| RpcError::conflict(format!("Ai-chan could not start: {why}"))))
     }
 
     /// Settles what those waiting on a start are answered.
@@ -410,31 +249,11 @@ impl Hosts {
 
     /// Takes on the runner a session is of, which said `runners.hello`: handed to whoever
     /// started it, or held from now on where nobody waits for it.
-    pub fn hello(&self, session: &Session, said: &Value) -> Result<(), RpcError> {
-        let text = |name: &str| said[name].as_str().unwrap_or("").to_owned();
-        let (workspace, slot) = (text("workspace"), text("slot"));
-        let own = semver::Version::parse(env!("CARGO_PKG_VERSION")).ok();
-        let theirs = semver::Version::parse(&text("version")).ok();
+    pub fn hello(self: &Arc<Self>, session: &Session, said: &Value) -> Result<(), RpcError> {
         let Some(peer) = session.peer().cloned() else {
             return Err(RpcError::conflict(CLOSED));
         };
-        let hosted = Arc::new(Hosted {
-            said: json!({
-                "pid": said["pid"], "workspace": workspace, "started": said["started"],
-                "slot": slot, "kind": "host", "protocol": said["protocol"],
-            })
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
-            record: self.places.host_record(&workspace, &slot),
-            older: theirs.is_none() || theirs < own,
-            workspace,
-            slot,
-            peer,
-            last: OnceLock::new(),
-            let_go: OnceLock::new(),
-            subs: Mutex::default(),
-        });
+        let hosted = Arc::new(Hosted::new(&self.places, peer, said));
         let mut state = lock(&self.state);
         if let Some(held) = state.find(&hosted.workspace, &hosted.slot)
             && !held.peer.is_closed()
@@ -456,7 +275,15 @@ impl Hosts {
             None => hosted,
         };
         state.gone.remove(&hosted.key());
-        state.held.push(hosted);
+        state.held.push(hosted.clone());
+        drop(state);
+        if let Some(ai) = self.ai.get().filter(|_| hosted.is_ai()).cloned() {
+            tokio::spawn(async move {
+                if let Err(why) = ai.again(&hosted).await {
+                    eprintln!("hmz-daemon: {} is not followed: {why:#}", hosted.slot);
+                }
+            });
+        }
         Ok(())
     }
 
@@ -465,24 +292,28 @@ impl Hosts {
         if hosted.let_go.set(()).is_err() {
             return;
         }
-        let releasing = {
+        let (mine, releasing) = {
             let mut state = lock(&self.state);
             let before = state.held.len();
             state.held.retain(|one| !Arc::ptr_eq(one, hosted));
-            if state.held.len() < before {
+            let mine = state.held.len() < before;
+            if mine {
                 if let Some(last) = hosted.last.get() {
                     state.left.push_back((hosted.key(), last.clone()));
                     if state.left.len() > LEFT {
                         state.left.pop_front();
                     }
                 }
-                if !hosted.slot.is_empty() && !hosted.slot.starts_with("ai:") {
+                if !hosted.slot.is_empty() && !hosted.is_ai() {
                     state.gone.insert(hosted.key());
                 }
             }
             state.since = Some(Instant::now());
-            state.releasing
+            (mine, state.releasing)
         };
+        if let Some(ai) = self.ai.get().filter(|_| mine && hosted.is_ai()) {
+            ai.went(&hosted.slot);
+        }
         let subs: Vec<_> = lock(&hosted.subs).values().cloned().collect();
         for sub in subs {
             sub.ends(WENT_AWAY, false);
@@ -491,6 +322,24 @@ impl Hosts {
             let (hosts, hosted) = (self.clone(), hosted.clone());
             tokio::spawn(async move { hosts.outlasts(&hosted).await });
         }
+    }
+
+    /// Whether a host that says it has closed goes, as its link closes, within a while.
+    pub async fn outwaited(&self, hosted: &Arc<Hosted>) -> bool {
+        let held = || self.listed().iter().any(|one| Arc::ptr_eq(one, hosted));
+        let until = Instant::now() + ANSWERING;
+        while held() {
+            if Instant::now() > until {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        true
+    }
+
+    /// The figures of a frontend that asked for them.
+    fn figures(&self) -> Figures {
+        Figures::new(self.prices.get().cloned())
     }
 
     /// Lets go of every host, as this daemon goes, leaving each running for the next one.
@@ -504,60 +353,6 @@ impl Hosts {
             one.peer.close();
         }
     }
-
-    /// Reserves a start of an epic of a workspace for the subscription that is to ask it: from
-    /// now until the host answered that start, or the subscription ended before asking it.
-    pub fn reserve(
-        self: &Arc<Self>,
-        workspace: &str,
-        attempt: &str,
-        sub: &Arc<Subscription>,
-    ) -> Result<(), RpcError> {
-        let key = (workspace.to_owned(), attempt.to_owned());
-        let (hosts, held, mine) = (self.clone(), key.clone(), sub.clone());
-        sub.holding(
-            || {
-                let mut state = lock(&self.state);
-                if state.attempts.contains_key(&key) {
-                    let why = format!("{attempt} is starting already.");
-                    return Err(RpcError::conflict(why));
-                }
-                state.attempts.insert(key.clone(), (mine.clone(), false));
-                Ok(())
-            },
-            Box::new(move || {
-                let mut state = lock(&hosts.state);
-                if state.attempts.get(&held).is_some_and(|one| !one.1) {
-                    state.attempts.remove(&held);
-                }
-            }),
-        )
-    }
-
-    /// Whether a start of that name is reserved here.
-    pub fn attempted(&self, workspace: &str, attempt: &str) -> bool {
-        let key = (workspace.to_owned(), attempt.to_owned());
-        lock(&self.state).attempts.contains_key(&key)
-    }
-
-    /// Holds a reserved start while its subscription hands it to the host.
-    pub fn handing(
-        self: &Arc<Self>,
-        workspace: &str,
-        attempt: &str,
-        sub: &Subscription,
-    ) -> Result<Handing, RpcError> {
-        let key = (workspace.to_owned(), attempt.to_owned());
-        let mut state = lock(&self.state);
-        match state.attempts.get_mut(&key) {
-            Some(held) if held.0.is(sub) => held.1 = true,
-            _ => {
-                let why = format!("{attempt} is no start this frontend reserved.");
-                return Err(RpcError::conflict(why));
-            }
-        }
-        Ok(Handing(self.clone(), key))
-    }
 }
 
 impl State {
@@ -565,14 +360,5 @@ impl State {
         self.held
             .iter()
             .find(|one| one.workspace == workspace && one.slot == slot)
-    }
-}
-
-/// A reserved start being handed to its host, let go of as this is dropped.
-pub struct Handing(Arc<Hosts>, Key);
-
-impl Drop for Handing {
-    fn drop(&mut self) {
-        lock(&self.0.state).attempts.remove(&self.1);
     }
 }

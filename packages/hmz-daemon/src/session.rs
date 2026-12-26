@@ -20,6 +20,7 @@ use hmz_wire::{Call, Peer, PeerConfig, Serve};
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
 
 use crate::api::{Ask, DaemonApp, Handler, served};
 use crate::hosts::{Hosted, Subscription};
@@ -245,12 +246,14 @@ impl Session {
 
     /// Carries a call out and answers it: whether it was carried out, rather than refused.
     async fn answers(self: &Arc<Self>, app: Arc<DaemonApp>, does: Handler, call: Call) -> bool {
+        let answered = CancellationToken::new();
         let ask = Ask {
             app: app.clone(),
             session: self.clone(),
             method: call.method.clone(),
             params: Value::Object(call.params.clone()),
             cancelled: call.cancelled.clone(),
+            answered: answered.clone(),
         };
         let writes = catalog()
             .methods
@@ -284,6 +287,7 @@ impl Session {
             .flatten();
         let done = outcome.is_ok();
         call.settled(outcome.map_err(Into::into));
+        answered.cancel();
         if let Some(sub) = opens.and_then(|sub| lock(&self.subs).get(&sub).cloned()) {
             sub.opened();
         }
