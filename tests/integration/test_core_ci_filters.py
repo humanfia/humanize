@@ -411,6 +411,54 @@ def test_every_package_and_topic_belongs_to_pr_inventory() -> None:
     assert sorted(topics) == sorted(TOPICS)
 
 
+def test_only_the_checks_that_run_the_debug_binaries_wait_for_them() -> None:
+    jobs = yaml.safe_load(PR_CHECK.read_text())["jobs"]
+    assert list(jobs) == ["dispatch", "debug-bins", "run", "run-built", "merge-ready"]
+    assert jobs["run"]["needs"] == "dispatch"
+    assert jobs["debug-bins"]["needs"] == "dispatch"
+    assert jobs["run-built"]["needs"] == ["dispatch", "debug-bins"]
+
+    def matrix(job: str) -> str:
+        return jobs[job]["strategy"]["matrix"]["include"]
+
+    # Every other key of the two is one: no check is told apart by which of them it is in.
+    apart = {"needs", "strategy"}
+    run, built = (
+        {key: value for key, value in jobs[job].items() if key not in apart}
+        for job in ("run", "run-built")
+    )
+    assert run == built
+    assert run["name"] == "${{ matrix.id }}"
+    assert matrix("run") == "${{ fromJSON(needs.dispatch.outputs.matrix) }}"
+    assert matrix("run-built") == "${{ fromJSON(needs.dispatch.outputs.built_matrix) }}"
+
+    plan = next(s for s in jobs["dispatch"]["steps"] if s.get("id") == "plan")["run"]
+    whole = r'"matrix=\($matrix | map(select(.needs_debug_bins | not)) | tojson)"'
+    assert whole in plan
+    assert (
+        r'"built_matrix=\($matrix | map(select(.needs_debug_bins)) | tojson)"' in plan
+    )
+    # A change to any of them runs every check.
+    for job in ('.jobs["debug-bins"]', ".jobs.run", '.jobs["run-built"]'):
+        assert f"same '{job}'" in plan
+
+
+def test_no_check_is_merged_without() -> None:
+    jobs = yaml.safe_load(PR_CHECK.read_text())["jobs"]
+    gate = jobs["merge-ready"]
+    assert gate["if"] == "always()"
+    assert set(gate["needs"]) == set(jobs) - {"merge-ready"}
+    skips = gate["steps"][0]["with"]["allowed-skips"]
+    # One skipped as what it waits for failed is no check that passed.
+    assert skips == (
+        "${{ needs.dispatch.outputs.debug_bins == 'false'"
+        " && 'debug-bins, run-built' || '' }}"
+    )
+    assert jobs["debug-bins"]["if"] == (
+        "${{ needs.dispatch.outputs.debug_bins == 'true' }}"
+    )
+
+
 def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
     workflow = yaml.safe_load(FULL_CHECK.read_text())
     assert list(workflow["jobs"].keys()) == ["dispatch", "run", "analyze"]

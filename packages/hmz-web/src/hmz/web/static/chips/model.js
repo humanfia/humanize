@@ -14,7 +14,7 @@ import { hash } from '../api.js'
 import { chipNamed } from '../desk.js'
 import { fill, h, icon } from '../dom.js'
 import { t } from '../i18n.js'
-import { effortName, harnessName, modelName } from '../names.js'
+import { effortName, harnessName, modelName, naming } from '../names.js'
 import { agentChoice, anyCli, harnessed, offeredTo, readFor, virtualNous } from '../pickers.js'
 import { choice, menu, section } from '../shell.js'
 import { agentLabel, modelsNamed, nousSaid, parted, spelled } from './agent.js'
@@ -420,6 +420,7 @@ export function modelFact({ of, fresh, set = null, failed = () => {}, sure = () 
     },
     { align: 'end', up: true, label: t('Nous') },
   )
+  naming(button, () => say(made, now()))
   again()
   return { node, again }
 }

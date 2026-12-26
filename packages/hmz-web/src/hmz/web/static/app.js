@@ -263,6 +263,13 @@ async function routing(mine) {
   if (same) {
     // What the view called itself while the dialog was over it.
     if (renaming) renamed(renaming)
+    // Asked for again without the query it put in the address -- its folder -- it stands as it is,
+    // and so says it again.
+    else if (stayed && key !== stayed) {
+      history.replaceState(history.state, '', hash(`/${parts.map(encodeURIComponent).join('/')}${stayed.slice(stayed.indexOf('?'))}`))
+      routedTo = location.hash
+      behind = location.hash.slice(1)
+    }
     return
   }
   renaming = ''
