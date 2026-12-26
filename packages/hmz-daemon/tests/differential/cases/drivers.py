@@ -105,7 +105,7 @@ def harness(on: Side) -> None:
     client.call("harnessdrivers.remove", id="one")
 
 
-@case(drives=True, due="the driver host, which says what a harness's profile is")
+@case(drives=True)
 def skills(on: Side) -> None:
     on.settings('[clis]\nmine = ["mine", "--acp"]\nclaude = ["x"]\nbad = "x"\n')
     on.program("claude", "")
