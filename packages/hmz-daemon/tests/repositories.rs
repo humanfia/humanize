@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -182,7 +183,10 @@ impl Home {
     }
 
     fn starts(&self) -> (DaemonGuard, RpcClient) {
-        let mut command = self.env.cmd();
+        self.starts_by(self.env.cmd())
+    }
+
+    fn starts_by(&self, mut command: Command) -> (DaemonGuard, RpcClient) {
         for name in [&GITHUB[..], &ANSWERS, &WHOSE, &EVERY].concat() {
             command.env_remove(name);
         }
@@ -649,6 +653,92 @@ fn req_daemon_047_a_repository_sent_on_to_plain_http_is_not_fetched() {
     let said = home.installs(&mut client, "x", &skills);
     assert_eq!(said["error"]["code"], 400, "{said}");
     assert!(!host.heard().contains(&"http".to_owned()));
+}
+
+/// Every file at or under a path that says something and that others of this machine may read: they
+/// go into no directory that is not open to them.
+fn shown_to_others(at: &Path, says: &str) -> Vec<PathBuf> {
+    let opens = |one: &walkdir::DirEntry| {
+        let needs = if one.file_type().is_dir() {
+            0o011
+        } else {
+            0o044
+        };
+        one.metadata().unwrap().permissions().mode() & needs != 0
+    };
+    let all = walkdir::WalkDir::new(at).into_iter().filter_entry(opens);
+    let files = all.flatten().filter(|one| one.file_type().is_file());
+    let holds = |at: &PathBuf| {
+        let held = std::fs::read(at).unwrap();
+        held.windows(says.len()).any(|one| one == says.as_bytes())
+    };
+    files
+        .map(walkdir::DirEntry::into_path)
+        .filter(holds)
+        .collect()
+}
+
+/// `effects.yaml`, `filesystem.write`: how a user signs in to a repository, which its URL may say,
+/// is kept where nobody else of this machine reads it, in a home others may look into: of a
+/// flowverse, of what it refers to and of a skill a flow names. What an earlier release left open
+/// is closed once it is fetched again.
+#[test]
+fn what_signs_a_url_is_read_by_nobody_else() {
+    const SECRET: &str = "s3cret-token";
+    let home = Home::new();
+    let signed = format!("https://user:{SECRET}@private.example/");
+    let here = format!("file://{}/", home.at("srv").display());
+    let sends = format!("[url \"{here}\"]\n\tinsteadOf = {signed}\n");
+    put(
+        &home.env.config.join("git/config"),
+        &format!("{NOWHERE}{sends}"),
+    );
+    home.skills("srv/skills");
+    let skill = format!("{signed}skills#skills");
+    let (verse, pinned) = (home.at("srv/verse"), home.at("srv/y"));
+    flow(&pinned, "y", &[skill]);
+    commits(&pinned);
+    git(&pinned, &["tag", "v1.0.0"]);
+    put(&verse.join("hmz.toml"), VERSE);
+    let url = format!("git+{signed}y");
+    let points = format!("format = \"0\"\ntype = \"ref\"\n[ref]\nof = \"flow\"\nurl = \"{url}\"\n");
+    put(&verse.join("y/hmz.toml"), &points);
+    commits(&verse);
+
+    let homes = ["config", "data", "state", "cache"].map(|one| home.at(one).join("hmz"));
+    for at in &homes {
+        std::fs::create_dir_all(at).unwrap();
+        std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let mut command = home.env.cmd();
+    // SAFETY: one async-signal-safe call between the fork and the exec.
+    unsafe {
+        command.pre_exec(|| {
+            libc::umask(0o022);
+            Ok(())
+        });
+    }
+    let (_daemon, mut client) = home.starts_by(command);
+    let is_hidden = |after: &str| {
+        let all = homes.iter().flat_map(|at| shown_to_others(at, SECRET));
+        let shown: Vec<_> = all.collect();
+        assert!(shown.is_empty(), "after {after}: {shown:?}");
+    };
+    let url = format!("git+{signed}verse");
+    client.does("flowverses.add", json!({ "url": url, "name": "named" }));
+    is_hidden("it was added");
+    let listed = client.does("flowverses.get", json!({ "name": "named" }));
+    assert!(listed.to_string().contains("v1.0.0"), "{listed}");
+    is_hidden("it was listed");
+    client.does("flowverses.install", json!({ "flow": "@named/y" }));
+    is_hidden("a flow of it was installed");
+
+    let clones = home.env.data.join("hmz/flowverses/named/clones");
+    let clone = clones.read_dir().unwrap().next().unwrap().unwrap().path();
+    std::fs::set_permissions(&clone, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(!shown_to_others(&clone, SECRET).is_empty());
+    client.does("flowverses.fetch", json!({ "name": "named" }));
+    is_hidden("it was fetched again");
 }
 
 /// `effects.yaml`, `subprocess`, and INV-DAEMON-001: git runs no hook for what is fetched, though
