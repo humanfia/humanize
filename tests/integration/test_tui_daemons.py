@@ -404,6 +404,7 @@ async def test_an_epic_is_started_on_another_daemon_and_steered_here(
     }
 
 
+@pytest.mark.usefixtures("bubblewrap")
 async def test_a_chat_followed_on_another_daemon_is_not_this_directorys(
     host: Host,
 ) -> None:

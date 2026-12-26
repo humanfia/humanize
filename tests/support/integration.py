@@ -80,7 +80,9 @@ def place_loops(at: Path) -> None:
 
 @pytest.fixture
 def bubblewrap() -> None:
-    """Skips a test of Ai-chan where there is no bubblewrap that starts: nothing else holds her.
+    """Skips a test where there is no bubblewrap that starts, and nothing else holds its fence.
+
+    Landlock holds neither Ai-chan nor an agent whose `TMPDIR` holds the machine directory.
 
     Where `HMZ_BUBBLEWRAP_REQUIRED` is set, as CI sets it, the test fails instead.
     """
@@ -93,7 +95,7 @@ def bubblewrap() -> None:
         unable = (
             pytest.fail if os.environ.get("HMZ_BUBBLEWRAP_REQUIRED") else pytest.skip
         )
-        unable("Ai-chan is held by bubblewrap alone, and there is none here")
+        unable("only bubblewrap holds this fence, and there is none here")
 
 
 @pytest.fixture
