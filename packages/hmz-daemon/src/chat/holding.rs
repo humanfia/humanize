@@ -92,7 +92,7 @@ impl Chat {
         // One in a worktree works in no directory known yet, but never in `/`.
         let workdir = Some(there.workdir()).filter(|_| !made);
         if needs_fence(driver, permission, workdir)
-            && self.parts.envs.unfenced(&there.spelled()).await == Some(true)
+            && there.unfenced(&self.places, &*self.parts.envs).await == Some(true)
         {
             return Err(fenceless(driver, &there.runtime()));
         }

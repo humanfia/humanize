@@ -10,6 +10,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from collections import deque
@@ -35,6 +36,9 @@ SNAPSHOTS = {
     "clients", "claims", "away", "run", "sessions", "calls", "waiting", "pending", "usage",
     "board", "envs", "figures",
 }  # fmt: skip
+
+#: What has every machine fence an agent with the same means.
+CONFINED = Path(__file__).with_name("confined.py")
 
 #: What every home's settings begin with: nothing is asked of the network, nor of a stand-in what
 #: a chat is to be called.
@@ -216,6 +220,7 @@ class Side:
         else:
             command = [str(RUST), "run"]
             env = {**self.env, "HMZ_PYTHON": str(PYTHON)} if HAS_PYTHON else self.env
+        command = [sys.executable, str(CONFINED), *command]
         log = (self.root / "daemon.out").open("ab")
         self._daemon = subprocess.Popen(
             command, env=env, cwd=self.home, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
