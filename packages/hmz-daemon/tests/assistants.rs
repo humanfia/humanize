@@ -358,8 +358,9 @@ fn req_daemon_001_the_sessions_of_every_harness_are_one_list() {
         ("other", "\"carried\": True", "\"carried\": False"),
         (
             "broken",
-            "\"sessions\": adoptable(",
-            "\"sessions\": absent(",
+            "def adoptable(home: Path, workspace: str) -> list[dict[str, Any]]:\n",
+            "def adoptable(home: Path, workspace: str) -> list[dict[str, Any]]:\n    \
+             raise base.RefusedError(\"InternalError\", \"It cannot say.\")\n",
         ),
     ] {
         let package = tmp.join(id);
@@ -561,6 +562,13 @@ fn req_daemon_016_a_name_that_is_both_goes_by_what_is_preferred() {
     let mut chat = Chat::with(&home, given);
     chat.between();
     assert_eq!(refused(&chat.calls("chat.say", line)), flows);
+    // As it is started, a line that names a flow is words: no frontend took it for one.
+    for (prefer, native) in [("native", true), ("flow", false)] {
+        let mut given = json!({"agent": "talker/m:high", "task": "$@local/own it"});
+        given["prefer"] = json!(prefer);
+        Chat::with(&home, given).between();
+        assert_eq!(home.last("turn.start")["native"], json!(native));
+    }
 }
 
 /// REQ-DAEMON-032: she is briefed ahead of the first words of every conversation, one put in for
