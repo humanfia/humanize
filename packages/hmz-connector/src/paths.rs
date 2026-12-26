@@ -22,26 +22,23 @@ fn home_dir() -> PathBuf {
     env_non_empty("HOME").unwrap_or_else(|| PathBuf::from("/"))
 }
 
-/// Configuration directory: `$HUMANIZE_HOME`, else `$XDG_CONFIG_HOME/hmz`, else `~/.config/hmz`.
-pub fn config_dir() -> PathBuf {
-    if let Some(home) = env_non_empty("HUMANIZE_HOME") {
-        return home;
-    }
-    if let Some(xdg) = env_non_empty("XDG_CONFIG_HOME") {
-        return xdg.join("hmz");
-    }
-    home_dir().join(".config").join("hmz")
+/// `hmz` in the base directory a variable names, or in `otherwise` of the home directory where
+/// that is no whole path: as `hmz-daemon` finds it, for which `HUMANIZE_HOME` is but an earlier home.
+fn based(name: &str, otherwise: &str) -> PathBuf {
+    let named = env_non_empty(name).filter(|at| at.is_absolute());
+    named
+        .unwrap_or_else(|| home_dir().join(otherwise))
+        .join("hmz")
 }
 
-/// Data directory: `$HUMANIZE_HOME`, else `$XDG_DATA_HOME/hmz`, else `~/.local/share/hmz`.
+/// Configuration directory: `$XDG_CONFIG_HOME/hmz`, else `~/.config/hmz`.
+pub fn config_dir() -> PathBuf {
+    based("XDG_CONFIG_HOME", ".config")
+}
+
+/// Data directory: `$XDG_DATA_HOME/hmz`, else `~/.local/share/hmz`.
 pub fn data_dir() -> PathBuf {
-    if let Some(home) = env_non_empty("HUMANIZE_HOME") {
-        return home;
-    }
-    if let Some(xdg) = env_non_empty("XDG_DATA_HOME") {
-        return xdg.join("hmz");
-    }
-    home_dir().join(".local").join("share").join("hmz")
+    based("XDG_DATA_HOME", ".local/share")
 }
 
 /// Machine runtime directory: `$XDG_RUNTIME_DIR/hmz` when absolute and owned by the current user,
@@ -101,9 +98,37 @@ pub fn verify_peer_uid(stream: &UnixStream, label: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// The longest path of a socket Linux takes, in bytes.
+#[cfg(target_os = "linux")]
+const SOCKET_LONGEST: usize = 107;
+
+/// Connects to a socket whose path is too long for one through its directory, held open meanwhile.
+#[cfg(target_os = "linux")]
+async fn connect_through_directory(path: &Path) -> io::Result<UnixStream> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+    let (Some(above), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(io::ErrorKind::InvalidInput.into());
+    };
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_PATH | nix::libc::O_DIRECTORY)
+        .open(above)?;
+    let short = PathBuf::from(format!("/proc/self/fd/{}", held.as_raw_fd()));
+    UnixStream::connect(short.join(name)).await
+}
+
+async fn connect(path: &Path) -> io::Result<UnixStream> {
+    #[cfg(target_os = "linux")]
+    if path.as_os_str().len() > SOCKET_LONGEST {
+        return connect_through_directory(path).await;
+    }
+    UnixStream::connect(path).await
+}
+
 /// Connects to a Unix domain socket and verifies its peer UID before returning.
 pub async fn connect_verified_unix(path: &Path) -> io::Result<UnixStream> {
-    let stream = UnixStream::connect(path).await?;
+    let stream = connect(path).await?;
     verify_peer_uid(&stream, &path.display().to_string())?;
     Ok(stream)
 }
