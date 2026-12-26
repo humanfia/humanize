@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 NUMBERS = {
     "at", "mono", "wall", "began", "updated", "started", "ended", "mtime", "seconds", "pid",
     "cpus", "memory", "fetched", "duration", "loads", "ino", "since", "rate",
+    "elapsed",
 }  # fmt: skip
 
 #: Members that name a notice, by the millisecond it was made in: one is past what `SINCE` is.
@@ -40,6 +41,8 @@ _KINDS = (
     ("folder", r"(?<=nofolder/)tmp\w{8}|(?<=nofolder-)tmp\w{8}"),
     ("home", r"(?<=homes/)hmz\.\w{8}|(?<=/)hmz\.\w{8}(?= away)|(?<=')hmz\.\w{8}(?=')"),
     # A budget of whole minutes, which somebody set, says no seconds and stays as it is.
+    # How long a run had gone on, and at what rate, as a side question is told of it.
+    ("pace", r"(?<=elapsed_seconds: )[\d.]+|[\d.]+(?= out(?:put token\(s\))?/s)"),
     ("lasting", r"PT(?:\d+H)?(?:\d+M)?\d+(?:\.\d+)?S"),
 )
 #: How long something worked, as a list of chats or runs says it.
@@ -140,7 +143,7 @@ class _Settles:
         said = _WORDS.sub(
             lambda one: (
                 f"<{one.lastgroup}>"
-                if one.lastgroup in ("lasting", "time")
+                if one.lastgroup in ("lasting", "pace", "time")
                 else self._label(str(one.lastgroup), one[0])
             ),
             said,
@@ -166,7 +169,7 @@ class _Settles:
                 }
             case list():
                 return [self.value(one, key) for one in said]
-            case str() if key == "worked" and _WORKED.fullmatch(said):
+            case str() if key in {"worked", "lasting"} and _WORKED.fullmatch(said):
                 return "<lasting>"
             case str():
                 return self.text(said)

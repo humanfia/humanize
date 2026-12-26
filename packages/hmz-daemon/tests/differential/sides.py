@@ -248,9 +248,14 @@ class Side:
                     print(
                         f"{self.side}: {one}:\n{(self.root / one).read_text()[-4000:]}"
                     )
-        for one in self._leaders():
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(one, signal.SIGKILL)
+        # Until there is none: one may start another as it is looked for, which would go on with no
+        # runtime directory, and so make the one of this machine in its temporary directory.
+        until = time.monotonic() + PATIENCE
+        while (leaders := self._leaders()) and time.monotonic() < until:
+            for one in leaders:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.killpg(one, signal.SIGKILL)
+            time.sleep(0.01)
         shutil.rmtree(self.root, ignore_errors=True)
 
     def _leaders(self) -> set[int]:

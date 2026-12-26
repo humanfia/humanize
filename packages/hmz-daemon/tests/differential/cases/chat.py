@@ -180,6 +180,13 @@ def holds(
     return [found[n + 1] for n in range(len(wanted))]
 
 
+def looked(client: Session, at: dict[str, Any]) -> None:
+    """Takes in what is told once a host has looked at what it holds, twice a second, again."""
+    time.sleep(1.2)
+    client.call("hosts.status", **at)
+    client.catches_up()
+
+
 def had(on: Side, client: Session, task: str = "one", **given: Any) -> dict[str, Any]:
     """A chat begun, its first turn over and followed by `client`: what names its host."""
     where = str(on.project)
@@ -390,6 +397,7 @@ def steered(on: Side) -> None:
     client.until(listens)
     client.call("chat.say", **at, text="")
     client.until(ended)
+    looked(client, at)
 
 
 @case(drives=True)
@@ -418,7 +426,7 @@ def taken_up(on: Side) -> None:
     client.call("chat.say", **at, text="hold")
     client.until(works)
     client.call("chat.say", **at, text="first")
-    client.call("chat.say", **at, text="second")
+    client.until(lambda one: one["type"] == "waiting" and one["given"])
     (on.project / "go").touch()
     client.until(listens)
     client.call("chat.say", **at, text="")
@@ -457,8 +465,10 @@ def crashed(on: Side) -> None:
     given = {"workspace": str(on.project), "agent": AGENT}
     slot = client.call("chat.start", **given, task="crash").get("slot")
     if slot is not None:
-        client.call("epic.attach", workspace=str(on.project), slot=slot)
+        at = {"workspace": str(on.project), "slot": slot}
+        client.call("epic.attach", **at)
         client.until(ended)
+        looked(client, at)
 
 
 @case(drives=True)

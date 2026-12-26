@@ -6,7 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from . import case
-from .chat import AGENT, ended, had, standin
+from .chat import AGENT, ended, had, looked, standin
 from .session import SECRETS, untrusted
 
 if TYPE_CHECKING:
@@ -86,6 +86,8 @@ def of_a_chat(on: Side) -> None:
 
 def paired(on: Side) -> None:
     """What a device let in by a secret is told and refused."""
+    # What a login shell prints of itself is of the machine this runs on.
+    (on.home / ".profile").write_text("printf there; exec cat\n")
     (on.data / "hmz/secrets.json").write_text(json.dumps(SECRETS))
     on.program("claude", standin())
     client = on.start()
@@ -104,6 +106,7 @@ def paired(on: Side) -> None:
     phone.call("env.read", sub=sub, env=env, path="a")
     phone.call("env.term.open", sub=sub, env=env, cols=80, rows=24)
     phone.call("env.term.list", sub=sub, env=env)
+    looked(phone, at)
     phone.call("epic.detach", sub=sub)
     phone.call("paths.list", at=str(on.project))
     phone.call("aichan.list")
@@ -114,6 +117,7 @@ def paired(on: Side) -> None:
     phone.close()
     client.call("chat.say", **at, text="")
     client.until(ended)
+    looked(client, at)
 
 
 @case(drives=True)

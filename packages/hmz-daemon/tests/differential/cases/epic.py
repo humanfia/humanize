@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from sides import PATIENCE
 
 from . import case, puts
-from .chat import AGENT, holds, standin
+from .chat import AGENT, holds, standin, waits
 from .flows import NO_VALUES
 
 if TYPE_CHECKING:
@@ -429,7 +429,11 @@ def told_everything(on: Side) -> None:
         {**good, "profile_environment": True},
         {**offered, "profile_flow": True, "profile_environment": True, "remember": True},
     ):  # fmt: skip
-        client.call("epic.start", sub=sub, **more)
+        client.call("epic.start", sub=sub, **{**more, "params": {"how": "waits"}})
+        holds(client)
+        # Long enough to be looked at more than once.
+        time.sleep(1)
+        client.call("epic.stop", sub=sub)
         client.until(lambda told: told["type"] == "ended")
     rests(client, sub)
     client.call("runs.attempt", workspace=where, attempt="attempt-one")
@@ -449,12 +453,23 @@ def told_everything(on: Side) -> None:
     on.says("profiled", profiled)
 
 
+def of_both(said: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What a run holds whose role took `beside`, told of one whose role took the workspace."""
+    (one,) = said
+    there = {key: f"{one[key]}/beside" for key in ("id", "workdir")}
+    return [{**one, **there}, {**one, "declared": []}]
+
+
 @case(
     differs={
-        r"/calls/\d+/found": (
+        r"/calls/5/found/0": (
             "REQ-DAEMON-010: a flow runs where its `flow_env` is, and in Python where the epic is",
-            r'\["beside"\]',
-        )
+            "beside",
+        ),
+        r"/told/0/stands/envs/envs": (
+            "REQ-DAEMON-010: such a role is where its flow is, the workspace held beside it",
+            of_both,
+        ),
     }
 )
 def elsewhere(on: Side) -> None:
@@ -466,8 +481,11 @@ def elsewhere(on: Side) -> None:
     sub = attached(client, where)
     client.call(
         "epic.start", sub=sub, flow=one, task="hi", agents={"worker": AGENT},
-        budget={"duration": 60}, flow_env=f"local{on.project}/beside",
+        budget={"duration": 60}, params={"how": "waits"}, flow_env=f"local{on.project}/beside",
     )  # fmt: skip
+    holds(client)
+    waits(on, lambda: [*on.project.rglob("going")])
+    client.call("epic.stop", sub=sub)
     client.until(lambda told: told["type"] == "ended")
     rests(client, sub)
     found = on.project.rglob("going")
