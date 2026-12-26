@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 import signal
 import time
 from typing import TYPE_CHECKING, Any
@@ -151,7 +150,17 @@ def of_another_machine(on: Side) -> None:
 
 
 #: What the drive of a CLI on another machine writes of a home it could not make there.
-UNMADE = r"hmz: \[Errno 13\] could not build CLAUDE_CONFIG_DIR on the target, [^\n\"]*"
+UNMADE = (
+    "hmz: [Errno 13] could not build CLAUDE_CONFIG_DIR on the target, held to the CLI's "
+    "fence"
+)
+
+
+def unmade(mine: Any) -> object:
+    """The `host.log` of an epic whose agent ended so: what was written, and why the epic ended."""
+    why = "failed: HarnessUnrecoverable: Command 'claude' returned non-zero exit status 1."
+    text = f"{UNMADE}\nhmz-daemon: the epic ended {why} {UNMADE}\n"
+    return {"mode": "0o600", "text": text} if mine == "<absent>" else None
 
 
 def driven(mine: Any) -> object:
@@ -163,7 +172,7 @@ def driven(mine: Any) -> object:
     """
     kept = []
     for one in mine:
-        if one["type"] == "printed" and re.fullmatch(UNMADE, one["text"]):
+        if one["type"] == "printed" and one["text"] == UNMADE:
             continue
         said = {**one, "seq": len(kept)} if "seq" in one else dict(one)
         if one["type"] == "opened":
@@ -182,9 +191,9 @@ def driven(mine: Any) -> object:
             ),
             driven,
         ),
-        r"/files/data/hmz/epics/.*/host\.log": (
+        r"/files/data/hmz/epics/<root>-project/<stamp \d+>/host\.log": (
             "docs/reference/files.md: what the CLIs it started wrote to standard error",
-            r'\{"mode": "0o600", "text": "' + UNMADE + r'\\n"\}',
+            unmade,
         ),
     },
 )
@@ -249,7 +258,7 @@ def once_gone(on: Side) -> None:
 @case(
     drives=True,
     differs={
-        r"/files/data/hmz/epics/.*/host\.log/mode": (
+        r"/files/data/hmz/epics/<root>-project/<stamp \d+>/host\.log/mode": (
             "docs/reference/files.md: `host.log` is of mode 0600",
             "0o600",
         )
