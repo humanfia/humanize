@@ -90,6 +90,10 @@ _WRITTEN = {
     "Unsent": "hmz.coganchor._internal.rpc",
     "Untaken": "hmz.coganchor._internal.rpc",
     "Way": "hmz.coganchor._internal.model.accounts",
+}
+
+#: The modules of the model that are offered whole.
+_WHOLE = {
     "accounts": "hmz.coganchor._internal.model.accounts",
     "agents": "hmz.coganchor._internal.model.agents",
     "machines": "hmz.coganchor._internal.model.machines",
@@ -105,11 +109,11 @@ def __getattr__(name: str) -> object:
     """
     from importlib import import_module
 
-    where_ = _WRITTEN.get(name)
-    if where_ is None:
+    if name in _WHOLE:
+        found: object = import_module(_WHOLE[name])
+    elif name in _WRITTEN:
+        found = getattr(import_module(_WRITTEN[name]), name)
+    else:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    found: object = import_module(where_)
-    if not where_.endswith(f".{name}"):  # some are a module whole
-        found = getattr(found, name)
     globals()[name] = found
     return found

@@ -19,6 +19,24 @@ const asking = new Map()
 /** Why asking a CLI as an account failed, so that it is said rather than asked again. */
 const failed = new Map()
 
+/**
+ * Reads the product names of a daemon's harnesses, which nothing waits for: one that cannot be
+ * read leaves each harness called by its id. What was drawn before they were said is drawn again
+ * by name: every picker, and whoever hears `hmz:harnesses`.
+ */
+export function readHarnesses(from = '') {
+  const of = daemon()
+  call('harnessdrivers.list', {}, { on: from || undefined }).then(
+    (answer) => {
+      if (of !== daemon()) return
+      learnHarnesses(answer.harness_drivers)
+      for (const one of told) one()
+      globalThis.window?.dispatchEvent(new CustomEvent('hmz:harnesses'))
+    },
+    () => {},
+  )
+}
+
 /** Reads the CLIs installed again -- as a workspace runs them -- and tells every picker. */
 let reading = ''
 /** Whose CLIs they are: '' for the daemon the page is on, else its name, as Settings picks. */
@@ -35,17 +53,7 @@ export async function readBackends(workspace = reading, from = '') {
   if (of !== daemon()) return read
   backends = read
   for (const one of told) one()
-  // The product names of its harnesses, which no picker waits for: one that cannot be read leaves each
-  // harness called by its id. What was drawn before they were said is drawn again by name.
-  call('harnessdrivers.list', {}, { on: from || undefined }).then(
-    (answer) => {
-      if (of !== daemon()) return
-      learnHarnesses(answer.harness_drivers)
-      for (const one of told) one()
-      globalThis.window?.dispatchEvent(new CustomEvent('hmz:harnesses'))
-    },
-    () => {},
-  )
+  readHarnesses(from)
   // Its virtual nous beside them, which no picker waits for: one that cannot be read offers none.
   call('nous.list', {}, { on: from || undefined }).then(
     (answer) => {

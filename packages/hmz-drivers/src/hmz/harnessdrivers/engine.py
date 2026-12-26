@@ -287,8 +287,8 @@ __all__ = [
     "wire",
 ]
 
-#: Which module each of them is written in, or is, imported the first time it is named: a driver
-#: that is only asked what it is needs next to none of them.
+#: Which module each of them is written in, imported the first time it is named: a driver that is
+#: only asked what it is needs next to none of them.
 _WRITTEN = {
     "ACP_ALWAYS": "hmz.coganchor.agents.acp",
     "ACP_ANSWERED": "hmz.coganchor.agents.acp",
@@ -405,7 +405,7 @@ _WRITTEN = {
     "wire": "hmz.drivers.tracing.readers._wire",
 }
 
-#: What those are called there that are called something else here.
+#: What each is called there where that is not its name here, or "" for the module itself.
 _CALLED = {
     "ACP_ALWAYS": "_ALWAYS",
     "ACP_ANSWERED": "_ANSWERED",
@@ -415,10 +415,16 @@ _CALLED = {
     "ACP_VERSION": "_VERSION",
     "IN_SHAPE": "_IN_SHAPE",
     "acp_bridged": "_bridged",
+    "backends": "",
     "ended": "_ended",
+    "litellm_params": "",
+    "models": "",
+    "prices": "",
+    "providers": "",
     "runs_elsewhere": "elsewhere",
+    "settings": "",
     "shortened_skill": "shortened",
-    "wire": "_wire",
+    "wire": "",
 }
 
 
@@ -439,10 +445,9 @@ def __getattr__(name: str) -> object:
     where_ = _WRITTEN.get(name)
     if where_ is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module = import_module(where_)
     called = _CALLED.get(name, name)
-    found: object = import_module(where_)
-    if not where_.endswith(f".{called}"):  # some are a module whole
-        found = getattr(found, called)
+    found = getattr(module, called) if called else module
     globals()[name] = found
     return found
 
