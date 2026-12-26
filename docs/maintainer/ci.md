@@ -55,16 +55,19 @@ before merging:
 
 ```sh
 gh workflow run full-check.yml --ref <branch>
+gh workflow run full-check.yml --ref <branch> -f runtimes='macos-0 windows-0'  # those alone
 ```
+
+A run of some runtimes alone passes on those alone, and neither opens nor closes the issue below.
 
 `dispatch` holds a single declarative `RUNTIMES` YAML map assigning atomic tasks to generic
 runtimes (`ubuntu-latest`, self-hosted `hmz-macos`, and `windows-latest`):
 
 | Runtime | Runner | Assigned tasks |
 | --- | --- | --- |
-| `ubuntu-0` | `ubuntu-latest` | `static`, `docs`, `hmz-connector`, `hmz-coganchor` (incl. musl release), `hmz-web`, `hmz-sdk-javascript`, `hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui`, `integration/core`, `integration/web`, `integration/reach`, `integration/agents`, `integration/anchor` |
-| `ubuntu-1` | `ubuntu-latest` | `hmz-daemon`, `hmz-drivers`, `integration/daemon`, `integration/tui`, `runtime/linux-landlock` (5 QEMU kernels: `5.15`/ABI 1, `6.8`/ABI 4, `6.10`/ABI 5, `6.12`/ABI 6, `7.1`/ABI 9) |
-| `macos-0` | `hmz-macos` | `runtime/macos-rust` (`coganchor`, `hmz-connector`, `hmz-wire` and `hmz-daemon`), `runtime/macos-desktop` (`hmz-desktop` app + headless DMG), and all Python package and topic suites |
+| `ubuntu-0` | `ubuntu-latest` | `static`, `docs`, `hmz-connector`, `hmz-coganchor` (incl. musl release), `hmz-web`, `hmz-sdk-javascript`, `hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui`, `hmz-drivers`, `integration/core`, `integration/web`, `integration/reach`, `integration/agents`, `integration/anchor` |
+| `ubuntu-1` | `ubuntu-latest` | `hmz-daemon`, `integration/daemon`, `integration/tui`, `runtime/linux-landlock` (5 QEMU kernels: `5.15`/ABI 1, `6.8`/ABI 4, `6.10`/ABI 5, `6.12`/ABI 6, `7.1`/ABI 9) |
+| `macos-0` | `hmz-macos` | `runtime/macos-rust` (`coganchor`, `hmz-connector`, `hmz-wire` and `hmz-daemon`, whose tests run in a home of their own), `runtime/macos-desktop` (`hmz-desktop` app + headless DMG), and all Python package and topic suites |
 | `windows-0` | `windows-latest` | `runtime/windows-desktop` (`hmz-desktop` Rust checks + NSIS installer) |
 
 To rebalance runtime durations or add another runtime (for example `ubuntu-2`), edit only the
