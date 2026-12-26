@@ -1,0 +1,93 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {},
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [],
+     "targets": []
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": ""
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": true,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "reports": null,
+    "workspace": "<root>/home"
+   },
+   "session": "test"
+  },
+  {
+   "method": "machines.list",
+   "params": {},
+   "result": {
+    "local": {
+     "cpus": "<int>",
+     "host": "<host>",
+     "machine": "x86_64",
+     "memory": "<int>",
+     "system": "Linux"
+    },
+    "machines": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "workspaces.list",
+   "params": {},
+   "result": {
+    "here": "",
+    "workspaces": []
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o664",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n[unended\n"
+  }
+ },
+ "told": []
+}

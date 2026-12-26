@@ -252,6 +252,7 @@ impl Session {
             session: self.clone(),
             method: call.method.clone(),
             params: Value::Object(call.params.clone()),
+            exact: call.exact,
             cancelled: call.cancelled.clone(),
             answered: answered.clone(),
         };

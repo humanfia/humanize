@@ -1,0 +1,231 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.list",
+   "params": {},
+   "result": {
+    "local": {
+     "cpus": "<int>",
+     "host": "<host>",
+     "machine": "x86_64",
+     "memory": "<int>",
+     "system": "Linux"
+    },
+    "runtimes": [
+     {
+      "config": {
+       "endpoint": "ssh://box"
+      },
+      "driver": "docker",
+      "fallback": [],
+      "name": "box",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "gpu.example"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "gpu",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "lab.example"
+      },
+      "driver": "ssh",
+      "fallback": [
+       "ssh:gpu"
+      ],
+      "name": "lab",
+      "workdir": ""
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "machines.list",
+   "params": {},
+   "result": {
+    "local": {
+     "cpus": "<int>",
+     "host": "<host>",
+     "machine": "x86_64",
+     "memory": "<int>",
+     "system": "Linux"
+    },
+    "machines": [
+     {
+      "auto": false,
+      "config": {
+       "endpoint": "ssh://box"
+      },
+      "driver": "docker",
+      "fallback": [],
+      "name": "box",
+      "workdir": ""
+     },
+     {
+      "auto": true,
+      "config": {
+       "host": "gpu.example"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "gpu",
+      "workdir": ""
+     },
+     {
+      "auto": false,
+      "config": {
+       "host": "lab.example"
+      },
+      "driver": "ssh",
+      "fallback": [
+       "ssh:gpu"
+      ],
+      "name": "lab",
+      "workdir": ""
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no ssh machine called none."
+   },
+   "method": "runtimes.remove",
+   "params": {
+    "driver": "ssh",
+    "name": "none"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.remove",
+   "params": {
+    "driver": "ssh",
+    "name": "lab"
+   },
+   "result": {
+    "local": {
+     "cpus": "<int>",
+     "host": "<host>",
+     "machine": "x86_64",
+     "memory": "<int>",
+     "system": "Linux"
+    },
+    "runtimes": [
+     {
+      "config": {
+       "endpoint": "ssh://box"
+      },
+      "driver": "docker",
+      "fallback": [],
+      "name": "box",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "gpu.example"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "gpu",
+      "workdir": ""
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "machines.remove",
+   "params": {
+    "driver": "docker",
+    "name": "box"
+   },
+   "result": {
+    "local": {
+     "cpus": "<int>",
+     "host": "<host>",
+     "machine": "x86_64",
+     "memory": "<int>",
+     "system": "Linux"
+    },
+    "machines": [
+     {
+      "auto": true,
+      "config": {
+       "host": "gpu.example"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "gpu",
+      "workdir": ""
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.list",
+   "params": {},
+   "result": {
+    "local": {
+     "cpus": "<int>",
+     "host": "<host>",
+     "machine": "x86_64",
+     "memory": "<int>",
+     "system": "Linux"
+    },
+    "runtimes": [
+     {
+      "config": {
+       "host": "gpu.example"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "gpu",
+      "workdir": ""
+     }
+    ]
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/.settings.toml.lock": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "config/hmz/settings.toml": {
+   "mode": "0o664",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\n[machines.ssh.gpu]\nhost = \"gpu.example\"\nauto = true\n\n"
+  }
+ },
+ "told": []
+}
