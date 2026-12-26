@@ -24,7 +24,7 @@ const UNTHINKING: [&str; 2] = ["off", "none"];
 #[derive(Debug, Clone, Default)]
 pub struct Profiles {
     pub known: HashMap<String, Arc<DriverInfo>>,
-    /// Those whose driver has not said: a turn may be taken there yet, once it does.
+    /// Those whose driver has not said, and may yet: a turn may be taken there once it does.
     pub unsaid: HashSet<String>,
 }
 
@@ -108,7 +108,7 @@ fn rung(was: Option<&Profile>, now: &Profile, effort: &str) -> String {
 
 /// Every concrete nous a turn at `root` may be taken at, in the order a walk comes to them, each
 /// at the effort it is taken at. One of a harness there is none of is none, and one of a harness
-/// whose driver has not said what it is may be taken at the effort named.
+/// whose driver has not said what it is, and may yet, may be taken at the effort named.
 pub fn reachable(
     book: &Book,
     known: &Known,

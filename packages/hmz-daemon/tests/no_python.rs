@@ -142,6 +142,14 @@ fn req_daemon_018_an_agent_that_needs_a_python_says_which_were_tried() {
     // One that needs no Python is driven all the same.
     home.client.does("epic.start", starts);
     common::flows::hears(&mut home.client, "ended");
+    // A chat refused by its host leaves that waiting for another.
+    let held = home.client.does("hosts.list", json!({}))["held"].clone();
+    for one in held.as_array().unwrap() {
+        if one["slot"] != "" {
+            let given = json!({"workspace": here, "slot": one["slot"]});
+            home.client.does("hosts.stop", given);
+        }
+    }
     leaves(&home.env, &mut home.client);
 }
 

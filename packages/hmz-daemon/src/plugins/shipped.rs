@@ -1,7 +1,7 @@
 //! What Humanize's own drivers are called, for where no Python is there to read their manifests
 //! with: a name of one of them is then refused for that, and not as one nobody knows.
 
-use super::{Kind, python};
+use super::{Kind, python, waited};
 
 /// Every id and alias of its harness drivers.
 const HARNESSES: [&str; 30] = [
@@ -54,7 +54,7 @@ pub fn lacks(kind: Kind, name: &str) -> Option<String> {
         Kind::Env => &ENVS,
         Kind::Flow => &[],
     };
-    names.contains(&name).then(|| python().err())?
+    names.contains(&name).then(|| waited(|| python().err()))?
 }
 
 #[cfg(test)]

@@ -9,28 +9,29 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, SystemTime};
 
-use futures_util::{StreamExt, stream};
+use futures_util::future::join_all;
 use hmz_wire::harness::{
-    Account, AccountCheckParams, AccountCheckResult, DriverInfo, InstallCheckParams,
+    Account, AccountCheckParams, AccountCheckResult, DriverInfo, ErrorKind, InstallCheckParams,
     InstallCheckResult, Model, ModelsListParams, ModelsListResult, Nothing, Owner, Profile, method,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use tokio::sync::{Mutex as Slot, OwnedRwLockReadGuard, RwLock, watch};
+use tokio::sync::{Mutex as Slot, OwnedRwLockReadGuard, RwLock, Semaphore, watch};
 use tokio::time::Instant;
 
 use super::known::{Harness, Known, Source};
-use super::profile::{UNSAID, program};
+use super::profile::{added, program};
 use crate::harness::{Harnesses, Means};
 use crate::lifecycle::logs;
 use crate::places::Places;
-use crate::plugins::DiscoveredPlugin;
+use crate::plugins::site::is_uninstalled;
+use crate::plugins::{DiscoveredPlugin, python};
 use crate::seam::Failure;
 use crate::seam::reach::Clock;
 use crate::session::lock;
 use crate::store::secrets::utc_stamp;
 
-/// How many drivers are started at once.
+/// How many drivers are started at once: until each has said hello.
 const AT_ONCE: usize = 4;
 /// How long the processes are kept after the last question.
 const IDLE: Duration = Duration::from_secs(60);
@@ -54,6 +55,9 @@ pub struct Told {
     pub info: Option<Arc<DriverInfo>>,
     /// Whether there is none only because the driver is still getting ready.
     pub pending: bool,
+    /// Whether there may be one the next time it is asked: it is getting ready, or failed in a way
+    /// that passes, where one that will not load never says.
+    pub passing: bool,
 }
 
 impl Told {
@@ -72,10 +76,18 @@ type Stamp = (std::path::PathBuf, Option<u64>, Option<SystemTime>);
 /// What a driver said it is, and when: None while it has not.
 type Said = Option<(std::time::Instant, Result<Arc<DriverInfo>, Failure>)>;
 
+/// The asking of a driver what it is.
+#[derive(Clone)]
+struct Telling {
+    /// Since when it is started, once it was its turn.
+    began: watch::Receiver<Option<std::time::Instant>>,
+    said: watch::Receiver<Said>,
+}
+
 #[derive(Default)]
 struct Held {
     /// Of which package it was asked, and where what it says is put once it does.
-    said: Option<(Stamp, watch::Receiver<Said>)>,
+    said: Option<(Stamp, Telling)>,
     /// What it needs beside its program, by the workspace it was asked of.
     installs: HashMap<String, (Instant, InstallCheckResult)>,
 }
@@ -113,6 +125,8 @@ pub struct Drivers {
     /// Whether something waits to let the processes go.
     reaping: Mutex<bool>,
     logged: Mutex<HashSet<String>>,
+    /// Held while a driver is started to say what it is.
+    starting: Semaphore,
     /// What a driver is given to say what it is, and to be asked again, is told by.
     clock: Arc<dyn Clock>,
     own: Weak<Self>,
@@ -134,6 +148,7 @@ impl Drivers {
             asked: Mutex::new(Instant::now()),
             reaping: Mutex::default(),
             logged: Mutex::default(),
+            starting: Semaphore::new(AT_ONCE),
             clock,
             own: own.clone(),
         })
@@ -145,6 +160,16 @@ impl Drivers {
         let _ = self.lent.set(Arc::downgrade(by));
     }
 
+    /// The processes to ask in, and what keeps those of its own from ending meanwhile.
+    fn processes(&self) -> (Arc<Harnesses>, Option<OwnedRwLockReadGuard<()>>) {
+        if let Some(lent) = self.lent.get().and_then(Weak::upgrade) {
+            return (lent, None);
+        }
+        let (processes, used) = lock(&self.processes).uses();
+        self.reaps();
+        (processes, Some(used))
+    }
+
     async fn ask<T: DeserializeOwned>(
         &self,
         plugin: &DiscoveredPlugin,
@@ -152,20 +177,13 @@ impl Drivers {
         params: &impl Serialize,
         patience: Duration,
     ) -> Result<T, Failure> {
-        let asked = async |of: &Harnesses| {
-            let asking = of.ask(plugin, method, params);
-            within(&*self.clock, patience, asking).await
-        };
-        let answer = if let Some(lent) = self.lent.get().and_then(Weak::upgrade) {
-            asked(&lent).await
-        } else {
-            let (processes, used) = lock(&self.processes).uses();
-            self.reaps();
-            let answer = asked(&processes).await;
+        let (processes, used) = self.processes();
+        let asking = processes.ask(plugin, method, params);
+        let answer = within(&*self.clock, patience, asking).await;
+        if used.is_some() {
             *lock(&self.asked) = Instant::now();
-            drop(used);
-            answer
-        };
+        }
+        drop(used);
         answer.unwrap_or_else(|| {
             let why = format!("it did not answer in {}s", patience.as_secs());
             Err(Failure::new("HarnessDropped", why))
@@ -215,15 +233,7 @@ impl Drivers {
 
     /// The same, or None for one that is still getting ready.
     async fn said(&self, harness: &Harness) -> Result<Option<Arc<DriverInfo>>, Failure> {
-        self.said_by(harness, self.clock.now() + ANSWERING).await
-    }
-
-    /// The same, waited for until then.
-    async fn said_by(
-        &self,
-        harness: &Harness,
-        until: std::time::Instant,
-    ) -> Result<Option<Arc<DriverInfo>>, Failure> {
+        let since = self.clock.now();
         let plugin = match &harness.source {
             Source::Driver(plugin) => plugin,
             Source::Added(_) => return Ok(Some(Arc::new(added(&harness.id)))),
@@ -234,28 +244,41 @@ impl Drivers {
         let written = manifest.and_then(|one| one.modified()).ok();
         let stamp = (plugin.root.clone(), which, written);
         let slot = self.slot(&harness.id);
-        let mut said = {
+        let Telling {
+            mut began,
+            mut said,
+        } = {
             let mut held = slot.lock().await;
             let kept = held.said.as_ref().filter(|(was, _)| *was == stamp);
-            match kept.filter(|(_, said)| !self.failed(said)) {
-                Some((_, said)) => said.clone(),
+            match kept.filter(|(_, telling)| !self.failed(&telling.said)) {
+                Some((_, telling)) => telling.clone(),
                 None => {
                     // The process that runs is of the package as it was.
                     if held.said.as_ref().is_some_and(|(was, _)| *was != stamp) {
                         self.renews(&mut lock(&self.processes));
                         held.installs.clear();
                     }
-                    let said = self.tells(plugin, &harness.id);
-                    held.said = Some((stamp, said.clone()));
-                    said
+                    let telling = self.tells(plugin, &harness.id);
+                    held.said = Some((stamp, telling.clone()));
+                    telling
                 }
             }
         };
-        let saying = said.wait_for(Option::is_some);
-        let left = until.saturating_duration_since(self.clock.now());
-        match within(&*self.clock, left, saying).await {
-            Some(Ok(said)) => said.as_ref().expect("waited for").1.clone().map(Some),
-            Some(Err(_)) | None => Ok(None),
+        // One is given its time from when it was its turn to be started.
+        let patience = async {
+            let turn = began.wait_for(Option::is_some).await;
+            let turn = turn.ok().and_then(|at| *at);
+            let until = turn.map_or(since, |at| at.max(since)) + ANSWERING;
+            let left = until.saturating_duration_since(self.clock.now());
+            self.clock.sleep(left).await;
+        };
+        tokio::select! {
+            biased;
+            said = said.wait_for(Option::is_some) => match said {
+                Ok(said) => said.as_ref().expect("waited for").1.clone().map(Some),
+                Err(_) => Ok(None),
+            },
+            () = patience => Ok(None),
         }
     }
 
@@ -267,14 +290,44 @@ impl Drivers {
         }
     }
 
+    /// Whether a driver that could not say what it is may the next time: its process went, or what
+    /// it depends on could not be installed, as nothing is where that would be.
+    async fn passes(&self, harness: &Harness, why: &Failure) -> bool {
+        if why.kind != ErrorKind::HarnessUnrecoverable.as_str() {
+            return true;
+        }
+        let Source::Driver(plugin) = &harness.source else {
+            return false;
+        };
+        if plugin.manifest.dependencies.is_empty() {
+            return false;
+        }
+        let (places, plugin) = (self.places.clone(), plugin.clone());
+        let installs = tokio::task::spawn_blocking(move || {
+            python().is_ok_and(|python| is_uninstalled(&places, &plugin, &python))
+        });
+        installs.await.unwrap_or(false)
+    }
+
     /// Has a driver say what it is, whoever waits for that.
-    fn tells(&self, plugin: &DiscoveredPlugin, id: &str) -> watch::Receiver<Said> {
+    fn tells(&self, plugin: &DiscoveredPlugin, id: &str) -> Telling {
         let (tells, said) = watch::channel(None);
+        let (begins, began) = watch::channel(None);
         let own = self.own.upgrade().expect("held by whoever asks");
         let (plugin, id) = (plugin.clone(), id.to_owned());
         tokio::spawn(async move {
-            let params = Nothing {};
-            let said = own.ask::<DriverInfo>(&plugin, method::DRIVER_INFO, &params, PREPARING);
+            let started = {
+                let _turn = own.starting.acquire().await;
+                begins.send_replace(Some(own.clock.now()));
+                let (processes, _used) = own.processes();
+                processes.starts(&plugin).await
+            };
+            let said = async {
+                started?;
+                let params = Nothing {};
+                own.ask::<DriverInfo>(&plugin, method::DRIVER_INFO, &params, PREPARING)
+                    .await
+            };
             let said = said.await.and_then(|info| {
                 let name = &info.profile.name;
                 if *name == id {
@@ -291,20 +344,14 @@ impl Drivers {
             }
             tells.send_replace(Some((own.clock.now(), said)));
         });
-        said
+        Telling { began, said }
     }
 
-    /// Every harness, with what its driver says of it, in order. Those that are not ready are
-    /// waited for together, for as long as one is.
+    /// Every harness, with what its driver says of it, in order. All are waited for together, so
+    /// that one that is not ready takes no time of another's.
     pub async fn told(&self, known: &Known) -> Vec<Told> {
         let own = self.own.upgrade().expect("held by whoever asks");
-        let until = self.clock.now() + ANSWERING;
-        let all: Vec<_> = known
-            .iter()
-            .cloned()
-            .map(|one| told(own.clone(), one, until))
-            .collect();
-        stream::iter(all).buffered(AT_ONCE).collect().await
+        join_all(known.iter().cloned().map(|one| told(own.clone(), one))).await
     }
 
     /// Whether the program of a harness is on this machine, or it starts none. Of one whose driver
@@ -395,11 +442,16 @@ impl Drivers {
     }
 }
 
-async fn told(drivers: Arc<Drivers>, harness: Harness, until: std::time::Instant) -> Told {
-    let said = drivers.said_by(&harness, until).await;
+async fn told(drivers: Arc<Drivers>, harness: Harness) -> Told {
+    let said = drivers.said(&harness).await;
+    let passing = match &said {
+        Ok(said) => said.is_none(),
+        Err(why) => drivers.passes(&harness, why).await,
+    };
     Told {
         harness,
         pending: matches!(said, Ok(None)),
+        passing,
         info: said.ok().flatten(),
     }
 }
@@ -424,29 +476,6 @@ async fn within<T>(
 
 fn here(command: &str) -> bool {
     program(command).is_some()
-}
-
-/// What is known of a CLI added by hand: the protocol it speaks, and nothing of its models,
-/// its accounts or its efforts.
-fn added(name: &str) -> DriverInfo {
-    DriverInfo {
-        profile: Profile {
-            name: name.to_owned(),
-            aliases: vec![name.to_owned()],
-            efforts: vec![UNSAID.to_owned()],
-            resumes: Some(true),
-            forks: Some(true),
-            ..Profile::default()
-        },
-        models: None,
-        accounts: None,
-        mirror: None,
-        adoption: None,
-        tally: None,
-        install: None,
-        traces: false,
-        skills: false,
-    }
 }
 
 #[cfg(test)]

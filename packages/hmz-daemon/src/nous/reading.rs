@@ -160,9 +160,10 @@ impl Reading {
                 Some(info) => {
                     said.known.insert(one.harness.id, info);
                 }
-                None => {
+                None if one.passing => {
                     said.unsaid.insert(one.harness.id);
                 }
+                None => {}
             }
         }
         said

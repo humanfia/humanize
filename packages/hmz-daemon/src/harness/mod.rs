@@ -178,6 +178,11 @@ impl Harnesses {
         Ok(driving)
     }
 
+    /// Has the process of a package started, and it say hello, where it does not run.
+    pub async fn starts(&self, plugin: &DiscoveredPlugin) -> Result<(), Failure> {
+        self.driving(plugin).await.map(drop)
+    }
+
     /// Asks the driver of a package something that is of no session.
     pub async fn ask<T: DeserializeOwned>(
         &self,

@@ -162,8 +162,8 @@ pub struct Picked(pub Arc<Mutex<HashMap<String, String>>>);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reached {
     pub route: Route,
-    /// Whether the driver there has not said what it is, still getting ready or having failed, so
-    /// that nothing is known of what it takes.
+    /// Whether the driver there has not said what it is, still getting ready or having failed in a
+    /// way that passes, so that nothing is known of what it takes.
     pub unsaid: bool,
 }
 

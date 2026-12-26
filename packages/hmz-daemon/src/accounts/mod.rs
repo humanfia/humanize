@@ -91,6 +91,7 @@ impl Accounts {
             harness: harness.clone(),
             info: Some(info),
             pending: false,
+            passing: false,
         }))
     }
 

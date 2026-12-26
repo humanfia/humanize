@@ -188,8 +188,8 @@ async fn a_reading_asks_only_the_drivers_it_needs() {
 }
 
 /// REQ-DAEMON-041: one whose driver is still getting ready is where a nous starts all the same,
-/// and may be come to, as one whose driver could not say what it is this time may; and those of
-/// several are waited for together.
+/// and may be come to, as one whose driver went before it said what it is may; one whose driver
+/// cannot be used is nowhere to go.
 #[tokio::test]
 async fn req_daemon_041_a_driver_that_is_getting_ready_is_not_one_that_is_not_there() {
     let settings = "[nous.v]\ngraph = [\"one/m\", \"three/k\", \"two/n:high\"]\n\
@@ -205,12 +205,9 @@ async fn req_daemon_041_a_driver_that_is_getting_ready_is_not_one_that_is_not_th
         let all = all.into_iter().map(|one| (one.route.nous, one.unsaid));
         all.collect::<Vec<_>>()
     };
-    let (ready, failed) = (
-        ("two/n:high".to_owned(), false),
-        ("three/k".to_owned(), true),
-    );
-    let both = [failed.clone(), ready.clone()];
-    assert_eq!(shown(routes(&reading, "w").await), both);
+    let ready = ("two/n:high".to_owned(), false);
+    let only = std::slice::from_ref(&ready);
+    assert_eq!(shown(routes(&reading, "w").await), only);
     // What those two said is kept, so that only the first is waited for.
     let moves = async {
         while !home.was_asked("one") {
@@ -220,7 +217,15 @@ async fn req_daemon_041_a_driver_that_is_getting_ready_is_not_one_that_is_not_th
     };
     let (found, ()) = tokio::join!(routes(&reading, "v"), moves);
     let pending = ("one/m".to_owned(), true);
-    assert_eq!(shown(found), [pending, failed, ready]);
+    assert_eq!(shown(found), [pending, ready.clone()]);
+
+    // Asked again, as its package is another: its process goes, as it might not the next time.
+    let manifest = std::fs::read_to_string(at("three").join("hmz.toml")).unwrap();
+    std::fs::write(at("three").join("harness_driver.py"), "").unwrap();
+    let manifest = manifest.replace("three\"\n[exec]", "three anew\"\n[exec]");
+    std::fs::write(at("three").join("hmz.toml"), manifest).unwrap();
+    let failed = ("three/k".to_owned(), true);
+    assert_eq!(shown(routes(&reading, "w").await), [failed, ready]);
 }
 
 /// The drivers of every nous asked about at once are waited for a minute in all, however many of

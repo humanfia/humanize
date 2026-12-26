@@ -1,6 +1,7 @@
 //! How long a driver is waited for, by a clock of the test's own.
 
 use super::*;
+use crate::plugins::Python;
 use crate::seam::fake::FakeClock;
 
 /// Waits for something a process does.
@@ -84,34 +85,49 @@ async fn a_driver_that_takes_its_time_is_waited_for() {
     assert_eq!(why, "it did not answer in 900s");
 }
 
-/// However many are not ready, and only some are asked at once, they are waited for a minute in
-/// all; and what is asked of one then is told that it is getting ready, not that it is missing.
+/// Those that are not ready are waited for together, however many, and only some are started at
+/// once; one that is ready is told all the same. What is asked of one then is told that it is
+/// getting ready, not that it is missing.
 #[tokio::test]
 async fn those_that_are_not_ready_are_waited_for_together() {
     let home = tempfile::tempdir().unwrap();
     let places = Places::under(home.path());
-    let names = ["cat", "ls", "one", "sh", "three", "two"];
+    let names = ["cat", "ls", "one", "sh", "ready", "two"];
     let all = names.map(|id| holds_back(&places, id));
+    std::fs::remove_file(all[4].join("info.wait")).unwrap();
     let clock = FakeClock::new(false);
     let drivers = Drivers::over(places.clone(), clock.clone());
-    let known = Known::read(&places);
-    let moves = async {
-        until(|| {
-            let asked = all.iter().filter(|at| at.join("heard.jsonl").exists());
-            asked.count() >= AT_ONCE
+    let read = Known::read(&places);
+    // The one that is ready is the last to be asked.
+    let known = names.map(|id| read.named(id).unwrap().clone());
+    let mut known = known.to_vec();
+    let ready = known.remove(4);
+    known.push(ready);
+    let known = Known::new(known);
+    let has_said = |id: &str| {
+        let slot = drivers.slot(id);
+        let held = slot.try_lock();
+        held.is_ok_and(|held| {
+            let telling = held.said.as_ref().map(|one| &one.1);
+            telling.is_some_and(|one| one.said.borrow().is_some())
         })
-        .await;
+    };
+    let moves = async {
+        until(|| all.iter().all(|at| at.join("heard.jsonl").exists())).await;
+        until(|| has_said("ready")).await;
         clock.passes(Duration::from_mins(1));
     };
-    let told = async { tokio::join!(drivers.told(&known), moves).0 };
-    let told = tokio::time::timeout(Duration::from_mins(1), told).await;
-    let told = told.expect("they were waited for one after another");
-    assert!(told.iter().all(|one| one.pending));
+    let (told, ()) = tokio::join!(drivers.told(&known), moves);
     assert_eq!(told.len(), names.len());
 
     let account: Account =
         serde_json::from_value(serde_json::json!({"cli": "sh", "name": "work"})).unwrap();
     for one in &told {
+        if one.id() == "ready" {
+            assert!(one.info.is_some() && !one.pending && !one.passing);
+            continue;
+        }
+        assert!(one.pending && one.passing);
         let is_program = ["cat", "ls", "sh"].contains(&one.id());
         assert_eq!(drivers.installed(one).await, is_program, "{}", one.id());
         assert!(drivers.usable(one, account.clone()).await);
@@ -119,4 +135,71 @@ async fn those_that_are_not_ready_are_waited_for_together() {
         let getting = format!("The driver {} is still getting ready.", one.id());
         assert_eq!(why, getting);
     }
+}
+
+/// One that waits for its turn to be started is given its minute from then on.
+#[tokio::test]
+async fn a_driver_is_given_its_time_from_its_turn_on() {
+    let home = tempfile::tempdir().unwrap();
+    let places = Places::under(home.path());
+    let at = holds_back(&places, "slow");
+    let clock = FakeClock::new(false);
+    let drivers = Drivers::over(places.clone(), clock.clone());
+    let known = Known::read(&places);
+    let others = drivers
+        .starting
+        .acquire_many(u32::try_from(AT_ONCE).unwrap())
+        .await
+        .unwrap();
+    let moves = async {
+        until(|| !drivers.held.lock().unwrap().is_empty()).await;
+        clock.passes(Duration::from_mins(5));
+        drop(others);
+        until(|| at.join("heard.jsonl").exists()).await;
+        std::fs::remove_file(at.join("info.wait")).unwrap();
+    };
+    let (told, ()) = tokio::join!(drivers.told(&known), moves);
+    assert!(told[0].info.is_some());
+}
+
+/// A failure passes where the process went, or where what the driver depends on is not installed;
+/// one that will not load does not.
+#[tokio::test]
+async fn a_driver_that_will_not_load_is_not_one_that_failed_once() {
+    let home = tempfile::tempdir().unwrap();
+    let places = Places::under(home.path());
+    holds_back(&places, "one");
+    let drivers = Drivers::over(places.clone(), FakeClock::new(true));
+    let known = Known::read(&places);
+    let one = known.iter().next().unwrap();
+    let broken = Failure::new("HarnessUnrecoverable", "it does not load");
+    let went = Failure::new("HarnessDropped", "it went");
+    assert!(drivers.passes(one, &went).await);
+    assert!(!drivers.passes(one, &broken).await);
+
+    let Source::Driver(plugin) = &one.source else {
+        panic!("a package");
+    };
+    let mut plugin = plugin.clone();
+    plugin.manifest.dependencies = vec!["wheel>=1".to_owned()];
+    let python = Python {
+        program: std::path::PathBuf::new(),
+        harnessdrivers: std::path::PathBuf::new(),
+        envdrivers: std::path::PathBuf::new(),
+        version: "3.12.7".to_owned(),
+        implementation: "cpython".to_owned(),
+        platform: "linux-x86_64".to_owned(),
+    };
+    assert!(is_uninstalled(&places, &plugin, &python));
+    let named = {
+        let one = crate::plugins::finding::Driver {
+            at: plugin.root.clone(),
+            plugin: plugin.clone(),
+            verse: String::new(),
+            installed: None,
+        };
+        crate::plugins::site::site(&places, &one, &python).unwrap()
+    };
+    std::fs::create_dir_all(named).unwrap();
+    assert!(!is_uninstalled(&places, &plugin, &python));
 }
