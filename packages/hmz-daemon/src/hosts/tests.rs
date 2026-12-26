@@ -465,13 +465,18 @@ async fn waits(mut until: impl FnMut() -> bool) {
     within.await.expect("it never came to be");
 }
 
-/// REQ-DAEMON-019: one whose host goes while its start is still being reserved is refused, and
-/// never hears of a subscription it was not answered with.
+/// REQ-DAEMON-019: one whose host goes, or lets it go, while its start is still being reserved is
+/// refused, and never hears of a subscription it was not answered with.
 #[tokio::test]
 async fn req_daemon_019_one_that_ends_as_it_attaches_is_refused() {
+    ends_as_it_attaches(false).await;
+    ends_as_it_attaches(true).await;
+}
+
+async fn ends_as_it_attaches(let_go: bool) {
     let daemon = Daemon::new();
     let hosts = daemon.hosts();
-    let (runner, _asked) = daemon.dials("", "9999.0");
+    let (runner, mut asked) = daemon.dials("", "9999.0");
     daemon.record("", &json!({"data": daemon.app.places.data}));
     // Another host of the workspace, whose standing is waited for.
     let (near, far) = tokio::io::duplex(1 << 20);
@@ -497,8 +502,17 @@ async fn req_daemon_019_one_that_ends_as_it_attaches_is_refused() {
     let asking = client.clone();
     let attaching = tokio::spawn(async move { asking.call("epic.attach", at).await });
     waits(|| !lock(&mute.0).is_empty()).await;
-    runner.close();
-    waits(|| hosts.get("/work", "").is_none()).await;
+    if let_go {
+        let (_, attach) = asked.recv().await.unwrap();
+        let gone = json!({"type": "gone", "why": "let go"});
+        let said = json!({"tag": attach["tag"], "message": gone});
+        runner.notify("told", said).unwrap();
+        // Heard by the time a call sent after it is answered.
+        let _ = runner.call("nothing", json!({})).await;
+    } else {
+        runner.close();
+        waits(|| hosts.get("/work", "").is_none()).await;
+    }
     stuck.close();
     match attaching.await.unwrap() {
         Err(hmz_wire::peer::CallError::Refused(why)) => {
@@ -537,6 +551,37 @@ async fn req_daemon_019_an_end_waits_for_the_answer() {
     }
     assert!(lock(&session.subs).is_empty());
     assert!(told.try_recv().is_err());
+}
+
+/// REQ-DAEMON-019: a host that lets a frontend go before its `sub` is answered has ended it, and
+/// its link closing after ends it no second time.
+#[tokio::test]
+async fn req_daemon_019_a_host_ends_one_not_answered_yet_once() {
+    let gone = |why: &str| json!({"type": "gone", "why": why});
+    for host_first in [true, false] {
+        let daemon = Daemon::new();
+        let (_runner, _asked) = daemon.dials("", "9999.0");
+        let hosted = daemon.hosts().get("/work", "").unwrap();
+        let (session, _far, mut told) = daemon.session(None);
+        let sub = Subscription::new(daemon.hosts(), session.clone(), hosted, false);
+        sub.told(json!({"type": "welcome"}));
+        if host_first {
+            sub.told(gone("let go"));
+            assert!(sub.is_gone());
+            sub.ends(WENT_AWAY, false);
+        } else {
+            sub.ends(WENT_AWAY, false);
+            sub.told(gone("let go"));
+        }
+        sub.opened();
+        let last = gone(if host_first { "let go" } else { WENT_AWAY });
+        for said in [json!({"type": "welcome"}), last] {
+            assert_eq!(told.recv().await.unwrap().1["message"], said);
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(told.try_recv().is_err(), "it ends once");
+        assert!(lock(&session.subs).is_empty());
+    }
 }
 
 /// REQ-DAEMON-026: a dead runner nobody has reaped is no other program: what it started is
