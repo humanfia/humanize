@@ -190,21 +190,53 @@ def test_a_program_that_is_not_for_a_platform_is_put_in_no_wheel(
     assert not list(tmp_path.glob("dist/*"))
 
 
+def _built(program: Path, at: Path, *, ci: bool) -> None:
+    """Puts a checkout's own `hmz-daemon` in a wheel under `at`, or skips where it is no release's.
+
+    One of a developer's is linked against their libc. CI builds the one a release carries, so
+    there no refusal is but a fault.
+    """
+    if not program.is_file():
+        pytest.skip(f"{program} is not built")
+    made = _made(program.read_bytes(), at)
+    if not ci and "is not linked statically" in made.stderr:
+        pytest.skip(f"{program} is linked against a libc, as no release's is")
+    assert made.returncode == 0, made.stderr
+
+
+@pytest.mark.parametrize(
+    ("program", "ci", "outcome"),
+    [
+        (None, False, pytest.skip.Exception),
+        (_elf(X86_64, interpreter=True), False, pytest.skip.Exception),
+        (_elf(X86_64, interpreter=True), True, AssertionError),
+        (_elf(RISCV64), False, AssertionError),
+        (_elf(RISCV64), True, AssertionError),
+    ],
+    ids=["none", "dynamic", "dynamic in CI", "refused", "refused in CI"],
+)
+def test_a_program_the_tool_refuses_is_passed_over_only_where_it_is_a_developer_s(
+    program: bytes | None, ci: bool, outcome: type[BaseException], tmp_path: Path
+) -> None:
+    at = tmp_path / "built"
+    if program is not None:
+        at.write_bytes(program)
+    # Both are caught, as a skip that is not would skip this test too.
+    with pytest.raises((pytest.skip.Exception, AssertionError)) as ended:
+        _built(at, tmp_path, ci=ci)
+    assert ended.type is outcome
+
+
 @pytest.fixture(scope="module")
 def environment(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """An environment `hmz` is installed in from its wheels, offline."""
     at = tmp_path_factory.mktemp("installed")
     dist = at / "dist"
-    program = next(
-        (
-            one
-            for one in (ROOT / "target/debug/hmz-daemon",)
-            if one.is_file() and _made(one.read_bytes(), at).returncode == 0
-        ),
-        None,
+    _built(
+        ROOT / "target/debug/hmz-daemon",
+        at,
+        ci=os.environ.get("GITHUB_ACTIONS") == "true",
     )
-    if program is None:
-        pytest.skip("target/debug/hmz-daemon is not one a release would carry")
 
     def runs(*argv: str) -> None:
         assert UV is not None
