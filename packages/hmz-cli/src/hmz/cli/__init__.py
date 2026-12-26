@@ -748,6 +748,9 @@ def _until_interrupted(command: Callable[[list[str]], int], argv: list[str]) -> 
 #: The commands reading their own line whose first word names one under them.
 _GROUPS = ("ctl", "service", "connector")
 
+#: What asks a command for its help.
+_HELP = ("-h", "--help")
+
 
 def _placed(head: str, before: list[str], rest: list[str]) -> list[str]:
     """The line of a command that reads its own, with what was given before the command in it.
@@ -760,11 +763,22 @@ def _placed(head: str, before: list[str], rest: list[str]) -> list[str]:
     if head not in _GROUPS:
         return [*before, *rest]
     with contextlib.suppress(ValueError):
-        if not leading(rest)[1]:
+        left = leading(rest)[1]
+        if not left or left[0] in _HELP:
             # Named with nothing under it, it says what there is, whatever else is asked.
-            return []
+            return left[:1]
     under = 0 if rest[0].startswith("-") else 1
     return [*rest[:under], *before, *rest[under:]]
+
+
+def _installed(package: str) -> bool:
+    """Whether the package of an optional command is here, which is not imported to tell."""
+    import importlib.util
+
+    try:
+        return importlib.util.find_spec(package.replace("-", ".")) is not None
+    except ModuleNotFoundError:
+        return False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -796,7 +810,7 @@ def main(argv: list[str] | None = None) -> int:
     head, rest = words[0], words[1:]
     if head in ("--version", "-V") and not rest:
         return _version(before)
-    if head in ("-h", "--help"):
+    if head in _HELP:
         from .commands.help import top
 
         print(top(colour=False if plain else None), end="")
@@ -805,6 +819,13 @@ def main(argv: list[str] | None = None) -> int:
         _line(plain=plain).error(f"unrecognized arguments: {' '.join(words)}")
     said = [*before, *(rest[: rest.index("--")] if "--" in rest else rest)]
     as_json = "--json" in said
+    from . import tree
+
+    if as_json and head in OPTIONAL_COMMANDS and not set(_HELP) & set(said):
+        # Said before its line is read: no optional command takes `--json`.
+        package, extra = OPTIONAL_COMMANDS[head]
+        if not _installed(package):
+            return tree.missing_plugin(head, package, extra, as_json=True)
 
     # 1. Entry-point commands registered under `hmz.commands`.
     ep = discovered_commands().get(head)
@@ -813,10 +834,8 @@ def main(argv: list[str] | None = None) -> int:
             handler = ep.load()
         except ModuleNotFoundError:
             if head in OPTIONAL_COMMANDS:
-                from .tree import missing_plugin
-
-                pkg, extra = OPTIONAL_COMMANDS[head]
-                return missing_plugin(head, pkg, extra, as_json=as_json)
+                package, extra = OPTIONAL_COMMANDS[head]
+                return tree.missing_plugin(head, package, extra, as_json=as_json)
             raise
         return _until_interrupted(handler, _placed(head, before, rest))
 
@@ -829,17 +848,10 @@ def main(argv: list[str] | None = None) -> int:
         return _until_interrupted(command, _placed(head, before, rest))
 
     # 3. Declared domain resource commands (`hmz.cli.commands`).
-    from . import tree
-
     if head in tree.commands():
         return tree.runs(words, before)
 
-    # 4. Known optional command whose plugin is absent.
-    if head in OPTIONAL_COMMANDS:
-        pkg, extra = OPTIONAL_COMMANDS[head]
-        return tree.missing_plugin(head, pkg, extra, as_json=as_json)
-
-    # 5. Anything else: argparse reports the usage error and exits with status 2.
+    # 4. Anything else: argparse reports the usage error and exits with status 2.
     parser = _line(plain=plain)
     commands = parser.add_subparsers(metavar="COMMAND", required=True)
     for name in summaries():

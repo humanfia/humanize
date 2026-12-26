@@ -25,6 +25,9 @@ __all__ = ["ctl", "missing_daemon"]
 #: How long, in seconds, a controller that runs is given to say what `status` asks of it.
 _PATIENCE = 10.0
 
+#: The code a call is refused with whose session ended under it.
+_ENDED = 503
+
 
 def missing_daemon(command: str, *, as_json: bool = False) -> int:
     """Reports that `hmz-daemon` is not installed and returns exit code 4."""
@@ -116,8 +119,8 @@ def _told() -> dict[str, Any]:
     Raises:
       TimeoutError: If it is there and does not answer in time.
       OSError: If this machine's directory is one somebody else could write, or the
-        controller ends its session.
-      hmz.sdk.Refused: If it refuses to say.
+        controller ends its session before it has said hello.
+      hmz.sdk.Refused: If it refuses to say, or, with the code 503, ends its session after.
     """
     from hmz.cli._internal.reach import dial
     from hmz.sdk.client import Client
@@ -190,7 +193,9 @@ def _status(argv: list[str]) -> int:
     except OSError as why:
         return _fails("status", UNREACHED, 503, str(why), as_json=args.json)
     except Refused as why:
-        return _fails("status", REFUSED, why.code, str(why), as_json=args.json)
+        # A session that ended under a call is a controller not reached.
+        status = UNREACHED if why.code == _ENDED else REFUSED
+        return _fails("status", status, why.code, str(why), as_json=args.json)
     if args.json:
         print(json.dumps(state, ensure_ascii=False))
     elif state["running"]:
@@ -327,7 +332,7 @@ def _runners(argv: list[str]) -> int:
             listed = _listed(client, running=args.running)
     except Refused as why:
         # A session that ended under a call is a controller not reached.
-        return fails(UNREACHED if why.code == 503 else REFUSED, why.code, str(why))  # noqa: PLR2004
+        return fails(UNREACHED if why.code == _ENDED else REFUSED, why.code, str(why))
     except TimeoutError as why:
         return fails(UNREACHED, 504, str(why))
     except OSError as why:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -280,17 +281,42 @@ def test_an_unknown_command_is_a_line_that_cannot_be_read(
         assert "nosuch" in said.err
 
 
+@pytest.mark.parametrize("group", ["ctl", "connector", "service"])
+def test_a_group_asked_for_its_help_writes_it_with_them_on_either_side(
+    group: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _ends([group, "--help"]) == 0
+    page = capsys.readouterr()
+    assert page.out.startswith(f"usage: hmz {group} ")
+    for line in (
+        ["-q", group, "-h"],
+        ["--no-color", group, "--help"],
+        [group, "-q", "--help"],
+        ["-v", group, "--json", "-q", "-h"],
+        [group, "-qh"],
+    ):
+        assert _ends(line) == 0, line
+        assert capsys.readouterr() == page, line
+
+
 @pytest.mark.parametrize("package", ["hmz-tui", "hmz-web"])
 def test_a_command_not_installed_is_said_in_a_document_under_json(
     package: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     name = package.removeprefix("hmz-")
     monkeypatch.setattr(hmz.cli, "discovered_commands", dict)
-    held = {one: how for one, how in hmz.cli.COMMANDS.items() if one != name}
-    monkeypatch.setattr(hmz.cli, "COMMANDS", held)
-    assert main(["--json", name]) == 4
+    monkeypatch.setitem(sys.modules, f"hmz.{name}", None)
+    for line in (["--json", name], [name, "--json"], ["-q", name, "--json", "-v"]):
+        assert _ends(line) == 4, line
+        said = capsys.readouterr()
+        assert (json.loads(said.out)["error"]["code"], said.err) == (501, "")
+    assert _ends([name]) == 4
     said = capsys.readouterr()
-    assert (json.loads(said.out)["error"]["code"], said.err) == (501, "")
+    assert said.out == ""
+    assert f"{package} is not installed" in said.err
+    # Its help needs none of it.
+    assert _ends(["--json", name, "--help"]) == 0
+    assert capsys.readouterr().out.startswith(f"usage: hmz {name} ")
 
 
 def test_the_version_is_written_as_they_say(capsys: pytest.CaptureFixture[str]) -> None:
