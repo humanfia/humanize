@@ -102,7 +102,8 @@ async def goes_on(agent, *, gives_up):
 async def talk(task, *, agents, envs, params, ctx):
     """Has an agent take turns."""
     if params.does == "fails for good":
-        return await agents.worker.run("fail: no more")
+        session = await agents.worker.spawn()
+        return await agents.worker.run("fail: no more", session=session)
     if params.does in ("talks", "fails"):
         return await talks(agents.worker, fails=params.does == "fails")
     return await goes_on(agents.worker, gives_up=params.does == "gives up")
