@@ -8,7 +8,7 @@ import contextlib
 import contextvars
 import logging
 import threading
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from hmz.flows.errors import DurationExceeded, FlowCancelled, FlowRuntimeError
 
@@ -16,7 +16,7 @@ from .link import asks, calls, tells
 from .saying import budget_of, number_said, usage_of
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Mapping
+    from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 
     import pydantic
 
@@ -32,7 +32,7 @@ __all__ = ["CALLING", "ENTERED", "Call", "Run", "asking", "current", "default_en
 log = logging.getLogger(__name__)
 
 #: How long a call whose time is up is let have the answers on their way to it, in seconds.
-_LANDS = 0.5
+_LANDS = 2.0
 #: How many passes of the loop an answer is let have to reach the function through the tasks it
 #: waits for it in.
 _PASSES = 5
@@ -65,22 +65,31 @@ class _Asked:
 
     Attributes:
       node: The call.
-      id: What a turn is asked as, or None for the end of a call.
+      id: What a turn is asked as, or None for what is done at once.
       task: The task that waits.
       landed: Done once it has been answered.
-      cut: Whether that is a refusal for the time of a call being up.
+      hooked: Whether that is an error a hook of the flow's raised.
+      cut: Whether that is a refusal for a deadline that lets no turn finish.
       given_up: Whether the daemon has been told that it is.
     """
 
-    __slots__ = ("cut", "given_up", "id", "landed", "node", "task")
+    __slots__ = ("cut", "given_up", "hooked", "id", "landed", "node", "task")
 
     def __init__(self, node: Call, id_: int | None) -> None:
         self.node = node
         self.id = id_
         self.task = asyncio.current_task()
         self.landed: asyncio.Future[None] = node.run.loop.create_future()
+        self.hooked = False
         self.cut = False
         self.given_up = False
+
+
+class Deadline(NamedTuple):
+    """When the time of a call is up, by the clock of the loop, and whether turns may finish."""
+
+    at: float
+    graceful: bool
 
 
 class Run:
@@ -114,60 +123,78 @@ class Run:
         self._asked: set[_Asked] = set()
 
     @contextlib.asynccontextmanager
-    async def asked(self, node: Call, id_: int | None = None) -> AsyncGenerator[None]:
-        """Holds that a call waits for a turn, by the id it is asked as, or for its own end.
+    async def asked(self, node: Call, id_: int | None = None) -> AsyncGenerator[_Asked]:
+        """Holds that a call waits for a turn, by the id it is asked as, or in :meth:`at_once`.
 
         Raises:
-          asyncio.CancelledError: The turn was refused for the time of a call it is under being
-            up, in place of that refusal, which the flow could catch and go on past the deadline.
+          asyncio.CancelledError: The turn was cut off by the hard deadline of a call it is
+            under, in place of that refusal, which the flow could catch and go on past it.
         """
         one = _Asked(node, id_)
         self._asked.add(one)
         try:
-            yield
+            yield one
         except DurationExceeded as error:
-            if id_ is not None and not error.own:
-                one.cut = True
-                one.landed.set_result(None)
-                await self._cut(node)
+            if id_ is not None and not error.own and not one.hooked:
+                await self._cut(one)
             raise
         finally:
             self._asked.discard(one)
             if not one.landed.done():
                 one.landed.set_result(None)
 
-    async def _cut(self, node: Call) -> None:
-        """Waits where a turn was refused for the time of a call being up, for the call's cancel.
+    async def at_once(
+        self,
+        node: Call,
+        method: str,
+        params: Mapping[str, Any],
+        *,
+        undo: Callable[[dict[str, Any]], tuple[str, dict[str, Any]]] | None = None,
+    ) -> dict[str, Any]:
+        """Makes a call for what a flow is not made to wait for, though this process waits.
 
-        It returns where none comes: to a task that no cancelled one waits for, or to a flow that
-        has been cancelled already and asks for more.
+        A deadline cancels a flow where it waits, and what is asked for here has never been such a
+        place: opening or forking a session, showing a message, setting a variable, letting go of a
+        directory hmz removes nothing of, and beginning and ending a call. The cancel is held until
+        the answer is there, and lands where the flow next waits, if it does. Everything else that
+        is a coroutine of `hmz.flows` is waited for, and is asked for with :func:`calls`.
         """
-        around = [node]
-        while (above := around[-1].parent) is not None:
-            around.append(above)
-        due = [one for one in around if one.due is not None and one.expired is None]
-        for one in due:
-            self.expires(one.id, cast("str", one.due))
-        if due or (
-            all(one.expired is None for one in around) and await self._comes(node)
-        ):
-            await asyncio.sleep(_LANDS)
-        else:
+        async with self.asked(node):
+            return await calls(method, params, undo=undo)
+
+    async def _cut(self, one: _Asked) -> None:
+        """Waits, where a hard deadline refused a turn, for the cancel of the call it is of.
+
+        It returns where none comes: to a task that no cancelled one waits for, to a flow that
+        has been cancelled already, and where turns may finish, which a flow is told of by the
+        refusal of its next one.
+        """
+        around = one.node.around()
+        if any(call.expired is not None for call in around):
             # One sent just now is on its way through the tasks between.
             for _ in range(_PASSES):
                 await asyncio.sleep(0)
+            return
+        await self._reads(around[-1])
+        hard = _hard(around)
+        if not hard:
+            return
+        one.cut = True
+        one.landed.set_result(None)
+        for call in hard:
+            if call.due is not None:
+                self.expires(call.id, call.due)
+        await asyncio.sleep(_LANDS)
 
-    async def _comes(self, node: Call) -> bool:
-        """Whether a deadline that has passed is about to be told, and has not been read yet.
-
-        A graceful one is told only once no turn is under way.
-        """
-        if all(one.id is None or one.landed.done() for one in self._asked):
-            return True
-        with contextlib.suppress(Exception):  # The refusal is what is raised.
-            said = await calls("call.status", {"call": node.id})
-            return not budget_of(said["budget"]).graces.duration
-        return True
+    async def _reads(self, top: Call) -> None:
+        """Learns the deadline of the top call, whose budget the daemon alone was given."""
+        if top.told:
+            return
+        with contextlib.suppress(Exception):  # As one without a deadline.
+            top.limited(
+                budget_of((await calls("call.status", {"call": top.id}))["budget"])
+            )
+        top.told = True
 
     def gives_up(self) -> None:
         """Gives up each turn whose task was cancelled before, and so is not cancelled again."""
@@ -195,20 +222,24 @@ class Run:
 
         A turn that ended in time is answered on one connection and the deadline is said on
         another, so either may be read first. One still under way is not told from it, and is
-        waited for no longer than an answer takes. One refused for the deadline ends the wait.
+        waited for no longer than an answer takes. One a hard deadline cut off ends the wait.
+        Where turns may finish, the refusal of the next one is waited for too.
         """
         until = self.loop.time() + _LANDS
         first = set(self._asked)
+        if call.parent is None:
+            await self._reads(call)
+        graceful = call.deadline is not None and call.deadline.graceful
         while (
             not call.ended
             and call.expired is None
             and (left := until - self.loop.time()) > 0
         ):
-            # The turns under way already, and the end of each call that came to an end with one.
+            # The turns under way already, and what is done at once, which the flow goes on after.
             on_its_way = [
                 one
                 for one in self._asked
-                if (one.id is None or one in first)
+                if (one.id is None or graceful or one in first)
                 and (one.node is call or one.node.under(call))
             ]
             if not on_its_way or any(one.cut for one in on_its_way):
@@ -217,8 +248,12 @@ class Run:
             for _ in range(_PASSES):
                 await asyncio.sleep(0)
 
-    def begins(self, call: Call) -> None:
+    async def begins(self, call: Call) -> None:
         """Takes in a call the daemon has begun.
+
+        One in a task of its own, begun as the time of a call around it was up, waits for the
+        cancel that is held for the answers on their way, and which is for the calls under that
+        one too. In the task of that call it goes on, as the function that made it does.
 
         Raises:
           DurationExceeded: Its deadline had passed as it began.
@@ -232,12 +267,14 @@ class Run:
         for id_ in self._named(call):
             if id_ in self._early:
                 raise DurationExceeded(self._early.pop(id_))
-        above = call.parent
-        while above is not None:
-            above.check()
-            if above.expired is not None and above.task is not call.task:
-                raise asyncio.CancelledError(above.expired)
-            above = above.parent
+        above = call.around()[1:]
+        apart = [one for one in above if one.task is not call.task]
+        if any(one.due is not None and one.expired is None for one in apart):
+            await asyncio.sleep(_LANDS)
+        for one in above:
+            one.check()
+            if one.expired is not None and one in apart:
+                raise asyncio.CancelledError(one.expired)
 
     def ends(self, call: Call) -> None:
         """Lets go of a call whose function has ended."""
@@ -287,6 +324,24 @@ class Run:
             task.cancel(message)
 
 
+def _hard(around: Sequence[Call]) -> list[Call]:
+    """Those of a call and the calls around it, the time of one being up, that lets no turn finish.
+
+    A call whose deadline is no earlier than that of a call around it has none that counts. The
+    earliest is taken to have passed whatever the clock here says, which is not the daemon's.
+    """
+    counts: list[tuple[Call, Deadline]] = []
+    for one in reversed(around):
+        if (own := one.deadline) and (not counts or own.at < counts[-1][1].at):
+            counts.append((one, own))
+    now = around[0].run.loop.time()
+    return [
+        one
+        for one, own in counts
+        if not own.graceful and (one is counts[-1][0] or own.at <= now or one.due)
+    ]
+
+
 class _Artifacts:
     """What `ctx.artifacts` is."""
 
@@ -322,6 +377,7 @@ class Call:
         parent: Call | None,
         flow: FlowImpl,
         id: str,  # noqa: A002 -- what the contract calls it
+        began: float,
         *,
         resumed: bool,
     ) -> None:
@@ -339,6 +395,10 @@ class Call:
         self.ended = False
         self.depth = 1 if parent is None else parent.depth + 1
         self._cancelling = task.cancelling()
+        self._began = began
+        #: When its own time is up, or None for never; of the top call, once that is `told`.
+        self.deadline: Deadline | None = None
+        self.told = False
         #: What its time being up was said with, from when it is told to when it has ended.
         self.due: str | None = None
         #: The same, once it has been cancelled for it.
@@ -376,6 +436,19 @@ class Call:
 
     def _status(self) -> Mapping[str, Any]:
         return asks("call.status", {"call": self.id})
+
+    def limited(self, budget: Budget) -> None:
+        """Takes in the budget it runs under, for its duration."""
+        if budget.duration is not None:
+            at = self._began + budget.duration.total_seconds()
+            self.deadline = Deadline(at, budget.graces.duration)
+
+    def around(self) -> list[Call]:
+        """Itself and the calls around it, the top one last."""
+        found: list[Call] = [self]
+        while (above := found[-1].parent) is not None:
+            found.append(above)
+        return found
 
     def under(self, other: Call) -> bool:
         """Whether another call is one of those around this one."""

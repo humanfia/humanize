@@ -329,6 +329,7 @@ impl Pool {
                 node.end();
                 return Ok(held);
             }
+            let pooled = self.own(&key, &pooled);
             let channel = Arc::new(Channel {
                 node,
                 lent: Mutex::new((0, 0)),
@@ -336,9 +337,10 @@ impl Pool {
                 pooled: Some(Arc::downgrade(&pooled)),
             });
             *locked(&pooled.channel) = Some(Arc::clone(&channel));
-            canonical.insert(canon_key, Arc::clone(&pooled));
+            canonical.insert(canon_key, pooled);
             return Ok(channel.lend());
         }
+        let pooled = self.own(&key, &pooled);
         let channel = Arc::new(Channel {
             node,
             lent: Mutex::new((0, 0)),
@@ -347,6 +349,21 @@ impl Pool {
         });
         *locked(&pooled.channel) = Some(Arc::clone(&channel));
         Ok(channel.lend())
+    }
+
+    /// The place to keep a channel the route `key` opened: `pooled`, the one it had, where no
+    /// other route has it too, and otherwise one of its own. Routes merged as one machine share
+    /// a place, and each may lead to another machine by the time it opens a channel again.
+    fn own(&self, key: &str, pooled: &Arc<Pooled>) -> Arc<Pooled> {
+        let mut machines = locked(&self.machines);
+        let shares = |one: &Arc<Pooled>| Arc::ptr_eq(one, pooled);
+        let others = machines.iter().any(|(at, one)| at != key && shares(one));
+        if !others && machines.get(key).is_some_and(shares) {
+            return Arc::clone(pooled);
+        }
+        let own = Arc::<Pooled>::default();
+        machines.insert(key.to_owned(), Arc::clone(&own));
+        own
     }
 
     /// Look up an existing live pooled channel by canonical `(kind, machine_id, uid)`.
