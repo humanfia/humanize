@@ -1,0 +1,469 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "no runs are held in <root>/project"
+   },
+   "method": "hosts.status",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "no runs are held in <root>/project for exec:0a"
+   },
+   "method": "hosts.status",
+   "params": {
+    "slot": "exec:0a",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "nonsense is not a slot."
+   },
+   "method": "hosts.status",
+   "params": {
+    "slot": "nonsense",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Say the workspace as a whole path, not relative."
+   },
+   "method": "hosts.status",
+   "params": {
+    "workspace": "relative"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "no runs are held in <root>/project"
+   },
+   "method": "hosts.detach",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "no runs are held in <root>/project for exec:0a"
+   },
+   "method": "hosts.detach",
+   "params": {
+    "slot": "exec:0a",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "nonsense is not a slot."
+   },
+   "method": "hosts.detach",
+   "params": {
+    "slot": "nonsense",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Say the workspace as a whole path, not relative."
+   },
+   "method": "hosts.detach",
+   "params": {
+    "workspace": "relative"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "no runs are held in <root>/project"
+   },
+   "method": "hosts.stop",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "no runs are held in <root>/project for exec:0a"
+   },
+   "method": "hosts.stop",
+   "params": {
+    "slot": "exec:0a",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "nonsense is not a slot."
+   },
+   "method": "hosts.stop",
+   "params": {
+    "slot": "nonsense",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Say the workspace as a whole path, not relative."
+   },
+   "method": "hosts.stop",
+   "params": {
+    "workspace": "relative"
+   },
+   "session": "test"
+  },
+  {
+   "method": "hosts.open",
+   "params": {
+    "slot": "exec:0a",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "kind": "host",
+    "pid": "<int>",
+    "protocol": "4.16.0",
+    "slot": "exec:0a",
+    "started": "<time 1>",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "hosts.status",
+   "params": {
+    "slot": "exec:0a",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "api_equivalent": null,
+    "attached": 0,
+    "budget": null,
+    "calls": [],
+    "chat": "",
+    "clients": [],
+    "cost_accounted": null,
+    "cost_complete": null,
+    "ended": null,
+    "epic": "",
+    "epic_kind": "",
+    "flow": "",
+    "flows": [],
+    "kind": "host",
+    "pending": [],
+    "pid": "<int>",
+    "protocol": "4.16.0",
+    "run": 0,
+    "slot": "exec:0a",
+    "started": "<time 1>",
+    "starting": [],
+    "state": "idle",
+    "task": "",
+    "usage": null,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "hosts.running",
+   "params": {},
+   "result": {
+    "running": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.attach",
+   "params": {
+    "replay": false,
+    "slot": "exec:0a",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "client": "c1",
+    "slot": "exec:0a",
+    "sub": "s1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "hosts.detach",
+   "params": {
+    "slot": "exec:0a",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "let_go": 1
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.attach",
+   "params": {
+    "slot": "exec:0b",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "client": "c1",
+    "slot": "exec:0b",
+    "sub": "s2",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.quit",
+   "params": {
+    "sub": "s2"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "no runs are held in <root>/project for exec:0b"
+   },
+   "method": "hosts.status",
+   "params": {
+    "slot": "exec:0b",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o664",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": [
+  {
+   "records": [
+    {
+     "client": "c1",
+     "epoch": "<hex 2>",
+     "kind": "cli",
+     "name": "test",
+     "pid": "<int>",
+     "protocol": "4.16.0",
+     "slot": "exec:0a",
+     "type": "welcome",
+     "workspace": "<root>/project"
+    },
+    {
+     "elided": 0,
+     "seq": 0,
+     "type": "live"
+    },
+    {
+     "type": "gone",
+     "why": "let go"
+    }
+   ],
+   "stands": {
+    "away": {
+     "all": false,
+     "of": {},
+     "type": "away"
+    },
+    "board": {
+     "items": null,
+     "type": "board"
+    },
+    "calls": {
+     "calls": [],
+     "type": "calls"
+    },
+    "claims": {
+     "claims": {},
+     "type": "claims"
+    },
+    "clients": {
+     "clients": [
+      {
+       "client": "c1",
+       "kind": "cli",
+       "name": "test"
+      }
+     ],
+     "type": "clients"
+    },
+    "envs": {
+     "envs": [],
+     "type": "envs"
+    },
+    "pending": {
+     "pending": [],
+     "type": "pending"
+    },
+    "run": {
+     "chat": "",
+     "epic": "",
+     "run": 0,
+     "slot": "exec:0a",
+     "state": "idle",
+     "stopping": null,
+     "type": "run"
+    },
+    "sessions": {
+     "open": [],
+     "run": 0,
+     "type": "sessions",
+     "working": []
+    },
+    "usage": {
+     "api_equivalent": null,
+     "budget": null,
+     "cost_accounted": null,
+     "cost_complete": null,
+     "run": 0,
+     "type": "usage",
+     "usage": null
+    },
+    "waiting": {
+     "given": [],
+     "queued": [],
+     "type": "waiting"
+    }
+   }
+  },
+  {
+   "records": [
+    {
+     "client": "c1",
+     "epoch": "<hex 3>",
+     "kind": "cli",
+     "name": "test",
+     "pid": "<int>",
+     "protocol": "4.16.0",
+     "slot": "exec:0b",
+     "type": "welcome",
+     "workspace": "<root>/project"
+    },
+    {
+     "elided": 0,
+     "seq": 0,
+     "type": "live"
+    },
+    {
+     "type": "gone",
+     "why": "the host was closed"
+    }
+   ],
+   "stands": {
+    "away": {
+     "all": false,
+     "of": {},
+     "type": "away"
+    },
+    "board": {
+     "items": null,
+     "type": "board"
+    },
+    "calls": {
+     "calls": [],
+     "type": "calls"
+    },
+    "claims": {
+     "claims": {},
+     "type": "claims"
+    },
+    "clients": {
+     "clients": [
+      {
+       "client": "c1",
+       "kind": "cli",
+       "name": "test"
+      }
+     ],
+     "type": "clients"
+    },
+    "envs": {
+     "envs": [],
+     "type": "envs"
+    },
+    "pending": {
+     "pending": [],
+     "type": "pending"
+    },
+    "run": {
+     "chat": "",
+     "epic": "",
+     "run": 0,
+     "slot": "exec:0b",
+     "state": "idle",
+     "stopping": null,
+     "type": "run"
+    },
+    "sessions": {
+     "open": [],
+     "run": 0,
+     "type": "sessions",
+     "working": []
+    },
+    "usage": {
+     "api_equivalent": null,
+     "budget": null,
+     "cost_accounted": null,
+     "cost_complete": null,
+     "run": 0,
+     "type": "usage",
+     "usage": null
+    },
+    "waiting": {
+     "given": [],
+     "queued": [],
+     "type": "waiting"
+    }
+   }
+  }
+ ]
+}
