@@ -8,11 +8,11 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 
 use super::Recorded;
+use crate::aichan::reach::Reach;
 use crate::api::workspace::resolved;
 use crate::api::{Ask, DaemonApp};
 use crate::epic::{Had, Liveness, ending, found, liveness, text};
 use crate::places::Places;
-use crate::session::Reach;
 use crate::store::epics::{RanIn, labelled};
 
 /// How much of a task is said in the list: its first line, and as much of it.
@@ -89,8 +89,8 @@ impl<'a> Told<'a> {
             && !self.1.contains(name)
             && match &*reach.scope {
                 "daemon" => true,
-                "workspace" => reach.workspace.as_deref() == Some(workspace),
-                _ => reach.epic.as_deref() == Some(name),
+                "workspace" => reach.workspace == workspace,
+                _ => reach.epic == name,
             }
     }
 }

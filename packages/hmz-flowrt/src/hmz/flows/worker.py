@@ -12,6 +12,7 @@ import contextlib
 import os
 import sys
 import threading
+import time
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
@@ -22,6 +23,9 @@ __all__ = ["main"]
 
 #: How long what a flow left running is waited for once its work is answered, in seconds.
 _THREADS = 5.0
+#: How long this process may live on once its daemon is gone, in seconds: longer than ending a flow
+#: and the wait above take, so that it cuts short only what is stuck, as in a module's import.
+_ALONE = 16.0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -59,7 +63,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     del engine
     try:
-        daemon = Daemon(callback)
+        daemon = Daemon(callback, _alone)
     except ValueError as error:
         parser.error(str(error))
     link.joined(daemon)
@@ -77,6 +81,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return asyncio.run(serves())
     finally:
         daemon.close()
+
+
+def _alone() -> None:
+    """Ends the process if it has not ended by itself a while after its daemon."""
+    time.sleep(_ALONE)
+    # Nothing is flushed: whatever is stuck may hold the stream, whose lines are out already.
+    os._exit(1)
 
 
 def _watched(code: int) -> None:

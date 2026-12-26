@@ -31,7 +31,11 @@ pub(super) async fn reached(places: &Places) -> Result<UnixStream, Failure> {
     let (at, until) = (places.coganchor_sock(), Instant::now() + PATIENCE);
     loop {
         ensured(places).await?;
-        match UnixStream::connect(&at).await {
+        let connects = async {
+            let way = crate::places::reached(&at)?;
+            UnixStream::connect(&way.at).await
+        };
+        match connects.await {
             Ok(stream) => return ours(stream, &at),
             Err(_) if Instant::now() < until => tokio::time::sleep(AGAIN).await,
             Err(why) => {

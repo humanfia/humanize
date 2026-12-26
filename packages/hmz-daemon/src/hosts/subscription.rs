@@ -137,7 +137,7 @@ impl Subscription {
         let epic = message["epic"].as_str().unwrap_or("");
         message["type"] == "run"
             && !epic.is_empty()
-            && reach.is_some_and(|one| one.scope == "epic" && one.epic.as_deref() != Some(epic))
+            && reach.is_some_and(|one| one.scope == "epic" && one.epic != epic)
     }
 
     /// Takes one message the host told this frontend.

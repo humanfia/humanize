@@ -1,85 +1,14 @@
-//! The git repositories epics are backed up to, as settings name them.
+//! The git repositories epics are backed up to, as this machine's settings name them now.
 
-use std::sync::LazyLock;
-
-use regex::Regex;
-use serde_json::Value;
-
-use crate::epic::text;
 use crate::places::Places;
-use crate::store::settings::read_settings_json;
-
-/// When an epic is backed up with nobody asking.
-pub const POLICIES: [&str; 3] = ["session", "interval", "end"];
-
-static NAMED: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$").expect("a pattern"));
-
-/// One git repository, reached as the user's own git reaches it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Target {
-    pub name: String,
-    pub url: String,
-    /// Made where the repository has none of it.
-    pub branch: String,
-    pub policies: Vec<String>,
-    /// How many minutes apart `interval` backs a run up.
-    pub every: u64,
-}
+use crate::store::backups::{self, Target};
+use crate::store::settings;
 
 /// Every target there is, in the order written, and the names of the defaults among them.
 ///
 /// Settings that cannot be read hold none, and a target that is not one is left out.
 pub fn configured(places: &Places) -> (Vec<Target>, Vec<String>) {
-    let held = read_settings_json(&places.settings_toml()).unwrap_or_default();
-    let of = |name: &str| held["backup"][name].as_array().into_iter().flatten();
-    let mut targets: Vec<Target> = Vec::new();
-    for one in of("targets").filter_map(target) {
-        if targets.iter().all(|other| other.name != one.name) {
-            targets.push(one);
-        }
-    }
-    let mut defaults: Vec<String> = Vec::new();
-    for one in of("defaults").map(|one| text(Some(one))) {
-        if targets.iter().any(|other| other.name == one) && !defaults.contains(&one) {
-            defaults.push(one);
-        }
-    }
-    (targets, defaults)
-}
-
-fn target(said: &Value) -> Option<Target> {
-    let name = text(said.get("name"));
-    let url = text(said.get("url")).trim().to_owned();
-    if !NAMED.is_match(&name) || url.is_empty() {
-        return None;
-    }
-    let mut policies: Vec<String> = Vec::new();
-    for one in said["policies"].as_array().into_iter().flatten() {
-        let one = text(Some(one));
-        if !POLICIES.contains(&&*one) {
-            return None;
-        }
-        if !policies.contains(&one) {
-            policies.push(one);
-        }
-    }
-    let every = match said.get("every") {
-        None => 30,
-        Some(every) => every.as_u64().filter(|every| *every > 0)?,
-    };
-    let branch = text(said.get("branch")).trim().to_owned();
-    Some(Target {
-        name,
-        url,
-        branch: if branch.is_empty() {
-            "main".into()
-        } else {
-            branch
-        },
-        policies,
-        every,
-    })
+    backups::of(&settings::read(&places.settings_toml()))
 }
 
 #[cfg(test)]

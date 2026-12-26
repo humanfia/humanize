@@ -882,7 +882,7 @@ class ClaudeCodeSession(Reading):
                 # says the same words asks for those steps once more, and is asked as it is.
                 said["message"]["content"][0]["text"] = _PICKING_UP
             else:
-                self._before = self._holds() if self._picking_up else frozenset()
+                self._before = self._holds() if self._picking_up else frozenset[str]()
             self._picking_up, self._prompted, self._anew = False, text, False
             if self._switch != "1":
                 self._background = Background(self._detached)

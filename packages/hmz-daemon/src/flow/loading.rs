@@ -5,7 +5,6 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use hmz_wire::flow::ErrorKind;
-use hmz_wire::harness::Strictness;
 
 use super::epic::{Epic, Loaded};
 use super::failing::failure;
@@ -50,7 +49,7 @@ impl Epics {
         // Told before anything it runs is asked what it costs.
         let admitted = &launch.admitted;
         let driving = Driving {
-            strictness: Some(admitted.cap.level).filter(|_| launch.strictly_capped),
+            strictness: launch.strictly_capped.then_some(admitted.cap.level),
             nous: admitted.nous.clone(),
             prices: Some(admitted.prices.clone()),
             ..Driving::default()

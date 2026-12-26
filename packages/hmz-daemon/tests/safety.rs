@@ -233,7 +233,10 @@ fn req_daemon_001_an_unfinished_method_is_refused() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = local(&env);
-    for (method, params) in [("chat.list", json!({})), ("notices.subscribe", json!({}))] {
+    for (method, params) in [
+        ("notices.list", json!({})),
+        ("notices.subscribe", json!({})),
+    ] {
         let said = client.call(method, params);
         assert_eq!(said["error"]["code"], json!(-32603), "{method}: {said}");
         let why = said["error"]["message"].as_str().unwrap_or("");

@@ -145,8 +145,8 @@
    "bytes": 2304
   },
   "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
-   "mode": "0o664",
-   "text": "{\"event\": \"began\", \"at\": \"<time 1>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"artifact\", \"name\": \"out.txt\", \"size\": 2304, \"digest\": \"<hex 2>\"}\n"
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"artifact\", \"name\": \"out.txt\", \"size\": 2304, \"digest\": \"<hex 2>\"}\n"
   }
  },
  "told": []

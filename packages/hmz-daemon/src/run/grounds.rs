@@ -11,15 +11,8 @@ use super::holding::Reach;
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::flow::{Declares, Flows};
-use crate::seam::reach::{Accounts, Nous, Prices, Route as Turn};
-
-/// Reads the nous book as it now stands.
-#[async_trait]
-pub trait Books: Send + Sync {
-    /// For turns at `roots`, each a nous by its name or as `-a` spells an agent: the drivers of
-    /// the harnesses they may come to are asked what those are.
-    async fn read(&self, roots: &[String]) -> Result<Arc<dyn Nous>, Failure>;
-}
+pub use crate::seam::reach::Books;
+use crate::seam::reach::{Accounts, Prices, Route as Turn};
 
 /// The price list, kept and fetched.
 #[async_trait]
@@ -52,9 +45,9 @@ pub trait Checks: Send + Sync {
     /// `HarnessUnrecoverable` for a model, an effort or an account the harness cannot be
     /// configured at.
     async fn agent(&self, check: Check) -> Result<AgentCheckResult, Failure>;
-    /// Whether no machine of an env driver's settings can fence what runs there; None for one
-    /// that does not say.
-    async fn unfenced(&self, _driver: &str, _config: &Value) -> Option<bool> {
+    /// Whether no machine of an env driver's settings, saved under a name, can fence what runs
+    /// there; None for one that does not say.
+    async fn unfenced(&self, _driver: &str, _name: &str, _config: &Value) -> Option<bool> {
         None
     }
 }

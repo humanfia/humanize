@@ -50,13 +50,14 @@ impl Agents {
         (here, missing)
     }
 
-    fn models(&self, one: &Told, account: &str) -> Vec<Value> {
-        let offered = self
-            .0
-            .catalogue
-            .offered(&one.harness, one.info.as_ref(), account);
+    /// The models an account may be run at, and when it was asked them.
+    fn models(&self, one: &Told, account: &str) -> (Vec<Value>, String) {
+        let offered = self.0.offered(one, account);
         let said = |one: Model| json!({"name": one.name, "efforts": one.efforts});
-        offered.into_iter().map(said).collect()
+        (
+            offered.models.into_iter().map(said).collect(),
+            offered.asked,
+        )
     }
 }
 
@@ -89,18 +90,15 @@ impl Installed for Agents {
             match here {
                 Here::Nothing => continue,
                 Here::Program => {
-                    installable.insert(id.clone(), json!(self.models(&one, "")));
+                    installable.insert(id.clone(), json!(self.models(&one, "").0));
                 }
                 Here::Whole { ready } => {
                     // This machine's own sign-in first, then every account made for it.
                     let made = saved.iter().filter(|saved| saved.cli == id);
                     let names = std::iter::once("").chain(made.map(|saved| &*saved.name));
                     let accounts = names.map(|name| {
-                        json!({
-                            "name": name,
-                            "models": self.models(&one, name),
-                            "asked": self.0.catalogue.asked(&id, name),
-                        })
+                        let (models, asked) = self.models(&one, name);
+                        json!({"name": name, "models": models, "asked": asked})
                     });
                     let accounts: Vec<Value> = accounts.collect();
                     clis.insert(id.clone(), json!({"accounts": accounts, "ready": ready}));

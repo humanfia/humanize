@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::git::Clone;
-use super::{Backups, Target, configured};
+use super::{Backups, configured};
 use crate::epic::{CHATTED, JOURNAL, MANIFEST, chatted, loads, strerror, text};
+use crate::store::backups::{self, Target};
 use crate::store::beneath;
 use crate::store::bundle::{placed, plain, whole};
 use crate::store::epics::name_of;
@@ -126,7 +127,8 @@ impl Backups {
             return Err(Failed::Refused(format!("{name} holds no epic at {key}")));
         }
         // Said with no credential in it: whoever reads the epic reads this.
-        let origin = format!("{key} on {name} ({})", plain(&target.url));
+        let url = plain(&backups::plain(&target.url));
+        let origin = format!("{key} on {name} ({url})");
         placed(&self.places, &epic, &origin).map_err(|why| Failed::Refused(why.to_string()))
     }
 }

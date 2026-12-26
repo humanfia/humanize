@@ -232,7 +232,8 @@ pub struct Opening {
     pub fork_of: Option<Arc<dyn AgentSession>>,
     /// The kept conversation it goes on from.
     pub carry_on: Option<Kept>,
-    /// The run's own directory, under which each CLI keeps its conversations.
+    /// The run's own directory, under which each CLI keeps its conversations; empty for one that
+    /// is not to be kept.
     pub sessions: PathBuf,
     /// The agent's memory across the sessions of its role, or None for none.
     pub memory: Option<PathBuf>,
@@ -278,6 +279,13 @@ pub trait AgentSession: Send + Sync {
 
     /// The model and effort it now runs at, which a native command may have changed.
     fn runs_at(&self) -> (String, String);
+
+    /// What confines what this session runs, as the coganchor controller takes it, or None where
+    /// it is held to nothing. A session that cannot say refuses, which is never no fence.
+    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
+        let why = "what holds this session cannot be said";
+        Err(Failure::new("UnsupportedOperation", why))
+    }
 
     /// Stops the turn in flight, if any, which then fails.
     fn interrupt(&self);
@@ -327,6 +335,11 @@ pub trait AgentDriver: Send + Sync {
     /// Whether its turns work in an environment at all.
     fn needs_environment(&self) -> bool {
         true
+    }
+
+    /// The efforts its harness takes, the hardest first; none where it takes none.
+    async fn efforts(&self) -> Result<Vec<String>, Failure> {
+        Ok(Vec::new())
     }
 
     /// Asks every route its turns may take, its own first, whether it admits the agent. Starts

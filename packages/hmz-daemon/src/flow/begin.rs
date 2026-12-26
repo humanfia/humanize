@@ -324,8 +324,8 @@ impl Epic {
             serves(canonical, role, &*at.place.driver)?;
         }
         let view = narrowed(at)?;
-        if elsewhere.is_none() {
-            lock(&self.held).names(&self.up().workspace, &role.name);
+        if let (None, Some(view)) = (elsewhere, &view) {
+            lock(&self.held).names(&self.up().workspace, &role.name, &view.granted);
         }
         Ok(view)
     }

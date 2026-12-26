@@ -3,9 +3,10 @@
 
 pub mod contract;
 pub mod drivers;
+pub mod flows;
 
 use std::collections::VecDeque;
-use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -145,19 +146,22 @@ impl IsolatedEnv {
             .stderr(log)
             .spawn()
             .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline {
-            if self.sock().exists() && UnixStream::connect(self.sock()).is_ok() {
-                return DaemonGuard(child);
+        let mut daemon = DaemonGuard(child);
+        // However long the machine takes, where the daemon has not ended: only one that hangs is
+        // given up.
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while UnixStream::connect(self.sock()).is_err() {
+            let ended = daemon.0.try_wait().unwrap();
+            if ended.is_some() || Instant::now() > deadline {
+                daemon.kill();
+                let mut why = String::new();
+                let _ = daemon.0.stderr.take().unwrap().read_to_string(&mut why);
+                let at = self.sock();
+                panic!("hmz-daemon did not bind {}: {ended:?}, {why}", at.display());
             }
             std::thread::sleep(Duration::from_millis(25));
         }
-        let mut guard = DaemonGuard(child);
-        guard.kill();
-        panic!(
-            "hmz-daemon did not bind {} within 5s",
-            self.sock().display()
-        );
+        daemon
     }
 }
 
