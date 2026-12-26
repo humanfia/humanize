@@ -306,7 +306,8 @@ impl Host {
             run: number,
         });
         // On a task of its own, so that one that panics has ended too.
-        let said = tokio::spawn(run.clone().run(telling)).await;
+        let (runs, driven) = (self.runs.clone(), run.clone());
+        let said = tokio::spawn(async move { runs.drives(driven, telling).await }).await;
         let said = said.unwrap_or_else(|why| Err(Failure::new("InternalError", why.to_string())));
         let failed = said.as_ref().err().cloned();
         let End {

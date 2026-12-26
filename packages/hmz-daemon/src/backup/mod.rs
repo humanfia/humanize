@@ -1,5 +1,6 @@
 //! Epics backed up to git repositories, behind whatever else is going on.
 
+mod following;
 mod git;
 mod keeping;
 mod stored;

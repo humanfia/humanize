@@ -16,6 +16,7 @@ use hmz_wire::harness::Owner;
 use serde_json::{Value, json};
 use tokio::signal::unix::{SignalKind, signal};
 
+use crate::backup::Backups;
 use crate::catalogue::PriceList;
 use crate::chat::Chat;
 use crate::coganchor::{CogAnchorClient, Kind};
@@ -32,7 +33,10 @@ use crate::run::parts::{Shelf, epics};
 use crate::runner_link::{Carrier, Link};
 use crate::seam::Failure;
 use crate::seam::reach::{Controller, Parts, SystemClock};
-use crate::seam::run::{ChatSpec, Chatting, EpicSpec, Outworlder, Person, Running, Runs};
+use crate::seam::run::{
+    ChatSpec, Chatting, EpicSpec, Outcome, Outworlder, Person, Running, Runs, Told,
+};
+use crate::store::backends::Backends;
 use crate::store::secrets::utc_stamp;
 
 /// How often this looks at whether it is still wanted.
@@ -43,6 +47,8 @@ const GRACE: Duration = Duration::from_secs(60);
 const RETOUCH: Duration = Duration::from_secs(3600);
 /// How long what it says last may take to go out.
 const LEAVING: Duration = Duration::from_secs(5);
+/// How long the backups still queued as this goes may take: nothing else waits for them.
+const BACKING: Duration = Duration::from_secs(15);
 
 /// What a process holding a run wrote while it did, kept beside the run's record.
 const HOST_LOG: &str = "host.log";
@@ -53,6 +59,7 @@ struct Runner {
     parts: Parts,
     prices: Arc<PriceList>,
     epics: Epics,
+    backups: Arc<Backups>,
 }
 
 #[async_trait]
@@ -78,6 +85,18 @@ impl Runs for Runner {
         outworlder: Arc<dyn Outworlder>,
     ) -> Result<Arc<dyn Running>, Failure> {
         self.epics.epic(spec, outworlder).await
+    }
+
+    async fn drives(
+        &self,
+        run: Arc<dyn Running>,
+        told: Arc<dyn Told>,
+    ) -> Result<Outcome, Failure> {
+        // Those its record says too. A chat names none yet, and is backed up nowhere.
+        let names = run.about().shift_remove("backup").unwrap_or_default();
+        let names = serde_json::from_value(names).unwrap_or_default();
+        let backups = &self.backups;
+        backups.follows(run, names, &self.parts.clock, told).await
     }
 }
 
@@ -179,7 +198,10 @@ async fn carries(
         records: Arc::new(Making(places.clone())),
         clock: Arc::new(SystemClock),
     };
+    let logging = Backends::new(places.clone(), tokio::runtime::Handle::current());
+    let backups = Backups::new(places.clone(), Arc::new(logging));
     let runs = Runner {
+        backups: backups.clone(),
         places: places.clone(),
         epics: epics(&shelf, workspace, &harnesses, parts.clone(), controller),
         parts,
@@ -230,6 +252,8 @@ async fn carries(
         peer.flush_then_close();
         let _ = tokio::time::timeout(LEAVING, peer.closed()).await;
     }
+    // Last, its record held meanwhile: the next runner of its slot comes up once this has gone.
+    let _ = tokio::task::spawn_blocking(move || backups.wait(BACKING)).await;
     Ok(())
 }
 
