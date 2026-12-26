@@ -15,6 +15,8 @@
 //! gRPC (`coganchor.v1`) + S3 data edge.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
+use std::os::fd::AsRawFd as _;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, Mutex};
 
@@ -27,6 +29,7 @@ use crate::anchor::{ExportTable, server as anchor_server};
 use crate::cli::{NodeArgs, parse_capabilities};
 use crate::cog::callbacks::Dir;
 use crate::exit;
+use crate::fence::seat;
 use crate::fence::wrap::Scratch;
 use crate::node::control::{Context, Many, Notify, Ops, Refusal, Start, refuse};
 use crate::node::daemon::{Daemon, Hosted, idle_of, socket_of};
@@ -193,7 +196,16 @@ impl FlowOps {
         // Launch the flow worker inside its own process group, using `coganchor internal fence`
         // wherever its fence holds anything.
         let own = dir.path().to_string_lossy();
-        let (mut cmd, scratch) = match flow_fence::held(&fence, &own, cwd.as_deref())? {
+        let mut env: HashMap<OsString, OsString> = match env_map {
+            Some(env) => (env
+                .into_iter()
+                .map(|(name, value)| (name.into(), value.into())))
+            .collect(),
+            None => std::env::vars_os().collect(),
+        };
+        env.insert("HMZ_FLOW_CALLBACK".into(), callback_env.into());
+        let started = |e: std::io::Error| refuse(409, format!("cannot start flow worker: {e}"));
+        let (mut cmd, scratch, handing) = match flow_fence::held(&fence, &own, cwd.as_deref())? {
             Some(mut fence) => {
                 let scratch = Scratch::of(&fence)
                     .map_err(|e| refuse(-32603, format!("cannot create fence scratch: {e}")))?;
@@ -201,30 +213,29 @@ impl FlowOps {
                 let exe = crate::transport::ship::myself()
                     .map_err(|e| refuse(-32603, format!("cannot locate coganchor binary: {e}")))?;
                 let mut c = Command::new(exe);
-                c.args(["internal", "fence", "--policy", &fence.dumps()]);
-                // Named to the fence where it is one in the machine directory the fence keeps
-                // the worker out of, as the environment it is put up in finds that.
-                if flow_fence::beside(env_map.as_ref()) {
-                    c.arg("--callback").arg(&sock_path);
-                }
-                c.arg("--").args(&argv);
-                (c, Some(scratch))
+                // What puts the fence up keeps this node's own environment, by which it finds
+                // what the fence keeps out: the worker's reaches the worker alone.
+                let at = std::path::absolute(cwd.as_deref().unwrap_or(".")).map_err(started)?;
+                let env: Vec<_> = env.into_iter().collect();
+                let handing = seat::handing(&mut c, &env, &at).map_err(started)?;
+                c.args(["internal", "fence", "--policy", &fence.dumps()])
+                    .arg(format!("--seat={}", handing.as_raw_fd()))
+                    .arg("--callback")
+                    .arg(&sock_path)
+                    .arg("--")
+                    .args(&argv);
+                (c, Some(scratch), Some(handing))
             }
             None => {
                 let mut c = Command::new(&argv[0]);
-                c.args(&argv[1..]);
-                (c, None)
+                c.args(&argv[1..]).env_clear().envs(env);
+                (c, None, None)
             }
         };
 
         if let Some(cwd) = cwd {
             cmd.current_dir(cwd);
         }
-        if let Some(env) = env_map {
-            cmd.env_clear();
-            cmd.envs(env);
-        }
-        cmd.env("HMZ_FLOW_CALLBACK", &callback_env);
         cmd.stdin(std::process::Stdio::null());
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());
@@ -240,9 +251,8 @@ impl FlowOps {
             });
         }
 
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| refuse(409, format!("cannot start flow worker: {e}")))?;
+        let mut child = cmd.spawn().map_err(started)?;
+        drop(handing);
         let pid = child.id().unwrap_or(0) as i32;
         let backend = if scratch.is_some() {
             if cfg!(target_os = "macos") {
