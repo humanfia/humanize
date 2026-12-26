@@ -87,7 +87,7 @@ impl Subscription {
         let _ = self.client.set(client.to_owned());
         // Ended as it attached, so that nothing has let the host's frontend go yet.
         if self.is_gone() {
-            self.hosted.detach(client);
+            self.detaches();
         }
     }
 
@@ -182,8 +182,8 @@ impl Subscription {
             state.gone = true;
             self.lets_go(state);
         }
-        if detaching && !self.client().is_empty() {
-            self.hosted.detach(self.client());
+        if detaching {
+            self.detaches();
         }
     }
 
@@ -197,7 +197,13 @@ impl Subscription {
             return self.unlisted();
         }
         self.settles(state);
-        if !self.client().is_empty() {
+        self.detaches();
+    }
+
+    /// Has the host let its frontend go, as one that has left. Not as this daemon goes and ends
+    /// every session: the host learns that by its link, and goes on with what was started.
+    fn detaches(&self) {
+        if !self.session.is_abandoned() && !self.client().is_empty() {
             self.hosted.detach(self.client());
         }
     }
