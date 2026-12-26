@@ -207,6 +207,7 @@ mod tests {
 
         for (more, why) in [
             (json!({"network": false}), "Ai-chan's reach has no network."),
+            (json!({"tools": []}), "Ai-chan's reach has no tools."),
             (
                 json!({"preset": "workspace-write"}),
                 "Ai-chan's reach names its scope and its preset.",

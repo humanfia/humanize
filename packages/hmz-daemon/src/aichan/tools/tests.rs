@@ -1,3 +1,5 @@
+mod heard;
+
 use std::sync::Mutex;
 use std::time::Duration;
 
