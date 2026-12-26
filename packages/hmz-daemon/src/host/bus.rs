@@ -5,7 +5,6 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 
 use super::{Done, Host, State, members};
-use crate::rpc::PROTOCOL_VERSION;
 use crate::seam::money::Usage;
 use crate::session::lock;
 
@@ -14,7 +13,8 @@ const LONGEST: usize = 256 * 1024;
 /// How much of a run is kept for a frontend that arrives late, in bytes as it is written.
 const KEPT: usize = 32 << 20;
 
-/// What each message for one frontend is handed to, which never waits.
+/// What each message for one frontend is handed to, which never waits: it is called under the
+/// host's lock.
 pub type Heard = Arc<dyn Fn(Value) + Send + Sync>;
 
 /// The `epoch` and `seq` of the last record a frontend attaching again was told.
@@ -24,7 +24,7 @@ pub(super) struct Frontend {
     pub client: String,
     pub name: String,
     pub kind: String,
-    heard: Heard,
+    pub heard: Heard,
 }
 
 /// A value with any text too long to carry cut, and the rest of it counted. In a message that
@@ -167,91 +167,6 @@ impl State {
 }
 
 impl Host {
-    /// Takes a frontend on, and tells it everything it needs to read the runs from here: who it
-    /// is, the run so far, how everything stands, and `live`. None where this has closed.
-    pub fn attach(
-        &self,
-        name: &str,
-        kind: &str,
-        heard: Heard,
-        replay: bool,
-        since: Option<Since>,
-    ) -> Option<String> {
-        let mut state = lock(&self.state);
-        if state.closed {
-            return None;
-        }
-        state.clients += 1;
-        let id = state.clients;
-        let client = format!("c{id}");
-        let wanted = match name {
-            "" => format!("{}@{kind}", self.places.user()),
-            name => name.to_owned(),
-        };
-        let taken = |name: &str| state.frontends.values().any(|one| one.name == name);
-        let named = (1..)
-            .map(|count| match count {
-                1 => wanted.clone(),
-                count => format!("{wanted}#{count}"),
-            })
-            .find(|name| !taken(name))
-            .expect("one is free");
-        // A finished run kept for one frontend to come and read: this is that one.
-        state.keeps = false;
-        state.alone = None;
-        heard(json!({
-            "type": "welcome", "client": client, "name": named, "kind": kind,
-            "workspace": state.workspace, "slot": state.slot, "pid": std::process::id(),
-            "protocol": PROTOCOL_VERSION, "epoch": state.epoch,
-        }));
-        let after = since.as_ref().and_then(|(epoch, seq)| {
-            let first = state.history.front();
-            let first = first.map_or(state.seq + 1, |one| one.0["seq"].as_u64().unwrap_or(0));
-            let known = *epoch == state.epoch && first <= seq + 1 && *seq <= state.seq;
-            known.then_some(*seq)
-        });
-        if replay || since.is_some() {
-            for (message, _) in &state.history {
-                if message["seq"].as_u64() > after {
-                    heard(message.clone());
-                }
-            }
-        }
-        let frontend = Frontend {
-            client: client.clone(),
-            name: named,
-            kind: kind.to_owned(),
-            heard: heard.clone(),
-        };
-        // Everybody else hears of it now, and this one with the rest of the state.
-        state.frontends.insert(id, frontend);
-        state.snap_clients(Some(id));
-        for (_, message) in &state.snapshots {
-            heard(message.clone());
-        }
-        heard(json!({"type": "live", "seq": state.seq, "elided": state.elided}));
-        Some(client)
-    }
-
-    /// Lets one frontend go.
-    pub fn detach(&self, client: &str) {
-        let mut state = lock(&self.state);
-        let found = state.frontends.iter().find(|one| one.1.client == client);
-        if let Some(id) = found.map(|one| *one.0) {
-            state.lets_go(id, "let go");
-        }
-    }
-
-    /// Lets every frontend go, and answers how many there were.
-    pub fn detach_all(&self) -> usize {
-        let mut state = lock(&self.state);
-        let every: Vec<u64> = state.frontends.keys().copied().collect();
-        for id in &every {
-            state.lets_go(*id, "let go");
-        }
-        every.len()
-    }
-
     /// Says something printed where the runs are, to every frontend.
     pub fn printed(&self, text: &str) {
         let mut state = lock(&self.state);

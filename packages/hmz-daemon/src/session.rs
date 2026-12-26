@@ -14,6 +14,7 @@ use hmz_wire::{Call, Peer, PeerConfig, Serve};
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{oneshot, watch};
+use tokio_util::sync::CancellationToken;
 
 use crate::aichan::reach::{Held as Reaching, Reach};
 use crate::api::{Ask, DaemonApp, served};
@@ -197,12 +198,14 @@ impl Session {
     }
 
     async fn answers(self: &Arc<Self>, app: Arc<DaemonApp>, does: crate::api::Handler, call: Call) {
+        let answered = CancellationToken::new();
         let ask = Ask {
             app: app.clone(),
             session: self.clone(),
             method: call.method.clone(),
             params: Value::Object(call.params.clone()),
             cancelled: call.cancelled.clone(),
+            answered: answered.clone(),
         };
         let writes = catalog()
             .methods
@@ -245,6 +248,7 @@ impl Session {
             })
             .flatten();
         call.settled(outcome.map_err(Into::into));
+        answered.cancel();
         if let Some(sub) = opens.and_then(|sub| lock(&self.subs).get(&sub).cloned()) {
             sub.opened();
         }

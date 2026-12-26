@@ -19,7 +19,7 @@ use super::store::{Conversations, Entry, ident, text};
 use super::{heard, kept};
 use crate::api::{DaemonApp, Part};
 use crate::chat::shelf::{Shelf, left};
-use crate::hosts::{Hosted, Keeps};
+use crate::hosts::{Conversations as Keeps, Hosted};
 use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::server::accepted;
@@ -89,6 +89,14 @@ impl Links {
     /// Has the sessions of every link be of a daemon.
     pub fn serves(&self, app: &Arc<DaemonApp>) {
         *lock(&self.app) = Arc::downgrade(app);
+    }
+
+    /// Lets go of every slot, as this daemon goes.
+    pub fn closes(&self) {
+        let slots: Vec<String> = lock(&self.open).keys().cloned().collect();
+        for slot in slots {
+            self.went(&slot);
+        }
     }
 
     /// Listens on the scoped link of a conversation, where nothing does yet.
@@ -187,13 +195,21 @@ impl Links {
 
 #[async_trait]
 impl Keeps for Links {
-    fn before(&self, workspace: &str, slot: &str) -> anyhow::Result<()> {
+    async fn before(&self, workspace: &str, slot: &str) -> Result<Vec<(String, String)>, RpcError> {
         let one = self.kept.of(slot);
         let one = one.filter(|one| text(one, "workspace") == workspace);
-        self.listens(&one.ok_or_else(|| missing(slot))?)
+        let one = one.ok_or_else(|| missing(slot))?;
+        let deaf = |why| RpcError::conflict(format!("Ai-chan could not start: {why:#}"));
+        self.listens(&one).map_err(deaf)?;
+        Ok(Vec::new())
     }
 
-    async fn after(&self, hosted: &Arc<Hosted>) -> Result<(), RpcError> {
+    async fn after(&self, hosted: &Arc<Hosted>) -> anyhow::Result<()> {
+        // One left by a daemon before this one, which dialed as it was waited for, has its
+        // conversation already.
+        if hosted.status().await["state"] == "running" {
+            return self.again(hosted).await;
+        }
         let slot = &hosted.slot;
         let one = self.kept.of(slot).ok_or_else(|| missing(slot))?;
         let picked = self.picked(&one)?;
@@ -215,15 +231,12 @@ impl Keeps for Links {
         Ok(())
     }
 
-    fn again(&self, hosted: &Arc<Hosted>) {
-        let Some(one) = self.kept.of(&hosted.slot) else {
-            return;
-        };
-        if let Err(why) = self.listens(&one) {
-            let slot = &hosted.slot;
-            eprintln!("hmz-daemon: the link of {slot} cannot be listened on: {why:#}");
-        }
+    async fn again(&self, hosted: &Arc<Hosted>) -> anyhow::Result<()> {
+        let one = self.kept.of(&hosted.slot);
+        let one = one.ok_or_else(|| missing(&hosted.slot))?;
+        let listens = self.listens(&one);
         self.follows(hosted, ident(&one), !text(&one, "record").is_empty());
+        listens
     }
 
     fn went(&self, slot: &str) {
@@ -239,13 +252,6 @@ impl Keeps for Links {
             if one.reach.as_ref().is_some_and(|reach| reach.slot == slot) {
                 one.close();
             }
-        }
-    }
-
-    fn closes(&self) {
-        let slots: Vec<String> = lock(&self.open).keys().cloned().collect();
-        for slot in slots {
-            self.went(&slot);
         }
     }
 }

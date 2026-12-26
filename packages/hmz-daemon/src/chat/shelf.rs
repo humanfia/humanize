@@ -165,17 +165,3 @@ pub fn folderless(places: &Places, workspace: &str) -> bool {
     at.parent() == Some(tmp.join(format!("humanize-{uid}/nofolder")).as_path())
         || at.parent() == Some(tmp.as_path()) && was
 }
-
-/// Removes the directory made for a folderless chat, once no epic, chat or host is of it.
-pub fn swept(places: &Places, workspace: &str, held: &[String]) {
-    let own = places.state.join("nofolder");
-    let at = Path::new(workspace);
-    let mine = !own.is_symlink()
-        && own
-            .canonicalize()
-            .is_ok_and(|own| at.parent() == Some(own.as_path()));
-    let left = !epic::epics(places, at).is_empty() || !epic::chats(places, Some(at)).is_empty();
-    if mine && !left && !held.iter().any(|one| one == workspace) {
-        let _ = std::fs::remove_dir_all(at);
-    }
-}

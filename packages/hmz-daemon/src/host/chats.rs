@@ -132,7 +132,7 @@ impl Host {
             state.starting = true;
             state.numbered + 1
         };
-        let starting = Starting(self, String::new());
+        let starting = Starting::new(self, String::new());
         let role = match said.get("ai").and_then(Value::as_object).filter(|_| ai) {
             Some(reach) => {
                 let scratch = text(said, "scratch").unwrap_or("");

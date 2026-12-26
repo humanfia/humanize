@@ -72,6 +72,8 @@ pub struct Ask {
     /// Set once the caller gives it up, or its session closes. It is carried out all the same,
     /// but for what only waits.
     pub cancelled: CancellationToken,
+    /// Set once the call is answered, for what is to come after that.
+    pub answered: CancellationToken,
 }
 
 impl Ask {

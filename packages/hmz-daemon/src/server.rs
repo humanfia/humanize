@@ -77,6 +77,7 @@ pub async fn serves(kept: bool, ready: impl FnOnce()) -> anyhow::Result<()> {
             });
         }
     }
+    app.part::<crate::aichan::Links>().closes();
     app.hosts.release_all();
     for session in app.sessions.listed() {
         session.close();

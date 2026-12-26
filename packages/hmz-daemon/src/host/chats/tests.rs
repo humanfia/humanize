@@ -1,7 +1,7 @@
 use std::path::Path;
-use std::time::Instant;
 
 use async_trait::async_trait;
+use tokio::time::Instant;
 
 use super::*;
 use crate::chat::Chat;

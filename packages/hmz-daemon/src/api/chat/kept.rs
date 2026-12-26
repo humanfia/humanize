@@ -10,7 +10,7 @@ use super::hosted;
 use crate::aichan::reach::Held as Reaching;
 use crate::chat::carried_as;
 use crate::chat::rows::{TITLE, cut, detail, row};
-use crate::chat::shelf::{Shelf, swept};
+use crate::chat::shelf::Shelf;
 use crate::epic::{Had, forked, going, note};
 use crate::rpc::{RpcError, RpcResult};
 
@@ -243,8 +243,6 @@ pub async fn delete(ask: Ask) -> RpcResult {
     std::fs::remove_dir_all(&story.at)
         .map_err(|why| RpcError::new(503, format!("Chat {name} cannot be deleted: {why}.")))?;
     let held = ask.app.hosts.listed();
-    let held: Vec<String> = held.iter().map(|one| one.workspace.clone()).collect();
-    let of = workspace::resolved(story.workspace.as_ref());
-    swept(&ask.app.places, &of, &held);
+    ask.app.hosts.sweeps(&of);
     Ok(json!({}))
 }

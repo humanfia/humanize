@@ -41,7 +41,7 @@ pub fn kept(app: &DaemonApp) -> Arc<Conversations> {
 pub fn begins(app: &Arc<DaemonApp>) {
     let links = app.part::<Links>();
     links.serves(app);
-    let _ = app.hosts.ai.set(links);
+    app.hosts.converses(links);
 }
 
 /// What a conversation's `latest` is of something said in it: one line, cut short.
