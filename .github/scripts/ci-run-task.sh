@@ -319,8 +319,11 @@ task_runtime_macos_rust() {
     trap 'rm -rf "$home"' EXIT
     mkdir -m 700 "$home/run" "$home/tmp"
     export HOME="$home" XDG_RUNTIME_DIR="$home/run" TMPDIR="$home/tmp"
-    # The doubles are written for the project's Python, which that of macOS is too old for.
-    export PATH="$PWD/.venv/bin:$PATH"
+    # The doubles are written for the project's Python, which that of macOS is too old for. It is on
+    # PATH alone: with the `hmz` beside it Humanize's own drivers would be found too.
+    mkdir "$home/bin"
+    ln -s "$(.venv/bin/python3 -c 'import sys; print(sys._base_executable)')" "$home/bin/python3"
+    export PATH="$home/bin:$PATH"
     unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME CLAUDE_CONFIG_DIR
     cargo test --locked --no-fail-fast -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon
   )
