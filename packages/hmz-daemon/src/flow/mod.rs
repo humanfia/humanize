@@ -47,6 +47,7 @@ mod turns;
 mod worker;
 mod workers;
 
+pub use checked::Tree;
 pub use declares::Declaring;
 pub use loading::Epics;
 pub use ready::Ready;

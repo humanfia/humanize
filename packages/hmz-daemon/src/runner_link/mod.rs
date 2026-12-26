@@ -13,6 +13,10 @@
 //! - `ask` `{client, said}`: what that frontend asks, `said.do` naming it: the method of `epic.*`
 //!   or `env.*` without its `epic.`, beside its parameters but `sub` and `idem`. A `start` says
 //!   `attempt` too, where one was reserved.
+//! - `ready` `{client, said}`: that a `start` saying the same may follow once the daemon has
+//!   checked it. The runner may check it meanwhile, for as long as the call is not given up.
+//!   Answered `{}` once a start took what came of that, or at once; an older runner has no such
+//!   method, which changes nothing.
 //! - `chat` `{said}`: what `chat.*` asks, `said.do` naming it without its `chat.`, and `said.by`
 //!   who asks.
 //! - `env` `{said}`: a `hosts.env.*`, `said.do` naming it.
@@ -190,6 +194,10 @@ impl Carrier {
                 json!({"ok": false, "why": "this frontend is not attached"})
             }
             "ask" => answered(self.host.asked(&client, asked).await),
+            "ready" => {
+                self.host.readies(&client, asked).await;
+                json!({})
+            }
             "chat" => answered(self.host.chatted(asked).await),
             "env" => answered(self.host.env(asked).await),
             "detach" => {
@@ -223,7 +231,13 @@ impl Serve for Carried {
             if call.method == "close" {
                 return carrier.host.close().await;
             }
-            let answer = carrier.answers(&mut call).await;
+            let given_up = call.cancelled.clone();
+            let is_ready = call.method == "ready";
+            let answer = tokio::select! {
+                answer = carrier.answers(&mut call) => answer,
+                // Any other is carried out all the same.
+                () = given_up.cancelled(), if is_ready => Err(Fault::cancelled()),
+            };
             call.settled(answer);
         });
     }
