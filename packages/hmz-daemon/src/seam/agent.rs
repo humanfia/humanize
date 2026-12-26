@@ -114,6 +114,8 @@ pub struct ToolAnswer {
 /// What answers one moment of a session.
 #[async_trait]
 pub trait Hook: Send + Sync {
+    /// A failure stops the turn the moment came in, which fails with it as it is; where that turn
+    /// is over, it stops no other.
     async fn fire(
         &self,
         session: Arc<dyn AgentSession>,

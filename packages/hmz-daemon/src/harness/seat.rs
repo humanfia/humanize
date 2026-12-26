@@ -426,11 +426,20 @@ impl Route for Seat {
         let cut = || talk.is_closed() || flight.as_ref().is_some_and(|one| one.is_cut());
         let hung = &talk.opening.hooks;
         let able = self.plan.capabilities();
-        let answered = hooks::answers(hung, &able, talk.clone(), &asked.moment, &cut).await;
+        let answered = hooks::answers(
+            hung,
+            &able,
+            talk.clone(),
+            &asked.moment,
+            &cut,
+            talk.has_ended(),
+        )
+        .await;
         answered.map_err(|why| {
             let fault = hooks::fault(&why);
-            if let Some(flight) = &flight {
-                flight.fails(why);
+            match &flight {
+                Some(flight) => flight.fails(why),
+                None => hooks::astray(&why),
             }
             fault
         })

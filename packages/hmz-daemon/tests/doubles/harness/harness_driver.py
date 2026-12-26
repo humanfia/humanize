@@ -13,7 +13,8 @@
   - `charge`, what the attempt has spent in all: `{model: kinds}` or the members of a charge;
   - `late`, the same of the attempt before this one, wherever it was taken in this process;
   - `hook`, a moment put to the owner, or `tool`, a call of a tool: what it answers is said as text;
-  - `after`, a moment put to the owner once the turn is over;
+  - `after`, a moment put to the owner once the turn is over, or `closing`, one put to it while the
+    session is being closed;
   - `wait`, for a word put into the turn, which it `took`, or `deaf`, for as long but taking none;
   - `fail`, a kind, with its `why` and the `data` it is said with;
   - `die`; and `answer`, with `cut`, `model` and `effort`.
@@ -164,6 +165,8 @@ def does(session_id: str, turn_id: str, script: str, words: queue.Queue) -> dict
             case {"after": moment}:
                 given = (session_id, turn_id, moment)
                 threading.Thread(target=later, args=given, daemon=True).start()
+            case {"closing": moment}:
+                session.setdefault("closing", []).append((turn_id, moment))
             case {"tool": call}:
                 answer = ask("tool.invoke", **whose, call=call)
                 says("text", json.dumps(answer, sort_keys=True))
@@ -294,7 +297,9 @@ def serve(number: object, method: str, params: dict) -> dict:
             about = {"about": "Says what it is told.", "how": "pass"}
             return {"commands": [{"sigil": "/", "name": "echo", **about}]}
         case "session.close":
-            sessions.pop(params["session_id"], None)
+            session = sessions.pop(params["session_id"], {})
+            for turn_id, moment in session.get("closing", []):
+                later(params["session_id"], turn_id, moment)
             return {}
         case "turn.steer":
             words = going.get((params["session_id"], params["turn_id"]))

@@ -174,3 +174,50 @@ async fn req_hrndrv_016_a_moment_after_its_turn_is_answered() {
     session.steer("on", true).await.unwrap();
     assert_eq!(taken.await.unwrap(), text("next"));
 }
+
+/// REQ-HRNDRV-016: the end of its session is the last a hook is asked of: a moment that comes after
+/// goes on as it would have, but for a tool, which does not run.
+#[tokio::test]
+async fn req_hrndrv_016_no_hook_is_asked_past_the_end_of_its_session() {
+    let bench = Bench::new();
+    let ended = bench.hangs(HookKind::SessionEnd, |_| Ok(Verdict::SessionEnd {}));
+    let tool = bench.hangs(HookKind::PreToolUse, lets);
+    let noticed = bench.hangs(HookKind::Notification, |_| Ok(Verdict::Notification {}));
+    let session = bench.session().await;
+    let closing = does(json!([
+        {"closing": {"hook": "pre_tool_use", "tool": "sh", "input": {}}},
+        {"closing": {"hook": "notification", "message": "bye"}},
+        {"say": "over"},
+    ]));
+    assert_eq!(bench.turn(&session, &closing).await, text("over"));
+    session.close().await;
+    assert_eq!(lock(&ended.asked).len(), 1);
+    let refused = bench.verdict("double", "pre_tool_use").await;
+    let refused = &refused["result"];
+    assert_eq!(refused["block"], true);
+    assert_eq!(refused["reason"], "the turn was cut off");
+    let noted = bench.verdict("double", "notification").await;
+    assert_eq!(noted["result"], json!({"hook": "notification"}));
+    assert!(lock(&tool.asked).is_empty());
+    assert!(lock(&noticed.asked).is_empty());
+}
+
+/// What a hook around a turn failed with is what the turn fails with, also where it was interrupted
+/// meanwhile.
+#[tokio::test]
+async fn a_turn_fails_with_what_its_hook_did() {
+    let bench = Bench::new();
+    let started = bench.holds(HookKind::SessionStart, |_| {
+        Err(Failure::new("ValueError", "it broke"))
+    });
+    let session = bench.session().await;
+    let mut turn = Box::pin(session.turn(asks("echo a"), bench.spent.clone()));
+    tokio::select! {
+        _ = &mut turn => panic!("it did not wait"),
+        () = started.asked_of(1) => {}
+    }
+    session.interrupt();
+    started.opens();
+    assert_eq!(why(turn.await), ("ValueError".into(), "it broke".into()));
+    assert!(bench.prompts("double").is_empty());
+}

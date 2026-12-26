@@ -49,8 +49,8 @@ pub struct State {
     pub closed: bool,
     /// What one closed had spent.
     spent: Usage,
-    /// The first a hook of it failed with, which the turn under way raises.
-    pub failed: Option<Failure>,
+    /// What its hooks failed with since its last turn was asked for, whichever turn each was of.
+    pub failed: Vec<Failure>,
     /// The session its first turn forks, and how many turns that one had taken by then.
     parent: Option<(Arc<Session>, u64)>,
     carry_on: Option<harness::Kept>,
@@ -71,20 +71,9 @@ impl Session {
         state.inner.as_ref().map_or(state.spent, |one| one.usage())
     }
 
-    /// A hook of it failed: the turn under way stops, and fails with that.
-    pub fn fails(&self, why: Failure) {
-        let inner = {
-            let mut state = lock(&self.state);
-            if state.closed {
-                eprintln!("hmz-daemon: a hook of a session that is over failed: {why}");
-                return;
-            }
-            state.failed.get_or_insert(why);
-            state.inner.clone()
-        };
-        if let Some(inner) = inner {
-            inner.interrupt();
-        }
+    /// Notes what a hook of it failed with, by which the turn that fails with it is known.
+    pub fn notes(&self, why: Failure) {
+        lock(&self.state).failed.push(why);
     }
 
     /// Closes it, or waits for whoever is.

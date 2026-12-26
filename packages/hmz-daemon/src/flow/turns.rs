@@ -157,7 +157,7 @@ impl Epic {
         }
         state.busy = true;
         // What a hook failed with in a turn that was given up is none of this one's.
-        state.failed = None;
+        state.failed.clear();
         Ok(Busy(session.clone()))
     }
 
@@ -254,7 +254,10 @@ impl Epic {
             inner.interrupt();
             turn.await
         };
-        let failed = lock(&session.state).failed.take();
+        // One of a turn before it is no answer of this one.
+        let failed = std::mem::take(&mut lock(&session.state).failed);
+        let failed = answered.as_ref().err().filter(|why| failed.contains(why));
+        let failed = failed.cloned();
         let capped = cap.filter(|one| one.fired());
         let now = self.parts.clock.now();
         let text = match answered {
