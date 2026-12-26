@@ -187,4 +187,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    from hmz.drivers._internal.compiled import keeps_own
+
+    # Before the driver is imported: nothing is written into what was installed.
+    keeps_own()
     sys.exit(main())
