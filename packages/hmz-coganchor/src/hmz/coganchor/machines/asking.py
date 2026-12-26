@@ -117,14 +117,15 @@ def _run(
     more: Mapping[str, Any],
 ) -> subprocess.CompletedProcess[str]:
     ends = None if seconds is None else time.monotonic() + seconds
+    # So that its group is it and what it starts, such as an `ssh`, and no more.
+    how: dict[str, Any] = {**more, "start_new_session": True}
     with subprocess.Popen(
         argv,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
-        # So that its group is it and what it starts, such as an `ssh`, and no more.
-        **{**more, "start_new_session": True},
+        **how,
     ) as process:
         try:
             while not given_up.is_set():
