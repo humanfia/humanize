@@ -744,14 +744,8 @@ fn req_coganchor_011_what_fenced_a_flow_is_what_did() {
     let within = temporary(&machine.runtime);
     std::fs::create_dir_all(within.join(format!("hmz-{}", nix::unistd::getuid()))).unwrap();
     let env = json!({"PATH": "/usr/bin:/bin", "HOME": home, "TMPDIR": home});
-    let cases = [
-        json!({}),
-        json!({"read": ["/"], "online": true}),
-        json!({"read": ["/"], "deny": [within]}),
-        json!({"read": ["/"], "online": false}),
-        json!({"read": ["/"], "write": [within]}),
-    ];
-    for fence in cases {
+    // As the machine puts it up: 126 is a fence that could not be, whose program did not run.
+    let puts_up = |fence: &Value| {
         let does = "exec \"$0\" internal fence --policy \"$1\" --fenced-fd=7 -- /bin/true 7>\"$2\"";
         let said = home.join("said");
         let up = Command::new("/bin/sh")
@@ -763,9 +757,25 @@ fn req_coganchor_011_what_fenced_a_flow_is_what_did() {
             .status()
             .unwrap();
         let said = std::fs::read_to_string(&said).unwrap();
-        let expected = said.strip_suffix('\n');
-        assert_eq!(expected.is_some(), up.success(), "{fence}: {up} {said:?}");
-
+        let said = said.strip_suffix('\n').map(str::to_owned);
+        assert_eq!(
+            said.is_none(),
+            up.code() == Some(126),
+            "{fence}: {up} {said:?}"
+        );
+        (said, up.code().unwrap())
+    };
+    let cases = [
+        json!({"read": ["/"], "online": true}),
+        json!({"read": ["/"], "deny": [within]}),
+        json!({"read": ["/"], "online": false}),
+        json!({"read": ["/"], "write": [within]}),
+    ];
+    // One that holds nothing is put up by nothing.
+    let open = (json!({}), (Some("open".to_owned()), 0));
+    let put_up = cases.map(|fence| (fence.clone(), puts_up(&fence)));
+    for (fence, (expected, code)) in std::iter::once(open).chain(put_up) {
+        let expected = expected.as_deref();
         let flow = client.ok(
             "flows.start",
             json!({
@@ -782,7 +792,7 @@ fn req_coganchor_011_what_fenced_a_flow_is_what_did() {
         assert_eq!(fenced, Vec::from_iter(expected), "{fence}: {told:?}");
         assert_eq!(flow["backend"].as_str(), expected, "{fence}: {flow}");
         let exited = &told.last().unwrap()["params"]["exit_code"];
-        assert_eq!(*exited, up.code().unwrap(), "{fence}: {told:?}");
+        assert_eq!(*exited, code, "{fence}: {told:?}");
     }
     client.ok("callbacks.close", json!({"callbacks": callbacks}));
 }
