@@ -2399,13 +2399,37 @@ async fn what_is_in_the_way_of_a_checkout_is_not_taken_for_one() {
     fs::remove_dir_all(at.join(".git")).unwrap();
     let (kind, message) = served.finds(&named, None).await.unwrap_err();
     assert!(
-        kind == "FlowNotFound" && message.contains(" could not be fetched: "),
+        kind == "FlowNotFound" && message.contains(" could not be fetched: [Errno "),
+        "{message}"
+    );
+    assert!(
+        message.ends_with(&format!(" -> '{}'", at.display())),
         "{message}"
     );
     let kept = fs::read_dir(at.parent().unwrap()).unwrap().flatten();
     let kept: Vec<PathBuf> = kept.map(|one| one.path()).collect();
     assert_eq!(kept, std::slice::from_ref(&at));
     assert!(at.join("hmz.toml").exists());
+}
+
+/// REQ-DAEMON-014: a checkout there is nowhere to keep says what the system said of it.
+#[tokio::test]
+async fn a_checkout_there_is_nowhere_to_keep_says_why() {
+    let served = Served::new();
+    let machine = served.home.env.runtime().join("hmz");
+    fs::remove_dir_all(&machine).ok();
+    std::os::unix::fs::symlink("/nowhere/at/all", &machine).unwrap();
+    let (_, message) = served
+        .finds("git+file:///nowhere/x", None)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        message,
+        format!(
+            "file:///nowhere/x could not be fetched: [Errno 17] File exists: '{}'",
+            machine.display()
+        )
+    );
 }
 
 /// REQ-DAEMON-014: a checkout is taken from no directory another user could have written.

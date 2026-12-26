@@ -10,6 +10,7 @@ use crate::chat::Chat;
 use crate::envs::Environments;
 use crate::host::FOLD;
 use crate::places::Places;
+use crate::plugins::drivers::Drivers;
 use crate::seam::Failure;
 use crate::seam::fake::{FakeAgent, FakeAgents, FakeClock, FakeRecords};
 use crate::seam::reach::Parts;
@@ -23,7 +24,7 @@ impl Runs for Talks {
         Ok(Chat::new(
             self.0.clone(),
             self.1.clone(),
-            Backups::of(&self.0),
+            Backups::of(&self.0, Drivers::own()),
             None,
             spec,
             person,
