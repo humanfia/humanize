@@ -58,6 +58,11 @@ pub trait Declares: Send + Sync {
         let spec = self.describe(flow).await?;
         Ok((spec, self.params(flow, given).await))
     }
+    /// The same, for a start that may have been checked just before: what was said then may be
+    /// told again where the flow's files are as they were.
+    async fn again(&self, flow: &Found, given: Map<String, Value>) -> Result<Both, Failure> {
+        self.both(flow, given).await
+    }
     /// The same, for an epic that starts: the worker that answered may be kept to run it.
     async fn stays(
         &self,

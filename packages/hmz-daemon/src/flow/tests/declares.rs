@@ -5,8 +5,9 @@ use std::time::Duration;
 
 use hmz_wire::flow::ErrorKind;
 use serde_json::{Map, Value, json};
+use tokio::runtime::Handle;
 
-use super::bench::{Bench, Wire, spec};
+use super::bench::{Bench, STANDS, Wire, spec};
 use crate::flow::{Declaring, Workers};
 use crate::seam::flow::Declares;
 use crate::seam::reach::SystemClock;
@@ -184,4 +185,101 @@ async fn a_worker_that_runs_no_flow_is_served_what_flows_refer_to_alone() {
     let why = said.unwrap_err();
     assert_eq!(why.kind, "FlowRuntimeError");
     assert!(why.message.contains("with status 4"), "{why}");
+}
+
+/// A start that follows a check of the same starts no worker of its own to ask what the flow
+/// declares, once; and starts one where anything it was read from is not as it was.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_is_told_what_its_check_was_told_where_nothing_has_changed() {
+    let mut bench = Bench::new(json!({}));
+    let home = bench.home.path().canonicalize().unwrap();
+    let (at, other) = (home.join("stands"), home.join("other"));
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::create_dir_all(&at).unwrap();
+    // What this worker writes is beside its flow, which is thereby left as it is.
+    let stands = format!("cd '{}'\n{STANDS}", at.display());
+    bench.launch.flow.exec = Some(["/bin/sh", "-c", &stands].map(str::to_owned).into());
+    lock(&bench.installed.0).insert("local/other:SUB".into(), other.clone());
+    let clock = bench.clock.clone();
+    let declaring = Declaring {
+        clock: clock.clone(),
+        ..declaring(&bench)
+    };
+    let flow = &bench.launch.flow;
+    let given = |size: u64| Map::from_iter([("size".to_owned(), json!(size))]);
+    // Whether a worker was started, which loads another flow on its way.
+    let count = std::cell::Cell::new(0);
+    let asks = async |again: bool, size: u64| {
+        count.set(count.get() + 1);
+        let now = count.get().to_string();
+        let says = now.clone();
+        let from = flow.at.to_str().unwrap();
+        let refers = json!({"ref": "local/other:SUB", "from": from});
+        let wire = Wire::default();
+        let by = wire.clone();
+        let wire = wire
+            .answers("flow.describe", move |_| {
+                let found = by.call("flow.resolve", refers.clone());
+                let found = tokio::task::block_in_place(|| Handle::current().block_on(found));
+                found.unwrap();
+                Ok(serde_json::to_value(spec(json!({"description": says}))).unwrap())
+            })
+            .answers("flow.params", |said| {
+                match said["params"]["size"].as_u64() {
+                    Some(9) => Err(ErrorKind::ParamsError.fault("size: too much")),
+                    _ => Ok(json!({"params": said["params"]})),
+                }
+            });
+        let at = at.clone();
+        let works = tokio::spawn(async move { wire.serves(&at).await });
+        let (spec, params) = if again {
+            declaring.again(flow, given(size)).await.unwrap()
+        } else {
+            declaring.both(flow, given(size)).await.unwrap()
+        };
+        assert_eq!(params.is_ok(), size != 9);
+        let started = spec.description == now;
+        if started {
+            let gone = tokio::time::timeout(Duration::from_secs(20), works).await;
+            gone.expect("it is told to stop").unwrap();
+        } else {
+            works.abort();
+        }
+        started
+    };
+
+    assert!(asks(false, 1).await);
+    assert!(!asks(true, 1).await, "the check just before is told");
+    assert!(asks(true, 1).await, "and once");
+    assert!(asks(true, 2).await, "of other params");
+    assert!(asks(false, 9).await);
+    assert!(asks(true, 9).await, "one refused");
+    let changes = [flow.at.join("new.py"), other.join("new.py")];
+    for (one, said) in changes.iter().flat_map(|one| [(one, "a"), (one, "b")]) {
+        assert!(asks(false, 3).await);
+        std::fs::write(one, said).unwrap();
+        assert!(asks(true, 3).await, "{} says {said}", one.display());
+    }
+    assert!(asks(false, 4).await);
+    clock.passes(Duration::from_secs(59));
+    assert!(!asks(true, 4).await);
+    assert!(asks(false, 4).await);
+    clock.passes(Duration::from_secs(60));
+    assert!(asks(true, 4).await, "a minute after");
+    // Another workspace may have another flow by the same name beside it.
+    assert!(asks(false, 5).await);
+    let elsewhere = Declaring {
+        workspace: other.clone(),
+        clock,
+        ..self::declaring(&bench)
+    };
+    assert!(
+        elsewhere
+            .workers
+            .checked
+            .told(&elsewhere, flow, &given(5))
+            .await
+            .is_none(),
+        "in another workspace"
+    );
 }

@@ -434,3 +434,66 @@ fn a_flow_that_names_python_is_not_run_on_that_of_humanize() {
     let ended = ends(&env, &on_path, installed(&bin, &command), runs);
     assert_eq!(ended["how"], "done", "{ended}");
 }
+
+/// A start that follows its check asks the flow what it declares but once more, in the worker it
+/// runs in. What has changed since is seen there, and a start refused for it leaves no record.
+#[test]
+fn a_start_after_its_check_starts_the_worker_it_runs_in_alone() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let workspace = env.workspace.to_string_lossy().into_owned();
+    let at = json!({"workspace": workspace});
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    let start = tasked(&env, &sub, "return");
+    let mut asked = start.clone();
+    let check = asked.as_object_mut().unwrap();
+    check.retain(|name, _| name != "sub" && name != "task");
+    check.insert("workspace".into(), json!(workspace));
+    // The worker keeps what it keeps beside itself, and so not where its flow is.
+    let (flow, own) = (env.workspace.join("tasked"), env.tmp.path().join("own"));
+    std::fs::create_dir(&own).unwrap();
+    for one in ["flow_worker.py", "spec.json", "params.json"] {
+        std::fs::rename(flow.join(one), own.join(one)).unwrap();
+    }
+    let manifest = std::fs::read_to_string(flow.join("hmz.toml")).unwrap();
+    let runs = own.join("flow_worker.py").to_string_lossy().into_owned();
+    let manifest = manifest.replace("\"flow_worker.py\"", &json!(runs).to_string());
+    std::fs::write(flow.join("hmz.toml"), &manifest).unwrap();
+    let started = || {
+        let all = std::fs::read_to_string(own.join("workers"));
+        all.unwrap_or_default().lines().count()
+    };
+    client.does("flows.check", asked.clone());
+    assert_eq!(started(), 1);
+    client.does("epic.start", start.clone());
+    assert_eq!(hears(&mut client, "ended")["how"], "done");
+    assert_eq!(started(), 2);
+    let kept = || {
+        let all = walkdir::WalkDir::new(env.data.join("hmz/epics")).into_iter();
+        let all = all.filter_map(Result::ok);
+        all.filter(|one| one.file_name() == "epic.jsonl").count()
+    };
+    assert_eq!(kept(), 1);
+
+    let was = std::fs::read_to_string(own.join("spec.json")).unwrap();
+    let now = was.replace("\"name\":\"worker\"", "\"name\":\"other\"");
+    assert_ne!(was, now);
+    // How many are started: one for the check, and one that finds what was changed.
+    for (in_the_flow, whose) in [(false, "the run's own"), (true, "the daemon's")] {
+        std::fs::write(own.join("spec.json"), &was).unwrap();
+        client.does("flows.check", asked.clone());
+        let before = started();
+        std::fs::write(own.join("spec.json"), &now).unwrap();
+        if in_the_flow {
+            std::fs::write(flow.join("hmz.toml"), format!("{manifest}# It is.\n")).unwrap();
+        }
+        let said = client.call("epic.start", start.clone());
+        assert_eq!(said["error"]["code"], 409, "{whose}: {said}");
+        let why = said["error"]["message"].as_str().unwrap();
+        assert!(why.contains("worker"), "{whose}: {said}");
+        assert_eq!(started(), before + 1, "{whose}");
+    }
+    assert_eq!(kept(), 1);
+}
