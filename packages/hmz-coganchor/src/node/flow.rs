@@ -18,6 +18,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::os::fd::AsRawFd as _;
 use std::os::unix::fs::PermissionsExt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rand::RngExt;
@@ -78,21 +79,17 @@ async fn fenced_by(report: Receiver) -> Option<String> {
 }
 
 /// Operations for `--cap flow`: `flow.start`, `flow.stop`, and `flow.grant_scope`.
+#[derive(Clone, Default)]
 pub struct FlowOps {
     flows: Arc<Mutex<HashMap<String, RunningFlow>>>,
-}
-
-impl Default for FlowOps {
-    fn default() -> Self {
-        Self::new()
-    }
+    /// Set as the control channel ends, with `flows` locked: what is started then stays with
+    /// nobody who could stop it.
+    ended: Arc<AtomicBool>,
 }
 
 impl FlowOps {
     pub fn new() -> Self {
-        Self {
-            flows: Arc::new(Mutex::new(HashMap::new())),
-        }
+        Self::default()
     }
 
     fn locked(&self) -> std::sync::MutexGuard<'_, HashMap<String, RunningFlow>> {
@@ -283,18 +280,32 @@ impl FlowOps {
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
 
-        {
+        let refused = {
             let mut guard = self.locked();
-            guard.insert(
-                flow.clone(),
-                RunningFlow {
+            let taken = guard.contains_key(&flow);
+            if !taken && !self.ended.load(Ordering::SeqCst) {
+                let running = RunningFlow {
                     pid,
                     dir,
                     scratch,
                     grants: HashMap::new(),
                     stop_tx: Some(stop_tx),
-                },
-            );
+                };
+                guard.insert(flow.clone(), running);
+                None
+            } else {
+                Some((dir, scratch, taken))
+            }
+        };
+        if let Some((dir, scratch, taken)) = refused {
+            killed(pid);
+            let _ = child.wait().await;
+            taken_away(dir, scratch).await;
+            return Err(if taken {
+                refuse(409, format!("There is a flow {flow} already."))
+            } else {
+                refuse(503, "The control channel has ended.")
+            });
         }
 
         // Stream stdout/stderr and emit `flow.exited` when the worker terminates.
@@ -405,12 +416,7 @@ impl FlowOps {
         if let Some(tx) = entry.stop_tx.take() {
             let _ = tx.send(());
         }
-        if entry.pid > 1 {
-            let _ = nix::sys::signal::killpg(
-                nix::unistd::Pid::from_raw(entry.pid),
-                nix::sys::signal::Signal::SIGKILL,
-            );
-        }
+        killed(entry.pid);
         taken_away(entry.dir, entry.scratch).await;
         Ok(json!({}))
     }
@@ -471,15 +477,12 @@ impl Ops for FlowOps {
     ) -> BoxFuture<Result<Value, Refusal>> {
         match method {
             "flow.start" => {
-                let flows = Arc::clone(&self.flows);
-                Box::pin(async move {
-                    let ops = FlowOps { flows };
-                    ops.start_flow(params, notify, context).await
-                })
+                let ops = self.clone();
+                Box::pin(async move { ops.start_flow(params, notify, context).await })
             }
             "flow.stop" => {
-                let flows = Arc::clone(&self.flows);
-                Box::pin(async move { FlowOps { flows }.stop_flow(params).await })
+                let ops = self.clone();
+                Box::pin(async move { ops.stop_flow(params).await })
             }
             "flow.grant_scope" => {
                 let res = self.grant_scope(&params);
@@ -493,20 +496,27 @@ impl Ops for FlowOps {
     }
 
     fn end(&self) {
-        let entries: Vec<RunningFlow> = self.locked().drain().map(|(_, v)| v).collect();
+        let entries: Vec<RunningFlow> = {
+            let mut flows = self.locked();
+            self.ended.store(true, Ordering::SeqCst);
+            flows.drain().map(|(_, v)| v).collect()
+        };
         for mut entry in entries {
             entry.grants.clear();
             if let Some(tx) = entry.stop_tx.take() {
                 let _ = tx.send(());
             }
-            if entry.pid > 1 {
-                let _ = nix::sys::signal::killpg(
-                    nix::unistd::Pid::from_raw(entry.pid),
-                    nix::sys::signal::Signal::SIGKILL,
-                );
-            }
+            killed(entry.pid);
             drop((entry.dir, entry.scratch));
         }
+    }
+}
+
+/// Kills the process group of a worker, whose leader `pid` is.
+fn killed(pid: i32) {
+    use nix::sys::signal::{Signal, killpg};
+    if pid > 1 {
+        let _ = killpg(nix::unistd::Pid::from_raw(pid), Signal::SIGKILL);
     }
 }
 

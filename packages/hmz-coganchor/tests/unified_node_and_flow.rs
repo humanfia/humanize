@@ -360,6 +360,38 @@ fn req_coganchor_008_unified_node_cli_and_invalid_cap_usage_error() {
     assert!(anchor_hello["machine_id"].as_str().is_some());
 }
 
+// REQ-COGANCHOR-008: what the node that listens was started without is named and refused at once,
+// and what it has goes on.
+#[test]
+fn req_coganchor_008_a_node_without_a_capability_asked_for() {
+    let machine = Machine::new();
+    let mut work = machine.attach_args(&["attach", "node", "--cap", "work", "--idle", "60"]);
+    let hello = json!({"protocol": NODE_PROTOCOL});
+    assert_eq!(
+        work.ok("node.hello", hello)["capabilities"],
+        json!(["work"])
+    );
+    for (cap, lacks) in [("flow", "flow"), ("work,harness,flow", "harness,flow")] {
+        let refused = Command::new(BIN)
+            .args(["attach", "node", "--cap", cap])
+            .env("XDG_RUNTIME_DIR", &machine.runtime)
+            .env("XDG_STATE_HOME", &machine.state)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let why = String::from_utf8(refused.stderr).unwrap();
+        assert_eq!(refused.status.code(), Some(1), "{cap}: {why}");
+        assert!(
+            why.trim_end().ends_with(&format!("without --cap {lacks}")),
+            "{cap}: {why}"
+        );
+        assert!(refused.stdout.is_empty());
+    }
+    work.ok("node.configure", json!({"capabilities": ["work"]}));
+    let mut again = machine.attach_args(&["attach", "node", "--cap", "work"]);
+    again.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
+}
+
 // ---------------------------------------------------------------------------
 // REQ-COGANCHOR-009: Capability-based node.configure and unified node.sock
 // ---------------------------------------------------------------------------
@@ -887,6 +919,55 @@ fn req_coganchor_012_a_flow_ends_with_a_session_that_closed_as_it_started() {
     });
     assert!(!runs, "the worker outlives its session");
     client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
+// REQ-COGANCHOR-012: nor does a flow outlive the control channel that asked for it, where that
+// ended with the flow still starting.
+#[test]
+fn req_coganchor_012_a_flow_ends_with_a_channel_that_closed_as_it_started() {
+    let machine = Machine::new();
+    let ran = tempfile::tempdir_in("/tmp").unwrap();
+    // The node goes on for as long as this one is open.
+    let mut kept = machine.attach_args(&["attach", "node", "--cap", "flow"]);
+    kept.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
+    for round in 0..10 {
+        let mut channel = machine.attach_args(&["attach", "node", "--cap", "flow"]);
+        channel.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
+        channel.ok("node.configure", json!({"capabilities": ["flow"]}));
+        let does = "echo $$ > \"$0\"; exec sleep 600";
+        let at = ran.path().join(round.to_string());
+        let start = json!({
+            "jsonrpc": "2.0", "id": 99, "method": "flow.start",
+            "params": {
+                "flow": format!("f{round}"), "fence": {},
+                "argv": ["/bin/sh", "-c", does, at.to_str().unwrap()],
+            },
+        });
+        let mut stdin = channel.stdin.take().unwrap();
+        stdin.write_all(format!("{start}\n").as_bytes()).unwrap();
+        drop(stdin);
+        channel.child.wait().unwrap();
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    let left: Vec<_> = std::fs::read_dir(ran.path())
+        .unwrap()
+        .filter_map(|one| {
+            std::fs::read_to_string(one.unwrap().path())
+                .ok()?
+                .trim()
+                .parse()
+                .ok()
+        })
+        .map(nix::unistd::Pid::from_raw)
+        // What is ended here is what this test started, and is still there only where it failed.
+        .filter(|pid| nix::sys::signal::kill(*pid, nix::sys::signal::Signal::SIGKILL).is_ok())
+        .collect();
+    assert!(
+        left.is_empty(),
+        "{} workers outlive their channel",
+        left.len()
+    );
+    kept.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
 }
 
 /// A callback connection of a worker, greeted: `said` is what the worker wrote of
