@@ -214,16 +214,21 @@ def test_a_run_picked_up_works_where_its_own_environment_was_put(
 ) -> None:
     """A `LocalEnv` role given a place is given it again; a role no longer there is not."""
     said: dict[str, Any] = {}
-    for name, stands in {
-        "_asks": lambda _what, **given: said.update(given),
+
+    def asks(_what: str, **given: Any) -> None:
+        said.update(given)
+
+    stood: dict[str, Any] = {
+        "_asks": asks,
         "_draw": lambda: None,
         "_flow_named": "loop",
         "_declared": Declared((), (EnvRole("box"),), BaseModel, own=("here", "docs")),
         "_envs": {"box": "local/a", "here": "ssh@lab/b", "gone": "local/c"},
-    }.items():
+    }
+    for name, stands in stood.items():
         monkeypatch.setattr(humanize, name, stands)
 
-    humanize._flow("go on", resume=Path("20260101T000000.000Z-ab"))  # noqa: SLF001
+    humanize._flow("go on", resume=Path("20260101T000000.000Z-ab"))  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
 
     assert said["envs"] == {"box": "local/a", "here": "ssh@lab/b"}
 

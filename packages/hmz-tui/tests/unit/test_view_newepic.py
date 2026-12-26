@@ -360,7 +360,7 @@ async def test_the_flows_own_environment_is_a_row_where_the_folder_kept_a_place(
             assert held[WORKSPACE] == PLACE
             if picked is not None:
                 page.dropped(WORKSPACE, picked)
-                page._lands(TASK)  # noqa: SLF001
+                page._lands(TASK)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
             await _started(pilot, opened)
         ((_, start),) = opened.started
         assert start["envs"] == envs
@@ -392,7 +392,7 @@ async def test_an_epic_picked_up_works_where_the_flows_own_environment_was_put()
         assert WORKSPACE not in _rows(page)
         page.dropped(RESUME, "E1")
         await _settled(pilot, lambda: WORKSPACE in _rows(page))
-        page._lands(TASK)  # noqa: SLF001
+        page._lands(TASK)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         await _started(pilot, opened)
         ((_, start),) = opened.started
         assert (start["resume"], start["envs"]) == ("/e/E1", both)
@@ -409,7 +409,7 @@ async def test_an_epic_picked_up_works_where_the_flows_own_environment_was_put()
         (draft,) = left.kept
         again = Opened(Daemon(**answers), draft=draft)
         page = await again.ready(pilot)
-        page._lands(TASK)  # noqa: SLF001
+        page._lands(TASK)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         await _started(pilot, again)
         ((_, start),) = again.started
         assert start["envs"] == both
