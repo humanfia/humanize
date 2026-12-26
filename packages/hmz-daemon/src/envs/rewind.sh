@@ -10,7 +10,7 @@
 # what it was to spare, in $part.kept, and the rewinds to come spare it too, until one is whole.
 ref=$1 fetches=$2
 [ -n "$fetches" ] || export $shut
-part=
+part= mark=
 ends() {
   [ -n "$part" ] || return 0
   sweeps "$part."
@@ -23,7 +23,8 @@ sweeps() {
   for one in "$of"*; do
     case $one in "$part" | *.kept) ;; *) set -- "$@" "$one" ;; esac
   done
-  [ $# = 0 ] || rm -f -- "$@"
+  # One that looks for whose the lock is may be removing its own.
+  [ $# = 0 ] || rm -f -- "$@" 2>/dev/null || :
 }
 busy() {
   if marked && [ "$said" != "${said#hmz-rewind }" ]; then who="another rewind is at work here"
@@ -33,13 +34,28 @@ busy() {
 }
 trap ends EXIT
 trap 'exit 143' HUP INT TERM
-part=$(mktemp "$index.hmz-rewind.XXXXXX")
+# Not every mktemp takes a path that is not UTF-8, so it is given none.
+made=$(cd -- "${index%/*}" && mktemp "${index##*/}.hmz-rewind.XXXXXX")
+part=${index%/*}/$made
+mark="hmz-rewind $$ ${part##*.} $place"
 echo "$mark" >"$part"
 frees
-# There with what it says from the first, but on a file system without links.
-ln -- "$part" "$index.lock" 2>/dev/null || {
-  [ ! -e "$index.lock" ] && (set -C; echo "$mark" >"$index.lock") 2>/dev/null
-} || busy
+# There with what it says from the first. Only a file system with links of neither kind has it be
+# empty for an instant, and a rewind killed in that leaves it so: it is as another git's own then,
+# and stays.
+takes() {
+  ln -- "$part" "$index.lock" 2>/dev/null && return
+  [ ! -e "$index.lock" ] && [ ! -L "$index.lock" ] || return 1
+  ln -s -- "$mark" "$index.lock" 2>/dev/null && return
+  trap '' HUP INT TERM
+  has=
+  if (set -C; : >"$index.lock") 2>/dev/null; then
+    if echo "$mark" >"$index.lock"; then has=1; else rm -f -- "$index.lock"; fi
+  fi
+  trap 'exit 143' HUP INT TERM
+  [ -n "$has" ]
+}
+takes || busy
 # Of those that had it before, all are gone.
 sweeps "$index.hmz-rewind."
 # Git takes an index that is not there for one of nothing, and would remove everything by it.

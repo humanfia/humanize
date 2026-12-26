@@ -41,6 +41,7 @@ use driver::Driver;
 pub use names::codename;
 use plan::{Plan, Who};
 pub use process::Driving;
+use seat::given_as;
 use session::Talk;
 use spec::Spec;
 
@@ -147,6 +148,14 @@ impl Harnesses {
             return Err(why);
         }
         Ok(Some((driver.plugin.clone(), command, harness)))
+    }
+
+    /// Whether what the driver of a harness depends on is still to be installed, which whoever
+    /// drives it does first.
+    pub fn is_unprepared(&self, name: &str) -> bool {
+        let (found, python) = plugins::found(&self.places, Kind::Harness);
+        let one = named(&self.places, &found, name).ok().flatten();
+        one.is_some_and(|(driver, ..)| plugins::is_unprepared(&self.places, driver, &python))
     }
 
     /// The package a harness is driven by; None for one that was added, or for none.
@@ -282,7 +291,14 @@ impl Agents for Arc<Harnesses> {
             granular: None,
         });
         let told = walk::admits(&who, &who.own, (&who.own.model, &who.own.effort), &plainly).await;
-        told.map_err(refused)?;
+        told.map_err(|why| {
+            let is_named = why.message.starts_with(&format!("{}=", who.name));
+            if is_named {
+                given_as(&who, &who.how.role, why)
+            } else {
+                refused(why)
+            }
+        })?;
         Ok(Arc::new(Driver::of(who)))
     }
 }

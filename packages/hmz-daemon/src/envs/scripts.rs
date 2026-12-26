@@ -2,11 +2,13 @@
 
 /// `$git`, which starts no program that a repository names: whoever wrote that, an agent too, would
 /// have it run as Humanize is, outside every fence. The filters of its files are run, as git needs
-/// them to know what large file storage keeps.
+/// them to know what large file storage keeps. No index it writes is in two parts, or git would
+/// forget the shared part of the user's own, by its age, for one of these that is thrown away.
 macro_rules! git {
     () => {
         r#"
-git='git -c core.hooksPath=/dev/null -c core.fsmonitor=false'
+git='git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.splitIndex=false'
+git="$git -c splitIndex.sharedIndexExpire=never"
 "#
     };
 }

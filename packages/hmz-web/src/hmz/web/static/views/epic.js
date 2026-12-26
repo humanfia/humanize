@@ -38,7 +38,7 @@ import { pieces, t } from '../i18n.js'
 import { fronted, logKey, logs } from '../logged.js'
 import { chatPermission } from '../chips/permission.js'
 import { usageChip } from '../chips/usage.js'
-import { harnessName, modelName } from '../names.js'
+import { harnessName, modelName, naming } from '../names.js'
 import { placed as envOf, where as envSpelled } from '../pickers.js'
 import { lostSaid, unplaced } from '../places.js'
 import { composer as composed } from '../composer.js'
@@ -1681,6 +1681,8 @@ export function mount(root, { parts, query }) {
   }, 1000)
   // Looked at again, the questions waiting are looked at.
   addEventListener('focus', draw)
+  // Its graph is drawn by what its harnesses are called.
+  addEventListener('hmz:harnesses', draw)
   document.addEventListener('visibilitychange', draw)
 
   return {
@@ -1694,6 +1696,7 @@ export function mount(root, { parts, query }) {
       clearInterval(ticking)
       clearTimeout(wakeLater)
       removeEventListener('focus', draw)
+      removeEventListener('hmz:harnesses', draw)
       document.removeEventListener('visibilitychange', draw)
     },
     /** Moves to another part of the same run without drawing it all again. */
@@ -1955,7 +1958,7 @@ function facts(detail, chat = false) {
     chat && detail.began ? [h('dt', {}, said('began')), h('dd', { title: when(detail.began) }, ago(detail.began))] : null,
     h('dt', {}, said('agents')),
     // A chat has one agent, in the one role every chat has: what it runs says which it is.
-    h('dd', {}, detail.agents.length ? detail.agents.map((one) => h('div', { title: one.runs }, [!chat && one.name !== one.role && one.name, !chat && one.role, agentLabel(one.runs) || one.runs].filter(Boolean).join(' · '))) : '—'),
+    h('dd', {}, detail.agents.length ? detail.agents.map((one) => naming(h('div', { title: one.runs }), (el) => fill(el, [!chat && one.name !== one.role && one.name, !chat && one.role, agentLabel(one.runs) || one.runs].filter(Boolean).join(' · ')))) : '—'),
     h('dt', {}, said('used')),
     h('dd', {}, detail.used.length ? detail.used.map((one) => h('div', { class: 'mono' }, one)) : '—'),
     h('dt', {}, said('params')),
@@ -1963,7 +1966,7 @@ function facts(detail, chat = false) {
     h('dt', {}, said('budget')),
     h('dd', {}, budgeted(detail.budget)),
     // A chat is one conversation, and says nothing of the sessions kept under it.
-    chat ? null : [h('dt', {}, said('sessions')), h('dd', {}, detail.sessions.length ? sessionsOf(detail).map((one) => h('div', {}, h('span', { class: 'mono' }, one.key), ` · ${harnessName(one.backend)}`, one.provider ? `@${one.provider}` : '', h('div', { class: 'dim mono' }, one.ident))) : t('none'))],
+    chat ? null : [h('dt', {}, said('sessions')), h('dd', {}, detail.sessions.length ? sessionsOf(detail).map((one) => h('div', {}, h('span', { class: 'mono' }, one.key), naming(h('span'), (el) => fill(el, ` · ${harnessName(one.backend)}`)), one.provider ? `@${one.provider}` : '', h('div', { class: 'dim mono' }, one.ident))) : t('none'))],
     detail.picked_up ? [h('dt', {}, said('picked_up')), h('dd', {}, h('a', { href: hash(`/epics/${encodeURIComponent(detail.picked_up)}`) }, detail.picked_up))] : null,
     detail.profile_flow || detail.profile_environment
       ? [h('dt', {}, said('profiled')), h('dd', {}, [detail.profile_flow && t('flow'), detail.profile_environment && t('environment')].filter(Boolean).join(' · '))]

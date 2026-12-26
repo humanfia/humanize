@@ -75,18 +75,16 @@ async def costs(task, *, agents, envs, params, ctx):
 """
 
 
-#: Loaded in a host's runner only once the file `go` beside it is there, so that its start is
-#: under way and no epic is made meanwhile; writes what its start is called, as it reads it.
+#: Read by whatever process is to run it only once the file `held` beside it is gone, so that its
+#: start is under way and no epic is made meanwhile; writes what its start is called.
 LATE = """
-import sys
 import time
 from pathlib import Path
 
 from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
 
-if sys.argv[1:2] == ["runner"]:
-    while not (Path(__file__).parent.parent / "go").exists():
-        time.sleep(0.02)
+while (Path(__file__).parent.parent / "held").exists():
+    time.sleep(0.02)
 
 
 @flow(agents=AgentCollection, envs=EnvCollection, params=FlowParams, name="late")
@@ -332,6 +330,8 @@ def test_a_start_is_found_by_its_attempt_as_it_starts_its_daemon_gone_and_once_m
             if one["workspace"] == where.workspace(workspace)
         ]
     assert hmz.epics.attempt(attempt) == ("absent", "")
+    # Its flow was read to check it, and is not read again to start it until this has gone.
+    (workspace / "held").write_text("")
     threading.Thread(target=lambda: _quietly(run.start), daemon=True).start()
     assert until(lambda: hmz.epics.attempt(attempt) == ("pending", ""))
 
@@ -343,7 +343,7 @@ def test_a_start_is_found_by_its_attempt_as_it_starts_its_daemon_gone_and_once_m
     pending = until(lambda: hmz.epics.attempt(attempt) == ("pending", ""))
     assert pending, _where(workspace, attempt)
 
-    (workspace / "go").write_text("")
+    (workspace / "held").unlink()
     assert until(lambda: hmz.epics.attempt(attempt)[0] == "present")
     epic = hmz.epics.attempt(attempt)[1]
     began = json.loads((under(workspace) / epic / JOURNAL).read_text().splitlines()[0])

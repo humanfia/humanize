@@ -92,6 +92,29 @@ export function harnessName(id) {
   return learned.has(id) ? learned.get(id) : id || ''
 }
 
+/**
+ * Paints what of an element names a harness, now and again whenever the daemon has said what its
+ * harnesses are called: that alone, so that the focus, what is typed, the scroll and a menu open
+ * in its view stay as they are.
+ *
+ * @template {HTMLElement} E
+ * @param {E} el
+ * @param {(el: E) => void} paint
+ * @returns {E} The element.
+ */
+export function naming(el, paint) {
+  el.setAttribute('data-naming', '')
+  // Its own listener, which goes with it: nothing here holds a view that was left.
+  el.addEventListener('hmz:naming', () => paint(el))
+  paint(el)
+  return el
+}
+
+/** Has everything drawn that names a harness say it by what is known now. */
+export function named() {
+  for (const el of document.querySelectorAll('[data-naming]')) el.dispatchEvent(new CustomEvent('hmz:naming'))
+}
+
 /** The region and the vendor a cloud writes before a model it serves: `us.anthropic.`, `anthropic.`. */
 const CLOUD = /^(?:[a-z-]+\.)?[a-z]+\.(?=[a-z])/
 

@@ -9,7 +9,7 @@ Stopping an epic interrupts every open turn and cancels the flow. The flow close
 
 ![An epic goes from running to stopping to stopped; a force stop skips the wait](/diagrams/user-stopping-1.svg)
 
-Stopping an epic stops it in every open interface. A terminal following it prints `stopping the flow`, and names the interface that stopped it when that was another one.
+Stopping an epic stops it in every open interface. A terminal following it prints `Stopping the flow`, and names the interface that stopped it when that was another one.
 
 ## In the app {#in-the-app}
 
@@ -49,7 +49,7 @@ While a chat agent is answering, the **Send** button becomes **Stop**. Click it 
 
 ![A flow stopped with two presses of ctrl+c, then forced with a third](/shots/user-stopping-terminal.svg)
 
-Run `/stop` to stop the flow immediately without confirmation. If nothing is running, it fails with `no flow is running`. If a stop is already in progress, it fails with `The flow is already stopping; it is finishing the turn it was in.`.
+Run `/stop` to stop the flow immediately without confirmation. If nothing is running, it fails with `No flow is running.` If a stop is already in progress, it fails with `The flow is already stopping; it is finishing the turn it was in.`.
 
 You can also stop an epic from the monitor:
 

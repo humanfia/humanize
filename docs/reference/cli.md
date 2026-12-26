@@ -344,17 +344,27 @@ See [Migrating from an earlier release](files.md#moving-from-hmz).
 
 ## hmz update
 
-Update this installation to the newest PyPI release using its original installer (`uv tool`, `pipx`, or `pip`). Takes no arguments.
+Update this installation to the newest PyPI release using its original installer (`uv tool`, `pipx`, or `pip`).
 
 ```text
-hmz update
+hmz update [--json]
 ```
 
 | Result | Output | Exit |
 | --- | --- | --- |
 | Already current | `hmz <version> is the newest release` | `0` |
 | Updated | `Updated hmz to <new>` | `0` |
-| Run from source, installed from a URL, installer missing or failed, daemon not reached | A line starting `hmz update: ` on stderr. | `1` |
+| Run from source, installed from a URL, installer missing or failed, files missing afterwards | A line starting `hmz update: ` on stderr. | `1` |
+| Daemon not reached | A line starting `hmz update: ` on stderr. | `3` |
+
+With `--json`, an update and an install already current are each one object:
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `previous` | string | The release that ran the command. |
+| `current` | string | The release installed now: `previous` where nothing changed. |
+| `updated` | boolean | Whether a newer release was installed. |
+| `installer` | string | What installs `hmz` here: `uv tool`, `pipx`, `pip` or `uv pip`. |
 
 The newest release is the one this machine's daemon has learned, which it starts where none runs: the daemon asks PyPI, or the URL or file the setting [`releases`](settings.md) names, at most once a day, and before it answers where it never learned one. If that setting is `false` or empty, the daemon knows of no newer release and the command changes nothing.
 

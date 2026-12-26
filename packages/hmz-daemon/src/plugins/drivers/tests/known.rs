@@ -175,6 +175,39 @@ async fn one_that_writes_in_its_own_package_is_not_started_for_it() {
     assert!(!process.is_closed());
 }
 
+/// REQ-DAEMON-038: a driver edited as it is asked what it is, by whoever works on it, is one edited:
+/// what it said then may be of its program as it was.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_edited_as_it_is_asked_is_asked_again() {
+    for edited in ["parts/more.py", "hmz.toml", "beside"] {
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
+        let at = places.harnessdrivers_dir().join("one");
+        driver(&at, "{}");
+        std::fs::create_dir(at.join("parts")).unwrap();
+        std::fs::write(at.join("parts/more.py"), "").unwrap();
+        std::fs::write(at.join("beside"), "").unwrap();
+        let program = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/doubles/driver/driver.py"
+        );
+        let (says, once) = (at.join(edited), root.path().join("once"));
+        let (says, once) = (says.display(), once.display());
+        let edits = format!(
+            "test -e {once} || echo '# more' >> {says}; touch {once}; exec python3 {program}"
+        );
+        let manifest = std::fs::read_to_string(at.join(FILE)).unwrap();
+        let before = manifest.split("command = ").next().unwrap();
+        let command = json!(["sh", "-c", edits, "beside"]);
+        std::fs::write(at.join(FILE), format!("{before}command = {command}\n")).unwrap();
+        let logs = Reads::at(places, pool(None)).reading();
+        for _ in 0..3 {
+            assert!(logs.info("one").await.is_some());
+        }
+        assert_eq!(hellos(&at), 2, "{edited}");
+    }
+}
+
 /// REQ-DAEMON-016: to drive an agent, what a package depends on is installed as it is looked at, and
 /// one that proves not to load then is passed over at once.
 #[tokio::test]
