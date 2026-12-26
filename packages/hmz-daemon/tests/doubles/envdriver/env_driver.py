@@ -5,6 +5,8 @@ A machine needs a `host`, and may have a `port`, `options` and `since`. Checking
 - `offline...` finds it out of reach.
 - `short...` finds it has less than it is to hand out.
 - `broken...` fails.
+- `terse...` finds it has less than it is to hand out, and `mute...` unusable, neither saying why.
+- `full...` says all a driver may of what it found.
 - anything else finds it usable.
 
 Its default source of machines has two; a source of `broken` fails, and one of `none` has none.
@@ -56,7 +58,13 @@ def check(host: str) -> dict:
         return {"ok": False, "message": f"{host} does not answer"}
     if host.startswith("broken"):
         raise RefusedError("EnvError", f"{host} broke")
+    if host.startswith("mute"):
+        return {"ok": False}
+    if host.startswith("terse"):
+        return {"ok": False, "resources": HAS}
     details = {"home": "/home/lab", "version": "9.9", "runtimes": ["runc"]}
+    if host.startswith("full"):
+        details |= {"gpus": ["3", "5"], "usable": ["5"], "nodes": ["a", "b"]}
     if host.startswith("short"):
         details["short"] = ["64 CPUs, and it has 8"]
         return {

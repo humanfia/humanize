@@ -12,7 +12,7 @@ use time::OffsetDateTime;
 
 use super::files::{aside, within};
 use super::{Ask, DaemonApp, Part, workspace};
-use crate::backup::Kept;
+use crate::backup::{Kept, configured};
 use crate::epic::strerror;
 use crate::rpc::{RpcError, RpcResult};
 use crate::store::artifacts::{catalog, media_type, verified};
@@ -160,12 +160,16 @@ async fn backup(ask: Ask) -> RpcResult {
             }
         };
         let ran = ask.app.part::<Recorded>().epics.named(ask.text("name"))?;
+        let none = || RpcError::conflict("There is no backup target: add one in Settings.");
+        // Whatever is named, by the epic as it was started among them: none of it is there.
+        if configured(&ask.app.places).0.is_empty() {
+            return Err(none());
+        }
         let own = Some(&ran.backup).filter(|own| !own.is_empty());
         let picked = backups.chosen(to.as_ref().or(own).map(Vec::as_slice));
         let picked = picked.map_err(|why| RpcError::bad_request(sentence(&why)))?;
         if picked.is_empty() {
-            let why = "There is no backup target: add one in Settings.";
-            return Err(RpcError::conflict(why));
+            return Err(none());
         }
         // How it went is read off the epic, as it is asked for again.
         backups.push(&ran.at, &picked, "manual");

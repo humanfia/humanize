@@ -11,6 +11,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpStream, UnixStream};
 use tokio::process::Command;
 
+use crate::net::p2p::IceServers;
 use crate::net::psk;
 use crate::net::secret::Secret;
 use crate::p2p::racing as p2p_racing;
@@ -246,7 +247,7 @@ async fn run_inner(route: Route, raw: &str) -> anyhow::Result<i32> {
         Route::P2p => {
             let mut stdin = tokio::io::stdin();
             let secret = read_secret_line(&mut stdin).await?;
-            let ice = settings::read_ice_servers();
+            let ice = IceServers::with_setting(settings::read_ice_servers());
             let channel = p2p_racing::dial(secret.clone(), ice, None, HANDSHAKE_TIMEOUT).await?;
             let tls = tokio::time::timeout(HANDSHAKE_TIMEOUT, psk::dial(channel, &secret))
                 .await

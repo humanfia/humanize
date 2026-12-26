@@ -153,7 +153,13 @@ class Endpoint:
             return cls(host=spec)
         if spec.startswith("ssh://"):
             authority, _, query = spec[len("ssh://") :].partition("?")
-            if authority.rpartition("@")[2] and not set("/#") & set(authority):
+            host = authority.rpartition("@")[2]
+            if (
+                host
+                and not set("/#") & set(authority)
+                and _is_word(host)
+                and _is_word(authority)
+            ):
                 try:
                     options = _ssh_options(query, spec)
                 except ValueError:
@@ -352,15 +358,20 @@ class Target:
             authority, _, query = spec[len("ssh://") :].partition("?")
             options = _ssh_options(query, spec)
             host, _, port = authority.rpartition(":")
-            if host and port.isdigit():
-                return cls("ssh", host=host, port=int(port), options=options)
-            return cls("ssh", host=authority, options=options)
+            if not host or not port.isdigit():
+                host, port = authority, "0"
+            if not _is_word(host):
+                raise ValueError(
+                    f"malformed target {spec!r}; {host!r} is not an ssh destination"
+                )
+            return cls("ssh", host=host, port=int(port), options=options)
         if spec.startswith("docker://"):
             # At the first `@`: a container's name cannot hold one, its options are quoted
             # so as not to, and an endpoint's can.
             container, at, where = spec[len("docker://") :].partition("@")
             container, _, query = container.partition("?")
             if container and (where or not at):
+                _contained(container, spec)
                 options = _docker_options(query, spec)
                 # Kept as its own spelling, and none for the default -- so a target
                 # naming its daemon `local` is the same target as one naming none.
@@ -370,6 +381,7 @@ class Target:
         if spec.startswith(f"{APPLE}://"):
             container = spec[len(f"{APPLE}://") :]
             if container and not set("@/?#") & set(container):
+                _contained(container, spec)
                 return cls(APPLE, host=container)
         if spec.startswith(f"{SLURM}://"):
             job, _, query = spec[len(f"{SLURM}://") :].partition("?")
@@ -437,6 +449,25 @@ class Target:
         if self.scheme != "docker":
             raise ValueError(f"{self.describe()} is not a container")
         return Endpoint.parse(self.path)
+
+
+def _is_word(said: str) -> bool:
+    """Whether what is handed it as one word reads it as a name, and never as an option."""
+    return not said.startswith("-") and not any(
+        one.isspace() or one == "\0" for one in said
+    )
+
+
+def _contained(container: str, spec: str) -> None:
+    """Checks that a container's name is one `exec` reads as a name.
+
+    Raises:
+      ValueError: If it is not.
+    """
+    if not _is_word(container):
+        raise ValueError(
+            f"malformed target {spec!r}; {container!r} is not a container's name"
+        )
 
 
 #: What an ssh option may be called: an ssh_config keyword, or `F` for the config file.

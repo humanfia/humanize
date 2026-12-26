@@ -10,7 +10,7 @@ use crate::accounts::known::Known;
 use crate::nous::answers::{FAULTS, POLICIES, STRATEGIES, is_policy};
 use crate::nous::book::Book;
 use crate::nous::graph::{ANY, DEFAULT, Graph, Nous};
-use crate::nous::names::{reads, spec};
+use crate::nous::names::{lacks, reads, spec};
 use crate::nous::reading::Reader;
 use crate::nous::scan::Scans;
 use crate::rpc::{RpcError, RpcResult};
@@ -82,6 +82,9 @@ async fn scan(ask: Ask) -> RpcResult {
 fn said(ask: &Ask, known: &Known) -> Result<Nous, RpcError> {
     let refused = |why: String| Err(RpcError::bad_request(why));
     let name = ask.text("name");
+    if let Some(why) = lacks(known, name) {
+        return refused(why);
+    }
     if reads(known, name).is_none() {
         return refused(format!(
             "{name} is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name."
@@ -117,19 +120,21 @@ fn said(ask: &Ask, known: &Known) -> Result<Nous, RpcError> {
 /// Writes the book as `change` makes it, and answers with it.
 async fn changes(
     ask: &Ask,
-    change: impl FnOnce(&Book, &Known) -> Result<Book, RpcError>,
+    change: impl FnOnce(&Book, &Known) -> Result<Book, RpcError> + Send + 'static,
 ) -> RpcResult {
     let known = ask.app.part::<Accounts>().known();
-    let book = update_settings(&ask.app.places.settings_toml(), |settings| {
+    let at = ask.app.places.settings_toml();
+    let written = update_settings(&at, move |settings| {
         let book = change(&Book::read(settings, &known), &known)?;
         book.write(settings);
-        Ok(book)
-    })?;
+        Ok((book, known))
+    });
+    let (book, known) = written.await?;
     listed(ask, &known, &book).await
 }
 
 async fn set(ask: Ask) -> RpcResult {
-    changes(&ask, |book, known| {
+    changes(&ask.clone(), move |book, known| {
         let one = said(&ask, known)?;
         book.with(one, known).map_err(RpcError::bad_request)
     })
@@ -145,7 +150,7 @@ async fn check(ask: Ask) -> RpcResult {
 }
 
 async fn rename(ask: Ask) -> RpcResult {
-    changes(&ask, |book, known| {
+    changes(&ask.clone(), move |book, known| {
         let renamed = book.renamed(ask.text("name"), ask.text("to"), known);
         renamed.map_err(RpcError::bad_request)
     })
@@ -153,8 +158,8 @@ async fn rename(ask: Ask) -> RpcResult {
 }
 
 async fn clear(ask: Ask) -> RpcResult {
-    let name = ask.text("name");
-    changes(&ask, |book, known| {
+    changes(&ask.clone(), move |book, known| {
+        let name = ask.text("name");
         let cleared = book.cleared(name, known).map_err(RpcError::bad_request)?;
         cleared
             .ok_or_else(|| RpcError::not_found(format!("Nothing is written down against {name}.")))

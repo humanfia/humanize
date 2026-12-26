@@ -228,7 +228,7 @@ def refused(on: Side) -> None:
         )
 
 
-@case(due="what the worker says of a call ended for it, told as printed")
+@case()
 def ends(on: Side) -> None:
     on.program("claude", standin())
     client = on.start()

@@ -114,9 +114,8 @@ impl Accounts for Bench {
     }
 }
 
-#[async_trait]
 impl Books for Bench {
-    async fn read(&self, _: &[String]) -> Result<Arc<dyn Nous>, Failure> {
+    fn read(&self) -> Result<Arc<dyn Nous>, Failure> {
         Ok(Arc::new(self.book.clone()))
     }
 }

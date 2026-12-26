@@ -12,7 +12,8 @@
     "slot": {"type": "string", "description": "Which of the workspace's hosts it is: \"\", chat:<hex>, ai:<hex> or exec:<hex>."},
     "data": {"type": "string", "description": "The data directory its epics are written under, as an absolute path: to a daemon reading another, what this runner holds is not known."},
     "state": {"enum": ["running", "ended"]},
-    "status": {"type": ["integer", "null"], "description": "The runner's exit status once it ended; null while it runs."}
+    "status": {"type": ["integer", "null"], "description": "The runner's exit status once it ended; null while it runs."},
+    "group_killed": {"type": "boolean", "description": "Written by a daemon settling a runner that died: true once what was left of its process group has been killed, so that no daemon sends that number anything again. Absent before."}
   },
   "additionalProperties": false
 }

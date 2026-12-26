@@ -1,0 +1,43 @@
+//! Humanize's own processes, told from what a run starts: a flow's worker and the drivers, whose
+//! children are the run's as this process's are.
+
+use std::collections::BTreeSet;
+use std::io;
+use std::sync::Mutex;
+
+use tokio::process::{Child, Command};
+
+use super::sampler::Roots;
+use crate::session::lock;
+
+static OWN: Mutex<BTreeSet<i32>> = Mutex::new(BTreeSet::new());
+
+/// One of Humanize's own processes, until it was waited for and this is dropped.
+pub struct Own(i32);
+
+impl Drop for Own {
+    fn drop(&mut self) {
+        lock(&OWN).remove(&self.0);
+    }
+}
+
+/// Starts one of Humanize's own. Whoever asks for the roots meanwhile waits until it is among
+/// them, so that it is never taken for a program of a run.
+pub fn starts(command: &mut Command) -> io::Result<(Child, Option<Own>)> {
+    let mut own = lock(&OWN);
+    let child = command.spawn()?;
+    let pid = child.id().and_then(|one| i32::try_from(one).ok());
+    own.extend(pid);
+    Ok((child, pid.map(Own)))
+}
+
+/// What the programs of the run this process holds are started from.
+pub fn roots() -> Roots {
+    let me = std::process::id() as i32;
+    Roots {
+        ours: std::iter::once(me)
+            .chain(lock(&OWN).iter().copied())
+            .collect(),
+        turns: Vec::new(),
+    }
+}
