@@ -233,10 +233,17 @@ fn req_daemon_001_an_unfinished_method_is_refused() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = local(&env);
-    let (method, params) = ("chat.list", json!({}));
-    let said = client.call(method, params);
-    assert_eq!(said["error"]["code"], json!(-32603), "{method}: {said}");
-    let why = said["error"]["message"].as_str().unwrap_or("");
-    assert!(why.contains("not implemented"), "{method}: {why}");
+    for (method, params) in [
+        ("btw.list", json!({"workspace": env.workspace})),
+        (
+            "btw.leave",
+            json!({"workspace": env.workspace, "aside": "b1"}),
+        ),
+    ] {
+        let said = client.call(method, params);
+        assert_eq!(said["error"]["code"], json!(-32603), "{method}: {said}");
+        let why = said["error"]["message"].as_str().unwrap_or("");
+        assert!(why.contains("not implemented"), "{method}: {why}");
+    }
     let _: Value = client.call("rpc.discover", json!({}));
 }

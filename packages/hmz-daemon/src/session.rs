@@ -23,10 +23,11 @@ use tokio::sync::Notify;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+use crate::aichan::reach::{Held as Reaching, Reach};
 use crate::api::{Ask, DaemonApp, Handler, served};
 use crate::going::Going;
 use crate::hosts::{Hosted, Subscription};
-use crate::rpc::{RpcError, catalog, validate_params};
+use crate::rpc::{RpcError, RpcResult, catalog, validate_params};
 use greeting::{Greeting, Hello};
 use idems::Idems;
 use lanes::Lanes;
@@ -44,15 +45,6 @@ pub(crate) fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
     held.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// What Ai-chan's conversation may reach, over the scoped link her tools come over.
-#[derive(Debug, Clone)]
-pub struct Reach {
-    pub id: u64,
-    pub scope: String,
-    pub workspace: Option<String>,
-    pub epic: Option<String>,
-}
-
 /// Who a session is, as its carrier says.
 #[derive(Debug, Clone)]
 pub struct Carried {
@@ -60,6 +52,7 @@ pub struct Carried {
     pub device: String,
     /// The PSK identity of that secret, or "" over a trusted carrier.
     pub identity: String,
+    /// What Ai-chan's conversation may reach, over the scoped link her tools come over.
     pub reach: Option<Reach>,
 }
 
@@ -178,12 +171,6 @@ impl Session {
                 call.method
             )));
         }
-        if self.reach.is_some() && spec.reach_scope == "never" {
-            return Some(RpcError::forbidden(format!(
-                "{} is out of Ai-chan's reach.",
-                call.method
-            )));
-        }
         None
     }
 
@@ -275,15 +262,28 @@ impl Session {
                 Err(RpcError::internal("the daemon could not carry it out"))
             })
         };
-        let outcome = match idem {
-            Some(key) => {
-                app.sessions
-                    .idems
-                    .once(&self.device, &key, &call.method, &call.cancelled, doing)
-                    .await
+        let reaching = async {
+            // Held to its reach before an answer kept for another session is looked for.
+            let reach = Reaching::of(&app, self);
+            if let Some(reach) = &reach {
+                reach.admits(&call.method, &call.params).await?;
             }
-            None => doing.await,
+            let said = match idem {
+                Some(key) => {
+                    let idems = &app.sessions.idems;
+                    let held = &call.cancelled;
+                    idems
+                        .once(&self.device, &key, &call.method, held, doing)
+                        .await
+                }
+                None => doing.await,
+            }?;
+            Ok(match reach {
+                Some(reach) => reach.answered(&call.method, said).await,
+                None => said,
+            })
         };
+        let outcome: RpcResult = reaching.await;
         // Told of what a subscription holds only once its `sub` is known.
         let opens = matches!(call.method.as_str(), "epic.attach" | "notices.subscribe")
             .then(|| {

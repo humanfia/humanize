@@ -103,6 +103,22 @@ impl Who {
         own.or(self.prices.as_ref()).cloned()
     }
 
+    /// What a turn picks the cheapest route by: the list of its run, or as it is kept now.
+    pub fn listed(&self) -> Option<Arc<dyn Prices>> {
+        if self.how.prices.is_some() {
+            return self.prices();
+        }
+        self.harnesses.means.prices.as_ref()?().ok()
+    }
+
+    /// The book a turn from `root` is walked by: the one its run read, or as it stands now.
+    pub async fn book(&self, root: &str) -> Result<Option<Arc<dyn Nous>>, Failure> {
+        match (&self.how.nous, &self.harnesses.means.nous) {
+            (None, Some(books)) => books.read(&[root.to_owned()]).await.map(Some),
+            _ => Ok(self.nous.clone()),
+        }
+    }
+
     pub fn strictness(&self) -> Strictness {
         self.how.strictness.unwrap_or(Strictness::Off)
     }
@@ -197,9 +213,9 @@ impl Who {
     }
 
     /// Every route its turns may take, its own first.
-    pub fn routes(&self) -> Result<Vec<Route>, Failure> {
+    pub async fn routes(&self) -> Result<Vec<Route>, Failure> {
         let mut routes = vec![self.own.route()];
-        if let Some(nous) = &self.nous {
+        if let Some(nous) = self.book(&self.root).await? {
             let all = nous.routes(&self.root)?;
             routes.extend(all.into_iter().filter(|one| !self.owns(one)));
         }

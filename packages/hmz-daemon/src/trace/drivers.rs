@@ -182,12 +182,16 @@ impl Logs for Reading {
 
     async fn info(&self, harness: &str) -> Option<DriverInfo> {
         let plugin = find_plugin(&self.places, Kind::Harness, harness)?;
-        let info = tokio::time::timeout(LOADING, self.harnesses.info(&plugin)).await;
+        let nothing = Map::new();
+        let asks = self
+            .harnesses
+            .ask::<DriverInfo>(&plugin, method::DRIVER_INFO, &nothing);
+        let info = tokio::time::timeout(LOADING, asks).await;
         // However it fails to load, that is no reason the others are not read.
         let why = match info {
             Ok(Ok(info)) => {
                 lock(&self.held).broken.remove(harness);
-                return Some(info.as_ref().clone());
+                return Some(info);
             }
             Ok(Err(why)) => why.to_string(),
             Err(_) => "it did not say what it is".to_owned(),

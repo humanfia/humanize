@@ -28,6 +28,7 @@ import argparse
 import concurrent.futures
 import difflib
 import json
+import os
 import sys
 import traceback
 from pathlib import Path
@@ -36,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import cases
 from settling import settled
-from sides import HAS_PYTHON, SIDES, Side
+from sides import HAS_PYTHON, SIDES, UMASK, Side
 
 GOLDEN = Path(__file__).with_name("golden")
 
@@ -102,6 +103,8 @@ def main() -> int:
     parser.add_argument("--record", action="store_true", help="record what Python does")
     parser.add_argument("--jobs", type=int, default=4)
     asked = parser.parse_args()
+    # What a case writes itself has the modes of the daemons' files on every machine.
+    os.umask(UMASK)
     chosen = [
         one
         for one in cases.every()
