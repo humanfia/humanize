@@ -16,7 +16,7 @@ use super::record;
 use super::timeline::Timeline;
 use super::{chrome, profile, timeline, when};
 use crate::api::{DaemonApp, Part};
-use crate::epic::{self, Had, TRACES, strerror};
+use crate::epic::{self, Had, Kept, TRACES, strerror};
 use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
@@ -130,7 +130,7 @@ impl Runs {
         Ok((trace.await?, whole))
     }
 
-    /// What each session of an epic said and did.
+    /// What each session of an epic, or of a chat, said and did.
     pub async fn transcripts(&self, ran: &Had) -> Result<Arc<Value>, RpcError> {
         let stamp = record::stamp(&ran.at);
         if let Some(held) = lock(&self.transcripts).of(ran, stamp.as_ref()) {
@@ -144,6 +144,25 @@ impl Runs {
             lock(&self.transcripts).keep(ran.at.clone(), stamp, held.clone());
         }
         Ok(held)
+    }
+
+    /// What a session that nobody opened here said and did, and each subagent of it, by the logs
+    /// in its harness's own home.
+    pub async fn session(&self, harness: &str, ident: &str) -> Result<Value, RpcError> {
+        let one = Kept {
+            backend: harness.to_owned(),
+            ident: ident.to_owned(),
+            agent: harness.to_owned(),
+            ..Kept::default()
+        };
+        let of = Had {
+            sessions: vec![one],
+            ..Had::default()
+        };
+        let sessions = gather(&self.drivers.reading(), &of, &[], ALWAYS).await;
+        let Gathered { sessions, .. } = sessions.map_err(|why| unread(&why))?;
+        let names = [ident.to_owned()];
+        apart(move || transcribed(&chrome::build(&sessions, &names, &[], &[]))).await
     }
 
     /// An epic's trace of some times, in the words of whoever asks, and where it is to be kept.

@@ -6,6 +6,7 @@ What its prompts say beside what the double's do:
 - `recall` answers every prompt of the conversation so far.
 - `where` answers the directory it works in.
 - `tool <name> <argument>...` calls a tool of its PATH, and answers what it printed.
+- `leave` is answered, and then its process ends, whose pid is in `~/.talker/pid`.
 - `title ...` or a prompt for a title is answered with a title.
 
 It takes `/model` and `/effort` itself, unless its model is `fixed`, waiting to be told a word or
@@ -13,11 +14,14 @@ stopped before it is moved to the model `slow`; refuses to be opened at the
 model `none`, or while there is a file `~/.talker/shut`; at the model `loose` holds nothing to
 `read-only`; and at the model `gone` takes no turn, as one that was retired. While there is a file
 `~/.talker/slow` it opens no conversation, and while there is one `~/.talker/mute` it lists no
-commands, until that is gone.
+commands, until that is gone. While there is one `~/.talker/sole` it makes no copy of a
+conversation, and so carries none on, as a harness of Humanize's own that cannot is refused.
 """
 
 import json
+import os
 import shlex
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -68,7 +72,7 @@ def info() -> dict[str, Any]:
         "logs": ["logs/*.jsonl"],
         "sessions": ["logs/*"],
         "efforts": ["high", "low"],
-        "forks": True,
+        "forks": not (HOME / "sole").exists(),
     }
     return {
         "profile": profile,
@@ -107,6 +111,8 @@ def opened(params: dict[str, Any]) -> dict[str, Any]:
         raise base.RefusedError("HarnessUnrecoverable", "There is no such model.")
     if (HOME / "shut").exists():
         raise base.RefusedError("HarnessUnrecoverable", "It is shut.")
+    if params.get("carry_on") is not None and (HOME / "sole").exists():
+        raise base.RefusedError("UnsupportedOperation", "talker cannot fork a session")
     if why := unheld(params):
         raise base.RefusedError("HarnessUnrecoverable", why)
     session = {
@@ -168,6 +174,11 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
         return f"now {rest}"
     if does == "recall":
         return "\n".join(session["said"])
+    if does == "leave":
+        HOME.mkdir(exist_ok=True)
+        (HOME / "pid").write_text(str(os.getpid()))
+        threading.Timer(0.2, os._exit, (3,)).start()
+        return "gone"
     if does == "where":
         return session["placement"]["workdir"]
     if does == "tool":

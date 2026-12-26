@@ -37,6 +37,8 @@ struct State {
     waiting: Vec<Arc<Flight>>,
     /// What the agent said in the round going.
     sofar: Vec<String>,
+    /// Whether the driver has said by itself that the round going was cut off.
+    told_cut: bool,
     turns: u64,
     started: bool,
     closed: bool,
@@ -56,6 +58,9 @@ pub(super) struct Talk {
     turning: Arc<tokio::sync::Mutex<()>>,
     state: Mutex<State>,
 }
+
+/// What a round cut off is said as, before why.
+const CUT_OFF: &str = "turn cut off: ";
 
 /// Interrupts a turn whoever asked for it no longer waits for.
 struct Waits(Arc<Flight>);
@@ -123,6 +128,7 @@ impl Talk {
                     flight: None,
                     waiting: Vec::new(),
                     sofar: Vec::new(),
+                    told_cut: false,
                     turns: 0,
                     started: false,
                     closed: false,
@@ -154,9 +160,17 @@ impl Talk {
         });
     }
 
-    /// Says a step of a recovery, or of a turn cut off, to whoever follows it.
+    /// Says a step of a recovery to whoever follows it.
     pub fn narrates(&self, text: impl Into<String>) {
         self.tells("notice", text);
+    }
+
+    /// Says that the round going was cut off, once: a driver on Humanize's own Python engine has
+    /// said so by itself.
+    pub fn cut_off(&self, why: &str) {
+        if !lock(&self.state).told_cut {
+            self.narrates(format!("{CUT_OFF}{why}"));
+        }
     }
 
     pub fn is_closed(&self) -> bool {
@@ -238,7 +252,9 @@ impl Talk {
     }
 
     pub fn unsays(&self) {
-        lock(&self.state).sofar.clear();
+        let mut state = lock(&self.state);
+        state.sofar.clear();
+        state.told_cut = false;
     }
 
     /// The id of an attempt no other has.
@@ -251,6 +267,9 @@ impl Talk {
     pub fn heard(&self, event: Event) {
         if event.kind == EventKind::Text {
             lock(&self.state).sofar.push(event.text.clone());
+        }
+        if event.kind == EventKind::Notice && event.text.starts_with(CUT_OFF) {
+            lock(&self.state).told_cut = true;
         }
         self.says(&Said {
             kind: event.kind.as_str().to_owned(),

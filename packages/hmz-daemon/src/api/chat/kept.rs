@@ -15,6 +15,7 @@ use crate::chat::rows::{TITLE, cut, detail, row};
 use crate::chat::shelf::Shelf;
 use crate::epic::{Had, folded, forked, going, note, strerror};
 use crate::rpc::{RpcError, RpcResult};
+use crate::trace::runs::Runs;
 
 /// The most rows of a page.
 const PAGE: u64 = 200;
@@ -136,13 +137,15 @@ pub async fn list(ask: Ask) -> RpcResult {
 }
 
 pub async fn get(ask: Ask) -> RpcResult {
-    if ask.flag("trace") {
-        return Err(RpcError::unfinished("chat.get with trace"));
-    }
     let story = ask.app.part::<Shelf>().named(ask.text("chat"))?;
     let stands = Stands::now(&ask.app).await;
     let status = stands.of(&story);
-    Ok(detail(&ask.app.places, &story, status, going(&story.at)))
+    let mut said = detail(&ask.app.places, &story, status, going(&story.at));
+    if ask.flag("trace") {
+        let trace = ask.app.part::<Runs>().transcripts(&story).await?;
+        said["trace"] = Value::clone(&trace);
+    }
+    Ok(said)
 }
 
 pub async fn rename(ask: Ask) -> RpcResult {

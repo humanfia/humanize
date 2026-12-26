@@ -9,6 +9,7 @@ use super::kept::{reason, within};
 use crate::chat::adopting::{self, Asked, Found};
 use crate::chat::shelf::Shelf;
 use crate::rpc::{RpcError, RpcResult};
+use crate::trace::runs::Runs;
 
 /// The workspace a call names, as it was said, which is how a harness wrote it down; and the
 /// sessions each harness had there that no chat and no epic opened.
@@ -56,11 +57,13 @@ pub async fn list(ask: Ask) -> RpcResult {
 }
 
 pub async fn get(ask: Ask) -> RpcResult {
-    if ask.flag("trace") {
-        return Err(RpcError::unfinished("chat.harness.get with trace"));
-    }
     let (workspace, one) = named(&ask).await?;
-    Ok(row(&one, &workspace))
+    let mut said = row(&one, &workspace);
+    if ask.flag("trace") {
+        let runs = ask.app.part::<Runs>();
+        said["trace"] = runs.session(&one.harness, &one.ident).await?;
+    }
+    Ok(said)
 }
 
 pub async fn adopt(ask: Ask) -> RpcResult {

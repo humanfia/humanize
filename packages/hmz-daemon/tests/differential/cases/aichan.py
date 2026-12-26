@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from typing import TYPE_CHECKING, Any
 
 from records import Record, began
@@ -54,9 +55,8 @@ def refused(on: Side) -> None:
 
 def scripted(on: Side) -> None:
     """Installs the harness that does what its prompt says, a step after another."""
-    at = on.data / "hmz/harnessdrivers"
-    at.mkdir()
-    (at / "scripted").symlink_to(REPO / "tests/support/harnessdrivers/scripted")
+    of = REPO / "tests/support/harnessdrivers/scripted"
+    shutil.copytree(of, on.data / "hmz/harnessdrivers/scripted")
 
 
 def reached(on: Side, preset: str, **scope: Any) -> None:

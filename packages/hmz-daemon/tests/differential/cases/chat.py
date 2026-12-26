@@ -210,9 +210,8 @@ def refused(on: Side) -> None:
         client.call("chat.say", workspace=where, slot=slot, text="x")
 
 
-@case(drives=True)
-def adopted(on: Side) -> None:
-    on.program("claude", standin())
+def outside(on: Side) -> dict[str, Any]:
+    """Writes a session of its harness's own that was had outside Humanize: what names it."""
     where = str(on.project)
     ident = "0b6f1f0e-3c55-4a51-9d5e-1c1f1f6a0001"
     at = on.root / "claude/projects" / re.sub(r"[^a-zA-Z0-9]", "-", where)
@@ -229,15 +228,36 @@ def adopted(on: Side) -> None:
     }  # fmt: skip
     kept = "".join(json.dumps(one) + "\n" for one in (said, answered))
     (at / f"{ident}.jsonl").write_text(kept)
+    return {"workspace": where, "harness": "claude", "session": ident}
+
+
+@case(drives=True)
+def adopted(on: Side) -> None:
+    on.program("claude", standin())
+    named, where = outside(on), str(on.project)
     client = on.start()
-    client.call("chat.harness.get", workspace=where, harness="claude", session=ident)
-    named = {"workspace": where, "harness": "claude", "session": ident}
+    client.call("chat.harness.get", **named)
     client.call("chat.harness.adopt", **{**named, "session": "x"})
     client.call("chat.harness.adopt", **named, agent="nope/x")
     client.call("chat.harness.adopt", **named, agent=AGENT)
     client.call("chat.harness.adopt", **named, agent=AGENT)
     client.call("chat.list", workspace=where)
     client.call("chat.harness.list", workspace=where)
+
+
+@case(drives=True)
+def traced(on: Side) -> None:
+    """What a session of a harness's own said and did, before it is a chat and as one."""
+    on.program("claude", standin())
+    named, where = outside(on), str(on.project)
+    written(on, FIRST, "one")
+    client = on.start()
+    client.call("chat.harness.get", **named, trace=True)
+    client.call("chat.harness.get", **{**named, "session": "x"}, trace=True)
+    chat = client.call("chat.harness.adopt", **named, agent=AGENT)["chat"]
+    for one in (chat, chat, FIRST, "nope"):
+        client.call("chat.get", chat=one, trace=True)
+    client.call("chat.list", workspace=where)
 
 
 @case()
