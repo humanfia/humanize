@@ -16,6 +16,7 @@ use hmz_wire::harness::Owner;
 use serde_json::{Value, json};
 use tokio::signal::unix::{SignalKind, signal};
 
+use crate::backup::Backups;
 use crate::catalogue::PriceList;
 use crate::chat::Chat;
 use crate::coganchor::{CogAnchorClient, Kind};
@@ -43,6 +44,8 @@ const GRACE: Duration = Duration::from_secs(60);
 const RETOUCH: Duration = Duration::from_secs(3600);
 /// How long what it says last may take to go out.
 const LEAVING: Duration = Duration::from_secs(5);
+/// How long a backup still going is let finish, which nothing else waits on.
+const BACKING: Duration = Duration::from_secs(15);
 
 /// What a process holding a run wrote while it did, kept beside the run's record.
 const HOST_LOG: &str = "host.log";
@@ -52,6 +55,8 @@ struct Runner {
     places: Places,
     parts: Parts,
     prices: Arc<PriceList>,
+    backups: Arc<Backups>,
+    controller: Arc<dyn Controller>,
     epics: Epics,
 }
 
@@ -63,6 +68,8 @@ impl Runs for Runner {
         Ok(Chat::new(
             self.places.clone(),
             self.parts.clone(),
+            self.backups.clone(),
+            Some(self.controller.clone()),
             spec,
             person,
         )?)
@@ -180,11 +187,20 @@ async fn carries(
         records: Arc::new(Making(places.clone())),
         clock: Arc::new(SystemClock),
     };
+    let backups = Backups::of(places);
     let runs = Runner {
         places: places.clone(),
-        epics: epics(&shelf, workspace, &harnesses, parts.clone(), controller),
+        epics: epics(
+            &shelf,
+            workspace,
+            &harnesses,
+            parts.clone(),
+            controller.clone(),
+        ),
         parts,
         prices: shelf.prices,
+        backups: backups.clone(),
+        controller,
     };
     let named = workspace.to_string_lossy().into_owned();
     let host = Host::new(places.clone(), &named, slot, Arc::new(runs));
@@ -231,6 +247,7 @@ async fn carries(
         peer.flush_then_close();
         let _ = tokio::time::timeout(LEAVING, peer.closed()).await;
     }
+    let _ = tokio::task::spawn_blocking(move || backups.wait(BACKING)).await;
     Ok(())
 }
 

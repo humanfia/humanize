@@ -184,6 +184,18 @@ impl Harnesses {
         self.driving(plugin).await?.call(method, params).await
     }
 
+    /// Asks the driver of a harness, by its name, something that is of no session.
+    pub async fn asks<T: DeserializeOwned>(
+        &self,
+        harness: &str,
+        method: &'static str,
+        params: &impl Serialize,
+    ) -> Result<T, Failure> {
+        let found = self.finds(harness).map_err(bad)?;
+        let none = || bad(format!("{harness} is no harness."));
+        self.ask(&found.ok_or_else(none)?.0, method, params).await
+    }
+
     /// Ends every process.
     pub async fn close(&self) {
         let held: Vec<Slot> = lock(&self.held).drain().map(|one| one.1).collect();
@@ -277,4 +289,9 @@ impl Agents for Arc<Harnesses> {
 
 fn said(at: &Path) -> String {
     at.to_string_lossy().into_owned()
+}
+
+/// Where the conversations of a session are kept, or None for one whose are not to be.
+fn kept(sessions: &Path) -> Option<&Path> {
+    Some(sessions).filter(|one| !one.as_os_str().is_empty())
 }

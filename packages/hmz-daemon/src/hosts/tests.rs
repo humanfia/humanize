@@ -10,8 +10,9 @@ use serde_json::json;
 use tokio::sync::mpsc;
 
 use super::*;
+use crate::aichan::reach::Reach;
 use crate::api::DaemonApp;
-use crate::session::{Carried, Reach, Sessions};
+use crate::session::{Carried, Sessions};
 
 struct Daemon {
     root: tempfile::TempDir,
@@ -458,8 +459,9 @@ async fn req_daemon_019_another_epic_ends_a_scoped_subscription() {
     let reach = Reach {
         id: 1,
         scope: "epic".to_owned(),
-        workspace: Some("/work".to_owned()),
-        epic: Some("hers".to_owned()),
+        workspace: "/work".to_owned(),
+        epic: "hers".to_owned(),
+        ..Reach::default()
     };
     let (session, _far, mut told) = daemon.session(Some(reach));
     let sub = Subscription::new(daemon.hosts(), session, hosted, false);

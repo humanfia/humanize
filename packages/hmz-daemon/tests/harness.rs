@@ -20,6 +20,9 @@ struct Chat {
 
 fn home() -> (IsolatedEnv, DaemonGuard, RpcClient) {
     let env = IsolatedEnv::new();
+    // A conversation of its own titles a chat, whose turn would be among those heard.
+    std::fs::create_dir_all(env.settings_toml().parent().unwrap()).unwrap();
+    std::fs::write(env.settings_toml(), "[chat]\ntitles = false\n").unwrap();
     let daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
     assert!(client.hello().get("result").is_some());

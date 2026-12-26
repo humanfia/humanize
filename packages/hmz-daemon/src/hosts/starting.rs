@@ -358,7 +358,7 @@ impl Hosts {
 
     /// Removes a folderless workspace once nothing is left of it: no epic nor chat recorded, and
     /// no host in it. A workspace that is somebody's folder is never touched.
-    pub(super) fn sweeps(&self, workspace: &str) {
+    pub fn sweeps(&self, workspace: &str) {
         let at = Path::new(workspace);
         let holding = self.places.state.join("nofolder");
         let owned = holding
