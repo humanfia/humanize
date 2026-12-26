@@ -132,7 +132,7 @@ description = "Takes its time to stop."
 
 #: What names a subscription, which is of its session alone here.
 SUBS = {
-    r"/calls/2/result/sub|/told/1/records/[012]/sub": (
+    r"/calls/2/result/sub|/told/1/records/[0-4]/sub": (
         "asyncapi.yaml: a `sub` is unique in its session",
         lambda mine: "s1" if mine == "notices-1" else None,
     )
