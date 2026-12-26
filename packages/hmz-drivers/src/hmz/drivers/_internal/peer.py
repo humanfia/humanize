@@ -209,7 +209,7 @@ class Peer:
     def _takes(self, line: bytes) -> None:
         try:
             read: object = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             return self._refuses(PARSE, "ParseError", "Send JSON.")
         if not isinstance(read, dict):
             return self._refuses(

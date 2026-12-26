@@ -14,10 +14,10 @@ runtime it was handed out by (:data:`PROVIDER`), the role it is for (:data:`ROLE
 and process that brought it up (:data:`HOST`, :data:`PID`); and what it holds, as
 :data:`CPUS`, :data:`MEMORY` and :data:`GPUS`. A machine whose process is gone from this host
 is one a run left behind when it died; one brought up from another host, or by another user,
-is never taken for one. The process is the one :func:`labels` is called in: hmz imports a
-driver into each of its processes that opens environments of it -- the daemon, a run, a
-worker -- and calls it there (:mod:`hmz.runtime.envdriving.hosting`), so that process is the
-one whose run brought the machine up, and a machine is stale once it is gone.
+is never taken for one. The process is not the one :func:`labels` is called in, where that is
+the process hmz runs a driver in (:mod:`hmz.drivers`), but the owner of it: the daemon or the
+run that opens environments of the driver, and had that process started. That is the one whose
+run brought the machine up, and a machine is stale once it is gone.
 
 Importing this module imports nothing of Humanize's but the flow API's errors; taking a lock
 asks `hmz.places.machine` where the machine directory is.
@@ -36,6 +36,8 @@ from typing import TYPE_CHECKING, Literal
 from urllib.parse import quote
 
 from hmz.flows import ResourceUnmet
+
+from ._owner import owner
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -306,7 +308,7 @@ def labels(
     share: Share,
     extra: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
-    """What to label a machine brought up for a role with, by this process of this user's.
+    """What to label a machine brought up for a role with, by the owner of this process.
 
     Args:
       provider: The runtime it is handed out by.
@@ -326,7 +328,7 @@ def labels(
         PROVIDER: provider,
         ROLE: role,
         HOST: socket.gethostname(),
-        PID: str(os.getpid()),
+        PID: str(owner()),
     }
     if share.cpus is not None:
         said[CPUS] = f"{share.cpus:g}"

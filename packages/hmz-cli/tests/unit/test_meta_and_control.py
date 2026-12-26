@@ -384,6 +384,43 @@ def test_serve_goes_on_through_a_hangup(
         signal.signal(signal.SIGHUP, was)
 
 
+def test_serve_says_how_a_service_finds_the_connector_it_skips_a_listener_for(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], tmp_path: Any
+) -> None:
+    """hmz-serve(1): it logs the hint and skips a listener that only the settings have."""
+    from hmz.cli import serve
+    from hmz.cli._internal.reach import connector as connector_bin
+
+    _serve_beside(tmp_path, monkeypatch, daemon="exit 3", connector="exit 0")
+    monkeypatch.setattr(connector_bin, "found", lambda: None)
+    monkeypatch.setattr(serve, "_configured_listeners", lambda: ["p2p"])
+
+    assert main(["serve"]) == 1
+
+    said = capfd.readouterr().err
+    assert "skipping configured listener 'p2p'" in said
+    assert "run `hmz service uninstall` and `hmz service install`" in said
+
+
+def test_serve_goes_on_beside_a_controller_that_came_before_its_own(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """hmz-serve(1): it sees that a controller runs, and ends with the one it started alone."""
+    from hmz.cli import serve
+
+    # None is there, then a client starts one, and the one started here is refused.
+    controllers = iter([None, None])
+    monkeypatch.setattr(serve, "_controller", lambda: next(controllers, os.getpid()))
+    monkeypatch.setattr(serve, "_recorded", os.getpid)
+    _serve_beside(
+        tmp_path,
+        monkeypatch,
+        daemon="(sleep 1; kill -TERM $PPID) & exit 1",
+        connector="exit 0",
+    )
+    assert main(["serve"]) == 0
+
+
 def test_service_install_missing_daemon_exits_4(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

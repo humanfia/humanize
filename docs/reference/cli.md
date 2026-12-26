@@ -282,7 +282,7 @@ Run the daemon and the network connectors in the foreground, until SIGINT or SIG
 hmz serve [--listen SPEC]...
 ```
 
-Starts the daemon where none runs, and one connector for each listener of the setting [`listen`](settings.md) and each `--listen`. As a listener opens, prints `hmz serve: listening on <route>`. SIGHUP is ignored. A connector that ends by itself is started again after 1 second, and after twice as long each time it does so again, up to 60 seconds. If the daemon it started ends, `hmz serve` stops the connectors and exits 1.
+Starts the daemon where none runs, or once the one that does ends, and one connector for each listener of the setting [`listen`](settings.md) and each `--listen`. As a listener opens, prints `hmz serve: listening on <route>`. SIGHUP is ignored. A connector that ends by itself is started again after 1 second, and after twice as long each time it does so again, up to 60 seconds. If the daemon it started ends, `hmz serve` stops the connectors and exits 1.
 
 | Listener spec | Meaning |
 | --- | --- |

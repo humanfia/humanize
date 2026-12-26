@@ -129,12 +129,16 @@ mod tests {
         let far = far.join("s");
         let way = reached(&far).unwrap();
         assert!(way.at.as_os_str().len() <= SOCKET_LONGEST);
-        let own = cfg!(target_os = "linux") && way.at.starts_with("/proc/self/fd");
-        assert!(
-            own || cfg!(not(target_os = "linux")),
-            "{}",
-            way.at.display()
-        );
+        let allowed = if cfg!(target_os = "linux") {
+            vec!["/proc/self/fd".into()]
+        } else {
+            vec![
+                super::super::temporary(),
+                super::super::Places::resolve().state,
+            ]
+        };
+        let is_allowed = allowed.iter().any(|base| way.at.starts_with(base));
+        assert!(is_allowed, "{}", way.at.display());
         let _bound = UnixListener::bind(&way.at).unwrap();
         assert!(far.exists());
         drop(way);
