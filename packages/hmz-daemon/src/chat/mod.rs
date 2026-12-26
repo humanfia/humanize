@@ -113,8 +113,8 @@ fn named(places: &Places, said: &str) -> Result<(String, Spec), String> {
 }
 
 /// As [`named`] reads one, refused where it names an account nobody saved.
-fn assigned(places: &Places, said: &str) -> Result<(String, Spec), String> {
-    let (nous, read) = named(places, said)?;
+fn assigned(places: &Places, said: &str) -> Result<Spec, String> {
+    let read = assistant(places, said)?;
     let accounts = Store::new(places.clone());
     if accounts.find(&read.harness, &read.provider).is_none() {
         let (cli, account) = (&read.harness, quoted(&read.provider));
@@ -123,7 +123,7 @@ fn assigned(places: &Places, said: &str) -> Result<(String, Spec), String> {
              /settings"
         ));
     }
-    Ok((nous, read))
+    Ok(read)
 }
 
 /// A harness by its driver's id, where an alias or its id names one, and as it was said elsewhere.
@@ -143,7 +143,7 @@ fn runs(one: &Agent) -> (&str, &str) {
 /// and 400 for one that is none.
 pub fn carried_as(places: &Places, now: &Agent, said: &str) -> Result<Agent, Failure> {
     let kept = |why: String| Err(Failure::refused(409, why));
-    let (_, read) = assigned(places, said).map_err(|why| Failure::refused(400, why))?;
+    let read = assigned(places, said).map_err(|why| Failure::refused(400, why))?;
     let wanted = read.recorded(ASSISTANT, &now.name);
     let had = &now.backend;
     if canonical(places, had) != wanted.backend {

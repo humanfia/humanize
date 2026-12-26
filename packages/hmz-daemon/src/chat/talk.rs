@@ -85,8 +85,6 @@ pub struct Chat {
     pub(super) backups: Arc<Backups>,
     /// What holds a command of the person's to the assistant's fence.
     pub(super) controller: Option<Arc<dyn Controller>>,
-    /// The virtual nous it was given to talk to, or "" for an agent spelled out.
-    nous: String,
     pub(super) spec: ChatSpec,
     pub(super) person: Arc<dyn Person>,
     pub(super) spending: Arc<Spending>,
@@ -122,7 +120,7 @@ impl Chat {
         person: Arc<dyn Person>,
     ) -> Result<Arc<Self>, Failure> {
         let bad = |why: String| Failure::refused(400, why);
-        let (nous, agent) = assigned(&places, &spec.agent).map_err(bad)?;
+        let agent = assigned(&places, &spec.agent).map_err(bad)?;
         let agent = agent.recorded(ASSISTANT, "");
         let permission = spec.permission.as_deref().unwrap_or(PERMISSION);
         let state = State {
@@ -154,7 +152,6 @@ impl Chat {
             parts,
             backups,
             controller,
-            nous,
             spec,
             person,
             spending: Arc::default(),
@@ -177,12 +174,10 @@ impl Chat {
         }
     }
 
-    /// Opens the assistant as the chat was given it: at a virtual nous, which its turns walk.
+    /// Opens the assistant by the words the chat was given: at a virtual nous, its turns walk that
+    /// one, and not only the agent it starts at.
     async fn drives_first(&self, agent: &Agent) -> Result<Arc<dyn AgentDriver>, Failure> {
-        match self.nous.as_str() {
-            "" => self.drives(agent).await,
-            nous => self.drives_at(agent, nous).await,
-        }
+        self.drives_at(agent, &self.spec.agent).await
     }
 
     pub(super) async fn drives(&self, agent: &Agent) -> Result<Arc<dyn AgentDriver>, Failure> {
