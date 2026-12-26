@@ -3,7 +3,6 @@
 mod known;
 
 use super::*;
-use crate::plugins::finding::Driver;
 use crate::plugins::{Kind, load_manifest};
 
 /// A package whose process is the double, which writes what it hears into it.

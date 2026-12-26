@@ -16,7 +16,7 @@ use crate::common::{DaemonGuard, IsolatedEnv, RpcClient, double};
 /// A home, and the daemon in it once it is started.
 pub struct Home {
     pub env: IsolatedEnv,
-    daemon: Option<DaemonGuard>,
+    pub daemon: Option<DaemonGuard>,
 }
 
 impl Home {
