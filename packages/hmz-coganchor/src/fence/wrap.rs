@@ -510,10 +510,26 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         if self.made {
-            let _ = std::fs::remove_dir_all(&self.path);
+            removed(Path::new(&self.path));
         }
     }
 }
+
+/// Removes a directory made for one run, with everything in it. What the run started and is
+/// ending with it can still make an entry, and a network file system keeps a socket another
+/// descriptor holds, renamed aside, until that one is closed: tried again for [`REMOVING`].
+pub(crate) fn removed(path: &Path) {
+    for _ in 0..REMOVING {
+        match std::fs::remove_dir_all(path) {
+            Ok(()) => return,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(25)),
+        }
+    }
+}
+
+/// How many times a directory is tried to be removed, 25 milliseconds apart.
+const REMOVING: u32 = 20;
 
 /// Select the backend once, before preparing the paths it can hold.
 pub(crate) fn required(net: bool, what: &str, asked: Sandbox) -> Result<Backend, String> {
@@ -657,6 +673,9 @@ pub(crate) fn waited_in(seat: &Seat, pid: libc::pid_t) -> Ended {
 /// The process the signals meant for the program are passed on to.
 static PROGRAM: AtomicI32 = AtomicI32::new(0);
 
+/// Whether a stop signal came while the program, or what it runs in, was still there.
+static ASKED: AtomicBool = AtomicBool::new(false);
+
 /// Whether a stop signal came once the program had ended.
 static STOPPED: AtomicBool = AtomicBool::new(false);
 
@@ -664,6 +683,12 @@ static STOPPED: AtomicBool = AtomicBool::new(false);
 /// the program then is to end ([`waited_aimed`]).
 pub(super) fn stopped() -> bool {
     STOPPED.load(Ordering::SeqCst)
+}
+
+/// Whether this process was told to stop before that, which leaves its program time to say its
+/// last words, and them the time to be passed on, but none to waste.
+pub(super) fn asked() -> bool {
+    ASKED.load(Ordering::SeqCst)
 }
 
 const STOP_SIGNALS: [Signal; 4] = [
@@ -693,9 +718,15 @@ extern "C" fn passed(signal: libc::c_int) {
     if pid > 0 {
         // SAFETY: kill is async-signal-safe.
         unsafe { libc::kill(pid, signal) };
+        ASKED.store(true, Ordering::SeqCst);
     } else {
         STOPPED.store(true, Ordering::SeqCst);
     }
+}
+
+/// A terminal interrupt, which the program was sent as this process was.
+extern "C" fn shared(_: libc::c_int) {
+    ASKED.store(true, Ordering::SeqCst);
 }
 
 /// Reap orphans while waiting for `pid`, passing signals to `aimed` (the relay's outer
@@ -711,22 +742,23 @@ pub(crate) fn waited_aimed(
     parting: impl FnOnce(),
 ) -> i32 {
     use nix::sys::signal::{SaFlags, SigAction, SigHandler, sigaction};
+    ASKED.store(false, Ordering::SeqCst);
     STOPPED.store(false, Ordering::SeqCst);
     PROGRAM.store(aimed, Ordering::SeqCst);
     // An interrupt sent before the relay joined the group reached only the
-    // wrapper. Forward it before SIG_IGN discards it.
+    // wrapper. Forward it: the handler below does not.
     if aimed != pid && pending_stop() == Some(Signal::SIGINT) {
         passed(libc::SIGINT);
     }
     let mut was = Vec::new();
     for signal in STOP_SIGNALS {
         let handler = if signal == Signal::SIGINT {
-            SigHandler::SigIgn
+            SigHandler::Handler(shared)
         } else {
             SigHandler::Handler(passed)
         };
         let action = SigAction::new(handler, SaFlags::SA_RESTART, SigSet::empty());
-        // SAFETY: the handler only calls kill, which is async-signal-safe.
+        // SAFETY: the handlers only call kill and store a flag, which are async-signal-safe.
         if let Ok(before) = unsafe { sigaction(signal, &action) } {
             was.push((signal, before));
         }

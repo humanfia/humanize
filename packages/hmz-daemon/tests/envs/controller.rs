@@ -23,6 +23,8 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::{ChildStdin, Command};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
+use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 type Said = (String, Value);
 type Hears = (UnboundedSender<Said>, Option<UnboundedReceiver<Said>>);
@@ -36,6 +38,10 @@ pub struct Double {
     pub path: Mutex<Option<String>>,
     /// The state directory of every user there, where it is not this process's.
     pub state: Mutex<Option<PathBuf>>,
+    /// More variables of every user there.
+    pub says: Mutex<HashMap<&'static str, String>>,
+    /// Whether a terminal there cannot be held.
+    pub holds_none: AtomicBool,
     /// Whether the target is a Mac, whose `/tmp` is a link to the `/private/tmp` that an anchor
     /// takes for `/tmp`.
     pub is_mac: AtomicBool,
@@ -70,6 +76,8 @@ struct Running {
     stdin: tokio::sync::Mutex<Option<ChildStdin>>,
     /// The terminal it is on, where it is on one.
     tty: Option<OwnedFd>,
+    /// Whether what it writes is left unread.
+    held: watch::Sender<bool>,
 }
 
 struct Session {
@@ -81,6 +89,8 @@ struct Session {
     running: Mutex<HashMap<String, Arc<Running>>>,
     /// What each command said, and who hears it from now on.
     heard: Mutex<HashMap<String, Hears>>,
+    /// Once whoever opened it is done with it, which ends the calls under way.
+    closed: CancellationToken,
 }
 
 impl Double {
@@ -143,6 +153,7 @@ impl Controller for Over {
             pending: Mutex::default(),
             running: Mutex::default(),
             heard: Mutex::default(),
+            closed: CancellationToken::new(),
         });
         self.0.sessions.lock().unwrap().push(session.clone());
         Ok(Arc::new(Speaks(session)))
@@ -297,9 +308,19 @@ impl Session {
         }
     }
 
-    async fn hears(&self, sub: &str, stream: u8, mut from: impl AsyncRead + Unpin) {
+    async fn hears(
+        &self,
+        (running, sub): (&Running, &str),
+        stream: u8,
+        mut from: impl AsyncRead + Unpin,
+    ) {
+        let mut is_held = running.held.subscribe();
         let mut held = vec![0; 1 << 16];
-        while let Ok(size @ 1..) = from.read(&mut held).await {
+        loop {
+            is_held.wait_for(|one| !one).await.unwrap();
+            let Ok(size @ 1..) = from.read(&mut held).await else {
+                return;
+            };
             let data = BASE64.encode(&held[..size]);
             self.says(sub, "exec.output", json!({"stream": stream, "data": data}));
         }
@@ -320,6 +341,7 @@ impl Session {
         if let Some(state) = &*self.double.state.lock().unwrap() {
             command.env("XDG_STATE_HOME", state);
         }
+        command.envs(&*self.double.says.lock().unwrap());
         let is_tty = params["tty"] == true;
         let mut tty = None;
         let mut screen = None;
@@ -359,6 +381,7 @@ impl Session {
             ended: AtomicBool::default(),
             stdin: tokio::sync::Mutex::new(child.stdin.take()),
             tty,
+            held: watch::Sender::new(false),
         });
         self.running
             .lock()
@@ -370,11 +393,12 @@ impl Session {
         let (session, named) = (self.clone(), sub.clone());
         tokio::spawn(async move {
             let (out, err) = (child.stdout.take(), child.stderr.take());
+            let of = (&*running, named.as_str());
             let reads = async {
                 match (screen, out, err) {
-                    (Some(screen), ..) => session.hears(&named, 1, screen).await,
+                    (Some(screen), ..) => session.hears(of, 1, screen).await,
                     (None, Some(out), Some(err)) => {
-                        tokio::join!(session.hears(&named, 1, out), session.hears(&named, 2, err));
+                        tokio::join!(session.hears(of, 1, out), session.hears(of, 2, err));
                     }
                     _ => unreachable!(),
                 }
@@ -425,7 +449,12 @@ impl Session {
                 // SAFETY: the size outlives the call.
                 unsafe { libc::ioctl(tty, libc::TIOCSWINSZ as _, &size) };
             }
-            "exec.hold" => {}
+            "exec.hold" => {
+                if self.double.holds_none.load(Ordering::SeqCst) {
+                    return Err(Failure::new("Refused", "there is no exec.hold"));
+                }
+                running.held.send_replace(params["held"].as_bool().unwrap());
+            }
             method => panic!("the double answers no {method}"),
         }
         Ok(json!({}))
@@ -443,6 +472,33 @@ impl ControllerSession for Speaks {
         if self.0.broken.load(Ordering::SeqCst) {
             return Err(gone("the session to the controller ended"));
         }
+        let (session, method) = (self.0.clone(), method.to_owned());
+        let does = async move { Speaks(session).does(&method, params).await };
+        let mut does = Box::pin(does);
+        tokio::select! {
+            biased;
+            done = &mut does => done,
+            () = self.0.closed.cancelled() => {
+                // Done all the same, for nobody.
+                tokio::spawn(does);
+                Err(gone("the session to the controller was closed"))
+            }
+        }
+    }
+
+    fn follow(&self, id: &str) -> UnboundedReceiver<Said> {
+        let mut heard = self.0.heard.lock().unwrap();
+        let heard = heard.get_mut(id).and_then(|one| one.1.take());
+        heard.unwrap_or_else(|| mpsc::unbounded_channel().1)
+    }
+
+    fn close(&self) {
+        self.0.closed.cancel();
+    }
+}
+
+impl Speaks {
+    async fn does(&self, method: &str, params: Value) -> Result<Value, Failure> {
         if method != "exec.start" {
             self.0.double.takes(method).await;
         }
@@ -487,12 +543,4 @@ impl ControllerSession for Speaks {
             method => self.0.files(method, &params),
         }
     }
-
-    fn follow(&self, id: &str) -> UnboundedReceiver<Said> {
-        let mut heard = self.0.heard.lock().unwrap();
-        let heard = heard.get_mut(id).and_then(|one| one.1.take());
-        heard.unwrap_or_else(|| mpsc::unbounded_channel().1)
-    }
-
-    fn close(&self) {}
 }

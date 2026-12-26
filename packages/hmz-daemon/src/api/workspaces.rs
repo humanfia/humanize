@@ -54,13 +54,11 @@ async fn changed(
     change: impl FnOnce(&mut Map<String, Value>) + Send + 'static,
 ) -> Result<(), RpcError> {
     let at = ask.app.places.settings_toml();
-    let does = move || {
-        update_settings(&at, |held| {
-            change(held.as_object_mut().expect("a table"));
-            Ok(())
-        })
-    };
-    workspace::aside(does).await?
+    update_settings(&at, move |held| {
+        change(held.as_object_mut().expect("a table"));
+        Ok(())
+    })
+    .await
 }
 
 /// A workspace's path as one is compared with another: whole, every link followed.

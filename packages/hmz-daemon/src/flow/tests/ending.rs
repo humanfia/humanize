@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::bench::{Bench, Wire, agent, env};
 use super::keeping::said;
 use crate::epic::{Making, events, journal};
+use crate::flow::calls::away;
 use crate::seam::Failure;
 use crate::seam::fake::{FakeAgent, Takes};
 use crate::seam::record::{Ending, Record};
@@ -52,7 +53,7 @@ async fn a_worker_that_never_takes_a_call_aborts_the_start() {
     for (exec, says) in [
         (vec!["no-such-program"], "cannot be started"),
         (
-            vec!["/bin/sh", "-c", "echo why >&2; exit 7"],
+            vec!["/bin/sh", "-c", "echo why; echo unsaid >&2; exit 7"],
             "with status 7",
         ),
         (vec!["/bin/sh", "-c", "kill -9 $$"], "by signal 9"),
@@ -67,7 +68,13 @@ async fn a_worker_that_never_takes_a_call_aborts_the_start() {
         assert!(why.message.contains(says), "{why}");
     }
     assert!(lock(&bench.kept.made).is_empty(), "nothing is written down");
-    assert!(bench.told.all().contains(&("printed".into(), "why".into())));
+    let printed = bench
+        .told
+        .all()
+        .into_iter()
+        .filter(|one| one.0 == "printed");
+    // What it writes to its standard error is for the log.
+    assert_eq!(printed.map(|one| one.1).collect::<Vec<_>>(), ["why"]);
     let log = bench.envs.log();
     let count = |what: &str| log.iter().filter(|one| one.starts_with(what)).count();
     assert_eq!(count("opened"), count("closed"));
@@ -357,6 +364,7 @@ async fn a_bring_up_that_hangs_is_cut_short_and_leaves_nothing_open() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bring_up_that_fails_closes_what_came_up() {
     let mut bench = Bench::new(json!({
+        "agents": [agent("worker", json!(null))],
         "envs": [
             env("other", &[], json!({})), env("slow", &[], json!({})), env("lost", &[], json!({})),
         ],
@@ -381,6 +389,20 @@ async fn a_bring_up_that_fails_closes_what_came_up() {
         ]
     );
     assert!(lock(&bench.kept.made).is_empty());
+    assert!(bench.agent.is_closed());
+}
+
+/// However a run ends, the agents it was given are closed: one that ran, and one refused as it was
+/// loaded.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_agents_a_run_was_given_are_closed() {
+    let more = json!({"capabilities": ["SteeringAgentMixin"]});
+    for (more, loads) in [(json!(null), true), (more, false)] {
+        let bench = Bench::new(json!({"agents": [agent("worker", more)]}));
+        let ran = bench.runs(|_| async { Ok(json!({"value": null})) }).await;
+        assert_eq!(ran.is_ok(), loads, "{ran:?}");
+        assert!(bench.agent.is_closed());
+    }
 }
 
 /// REQ-DAEMON-014: one that does not close holds the end of a run up for thirty seconds at most.
@@ -429,6 +451,13 @@ async fn no_worker_is_left_of_a_run_that_was_dropped() {
     bench.passes(2).await;
     until("the worker is gone", || !bench.is_up()).await;
     until("no socket is left", || is_none_left(&bench)).await;
+    // Written down once the worker, and its socket with it, is gone.
+    let ended = || {
+        lock(&bench.kept.made)
+            .iter()
+            .all(|one| one.ended().is_some())
+    };
+    until("its end is written down", ended).await;
     let ended: Vec<_> = lock(&bench.kept.made)
         .iter()
         .map(|one| one.ended())
@@ -545,6 +574,38 @@ async fn a_failure_is_told_by_what_it_is() {
     why.own = Some(true);
     let ran = bench.runs(|_| async move { Err(why.fault("late")) });
     assert_eq!(ran.await.unwrap_err().fields["own"], Value::Bool(true));
+}
+
+/// A panic of the engine is one to whoever drives the run, which is not to take it for a failure
+/// that has yet to be told of.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_panic_of_the_engine_ends_the_run_as_a_panic() {
+    let mut bench = Bench::new(json!({"envs": [env("one", &[], json!({}))]}));
+    bench.launch.envs[0].1 = "panics".to_owned();
+    let running = bench.loads().await.unwrap();
+    let ran = tokio::spawn(running.run(bench.told.clone())).await;
+    assert!(ran.unwrap_err().is_panic());
+}
+
+/// What a panic says may be anything of the user's, and what a flow fails with may be reported.
+#[tokio::test]
+async fn a_panic_on_the_way_says_nothing_of_what_it_was_over() {
+    let why = away(|| -> () { panic!("over {}", "a secret") }).await;
+    let why = why.unwrap_err();
+    assert_eq!(why.kind, "InternalError");
+    assert!(!why.message.contains("a secret"), "{why}");
+}
+
+/// A panic while the record is made has been reported by its hook, and the failure it ends the
+/// epic with says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_panic_over_the_record_is_told_of_once() {
+    let mut bench = Bench::new(json!({}));
+    bench.launch.task = "panics".to_owned();
+    let ran = bench.runs(|_: Wire| async { panic!("its flow is never run") });
+    let why = ran.await.unwrap_err();
+    assert!(why.told, "{why}");
+    assert!(!why.message.contains("over the record"), "{why}");
 }
 
 /// REQ-DAEMON-037: an epic whose journal cannot be made has a record all the same, which is told

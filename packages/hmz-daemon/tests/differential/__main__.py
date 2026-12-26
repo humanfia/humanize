@@ -86,7 +86,7 @@ def run(case: cases.Case, left: str, right: str) -> tuple[str, str]:
         return "broke", traceback.format_exc()
     differs, said = "same", []
     for at, mine, theirs in differences(one, other):
-        meant = case.meant(at)
+        meant = case.meant(at, theirs)
         if meant is not None:
             said.append(f"  {at}: meant to differ: {meant}")
             continue

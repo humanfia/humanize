@@ -46,6 +46,7 @@ from tests.support.coganchor.doubles_u5 import (
     spawning,
 )
 from tests.support.homes import setting
+from tests.support.loopback import answering
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -332,7 +333,13 @@ def _home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 @pytest.fixture
 def daemon(monkeypatch: pytest.MonkeyPatch) -> _Daemon:
     held = _Daemon()
-    monkeypatch.setattr(urllib.request, "urlopen", held.urlopen)
+
+    def opening(
+        _: urllib.request.OpenerDirector, asked: urllib.request.Request, **said: Any
+    ) -> io.BytesIO:
+        return held.urlopen(asked, **said)
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", opening)
     monkeypatch.setattr(websockets.sync.client, "connect", held.connect)
     return held
 
@@ -373,6 +380,27 @@ def made(signalled: list[tuple[int, int]]) -> Iterator[Callable[..., KimiCodeCLI
     yield make
     for one in agents:
         one.stop()
+
+
+def test_the_daemon_is_called_past_any_proxy(
+    made: Callable[..., KimiCodeCLIAgent],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A proxy the environment names is told no prompt, and not the token that lets one in."""
+    old = {"code": 0, "data": {"server_version": "1.0"}}
+    with answering(old) as daemon, answering(old) as proxy:
+        for name in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"):
+            monkeypatch.setenv(name, proxy.address)
+        for name in ("no_proxy", "NO_PROXY"):
+            monkeypatch.delenv(name, raising=False)
+        spawning(monkeypatch, opening=[f"Kimi server: {daemon.address}/#token=tok\n"])
+
+        with pytest.raises(Unrecoverable, match=r"Kimi Code 1\.0"):
+            _turn(made().new(tmp_path))
+
+    assert daemon.heard == [("/api/v1/meta", "Bearer tok")]
+    assert proxy.heard == []
 
 
 def _turn(session: KimiCodeCLISession, prompt: str = "do it") -> list[Event]:

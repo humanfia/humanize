@@ -761,23 +761,38 @@
     },
     "epic.attach": {
      "attempt: another type": "-32602 epic.attach takes attempt as string.",
-     "attempt: empty": "-32602 epic.attach needs workspace.",
+     "attempt: empty": "400 attempt is 8 to 128 letters, digits, '-' or '_'.",
      "attempt: null": "-32602 epic.attach takes attempt as string.",
-     "attempt: odd": "-32602 epic.attach needs workspace.",
+     "attempt: odd": "400 attempt is 8 to 128 letters, digits, '-' or '_'.",
      "figures: another type": "-32602 epic.attach takes figures as boolean.",
      "figures: null": "-32602 epic.attach takes figures as boolean.",
-     "nobody": "-32602 epic.attach needs workspace.",
+     "nobody": {
+      "answered": [
+       "client",
+       "slot",
+       "sub",
+       "workspace"
+      ]
+     },
+     "nothing": "-32602 epic.attach needs workspace.",
      "replay: another type": "-32602 epic.attach takes replay as boolean.",
      "replay: null": "-32602 epic.attach takes replay as boolean.",
      "scratch: another type": "-32602 epic.attach takes scratch as boolean.",
      "scratch: null": "-32602 epic.attach takes scratch as boolean.",
      "since: another type": "-32602 epic.attach takes since as object or null.",
-     "since: empty": "-32602 epic.attach needs workspace.",
-     "since: of others": "-32602 epic.attach needs workspace.",
+     "since: empty": "409 'epoch'",
+     "since: of others": "409 'epoch'",
      "slot: another type": "-32602 epic.attach takes slot as string.",
-     "slot: empty": "-32602 epic.attach needs workspace.",
+     "slot: empty": {
+      "answered": [
+       "client",
+       "slot",
+       "sub",
+       "workspace"
+      ]
+     },
      "slot: null": "-32602 epic.attach takes slot as string.",
-     "slot: odd": "-32602 epic.attach needs workspace.",
+     "slot: odd": "400 no such/\n is not a slot.",
      "unexpected": "-32602 epic.attach takes no unexpected.",
      "workspace: another type": "-32602 epic.attach takes workspace as string.",
      "workspace: empty": "400 Say the workspace as a whole path, not .",

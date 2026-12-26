@@ -12,19 +12,20 @@ use super::bench::{Bench, flow};
 use super::doubles::Book;
 use super::epic::Epics;
 use crate::host::{Done, Host};
+use crate::lifecycle::telemetry;
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::flow::{Engine, Launch};
 use crate::seam::money::Usage;
 use crate::seam::run::{
-    ChatSpec, Chatting, EpicSpec, HeldEnv, Outcome, Outworlder, Person, Running, Runs, Told,
+    ChatSpec, Chatting, EpicSpec, HeldEnv, Outcome, Outworlder, Person, Running, Runs, Told, apart,
 };
 use crate::session::lock;
 
 /// One run: loaded, and ending as the test has it end.
 pub struct Acting {
     pub launch: Launch,
-    /// How it ends, once a test has said.
+    /// How it ends, once a test has said: a failure of the kind `Panicked` is a panic.
     ends: watch::Sender<Option<Result<Outcome, Failure>>>,
     /// Whether it unwinds of itself as it is stopped.
     pub unwinds: bool,
@@ -88,8 +89,15 @@ impl Running for Acting {
         lock(&self.asked).push("run");
         *lock(&self.told) = Some(told);
         let mut ends = self.ends.subscribe();
-        let said = ends.wait_for(Option::is_some).await.unwrap();
-        said.clone().unwrap()
+        apart(async move {
+            let said = ends.wait_for(Option::is_some).await.unwrap();
+            let said = said.clone().unwrap();
+            if let Err(why) = &said {
+                assert_ne!(why.kind, "Panicked", "{}", why.message);
+            }
+            said
+        })
+        .await
     }
     fn stop(&self) {
         self.stops("stop");
@@ -228,10 +236,10 @@ impl House {
             unwinds,
             refuses: Mutex::default(),
         });
-        let runs = Made(Epics {
+        let runs = Made(telemetry::watched(Epics {
             grounds: bench.grounds(&places),
             engine: stage.clone(),
-        });
+        }));
         let workspace = root.path().canonicalize().unwrap();
         let workspace = workspace.to_string_lossy();
         let host = Host::new(places, &workspace, slot, Arc::new(runs));
@@ -308,10 +316,13 @@ pub fn bench() -> Arc<Bench> {
                 ]),
             ),
         ],
-        book: Book(vec![
-            ("fast", vec!["claude/opus:high", "codex/m"]),
-            ("slow", vec!["codex/n"]),
-        ]),
+        book: Book(
+            vec![
+                ("fast", vec!["claude/opus:high", "codex/m"]),
+                ("slow", vec!["codex/n"]),
+            ],
+            Vec::new(),
+        ),
         broken: vec!["broken"],
         ..Bench::default()
     })

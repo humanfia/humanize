@@ -6,7 +6,7 @@ mod common;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -159,12 +159,16 @@ fn req_daemon_015_daemon_detaches_and_says_it_listens() {
         assert_eq!(mode & 0o777, 0o600, "{}", one.display());
     }
 
-    // A second one says why it does not start, and leaves the first alone.
+    // A second one says why it does not start, at once where a lock tells whose it is, and
+    // leaves the first alone.
+    let since = Instant::now();
     let (status, said) = {
         let mut command = env.cmd();
         command.current_dir(&env.workspace);
         readied(command)
     };
+    let since = since.elapsed();
+    assert!(since < HELD || !cfg!(target_os = "linux"), "{since:?}");
     assert_eq!(status.code(), Some(0));
     let why = format!("a daemon is already running (pid {})\n", daemon.pid);
     assert_eq!(said, why);
@@ -245,6 +249,119 @@ fn req_daemon_015_one_left_behind_is_not_taken_for_it() {
     assert!(served.join().unwrap().get("result").is_some());
 }
 
+/// How long a daemon waits for a lock that no daemon is there to hold.
+const HELD: Duration = Duration::from_secs(2);
+
+/// Waits until a daemon starting has found the lock of a home held, and has tried it again: it
+/// sees to the mode of the file each time.
+fn tries_again(env: &IsolatedEnv) {
+    let at = env.runtime().join("hmz/daemon.lock");
+    let changed = || {
+        let about = std::fs::metadata(&at).unwrap();
+        (about.ctime(), about.ctime_nsec())
+    };
+    for _ in 0..2 {
+        let was = changed();
+        eventually("it tries the lock", 10, || changed() != was);
+    }
+}
+
+/// The lock of a home, held as a program does that a killed daemon was just starting, beside the
+/// record of that daemon, whose pid is another's by now: this one's.
+fn held(env: &IsolatedEnv) -> nix::fcntl::Flock<std::fs::File> {
+    let machine = env.runtime().join("hmz");
+    std::fs::create_dir(&machine).unwrap();
+    std::fs::set_permissions(&machine, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let record =
+        json!({"pid": std::process::id(), "started": "2026-01-02T03:04:05Z", "kind": "daemon"});
+    std::fs::write(env.daemon_json(), record.to_string()).unwrap();
+    let lock = std::fs::File::create(machine.join("daemon.lock")).unwrap();
+    let how = nix::fcntl::FlockArg::LockExclusiveNonblock;
+    nix::fcntl::Flock::lock(lock, how).unwrap()
+}
+
+/// hmz-daemon(1), `run`: it is a daemon that runs that keeps another from starting. The lock of
+/// one that was killed may be held for a moment more, by what it was starting.
+#[test]
+fn req_daemon_015_a_killed_one_does_not_keep_the_next_from_starting() {
+    let env = IsolatedEnv::new();
+    let lock = held(&env);
+    let mut command = env.cmd();
+    command.arg("run").stdout(Stdio::null());
+    let mut daemon = DaemonGuard(command.spawn().unwrap());
+    tries_again(&env);
+    drop(lock);
+    daemon.comes_up(&env.sock());
+    local(&env).does("hosts.list", json!({}));
+}
+
+/// hmz-daemon(1), `run`: a lock that stays held is not waited for for ever, and a signal is not
+/// kept waiting meanwhile.
+#[test]
+fn req_daemon_015_a_lock_that_stays_held() {
+    let env = IsolatedEnv::new();
+    let _lock = held(&env);
+    let since = Instant::now();
+    let (code, why) = refused(&env);
+    let since = since.elapsed();
+    assert!(since >= HELD && since < HELD * 5, "{since:?}");
+    assert_eq!(code, Some(1));
+    let named = match cfg!(target_os = "linux") {
+        true => "None".to_owned(),
+        false => std::process::id().to_string(),
+    };
+    let said = format!("hmz-daemon: a daemon is already running (pid {named})\n");
+    assert_eq!(why, said);
+    let mut command = env.cmd();
+    command.arg("run").stdout(Stdio::null());
+    let mut daemon = DaemonGuard(command.stderr(Stdio::null()).spawn().unwrap());
+    tries_again(&env);
+    signals(i64::from(daemon.0.id()), libc::SIGTERM);
+    let status = ended(&mut daemon.0, Duration::from_secs(1));
+    assert_eq!(status.code(), Some(0));
+}
+
+/// Who has said the lock of a home to be its own.
+#[cfg(target_os = "linux")]
+fn owner(env: &IsolatedEnv) -> Option<i32> {
+    let lock = std::fs::File::open(env.runtime().join("hmz/daemon.lock")).unwrap();
+    let mut held = libc::flock {
+        l_type: libc::F_WRLCK as libc::c_short,
+        l_whence: libc::SEEK_SET as libc::c_short,
+        l_start: 0,
+        l_len: 0,
+        l_pid: 0,
+    };
+    nix::fcntl::fcntl(&lock, nix::fcntl::FcntlArg::F_GETLK(&mut held)).unwrap();
+    (held.l_type != libc::F_UNLCK as libc::c_short).then_some(held.l_pid)
+}
+
+/// hmz-daemon(1), `run`: a daemon is known to have the lock for as long as it runs. It would no
+/// longer be once it had closed the file a second time, whatever it did that for.
+#[test]
+#[cfg(target_os = "linux")]
+fn req_daemon_015_its_lock_stays_its_own() {
+    let env = IsolatedEnv::new();
+    let daemon = env.spawn_foreground();
+    let own = Some(daemon.0.id() as i32);
+    assert_eq!(owner(&env), own);
+    let mut client = local(&env);
+    let workspace = env.workspace.to_string_lossy().into_owned();
+    let sub = client.does("epic.attach", json!({"workspace": workspace}))["sub"].clone();
+    client.does("epic.status", json!({"sub": sub}));
+    let methods = client.does("rpc.discover", json!({}))["methods"].clone();
+    let names = methods.as_array().unwrap().iter();
+    let names = names.map(|one| one["name"].as_str().unwrap());
+    for name in names.filter(|name| name.ends_with(".list")) {
+        client.call(name, json!({}));
+        assert_eq!(owner(&env), own, "{name}");
+    }
+    assert_eq!(refused(&env).0, Some(1));
+    assert_eq!(owner(&env), own);
+    drop(daemon);
+    assert_eq!(owner(&env), None);
+}
+
 /// REQ-DAEMON-015: `run` ends on either signal with status 0, takes its files with it, and does
 /// not hear a hangup; an interrupt it was started ignoring stays ignored.
 #[test]
@@ -286,39 +403,56 @@ fn req_daemon_015_signals_end_it_cleanly() {
     assert_eq!(ended(&mut daemon.0, Duration::from_secs(5)).code(), Some(0));
 }
 
-/// hmz-daemon(1), `run`: it is a second interrupt that ends it at once, and one that comes while
-/// a terminate is carried out leaves nothing behind.
-#[test]
-fn req_daemon_015_an_interrupt_after_a_terminate_is_let_be() {
-    let env = IsolatedEnv::new();
-    // A log nobody reads, and full: writing the last of it is what the daemon waits for.
+/// A daemon told to stop with `how`, which waits for a log nobody reads, and that log.
+fn stopping(env: &IsolatedEnv, how: i32) -> (DaemonGuard, std::io::PipeReader) {
+    // Full, and writing the last of it is what the daemon waits for.
     let (unread, mut full) = std::io::pipe().unwrap();
-    let how = nix::fcntl::OFlag::O_NONBLOCK;
-    nix::fcntl::fcntl(&full, nix::fcntl::FcntlArg::F_SETFL(how)).unwrap();
+    let flags = nix::fcntl::OFlag::O_NONBLOCK;
+    nix::fcntl::fcntl(&full, nix::fcntl::FcntlArg::F_SETFL(flags)).unwrap();
     while full.write(&[b'.'; 512]).is_ok() {}
     while full.write(b".").is_ok() {}
-    let how = nix::fcntl::OFlag::empty();
-    nix::fcntl::fcntl(&full, nix::fcntl::FcntlArg::F_SETFL(how)).unwrap();
+    let flags = nix::fcntl::OFlag::empty();
+    nix::fcntl::fcntl(&full, nix::fcntl::FcntlArg::F_SETFL(flags)).unwrap();
     let mut command = env.cmd();
     command.arg("run").stdout(Stdio::null()).stderr(full);
     let mut daemon = DaemonGuard(command.spawn().unwrap());
     drop(command);
     daemon.comes_up(&env.sock());
-    local(&env).does("hosts.list", json!({}));
+    local(env).does("hosts.list", json!({}));
     let mut refused = RpcClient::connect(&env.ingress_sock());
     refused.send_unless_closed("no preamble");
     assert!(refused.is_closed_unanswered());
-    let mut client = local(&env);
-    let pid = i64::from(daemon.0.id());
-    signals(pid, libc::SIGTERM);
+    let mut client = local(env);
+    signals(i64::from(daemon.0.id()), how);
     // Which it is carrying out once it has closed its sessions.
     assert!(client.is_closed_unanswered());
     assert!(daemon.0.try_wait().unwrap().is_none(), "it did not wait");
-    signals(pid, libc::SIGINT);
+    (daemon, unread)
+}
+
+/// hmz-daemon(1), `run`: it is a second interrupt that ends it at once, and one that comes while
+/// a terminate is carried out leaves nothing behind.
+#[test]
+fn req_daemon_015_an_interrupt_after_a_terminate_is_let_be() {
+    let env = IsolatedEnv::new();
+    let (mut daemon, unread) = stopping(&env, libc::SIGTERM);
+    signals(i64::from(daemon.0.id()), libc::SIGINT);
     assert_eq!(ended(&mut daemon.0, Duration::from_secs(5)).code(), Some(0));
     for one in [env.sock(), env.ingress_sock(), env.daemon_json()] {
         assert!(!one.exists(), "{} is left", one.display());
     }
+    drop(unread);
+}
+
+/// hmz-daemon(1), `run`: a second interrupt ends it there and then, whatever it still waits for:
+/// its files are not taken away, which the next daemon does.
+#[test]
+fn req_daemon_015_a_second_interrupt_waits_for_nothing() {
+    let env = IsolatedEnv::new();
+    let (mut daemon, unread) = stopping(&env, libc::SIGINT);
+    signals(i64::from(daemon.0.id()), libc::SIGINT);
+    assert_eq!(ended(&mut daemon.0, Duration::from_secs(5)).code(), Some(0));
+    assert!(env.daemon_json().exists(), "it went on stopping");
     drop(unread);
 }
 

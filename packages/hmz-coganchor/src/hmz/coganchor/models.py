@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import datetime
 import http.client
+import ipaddress
 import json
 import os
 import re
@@ -417,9 +418,26 @@ class _Nearby(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-#: What asks, with that in place of urllib's own -- which follows anywhere and takes the
-#: headers with it. Built once: it holds nothing between requests.
-_OPENING = urllib.request.build_opener(_Nearby)
+def _asks(host: str) -> urllib.request.OpenerDirector:
+    """What asks an endpoint, with :class:`_Nearby` in place of urllib's own.
+
+    Which follows anywhere and takes the headers with it. An endpoint on this machine's own
+    loopback is asked past any proxy the environment names: one elsewhere could not reach it,
+    and none is to be handed its credential.
+
+    Args:
+      host: Where the endpoint is, as its URL names it.
+
+    Returns:
+      The opener, which holds nothing between requests.
+    """
+    try:
+        here = ipaddress.ip_address(host).is_loopback
+    except ValueError:  # a name
+        here = host == "localhost" or host.endswith(".localhost")
+    if here:
+        return urllib.request.build_opener(_Nearby, urllib.request.ProxyHandler({}))
+    return urllib.request.build_opener(_Nearby)
 
 
 def _listing(base: str, secret: str) -> list[str]:
@@ -451,7 +469,8 @@ def _listing(base: str, secret: str) -> list[str]:
     if asked.type not in {"http", "https"}:
         msg = f"a catalogue comes over http, not {asked.type}"
         raise ValueError(msg)
-    with _OPENING.open(asked, timeout=_REACHING) as answer:
+    opening = _asks(urllib.parse.urlsplit(at).hostname or "")
+    with opening.open(asked, timeout=_REACHING) as answer:
         body: object = json.loads(answer.read(_MOST))
     if not isinstance(body, dict):
         return []

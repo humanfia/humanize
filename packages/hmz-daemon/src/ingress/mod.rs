@@ -96,16 +96,24 @@ where
     let Some(taken) = pipe.take() else {
         return Ok(());
     };
-    // Before the session is there to be answered, and off the threads that serve.
-    let used = {
-        let (secrets, identity) = (secrets.clone(), identity.clone());
-        move || secrets.used(&identity, OffsetDateTime::now_utc())
-    };
-    let _ = tokio::task::spawn_blocking(used).await;
     // Looked at again once the session is held: a secret changed before that is seen here, and
-    // one changed after it finds the session to close.
-    Sessions::admit(app, taken, carried, || asks().as_ref() == Some(&identity))
-        .ok_or_else(unknown)?;
+    // one changed after it finds the session to close. It is written down as used while the
+    // session is held and not yet served, off the threads that serve.
+    let admits = {
+        let app = app.clone();
+        move || {
+            Sessions::admit(&app, taken, carried, || {
+                let holds = asks().as_ref() == Some(&identity);
+                if holds {
+                    secrets.used(&identity, OffsetDateTime::now_utc());
+                }
+                holds
+            })
+            .is_some()
+        }
+    };
+    let held = tokio::task::spawn_blocking(admits).await;
+    held.unwrap_or(false).then_some(()).ok_or_else(unknown)?;
     app.part::<Log>()
         .says(format!("{device} was admitted over ingress.sock"));
     Ok(())
@@ -158,6 +166,14 @@ mod tests {
         (app, root)
     }
 
+    /// What a client of a device writes first.
+    fn greeting(device: &str) -> String {
+        let line = PHONE.replace("phone", device);
+        let hello = json!({"protocol": "4.16.0", "client": {"name": "x", "kind": "cli"}});
+        let hello = json!({"jsonrpc": "2.0", "id": 1, "method": "session.hello", "params": hello});
+        format!("{line}{hello}\n")
+    }
+
     /// asyncapi.yaml, server `ingress`: 30 seconds are given to the whole of the preamble,
     /// however slowly it goes on coming.
     #[tokio::test(start_paused = true)]
@@ -195,12 +211,7 @@ mod tests {
                 app.sessions.closes();
             }
             let (mut ours, theirs) = tokio::io::duplex(1024);
-            let line = PHONE.replace("phone", device);
-            let hello = json!({"protocol": "4.16.0", "client": {"name": "x", "kind": "cli"}});
-            let hello =
-                json!({"jsonrpc": "2.0", "id": 1, "method": "session.hello", "params": hello});
-            let line = format!("{line}{hello}\n");
-            ours.write_all(line.as_bytes()).await.unwrap();
+            ours.write_all(greeting(device).as_bytes()).await.unwrap();
             let why = refused(&app, &mut Some(tokio::io::split(theirs))).await;
             let whole = said.map(|said| format!("{said} (ingress.sock)"));
             assert_eq!(why, whole, "{device}, as it stops: {stops}");
@@ -210,21 +221,46 @@ mod tests {
             assert!(closed.is_ok(), "{device} is still connected");
             assert_eq!(answered, "");
         }
+        let listed = app.part::<Secrets>().listed();
+        assert!(
+            listed[0]["used"].is_null(),
+            "no session was admitted: {listed}"
+        );
     }
 
-    /// openrpc.json `secrets.list`: a session is there to be answered only once its secret is
-    /// written down as used.
+    /// openrpc.json `secrets.list`: a session is answered only once its secret is written down as
+    /// used.
     #[tokio::test]
-    async fn req_daemon_004_a_secret_is_used_by_the_time_its_session_is_served() {
-        for _ in 0..20 {
-            let (app, _root) = daemon();
-            let (mut ours, theirs) = tokio::io::duplex(1024);
-            ours.write_all(PHONE.as_bytes()).await.unwrap();
-            let mut pipe = Some(tokio::io::split(theirs));
-            admitted(&app, &mut pipe).await.unwrap();
-            let listed = app.part::<Secrets>().listed();
-            assert!(listed[0]["used"].is_string(), "{listed}");
-        }
+    async fn req_daemon_004_a_secret_is_used_before_its_session_is_served() {
+        let (app, _root) = daemon();
+        let secrets = app.part::<Secrets>();
+        let (stalls, stalled) = tokio::sync::oneshot::channel();
+        let (frees, freed) = std::sync::mpsc::channel::<()>();
+        let writes = secrets.clone();
+        let stalling = std::thread::spawn(move || {
+            writes.stalled(|| {
+                stalls.send(()).unwrap();
+                let _ = freed.recv();
+            });
+        });
+        stalled.await.unwrap();
+        let (mut ours, theirs) = tokio::io::duplex(1 << 16);
+        ours.write_all(greeting("phone").as_bytes()).await.unwrap();
+        let admits = {
+            let app = app.clone();
+            tokio::spawn(async move {
+                let mut pipe = Some(tokio::io::split(theirs));
+                admitted(&app, &mut pipe).await
+            })
+        };
+        let early = tokio::time::timeout(Duration::from_millis(500), ours.read_u8()).await;
+        assert!(early.is_err(), "answered before the secret was used");
+        frees.send(()).unwrap();
+        assert_eq!(ours.read_u8().await.unwrap(), b'{');
+        let listed = secrets.listed();
+        assert!(listed[0]["used"].is_string(), "{listed}");
+        admits.await.unwrap().unwrap();
+        stalling.join().unwrap();
     }
 
     /// REQ-DAEMON-023: a secret changed as a client is let in under it leaves no session of it.
@@ -251,6 +287,36 @@ mod tests {
                 assert_eq!(one.identity, now);
                 one.close();
             }
+        }
+    }
+
+    /// REQ-DAEMON-023: a session is closed by the value it was let in under. One let in under the
+    /// value that took its place stays, though the daemon hears only then that the old one went.
+    #[tokio::test]
+    async fn req_daemon_023_the_old_sessions_of_a_secret_made_again_close_late() {
+        for rotates in [true, false] {
+            let (app, _root) = daemon();
+            let secrets = app.part::<Secrets>();
+            let mut ours = Vec::new();
+            let mut gone = String::new();
+            for is_again in [false, true] {
+                if is_again && rotates {
+                    gone = secrets.rotate("phone").unwrap().gone.unwrap();
+                } else if is_again {
+                    gone = secrets.revoke("phone").unwrap().unwrap();
+                    secrets.generate("phone").unwrap();
+                }
+                let (mut mine, theirs) = tokio::io::duplex(1024);
+                mine.write_all(PHONE.as_bytes()).await.unwrap();
+                let said = admitted(&app, &mut Some(tokio::io::split(theirs))).await;
+                assert_eq!(said, Ok(()));
+                ours.push(mine);
+            }
+            assert_eq!(app.sessions.listed().len(), 2);
+            app.sessions.rekeyed(&gone);
+            let left = app.sessions.listed();
+            let left: Vec<_> = left.iter().map(|one| Some(one.identity.clone())).collect();
+            assert_eq!(left, [secrets.identity("phone")], "rotated: {rotates}");
         }
     }
 }

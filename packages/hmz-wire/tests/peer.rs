@@ -302,6 +302,46 @@ async fn what_waits_past_the_limit_loses_its_notifications_and_keeps_its_answers
     assert_eq!(serve.0.lock().unwrap().len(), 4);
 }
 
+/// REQ-DAEMON-020 keeps every answer: a client that reads none is not asked for more of them than
+/// are bounded, and is heard again once it reads.
+#[tokio::test]
+async fn no_more_is_read_of_an_end_that_reads_none_of_its_answers() {
+    let mut config = PeerConfig::SESSION;
+    config.unread = Some(4000);
+    let (one, other) = duplex(256);
+    let (calls, mut handed) = mpsc::unbounded_channel();
+    let (from, to) = tokio::io::split(other);
+    let _peer = Peer::new(from, to, config, Arc::new(Handed(calls)));
+    tokio::spawn(async move {
+        while let Some(call) = handed.recv().await {
+            call.answer(json!("z".repeat(1000)));
+        }
+    });
+    let (from, mut to) = tokio::io::split(one);
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counts = asked.clone();
+    let asks = tokio::spawn(async move {
+        for id in 0..200 {
+            let line = format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"method\":\"a\"}}\n");
+            to.write_all(line.as_bytes()).await.unwrap();
+            counts.store(id, std::sync::atomic::Ordering::Relaxed);
+        }
+        to
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let taken = asked.load(std::sync::atomic::Ordering::Relaxed);
+    assert!((4..50).contains(&taken), "{taken} were taken");
+    let mut from = BufReader::new(from);
+    for id in 0..200 {
+        let mut line = String::new();
+        let read = timeout(SOON, from.read_line(&mut line)).await;
+        read.unwrap().unwrap();
+        let said: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(said["id"], json!(id));
+    }
+    asks.await.unwrap();
+}
+
 #[tokio::test]
 async fn flushing_writes_what_waits_and_nothing_after_it() {
     let (one, peer, _handed) = raw(PeerConfig::SESSION);

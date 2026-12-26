@@ -262,6 +262,36 @@ def refused(on: Side) -> None:
         client.call("settings.set", **here, flow="./f", remembered=setup)
 
 
+NUMBERS = """\
+[workspaces."{here}".flows."./f.py".params]
+most = inf
+none = nan
+born = 1979-05-27
+next = 9223372036854775808
+x = 9.034667692057475
+"""
+
+
+@case()
+def numbers(on: Side) -> None:
+    """Numbers to their last digit, and what JSON has no form for as its text.
+
+    Of the daemon as it is built to ship: `cargo test` builds one that never rounds a float.
+    """
+    here = {"workspace": str(on.project), "flow": "./f.py"}
+    on.settings(NUMBERS.replace("{here}", here["workspace"]))
+    client = on.start()
+    client.call("settings.get", **here)
+    params = {
+        "x": 9.034667692057475,
+        "y": [0.12345678901234568, {"z": 1.7976931348623157e308}],
+        "over": 2**63,
+        "most": 2**64 - 1,
+        "least": -(2**63),
+    }
+    client.call("settings.set", **here, remembered={"agents": {}, "params": params})
+
+
 @case()
 def unreadable(on: Side) -> None:
     """A file somebody left half-edited is read as nothing."""

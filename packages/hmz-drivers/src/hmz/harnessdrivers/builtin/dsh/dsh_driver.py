@@ -29,9 +29,7 @@ from hmz.harnessdrivers import (
     Tallying,
 )
 
-from . import agent as driving
-from . import skilling, traces
-from .agent import DshAgent, DshAgentConfig
+from . import traces
 from .profile import PROFILE, SDK
 
 if TYPE_CHECKING:
@@ -39,6 +37,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from hmz.harnessdrivers.engine import Session, Skill
+
+    from .agent import DshAgent, DshAgentConfig
 
 __all__ = ["MODELS", "DshDriver"]
 
@@ -153,7 +153,9 @@ def _ready(where: Path) -> bool:
     its local account has been configured: it stays installed and selectable without a key,
     but does not make a new prompt look ready to run.
     """
-    return driving.native_ready(where)
+    from .agent import native_ready
+
+    return native_ready(where)
 
 
 def _usable(account: Provider) -> bool:
@@ -182,8 +184,20 @@ class DshDriver:
     """DeepSeek Harness: the harness driver its `hmz.toml` names."""
 
     profile = PROFILE
-    agent = DshAgent
-    config = DshAgentConfig
+
+    @property
+    def agent(self) -> type[DshAgent]:
+        """The class driving it, imported with the engine it is written on."""
+        from .agent import DshAgent
+
+        return DshAgent
+
+    @property
+    def config(self) -> type[DshAgentConfig]:
+        """What that is built from."""
+        from .agent import DshAgentConfig
+
+        return DshAgentConfig
 
     def listing(self) -> Listing:
         """Its models: the official adapter's, its SDK listing none."""
@@ -235,4 +249,6 @@ class DshDriver:
 
     def skills(self, where: Path) -> list[Skill]:
         """The skills it would load working in `where`, found as its runtime finds them."""
+        from . import skilling
+
         return skilling.listed(where)

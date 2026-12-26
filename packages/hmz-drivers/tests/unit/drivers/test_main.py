@@ -7,16 +7,29 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
-from typing import TYPE_CHECKING, Any
+import threading
+import tomllib
+from importlib.resources import files
+from pathlib import Path
+from typing import Any
 
 import pytest
 
-if TYPE_CHECKING:
-    from pathlib import Path
+from hmz.drivers.harnessdriving import params
+from tests.support.harness_owner import SCRIPTED
+from tests.support.harness_talk import agent, allowed
 
 KINDS = ("harness-driver", "env-driver")
+
+#: Every harness driver Humanize ships with.
+BUILTIN = sorted(
+    Path(str(one))
+    for one in files("hmz.harnessdrivers").joinpath("builtin").iterdir()
+    if one.joinpath("hmz.toml").is_file()
+)
 
 
 def hello(root: Path, **changed: Any) -> dict[str, Any]:
@@ -45,6 +58,48 @@ def told(*calls: tuple[str, dict[str, Any]]) -> list[dict[str, Any]]:
         check=True,
     )
     return sorted(map(json.loads, ran.stdout.splitlines()), key=lambda one: one["id"])
+
+
+def held(root: Path, *calls: tuple[str, dict[str, Any]]) -> tuple[Any, list[str]]:
+    """What the driver at `root` answers the last of some calls, and all its process imported.
+
+    Read off the process itself: a log of its imports leaves out what `import_module` brings in.
+    """
+    manifest = tomllib.loads((root / "hmz.toml").read_text())
+    plugin = {
+        "id": manifest["id"],
+        "root": str(root),
+        "format": manifest["format"],
+        "object": manifest["driver"]["object"],
+    }
+    serves = (
+        "import sys; from hmz.drivers.__main__ import main; main(); "
+        "print(*sys.modules, sep='\\n', file=sys.stderr, flush=True)"
+    )
+    said: dict[str, Any] = {}
+    with subprocess.Popen(
+        [sys.executable, "-Pc", serves],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as host:
+        assert host.stdin is not None
+        assert host.stdout is not None
+        # Read while it runs: it may be more than a pipe holds.
+        assert host.stderr is not None
+        log = host.stderr
+        heard: list[str] = []
+        reading = threading.Thread(target=lambda: heard.extend(log))
+        reading.start()
+        for method, asked in (("driver.hello", hello(root, plugin=plugin)), *calls):
+            line = {"jsonrpc": "2.0", "id": 1, "method": method, "params": asked}
+            host.stdin.write(f"{json.dumps(line)}\n")
+            host.stdin.flush()
+            said = json.loads(host.stdout.readline())
+        host.stdin.close()
+        reading.join()
+    return said["result"], "".join(heard).split()
 
 
 def kind(answer: dict[str, Any]) -> str:
@@ -96,6 +151,87 @@ def test_a_hello_that_is_refused_may_be_said_again(tmp_path: Path) -> None:
 
 def test_an_end_with_nothing_said_is_no_failure() -> None:
     assert told() == []
+
+
+@pytest.mark.parametrize("root", BUILTIN, ids=lambda root: root.name)
+def test_a_driver_only_asked_what_it_is_imports_nothing_it_drives_with(
+    root: Path,
+) -> None:
+    """A daemon starts every driver to list what it has: each costs what it imports."""
+    info, imported = held(root, ("driver.info", {}))
+
+    assert info["profile"]["name"]
+    assert "hmz.drivers.harnessdriving.serving" in imported
+    heavy = re.compile(
+        r"asyncio|ssl|psutil|http\.client|urllib\.request|tomlkit|multiprocessing"
+        r"|hmz\.coganchor\.(anchor|fence|homes|launch|machines|models|prices)"
+        r"|hmz\.coganchor\.providers\.store"
+        r"|hmz\.coganchor\.agents\.(?!event$)"
+        r"|hmz\.drivers\.harnessdriving\.(opening|session|turn|accounts|adopting)"
+        r"|hmz\.harnessdrivers\.builtin\.\w+\.(\w+_)?agent$"
+    )
+    assert [one for one in imported if heavy.match(one)] == []
+
+
+def test_a_driver_asked_of_an_agent_holds_what_it_drives_it_with() -> None:
+    """An update may put another release in this one's place before a session is opened."""
+    no: dict[str, Any] = {"elsewhere": False, "fenceless": False, "probe": False}
+    asked: dict[str, Any] = {
+        "agent": agent(),
+        "permission": allowed(),
+        "dirs": [],
+        **no,
+    }
+    said, imported = held(SCRIPTED, ("agent.check", asked))
+
+    assert said["counting"] == "exact"
+    drives = {"asking", "configuring", "opening", "placing", "session", "turn"}
+    assert {f"hmz.drivers.harnessdriving.{one}" for one in drives} <= set(imported)
+
+
+def test_parameters_are_read_by_many_threads_at_once() -> None:
+    """The first calls of a process come together, each on a thread of its own."""
+    failed: list[BaseException] = []
+    was = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        for _ in range(40):
+
+            class Inner(params.Said):
+                one: params.Word
+                more: dict[str, list[params.Word]] = {}  # noqa: RUF012 -- pydantic copies it
+
+            class Outer(params.Said):
+                inner: Inner
+
+            starts = threading.Barrier(8)
+
+            def reads(
+                shape: type[params.Said],
+                said: dict[str, Any],
+                starts: threading.Barrier = starts,
+            ) -> None:
+                starts.wait()
+                try:
+                    params.read(shape, said)
+                except Exception as why:  # noqa: BLE001 -- raised by the test itself
+                    failed.append(why)
+
+            threads = [
+                threading.Thread(target=reads, args=one)
+                for one in [
+                    (Outer, {"inner": {"one": "x"}}),
+                    (Inner, {"one": "x"}),
+                ]
+                * 4
+            ]
+            for one in threads:
+                one.start()
+            for one in threads:
+                one.join()
+    finally:
+        sys.setswitchinterval(was)
+    assert failed == []
 
 
 def test_the_conversation_is_kept_from_what_runs_in_it() -> None:

@@ -107,6 +107,110 @@
    "session": "test"
   },
   {
+   "error": {
+    "code": 404,
+    "message": "There is no directory <root>/gone."
+   },
+   "method": "epic.attach",
+   "params": {
+    "attempt": "short",
+    "slot": "",
+    "workspace": "<root>/gone"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Say the workspace as a whole path, not some/where."
+   },
+   "method": "epic.attach",
+   "params": {
+    "attempt": "short",
+    "slot": "",
+    "workspace": "some/where"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no directory <root>/gone."
+   },
+   "method": "epic.attach",
+   "params": {
+    "attempt": "attempt-1",
+    "slot": "chat:",
+    "workspace": "<root>/gone"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Say the workspace as a whole path, not some/where."
+   },
+   "method": "epic.attach",
+   "params": {
+    "attempt": "attempt-1",
+    "slot": "chat:",
+    "workspace": "some/where"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "odd is not a slot."
+   },
+   "method": "epic.attach",
+   "params": {
+    "attempt": "short",
+    "slot": "odd",
+    "workspace": "<root>/gone"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Say the workspace as a whole path, not some/where."
+   },
+   "method": "epic.attach",
+   "params": {
+    "attempt": "short",
+    "slot": "odd",
+    "workspace": "some/where"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "odd is not a slot."
+   },
+   "method": "epic.attach",
+   "params": {
+    "attempt": "short",
+    "slot": "odd",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "odd is not a slot."
+   },
+   "method": "epic.attach",
+   "params": {
+    "attempt": "short",
+    "scratch": true,
+    "slot": "odd"
+   },
+   "session": "test"
+  },
+  {
    "method": "hosts.list",
    "params": {},
    "result": {

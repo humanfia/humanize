@@ -25,6 +25,7 @@ use crate::plugins::{python as interpreter, started};
 use crate::seam::Failure;
 use crate::seam::flow::Found;
 use crate::seam::reach::Clock;
+use crate::trace::own::{self, Own};
 
 /// How long a worker told to stop is given to go.
 const ENDING: Duration = Duration::from_secs(20);
@@ -138,13 +139,14 @@ impl Worker {
             )
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            // Straight into the log of this process, which keeps it beside the record of the run.
+            .stderr(Stdio::inherit());
         if let Some(cwd) = &launch.cwd {
             command.current_dir(cwd);
         }
         // In the process group of this process, which a runner that dies takes with it. Nothing
         // ends that of a daemon, which waits for the workers it asked instead.
-        let mut child = command.spawn().map_err(|why| {
+        let (mut child, own) = own::starts(&mut command).map_err(|why| {
             let program = launch.program.display();
             unstarted(format!(
                 "The worker of {} cannot be started: {program}: {why}",
@@ -153,12 +155,9 @@ impl Worker {
         })?;
         let pid = child.id().and_then(|one| i32::try_from(one).ok());
         let pid = pid.ok_or_else(|| unstarted("The worker of the flow ended as it started."))?;
-        let printing = [
-            tokio::spawn(passes(child.stdout.take(), prints.clone())),
-            tokio::spawn(passes(child.stderr.take(), prints)),
-        ];
+        let printing = tokio::spawn(passes(child.stdout.take(), prints));
         let (tells, ended) = watch::channel(false);
-        tokio::spawn(attended(child, printing, talk.clone(), tells));
+        tokio::spawn(attended((child, own), printing, talk.clone(), tells));
         Ok(Self {
             talk,
             ended,
@@ -258,7 +257,7 @@ impl Worker {
     }
 }
 
-/// Passes on what a worker prints, a line at a time.
+/// Passes on what a worker prints, which is its standard output, a line at a time.
 pub async fn passes(from: Option<impl AsyncRead + Unpin>, prints: Prints) {
     let Some(from) = from else { return };
     let mut from = BufReader::new(from);
@@ -274,19 +273,15 @@ pub async fn passes(from: Option<impl AsyncRead + Unpin>, prints: Prints) {
 
 /// Waits for a worker to end, and has the conversation with it end then.
 async fn attended(
-    mut child: Child,
-    printing: [tokio::task::JoinHandle<()>; 2],
+    (mut child, own): (Child, Option<Own>),
+    printing: tokio::task::JoinHandle<()>,
     talk: Arc<Talk>,
     tells: watch::Sender<bool>,
 ) {
     let how = child.wait().await;
-    // What it printed last is still in its pipes, which a program it left behind may hold open.
-    let printed = async {
-        for one in printing {
-            let _ = one.await;
-        }
-    };
-    let _ = tokio::time::timeout(DRAINING, printed).await;
+    drop(own);
+    // What it printed last is still in its pipe, which a program it left behind may hold open.
+    let _ = tokio::time::timeout(DRAINING, printing).await;
     talk.gone(Failure::new("FlowRuntimeError", went(&how)));
     let _ = tells.send(true);
 }

@@ -220,6 +220,70 @@ async fn req_hrndrv_025_a_session_is_moved() {
     assert_eq!(session.relocate(placed("/elsewhere")).await, Ok(false));
 }
 
+/// INV-DAEMON-002: a session says where its harness ran, where its work is on another machine.
+#[tokio::test]
+async fn a_session_says_where_its_harness_ran() {
+    use hmz_wire::harness::{Anchor, HarnessAt, Holder, HolderKind, PlacedHarness};
+
+    use crate::seam::env::Placement;
+
+    let bench = Bench::new();
+    let away = |provider: &str| {
+        let mut at = placed(&bench.at("work"));
+        at.wire.driver = "ssh".into();
+        at.wire.provider = provider.into();
+        at.wire.anchor = Some(Anchor {
+            target: format!("ssh://{provider}"),
+            ..Anchor::default()
+        });
+        at
+    };
+    let on = |work: Placement, on: Option<Placement>| {
+        let mut work = work;
+        work.wire.harness = Some(PlacedHarness {
+            kind: HarnessAt::Env,
+            on: on.map(|one| Box::new(one.wire)),
+            env_vars: None,
+        });
+        work
+    };
+    let here = || placed(&bench.at("work"));
+    let bare = |mut at: Placement| {
+        at.wire.driver = "docker".into();
+        at.wire.provider = String::new();
+        at
+    };
+    let agent = bench.agent("double/m:high").await;
+    for (placement, said) in [
+        (here(), ""),
+        (on(away("box"), None), "env"),
+        (on(away("box"), Some(away("box"))), "env"),
+        (on(away("box"), Some(here())), "local"),
+        (on(away("box"), Some(away("other"))), "ssh@other"),
+        (on(away("box"), Some(bare(away("box")))), "docker"),
+        // Where its driver chose, and says nothing of it.
+        (away("box"), ""),
+    ] {
+        let opening = Opening {
+            placement,
+            ..bench.opening()
+        };
+        let session = agent.open(opening).await.unwrap();
+        assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+        let line = bench.record.sessions().pop().unwrap();
+        assert_eq!(line.harness, said);
+    }
+    // But where the commands alone are fenced there.
+    let holder = Holder {
+        kind: HolderKind::Supervised,
+        backend: None,
+        there: None,
+        limitations: Vec::new(),
+    };
+    let ran_at = |at: Placement| crate::harness::seat::ran_at(&at.wire, Some(&holder));
+    assert_eq!([ran_at(away("box")), ran_at(here())], ["local", ""]);
+}
+
 /// What a conversation is opened with, as its harness driver is told.
 #[tokio::test]
 async fn a_conversation_is_opened_as_asked() {
@@ -368,24 +432,38 @@ async fn a_session_closed_is_not_opened_again() {
     assert_eq!(opened, closed);
 }
 
-/// REQ-HRNDRV-027: also of a harness that copies no conversation, which has it go on as it was.
+/// A harness that works in no environment takes a turn of an agent whose own was asked to run
+/// somewhere, with the variables given for it there.
 #[tokio::test]
-async fn req_hrndrv_027_a_conversation_nobody_can_fork_outlives_its_process() {
-    let bench = Bench::new();
-    bench.serving("plain", "[]");
-    let agent = bench.agent("plain/m").await;
-    let session = agent.open(bench.opening()).await.unwrap();
-    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
-    let id = session.id();
-    for _ in 0..2 {
-        assert!(bench.turn(&session, "die").await.is_err());
-        assert_eq!(bench.turn(&session, "echo b").await, text("b"));
-        assert_eq!(session.id(), id);
-    }
-    let opened = bench.asked("plain", "session.open");
-    assert_eq!(opened.len(), 3);
-    assert_eq!(opened[2]["carry_on"]["id"], json!(id));
-    assert_eq!(bench.record.sessions().len(), 1);
+async fn a_harness_that_works_nowhere_is_asked_to_run_nowhere() {
+    let here = "double/m:high";
+    let mut roots = HashMap::new();
+    roots.insert(here, vec![take(here), take("called/n:low")]);
+    let bench = Bench::new().walked(Book {
+        roots,
+        ..Book::default()
+    });
+    bench.installs("called", |said| said + "environment = false\n");
+    let mut opening = bench.opening();
+    let variables = BTreeMap::from([("KEY".to_owned(), Some("k".to_owned()))]);
+    opening.placement.wire.harness = Some(PlacedHarness {
+        kind: HarnessAt::Env,
+        on: None,
+        env_vars: Some(variables),
+    });
+    let agent = bench.agent(here).await;
+    let session = agent.open(opening).await.unwrap();
+    let turn = does(json!({"double": [failing("refused")], "called": [{"say": "there"}]}));
+    assert_eq!(bench.turn(&session, &turn).await, text("there"));
+    let at = |id: &str| bench.asked(id, "session.open")[0]["placement"]["harness"].clone();
+    assert_eq!(
+        at("double"),
+        json!({"kind": "env", "env_vars": {"KEY": "k"}})
+    );
+    assert_eq!(
+        at("called"),
+        json!({"kind": "auto", "env_vars": {"KEY": "k"}})
+    );
 }
 
 /// REQ-HRNDRV-017: a harness that forks nothing is asked for no fork, also where only the turns of
@@ -405,18 +483,22 @@ async fn req_hrndrv_017_no_fork_is_asked_of_a_harness_that_makes_none() {
     let there = |step| does(json!({"double": [failing("refused")], "plain": [step]}));
     let landed = bench.turn(&session, &there(json!({"say": "there"}))).await;
     assert_eq!(landed, text("there"));
-    for _ in 0..2 {
+    let forks = async || {
         let fork = Opening {
             fork_of: Some(session.clone()),
             ..bench.opening()
         };
-        let refused = agent.open(fork).await.err().unwrap();
-        assert_eq!(refused.kind, "UnsupportedOperation");
-        assert_eq!(refused.message, "plain cannot fork a session");
-        let died = bench.turn(&session, &there(json!({"die": 1}))).await;
-        assert_eq!(died.unwrap_err().kind, "HarnessDropped");
-    }
-    assert_eq!(bench.asked("plain", "session.open").len(), 2);
+        why(agent.open(fork).await.and_then(|_| text("forked")))
+    };
+    let refused = (
+        "UnsupportedOperation".to_owned(),
+        "plain cannot fork a session".to_owned(),
+    );
+    assert_eq!(forks().await, refused);
+    let died = bench.turn(&session, &there(json!({"die": 1}))).await;
+    assert_eq!(died.unwrap_err().kind, "HarnessDropped");
+    assert_eq!(forks().await, refused);
+    assert_eq!(bench.asked("plain", "session.open").len(), 1);
 }
 
 /// REQ-HRNDRV-017: a conversation is kept between two turns: once the one given up is answered.
@@ -437,4 +519,40 @@ async fn a_conversation_is_kept_once_its_turn_is_answered() {
     assert!(early.is_err(), "{early:?}");
     gate.opens();
     assert_eq!(keeping.await.unwrap().at, "/kept/double");
+}
+
+/// REQ-DAEMON-016: a driver that takes no notice of a machine that cannot fence is not asked for a
+/// session there that its permission holds to anything.
+#[tokio::test]
+async fn req_daemon_016_nothing_is_run_where_nothing_would_hold_it() {
+    let bench = Bench::new();
+    let agent = bench.agent("double/m:high").await;
+    let opening = |preset: Preset, unfenced: bool, anchored: bool| {
+        let mut opening = bench.opening();
+        opening.permission.preset = preset;
+        let at = &mut opening.placement.wire;
+        (at.driver, at.provider) = ("other".into(), "lab".into());
+        at.unfenced = Some(unfenced);
+        at.anchor = anchored.then(|| Anchor {
+            target: "ssh://lab".into(),
+            ..Anchor::default()
+        });
+        opening
+    };
+    let asked = || bench.asked("double", "session.open").len();
+    for preset in [Preset::ReadOnly, Preset::WorkspaceWrite] {
+        let before = asked();
+        let refused = agent.open(opening(preset, true, true)).await.err().unwrap();
+        assert_eq!(refused.kind, "HarnessSandboxed");
+        let why = "other@lab: double cannot be held to its permission there: that runtime says its \
+                   machines cannot fence";
+        assert_eq!(refused.message, why);
+        assert_eq!(asked(), before);
+        // Held by the fence of that machine, or of this one.
+        agent.open(opening(preset, false, true)).await.unwrap();
+        agent.open(opening(preset, true, false)).await.unwrap();
+    }
+    let free = opening(Preset::DangerFullAccess, true, true);
+    agent.open(free).await.unwrap();
+    assert_eq!(asked(), 5);
 }
