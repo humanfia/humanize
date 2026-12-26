@@ -1,5 +1,6 @@
 //! Environments of other machines, through a controller whose every target is this machine.
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
@@ -515,6 +516,48 @@ async fn a_target_of_exec_is_the_command_of_the_manifest() {
         (ran.stderr.as_slice(), ran.status.code()),
         (&b"no\n"[..], Some(7))
     );
+}
+
+/// REQ-ENVDRV-006: a driver whose manifest names no such command reaches nothing at `exec`, and
+/// what it brought up for that is taken down.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_target_of_exec_no_manifest_names_a_command_for_is_refused() {
+    let (home, double) = machines();
+    let at = home.driver("double").join("hmz.toml");
+    let manifest = std::fs::read_to_string(&at).unwrap();
+    let named = |one: &&str| !one.starts_with("exec-command");
+    let manifest: Vec<&str> = manifest.lines().filter(named).collect();
+    std::fs::write(at, manifest.join("\n")).unwrap();
+
+    let why = home.refuses(&home.spec("e")).await;
+
+    assert_eq!(why.kind, "EnvError");
+    assert!(why.message.contains("has no exec"), "{why}");
+    assert!(double.asked("anchors.open").is_empty());
+    assert_eq!(home.heard("env.close").len(), 1);
+}
+
+/// REQ-ENVDRV-017: a machine said to have no GPU for whoever opened it has none, whatever it
+/// reports, and has those it reports where nothing was said.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_lent_without_its_gpus_has_none() {
+    let double = Arc::<Double>::default();
+    let bin = tempfile::TempDir::new().unwrap();
+    let smi = bin.path().join("nvidia-smi");
+    let two = "#!/bin/sh\necho 0, GPU-a, 24576\necho 1, GPU-b, 24576\n";
+    std::fs::write(&smi, two).unwrap();
+    std::fs::set_permissions(&smi, PermissionsExt::from_mode(0o755)).unwrap();
+    let path = format!("{}:/usr/bin:/bin", bin.path().display());
+    *double.path.lock().unwrap() = Some(path);
+    let over: Arc<dyn Controller> = Arc::new(Over(double));
+    let none = "[runtimes.double.n.sandbox]\ntarget = \"ssh://box\"\nmanaged = false\n\
+                [runtimes.double.n.sandbox.resources]\ngpu_count = 0\n";
+    let home = Home::with(&format!("{MACHINES}{none}"), Some(over));
+
+    let all = home.envs.open(&home.spec("b")).await.unwrap();
+    let none = home.envs.open(&home.spec("n")).await.unwrap();
+
+    assert_eq!((all.hardware().gpus, none.hardware().gpus), (2, 0));
 }
 
 /// Nothing is answered for a machine there is no way to.

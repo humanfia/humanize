@@ -698,6 +698,7 @@ fn an_idle_cog_ends() {
     assert!(!machine.hmz().join("cog.sock").exists());
 }
 
+/// REQ-COGANCHOR-002.
 #[test]
 fn a_cog_of_another_build_is_drained_and_replaced() {
     let machine = Machine::new();

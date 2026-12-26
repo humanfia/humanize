@@ -199,6 +199,13 @@ def _handed(
     return OutworlderView(node, said["role"], id_=said["outworlder"], made=own)
 
 
+def outside(ref: str) -> FlowRuntimeError:
+    """Why a flow that is called outside every run is not run."""
+    return FlowRuntimeError(
+        f"{ref}: a flow is called from inside a run; start one with run_flow"
+    )
+
+
 async def called(
     flow: FlowImpl,
     task: str,
@@ -219,9 +226,7 @@ async def called(
     """
     parent = CALLING.get()
     if parent is None:
-        raise FlowRuntimeError(
-            f"{flow.ref}: a flow is called from inside a run; start one with run_flow"
-        )
+        raise outside(flow.ref)
     above: Call | None = parent
     while above is not None:
         if above.ended:

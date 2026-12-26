@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import errno
 import json
 import os
@@ -12,6 +11,7 @@ from typing import Final
 
 from hmz.cli._internal.reach import connector as connector_bin
 
+from .parsing import Parser
 from .tree import DONE, MISSING, REFUSED, UNREAD
 
 __all__ = ["KNOWN_CONNECTORS", "connector", "missing_connector"]
@@ -40,7 +40,7 @@ def missing_connector(command: str, *, as_json: bool = False) -> int:
 
 
 def _list(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="hmz connector list",
         allow_abbrev=False,
         description="List available transport connectors.",
