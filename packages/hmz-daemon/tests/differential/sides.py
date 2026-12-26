@@ -376,7 +376,7 @@ class Side:
             f"{base.name}/{at.relative_to(base)}": self._read(at)
             for base in (self.config, self.data)
             for at in sorted(base.rglob("*"))
-            if at.is_file() or at.is_symlink()
+            if (at.is_file() or at.is_symlink()) and at.parent.name != "__pycache__"
         }
         return {"calls": calls, "told": list(subs.values()), "files": files}
 

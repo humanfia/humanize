@@ -297,6 +297,7 @@ def queued(on: Side) -> None:
     client.call("chat.say", **at, text="second")
     (on.project / "go").touch()
     client.until(listens)
+    client.until(listens)
     client.call("chat.say", **at, text="")
     client.until(ended)
 

@@ -110,8 +110,10 @@ def reached(on: Side, preset: str, **scope: Any) -> None:
     other = on.root / "other"
     other.mkdir()
     done = {"event": "ended", "at": "2026-01-02T00:01:00.000Z", "how": "done"}
-    Record(on, OURS, began(on), done)
-    Record(on, THEIRS, began(on, workspace=str(other)), done, where=str(other))
+    of = [{**began(on)["agents"][0], "name": "Builder1"}]
+    Record(on, OURS, began(on, agents=of), done)
+    there = began(on, agents=of, workspace=str(other))
+    Record(on, THEIRS, there, done, where=str(other))
     written(on, CHAT, "Fix the build")
     client = on.start()
     given = {"nous": NOUS, "preset": preset, **scope}
@@ -142,19 +144,54 @@ def reached(on: Side, preset: str, **scope: Any) -> None:
         ("no.such", {}),
     ]
     says(client, at, [{"method": one, "params": of} for one, of in asked])
-    client.call("aichan.list")
-    client.call("chat.list")
     for one in client.call("hosts.list")["held"]:
         if one["workspace"] == str(other):
-            # The chat she started, whose agent is told of to whoever follows it.
-            client.call("epic.attach", workspace=str(other), slot=one["slot"])
-            client.until(listens)
+            follows(on, client, one["slot"], other)
+    remembered(on, client, at)
+    client.call("aichan.list")
+    client.call("chat.list")
     client.call("chat.say", **at, text="")
     client.until(ended)
     client.call("aichan.forget", id=made["id"])
     client.call("aichan.list")
     client.call("chat.list")
     settled(on)
+
+
+def follows(on: Side, client: Session, slot: str, workspace: Path) -> None:
+    """Attaches to the chat she started until it waits, its agent given a name of its own.
+
+    It is drawn by chance from a few dozen, and may be hers.
+    """
+    told = len(on.kept)
+    client.call("epic.attach", workspace=str(workspace), slot=slot)
+    client.until(listens)
+    sub = on.kept[-1]["sub"]
+    client.call("hosts.stop", workspace=str(workspace), slot=slot)
+    client.until(lambda one: one["type"] == "gone")
+    name = next(
+        one["told"]["agent"]
+        for one in on.kept[told:]
+        if one.get("sub") == sub and one["told"]["type"] == "opened"
+    )
+    for at in range(told, len(on.kept)):
+        if on.kept[at].get("sub") == sub:
+            on.kept[at] = json.loads(json.dumps(on.kept[at]).replace(name, "Another1"))
+    kept = re.sub(r"[^a-zA-Z0-9]", "-", str(workspace))
+    for record in (on.data / "hmz/chats" / kept).glob("*/chat.jsonl"):
+        record.write_text(record.read_text().replace(name, "Another1"))
+
+
+def remembered(on: Side, client: Session, at: dict[str, Any]) -> None:
+    """Waits until what she last said is kept, which either daemon looks for now and then."""
+    client.call("chat.say", **at, text="thanks")
+    said = client.until(listens)["text"]
+
+    def kept() -> bool:
+        listed = client.call("aichan.list")["conversations"]
+        return any(one["latest"] == said for one in listed)
+
+    waits(on, kept)
 
 
 def says(client: Session, at: dict[str, Any], calls: list[dict[str, Any]]) -> None:
@@ -211,6 +248,7 @@ def tools(on: Side) -> None:
         client.until(listens)
     client.call("chat.say", **at, text="where")
     client.until(listens)
+    remembered(on, client, at)
     client.call("chat.say", **at, text="")
     client.until(ended)
     settled(on)
@@ -225,8 +263,9 @@ def attached(on: Side) -> None:
     at = {"workspace": made["workspace"], "slot": made["slot"]}
     client.call("epic.attach", **at)
     client.until(listens)
+    remembered(on, client, at)
     client.call("hosts.stop", **at)
-    client.until(ended)
+    client.until(lambda one: one["type"] == "gone")
 
     def folded() -> bool:
         return client.call("aichan.list")["conversations"][0]["state"] == "folded"
@@ -238,6 +277,7 @@ def attached(on: Side) -> None:
     client.until(listens)
     client.call("chat.say", **at, text="recall")
     client.until(listens)
+    remembered(on, client, at)
     client.call("chat.say", **at, text="")
     client.until(ended)
     settled(on)

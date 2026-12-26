@@ -78,7 +78,10 @@ def of_a_chat(on: Side) -> None:
 
     client.until(is_live)
     held = {"sub": sub, "env": envs[-1]["id"]}
-    client.call("env.list", **held, path=".")
+    for one in client.call("env.list", **held, path=".")["entries"]:
+        if one["kind"] == "dir":
+            # The file system's to say.
+            one["size"] = "<size>"
     client.call("env.read", **held, path="src/a.py")
     client.call("env.write", **held, path="b", data=b64("new\n"), if_match="")
     client.call("env.write", **held, path="b", data=b64("newer\n"), if_match="")
