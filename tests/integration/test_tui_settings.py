@@ -402,7 +402,8 @@ async def test_an_answer_that_comes_as_the_interface_ends_is_put_up_nowhere(
             return "it has gone"
 
         monkeypatch.setattr("hmz.tui.pick.machines._checked", late)
-        sheet._checks(Runtime("docker", "box", {}))  # noqa: SLF001
+        box = Runtime(driver="docker", name="box", config={})
+        sheet._checks(box)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         await shows(pilot, "checking docker/box")
     assert answered.is_set()
 
