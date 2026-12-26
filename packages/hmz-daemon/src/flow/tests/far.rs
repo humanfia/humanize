@@ -1,7 +1,7 @@
 //! A worker on another machine, started through a controller.
 
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -182,6 +182,86 @@ async fn a_stop_cuts_short_what_is_put_there() {
     let how = tokio::time::timeout(Duration::from_secs(20), stopped).await;
     assert_eq!(how.unwrap(), crate::seam::run::Outcome::Stopped);
     assert!(reaches.called("flows.start").is_empty());
+    assert_eq!(names(&there.join(".cache/hmz/flow-workers")), ["flows"]);
+}
+
+/// What a directory holds, by name.
+fn names(at: &Path) -> Vec<String> {
+    let all = std::fs::read_dir(at).into_iter().flatten().flatten();
+    let mut names: Vec<_> = all
+        .map(|one| one.file_name().into_string().unwrap())
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+/// REQ-DAEMON-017: a copy nobody waits for any more leaves nothing there, as where a worker gives
+/// up what it asked for; and what a copy left whose process was killed is gone a day after.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_given_up_leaves_nothing_there() {
+    let mut bench = Bench::new(json!({}));
+    let there = afar(&mut bench);
+    let decodes = "#!/bin/sh\nwhile test -e \"$HOME/slow\"; do sleep 0.01; done\n\
+                   exec /usr/bin/base64 \"$@\"\n";
+    std::fs::write(there.join("bin/base64"), decodes).unwrap();
+    let runs = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(there.join("bin/base64"), runs).unwrap();
+    std::fs::write(there.join("slow"), "").unwrap();
+    let env = bench.envs.open("base").await.unwrap();
+    let far = Far::new(env, CancellationToken::new());
+    let at = bench.home.path().join("one");
+    std::fs::create_dir(&at).unwrap();
+    std::fs::write(at.join("hmz.toml"), "[flows]\n").unwrap();
+    let flows = there.join(".cache/hmz/flow-workers/flows");
+    let puts = tokio::spawn({
+        let (far, at) = (far.clone(), at.clone());
+        async move { far.puts(&at).await }
+    });
+    let until = async |is_so: &dyn Fn() -> bool| {
+        let waits = async {
+            while !is_so() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let waited = tokio::time::timeout(Duration::from_secs(20), waits).await;
+        waited.unwrap_or_else(|_| panic!("{:?}", names(&flows)));
+    };
+    until(&|| !names(&flows).is_empty()).await;
+    puts.abort();
+    assert!(puts.await.unwrap_err().is_cancelled());
+    until(&|| names(&flows).is_empty()).await;
+    std::fs::remove_file(there.join("slow")).unwrap();
+
+    let above = flows.parent().unwrap();
+    let days = |many: u64| std::time::SystemTime::now() - Duration::from_secs(many * 86_400);
+    let left = [
+        ".d.old",
+        ".d.new",
+        "kept",
+        "flows/d.old",
+        "flows/d.new",
+        "flows/kept",
+    ];
+    for one in left {
+        let one = above.join(one);
+        std::fs::create_dir(&one).unwrap();
+        std::fs::write(one.join("half"), "").unwrap();
+        let old = !one.to_string_lossy().ends_with("new");
+        let is = std::fs::File::open(&one).unwrap();
+        is.set_modified(days(if old { 3 } else { 0 })).unwrap();
+    }
+    let put = PathBuf::from(
+        Far::new(far.env.clone(), CancellationToken::new())
+            .puts(&at)
+            .await
+            .unwrap(),
+    );
+    assert!(put.join("hmz.toml").is_file());
+    let put = put.parent().unwrap().file_name().unwrap().to_string_lossy();
+    let mut kept = vec!["d.new".to_owned(), "kept".into(), put.into_owned()];
+    kept.sort_unstable();
+    assert_eq!(names(&flows), kept);
+    assert_eq!(names(above), [".d.new", "flows", "kept"]);
 }
 
 /// REQ-DAEMON-014: a machine that answers nothing any more holds no epic up.
