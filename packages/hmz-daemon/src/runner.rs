@@ -34,7 +34,9 @@ use crate::run::parts::{Shelf, epics};
 use crate::runner_link::{Carrier, Link};
 use crate::seam::Failure;
 use crate::seam::reach::{Controller, Parts, SystemClock};
-use crate::seam::run::{ChatSpec, Chatting, EpicSpec, Outworlder, Person, Running, Runs};
+use crate::seam::run::{
+    ChatSpec, Chatting, EpicSpec, Outcome, Outworlder, Person, Running, Runs, Told,
+};
 use crate::store::secrets::utc_stamp;
 
 /// How often this looks at whether it is still wanted.
@@ -45,7 +47,7 @@ const GRACE: Duration = Duration::from_secs(60);
 const RETOUCH: Duration = Duration::from_secs(3600);
 /// How long what it says last may take to go out.
 const LEAVING: Duration = Duration::from_secs(5);
-/// How long a backup still going is let finish, which nothing else waits on.
+/// How long a backup still going is let finish, which nothing else waits on, before it is given up.
 const BACKING: Duration = Duration::from_secs(15);
 
 /// What a process holding a run wrote while it did, kept beside the run's record.
@@ -90,6 +92,18 @@ impl Runs for Runner {
         outworlder: Arc<dyn Outworlder>,
     ) -> Result<Arc<dyn Running>, Failure> {
         self.epics.epic(spec, outworlder).await
+    }
+
+    async fn drives(&self, run: Arc<dyn Running>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
+        // A chat backs itself up.
+        if run.kind() == "chat" {
+            return run.run(told).await;
+        }
+        // Those its record says too.
+        let names = run.about().shift_remove("backup").unwrap_or_default();
+        let names = serde_json::from_value(names).unwrap_or_default();
+        let backups = &self.backups;
+        backups.follows(run, names, &self.parts.clock, told).await
     }
 }
 
@@ -254,7 +268,7 @@ async fn carries(
         peer.flush_then_close();
         let _ = tokio::time::timeout(LEAVING, peer.closed()).await;
     }
-    let _ = tokio::task::spawn_blocking(move || backups.wait(BACKING)).await;
+    let _ = tokio::task::spawn_blocking(move || backups.leaves(BACKING)).await;
     Ok(())
 }
 
