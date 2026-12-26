@@ -18,7 +18,6 @@ from tests.support.core.doubles_callback import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from pathlib import Path
     from typing import Any
 
@@ -442,11 +441,12 @@ return [await inner("x", agents={"worker": plain}, envs={}, params={}) for _ in 
 
     def turns(ask: Ask) -> Any:
         session = ask.params["session"]
-        used: Callable[..., Any] = lambda **given: (  # noqa: E731
-            daemon.call("tool.call", session=session, tool="file", arguments=given)
-            .result()
-            .get("text")
-        )
+
+        def used(**arguments: Any) -> str:
+            return daemon.call(
+                "tool.call", session=session, tool="file", arguments=arguments
+            ).result()["text"]
+
         ran.append(used(title="t"))
         ran.append(used().splitlines()[0])
         for argv in (["--title", "alone"], [], ["--help"]):
@@ -477,6 +477,8 @@ def test_an_outworlder_says_what_it_is_and_is_not_narrowed(tmp_path: Path) -> No
         tmp_path,
         """
 session = await person.spawn()
+for one in ("auto", "", None):
+    await person.run("x", session=session, effort=one)
 return [
     [person.role, str(person.harness), person.model, person.provider, person.effort],
     session.usage == Usage(), hasattr(person, "fork"), person.derive() is person,
@@ -676,6 +678,8 @@ log.append(6)
 state["list"] = log
 said += [state["list"], "nothing" in state, state.get("nothing", 7), repr(state)]
 missing = await refused(lambda: state["nothing"])
+state["list"] = own = {"\\0session": "a flow's own", "and": "more"}
+said.append(state["list"] == own)
 return [*said, missing[0]]
 """,
     )
@@ -691,7 +695,7 @@ return [*said, missing[0]]
         7,
     ]
     assert said[9].startswith("FlowState(")
-    assert said[10] == "KeyError"
+    assert said[10:] == [True, "KeyError"]
 
 
 # ------------------------------------------------------------------------- roles of several
