@@ -30,12 +30,15 @@ const ROADS: &str = "https:ssh:file";
 
 /// What a git at work in a repository that was fetched is told first. Where the user's settings have
 /// it look for hooks among a repository's own files, whoever may push there would run what they
-/// like here; and it leaves none to watch the files.
-const OWN: [&str; 4] = [
+/// like here; and it leaves none to watch the files. It keeps the log that [`is_untouched`] reads,
+/// also where the user's settings have git keep none.
+const OWN: [&str; 6] = [
     "-c",
     "core.hooksPath=/dev/null",
     "-c",
     "core.fsmonitor=false",
+    "-c",
+    "core.logAllRefUpdates=true",
 ];
 
 /// What every git is told of this process's environment: where it and what it runs are, where its
@@ -287,18 +290,31 @@ pub fn is_untouched(clone: &Path) -> bool {
         && git(&at(clone, &log)).is_ok_and(stands_so)
 }
 
-/// Whether a clone that keeps no log of where it stood, as the user's settings may have it, is at
-/// the commit last fetched into it, or else at one it was cloned with.
+/// Whether a clone without a log of where it stood, as an earlier release left one where the user's
+/// settings have git keep none, is at the commit last fetched into it, or else at one that was
+/// fetched before: the last fetch may have reached nothing, or been cut short before the clone was
+/// taken to it.
 fn is_at_fetched(clone: &Path) -> bool {
     let commit = |of: &str| {
-        let said = git(&at(clone, &["rev-parse", "--quiet", "--verify", of]));
+        let of = format!("{of}^{{commit}}");
+        let said = git(&at(clone, &["rev-parse", "--quiet", "--verify", &of]));
         said.ok().map(|said| said.trim().to_owned())
     };
     let Some(stands) = commit("HEAD") else {
         return false;
     };
-    if let Some(fetched) = commit("FETCH_HEAD") {
-        return fetched == stands;
+    let fetched = commit("FETCH_HEAD");
+    if fetched.as_ref() == Some(&stands) {
+        return true;
+    }
+    // What is fetched ends at a commit whose parents are not, and none that is made here does.
+    let ends = fs::read_to_string(clone.join(".git/shallow")).unwrap_or_default();
+    if ends.lines().any(|one| one == stands) {
+        // From what was fetched last, only somebody goes back to another.
+        return fetched.is_none() || fetched != commit("ORIG_HEAD");
+    }
+    if fetched.is_some() {
+        return false;
     }
     let mut said = vec!["for-each-ref", "--points-at", &stands, "refs/remotes"];
     // A tag is cloned with no branch. On one, a tag there may be the user's own.
@@ -621,6 +637,92 @@ pub mod tests {
         assert!(is_untouched(&to), "taken to what is fetched");
     }
 
+    /// The same of a clone that an earlier release made without a log, whose last fetch reached
+    /// nothing, or was cut short before the clone was taken to it.
+    #[test]
+    fn a_clone_without_a_log_is_known_after_a_fetch_that_went_wrong() {
+        let root = tempfile::tempdir().unwrap();
+        let theirs = Repository::new(&root.path().join("theirs"));
+        let oldest = theirs.commit();
+        // At the very first commit, which is known by what was fetched last alone.
+        theirs.git(&["tag", "-a", "v0", "-m", "x"]);
+        let to = root.path().join("first");
+        clone(&theirs.url(), &to, Some("v0")).unwrap();
+        refresh(&to, &theirs.url(), Some("v0")).unwrap();
+        fs::remove_dir_all(to.join(".git/logs")).unwrap();
+        assert!(is_untouched(&to));
+        let writes = |text: &str| {
+            theirs.write("a", text);
+            theirs.commit()
+        };
+        let first = writes("1");
+        theirs.git(&["tag", "-a", "v1", "-m", "x"]);
+        theirs.git(&["branch", "other"]);
+        let mut second = writes("2");
+        for (at, of, moves) in [
+            ("default", None, true),
+            ("tag", Some("v1"), false),
+            ("branch", Some("other"), true),
+            ("ref", Some("refs/heads/main"), true),
+            ("commit", Some(first.as_str()), false),
+        ] {
+            for is_cut_short in [false, true] {
+                let at = format!("{at}-{is_cut_short}");
+                let to = root.path().join(&at);
+                clone(&theirs.url(), &to, of).unwrap();
+                let cloned = standing(&to);
+                second = writes(&second);
+                theirs.git(&["branch", "--force", "other"]);
+                refresh(&to, &theirs.url(), of).unwrap();
+                assert_eq!(standing(&to) != cloned, moves, "{at}");
+                let mine = Repository(to.clone());
+                mine.git(&["config", "core.logAllRefUpdates", "false"]);
+                fs::remove_dir_all(to.join(".git/logs")).unwrap();
+                assert!(is_untouched(&to), "{at}: as it was fetched");
+                let fetched = standing(&to);
+                if moves {
+                    // Somebody went back to what was there before.
+                    mine.git(&["reset", "--hard", &cloned]);
+                    assert!(!is_untouched(&to), "{at}: taken back");
+                    mine.git(&["reset", "--hard", &fetched]);
+                }
+                if is_cut_short {
+                    second = writes(&second);
+                    theirs.git(&["branch", "--force", "other"]);
+                    let of = of.unwrap_or("HEAD");
+                    mine.git(&["fetch", "--depth", "1", "--", &theirs.url(), of]);
+                } else {
+                    let gone = format!("{}-gone", theirs.url());
+                    refresh(&to, &gone, of).unwrap_err();
+                    assert_eq!(fs::read(to.join(".git/FETCH_HEAD")).unwrap(), b"");
+                }
+                assert_eq!(standing(&to), fetched);
+                assert!(is_untouched(&to), "{at}: not taken on");
+                mine.write("a", "mine");
+                assert!(!is_untouched(&to), "{at}: written into");
+                mine.commit();
+                assert!(!is_untouched(&to), "{at}: committed");
+                mine.git(&["reset", "--hard", &fetched]);
+                mine.git(&["commit", "--amend", "-m", "mine"]);
+                assert!(!is_untouched(&to), "{at}: written anew");
+                // Taken on once, it has a log by which that is known.
+                refresh(&to, &theirs.url(), of).unwrap();
+                assert!(is_untouched(&to), "{at}: taken on");
+                refresh(&to, "file:///nowhere/at-all", of).unwrap_err();
+                assert!(is_untouched(&to), "{at}: not taken on again");
+            }
+        }
+        // That one too is known by the log alone once a fetch went wrong, whatever is set there.
+        let to = root.path().join("oldest");
+        clone(&theirs.url(), &to, Some(&oldest)).unwrap();
+        Repository(to.clone()).git(&["config", "core.logAllRefUpdates", "false"]);
+        fs::remove_dir_all(to.join(".git/logs")).unwrap();
+        refresh(&to, &theirs.url(), Some(&oldest)).unwrap();
+        refresh(&to, "file:///nowhere/at-all", Some(&oldest)).unwrap_err();
+        assert_eq!(standing(&to), oldest);
+        assert!(is_untouched(&to));
+    }
+
     /// A repository of skills, and the clone of it that a flow which names it works by.
     fn of_skills(root: &Path) -> (Repository, PathBuf) {
         let theirs = Repository::new(&root.join("theirs"));
@@ -763,7 +865,6 @@ pub mod tests {
             assert!(!is_untouched(&to), "{at}: committed");
             refresh(&to, &theirs.url(), of).unwrap();
             assert!(is_untouched(&to), "{at}: taken to what is fetched");
-            assert!(!to.join(".git/logs/HEAD").exists(), "{at}");
             mine.write("a", "mine");
             mine.commit();
             assert!(!is_untouched(&to), "{at}: committed again");
