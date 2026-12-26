@@ -98,13 +98,16 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 def of_this_test(runtime: str) -> list[tuple[int, str]]:
     """Every other process whose runtime directory is this one, and the program each runs.
 
+    Or is that of a machine the test moved to (`homes.rehome`), which is named after this one.
     Read out of `/proc`, and so none but on Linux.
     """
     mine = f"XDG_RUNTIME_DIR={runtime}".encode()
+    moved = mine + b"."
     found: list[tuple[int, str]] = []
     for one in Path("/proc").glob("[0-9]*"):
         with contextlib.suppress(OSError):
-            if mine in (one / "environ").read_bytes().split(b"\0"):
+            held = (one / "environ").read_bytes().split(b"\0")
+            if any(each == mine or each.startswith(moved) for each in held):
                 found.append((int(one.name), (one / "exe").readlink().name))
     return [one for one in found if one[0] != os.getpid()]
 

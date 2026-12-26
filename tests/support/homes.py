@@ -515,8 +515,16 @@ def quieted(under: Path) -> None:
 
 
 def rehome(monkeypatch: pytest.MonkeyPatch, under: Path) -> None:
-    """Moves a test's home under one directory (:func:`places`), until the test ends."""
+    """Moves a test to another machine, its home under one directory (:func:`places`).
+
+    Until the test ends. Its runtime directory is another too, beside the test's own and named
+    after it, so that the daemon of the machine it was on is not found.
+    """
     quieted(under)
+    was = Path(os.environ["XDG_RUNTIME_DIR"])
+    monkeypatch.setenv(
+        "XDG_RUNTIME_DIR", tempfile.mkdtemp(prefix=f"{was.name}.", dir=was.parent)
+    )
     for name, value in places(under).items():
         monkeypatch.setenv(name, value)
 
