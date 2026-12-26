@@ -91,7 +91,8 @@ impl Catalog {
             if url.is_empty() || seen.contains(wanted) {
                 continue;
             }
-            let all = inside(&self.repository(url)?);
+            let kept = self.places.machine.join(SKILLS);
+            let all = inside(&repository(&kept, url)?);
             if !wanted.is_empty() && !all.iter().any(|one| name_of(one) == wanted) {
                 let names: Vec<String> = all.iter().map(|one| name_of(one)).collect();
                 let holds = match names.as_slice() {
@@ -133,15 +134,16 @@ impl Catalog {
         }
         Ok(taken)
     }
+}
 
-    /// The clone of a repository of skills.
-    fn repository(&self, url: &str) -> Result<PathBuf, String> {
-        protects_skills(url)?;
-        let at = self.places.machine.join(SKILLS).join(kept_as(url));
-        let _turn = super::placing::Turn::at(&at)?;
-        git::skills(url, &at)?;
-        Ok(at)
-    }
+/// The clone of a repository of skills that a flow names, of those kept in a directory, taken on to
+/// what it says now where it can be reached.
+pub fn repository(kept: &Path, url: &str) -> Result<PathBuf, String> {
+    protects_skills(url)?;
+    let at = kept.join(kept_as(url));
+    let _turn = super::placing::Turn::at(&at)?;
+    git::skills(url, &at)?;
+    Ok(at)
 }
 
 /// What the clone of a repository of skills is kept as: its owner and its name to be told by, and

@@ -131,12 +131,6 @@ pub fn git_told() -> Command {
     By::User.git()
 }
 
-/// A `git` for the repository of skills at a URL that a flow names: told nothing that would answer
-/// for a password whatever host its author wrote there.
-pub fn git_told_of_skills(url: &str) -> Command {
-    By::Flow(url).git()
-}
-
 fn git(words: &[&OsStr]) -> Result<String, String> {
     within(PATIENCE, words)
 }
