@@ -13,6 +13,7 @@ use tokio::time::Instant;
 
 use super::runs::{Run, Seat};
 use super::{By, Done, Host, No, State, members};
+use crate::chat::{Kind, resolve};
 use crate::desk::Machine;
 use crate::seam::Failure;
 use crate::seam::agent::AgentSession;
@@ -202,9 +203,32 @@ impl State {
         fewer
     }
 
+    /// Reads what was said to a chat again, which may have been said before its harness had listed
+    /// what it takes as no words: that is a turn of its own, and so is what it refuses, which that
+    /// turn is told why.
+    fn rereads(&mut self) {
+        let is_read =
+            |one: &Line| one.to.is_empty() && one.text.trim().starts_with(['/', '$', '!', '@']);
+        if !self.queue.iter().any(is_read) {
+            return;
+        }
+        let Some(chat) = self.going().and_then(|run| run.driven.chat()) else {
+            return;
+        };
+        let (natives, listed) = chat.natives();
+        for one in self.queue.iter_mut().filter(|one| is_read(one)) {
+            // One that names a flow was refused as it was said.
+            let read = resolve(one.text.trim(), &natives, &[], "native", listed);
+            if matches!(read.kind, Kind::Native(_) | Kind::Refused(_)) {
+                NATIVE.clone_into(&mut one.to);
+            }
+        }
+    }
+
     /// The next line to put into a turn: the oldest for each target whose agent has none it has
     /// yet to say it has, nor has been handed one this time round, and that is no waiting turn's.
     fn picks(&mut self, handed: &mut Vec<String>) -> Option<(String, Arc<dyn AgentSession>)> {
+        self.rereads();
         let run = self.going()?;
         let mut tried: Vec<&str> = Vec::new();
         let mut picked = None;
@@ -439,6 +463,7 @@ impl State {
         if self.going().is_none() || self.current != Some(number) {
             return Some(Vec::new());
         }
+        self.rereads();
         let (agent, key) = whose;
         let wanted = |one: &Line| self.is_wanted(one, agent, key);
         let at = self.queue.iter().position(wanted);
