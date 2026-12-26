@@ -283,6 +283,13 @@ fn a_host_that_would_not_answer_is_not_taken_for_one_that_went() {
     let silent = json!({"attached": 0, "flows": [], "calls": []});
     assert!(watched.looks(&silent).is_empty());
     assert!(watched.looks(&ended).is_empty());
+
+    // Nor is a question it had, where what it did not say is said to be nothing.
+    let asks = stands(json!([asked("q1", "ask")]), over("done", 5_000.0, ""));
+    assert_eq!(watched.kinds(&asks), ["asked"]);
+    let silent = json!({"attached": 0, "state": null, "pending": [], "ended": null});
+    assert!(watched.looks(&silent).is_empty());
+    assert!(watched.looks(&asks).is_empty());
 }
 
 /// REQ-DAEMON-039: a host of the daemon before, back or answering only after the first look, is

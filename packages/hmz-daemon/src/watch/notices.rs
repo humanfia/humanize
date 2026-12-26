@@ -80,8 +80,11 @@ impl Notices {
         let mut stood = state.stood.take().unwrap_or_default();
         let mut made = Vec::new();
         for (key, status) in statuses {
-            // One that would not answer says neither: it is unknown, rather than idle.
-            if status.get("pending").is_none() || status.get("ended").is_none() {
+            // One that would not answer has no state: it is unknown, rather than idle.
+            let said = ["pending", "ended"]
+                .iter()
+                .all(|one| status.get(one).is_some());
+            if !said || status.get("state") == Some(&Value::Null) {
                 continue;
             }
             // A host left running by the daemon before this one may come back, or answer, only
