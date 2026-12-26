@@ -108,15 +108,13 @@ impl Epics {
                 (printed, admitted)
             }
         };
-        // It is told of before the epic is, and where it is refused too. One that runs in another
-        // worker is told by that one, which loads the flow again.
-        if admission.as_ref().map_or(true, Admission::is_kept) {
-            for line in printed.takes() {
-                outworlder.printed(&line);
-            }
+        // It is told of before the epic is, and where that is refused or never opened too.
+        let printed = printed.takes();
+        for line in &printed {
+            outworlder.printed(line);
         }
         let admission = admission?;
-        let launch = admission.launch(&task, &attempt, spec.ai);
+        let launch = admission.launch(&task, &attempt, spec.ai, printed);
         let about = launch.admitted.about.clone();
         let running = self.engine.load(launch, outworlder).await?;
         Ok(Arc::new(Admitted {

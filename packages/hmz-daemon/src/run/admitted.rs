@@ -157,7 +157,7 @@ async fn an_epic_is_admitted_or_refused_as_it_was() {
         let mut got = match Admission::new(bench.grounds(&places), &work, said).await {
             Err(why) => json!({"refused": refusal(&why)}),
             Ok(admission) => {
-                let launch = admission.launch("do it", "t", false);
+                let launch = admission.launch("do it", "t", false, Vec::new());
                 let several = |name: &str| given["agents"][name].is_array();
                 let agents = launch.admitted.concrete.iter().map(|(name, all)| {
                     let all = if several(name) {

@@ -641,21 +641,28 @@ async fn what_a_flow_prints_as_it_is_loaded_is_told_first() {
     assert_eq!(one.left("printed"), 0);
 }
 
-/// REQ-DAEMON-014: an epic that runs in another worker than its flow was asked in is told what it
-/// prints by that one, and so not twice.
+/// REQ-DAEMON-014: it is told first, once, of an epic that runs in another worker than its flow was
+/// asked in too, and of one that comes to nothing as it is loaded.
 #[tokio::test]
-async fn what_a_flow_prints_as_it_is_loaded_is_told_by_the_worker_it_runs_in() {
+async fn what_a_flow_prints_as_it_is_loaded_is_told_first_wherever_it_runs() {
     for (leaves, given) in [(false, json!({"flow_env": "local/tmp"})), (true, json!({}))] {
         let house = House::new("", "", true);
         house.bench.leaves.store(leaves, Ordering::Relaxed);
         let mut one = house.attaches();
-        // A start that is refused has no other worker to tell of it.
         let mut refused = given.clone();
         refused["params"] = json!({"bad": 1});
         let refused = one.starts(refused).await;
         assert_eq!(refused.unwrap_err().why, "bad: no");
         assert_eq!(one.hears("printed").await["text"], "loaded");
+        *lock(&house.stage.refuses) = Some(Failure::new("EnvUnavailable", "no such box"));
+        one.starts(given.clone()).await.unwrap_err();
+        assert_eq!(one.hears("printed").await["text"], "loaded");
+        *lock(&house.stage.refuses) = None;
         one.starts(given).await.unwrap();
+        let said = one.hears("printed").await;
+        assert_eq!(said["text"], "loaded");
+        let started = one.hears("started").await;
+        assert!(said["seq"].as_u64() < started["seq"].as_u64(), "{leaves}");
         assert_eq!(one.left("printed"), 0, "{leaves}");
     }
 }

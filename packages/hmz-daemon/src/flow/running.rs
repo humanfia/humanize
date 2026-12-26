@@ -19,7 +19,7 @@ use super::loading::refused;
 use super::starting::labeled;
 use super::steps::Steps;
 use super::tree::Call;
-use super::worker::Worker;
+use super::worker::{DRAINING, Worker};
 use super::workers::Workers;
 use crate::host::Board;
 use crate::lifecycle::logs;
@@ -215,11 +215,20 @@ impl Flowing {
         // Stopped as it starts, it is let start and ended: dropped halfway, what it had started
         // would be left behind.
         let ready = match self.starts().await {
-            Ok((worker, at)) => {
+            Ok((worker, at, reloads)) => {
                 let worker = started.insert(worker);
                 let ready = async {
                     worker.takes().await?;
-                    Ok((self.params(&at).await?, at))
+                    let params = self.params(&at).await?;
+                    if let Some(reloads) = reloads {
+                        let has_come = tokio::select! {
+                            has_come = worker.catches_up() => has_come,
+                            // One that prints faster than it is read.
+                            () = epic.parts.clock.sleep(DRAINING) => false,
+                        };
+                        reloads.loaded(!has_come);
+                    }
+                    Ok((params, at))
                 };
                 tokio::select! {
                     biased;

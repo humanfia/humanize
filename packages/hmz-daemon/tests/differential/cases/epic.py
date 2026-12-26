@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import itertools
 import json
 import shutil
 import time
@@ -510,11 +509,7 @@ def elsewhere(on: Side) -> None:
 
 @case()
 def of_its_workspace(on: Side) -> None:
-    """A flow that prints as it is imported, and whose own environment is the workspace.
-
-    Rust loads it where it runs (REQ-DAEMON-010), once that is up, and so tells of it just after
-    the epic is told of; Python, which loads it in its host, before. Put as Python does.
-    """
+    """A flow that prints as it is imported, and whose own environment is the workspace."""
     client = on.start()
     where, one = str(on.project), flows(on)
     at = on.project / "works/__init__.py"
@@ -529,12 +524,45 @@ def of_its_workspace(on: Side) -> None:
     client.call("epic.stop", sub=sub)
     client.until(lambda told: told["type"] == "ended")
     rests(client, sub)
-    records = [one for one in on.kept if "seq" in one.get("told", {})]
-    for first, then in itertools.pairwise(records):
-        one, two = first["told"], then["told"]
-        if (one["type"], two["type"]) == ("started", "printed"):
-            one["seq"], two["seq"] = two["seq"], one["seq"]
-            first["told"], then["told"] = two, one
+
+
+#: What a run comes to whose flow cannot be run where it is to be, and in Python never was.
+UNOPENED = (
+    "REQ-DAEMON-010: a flow runs where its `flow_env` is, which Python never opened"
+)
+
+
+@case(
+    differs={
+        r"/(calls/3/result(/ended)?|told/0/stands/run)/epic": (UNOPENED, ""),
+        r"/files/data/hmz/epics/.*": (UNOPENED, "<absent>"),
+        r"/told/0/records/3/result": (UNOPENED, "null"),
+        r"/(calls/3/result/ended|told/0/records/3)/how": (UNOPENED, "refused"),
+        r"/(calls/3/result/ended|told/0/records/3)/error": (
+            UNOPENED,
+            "EnvConnectionError",
+        ),
+        r"/(calls/3/result/ended|told/0/records/3)/why": (
+            UNOPENED,
+            r"could not reach lab over the ssh driver: .* \(ssh: no route to it\)",
+        ),
+    }
+)
+def of_no_environment(on: Side) -> None:
+    """A flow that prints as it is imported, and whose own environment cannot be opened."""
+    on.settings('[machines.ssh.lab]\nhost = "lab.example"\n')
+    on.program("ssh", 'import sys\n\nsys.exit("ssh: no route to it")\n')
+    client = on.start()
+    where, one = str(on.project), flows(on)
+    at = on.project / "works/__init__.py"
+    at.write_text('print("imported")\n' + at.read_text())
+    sub = attached(client, where)
+    client.call(
+        "epic.start", sub=sub, flow=one, task="hi", agents={"worker": AGENT},
+        budget={"duration": 60}, flow_env="ssh@lab/x",
+    )  # fmt: skip
+    client.until(lambda told: told["type"] == "ended")
+    rests(client, sub)
 
 
 @case()

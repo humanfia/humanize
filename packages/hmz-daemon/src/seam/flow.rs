@@ -108,6 +108,9 @@ pub struct Admitted {
     /// The worker that answered what its flow declares, for it to run in where its flow runs in
     /// the workspace.
     pub ready: Option<Arc<Ready>>,
+    /// What its flow printed as it was loaded for that, where it was told already: what another
+    /// worker prints as it loads the flow again is not.
+    pub printed: Option<Arc<[String]>>,
 }
 
 impl std::fmt::Debug for Admitted {
