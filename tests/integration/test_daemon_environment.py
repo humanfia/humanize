@@ -186,7 +186,8 @@ def test_installed_service_keeps_the_installers_locations(
     monkeypatch.setenv("XDG_CACHE_HOME", "")
     monkeypatch.delenv("HUMANIZE_HOME", raising=False)
     monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
-    expected = {name: os.environ[name] for name in (*BASES, "TMPDIR")}
+    # And the `PATH`, on which what the service starts is found (hmz-service(1)).
+    expected = {name: os.environ[name] for name in (*BASES, "TMPDIR", "PATH")}
     absent = {"HUMANIZE_HOME", "XDG_RUNTIME_DIR"}
     program = tmp_path / 'hmz=tool ${HOME} %n "quoted"'
     program.write_text("#!/bin/sh\n")

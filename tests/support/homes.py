@@ -844,12 +844,14 @@ def _machine_temp(_sockets: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(run))
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture(autouse=True, scope="session")
 def _makes_no_machine_directory_everybody_shares() -> Iterator[None]:
-    """Fails a test that made `/tmp/hmz-<uid>`, which holds up every other Humanize here.
+    """Fails a suite that leaves `/tmp/hmz-<uid>`, which holds up every other Humanize here.
 
     While it is there Landlock refuses each fence that writes `/tmp`. What made it was started
-    with neither `XDG_RUNTIME_DIR` nor `TMPDIR`, as a stand-in for another machine may start it.
+    with neither `XDG_RUNTIME_DIR` nor `TMPDIR` naming a directory that is there, as a stand-in
+    for another machine may start it, or one that begins as its home is taken away. Looked at
+    once every test is over: another suite of this user's may make it for a moment.
     """
     if sys.platform == "win32":
         yield
@@ -860,8 +862,8 @@ def _makes_no_machine_directory_everybody_shares() -> Iterator[None]:
     if not before and os.path.lexists(shared):
         held = sorted(one.name for one in shared.glob("*"))
         pytest.fail(
-            f"{shared} was made during this test, holding {held}: start what it starts "
-            "with a TMPDIR and an XDG_RUNTIME_DIR of the test's own",
+            f"{shared} was made while the suite ran, and holds {held}: start what it starts "
+            "with a TMPDIR and an XDG_RUNTIME_DIR of its own",
             pytrace=False,
         )
 

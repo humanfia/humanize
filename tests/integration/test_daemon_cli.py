@@ -119,14 +119,15 @@ def test_a_daemon_asked_for_the_newest_release_learns_it_before_it_says_hello(
     tmp_path: Path,
 ) -> None:
     listed = tmp_path / "release.json"
-    listed.write_text(json.dumps({"info": {"version": "999.0.0"}}))
     setting("releases", value=str(listed))
     kept = machine() / "releases.json"
 
-    # Every other client is answered at once, with what was kept.
+    # Every other client is answered at once, with what was kept: nothing, what the daemon asks
+    # by itself as it starts not being there yet.
     with Client.local(kind="tui") as client:
         assert client.newer == ""
     assert not kept.exists()
+    listed.write_text(json.dumps({"info": {"version": "999.0.0"}}))
     with Client.local(kind="cli", newest=True) as client:
         # Learned by the time it answers. A daemon of a source tree is behind no release.
         assert json.loads(kept.read_text()) == {"latest": "999.0.0"}

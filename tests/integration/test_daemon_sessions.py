@@ -94,6 +94,9 @@ def served(under: Path) -> Generator[subprocess.Popen[str]]:
         assert until(
             lambda: where.held(where.at()).get("pid") == serving.pid, seconds=30
         )
+        # It is written down before it has started: one interrupted until then ends with 130
+        # (hmz-daemon(1)).
+        local().peer.close()
         yield serving
     finally:
         if serving.poll() is None:
