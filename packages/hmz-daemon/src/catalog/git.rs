@@ -21,6 +21,9 @@ const PATIENCE: Duration = Duration::from_secs(60);
 /// How long one is given that has a checkout made, for which a repository is cloned with all it was.
 const CHECKING_OUT: Duration = Duration::from_secs(120);
 
+/// What a repository is fetched over, also where its host sends git on to elsewhere.
+const ROADS: &str = "https:ssh:file";
+
 /// What every git is told of this process's environment: where it and what it runs are, where its
 /// settings are, and how it reaches a host: by which ssh, with the keys of which agent, through
 /// which proxy, and trusting whom; and what leads it, and the helpers its user set up for it, to a
@@ -142,7 +145,9 @@ fn within(patience: Duration, words: &[&OsStr]) -> Result<String, String> {
 fn said(by: By<'_>, patience: Duration, words: &[&OsStr]) -> Result<String, String> {
     let named = words.get(if words[0] == "-C" { 2 } else { 0 });
     let named = named.and_then(|one| one.to_str()).unwrap_or("");
-    let ran = run(by.git().args(words), patience).map_err(|why| match why.kind() {
+    let mut command = by.git();
+    let command = command.args(words).env("GIT_ALLOW_PROTOCOL", ROADS);
+    let ran = run(command, patience).map_err(|why| match why.kind() {
         ErrorKind::NotFound => "git is not installed here, and this is a git repository".to_owned(),
         _ => format!("git could not be run: {}", reason(&why)),
     })?;
@@ -632,7 +637,7 @@ pub mod tests {
         let root = tempfile::tempdir().unwrap();
         // It takes connections, and never says a word.
         let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("git://{}/x", silent.local_addr().unwrap());
+        let url = format!("https://{}/x", silent.local_addr().unwrap());
         let commit = "a".repeat(40);
         for (of, slow) in [(None, "ls-remote"), (Some(commit.as_str()), "clone")] {
             let given = (root.path(), url.as_str(), of);
