@@ -340,7 +340,8 @@ def test_a_start_is_found_by_its_attempt_as_it_starts_its_daemon_gone_and_once_m
     pid = where.held(where.at())["pid"]
     os.kill(pid, signal.SIGKILL)
     assert until(lambda: not where.alive(pid))
-    assert until(lambda: hmz.epics.attempt(attempt) == ("pending", ""))
+    pending = until(lambda: hmz.epics.attempt(attempt) == ("pending", ""))
+    assert pending, _where(workspace, attempt)
 
     (workspace / "go").write_text("")
     assert until(lambda: hmz.epics.attempt(attempt)[0] == "present")
@@ -361,6 +362,20 @@ def _quietly(starts: Callable[[], None]) -> None:
     """Starts a run whose daemon may go before it answers."""
     with contextlib.suppress(Exception):
         starts()
+
+
+def _where(workspace: Path, attempt: str) -> object:
+    """Where a start is, and what runs in its workspace, as the daemon says it."""
+    from hmz.sdk.client import Client
+
+    asked = {"workspace": where.workspace(workspace), "attempt": attempt}
+    kept = [one.read_text() for one in (where.at() / "hosts").glob("*.json")]
+    with Client.local(kind="sdk") as client:
+        return (
+            client.call("runs.attempt", asked),
+            client.call("hosts.list", {}),
+            [(said, where.alive(json.loads(said)["pid"])) for said in kept],
+        )
 
 
 def _starting(workspace: Path) -> list[str]:
