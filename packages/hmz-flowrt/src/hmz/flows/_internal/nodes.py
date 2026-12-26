@@ -8,11 +8,11 @@ import contextlib
 import contextvars
 import logging
 import threading
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from hmz.flows.errors import DurationExceeded, FlowCancelled, FlowRuntimeError
 
-from .link import asks, tells
+from .link import asks, calls, tells
 from .saying import budget_of, number_said, usage_of
 
 if TYPE_CHECKING:
@@ -68,18 +68,18 @@ class _Asked:
       id: What a turn is asked as, or None for the end of a call.
       task: The task that waits.
       landed: Done once it has been answered.
-      failed: Whether that is a turn's answer, and an error.
+      cut: Whether that is a refusal for the time of a call being up.
       given_up: Whether the daemon has been told that it is.
     """
 
-    __slots__ = ("failed", "given_up", "id", "landed", "node", "task")
+    __slots__ = ("cut", "given_up", "id", "landed", "node", "task")
 
     def __init__(self, node: Call, id_: int | None) -> None:
         self.node = node
         self.id = id_
         self.task = asyncio.current_task()
         self.landed: asyncio.Future[None] = node.run.loop.create_future()
-        self.failed = False
+        self.cut = False
         self.given_up = False
 
 
@@ -118,41 +118,56 @@ class Run:
         """Holds that a call waits for a turn, by the id it is asked as, or for its own end.
 
         Raises:
-          asyncio.CancelledError: The turn was answered with an error, and the time of a call it
-            is under is up.
+          asyncio.CancelledError: The turn was refused for the time of a call it is under being
+            up, in place of that refusal, which the flow could catch and go on past the deadline.
         """
         one = _Asked(node, id_)
         self._asked.add(one)
         try:
             yield
-        except Exception as error:
-            if id_ is not None:
-                one.failed = True
+        except DurationExceeded as error:
+            if id_ is not None and not error.own:
+                one.cut = True
                 one.landed.set_result(None)
-                await self._cut(node, error)
+                await self._cut(node)
             raise
         finally:
             self._asked.discard(one)
             if not one.landed.done():
                 one.landed.set_result(None)
 
-    async def _cut(self, node: Call, error: Exception) -> None:
-        """Lets a turn's error be the cancel of a call whose time is up, where there is one.
+    async def _cut(self, node: Call) -> None:
+        """Waits where a turn was refused for the time of a call being up, for the call's cancel.
 
-        The flow would otherwise catch it, and go on past the deadline.
+        It returns where none comes: to a task that no cancelled one waits for, or to a flow that
+        has been cancelled already and asks for more.
         """
-        at: Call | None = node
-        up = False
-        while at is not None:
-            if at.due is not None and at.expired is None:
-                self.expires(at.id, at.due)
-                up = True
-            at = at.parent
-        # Where it is a call's time that was up, and not only the turn's, the deadline is said too,
-        # on another connection, which may be read second.
-        if up or (isinstance(error, DurationExceeded) and not error.own):
-            # Where the cancel finds it, but for a task that no cancelled one waits for.
+        around = [node]
+        while (above := around[-1].parent) is not None:
+            around.append(above)
+        due = [one for one in around if one.due is not None and one.expired is None]
+        for one in due:
+            self.expires(one.id, cast("str", one.due))
+        if due or (
+            all(one.expired is None for one in around) and await self._comes(node)
+        ):
             await asyncio.sleep(_LANDS)
+        else:
+            # One sent just now is on its way through the tasks between.
+            for _ in range(_PASSES):
+                await asyncio.sleep(0)
+
+    async def _comes(self, node: Call) -> bool:
+        """Whether a deadline that has passed is about to be told, and has not been read yet.
+
+        A graceful one is told only once no turn is under way.
+        """
+        if all(one.id is None or one.landed.done() for one in self._asked):
+            return True
+        with contextlib.suppress(Exception):  # The refusal is what is raised.
+            said = await calls("call.status", {"call": node.id})
+            return not budget_of(said["budget"]).graces.duration
+        return True
 
     def gives_up(self) -> None:
         """Gives up each turn whose task was cancelled before, and so is not cancelled again."""
@@ -180,7 +195,7 @@ class Run:
 
         A turn that ended in time is answered on one connection and the deadline is said on
         another, so either may be read first. One still under way is not told from it, and is
-        waited for no longer than an answer takes. One answered with an error ends the call.
+        waited for no longer than an answer takes. One refused for the deadline ends the wait.
         """
         until = self.loop.time() + _LANDS
         first = set(self._asked)
@@ -196,7 +211,7 @@ class Run:
                 if (one.id is None or one in first)
                 and (one.node is call or one.node.under(call))
             ]
-            if not on_its_way or any(one.failed for one in on_its_way):
+            if not on_its_way or any(one.cut for one in on_its_way):
                 return
             await asyncio.wait([one.landed for one in on_its_way], timeout=left)
             for _ in range(_PASSES):

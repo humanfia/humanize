@@ -259,7 +259,9 @@ class OutworlderView:
         node = self._asking()
         limits = {} if budget is None else {"budget": budget_said(budget)}
         if self.made is not None:
-            await link.calls("call.check", {"call": node.id, **limits})
+            id_ = link.daemon().fresh()
+            async with node.run.asked(node, id_):
+                await link.calls("call.check", {"call": node.id, **limits}, id=id_)
             return await self._hooked(self.made, prompt, taken, output_schema, blocks)
         asked: dict[str, Any] = {
             "outworlder": self.id,
