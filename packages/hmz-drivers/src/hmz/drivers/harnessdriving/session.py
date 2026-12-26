@@ -114,6 +114,14 @@ class Session:
         return "" if self._carries is None else self._carries.id
 
     @property
+    def cut_from(self) -> str:
+        """The conversation its own is still to be cut from, until a turn has."""
+        origin = self._origin
+        if origin is None or self.conversation.named is not None:
+            return ""
+        return origin.conversation.named or ""
+
+    @property
     def resumes(self) -> str:
         """That conversation, where it is gone on with in its place."""
         return self.carries if self._regains else ""
