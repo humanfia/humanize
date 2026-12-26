@@ -493,6 +493,7 @@ fn req_daemon_003_what_a_key_is_kept_with() {
 
 /// Lets no file a daemon writes grow past so many bytes from now on, as a disk that is full; or
 /// lets it write again.
+/// On Linux alone one process sets that of another.
 #[cfg(target_os = "linux")]
 fn has_room_for(daemon: &DaemonGuard, bytes: libc::rlim_t) {
     let room = libc::rlimit {

@@ -7,10 +7,9 @@ import json
 import os
 import signal
 import time
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from sides import PATIENCE, REPO
+from sides import PATIENCE, REPO, environments, programs
 
 from . import case
 from .chat import AGENT, standin
@@ -163,23 +162,11 @@ def ready(on: Side, agent: str = AGENT) -> dict[str, Any]:
 def running(on: Side) -> dict[int, str]:
     """What runs of a coding agent in this home: its CLIs, and what those started."""
     found = {}
-    for one in Path("/proc").glob("[0-9]*/cmdline"):
-        try:
-            words = one.read_bytes().decode(errors="replace").split("\0")
-        except OSError:
-            continue
+    for pid, (_, words) in programs().items():
         for name in ("bin/claude", "bin/mcode", "holding"):
             if f"{on.root}/{name}" in words[:2]:
-                found[int(one.parent.name)] = name
+                found[pid] = name
     return found
-
-
-def of(on: Side, environ: Path) -> bool:
-    """Whether a process was started in this home."""
-    try:
-        return f"HOME={on.home}".encode() in environ.read_bytes().split(b"\0")
-    except OSError:
-        return False
 
 
 def left(on: Side) -> list[str]:
@@ -203,21 +190,22 @@ def cli(on: Side) -> int:
     return max(pid for pid, name in running(on).items() if name.startswith("bin/"))
 
 
-def words(pid: int | str) -> list[bytes]:
-    return Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
-
-
 def driver(on: Side) -> int:
     """The process the driver of that CLI runs in: where it has none of its own, the CLI."""
     if on.side == "python":
         return cli(on)
     found = []
-    for one in Path("/proc").glob("[0-9]*/environ"):
-        if of(on, one) and b"hmz.drivers" in words(one.parent.name):
-            above = one.with_name("stat").read_text().rpartition(")")[2].split()[1]
-            # The daemon has one of its own, which takes no turn.
-            if b"runner" in words(above):
-                found.append(int(one.parent.name))
+    every, none = programs(), (0, list[str]())
+    for pid, said in environments():
+        above, words = every.get(pid, none)
+        # The daemon has one of its own, which takes no turn.
+        of_a_runner = "runner" in every.get(above, none)[1]
+        if (
+            f"HOME={on.home}".encode() in said
+            and "hmz.drivers" in words
+            and of_a_runner
+        ):
+            found.append(pid)
     (host,) = found
     return host
 

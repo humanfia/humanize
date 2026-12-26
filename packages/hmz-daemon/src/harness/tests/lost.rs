@@ -1,5 +1,8 @@
 //! Conversations whose process was lost, and which no other can take up.
 
+use nix::sys::signal::{Signal, kill};
+use nix::unistd::Pid;
+
 use super::*;
 
 const PLAIN: &str = "plain/m:high";
@@ -125,13 +128,9 @@ async fn req_daemon_043_a_turn_with_nothing_tried_fails_where_its_conversation_i
         };
         std::fs::write(bench.package(at).join("sole"), "").unwrap();
         let pid = std::fs::read_to_string(bench.package(at).join("pid")).unwrap();
-        // SAFETY: a plain system call, of a process of this test.
-        assert_eq!(
-            unsafe { libc::kill(pid.parse().unwrap(), libc::SIGKILL) },
-            0
-        );
-        let process = Path::new("/proc").join(pid);
-        waited("end of the driver", || !process.exists()).await;
+        let pid = Pid::from_raw(pid.parse().unwrap());
+        kill(pid, Signal::SIGKILL).unwrap();
+        waited("end of the driver", || kill(pid, None).is_err()).await;
         let asked = || ["plain", "other"].map(|id| bench.prompts(id).len());
         let before = asked();
         // Which its owner knows once it can be asked nothing.

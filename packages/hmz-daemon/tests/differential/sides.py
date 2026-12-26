@@ -77,8 +77,8 @@ def listener(at: Path) -> int | None:
         return struct.unpack("3i", said)[0]
 
 
-def environments() -> Iterator[tuple[int, bytes]]:
-    """What every process of whoever runs this was started with, by its pid.
+def environments() -> Iterator[tuple[int, list[bytes]]]:
+    """The variables every process of whoever runs this was started with, by its pid.
 
     A Mac tells it of no program of its own, and with the arguments before it.
     """
@@ -90,11 +90,34 @@ def environments() -> Iterator[tuple[int, bytes]]:
         )
         for line in said.stdout.splitlines():
             pid, _, rest = line.strip().partition(b" ")
-            yield int(pid), rest
+            yield int(pid), rest.split(b" ")
         return
     for one in Path("/proc").glob("[0-9]*/environ"):
         with contextlib.suppress(OSError):
-            yield int(one.parent.name), one.read_bytes()
+            yield int(one.parent.name), one.read_bytes().split(b"\0")
+
+
+def programs() -> dict[int, tuple[int, list[str]]]:
+    """The parent and the command line of every process, by its pid."""
+    if sys.platform == "darwin":
+        said = subprocess.run(
+            ["ps", "-Aww", "-o", "pid=", "-o", "ppid=", "-o", "args="],
+            check=True,
+            capture_output=True,
+        )
+        lines = said.stdout.decode(errors="replace").splitlines()
+        rows = (line.split(maxsplit=2) for line in lines)
+        return {
+            int(pid): (int(above), " ".join(rest).split(" "))
+            for pid, above, *rest in rows
+        }
+    found = {}
+    for one in Path("/proc").glob("[0-9]*"):
+        with contextlib.suppress(OSError):
+            words = (one / "cmdline").read_bytes().decode(errors="replace").split("\0")
+            above = (one / "stat").read_text().rpartition(")")[2].split()[1]
+            found[int(one.name)] = int(above), words
+    return found
 
 
 class Elsewhere(Exception):  # noqa: N818 -- nothing failed
@@ -280,7 +303,7 @@ class Side:
         mine = f"XDG_RUNTIME_DIR={self.runtime}".encode()
         found = set()
         for pid, said in environments():
-            if mine in re.split(rb"[\0 ]", said):
+            if mine in said:
                 with contextlib.suppress(OSError):
                     found.add(os.getpgid(pid))
         return found - {os.getpgid(0)}
