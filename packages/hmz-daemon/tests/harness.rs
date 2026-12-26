@@ -446,3 +446,47 @@ fn req_daemon_043_a_turn_goes_past_an_install_that_fails_once() {
     assert_eq!(chat.hears("result"), "there");
     assert_eq!(installs(&chat.env.data)[had..], ["driver.prepare"]);
 }
+
+/// The process that installs what `needs` depends on dies the next time it is asked to, and only
+/// then.
+fn dies_once(env: &IsolatedEnv) {
+    let says = env.data.join("hmz/harnessdrivers/needs/says.json");
+    let mut said: Value = serde_json::from_slice(&std::fs::read(&says).unwrap()).unwrap();
+    said["driver.prepare"] = json!({"die": 9, "first": env.tmp.path().join("died")});
+    std::fs::write(says, said.to_string()).unwrap();
+}
+
+/// REQ-HRNDRV-027, REQ-DAEMON-016: an agent whose driver died as it installed what it depends on is
+/// still asked for, in a new process.
+#[test]
+fn req_hrndrv_027_a_driver_that_died_installing_is_asked_again() {
+    let (env, _daemon, mut client) = uninstallable();
+    dies_once(&env);
+    let given = json!({"workspace": env.workspace, "agent": "needs/m", "task": "echo a"});
+    let said = client.call("chat.start", given);
+    let why = said["error"]["message"].as_str().unwrap_or_default();
+    assert_eq!(why, format!("needs/m: {UNINSTALLED}"), "{said}");
+    assert_eq!(installs(&env.data), ["driver.prepare", "agent.check"]);
+}
+
+/// REQ-HRNDRV-027, REQ-DAEMON-043: a turn that comes to a harness whose driver died as it installed
+/// what it depends on is still tried there, in a new process.
+#[test]
+fn req_daemon_043_a_turn_is_tried_where_a_driver_died_installing() {
+    let (env, daemon, client) = uninstallable();
+    let behind =
+        "[chat]\ntitles = false\n[nous.\"double/m:high\"]\nthen = [\"needs/m\", \"double/n\"]\n";
+    std::fs::write(env.settings_toml(), behind).unwrap();
+    let mut chat = Chat::started((env, daemon, client), "echo hello");
+    assert_eq!(chat.hears("result"), "hello");
+    chat.between();
+    dies_once(&chat.env);
+    let had = installs(&chat.env.data).len();
+    let fails = json!({"fail": "HarnessRefused", "why": "no", "data": {"fault": "refused"}});
+    chat.say(&format!("do {}", json!([[fails], [{"answer": "there"}]])));
+    assert_eq!(chat.hears("result"), "there");
+    let mut asked = installs(&chat.env.data).split_off(had);
+    // What it says it is may be asked for on the way.
+    asked.retain(|one| one != "driver.info");
+    assert_eq!(asked, ["driver.prepare", "session.open"]);
+}
