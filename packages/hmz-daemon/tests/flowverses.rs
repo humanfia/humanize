@@ -824,8 +824,15 @@ fn req_daemon_045_a_fetch_cut_short_is_no_edit() {
 /// tell whether anybody did.
 #[test]
 fn req_daemon_045_what_is_written_during_the_fetch_of_a_start_stays() {
-    for how in ["edited", "committed", "not to be told"] {
-        let home = Waiting::new("fetch");
+    // It is looked through with `ls-tree` once nobody was seen to have committed there.
+    let whiles = [
+        ("fetch", "edited"),
+        ("fetch", "committed"),
+        ("fetch", "not to be told"),
+        ("ls-tree", "committed"),
+    ];
+    for (amid, how) in whiles {
+        let home = Waiting::new(amid);
         std::fs::write(&home.goes, "").unwrap();
         let mut daemon = home.starts();
         let url = json!({ "url": home.url, "name": "theirs" });
@@ -852,7 +859,7 @@ fn req_daemon_045_what_is_written_during_the_fetch_of_a_start_stays() {
         command.env("PATH", &home.path);
         let to = std::fs::File::create(&log).unwrap();
         let _daemon = home.env.spawn_logging(command, to.into());
-        until("nothing is fetched", || home.asked.exists());
+        until(&format!("no {amid} is asked for"), || home.asked.exists());
         let at = manifest(&home.env.data.join("hmz/flowverses/theirs"));
         let mine = format!("{VERSE}# mine\n");
         std::fs::write(&at, &mine).unwrap();
@@ -864,12 +871,20 @@ fn req_daemon_045_what_is_written_during_the_fetch_of_a_start_stays() {
         let branch = at.with_file_name(".git/refs/heads/main");
         let stands = std::fs::read_to_string(&branch).unwrap();
         std::fs::write(&home.goes, "").unwrap();
-        until(&format!("{how}: nothing is said of it"), || {
+        until(&format!("{how} amid {amid}: nothing is said of it"), || {
             let said = std::fs::read_to_string(&log).unwrap();
             said.contains("theirs is not fetched")
         });
-        assert_eq!(std::fs::read_to_string(&at).unwrap(), mine, "{how}");
-        assert_eq!(std::fs::read_to_string(&branch).unwrap(), stands, "{how}");
+        assert_eq!(
+            std::fs::read_to_string(&at).unwrap(),
+            mine,
+            "{how} amid {amid}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&branch).unwrap(),
+            stands,
+            "{how} amid {amid}"
+        );
     }
 }
 
