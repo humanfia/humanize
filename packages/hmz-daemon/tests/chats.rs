@@ -112,6 +112,57 @@ fn req_daemon_032_a_chat_standing_by_is_carried_on_by_another_agent() {
     assert_eq!(home.get(&chat)["agent"], json!("talker/other:low"));
 }
 
+/// REQ-DAEMON-032: one agent spelled in two ways is one, which the host standing by goes on with.
+#[test]
+fn req_daemon_032_an_agent_spelled_otherwise_is_the_same() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let given = json!({"agent": "talker/o", "chat": chat});
+    home.client().does("chat.agent", given);
+    let mut stands = Chat::resume(&home, &chat, "");
+    let given = json!({"resume": chat, "task": "recall", "agent": "tlk/o:auto"});
+    assert_eq!(Chat::with(&home, given).slot, stands.slot);
+    assert_eq!(stands.between(), "");
+    assert_eq!(stands.between(), "echo one");
+}
+
+/// REQ-DAEMON-032: the first turn of a chat that stood by is a turn going, as any other is.
+#[test]
+fn req_daemon_032_the_turn_that_carries_a_chat_on_is_going() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let mut stands = Chat::resume(&home, &chat, "");
+    stands.between();
+    stands.say("wait");
+    stands.hears("text");
+    let (code, why) = refused(&stands.calls("chat.move", json!({"env": "local/~"})));
+    assert_eq!(code, 409, "{why}");
+    assert!(why.contains("a turn is open"), "{why}");
+    let held = home.client().does("hosts.list", json!({}))["held"].clone();
+    assert_eq!(held[0]["turn"], json!("running"), "{held}");
+    stands.say("a word");
+    assert_eq!(stands.between(), "heard a word");
+}
+
+/// REQ-DAEMON-032: a chat stopped as it is taken to another model takes no turn for what was
+/// said, which said again it does.
+#[test]
+fn req_daemon_032_a_chat_is_stopped_as_its_model_is_changed() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    let given = json!({"chat": chat.chat, "agent": "talker/slow:high"});
+    home.client().does("chat.agent", given);
+    chat.say("echo two");
+    chat.hears("text");
+    assert_eq!(chat.calls("chat.stop", json!({}))["result"], json!({}));
+    assert_eq!(chat.between(), "That turn was stopped.");
+    assert_eq!(home.prompts().last().unwrap(), "/model slow");
+    let given = json!({"chat": chat.chat, "agent": "talker/m:high"});
+    home.client().does("chat.agent", given);
+    assert_eq!(chat.answered("recall"), "echo one");
+}
+
 /// REQ-DAEMON-032: two who carry one chat on at once are answered the one host.
 #[test]
 fn req_daemon_032_two_who_carry_a_chat_on_are_answered_one_host() {

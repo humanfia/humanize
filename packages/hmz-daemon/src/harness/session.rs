@@ -64,6 +64,8 @@ struct State {
     usage: Usage,
     /// The turn in flight, and what interrupts it.
     turn: Option<(String, CancellationToken)>,
+    /// What interrupts the turn asked for that is not in flight yet.
+    opening: Option<CancellationToken>,
     attempts: HashMap<String, Attempt>,
     turns: u64,
     closed: bool,
@@ -226,15 +228,19 @@ impl Talk {
         self.open()?;
         let me: Arc<dyn AgentSession> = self.clone();
         let mut prompt = request.prompt.clone();
-        for one in self.made.watch.waiting(&me).await {
-            prompt.push_str("\n\n");
-            prompt.push_str(&one);
+        // A native line is a command alone: what waits goes into the next turn of words.
+        if !request.native {
+            for one in self.made.watch.waiting(&me).await {
+                prompt.push_str("\n\n");
+                prompt.push_str(&one);
+            }
         }
         let turn_id = {
             let mut state = lock(&self.state);
             state.turns += 1;
             let id = format!("{}-{}", self.made.id, state.turns);
             state.turn = Some((id.clone(), interrupted.clone()));
+            state.opening = None;
             let attempt = Attempt {
                 sink: sink.clone(),
                 said: Usage::default(),
@@ -490,6 +496,13 @@ impl AgentSession for Talk {
     ) -> Result<Answer, Failure> {
         let interrupted = CancellationToken::new();
         let _waits = Waits(interrupted.clone());
+        {
+            // The first of those asked for: one there already that is cancelled is over.
+            let opening = &mut lock(&self.state).opening;
+            if opening.as_ref().is_none_or(CancellationToken::is_cancelled) {
+                *opening = Some(interrupted.clone());
+            }
+        }
         // Apart from whoever waits for it: one that stops waiting leaves it to be interrupted and
         // answered, before which the driver takes no other.
         let taken = tokio::spawn(self.me().takes(request, sink, interrupted));
@@ -567,7 +580,11 @@ impl AgentSession for Talk {
     }
 
     fn interrupt(&self) {
-        let turn = lock(&self.state).turn.as_ref().map(|one| one.1.clone());
+        let turn = {
+            let state = lock(&self.state);
+            let going = state.turn.as_ref().map(|one| &one.1);
+            going.or(state.opening.as_ref()).cloned()
+        };
         if let Some(turn) = turn {
             turn.cancel();
         }

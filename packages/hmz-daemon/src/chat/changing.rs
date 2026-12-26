@@ -195,12 +195,12 @@ impl Chatting for Chat {
     }
 
     fn interrupt(&self) -> bool {
-        let session = {
-            let mut state = lock(&self.state);
-            let going = state.session.clone().filter(|_| state.turning);
-            state.interrupted |= going.is_some();
-            going
+        let mut state = lock(&self.state);
+        let Some(stops) = state.turning.clone() else {
+            return false;
         };
-        session.inspect(|one| one.interrupt()).is_some()
+        state.interrupted = true;
+        stops.cancel();
+        true
     }
 }

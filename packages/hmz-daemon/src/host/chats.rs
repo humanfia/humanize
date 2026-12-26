@@ -1,22 +1,22 @@
 //! What is asked of the chat a host holds: started, spoken to, set, moved and stopped.
 
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 use std::time::Duration;
 
-use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 
+use self::talker::Talker;
 use super::lines::NATIVE;
-use super::questions::{Shaped, chosen};
+use super::questions::chosen;
 use super::runs::{Driven, Starting};
 use super::{Done, Host, No, State, members};
 use crate::aichan::role;
 use crate::chat::{self, FOLDED, Kind, RESERVED};
-use crate::seam::run::{ChatChange, ChatSpec, Chatting, Person, mono};
+use crate::seam::run::{ChatChange, ChatSpec, Chatting, mono};
 use crate::session::lock;
 
-/// The role the person of a chat is outside it as.
-const PERSON: &str = "human";
+mod talker;
+
 /// How long a chat started is waited for until it has a name.
 const NAMING: Duration = Duration::from_secs(30);
 /// How long an environment a chat is moved to is waited for.
@@ -24,48 +24,6 @@ const MOVING: Duration = Duration::from_secs(120);
 
 const ENDED: &str = "this chat has ended; carry it on with chat.start";
 const NONE: &str = "no chat is going here";
-
-/// The person a chat here is had with: whoever is at any frontend attached.
-struct Talker {
-    host: Weak<Host>,
-    run: u64,
-}
-
-#[async_trait]
-impl Person for Talker {
-    async fn next(&self, answered: &str) -> String {
-        let Some(host) = self.host.upgrade() else {
-            return String::new();
-        };
-        let shaped = Shaped::default();
-        let said = host.waits(self.run, PERSON, answered, &[], Some(true), shaped);
-        said.await.unwrap_or_default()
-    }
-
-    async fn ask(&self, question: &str, options: &[String]) -> Option<String> {
-        let host = self.host.upgrade()?;
-        let shaped = Shaped::default();
-        host.waits(self.run, PERSON, question, options, Some(false), shaped)
-            .await
-    }
-
-    fn shell(&self, command: &str, out: &str, err: &str, status: i32) {
-        let Some(host) = self.host.upgrade() else {
-            return;
-        };
-        let mut state = lock(&host.state);
-        if state.closed || state.current != Some(self.run) {
-            return;
-        }
-        let seat = state.going().and_then(|run| run.seats.last());
-        let key = seat.map_or(String::new(), |one| one.key.clone());
-        let said = json!({
-            "run": self.run, "key": key, "command": command, "out": out, "err": err,
-            "status": status,
-        });
-        state.records("shell", said);
-    }
-}
 
 impl State {
     /// The chat going here, or why there is none to say anything to.
@@ -77,13 +35,6 @@ impl State {
         let chat = going.and_then(|run| Some((run.number, run.driven.chat()?.clone())));
         let had = self.slot.starts_with("chat:") && self.numbered > 0;
         chat.ok_or_else(|| No::with(409, if had { ENDED } else { NONE }))
-    }
-
-    /// The assistant of the chat going, as it was last carried on.
-    fn assistant(&self) -> &str {
-        let agents = self.going().and_then(|run| run.started.get("agents"));
-        let named = agents.and_then(|one| one["assistant"].as_str());
-        named.unwrap_or("")
     }
 
     /// Refuses what a start says to the chat going, unless it still stands by, carried on with
@@ -281,6 +232,7 @@ impl Host {
         };
         let mut line = typed.trim();
         let first = said.get("first").and_then(Value::as_object);
+        let wanted = first.map(|one| self.spelled(one));
         let (number, chat, standing) = {
             let mut state = lock(&self.state);
             let (number, chat) = state.chatting()?;
@@ -288,11 +240,11 @@ impl Host {
             // Whether it stands by, carried on with nothing said: what is said now carries it
             // on.
             let standing = run.started.get("task") == Some(&json!("")) && !run.spoken;
-            if let Some(first) = first {
+            if let Some(wanted) = &wanted {
                 // The message that carries on a chat standing by, handed here by `chat.start`:
                 // once, and as that start set it.
                 state.stands_by(&chat)?;
-                if text(first, "agent") != Some(state.assistant()) {
+                if *wanted != chat.agent() {
                     // Another agent's to go on with: this host ends as it was, for a new one.
                     line = "";
                 }
@@ -362,6 +314,7 @@ impl Host {
             if state.current != Some(number) {
                 return Err(No::with(409, ENDED));
             }
+            state.alone = None;
             // What the assistant asked mid-turn is answered by the next thing said.
             let mut asked = state.questions.iter();
             let asked = asked.find(|one| one.run == number && !one.listens);
@@ -447,13 +400,14 @@ impl Host {
         let env =
             chat::env_spec(&self.places, said.get("env")).map_err(|why| No::with(400, why))?;
         let first = said.get("first").and_then(Value::as_object);
-        let (chat, assistant) = {
+        let wanted = first.map(|one| self.spelled(one));
+        let chat = {
             let state = lock(&self.state);
             let chat = state.chatting()?.1;
             if first.is_some() {
                 state.stands_by(&chat)?;
             }
-            (chat, state.assistant().to_owned())
+            chat
         };
         if chat.permission().is_none() {
             let why = "an Ai-chan conversation works where it was made";
@@ -465,7 +419,7 @@ impl Host {
         }
         // A chat carried on here is moved before what it is carried on with is set: by another
         // agent, another host carries it on, and opens the environment itself.
-        if first.is_some_and(|one| text(one, "agent") != Some(&assistant)) {
+        if wanted.is_some_and(|one| one != chat.agent()) {
             return Ok(members(json!({ "env": env })));
         }
         let permission = first.and_then(|one| text(one, "permission"));
@@ -499,6 +453,15 @@ impl Host {
                 false => "no turn is open, so there is nothing to stop",
             },
         ))
+    }
+
+    /// The agent a start names, as a chat spells the one it goes on with.
+    fn spelled(&self, first: &Map<String, Value>) -> String {
+        let said = text(first, "agent").unwrap_or("");
+        let read = chat::assistant(&self.places, said);
+        read.map_or(said.to_owned(), |one| {
+            one.recorded(chat::ASSISTANT, "").spec()
+        })
     }
 
     /// The flows on offer in this workspace, each with what it is about.

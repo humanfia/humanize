@@ -92,10 +92,6 @@ impl Conversations {
         self.at.join(ident.to_string())
     }
 
-    fn listed(&self, name: &str) -> Vec<Value> {
-        self.read(name).unwrap_or_default()
-    }
-
     /// What one of its files lists: nothing where there is none, and refused where it cannot be
     /// read, so that it is never written over as though it held nothing.
     fn read(&self, name: &str) -> anyhow::Result<Vec<Value>> {
@@ -130,17 +126,18 @@ impl Conversations {
     }
 
     /// The chat of every conversation that has one, kept or forgotten, by its name.
-    pub fn records(&self) -> Vec<String> {
-        let kept = self.all();
+    pub fn records(&self) -> anyhow::Result<Vec<String>> {
+        let kept = self.kept()?;
         let kept = kept.iter().map(|one| text(one, "record").to_owned());
-        let forgotten = self.listed(FORGOTTEN).into_iter();
+        let forgotten = self.read(FORGOTTEN)?.into_iter();
         let forgotten = forgotten.filter_map(|one| one.as_str().map(str::to_owned));
         let all = kept.chain(forgotten);
-        all.filter(|one| !one.is_empty()).collect()
+        Ok(all.filter(|one| !one.is_empty()).collect())
     }
 
     pub fn holds(&self, record: &str) -> bool {
-        self.records().iter().any(|one| one == record)
+        let records = self.records().unwrap_or_default();
+        records.iter().any(|one| one == record)
     }
 
     /// Keeps a new conversation, `said` every key but those that are this one's to say, with a
@@ -245,13 +242,13 @@ mod tests {
             .unwrap();
         kept.changed("ai:9", entry(json!({"record": "none"})))
             .unwrap();
-        assert_eq!(kept.records(), ["a-chat"]);
+        assert_eq!(kept.records().unwrap(), ["a-chat"]);
         kept.forgot("ai:1", "another").unwrap();
         kept.forgot("ai:2", "named-late").unwrap();
         kept.forgot("ai:2", "again").unwrap();
         assert!(kept.all().is_empty() && !kept.scratch(1).exists());
         // Still hers, though there is no conversation.
-        assert_eq!(kept.records(), ["a-chat", "named-late"]);
+        assert_eq!(kept.records().unwrap(), ["a-chat", "named-late"]);
         // One more than the greatest kept.
         assert_eq!(ident(&kept.made(Entry::new()).unwrap()), 1);
     }

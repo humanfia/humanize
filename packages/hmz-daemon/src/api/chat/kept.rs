@@ -52,7 +52,7 @@ impl Stands {
     async fn now(app: &DaemonApp) -> Self {
         let mut stands = Self {
             held: HashMap::new(),
-            hers: crate::aichan::kept(app).records(),
+            hers: crate::aichan::kept(app).records().unwrap_or_default(),
         };
         for (host, status) in hosted(app).await {
             let name = status["chat"].as_str().unwrap_or("").to_owned();

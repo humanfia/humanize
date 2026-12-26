@@ -117,8 +117,14 @@ fn agent(said: &Line) -> Agent {
     }
 }
 
+/// The first line of what happened on this machine: nothing before the last import did.
+pub(super) fn here(lines: &[Line]) -> usize {
+    let imported = lines.iter().rposition(|one| is(one, "imported"));
+    imported.map_or(0, |at| at + 1)
+}
+
 /// The session a line says was opened, or None for one whose names are no names of files.
-fn session(said: &Line, imported: bool) -> Option<Session> {
+pub(super) fn session(said: &Line, imported: bool) -> Option<Session> {
     let component = |name: &str| {
         let one = text(said, name);
         let plain = !one.is_empty() && one != "." && one != "..";
@@ -190,8 +196,7 @@ impl Story {
         let began = lines.first()?;
         let last_of = |event: &str| lines.iter().rposition(|one| is(one, event));
         let opening = last_of("reopened");
-        // Nothing before the last import happened on this machine.
-        let here = last_of("imported").map_or(0, |at| at + 1);
+        let here = here(lines);
         let ended = lines[opening.unwrap_or(0)..].iter().rev();
         let ended = ended.clone().find(|one| is(one, "ended"));
         let set = |name: &str| {

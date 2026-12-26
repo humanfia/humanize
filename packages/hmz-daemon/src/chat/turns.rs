@@ -8,6 +8,7 @@ use hmz_wire::flow::{Hook as HookKind, Moment, Verdict};
 use hmz_wire::harness::{How, Kept, Sigil};
 use serde_json::{Map, json};
 use tokio::sync::MutexGuard;
+use tokio_util::sync::CancellationToken;
 
 use super::changing::KEPT_NOUS;
 use super::shifting::runs_at;
@@ -205,21 +206,31 @@ impl Chat {
         prompt: &str,
         native: bool,
     ) -> Result<String, Failure> {
+        let stops = CancellationToken::new();
         {
             let mut state = lock(&self.state);
             // One that landed as the last turn ended stopped nothing, and stops nothing now.
             state.interrupted = false;
-            state.turning = true;
+            state.turning = Some(stops.clone());
         }
         let request = TurnRequest {
             prompt: prompt.to_owned(),
             native,
             ..TurnRequest::default()
         };
-        let answered = session.turn(request, self.spending.clone()).await;
+        let mut taken = session.turn(request, self.spending.clone());
+        let answered = tokio::select! {
+            // First, so that the session has the turn by when it is told to stop it.
+            biased;
+            answered = &mut taken => answered,
+            () = stops.cancelled() => {
+                session.interrupt();
+                taken.await
+            }
+        };
         let natives = session.natives().await;
         let mut state = lock(&self.state);
-        state.turning = false;
+        state.turning = None;
         state.natives = natives;
         answered.map(|one| one.text())
     }
@@ -314,8 +325,11 @@ impl Chat {
                     }
                 }
             }
-            if self.lags() {
-                self.shifts(&session).await;
+            if self.lags() && self.shifts(&session).await {
+                // Stopped before the turn it was said for was taken, which then is not.
+                let stopped = ahead(&std::mem::take(&mut unkept), STOPPED);
+                message = holding.next(&stopped).await;
+                continue;
             }
             for permits in [false, true] {
                 let state = |of: &State| of.permission != of.held_to;

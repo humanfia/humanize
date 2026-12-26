@@ -66,7 +66,8 @@ pub(super) struct State {
     pub natives: Vec<NativeCommand>,
     /// Whether a turn has been taken, by when the harness has listed all it takes.
     pub taken: bool,
-    pub turning: bool,
+    /// What stops the turn going, where one is.
+    pub turning: Option<CancellationToken>,
     pub between: bool,
     /// Whether the person stopped the turn going.
     pub interrupted: bool,
@@ -133,7 +134,7 @@ impl Chat {
             held_to: String::new(),
             natives: Vec::new(),
             taken: false,
-            turning: false,
+            turning: None,
             between: spec.task.is_empty(),
             interrupted: false,
             moved: None,
@@ -329,6 +330,7 @@ impl Chat {
         // From here to the answer to it, so that nothing moves the chat as its turn opens.
         let busy = self.busy.lock().await;
         if stands {
+            lock(&self.state).between = false;
             let permission = lock(&self.state).permission.clone();
             self.admits(&permission).await.map_err(refused)?;
             // It may have been written in, or carried on elsewhere, since.

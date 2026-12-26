@@ -368,6 +368,17 @@ fn req_daemon_001_a_conversation_is_held_to_its_workspace() {
     let mut kept = kept.as_array().unwrap().iter();
     assert!(kept.all(|one| one["path"] == json!(mine)));
 
+    // Which chats are conversations of hers is not known, so none is reached.
+    let mut found = walkdir::WalkDir::new(home.env.tmp.path()).into_iter();
+    let kept =
+        found.find_map(|one| Some(one.ok()?).filter(|one| one.file_name() == "conversations.yaml"));
+    let kept = kept.unwrap().into_path();
+    let said = std::fs::read(&kept).unwrap();
+    std::fs::write(&kept, "{").unwrap();
+    let chats = ai.does("chat.list", json!({"workspace": mine}));
+    assert_eq!(chats["total"], json!(0), "{chats}");
+    std::fs::write(&kept, said).unwrap();
+
     // Forgotten, her link and what is on it go.
     home.client().does("aichan.forget", json!({"id": held.id}));
     let mut said = String::new();

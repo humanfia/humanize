@@ -1,6 +1,8 @@
 use std::path::Path;
 use std::time::Instant;
 
+use async_trait::async_trait;
+
 use super::*;
 use crate::chat::Chat;
 use crate::host::FOLD;
@@ -8,7 +10,7 @@ use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::fake::{FakeAgent, FakeAgents, FakeClock, FakeRecords};
 use crate::seam::reach::Parts;
-use crate::seam::run::{EpicSpec, Outworlder, Running, Runs};
+use crate::seam::run::{EpicSpec, Outworlder, Person, Running, Runs};
 
 struct Talks(Places, Parts);
 

@@ -198,6 +198,7 @@ impl Host {
             .expect("one is free");
         // A finished run kept for one frontend to come and read: this is that one.
         state.keeps = false;
+        state.alone = None;
         heard(json!({
             "type": "welcome", "client": client, "name": named, "kind": kind,
             "workspace": state.workspace, "slot": state.slot, "pid": std::process::id(),

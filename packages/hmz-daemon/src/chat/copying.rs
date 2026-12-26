@@ -10,7 +10,7 @@ use std::path::{Component, Path, PathBuf};
 use serde_json::{Map, Value, json};
 
 use super::ASSISTANT;
-use super::story::{Line, Story, recorded};
+use super::story::{Line, Story, here, recorded, session};
 use crate::epic::{Agent, CHATTED, LOCAL, SESSIONS, called, now, stamp, under};
 
 /// Why a chat an earlier release left in its own storage cannot be gone on from.
@@ -122,12 +122,19 @@ fn kept(lines: &[Line]) -> Vec<Line> {
     let mut names = Vec::new();
     let is = |one: &Line, event: &str| one.get("event") == Some(&json!(event));
     let mut kept = Vec::new();
-    for one in lines {
+    let here = here(lines);
+    for (at, one) in lines.iter().enumerate() {
         let name = one.get("name").cloned();
-        let at = one.get("where").and_then(Value::as_str).unwrap_or("");
-        if is(one, "opened") && Path::new(at).is_relative() {
+        let opened = is(one, "opened").then(|| session(one, at < here)).flatten();
+        let opened = opened.filter(|one| Path::new(&one.kept).is_relative());
+        if let Some(opened) = opened {
             names.push(name);
-            kept.push(one.clone());
+            let mut one = one.clone();
+            // Where the copy keeps it: its own record says of no import.
+            if one.contains_key("where") {
+                one.insert("where".into(), json!(opened.kept));
+            }
+            kept.push(one);
         } else if is(one, "held") && names.contains(&name) {
             kept.push(one.clone());
         }
@@ -314,6 +321,32 @@ mod tests {
         assert_eq!(copy.sessions, story.sessions);
         let link = std::fs::read_link(at.join("sessions/h/link")).unwrap();
         assert_eq!(link, Path::new("/nowhere"));
+    }
+
+    /// What was opened before the import names a home of the machine it came from.
+    #[test]
+    fn a_fork_of_a_chat_from_elsewhere_keeps_its_conversation() {
+        let root = tempfile::tempdir().unwrap();
+        let at = root.path().join("one");
+        std::fs::create_dir_all(at.join("sessions/h")).unwrap();
+        let lines = [
+            json!({"event": "began", "task": "t", "workspace": "/w", "agents": []}),
+            json!({"event": "opened", "backend": "h", "session": "s1", "name": "n",
+                "where": "/theirs/.h"}),
+            json!({"event": "held", "name": "n"}),
+            json!({"event": "imported"}),
+            json!({"event": "opened", "backend": "h", "session": "s2", "name": "o",
+                "where": "/mine/.h"}),
+            json!({"event": "opened", "backend": "h", "session": "s3", "name": "p",
+                "where": "sessions/h"}),
+        ];
+        let lines: String = lines.iter().map(|one| format!("{one}\n")).collect();
+        std::fs::write(at.join(CHATTED), lines).unwrap();
+        let fork = at.with_file_name(forked(&at).unwrap());
+        let copy = Story::read(&fork).unwrap().unwrap();
+        let kept = copy.sessions.iter().map(|one| (&*one.ident, &*one.kept));
+        let kept: Vec<_> = kept.collect();
+        assert_eq!(kept, [("s1", "sessions/h"), ("s3", "sessions/h")]);
     }
 
     #[test]

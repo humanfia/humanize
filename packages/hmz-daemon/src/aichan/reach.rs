@@ -49,8 +49,9 @@ pub struct Held<'a> {
     app: &'a DaemonApp,
     session: &'a Session,
     reach: &'a Reach,
-    /// The chats of every conversation of hers, read once for the call: no reach reaches them.
-    hers: OnceLock<HashSet<String>>,
+    /// The chats of every conversation of hers, read once for the call: no reach reaches them, nor
+    /// any chat where what lists them cannot be read.
+    hers: OnceLock<Option<HashSet<String>>>,
 }
 
 fn said<'a>(of: &'a Value, name: &str) -> &'a str {
@@ -265,8 +266,9 @@ impl<'a> Held<'a> {
 
     /// Whether it reaches an epic or a chat, by its name and, where known, its workspace.
     pub fn epic(&self, name: &str, workspace: &str) -> bool {
-        let hers = || kept(self.app).records().into_iter().collect();
-        if name.is_empty() || self.hers.get_or_init(hers).contains(name) {
+        let hers = || Some(kept(self.app).records().ok()?.into_iter().collect());
+        let hers = self.hers.get_or_init(hers).as_ref();
+        if name.is_empty() || hers.is_none_or(|hers| hers.contains(name)) {
             return false;
         }
         match self.reach.scope.as_str() {

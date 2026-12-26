@@ -8,7 +8,8 @@ What its prompts say beside what the double's do:
 - `tool <name> <argument>...` calls a tool of its PATH, and answers what it printed.
 - `title ...` or a prompt for a title is answered with a title.
 
-It takes `/model` and `/effort` itself, unless its model is `fixed`; refuses to be opened at the
+It takes `/model` and `/effort` itself, unless its model is `fixed`, waiting to be told a word or
+stopped before it is moved to the model `slow`; refuses to be opened at the
 model `none`, or while there is a file `~/.talker/shut`; and at the model `loose` holds nothing to
 `read-only`.
 """
@@ -148,6 +149,8 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
     if does in ("/model", "/effort"):
         if session["agent"]["model"] == "fixed":
             raise base.RefusedError("HarnessRefused", "It keeps its model.")
+        if rest == "slow":
+            base.turned(*whose, "wait", base.going[whose])
         session["agent"][does[1:]] = rest
         return f"now {rest}"
     if does == "recall":

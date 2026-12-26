@@ -22,8 +22,9 @@ impl Chat {
     }
 
     /// Has the harness's own commands move the conversation open to what the chat was given,
-    /// where it calls each that is needed; else it is left as it runs.
-    pub(super) async fn shifts(&self, session: &Arc<dyn AgentSession>) {
+    /// where it calls each that is needed; else it is left as it runs. Whether the person stopped
+    /// it meanwhile.
+    pub(super) async fn shifts(&self, session: &Arc<dyn AgentSession>) -> bool {
         let (wanted, now, natives) = {
             let state = lock(&self.state);
             (
@@ -46,20 +47,21 @@ impl Chat {
         };
         // No rung at all is not one a command can be told.
         if effort == AUTO || !lines.iter().all(|one| called(one.0)) {
-            return;
+            return false;
         }
         for (name, to) in &lines {
-            if self
-                .turn(session, &format!("/{name} {to}"), true)
-                .await
-                .is_err()
-            {
-                return;
+            let moved = self.turn(session, &format!("/{name} {to}"), true).await;
+            if std::mem::take(&mut lock(&self.state).interrupted) {
+                return true;
+            }
+            if moved.is_err() {
+                return false;
             }
         }
         if runs_at(session) == (model.to_owned(), effort.to_owned()) {
             lock(&self.state).runs = wanted;
         }
+        false
     }
 
     /// Goes on in a conversation of a driver at the model and effort the chat was given: never in
