@@ -62,6 +62,10 @@ struct Runner {
 
 #[async_trait]
 impl Runs for Runner {
+    fn parts(&self) -> Option<Parts> {
+        Some(self.parts.clone())
+    }
+
     fn chat(&self, spec: ChatSpec, person: Arc<dyn Person>) -> Result<Arc<dyn Chatting>, Failure> {
         // Held to no cost, so nothing waits for it: what is kept prices its turns meanwhile.
         self.prices.refresh();
