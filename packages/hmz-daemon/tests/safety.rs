@@ -238,8 +238,6 @@ fn req_daemon_001_an_unfinished_method_is_refused() {
     for (method, params) in [
         ("chat.list", json!({})),
         ("runs.list", json!({})),
-        ("accounts.list", json!({})),
-        ("nous.list", json!({})),
         ("notices.subscribe", json!({})),
     ] {
         let said = client.call(method, params);

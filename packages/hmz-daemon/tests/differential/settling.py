@@ -46,6 +46,8 @@ class _Settles:
         self._own.append((str(ORACLE.resolve()), "<oracle>"))
         # A workspace's name on disk.
         self._own.append((re.sub(r"[^a-zA-Z0-9]", "-", str(on.root)), "<root>"))
+        # Where each daemon's own programs are.
+        self._own += [(str(ORACLE.resolve()), "<python>"), (str(REPO), "<repo>")]
         self._own.sort(key=lambda one: -len(one[0]))
         self._named = [
             *(("agent", one) for one in names),

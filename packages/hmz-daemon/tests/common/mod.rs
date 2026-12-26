@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 pub mod contract;
+pub mod drivers;
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, ErrorKind, Write};
@@ -104,8 +105,12 @@ impl IsolatedEnv {
     }
 
     pub fn spawn_foreground(&self) -> DaemonGuard {
-        let child = self
-            .cmd()
+        self.spawns(self.cmd())
+    }
+
+    /// Starts the daemon as [`IsolatedEnv::cmd`] would, but for what a test sets on it.
+    pub fn spawns(&self, mut command: Command) -> DaemonGuard {
+        let child = command
             .arg("run")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
