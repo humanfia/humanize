@@ -30,10 +30,22 @@ lacking() {
   names=$(printf '%s\n' "$gone" "$before" |
     awk 'NF == 1 { gone[$1]; next } $1 in gone { sub(/^[^ ]* /, ""); print }')
   # What a sparse checkout leaves out is not written. A git before 2.41 does not say which names it
-  # keeps, but knows its patterns for those of files to ignore.
+  # keeps, but says the directories of one that is of whole ones: all in those is kept, and the files
+  # beside each on the way there. It knows the patterns of any other for those of files to ignore.
   if [ "$(g config --bool core.sparseCheckout)" = true ]; then
     if kept=$(printf '%s\n' "$names" | g sparse-checkout check-rules 2>/dev/null); then
       names=$kept
+    elif [ "$(g config --bool core.sparseCheckoutCone)" = true ] &&
+      kept=$(g sparse-checkout list 2>/dev/null) && [ "${kept#[/!]}" = "$kept" ]; then
+      names=$(printf '%s\n' "$kept" '' "$names" | awk '
+        { name = $0; sub(/^"/, "", name); sub(/"$/, "", name) }
+        !named && $0 == "" { named = 1; next }
+        !named { whole[name]; while (sub("/[^/]*$", "", name)) way[name]; next }
+        {
+          is_kept = !sub("/[^/]*$", "", name) || name in way
+          while (!is_kept && !(is_kept = name in whole) && sub("/[^/]*$", "", name)) ;
+          if (is_kept) print
+        }')
     elif kept=$(g ls-files -c -i ${2:+"--with-tree=$2"} \
       --exclude-from="$(g rev-parse --git-path info/sparse-checkout)" 2>/dev/null); then
       names=$(printf '%s\n' "$kept" '' "$names" |
