@@ -40,7 +40,7 @@ use crate::seam::reach::{Controller, Parts, SystemClock};
 use crate::seam::run::{
     ChatSpec, Chatting, EpicSpec, Outcome, Outworlder, Person, Running, Runs, Told,
 };
-use crate::store::secrets::utc_stamp;
+use crate::store::secrets::stamp;
 
 use heir::Heir;
 
@@ -143,11 +143,14 @@ pub async fn holds(workspace: &Path, slot: &str, ready: impl FnOnce()) -> anyhow
     // For as long as this process lasts, a panic that ends it and the report of that included: a
     // daemon ends what is left of a runner whose record nobody holds.
     std::mem::forget(held);
+    // Read once: what it starts is given it as its record says it.
+    let since = SystemTime::now();
+    let started = since.duration_since(SystemTime::UNIX_EPOCH);
     let writes = Recorded {
         at: record.clone(),
         said: json!({
             "pid": std::process::id(),
-            "started": wall(),
+            "started": started.map_or(0.0, |one| one.as_secs_f64()),
             "workspace": named,
             "slot": slot,
             "data": places.data,
@@ -156,7 +159,15 @@ pub async fn holds(workspace: &Path, slot: &str, ready: impl FnOnce()) -> anyhow
         }),
     };
     writes.says("running", None)?;
-    let done = carries(&places, workspace, slot, ready, &record, &mut terminated).await;
+    let done = carries(
+        &places,
+        workspace,
+        slot,
+        ready,
+        (&record, since),
+        &mut terminated,
+    )
+    .await;
     let status = i32::from(done.is_err());
     if let Err(why) = writes.says("ended", Some(status)) {
         logs(format_args!(
@@ -181,22 +192,17 @@ impl Recorded {
     }
 }
 
-fn wall() -> f64 {
-    let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
-    since.map_or(0.0, |one| one.as_secs_f64())
-}
-
 async fn carries(
     places: &Places,
     workspace: &Path,
     slot: &str,
     ready: impl FnOnce(),
-    record: &Path,
+    (record, since): (&Path, SystemTime),
     terminated: &mut tokio::signal::unix::Signal,
 ) -> anyhow::Result<()> {
     std::env::set_current_dir(workspace)
         .with_context(|| format!("{} cannot be worked in", workspace.display()))?;
-    let started = utc_stamp();
+    let started = stamp(since.into());
     let owner = Owner {
         pid: std::process::id().into(),
         started: started.clone(),
