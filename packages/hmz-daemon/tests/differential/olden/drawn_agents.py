@@ -29,7 +29,8 @@ class Agents(Drawing):
         if by.random() < 0.1:
             return self.asking()
         if self.tools:
-            kinds += ['"tool: counts " + json.dumps({"by": 2})', '"tool: breaks {}"']
+            kinds += ['"tool: counts " + json.dumps({"by": 2})']
+            kinds += ['"tool: breaks {}"', '"tool: wordless {}"']
         return by.choice(kinds)
 
     def asking(self) -> str:

@@ -358,7 +358,8 @@ class EnvView:
         ):
             raise ValueError(f"the value of {name} is not a string without NUL")
         self._need(ShellEnvMixin, "setenv")
-        said = {"env": self.id, "name": name, "value": value}
+        value = None if value is None else text(value)
+        said = {"env": self.id, "name": text(name), "value": value}
         await self.node.run.at_once(self.node, "env.setenv", said)
 
     # ---------------------------------------------------------------------------- files
