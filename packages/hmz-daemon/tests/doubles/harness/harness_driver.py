@@ -25,9 +25,11 @@
 No session is opened while there is a file `held` beside this one. It leaves a file `ended` there
 once its input has ended, and goes on until no file `lingers` is there.
 
-Where its manifest names no mixin that forks, no conversation is forked or carried on, and none is
-carried on while there is a file `sole` beside this one; where its manifest says that it works in
-no environment, it runs nowhere it is asked to.
+Where its manifest names no mixin that forks, no conversation is forked or carried on in a copy. One
+is regained where it was had, which a line of `had.jsonl` beside this file says of each. While there
+is a file `afar` there, one had on another machine is carried on in no copy, and while there is one
+`sole`, none is carried on at all. Where its manifest says that it works in no environment, it runs
+nowhere it is asked to.
 
 Its efforts are those a file `efforts.json` beside this one lists, or four of its own. Its CLI
 reports the kinds of token `counts.json` lists, or those it says nothing of.
@@ -196,6 +198,8 @@ def does(session_id: str, turn_id: str, script: str, words: queue.Queue) -> dict
                         "Cancelled", "The turn was interrupted.", said=text
                     )
                 says("took", word)
+            case {"forgets": _}:
+                session["unnamed"] = True
             case {"stuck": _}:
                 threading.Event().wait()
             case {"fail": kind, "why": why, **data}:
@@ -289,21 +293,53 @@ def placed(params: dict) -> str:
     return placement["workdir"]
 
 
+def place(params: dict) -> list:
+    placement = params["placement"]
+    return [placement[one] for one in ("driver", "provider", "workdir", "anchor")]
+
+
+def regained(params: dict) -> str:
+    """The conversation a session goes on with in its place, where it is there."""
+    if (kept := params.get("carry_on")) is None:
+        raise RefusedError("InvalidParams", "There is no conversation to regain.")
+    had = Path(__file__).with_name("had.jsonl")
+    lines = had.read_text().splitlines() if had.exists() else []
+    places = dict(json.loads(one) for one in lines)
+    sole = Path(__file__).with_name("sole").exists()
+    if sole or places.get(kept["id"]) != place(params):
+        raise RefusedError("SessionError", f"{kept['id']} is not at its place")
+    if any(one.get("conversation") == kept["id"] for one in sessions.values()):
+        raise RefusedError("SessionError", f"{kept['id']} is open")
+    return kept["id"]
+
+
 def opened(params: dict) -> None:
     while Path(__file__).with_name("held").exists():
         time.sleep(0.001)
     checked(params["agent"])
     of, carried = params.get("fork_of"), params.get("carry_on")
-    sole = carried and Path(__file__).with_name("sole").exists()
-    if sole or (not forks() and (of or carried)):
+    named = {"turns": 0}
+    if params.get("regain"):
+        named["conversation"] = regained(params)
+        carried = None
+    away = params["placement"]["anchor"] is not None
+    bars = ["sole", "afar"] if away else ["sole"]
+    barred = any(Path(__file__).with_name(one).exists() for one in bars)
+    if (carried and barred) or (not forks() and (of or carried)):
         why = f"{params['agent']['harness']} cannot fork a session"
         raise RefusedError("UnsupportedOperation", why)
+    if carried and any(
+        one.get("conversation") == carried["id"] for one in sessions.values()
+    ):
+        raise RefusedError("SessionError", f"{carried['id']} is open")
     if of is not None and not sessions.get(of, {}).get("turns"):
         raise RefusedError("SessionError", "It has taken no turn.")
     at = placed(params)
     if params["session_id"] in given_up:
         raise RefusedError("Cancelled", "It was closed as it was opened.")
-    sessions[params["session_id"]] = {"agent": params["agent"], "turns": 0, "at": at}
+    session = {"agent": params["agent"], "at": at, "place": place(params)}
+    session |= {"untold": True, **named}
+    sessions[params["session_id"]] = session
 
 
 def serve(number: object, method: str, params: dict) -> dict:
@@ -324,6 +360,7 @@ def serve(number: object, method: str, params: dict) -> dict:
             if at.endswith("/nowhere"):
                 raise RefusedError("UnsupportedOperation", "It cannot be moved there.")
             renamed, session["at"] = bool(session["turns"]) and at != session["at"], at
+            session["place"] = place(params)
             session["unnamed"] = renamed
             return {"renamed": renamed}
         case "driver.hello":
@@ -381,11 +418,18 @@ def start(number: object, params: dict) -> dict:
     words = going[whose]
     session["turns"] += 1
     try:
-        if session["turns"] == 1 or session.pop("unnamed", False):
+        # In a new one where it moved; else named once, by the name it had if it was regained.
+        unnamed, untold = session.pop("unnamed", False), session.pop("untold", False)
+        if unnamed or untold:
             moved = f"-{session['turns']}" if session["turns"] > 1 else ""
             conversation = f"conversation-{params['session_id'][:8]}{moved}"
+            if not unnamed:
+                conversation = session.get("conversation", conversation)
             holder = {"kind": "none", "limitations": []}
             named = {"conversation": conversation, "holder": holder}
+            session["conversation"] = conversation
+            with Path(__file__).with_name("had.jsonl").open("a") as had:
+                had.write(json.dumps([conversation, session["place"]]) + "\n")
             ask("session.record", session_id=params["session_id"], **named)
         model, effort = session["agent"]["model"], session["agent"]["effort"]
         first, _, script = params["prompt"].partition(" ")

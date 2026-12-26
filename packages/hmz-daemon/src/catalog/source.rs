@@ -21,7 +21,8 @@ fn shown(said: &str) -> String {
 /// The files a package may come as, by the end of their names.
 pub const ARCHIVES: [&str; 5] = [".zip", ".tar", ".tar.gz", ".tgz", ".tar.xz"];
 
-/// The schemes git may fetch over.
+/// The schemes git fetches over. Nothing is fetched over two of them ([`host::protects`]), which a
+/// package may say it is published by.
 const GIT: [&str; 5] = ["https", "http", "ssh", "git", "file"];
 
 /// Where something is, as a `url` said it.
@@ -51,9 +52,14 @@ impl Source {
         Self::read(said, false)
     }
 
-    /// Reads a `url` that may be a path of this machine as well.
+    /// Reads a `url` something is fetched from, which may be a path of this machine as well.
     pub fn reached(said: &str) -> Result<Self, String> {
-        Self::read(said, true)
+        let source = Self::read(said, true)?;
+        if let Self::Git(one) = &source {
+            host::protects(&Split::of(&one.url).scheme)
+                .map_err(|why| format!("{}: {why}", shown(said.trim())))?;
+        }
+        Ok(source)
     }
 
     fn read(said: &str, local: bool) -> Result<Self, String> {
@@ -446,6 +452,23 @@ mod tests {
     #[test]
     fn an_option_of_git_is_no_ref() {
         Source::reached("git+https://h/r@-f").unwrap_err();
+    }
+
+    /// REQ-DAEMON-047: nothing is fetched over a connection that protects nothing, though a package
+    /// may say it is published there.
+    #[test]
+    fn what_nothing_protects_is_not_reached() {
+        for (scheme, read) in [("http", "http"), ("GIT", "git")] {
+            let url = format!(" git+{scheme}://u:p@h.test/r@v1#x ");
+            assert_eq!(
+                Source::reached(&url).unwrap_err(),
+                format!(
+                    "'git+{scheme}://***@h.test/r@v1#x': git+{read} is refused, as nothing \
+                     protects it on the way: git+https, git+ssh or git+file"
+                )
+            );
+            assert_eq!(Source::published(&url).unwrap().tail(), "x");
+        }
     }
 
     #[test]

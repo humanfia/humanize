@@ -68,7 +68,6 @@ PROFILE = Profile(
         "cli/summaries",
         "cli/transcripts",
     ),
-    counts=("cache_read", "cache_write", "input", "output"),
     efforts=EFFORTS,
     # User-level skills live under `XDG_CONFIG_HOME/devin/skills/`; shared and project skills
     # include `.agents`, `.devin`, and the enabled-by-default imports (Windsurf, Claude Code,

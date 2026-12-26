@@ -93,7 +93,6 @@ PROFILE = Profile(
     # it trusts. The rest of a project's directory is not a session's: it is the trust
     # itself, and the socket its worker listens on.
     sessions=("chats", "projects/*/agent-transcripts"),
-    counts=("cache_read", "cache_write", "input", "output"),
     efforts=_LADDER,
     # Both tiers, under the layout every one of these CLIs reads a skill in. It reads
     # several other CLIs' directories too, and those are theirs rather than this one's.

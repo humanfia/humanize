@@ -126,7 +126,7 @@ impl Steps {
             ..Usage::default()
         };
         let most = limits.cost.filter(|_| !limits.cost_graceful);
-        let over = most.filter(|most| spent.cost > *most);
+        let over = most.filter(|most| spent.cost >= *most);
         if let Some(most) = over {
             spent.cost = most;
         }
@@ -303,6 +303,12 @@ impl AgentSession for Session {
     }
     fn runs_at(&self) -> (String, String) {
         ("model".to_owned(), String::new())
+    }
+    fn forks(&self) -> bool {
+        false
+    }
+    fn copies(&self, _: &str) -> Arc<dyn AgentDriver> {
+        unreachable!("nothing is asked beside it")
     }
 
     fn interrupt(&self) {

@@ -268,6 +268,8 @@ def start() -> bool:
             # fastapi and more come with the extras -- which took a host's start, reporting
             # before it serves, past the seconds a frontend waits for it.
             auto_enabling_integrations=False,
+            # Off, whatever `SENTRY_SPOTLIGHT` names: reports go to one place.
+            spotlight=False,
             release=_version(),
             before_send=_before_send,
         )
@@ -296,7 +298,8 @@ def stop() -> None:
     with contextlib.suppress(Exception):
         sentry_sdk.get_client().close(timeout=1.0)
     with contextlib.suppress(Exception):
-        sentry_sdk.init(dsn="")
+        # Spotlight said off here too: this is an SDK of its own, with none of the options above.
+        sentry_sdk.init(dsn="", spotlight=False)
 
 
 def about(name: str, said: Callable[[], object]) -> None:

@@ -1,0 +1,15 @@
+#!/bin/sh
+# The Python daemon of `target/oracle`, asked for as the clients ask for `hmz-daemon`: found on
+# `PATH` ahead of the Rust one by a run of the suite told `--daemon=python`.
+set -eu
+here=$(CDPATH='' cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
+venv=$here/../../../../target/oracle/.venv/bin
+case "${1:-}" in
+run) exec "$venv/python3" -BPm hmz ctl run ;;
+daemon)
+  [ "${2:-}" = --ready-fd ] || { echo "hmz-daemon: daemon needs --ready-fd here" >&2; exit 2; }
+  exec "$venv/python3" -BPm hmz.daemon.detached "$3" daemon
+  ;;
+--version) exec "$venv/python3" -BPm hmz --version ;;
+*) echo "hmz-daemon: not a command of the Python daemon: $*" >&2; exit 2 ;;
+esac

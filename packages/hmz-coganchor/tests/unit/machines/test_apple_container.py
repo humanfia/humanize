@@ -16,6 +16,7 @@ from hmz.coganchor.machines.apple_container import (
 )
 from hmz.coganchor.machines.docker import CPUS, MEMORY
 from hmz.coganchor.places import ISOLATED, MANAGED, REMOTE, SUPERVISED
+from tests.support.coganchor.machines import operands
 
 if TYPE_CHECKING:
     from tests.support.coganchor.machines import Handshake, Runs
@@ -275,6 +276,16 @@ def test_a_container_is_started_holding_the_workspace(
     assert anchor.target == "apple-container://box"
     assert anchor.workspace == str(tmp_path)
     assert handshake.asked == [anchor]
+
+
+@pytest.mark.parametrize("image", ["--ssh", "--cidfile=/w/made", "--volume"])
+def test_an_image_is_never_read_as_an_option(
+    runs: Runs, handshake: Handshake, tmp_path: Path, image: str
+) -> None:
+    AppleContainerConfig(image=image, workspace=str(tmp_path)).create().start()
+
+    (started,) = runs.called("container", "run")
+    assert operands(started, "container", "run")[:2] == [image, "/bin/sh"]
 
 
 def test_a_container_that_would_not_start_says_why(

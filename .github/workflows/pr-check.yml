@@ -72,14 +72,35 @@ jobs:
               - tests/support/homes.py
               - tests/support/integration.py
               - tests/support/flows/**
+              - tests/support/daemons.py
+              - tests/support/due.tsv
             kernel: &kernel
               - packages/hmz-daemon/src/**
               - packages/hmz-drivers/src/hmz/drivers/**
               - packages/hmz-drivers/src/hmz/envdrivers/**
               - packages/hmz-flowrt/src/hmz/flows/**
               - packages/hmz-coganchor/src/hmz/coganchor/**
-              - packages/hmz-coganchor/src/hmz/harnessdrivers/**
               - packages/hmz-drivers/src/hmz/harnessdrivers/**
+            # What every topic runs whatever it is about: the daemon, and what the tests start
+            # it, stand in for its agents and read its files with.
+            blackbox: &blackbox
+              - *shared
+              - *kernel
+              - packages/hmz-coganchor/**
+              - packages/hmz-connector/**
+              - packages/hmz-daemon/**
+              - packages/hmz-wire/**
+              - protocol/*/openrpc.json
+              - Cargo.toml
+              - Cargo.lock
+              - tests/support/chatting.py
+              - tests/support/doubles_acp.py
+              - tests/support/doubles_core.py
+              - tests/support/doubles_daemon.py
+              - tests/support/due.tsv
+              - tests/support/kept.py
+              - tests/support/records.py
+              - tests/support/unfenced.py
             unit: &unit
               - *shared
               - tests/support/unit.py
@@ -154,14 +175,17 @@ jobs:
               - packages/hmz-drivers/tests/integration/**
               - packages/hmz-cli/src/hmz/cli/**
               - packages/hmz-flowrt/src/hmz/**
+              - packages/hmz-sdk-python/src/hmz/sdk/module.py
               - packages/hmz-coganchor/**
               - Cargo.toml
               - Cargo.lock
               - protocol/harnessdriver/openrpc.json
+              - tests/support/doubles_daemon.py
               - tests/support/harness_owner.py
               - tests/support/harness_talk.py
               - tests/support/harnessdrivers/**
               - tests/support/doubles_core.py
+              - tests/support/records.py
               - tests/support/standing.py
               - tests/support/coganchor/**
               - tests/support/loopback.py
@@ -172,15 +196,42 @@ jobs:
               - protocol/envdriver/openrpc.json
               - tests/e2e/harnessdrivers/**
               - docs/builder/harness-drivers.md
+            integration-agents:
+              - *blackbox
+              - packages/hmz-cli/src/hmz/cli/**
+              - packages/hmz-sdk-python/src/hmz/sdk/**
+              - tests/integration/*_agents*.py
+              - tests/support/doubles_agents.py
+            integration-daemon:
+              - *blackbox
+              - packages/hmz*/src/hmz/**
+              - protocol/daemon/openrpc.json
+              - protocol/daemon/schemas/epic-record.schema.json
+              - tests/integration/*_daemon*.py
+              - tests/support/doubles_ssh.py
+            integration-tui:
+              - *blackbox
+              - packages/hmz-cli/src/hmz/cli/**
+              - packages/hmz-sdk-python/src/hmz/sdk/**
+              - packages/hmz-tui/src/hmz/tui/**
+              - packages/hmz-web/src/hmz/web/static/presets.js
+              - protocol/daemon/openrpc.json
+              - tests/integration/*_tui*.py
+              - tests/support/doubles_agents.py
+              - tests/support/doubles_ssh.py
+              - tests/support/doubles_tui.py
+              - tests/support/held.py
+            integration-reach:
+              - *blackbox
+              - packages/hmz-cli/src/hmz/cli/**
+              - packages/hmz-sdk-python/src/hmz/sdk/**
+              - protocol/daemon/openrpc.json
+              - tests/integration/*_reach*.py
+              - tests/support/doubles_ssh.py
             integration-core:
-              - *shared
-              - packages/hmz-daemon/**
-              - packages/hmz-wire/**
+              - *blackbox
               - packages/hmz*/src/hmz/**
               - packages/hmz-sdk-javascript/**
-              - tests/support/fakes.py
-              - tests/support/doubles_core.py
-              - tests/support/doubles_daemon.py
               - tests/support/core/**
               - tests/integration/*_core*.py
               - protocol/cli/**
@@ -215,28 +266,18 @@ jobs:
               - .github/scripts/ci-run-task.sh
               - .github/scripts/full-check-analyze.py
             integration-anchor:
-              - *shared
-              - packages/hmz-daemon/**
-              - packages/hmz-wire/**
+              - *blackbox
               - packages/hmz*/src/hmz/**
-              - packages/hmz-coganchor/**
-              - Cargo.toml
-              - Cargo.lock
               - tests/integration/*_anchor*.py
               - protocol/daemon/openrpc.json
               - tests/support/doubles_anchor.py
-              - tests/support/doubles_core.py
             integration-web:
-              - *shared
-              - packages/hmz-daemon/**
-              - packages/hmz-wire/**
+              - *blackbox
               - packages/hmz*/src/hmz/**
               - packages/hmz-sdk-javascript/**
               - tests/integration/*_web*.py
               - protocol/daemon/openrpc.json
               - protocol/web/**
-              - tests/support/doubles_core.py
-              - tests/support/doubles_daemon.py
               - tests/support/doubles_ssh.py
               - tests/support/doubles_web.py
             js-hmz-web:
@@ -315,8 +356,12 @@ jobs:
               - hmz-drivers
             topics:
               - core
+              - daemon
+              - tui
               - web
               - anchor
+              - agents
+              - reach
         run: |
           set -euo pipefail
           here=.github/workflows/pr-check.yml

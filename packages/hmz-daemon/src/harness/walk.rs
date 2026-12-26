@@ -127,7 +127,7 @@ impl Talk {
                 }
                 Step::Wait(lasting) => {
                     if let Some((why, fault, at)) = &last {
-                        let ident = at.ident();
+                        let ident = at.resumes();
                         let (harness, ident) = (&at.plan.harness, ident.as_deref());
                         let again = walk.again();
                         let said = answers::waits(harness, why, fault, ident, lasting, again);
@@ -150,6 +150,9 @@ impl Talk {
             };
             let at = match found {
                 Ok(at) => at,
+                // Lost before this turn was tried anywhere, it fails: another route would answer
+                // with nothing of what was said, and none be told.
+                Err(Some(gone)) if last.is_none() => return Err(flight.loses(gone.0, None)),
                 Err(found) => {
                     lost = found.or(lost);
                     skipped = route.nous;
@@ -186,6 +189,9 @@ impl Talk {
                 return Err(why);
             }
             if why.lost.is_some() {
+                if last.is_none() {
+                    return Err(flight.loses(why, None));
+                }
                 lost = Some(Box::new((why, at.seat)));
                 skipped = route.nous;
                 step = walk.next(Some(&passed), true);

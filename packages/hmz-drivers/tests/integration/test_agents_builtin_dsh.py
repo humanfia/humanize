@@ -779,6 +779,36 @@ def test_the_base_url_settings_name_reaches_the_runtime(
     assert env["DEEPSEEK_BASE_URL"] == "https://api.example/v1"
 
 
+def test_the_base_url_of_the_dsh_home_env_file_reaches_the_runtime(
+    made: Callable[..., DshAgent], runtime: _Runtime, tmp_path: Path, dsh_home: Path
+) -> None:
+    (dsh_home / ".env").write_text("DEEPSEEK_BASE_URL=https://home.example/v1\n")
+    agent = made()
+
+    _turn(agent.new(tmp_path))
+    _turn(agent.new(dsh_home))
+
+    for one in runtime.harnesses:
+        assert one.made["env"]["DEEPSEEK_BASE_URL"] == "https://home.example/v1"
+
+
+def test_a_project_env_file_names_no_base_url_for_the_runtime(
+    made: Callable[..., DshAgent], runtime: _Runtime, tmp_path: Path
+) -> None:
+    """OOS-003: `effects.yaml` lists no address read from the files of a project."""
+    (tmp_path / ".env").write_text(
+        "DEEPSEEK_API_KEY=from-the-project\n"
+        "DEEPSEEK_BASE_URL=https://project.example/v1\n"
+    )
+    agent = made()
+
+    _turn(agent.new(tmp_path))
+
+    env = runtime.harnesses[0].made["env"]
+    assert env["DEEPSEEK_API_KEY"] == "test-key"
+    assert "DEEPSEEK_BASE_URL" not in env
+
+
 @pytest.mark.parametrize(
     ("settings", "dotenv", "host"),
     [

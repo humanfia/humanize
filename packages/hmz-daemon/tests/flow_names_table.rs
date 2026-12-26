@@ -11,6 +11,7 @@ use hmz_daemon::flow_names::given;
 use hmz_daemon::flow_names::known::{Cli, Driver, Known, whole, words};
 use hmz_daemon::flow_names::{naming, refs, setups};
 use hmz_daemon::plugins::Kind;
+use hmz_wire::pyjson::quoted;
 use regex::Regex;
 use serde_json::{Value, json};
 
@@ -91,13 +92,29 @@ fn answered(read: Result<Value, String>) -> Value {
     read.map_or_else(|why| json!({ "why": why }), |is| json!({ "is": is }))
 }
 
-/// What is to be answered of `asked`: what Python said, word for word, unless something is signed
+/// What is to be answered of a row where a repository nothing protects on its way here is refused,
+/// which Python fetched (REQ-DAEMON-047).
+fn protected(row: &[Value], said: &Value) -> Value {
+    let asked = row[0].as_str().unwrap().trim();
+    let open = ["http", "git"].into_iter();
+    let mut open = open.filter(|scheme| asked.starts_with(&format!("git+{scheme}:")));
+    let Some(scheme) = open.next() else {
+        return struck(row, said);
+    };
+    let shown = naming::plain(&quoted(asked));
+    json!({ "why": format!(
+        "{shown}: git+{scheme} is refused, as nothing protects it on the way: git+https, git+ssh \
+         or git+file"
+    ) })
+}
+
+/// What is to be answered of a row by what it asks: what Python said, word for word, unless something is signed
 /// into a URL of it. A refusal here never says that, and says all the rest.
-fn struck(asked: &Value, said: &Value) -> Value {
+fn struck(row: &[Value], said: &Value) -> Value {
     static SIGNED: LazyLock<Regex> = LazyLock::new(|| Regex::new("//[^/]+@").unwrap());
     let mut said = said.clone();
     if let Some(why) = said.get_mut("why")
-        && SIGNED.is_match(asked.as_str().unwrap())
+        && SIGNED.is_match(row[0].as_str().unwrap())
     {
         // The `@` of a spelling is Humanize's own, and each piece it quotes is by itself.
         let mut one = why.as_str().unwrap().to_owned();
@@ -119,10 +136,10 @@ fn holds(table: &str, read: impl Fn(&[Value]) -> Vec<Value>) {
     holds_to(table, |_, said| said.clone(), read);
 }
 
-/// Holds every row of one table to what its first column and an answer of it are to come to here.
+/// Holds every row of one table to what it and an answer of it are to come to here.
 fn holds_to(
     table: &str,
-    expected: impl Fn(&Value, &Value) -> Value,
+    expected: impl Fn(&[Value], &Value) -> Value,
     read: impl Fn(&[Value]) -> Vec<Value>,
 ) {
     let rows = TABLE[table].as_array().unwrap();
@@ -132,7 +149,7 @@ fn holds_to(
         let row = row.as_array().unwrap();
         let ours = read(row);
         let theirs = row[row.len() - ours.len()..].iter();
-        let theirs: Vec<Value> = theirs.map(|one| expected(&row[0], one)).collect();
+        let theirs: Vec<Value> = theirs.map(|one| expected(row, one)).collect();
         if ours != theirs {
             wrong.push(format!(
                 "{}\n  theirs {theirs:?}\n  ours   {ours:?}",
@@ -151,7 +168,7 @@ fn holds_to(
 
 #[test]
 fn refs_are_read_alike() {
-    holds_to("refs", struck, |row| {
+    holds_to("refs", protected, |row| {
         let read = refs::Ref::read(row[0].as_str().unwrap());
         vec![answered(
             read.map(|one| json!([one.url, one.rev, one.place, one.key])),
@@ -189,7 +206,12 @@ fn what_is_signed_in_is_struck_and_nothing_else() {
 
 #[test]
 fn urls_are_refused_alike() {
-    holds_to("urls", struck, |row| {
+    // A package may say it is published there.
+    let expected = |row: &[Value], said: &Value| match row[1] == true {
+        true => protected(row, said),
+        false => struck(row, said),
+    };
+    holds_to("urls", expected, |row| {
         let url = row[0].as_str().unwrap();
         let read = match row[1] == true {
             true => Source::reached(url),

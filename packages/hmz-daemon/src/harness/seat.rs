@@ -40,8 +40,25 @@ pub(super) enum From {
     Kept(Kept),
 }
 
+/// Why nothing can be forked of a session.
+const UNNAMED: &str = "the session to fork has taken no turn to carry on from";
+
+/// What a session is asked to go on from, of what its harness has.
+#[derive(Default)]
+struct GoesOn {
+    fork_of: Option<String>,
+    carry_on: Option<Kept>,
+    /// Whether that is its own conversation, gone on with in its place.
+    regain: bool,
+}
+
 impl From {
+    /// What a fork of a conversation goes on from: where its session is closed, what was kept.
     pub fn fork(of: Arc<Seat>) -> Self {
+        let closed = of.talk.upgrade().filter(|one| one.is_closed());
+        if let (Some(talk), Some(id)) = (closed, of.ident()) {
+            return Self::Kept(of.kept(talk.sessions(), id));
+        }
         let sent = lock(&of.state).sent;
         Self::Fork(of, sent)
     }
@@ -78,10 +95,15 @@ struct State {
     holder: Option<Value>,
     /// What it was forked from, or "".
     parent: String,
+    /// What the session it is had in now goes on from in a copy, or "": a conversation that one
+    /// names is a fork of that, and one named after it is no fork of the one before.
+    copies: String,
     model: String,
     effort: String,
     /// How many attempts of a turn it was asked for.
     sent: u64,
+    /// Whether a turn landed in the conversation it is.
+    landed: bool,
 }
 
 pub(super) struct Seat {
@@ -168,10 +190,12 @@ impl Seat {
             named: false,
             ident: None,
             holder: None,
+            copies: parent.clone(),
             parent,
             model: plan.model.clone(),
             effort,
             sent: 0,
+            landed: false,
         };
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
@@ -184,6 +208,23 @@ impl Seat {
 
     pub fn ident(&self) -> Option<String> {
         lock(&self.state).ident.clone()
+    }
+
+    /// The conversation the next attempt goes on in, where that is known. Its CLI may have kept
+    /// nothing of one no turn landed in, and begin anew; but one whose process is gone is given it.
+    pub fn resumes(&self) -> Option<String> {
+        let goes_on = self.live().is_none() || lock(&self.state).landed;
+        self.ident().filter(|_| goes_on)
+    }
+
+    /// The conversation, as it is kept with others of its harness.
+    fn kept(&self, sessions: &Path, id: String) -> Kept {
+        let harness = self.plan.harness.clone();
+        Kept {
+            at: said(&sessions.join(&harness)),
+            harness,
+            id,
+        }
     }
 
     pub fn runs_at(&self) -> (String, String) {
@@ -211,7 +252,7 @@ impl Seat {
 
     /// What a new session of a process goes on from: the conversation it had, however its process
     /// went, or what it was to begin with.
-    fn goes_on(&self, driving: &Using) -> Result<(Option<String>, Option<Kept>), Failure> {
+    fn goes_on(&self, driving: &Using) -> Result<GoesOn, Failure> {
         if self.is_outrun() {
             return Err(session_error(format!(
                 "{}: the conversation this one was forked from has taken a turn since; fork it \
@@ -219,21 +260,22 @@ impl Seat {
                 self.plan.id()
             )));
         }
+        let talk = self.talk()?;
         let state = lock(&self.state);
-        let kept = |of: &Seat, id: String| -> Result<Kept, Failure> {
-            let sessions = self.talk()?.sessions().join(&of.plan.harness);
-            Ok(Kept {
-                harness: of.plan.harness.clone(),
-                id,
-                at: said(&sessions),
-            })
-        };
+        let none = GoesOn::default();
         if let Some(ident) = &state.ident {
-            return Ok((None, Some(kept(self, ident.clone())?)));
+            return Ok(GoesOn {
+                carry_on: Some(self.kept(talk.sessions(), ident.clone())),
+                regain: true,
+                ..none
+            });
         }
         match &state.from {
-            From::Nothing => Ok((None, None)),
-            From::Kept(kept) => Ok((None, Some(kept.clone()))),
+            From::Nothing => Ok(none),
+            From::Kept(kept) => Ok(GoesOn {
+                carry_on: Some(kept.clone()),
+                ..none
+            }),
             From::Fork(of, _) => {
                 let (live, named) = {
                     let of = lock(&of.state);
@@ -241,11 +283,16 @@ impl Seat {
                 };
                 let live = live.filter(|one| named && one.driving.is(driving));
                 if let Some(live) = live {
-                    return Ok((Some(live.id), None));
+                    return Ok(GoesOn {
+                        fork_of: Some(live.id),
+                        ..none
+                    });
                 }
-                let none = "the session to fork has taken no turn to carry on from";
-                let ident = of.ident().ok_or_else(|| session_error(none))?;
-                Ok((None, Some(kept(of, ident)?)))
+                let ident = of.ident().ok_or_else(|| session_error(UNNAMED))?;
+                Ok(GoesOn {
+                    carry_on: Some(of.kept(talk.sessions(), ident)),
+                    ..none
+                })
             }
         }
     }
@@ -277,7 +324,7 @@ impl Seat {
         }
         self.leaves().await;
         let talk = self.talk()?;
-        let opened = self.begins(&talk).await;
+        let opened = self.begins(&talk, talk.placement(), None).await;
         let lost = opened.as_ref().err().and_then(|why| why.lost.as_ref());
         let Some(lost) = lost.filter(|_| !std::ptr::eq(self, &*talk.current())) else {
             return opened;
@@ -289,7 +336,7 @@ impl Seat {
             "what was said to {harness} before could not be carried on ({why}); beginning anew there"
         ));
         self.forgets();
-        self.begins(&talk).await
+        self.begins(&talk, talk.placement(), None).await
     }
 
     /// Waits for the end of the process it was had in, or the one it is a fork of, where that is
@@ -308,16 +355,45 @@ impl Seat {
         }
     }
 
-    /// Opens a session for it to go on in from what it goes on from.
-    async fn begins(&self, talk: &Talk) -> Result<Live, Failure> {
+    /// Has no process have the conversation it is a fork of open, where that was regained and has
+    /// had no turn since: its session cannot be forked before, and only what none has is copied.
+    async fn frees(&self) -> Result<(), Failure> {
+        let of = match &lock(&self.state).from {
+            From::Fork(of, _) => of.clone(),
+            _ => return Ok(()),
+        };
+        let regained = {
+            let of = lock(&of.state);
+            of.live.is_some() && !of.named && of.ident.is_some()
+        };
+        if regained && self.ident().is_none() {
+            let Some(talk) = of.talk.upgrade() else {
+                return Ok(());
+            };
+            let Ok(_turning) = talk.turning.try_lock() else {
+                return Err(session_error(UNNAMED));
+            };
+            of.close().await;
+        }
+        Ok(())
+    }
+
+    /// Opens a session for it to go on in: from what is said, or what it goes on from.
+    async fn begins(
+        &self,
+        talk: &Talk,
+        placement: Placement,
+        from: Option<GoesOn>,
+    ) -> Result<Live, Failure> {
         if talk.is_closed() {
             return Err(closed());
         }
-        let placement = talk.placement().wire;
+        let placement = placement.wire;
         self.held(talk, &placement)?;
         let who = &talk.who;
+        self.frees().await?;
         let driving = who.harnesses.driving(&self.plan.plugin).await?;
-        let (fork_of, carry_on) = self.goes_on(&driving)?;
+        let from = from.map_or_else(|| self.goes_on(&driving), Ok)?;
         let opening = &talk.opening;
         let (model, effort) = self.runs_at();
         let (tools, clis) = tools::offers(&opening.tools);
@@ -340,9 +416,9 @@ impl Seat {
                 Some(Value::Object(sheet)) => sheet,
                 _ => Map::new(),
             },
-            fork_of,
-            carry_on,
-            regain: None,
+            fork_of: from.fork_of,
+            carry_on: from.carry_on,
+            regain: from.regain.then_some(true),
         };
         // Before it is asked for: what the driver says of it may come ahead of the answer.
         let route: Weak<dyn Route> = self.me.clone();
@@ -351,6 +427,13 @@ impl Seat {
             id,
             driving: driving.clone(),
         };
+        {
+            let mut state = lock(&self.state);
+            state.copies = match &state.ident {
+                Some(_) if asked.regain.is_some() => String::new(),
+                had => had.as_ref().unwrap_or(&state.parent).clone(),
+            };
+        }
         let mut opens = Opens(Some(live.clone()));
         let opened = driving.call::<Nothing>(method::SESSION_OPEN, &asked).await;
         opens.0 = None;
@@ -441,6 +524,7 @@ impl Seat {
                 state.model.clone_from(&landed.model);
                 state.effort.clone_from(&landed.effort);
                 state.named = true;
+                state.landed = true;
             }
             Err(why) if why.kind == ErrorKind::HarnessDropped.as_str() && driving.is_closed() => {
                 talk.meter.unknown(turn_id);
@@ -453,6 +537,16 @@ impl Seat {
     /// Has it work somewhere else from its next turn on, and says whether it was renamed for it.
     pub async fn moves(&self, placement: &Placement) -> Result<bool, Failure> {
         self.held(&*self.talk()?, &placement.wire)?;
+        let had = {
+            let state = lock(&self.state);
+            let live = state.live.as_ref();
+            let turned = state.named && live.is_some_and(|one| !one.driving.is_closed());
+            state.ident.clone().filter(|_| !turned)
+        };
+        if let Some(had) = had {
+            self.copies(had, placement).await?;
+            return Ok(true);
+        }
         let live = self.opens().await?;
         let asked = SessionMoveParams {
             session_id: live.id,
@@ -461,18 +555,38 @@ impl Seat {
         let moved = live.driving.call(method::SESSION_MOVE, &asked);
         let moved: SessionMoveResult = moved.await?;
         if moved.renamed {
+            let talk = self.talk()?;
             let mut state = lock(&self.state);
             if let Some(was) = state.ident.take() {
-                state.from = From::Kept(Kept {
-                    harness: self.plan.harness.clone(),
-                    at: said(&self.talk()?.sessions().join(&self.plan.harness)),
-                    id: was.clone(),
-                });
+                state.from = From::Kept(self.kept(talk.sessions(), was.clone()));
+                state.copies.clone_from(&was);
                 state.parent = was;
             }
             state.holder = None;
         }
         Ok(moved.renamed)
+    }
+
+    /// Has a conversation whose process is lost go on somewhere else, in a copy: its session, gone
+    /// on with in its place, has had no turn that could be moved. Refused, it stays where it is.
+    async fn copies(&self, had: String, placement: &Placement) -> Result<(), Failure> {
+        let _opening = self.opening.lock().await;
+        self.leaves().await;
+        self.close().await;
+        let talk = self.talk()?;
+        let kept = self.kept(talk.sessions(), had.clone());
+        let from = GoesOn {
+            carry_on: Some(kept.clone()),
+            ..GoesOn::default()
+        };
+        let opened = self.begins(&talk, placement.clone(), Some(from)).await;
+        opened.map_err(|why| Failure { lost: None, ..why })?;
+        let mut state = lock(&self.state);
+        // Its driver may have named the copy already.
+        if state.ident.take_if(|one| *one == had).is_some() {
+            (state.from, state.parent, state.holder) = (From::Kept(kept), had, None);
+        }
+        Ok(())
     }
 
     /// Has it go on from nothing, as a conversation that never was.
@@ -482,6 +596,8 @@ impl Seat {
         state.ident = None;
         state.holder = None;
         state.parent.clear();
+        state.copies.clear();
+        state.landed = false;
     }
 
     /// Ends its session. The conversation can still be gone on from.
@@ -520,16 +636,16 @@ impl Route for Seat {
             ..SessionLine::default()
         };
         let (known, parent) = {
-            let state = lock(&self.state);
+            let mut state = lock(&self.state);
             let known = state.ident.as_ref() == Some(&line.ident);
             let same = line.holder.is_none() || state.holder == line.holder;
             // What it goes on from was written down where it was had.
             if known && same || state.ident.is_none() && state.parent == line.ident {
+                state.named |= known;
                 return Ok(());
             }
-            // Named again, it is a copy of what it was called.
-            let parent = state.ident.as_ref().unwrap_or(&state.parent);
-            (known, if known { &state.parent } else { parent }.clone())
+            let parent = if known { &state.parent } else { &state.copies };
+            (known, parent.clone())
         };
         let line = SessionLine { parent, ..line };
         let written = if known {
