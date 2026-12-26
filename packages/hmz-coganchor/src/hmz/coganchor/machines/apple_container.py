@@ -36,6 +36,7 @@ from hmz.coganchor.paths import path_spellings
 from hmz.coganchor.places import ISOLATED, MANAGED, REMOTE
 from hmz.coganchor.transport import APPLE, Target, idling
 
+from . import asking
 from .base import MachineBase, MachineConfig
 from .docker import CPUS, MEMORY, Allocation
 
@@ -164,7 +165,7 @@ def allocations(
     Raises:
       OSError: If the containers could not be listed, or were not in time.
     """
-    listed = _asked([CONTAINER, "list", "--format", "json"], seconds)
+    listed = asking.run([CONTAINER, "list", "--format", "json"], seconds)
     found: object = None
     if listed.returncode == 0:
         with contextlib.suppress(ValueError):
@@ -250,7 +251,7 @@ def status(seconds: float | None = None) -> dict[str, Any]:
       OSError: If there is no `container` here, it could not be asked or did not answer in
         time, or it is not running -- in its own words.
     """
-    said = _asked([CONTAINER, "system", "status", "--format", "json"], seconds)
+    said = asking.run([CONTAINER, "system", "status", "--format", "json"], seconds)
     told: object = None
     with contextlib.suppress(ValueError):
         told = json.loads(said.stdout) if said.stdout.strip() else None
@@ -284,25 +285,23 @@ def capacity(said: Mapping[str, Any]) -> tuple[float, int]:
     )
 
 
-def _asked(argv: list[str], seconds: float | None) -> subprocess.CompletedProcess[str]:
-    """Runs one question for `container`, with nothing on its stdin, for so long at most.
+#: What `container` says of one it has not got.
+_MISSING = ("not found", "notfound", "do not exist", "does not exist")
 
-    Raises:
-      OSError: If it could not be run, or did not answer in time.
+
+def deleted(name: str, seconds: float | None, **more: Any) -> str | None:
+    """Removes a container.
+
+    Args:
+      name: Its name, or its id.
+      seconds: How long that may take, or None for as long as it does.
+      more: What else :func:`subprocess.run` takes.
+
+    Returns:
+      None where it is down, or why it may still be up.
     """
-    try:
-        return subprocess.run(
-            argv,
-            capture_output=True,
-            text=True,
-            stdin=subprocess.DEVNULL,
-            timeout=seconds,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as error:
-        raise OSError(
-            errno.ETIMEDOUT, f"{argv[0]} did not answer within {seconds:g}s"
-        ) from error
+    argv = [CONTAINER, "delete", "--force", name]
+    return asking.removed(argv, seconds, _MISSING, **more)
 
 
 def mounted(workspace: str) -> list[str]:
@@ -335,6 +334,8 @@ class AppleContainer(MachineBase):
         """
         super().__init__(config)
         self._mirror: tempfile.TemporaryDirectory[str] | None = None
+        #: The container `stop` could not remove, until it can.
+        self._left = ""
 
     def start(self) -> AnchorConfig:
         """Starts the container and asks it what it is holding.
@@ -433,22 +434,26 @@ class AppleContainer(MachineBase):
             raise
         return anchor
 
-    def stop(self) -> None:
-        """Removes the container and the mirror, leaving the workspace as the turns left it."""
+    def stop(self) -> str | None:
+        """Removes the container and the mirror, leaving the workspace as the turns left it.
+
+        Returns:
+          None, or why the container may still be up.
+        """
         if self._mirror is None:
-            return
-        try:
-            made = Path(self._made()).read_text().strip()
-        except OSError:
-            made = ""  # `container` never got as far as making one
-        if made:
-            subprocess.run(
-                [CONTAINER, "delete", "--force", made],
-                capture_output=True,
-                stdin=subprocess.DEVNULL,
-                check=False,
-            )
+            return None
+        made = self._left
+        with contextlib.suppress(OSError):  # none was made
+            made = made or Path(self._made()).read_text().strip()
         self._mirror.cleanup()
+        if not made:
+            return None
+        # Kept before it is asked: nothing else holds its id once the mirror is gone.
+        self._left = made
+        why = deleted(made, None)
+        if why is None:
+            self._left = ""
+        return why
 
     def _made(self) -> str:
         """Where `container` says which container it made, beside the mirror it is named for."""

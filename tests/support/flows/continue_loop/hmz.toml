@@ -9,5 +9,6 @@ url = "git+https://github.com/humanfia/flows#continue_loop"
 command = ["hmz-flowrt-worker", "--package", "."]
 
 [entries.continue_loop]
+function = "__init__:continue_loop"
 name = "Continue loop"
 description = "Send the task once, then keep nudging \"continue\" until the budget is spent."

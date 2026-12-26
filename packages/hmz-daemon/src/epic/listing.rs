@@ -1,6 +1,7 @@
 //! Which epics and chats this machine keeps, and which of them a search, a run picking one up or
 //! a start of a name finds.
 
+use std::fs::Metadata;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
@@ -64,6 +65,34 @@ fn holding(kept: &[PathBuf], record: &str) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = all.filter(|one| one.join(record).is_file()).collect();
     found.sort_by_cached_key(|one| name_of(one));
     found
+}
+
+/// The directory of every epic and chat of a workspace with what is known of its record's file,
+/// or what cannot be looked at, and why. One with no record is passed over.
+pub(super) fn every_record(
+    places: &Places,
+    workspace: &Path,
+) -> Vec<Result<(PathBuf, Metadata), (PathBuf, io::Error)>> {
+    let here = resolved(workspace);
+    let mut all = Vec::new();
+    for (kept, record) in [(places.epics_dir(), JOURNAL), (places.chats_dir(), CHATTED)] {
+        let kept = under(&kept, Path::new(&here));
+        match within(&kept) {
+            Ok(there) => all.extend(there.into_iter().map(|one| {
+                let at = one.join(record);
+                let about = std::fs::metadata(&at);
+                about.map(|about| (one, about)).map_err(|why| (at, why))
+            })),
+            Err(why) => all.push(Err((kept, why))),
+        }
+    }
+    let none =
+        |why: &io::Error| matches!(why.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory);
+    all.retain(|one| match one {
+        Ok((_, about)) => about.is_file(),
+        Err((_, why)) => !none(why),
+    });
+    all
 }
 
 /// The epic of a plain name, or the `chat`, of whichever workspace. None for none, and an error
