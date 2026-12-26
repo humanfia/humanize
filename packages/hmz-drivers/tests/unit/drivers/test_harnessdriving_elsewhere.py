@@ -10,7 +10,7 @@ import json
 import signal
 import threading
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -972,7 +972,7 @@ def test_a_lost_conversation_is_forked_before_its_next_turn(
     """REQ-HRNDRV-028, REQ-HRNDRV-017: wherever its CLI runs."""
     del asking
     session = host.opens(SHADOW, asked, **lost_there)
-    session.conversation.said = ["papaya"]  # what its CLI there has of it
+    cast("Any", session.conversation).said = ["papaya"]  # what its CLI there has of it
 
     fork = host.opens(
         SHADOW, asked, sessions=lost_there["sessions"], forked=session.origin()
@@ -994,7 +994,7 @@ def test_a_lost_conversation_moves_before_its_next_turn(
     del asking
     session = host.opens(SHADOW, asked, **lost_there)
     was = runs(session)
-    session.conversation.said = ["papaya"]
+    cast("Any", session.conversation).said = ["papaya"]
 
     # Its harness stays where it ran.
     other = GPU if asked is ENV else ENV
