@@ -2,6 +2,7 @@
 //! `protocol/harnessdriver/openrpc.json` states it.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -9,9 +10,9 @@ use async_trait::async_trait;
 use hmz_wire::blob::{Blobs, names};
 use hmz_wire::harness::{
     BlobCloseParams, BlobCreateParams, BlobCreateResult, BlobReadParams, BlobReadResult,
-    BlobWriteParams, Charge, DriverHelloParams, DriverHelloResult, DriverInfo, ErrorData,
-    ErrorKind, Event, HookInvokeParams, Owner, Protocol, SessionRecordParams, ToolInvokeParams,
-    ToolInvokeResult, Verdict, method,
+    BlobWriteParams, Charge, DriverHelloParams, DriverHelloResult, ErrorData, ErrorKind, Event,
+    HookInvokeParams, Owner, Protocol, SessionRecordParams, ToolInvokeParams, ToolInvokeResult,
+    Verdict, method,
 };
 use hmz_wire::line::{self, longest};
 use hmz_wire::peer::{CallError, Pending};
@@ -21,6 +22,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
+use crate::lifecycle::logs;
 use crate::plugins::{DiscoveredPlugin, Process};
 use crate::seam::Failure;
 use crate::session::lock;
@@ -58,6 +60,17 @@ fn dumps(value: &Value) -> String {
 fn read<T: DeserializeOwned>(params: Map<String, Value>) -> Result<T, Fault> {
     let read = serde_json::from_value(Value::Object(params));
     read.map_err(|why| ErrorKind::InvalidParams.fault(why.to_string()))
+}
+
+/// As [`read`], for what goes into the log where it does not fit: that says where, and nothing of
+/// what is there, which may be a person's own words or an agent's.
+fn fitting<T: DeserializeOwned>(params: Map<String, Value>) -> Result<T, Fault> {
+    let params = Value::Object(params);
+    T::deserialize(&params).map_err(|_| {
+        let again = serde_json::from_str::<T>(&params.to_string());
+        let column = again.err().map_or(0, |why| why.column());
+        ErrorKind::InvalidParams.fault(format!("it does not fit its shape at column {column}"))
+    })
 }
 
 impl Owning {
@@ -114,14 +127,17 @@ impl Owning {
             let route = self.route(&call.params)?;
             let params = std::mem::take(&mut call.params);
             match call.method.as_str() {
-                method::TURN_EVENT => route.said(read(params)?),
-                method::TURN_USAGE => route.charged(read(params)?),
+                method::TURN_EVENT => route.said(fitting(params)?),
+                method::TURN_USAGE => route.charged(fitting(params)?),
                 _ => return Err(ErrorKind::MethodNotFound.fault("There is no such notification.")),
             }
             Ok(())
         });
         if let Err(why) = taken {
-            eprintln!("hmz-daemon: a driver's {} was dropped: {why}", call.method);
+            logs(format_args!(
+                "a driver's {} was dropped: {why}",
+                call.method
+            ));
         }
     }
 
@@ -217,12 +233,17 @@ pub struct Driving {
     process: Process,
     blobs: Arc<Blobs>,
     routes: Arc<Routes>,
-    info: tokio::sync::OnceCell<DriverInfo>,
+    /// Whether it said hello.
+    greeted: AtomicBool,
 }
 
 impl Drop for Driving {
-    /// Ends the process with the last who used it: nobody else closes its standard input.
+    /// Ends the process with the last who used it: nobody else closes its standard input. One that
+    /// said no hello has nothing to end, and nobody left to see that it goes.
     fn drop(&mut self) {
+        if !self.greeted.load(Ordering::SeqCst) {
+            self.process.kill();
+        }
         self.process.peer.close();
     }
 }
@@ -236,13 +257,19 @@ impl Driving {
             blobs: blobs.clone(),
             routes: routes.clone(),
         };
-        let process = Process::start(plugin, Arc::new(owning))
-            .map_err(|why| Failure::new(ErrorKind::HarnessUnrecoverable.as_str(), why))?;
+        let process = Process::start(plugin, Arc::new(owning)).map_err(|one| {
+            let kind = if one.passes {
+                ErrorKind::HarnessDropped
+            } else {
+                ErrorKind::HarnessUnrecoverable
+            };
+            Failure::new(kind.as_str(), one.why)
+        })?;
         let driving = Self {
             process,
             blobs,
             routes,
-            info: tokio::sync::OnceCell::new(),
+            greeted: AtomicBool::new(false),
         };
         let plugin = serde_json::from_value(Process::plugin(plugin));
         let hello = DriverHelloParams {
@@ -252,19 +279,15 @@ impl Driving {
         };
         let hello = driving.call::<DriverHelloResult>(method::DRIVER_HELLO, &hello);
         match tokio::time::timeout(HELLO, hello).await {
-            Ok(said) => said.map(|_| driving),
+            Ok(said) => said.map(|_| {
+                driving.greeted.store(true, Ordering::SeqCst);
+                driving
+            }),
             Err(_) => {
-                driving.process.kill();
                 let why = format!("The driver {} did not say hello.", driving.process.id);
                 Err(Failure::new(ErrorKind::HarnessDropped.as_str(), why))
             }
         }
-    }
-
-    /// What the driver says it is, asked once.
-    pub async fn info(&self) -> Result<&DriverInfo, Failure> {
-        let asks = async || self.call(method::DRIVER_INFO, &json!({})).await;
-        self.info.get_or_try_init(asks).await
     }
 
     pub fn is_closed(&self) -> bool {
@@ -272,11 +295,15 @@ impl Driving {
     }
 
     pub async fn close(&self) {
-        self.process.close().await;
+        self.process.close_within(Process::ENDING).await;
     }
 
-    pub fn kill(&self) {
-        self.process.kill();
+    /// Ends a process that does not do as it is asked, and waits for that: nothing more is asked of
+    /// it. The programs it runs are each in a session of their own and outlive it where it is
+    /// killed, so it is left the whole time any process is to end them itself.
+    pub async fn ends(&self) {
+        self.process.peer.close();
+        self.process.close().await;
     }
 
     /// Has what the driver says of a session reach it, for as long as there is anybody to.
@@ -373,4 +400,24 @@ impl Asked {
 fn broken(of: &str, why: &dyn std::fmt::Display) -> Failure {
     let why = format!("The driver's {of} is not as its contract states: {why}.");
     Failure::new(ErrorKind::HarnessUnrecoverable.as_str(), why)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a driver tells is a person's own words and an agent's: where it does not fit, what
+    /// is wrong with it is said by its place, and none of it.
+    #[test]
+    fn what_does_not_fit_is_not_said() {
+        let said = json!({"session_id": "s", "seq": "the secret prompt"});
+        let Value::Object(said) = said else {
+            unreachable!()
+        };
+        let Err(why) = fitting::<Charge>(said) else {
+            panic!("it fits");
+        };
+        let why = why.to_string();
+        assert!(!why.contains("secret") && why.contains("column"), "{why}");
+    }
 }

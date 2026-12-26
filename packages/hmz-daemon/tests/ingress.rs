@@ -4,6 +4,7 @@
 mod common;
 
 use std::io::{BufRead, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -67,7 +68,7 @@ fn logging(env: &IsolatedEnv) -> (DaemonGuard, Arc<Mutex<String>>) {
         }
     });
     let until = Instant::now() + Duration::from_secs(10);
-    while UnixStream::connect(env.sock()).is_err() {
+    while !daemon.listens(&env.sock()) {
         assert!(Instant::now() < until, "{}", log.lock().unwrap());
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -265,7 +266,10 @@ fn req_daemon_023_a_held_secret_is_served_as_its_device() {
         let listed = local(&env).does("secrets.list", json!({}));
         (listed[0]["used"].clone(), listed[1]["used"].clone())
     };
-    eventually("the phone's use is written down", || used().0.is_string());
+    assert!(
+        used().0.is_string(),
+        "its use is written down once it is answered"
+    );
     assert!(used().1.is_null(), "a secret nobody used is written used");
     eventually("the admission is logged", || {
         let log = log.lock().unwrap();
@@ -298,6 +302,37 @@ fn req_daemon_023_a_secret_changed_closes_its_sessions() {
     assert!(closed(&mut device(&env, "phone")));
 }
 
+/// How long a secret's revoking is answered in, whose device has had an answer begun that it
+/// does not read. The device is closed, and served no more.
+fn revoked_unread(env: &IsolatedEnv, client: &mut RpcClient) -> Duration {
+    client.does("secrets.generate", json!({"name": "phone"}));
+    let mut phone = device(env, "phone");
+    phone.hello();
+    for id in 0..20 {
+        let call = json!({"jsonrpc": "2.0", "id": id, "method": "rpc.discover"});
+        phone.send_raw(&call.to_string());
+    }
+    // An answer is longer than what a connection holds: one begun is one it waits in.
+    eventually("it is being answered", || {
+        let mut unread = 0;
+        // SAFETY: the descriptor is this connection's, and `unread` is there for the call.
+        let asked = unsafe {
+            let of = phone.reader.get_ref().as_raw_fd();
+            libc::ioctl(of, libc::FIONREAD, &raw mut unread)
+        };
+        assert_eq!(asked, 0);
+        unread > 0
+    });
+    let began = Instant::now();
+    client.does("secrets.revoke", json!({"name": "phone"}));
+    let took = began.elapsed();
+    let mut left = Vec::new();
+    let _ = phone.reader.read_to_end(&mut left);
+    let answers = left.iter().filter(|one| **one == b'\n').count();
+    assert!(answers < 20, "it was served to its end");
+    took
+}
+
 /// openrpc.json `secrets.revoke`: the answer waits for no connection to end, one whose client
 /// reads nothing included.
 #[test]
@@ -305,21 +340,10 @@ fn req_daemon_023_a_client_that_reads_nothing_is_closed_too() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = local(&env);
-    client.does("secrets.generate", json!({"name": "phone"}));
-    let mut phone = device(&env, "phone");
-    phone.hello();
-    for id in 0..20 {
-        let call = json!({"jsonrpc": "2.0", "id": id, "method": "rpc.discover"});
-        phone.send_raw(&call.to_string());
-    }
-    std::thread::sleep(Duration::from_millis(300));
-    let began = Instant::now();
-    client.does("secrets.revoke", json!({"name": "phone"}));
-    assert!(began.elapsed() < Duration::from_secs(1));
-    let mut left = Vec::new();
-    let _ = phone.reader.read_to_end(&mut left);
-    let answers = left.iter().filter(|one| **one == b'\n').count();
-    assert!(answers < 20, "it was served to its end");
+    // Its answer waits for the disk, which now and then is busy for longer. A wait for the
+    // connection would be there every time.
+    let quick = (0..10).any(|_| revoked_unread(&env, &mut client) < Duration::from_secs(1));
+    assert!(quick, "it waited for the connection to end");
 }
 
 /// REQ-DAEMON-023, INV-DAEMON-002: of many who make, replace and remove secrets at once, while

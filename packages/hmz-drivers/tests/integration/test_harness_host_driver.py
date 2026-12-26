@@ -111,6 +111,31 @@ def test_what_will_not_load_says_why_and_is_tried_again_once_changed(
     assert not list(package.rglob("__pycache__"))
 
 
+@pytest.mark.parametrize(
+    ("modules", "here"),
+    [(("json", "tomllib"), True), (("json", "nowhere_at_all"), False)],
+)
+def test_a_harness_is_installed_where_every_module_it_needs_is(
+    work: Path, modules: tuple[str, ...], here: bool
+) -> None:
+    """openrpc.json `install.check`."""
+    package = work.parent / "package"
+    shutil.copytree(SCRIPTED, package)
+    source = package / "scripted.py"
+    needs = (
+        "\n\nfrom hmz.harnessdrivers import Installing\n"
+        "Scripted.installing = lambda self: "
+        f"Installing(modules={modules!r}, missing='It is not all here')\n"
+    )
+    source.write_text(source.read_text(encoding="utf-8") + needs)
+    with Owner(package) as owner:
+        assert owner.call("install.check", workspace=str(work)) == {
+            "installed": here,
+            "missing": "" if here else "It is not all here",
+            "ready": here,
+        }
+
+
 # ------------------------------------------------------------------------------ admission
 
 
@@ -130,12 +155,21 @@ def test_an_agent_is_checked_with_no_session_and_no_prompt(work: Path) -> None:
         listed = [{"name": "vague", "efforts": ["high"]}]
         somebody = checking(agent=agent(harness="somebody"))
         assert owner.refused("agent.check", **somebody).kind == "InvalidParams"
-        for wrong in (
-            {"effort": "ludicrous"},
-            {"model": "vague", "offered": listed, "effort": "low"},
+        at_work = {"cli": "scripted", "name": "work"}
+        for wrong, spelled in (
+            ({"effort": "ludicrous"}, "scripted/counted-one:ludicrous"),
+            (
+                {"effort": "ludicrous", "account": at_work},
+                "scripted@work/counted-one:ludicrous",
+            ),
+            (
+                {"model": "vague", "offered": listed, "effort": "low"},
+                "scripted/vague:low",
+            ),
         ):
             why = owner.refused("agent.check", **checking(agent=agent(**wrong)))
             assert why.kind == "HarnessUnrecoverable"
+            assert why.message.startswith(f"worker={spelled}: ")
         assert not owner.of("turn.event")
 
 
@@ -155,6 +189,23 @@ def test_a_grant_nothing_here_could_hold(work: Path) -> None:
         assert "nothing here fences" in said["unheld"]
         unasked = {**asked, "probe": False}
         assert owner.call("agent.check", **unasked)["unheld"] == ""
+
+
+def test_an_agent_is_held_as_it_is_placed_whatever_takes_its_turn(work: Path) -> None:
+    """REQ-HRNDRV-020: its owner says whether its turns may land on another machine."""
+    del work
+    model = agent(harness="litellm", model="openai/gpt-5", effort="")
+    grant = {"preset": "workspace-write", "network": False}
+    asked = checking(agent=model, permission=grant)
+    with Owner(BUILTIN / "litellm") as owner:
+
+        def holder(**over: bool) -> str:
+            said = owner.call("agent.check", **{**asked, **over})
+            return said["prediction"]["holder"]
+
+        assert holder() == "native"
+        assert holder(elsewhere=True) == "placement"
+        assert holder(elsewhere=True, fenceless=True) == "native"
 
 
 def test_an_account_is_never_said_back(work: Path) -> None:

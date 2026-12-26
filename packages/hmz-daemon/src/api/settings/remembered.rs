@@ -212,3 +212,25 @@ impl SetUp {
         flows.insert(flow.to_owned(), Value::Object(kept));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_no_text_is_no_agent() {
+        let known = |name: &str| name == "claude";
+        let agents =
+            |given: Value| shown(&json!({"agents": {"a": given}}), &known)["agents"].clone();
+        assert_eq!(agents(json!("claude/m")), json!({"a": "claude/m:auto"}));
+        for given in [
+            json!(null),
+            json!(1),
+            json!({"b": 1}),
+            json!([1]),
+            json!([null]),
+        ] {
+            assert_eq!(agents(given.clone()), json!({}), "{given}");
+        }
+    }
+}

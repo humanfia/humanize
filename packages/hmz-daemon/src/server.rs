@@ -13,6 +13,8 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use crate::api::{BEGUN, DaemonApp};
+use crate::flow::Workers;
+use crate::going::Going;
 use crate::ingress;
 use crate::lifecycle::{self, Idle, Log, signals};
 use crate::places::{FileLock, Places, atomic_write, reached};
@@ -22,6 +24,9 @@ use crate::store::secrets;
 
 /// How long a socket that gives no connection, as for want of descriptors, is let be.
 pub const TICK: Duration = Duration::from_millis(100);
+
+/// How long the calls still being carried out as the daemon stops are given to be given up.
+const STOPPING: Duration = Duration::from_secs(5);
 
 /// Serves this machine until it is told to stop, or, where not `kept`, until nobody is left, and
 /// gives the status to end with. `ready` is called once it listens and has taken on the runners
@@ -101,7 +106,13 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
     // The sessions first: a client is to lose its connection, and come back to what it was
     // attached to, not to hear that its host has gone.
     app.sessions.closes();
+    app.part::<crate::aichan::Links>().closes();
     app.hosts.release_all();
+    // What a call runs ends with it, and what it was making is taken away. The worker of a flow is
+    // given longer, which nothing would end once this is gone.
+    let (workers, going) = (app.part::<Workers>(), app.part::<Going>());
+    going.stops();
+    let _ = tokio::join!(workers.end(), tokio::time::timeout(STOPPING, going.ended()));
     let _ = tokio::task::spawn_blocking(move || app.part::<Log>().closes()).await;
     Ok(status)
 }

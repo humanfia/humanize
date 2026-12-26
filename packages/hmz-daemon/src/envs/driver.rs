@@ -12,7 +12,7 @@ use serde_json::json;
 use super::holds::{self, Claim};
 use super::machine::{self, Machine, Running, script, text};
 use super::trouble::{error, kind, leads_out, unavailable};
-use super::work::{Work, Works};
+use super::work::{Begun, Work, Works};
 use super::{names, paths, scripts, words};
 use crate::seam::Failure;
 use crate::seam::env::{Command, Entry, EntryKind, EnvDriver, Hardware, Placement, Pty, Ran};
@@ -54,20 +54,22 @@ pub struct Env {
     root: bool,
     /// The commands and the terminals of this one alone.
     works: Arc<Works>,
+    /// What is being done for this one, last, and for each it is derived from.
+    asked: Vec<Arc<Works>>,
     /// Whether the workdir was there when it was last looked for.
     seen: Mutex<Option<bool>>,
 }
 
 impl Env {
     pub fn new(machine: Arc<dyn Machine>, workdir: String, seen: Option<bool>) -> Arc<Self> {
-        Self::make(machine, workdir, None, true, seen)
+        Self::make(machine, workdir, None, &[], seen)
     }
 
     fn make(
         machine: Arc<dyn Machine>,
         workdir: String,
         workspace: Option<String>,
-        root: bool,
+        above: &[Arc<Works>],
         seen: Option<bool>,
     ) -> Arc<Self> {
         Arc::new(Self {
@@ -75,14 +77,16 @@ impl Env {
             own: workspace.is_none(),
             workspace: workspace.unwrap_or_else(|| workdir.clone()),
             workdir,
-            root,
+            root: above.is_empty(),
             works: Arc::default(),
+            asked: above.iter().cloned().chain([Arc::default()]).collect(),
             seen: Mutex::new(seen),
         })
     }
 
     fn derived(&self, workdir: String, workspace: Option<String>) -> Arc<dyn EnvDriver> {
-        Self::make(self.machine.clone(), workdir, workspace, false, Some(true))
+        let machine = self.machine.clone();
+        Self::make(machine, workdir, workspace, &self.asked, Some(true))
     }
 
     /// The machine, while it may still be asked for something.
@@ -91,6 +95,25 @@ impl Env {
             return Err(self.closed());
         }
         Ok(&self.machine)
+    }
+
+    /// The machine, once what was given up here, or where this is derived from, is dead: whoever
+    /// gives up a command and goes on finds it gone, as where giving up is waiting for that. Not
+    /// what was given up in another environment of the machine, which holds up nobody here.
+    async fn ready(&self) -> Result<&Arc<dyn Machine>, Failure> {
+        self.open()?;
+        for one in &self.asked {
+            one.buries().await;
+        }
+        self.open()
+    }
+
+    /// Begins something done for this one, which its closing ends where it `ends` with it.
+    fn begins(&self, ends: bool) -> Begun {
+        let own = ends.then_some(&self.works);
+        self.machine
+            .shared()
+            .begins(self.asked.last().into_iter().chain(own))
     }
 
     fn closed(&self) -> Failure {
@@ -154,10 +177,10 @@ impl Env {
 
     /// Runs one of the scripts over the worktree the workdir is in, for what it printed.
     async fn git(&self, git: &str, given: &str, doing: &str) -> Result<String, Failure> {
-        let machine = self.open()?.clone();
+        let machine = self.ready().await?.clone();
         let cwd = machine.absolute(&self.workdir).await?;
         let argv = script(git, &[given]);
-        let begun = machine.shared().begins(None);
+        let begun = self.begins(false);
         let ran =
             begun.does(|work| async move { machine::runs(&*machine, &work, &argv, &cwd).await });
         let (status, out, err) = ran.await?;
@@ -297,11 +320,11 @@ impl EnvDriver for Env {
             return Err(Failure::new(kind::VALUE, why));
         }
         sound(&argv, env)?;
-        let machine = self.open()?.clone();
+        let machine = self.ready().await?.clone();
         let cwd = machine.absolute(&self.workdir).await?;
         let (env, workdir) = (env.to_vec(), self.workdir.clone());
         let limit = limit.filter(|one| !one.is_zero());
-        let begun = machine.shared().begins(Some(&self.works));
+        let begun = self.begins(true);
         let ran = begun.does(|work| async move {
             let running = machine::starts(&*machine, &work, &argv, &cwd, &env, &shown).await?;
             waited(&work, &*running, &shown, &workdir, limit).await
@@ -316,19 +339,19 @@ impl EnvDriver for Env {
     }
 
     async fn read(&self, path: &str) -> Result<Vec<u8>, Failure> {
-        let machine = self.open()?;
+        let machine = self.ready().await?;
         let (at, beneath) = self.beneath(machine, path, "read").await?;
         machine.read(&at, beneath.as_deref()).await
     }
 
     async fn write(&self, path: &str, data: &[u8]) -> Result<(), Failure> {
-        let machine = self.open()?;
+        let machine = self.ready().await?;
         let (at, beneath) = self.beneath(machine, path, "write").await?;
         machine.write(&at, data.to_vec(), beneath.as_deref()).await
     }
 
     async fn list(&self, path: &str) -> Result<Vec<Entry>, Failure> {
-        let machine = self.open()?;
+        let machine = self.ready().await?;
         let mut held = machine.list(&self.at(machine, path).await?).await?;
         held.sort_by(|one, other| {
             let file = |entry: &Entry| entry.kind != EntryKind::Dir;
@@ -338,17 +361,17 @@ impl EnvDriver for Env {
     }
 
     async fn stat(&self, path: &str) -> Result<Entry, Failure> {
-        let machine = self.open()?;
+        let machine = self.ready().await?;
         machine.stat(&self.at(machine, path).await?).await
     }
 
     async fn mkdir(&self, path: &str) -> Result<(), Failure> {
-        let machine = self.open()?;
+        let machine = self.ready().await?;
         machine.mkdir(&self.at(machine, path).await?, None).await
     }
 
     async fn rename(&self, path: &str, to: &str) -> Result<(), Failure> {
-        let machine = self.open()?;
+        let machine = self.ready().await?;
         let source = self.at(machine, path).await?;
         let target = self.at(machine, to).await?;
         machine.stat(&source).await?;
@@ -372,7 +395,7 @@ impl EnvDriver for Env {
     }
 
     async fn remove(&self, path: &str) -> Result<(), Failure> {
-        let machine = self.open()?;
+        let machine = self.ready().await?;
         let target = paths::normal(&self.at(machine, path).await?);
         let workdir = paths::normal(&machine.absolute(&self.workdir).await?);
         if paths::is_under(&workdir, &target) {
@@ -381,7 +404,7 @@ impl EnvDriver for Env {
             return Err(error(why));
         }
         machine.stat(&target).await?;
-        let (machine, begun) = (machine.clone(), machine.shared().begins(None));
+        let (machine, begun) = (machine.clone(), self.begins(false));
         let done = begun.does(|work| async move { machine.remove(&work, &target).await });
         done.await
     }
@@ -402,11 +425,11 @@ impl EnvDriver for Env {
             return Err(Failure::new(kind::VALUE, why));
         }
         sound(&argv, &[])?;
-        let machine = self.open()?.clone();
+        let machine = self.ready().await?.clone();
         let cwd = machine.absolute(&self.workdir).await?;
         // Killed with this environment and with its machine until it ends, and where whoever opens
         // it is gone before it is theirs.
-        let begun = machine.shared().begins(Some(&self.works));
+        let begun = self.begins(true);
         let given_up = begun.given_up();
         let (ready, opened) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
@@ -439,7 +462,7 @@ impl EnvDriver for Env {
             return Err(Failure::new(kind::VALUE, why));
         }
         let workdir = paths::join(&self.workdir, &under);
-        let machine = self.open()?;
+        let machine = self.ready().await?;
         let at = paths::normal(&machine.absolute(&workdir).await?);
         let workspace = paths::normal(&machine.absolute(&self.workspace).await?);
         machine.mkdir(&at, Some(&workspace)).await?;
@@ -457,14 +480,14 @@ impl EnvDriver for Env {
             let why = format!("{} is not a ref to check out", words::repr(named));
             return Err(Failure::new(kind::WORKTREE, why));
         }
-        let machine = self.open()?.clone();
+        let machine = self.ready().await?.clone();
         let source = machine.absolute(&self.workdir).await?;
         let target = match dir {
             None => names::worktree_dir(&machine.state().await?, &source, git_ref),
             Some(dir) => paths::normal(&self.at(&machine, dir).await?),
         };
         let (at, git_ref) = (target.clone(), git_ref.map(str::to_owned));
-        let added = machine.shared().begins(None).does(|work| async move {
+        let added = self.begins(false).does(|work| async move {
             machine::adds_worktree(&*machine, &work, &source, &at, git_ref.as_deref()).await
         });
         added.await?;
@@ -472,7 +495,7 @@ impl EnvDriver for Env {
     }
 
     async fn temp_clone(&self, id: &str, holder: &str) -> Result<Arc<dyn EnvDriver>, Failure> {
-        let machine = self.open()?.clone();
+        let machine = self.ready().await?.clone();
         let source = machine.absolute(&self.workdir).await?;
         let target = names::clone_dir(&machine.state().await?, &source, id);
         if paths::is_under(&target, &source) {
@@ -491,7 +514,7 @@ impl EnvDriver for Env {
             return Ok(self.derived(target, None));
         }
         let (at, holder) = (target.clone(), holder.to_owned());
-        let made = machine.shared().begins(None).does(|work| async move {
+        let made = self.begins(false).does(|work| async move {
             let turn = turn;
             let claim = machine.claim(&at).await?;
             holds::takes(&key, &holder, machine.shared(), claim);
@@ -506,13 +529,13 @@ impl EnvDriver for Env {
     }
 
     async fn destroy_temp_clone(&self, id: &str) -> Result<(), Failure> {
-        let machine = self.open()?.clone();
+        let machine = self.ready().await?.clone();
         let source = machine.absolute(&self.workdir).await?;
         let target = names::clone_dir(&machine.state().await?, &source, id);
         let key = (machine.identity(), target.clone());
         let turn = holds::turn(&key).await;
         self.open()?;
-        let done = machine.shared().begins(None).does(|work| async move {
+        let done = self.begins(false).does(|work| async move {
             let _turn = turn;
             let claim: Option<Claim> = match holds::drops(&key) {
                 Some(claim) => claim,
@@ -534,14 +557,17 @@ impl EnvDriver for Env {
     }
 
     async fn scratch(&self, id: &str) -> Result<Arc<dyn EnvDriver>, Failure> {
-        let machine = self.open()?.clone();
+        let machine = self.ready().await?.clone();
         let source = machine.absolute(&self.workdir).await?;
         let target = names::scratch_dir(&machine.state().await?, &source, id);
         let turn = holds::turn(&(machine.identity(), target.clone())).await;
         self.open()?;
         let at = target.clone();
-        let made = machine.shared().begins(None).does(|work| async move {
+        let made = self.begins(false).does(|work| async move {
             let _turn = turn;
+            // Reached first, which may take long and is not to be waited for once it is given up.
+            work.while_wanted(machine.state()).await?;
+            work.goes_on()?;
             work.while_open(machine.mkdir(&at, None)).await
         });
         let made = made.await;
@@ -550,13 +576,13 @@ impl EnvDriver for Env {
     }
 
     async fn destroy_scratch(&self, id: &str) -> Result<(), Failure> {
-        let machine = self.open()?.clone();
+        let machine = self.ready().await?.clone();
         let source = machine.absolute(&self.workdir).await?;
         let target = names::scratch_dir(&machine.state().await?, &source, id);
         let turn = holds::turn(&(machine.identity(), target.clone())).await;
         self.open()?;
         let at = target.clone();
-        let done = machine.shared().begins(None).does(|work| async move {
+        let done = self.begins(false).does(|work| async move {
             let _turn = turn;
             machine.remove(&work, &at).await
         });

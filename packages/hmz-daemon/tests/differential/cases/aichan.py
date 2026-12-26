@@ -1,0 +1,193 @@
+"""`aichan.*`: conversations with Ai-chan, and what one cannot be."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from typing import TYPE_CHECKING, Any
+
+from records import Record, began
+from sides import REPO
+
+from . import case
+from .chat import AGENT, ended, listens, waits, written
+
+if TYPE_CHECKING:
+    from sides import Session, Side
+
+#: A harness of the tests' own, which bubblewrap holds, as it does every one that she runs on.
+NOUS = "scripted/small:high"
+OURS, THEIRS = "20260102T000000.000Z-aaaaaa", "20260103T000000.000Z-bbbbbb"
+CHAT = "20260104T000000.000Z"
+
+
+@case()
+def refused(on: Side) -> None:
+    client = on.start()
+    where = str(on.project)
+    client.call("aichan.list")
+    client.call("aichan.create", scope="daemon", task="")
+    client.call("aichan.create", scope="nope", task="hi")
+    client.call("aichan.create", scope="workspace", task="hi")
+    client.call("aichan.create", scope="workspace", workspace="nowhere", task="hi")
+    client.call("aichan.create", scope="epic", task="hi")
+    client.call("aichan.create", scope="epic", workspace=where, epic="nope", task="hi")
+    client.call("aichan.create", scope="daemon", epic="nope", task="hi")
+    client.call("aichan.create", scope="daemon", preset="root", task="hi")
+    of = {"scope": "workspace", "nous": AGENT}
+    client.call("aichan.create", **of, workspace="nowhere", task="hi")
+    client.call("aichan.create", **of, workspace=str(on.root / "nowhere"), task="hi")
+    of = {"scope": "epic", "nous": AGENT, "workspace": where}
+    client.call("aichan.create", **of, task="hi")
+    client.call("aichan.create", **of, epic="nope", task="hi")
+    client.call("aichan.create", scope="daemon", nous=AGENT, task="")
+    client.call("aichan.create", scope="daemon", nous=AGENT, task=" \n")
+    client.call("aichan.create", scope="daemon", nous="nope/x", task="hi")
+    client.call("aichan.create", scope="daemon", nous="claude", task="hi")
+    for one in (0, 7, -1, "x"):
+        client.call("aichan.rename", id=one, title="x")
+        client.call("aichan.forget", id=one)
+    client.call("aichan.list")
+    client.call("chat.start", workspace=where, slot="ai:", agent="claude/x", task="hi")
+    client.call("epic.attach", workspace=where, slot="ai:0123456789abcdef")
+    client.call("hosts.list")
+
+
+def scripted(on: Side) -> None:
+    """Installs the harness that does what its prompt says, a step after another."""
+    on.fences()
+    of = REPO / "tests/support/harnessdrivers/scripted"
+    shutil.copytree(of, on.data / "hmz/harnessdrivers/scripted")
+    # Never run, but looked for before the harness is taken for one that is here.
+    on.program("scripted", "")
+
+
+def reached(on: Side, preset: str, **scope: Any) -> None:
+    """A conversation of a scope: what its tools reach, as she is told it, and what they do not."""
+    scripted(on)
+    other = on.root / "other"
+    other.mkdir()
+    done = {"event": "ended", "at": "2026-01-02T00:01:00.000Z", "how": "done"}
+    Record(on, OURS, began(on), done)
+    Record(on, THEIRS, began(on, workspace=str(other)), done, where=str(other))
+    written(on, CHAT, "Fix the build")
+    client = on.start()
+    given = {"nous": NOUS, "preset": preset, **scope}
+    made = client.call("aichan.create", **given, task="hello\nthere")
+    at = {"workspace": made["workspace"], "slot": made["slot"]}
+    client.call("epic.attach", **at)
+    client.until(listens)
+    here = {"workspace": str(on.project)}
+    there = {"workspace": str(other)}
+    asked = [
+        ("workspaces.list", {}),
+        ("runs.list", {}),
+        ("runs.list", there),
+        ("runs.get", {"epic": OURS}),
+        ("runs.get", {"epic": THEIRS}),
+        ("chat.list", {}),
+        ("chat.list", here),
+        ("chat.get", {"chat": CHAT}),
+        ("chat.archive", {"chat": CHAT}),
+        ("runs.usage", {}),
+        ("settings.get", here),
+        ("settings.get", there),
+        ("settings.set", {**here, "prefer": "flow"}),
+        ("files.write", {**here, "path": "note", "text": "hers"}),
+        ("chat.start", {**there, "agent": NOUS, "task": "hi"}),
+        ("aichan.list", {}),
+        ("hosts.status", at),
+        ("no.such", {}),
+    ]
+    says(client, at, [{"method": one, "params": of} for one, of in asked])
+    client.call("aichan.list")
+    client.call("chat.list")
+    client.call("chat.say", **at, text="")
+    client.until(ended)
+    client.call("aichan.forget", id=made["id"])
+    client.call("aichan.list")
+    client.call("chat.list")
+
+
+def says(client: Session, at: dict[str, Any], calls: list[dict[str, Any]]) -> None:
+    """Has her call the daemon, each in a turn of its own so that one that breaks is told."""
+    for one in calls:
+        client.call("chat.say", **at, text=json.dumps([["call", "hmz_call", one]]))
+        client.until(listens)
+
+
+@case(drives=True)
+def daemon(on: Side) -> None:
+    reached(on, "read-only", scope="daemon")
+
+
+@case(drives=True)
+def daemon_writes(on: Side) -> None:
+    reached(on, "danger-full-access", scope="daemon")
+
+
+@case(drives=True)
+def workspace(on: Side) -> None:
+    reached(on, "danger-full-access", scope="workspace", workspace=str(on.project))
+
+
+@case(drives=True)
+def epic(on: Side) -> None:
+    of = {"workspace": str(on.project), "epic": OURS}
+    reached(on, "read-only", scope="epic", **of)
+
+
+@case(drives=True)
+def tools(on: Side) -> None:
+    """Every tool of hers that takes no host: what each is asked with, and answers."""
+    scripted(on)
+    client = on.start()
+    made = client.call("aichan.create", nous=NOUS, scope="daemon", task="hello")
+    at = {"workspace": made["workspace"], "slot": made["slot"]}
+    client.call("epic.attach", **at)
+    client.until(listens)
+    for name, given in (
+        ("overview", {}),
+        ("epics_list", {}),
+        ("epic_view", {"name": "nope"}),
+        ("usage", {}),
+        ("settings_get", {}),
+        ("settings_set", {"values": {"details": True}}),
+        ("nous_list", {}),
+        ("nous_set", {"name": "smart", "graph": [AGENT]}),
+        ("hmz_methods", {}),
+        ("hmz_call", {}),
+        ("epic_view", {"what": 3}),
+    ):
+        client.call("chat.say", **at, text=json.dumps([["call", name, given]]))
+        client.until(listens)
+    client.call("chat.say", **at, text="where")
+    client.until(listens)
+    client.call("chat.say", **at, text="")
+    client.until(ended)
+
+
+@case(drives=True)
+def attached(on: Side) -> None:
+    """One whose host has gone is carried on by whoever attaches to it."""
+    scripted(on)
+    client = on.start()
+    made = client.call("aichan.create", nous=NOUS, scope="daemon", task="hello")
+    at = {"workspace": made["workspace"], "slot": made["slot"]}
+    client.call("epic.attach", **at)
+    client.until(listens)
+    client.call("chat.say", **at, text="")
+    client.until(ended)
+
+    def folded() -> bool:
+        return client.call("aichan.list")["conversations"][0]["state"] == "folded"
+
+    waits(on, folded)
+    client.call("aichan.rename", id=made["id"], title=" Of\ta \n name ")
+    client.call("aichan.list")
+    client.call("epic.attach", **at)
+    client.until(listens)
+    client.call("chat.say", **at, text="recall")
+    client.until(listens)
+    client.call("chat.say", **at, text="")
+    client.until(ended)

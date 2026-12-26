@@ -48,7 +48,10 @@ fn saved() -> Machines {
 
 #[test]
 fn agents_are_read_as_they_were() {
-    let book = Book(vec![("fast", vec!["claude/haiku:low", "codex/m"])]);
+    let book = Book(
+        vec![("fast", vec!["claude/haiku:low", "codex/m"])],
+        Vec::new(),
+    );
     met("agents", |values: Vec<String>| {
         let read = parse_agents(&values, &Own, &book)?;
         let said = read.iter().map(|one| {
@@ -69,6 +72,16 @@ fn agents_are_read_as_they_were() {
         });
         Ok(said.collect())
     });
+}
+
+/// A CLI added by hand is written down under its own name, and is of the harness of its protocol.
+#[test]
+fn an_added_cli_is_written_as_it_is_called() {
+    let read = parse_agents(&["a=mine@work/m:high".to_owned()], &Own, &Book::default());
+    let read = &read.unwrap()[0];
+    assert_eq!(read.harness.id, "acp");
+    let said = "mine@work/m:high".to_owned();
+    assert_eq!((read.concrete(), read.root()), (said.clone(), said));
 }
 
 #[test]

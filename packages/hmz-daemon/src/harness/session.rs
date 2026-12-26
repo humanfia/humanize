@@ -6,10 +6,11 @@ use std::sync::{Arc, Mutex, Weak};
 use async_trait::async_trait;
 use hmz_wire::flow::{Moment, Verdict};
 use hmz_wire::harness::{
-    Charge, ErrorKind, Event, EventKind, Kept, NativeCommand, Nothing, Refusal, SessionKeepParams,
-    SessionNativesParams, SessionNativesResult, TurnSteerParams, method,
+    Charge, ErrorKind, Event, EventKind, Kept, NativeCommand, Nothing, Refusal, SessionFenceParams,
+    SessionFenceResult, SessionKeepParams, SessionNativesParams, SessionNativesResult,
+    TurnSteerParams, method,
 };
-use serde_json::json;
+use serde_json::{Map, Value, json};
 
 use super::meter::{Meter, afford};
 use super::plan::Who;
@@ -20,6 +21,7 @@ use crate::seam::Failure;
 use crate::seam::agent::{AgentSession, Answer, Opening, Said, TurnRequest};
 use crate::seam::env::Placement;
 use crate::seam::money::{Usage, UsageSink};
+use crate::seam::reach::Picked;
 use crate::session::lock;
 
 struct State {
@@ -35,9 +37,13 @@ struct State {
     waiting: Vec<Arc<Flight>>,
     /// What the agent said in the round going.
     sofar: Vec<String>,
+    /// Whether the driver has said by itself that the round going was cut off.
+    told_cut: bool,
     turns: u64,
     started: bool,
     closed: bool,
+    /// Whether it is past its last hook, the one of its end.
+    ended: bool,
 }
 
 pub(super) struct Talk {
@@ -45,11 +51,20 @@ pub(super) struct Talk {
     pub who: Arc<Who>,
     pub opening: Opening,
     pub meter: Meter,
+    /// Where its turns landed, which the next is walked by.
+    pub picked: Picked,
     id: String,
     /// Held by the turn going, for as long as its driver has not answered it.
     turning: Arc<tokio::sync::Mutex<()>>,
     state: Mutex<State>,
 }
+
+/// What a round cut off is said as, before why.
+const CUT_OFF: &str = "turn cut off: ";
+/// What one is said as while it is being cut off.
+const CUTTING: &str = "cutting the turn off: ";
+/// Why it is, as a driver says it that was told to stop and not what for.
+const TOLD_TO: &str = "interrupted";
 
 /// Interrupts a turn whoever asked for it no longer waits for.
 struct Waits(Arc<Flight>);
@@ -77,13 +92,19 @@ fn interrupted() -> Failure {
 
 impl Talk {
     /// A session with an agent that has begun nothing, going on from what `opening` names; `of`
-    /// is the conversation it is a fork of.
-    pub fn new(who: Arc<Who>, mut opening: Opening, of: Option<Arc<Seat>>) -> Arc<Self> {
+    /// is the conversation it is a fork of, and where its turns landed.
+    pub fn new(who: Arc<Who>, mut opening: Opening, of: Option<(Arc<Seat>, Picked)>) -> Arc<Self> {
         opening.fork_of = None;
+        // One that went on elsewhere is walked as its parent's next turn would be.
+        let picked = Picked::default();
+        if let Some((_, was)) = of.as_ref().filter(|(of, _)| !who.has(of)) {
+            lock(&picked.0).clone_from(&lock(&was.0));
+        }
+        let of = of.map(|one| one.0);
         let kept = opening.carry_on.take();
         Arc::new_cyclic(|me: &Weak<Self>| {
             let (here, elsewhere) = match of {
-                Some(of) if Arc::ptr_eq(&of.plan, &who.own) => (Some(of), None),
+                Some(of) if who.has(&of) => (Some(of), None),
                 of => (None, of),
             };
             let from = kept.map_or(From::Nothing, From::Kept);
@@ -99,7 +120,8 @@ impl Talk {
             }
             Self {
                 me: me.clone(),
-                meter: Meter::new(who.harnesses.means.clock.clone(), who.prices.clone()),
+                picked,
+                meter: Meter::new(who.harnesses.means.clock.clone(), who.prices()),
                 id: uuid::Uuid::new_v4().simple().to_string(),
                 turning: Arc::default(),
                 state: Mutex::new(State {
@@ -110,9 +132,11 @@ impl Talk {
                     flight: None,
                     waiting: Vec::new(),
                     sofar: Vec::new(),
+                    told_cut: false,
                     turns: 0,
                     started: false,
                     closed: false,
+                    ended: false,
                 }),
                 who,
                 opening,
@@ -140,13 +164,25 @@ impl Talk {
         });
     }
 
-    /// Says a step of a recovery, or of a turn cut off, to whoever follows it.
+    /// Says a step of a recovery to whoever follows it.
     pub fn narrates(&self, text: impl Into<String>) {
         self.tells("notice", text);
     }
 
+    /// Says that the round going was cut off, once: a driver on Humanize's own Python engine has
+    /// said so by itself.
+    pub fn cut_off(&self, why: &str) {
+        if !lock(&self.state).told_cut {
+            self.narrates(format!("{CUT_OFF}{why}"));
+        }
+    }
+
     pub fn is_closed(&self) -> bool {
         lock(&self.state).closed
+    }
+
+    pub fn has_ended(&self) -> bool {
+        lock(&self.state).ended
     }
 
     fn open(&self) -> Result<(), Failure> {
@@ -220,7 +256,9 @@ impl Talk {
     }
 
     pub fn unsays(&self) {
-        lock(&self.state).sofar.clear();
+        let mut state = lock(&self.state);
+        state.sofar.clear();
+        state.told_cut = false;
     }
 
     /// The id of an attempt no other has.
@@ -230,9 +268,26 @@ impl Talk {
         format!("{}-{}", self.id, state.turns)
     }
 
-    pub fn heard(&self, event: Event) {
+    /// A notice of a driver's, saying why a round was cut off here where that was what it was.
+    fn reasoned(&self, said: &mut String) {
+        for one in [CUTTING, CUT_OFF] {
+            if said.strip_prefix(one) == Some(TOLD_TO)
+                && let Some(why) = self.flight().and_then(|flight| flight.why())
+            {
+                *said = format!("{one}{why}");
+            }
+        }
+        if said.starts_with(CUT_OFF) {
+            lock(&self.state).told_cut = true;
+        }
+    }
+
+    pub fn heard(&self, mut event: Event) {
         if event.kind == EventKind::Text {
             lock(&self.state).sofar.push(event.text.clone());
+        }
+        if event.kind == EventKind::Notice {
+            self.reasoned(&mut event.text);
         }
         self.says(&Said {
             kind: event.kind.as_str().to_owned(),
@@ -250,12 +305,21 @@ impl Talk {
         }
     }
 
-    /// Fires a moment that brackets a turn, unless nobody waits for the turn any more.
+    /// Fires a moment that brackets a turn, unless the session is past its last hook or nobody
+    /// waits for the turn any more. What its hook fails with, the turn does, and the moment goes
+    /// on as if none were hung there.
     pub async fn fires(&self, flight: &Flight, moment: Moment) -> Result<Option<Verdict>, Failure> {
-        tokio::select! {
-            verdict = hooks::fires(&self.opening.hooks, self.me(), moment) => verdict,
-            () = flight.abandoned() => Err(interrupted()),
+        if self.has_ended() {
+            return Err(interrupted());
         }
+        let verdict = tokio::select! {
+            verdict = hooks::fires(&self.opening.hooks, self.me(), moment) => verdict,
+            () = flight.abandoned() => return Err(interrupted()),
+        };
+        Ok(verdict.unwrap_or_else(|why| {
+            flight.fails(why);
+            None
+        }))
     }
 
     /// Takes one turn to its end, on a task of its own.
@@ -298,7 +362,7 @@ impl Talk {
         let said = self.rounds(&flight, &request).await;
         self.lands(&flight);
         let over = self.meter.ends();
-        if let Some(why) = flight.raised() {
+        if let Some(why) = flight.answers() {
             return Err(why);
         }
         over?;
@@ -320,7 +384,7 @@ impl Talk {
         if own.capabilities().contains("steering") {
             return Ok(());
         }
-        let why = format!("{} cannot be steered", own.harness);
+        let why = format!("{} cannot be steered", own.id());
         Err(Failure::new(ErrorKind::UnsupportedOperation.as_str(), why))
     }
 
@@ -396,10 +460,12 @@ impl AgentSession for Talk {
     }
 
     async fn keep(&self, sessions: &Path) -> Result<Kept, Failure> {
+        // Also of a turn nobody waits for any more, until its driver has answered it.
+        let _turning = self.turning.lock().await;
         self.open()?;
         let seat = self.current();
         if seat.ident().is_none() {
-            let harness = &seat.plan.harness;
+            let harness = seat.plan.id();
             let why = format!("{harness}: the session has not been named yet");
             return Err(session_error(why));
         }
@@ -408,7 +474,11 @@ impl AgentSession for Talk {
             session_id: live.id,
             sessions: super::said(sessions),
         };
-        live.driving.call(method::SESSION_KEEP, &asked).await
+        let kept = live.driving.call(method::SESSION_KEEP, &asked).await;
+        kept.map(|kept: Kept| Kept {
+            harness: seat.plan.id().to_owned(),
+            ..kept
+        })
     }
 
     async fn relocate(&self, placement: Placement) -> Result<bool, Failure> {
@@ -447,6 +517,16 @@ impl AgentSession for Talk {
         self.current().runs_at()
     }
 
+    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
+        let live = self.current().opens().await?;
+        let asked = SessionFenceParams {
+            session_id: live.id,
+        };
+        let said = live.driving.call(method::SESSION_FENCE, &asked).await?;
+        let said: SessionFenceResult = said;
+        Ok(said.fence)
+    }
+
     fn interrupt(&self) {
         if let Some(flight) = self.meant() {
             flight.interrupts();
@@ -465,8 +545,12 @@ impl AgentSession for Talk {
             state.started
         };
         if started {
-            let _ = hooks::fires(&self.opening.hooks, self.me(), Moment::SessionEnd {}).await;
+            let end = hooks::fires(&self.opening.hooks, self.me(), Moment::SessionEnd {});
+            if let Err(why) = end.await {
+                hooks::astray(&why);
+            }
         }
+        lock(&self.state).ended = true;
         for one in self.seats() {
             one.close().await;
         }

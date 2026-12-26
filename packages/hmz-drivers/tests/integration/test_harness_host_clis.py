@@ -106,6 +106,7 @@ def _dies(tmp_path: Path, once: Path) -> str:
     """What kills Claude Code once it has answered in part, and the next time says `again`."""
     answered = {
         "type": "assistant",
+        "uuid": "half-an-answer",
         "message": {"role": "assistant", "content": [{"type": "text", "text": "half"}]},
     }
     logs = f"{tmp_path}/claude/projects/*/*.jsonl"
@@ -159,6 +160,51 @@ def test_a_new_turn_not_said_yet_is_said_as_it_is_tried_again(
             assert asked.refused().kind == "HarnessMissing"
         said = talk.turn(prompt=prompt, onward=True)["text"]
         assert json.loads(said) == [[0, "again\n", ""]]
+
+
+def test_a_new_turn_claude_never_wrote_down_is_said_again(
+    owner: Owner, work: Path, tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-011."""
+    talk = Talk(owner, work, agent=claude())
+    once, twice = tmp_path / "once", tmp_path / "twice"
+    # Killed as it had said who it is and written nothing down of what it was asked.
+    lost = (
+        f"if test -e {once} && ! test -e {twice}; then touch {twice};"
+        f" sed -i '$d' $(ls -t {tmp_path}/claude/projects/*/*.jsonl | head -n 1);"
+        " kill -9 $PPID; exit; fi;"
+    )
+    prompt = f"run: {json.dumps([['/bin/sh', '-c', lost + _dies(tmp_path, once)]])}"
+    assert talk.start(prompt=prompt).refused().kind == "HarnessKilled"
+    assert talk.start(prompt=prompt).refused().kind == "HarnessKilled"
+    said = talk.turn(prompt=prompt, onward=True)["text"]
+    assert json.loads(said) == [[0, "again\n", ""]]
+
+
+def test_a_new_turn_claude_has_worked_on_is_not_said_again(
+    owner: Owner, work: Path, tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-011."""
+    talk = Talk(owner, work, agent=claude())
+    ran = tmp_path / "ran"
+    answered = {
+        "type": "assistant",
+        "message": {"role": "assistant", "content": [{"type": "text", "text": "half"}]},
+    }
+    # Killed each time it is asked, with an answer of that time written down.
+    said = json.dumps({"uuid": "answer-$n", **answered}).replace('"', '\\"')
+    dies = (
+        f"echo x >> {ran}; n=$(grep -c x {ran});"
+        f' echo "{said}" >> $(ls -t {tmp_path}/claude/projects/*/*.jsonl | head -n 1);'
+        " kill -9 $PPID"
+    )
+    prompt = f"run: {json.dumps([['/bin/sh', '-c', dies]])}"
+    assert talk.start(prompt=prompt).refused().kind == "HarnessKilled"
+    assert talk.start(prompt=prompt).refused().kind == "HarnessKilled"
+    said = talk.turn(prompt=prompt, onward=True)["text"]
+    assert said.startswith("did: Your last reply was cut off")
+    assert ran.read_text() == "x\nx\n"
+    assert len({one["session"] for one in doubles_core.started(tmp_path)}) == 1
 
 
 def test_a_session_moved_to_other_variables_is_fenced_for_them(

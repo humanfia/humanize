@@ -236,8 +236,10 @@ class Host:
 
         def stopping() -> None:
             for task, gives_up in list(self._carrying.items()):
-                gives_up.set()
-                task.cancel()
+                # Not those of the loop that took its place, which may have begun already.
+                if task.get_loop() is loop:
+                    gives_up.set()
+                    task.cancel()
             loop.stop()
 
         with contextlib.suppress(RuntimeError):  # its thread has ended already
@@ -377,6 +379,11 @@ class Host:
     async def gives_back(self, handle: str) -> None:
         """Takes a sandbox `open` answered down, unless another `open` answered it too."""
         await self._on_loop(self._loop, self._kept.gives_back(handle))
+
+    @property
+    def is_keeping(self) -> bool:
+        """Whether a managed sandbox `open` answered, or left up, is up still."""
+        return len(self._kept) > 0
 
     async def closes_all(self) -> None:
         """Takes down every managed sandbox `open` answered that was not closed since."""

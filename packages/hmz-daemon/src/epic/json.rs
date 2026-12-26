@@ -8,7 +8,7 @@ use hmz_wire::pyjson::{self, quoted};
 use serde_json::{Map, Number, Value};
 
 /// How deep a value may be nested: as deep as the stack of a thread of the daemon's holds.
-const DEEPEST: usize = 256;
+pub const DEEPEST: usize = 256;
 
 /// A value, or None for what is no JSON.
 pub fn loads(data: &[u8]) -> Option<Value> {

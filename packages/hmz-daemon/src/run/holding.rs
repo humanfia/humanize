@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use hmz_wire::flow::FlowSpec;
 
 use super::admission::Checks;
-use super::drivers::{EnvKind, Machines};
+use super::drivers::{EnvKind, Harness, Machines};
 use super::roles::declared;
 use super::specs::{EnvSpec, candidates};
 
@@ -19,6 +19,18 @@ pub struct Reach {
     pub elsewhere: bool,
     /// Whether every place there says it cannot fence what runs in it.
     pub fenceless: bool,
+}
+
+impl Reach {
+    /// Where the turns of an agent may work, whichever harness takes them: where its own does.
+    pub fn of(&self, own: &Harness) -> Self {
+        let elsewhere = self.elsewhere && !own.nowhere;
+        Self {
+            dirs: self.dirs.clone(),
+            elsewhere,
+            fenceless: self.fenceless && elsewhere,
+        }
+    }
 }
 
 /// A path without its `.` and `..`, whatever is a link.
@@ -79,7 +91,7 @@ async fn unfenced(
     } else {
         machines.config(&spec.driver, &spec.provider)?.clone()
     };
-    checks.unfenced(&spec.driver, &config).await
+    checks.unfenced(&spec.driver, &spec.provider, &config).await
 }
 
 /// Where the sessions of a run given these environments may work.

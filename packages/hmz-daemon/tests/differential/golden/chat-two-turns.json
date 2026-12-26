@@ -506,9 +506,9 @@
        "declared": [],
        "driver": "local",
        "facts": {
-        "cpu": 16,
-        "gpu_count": 0,
-        "gpu_memory": 0,
+        "cpu": "<int>",
+        "gpu_count": "<int>",
+        "gpu_memory": "<int>",
         "memory": "<int>"
        },
        "id": "1:local@<root>/project",
@@ -566,9 +566,7 @@
      "type": "run"
     },
     "sessions": {
-     "open": [
-      "<agent 1>/1"
-     ],
+     "open": [],
      "run": 1,
      "type": "sessions",
      "working": []

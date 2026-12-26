@@ -176,6 +176,7 @@ jobs:
               - tests/support/fakes.py
               - tests/support/doubles_core.py
               - tests/support/doubles_daemon.py
+              - tests/support/core/**
               - tests/integration/*_core*.py
               - protocol/cli/**
               - protocol/daemon/schemas/settings.schema.json
@@ -256,6 +257,7 @@ jobs:
               - packages/hmz-sdk-python/src/hmz/sdk/_internal/trust/**
             rust-hmz-daemon:
               - packages/hmz-daemon/**
+              - packages/hmz-flowrt/src/**
               - packages/hmz-wire/**
               - protocol/envdriver/**
               - protocol/flow/**
@@ -413,7 +415,8 @@ jobs:
                   else [] end)
               + (if hit("rust-hmz-daemon") then
                    [item("hmz-daemon"; "hmz-daemon"; {
-                     timeout: 30, needs_rust: true, rust_cache_key: "daemon-native",
+                     timeout: 30, needs_uv: true, needs_rust: true,
+                     rust_cache_key: "daemon-native",
                      needs_debug_bins: true, needs_bwrap: true
                    })]
                  else [] end)
@@ -552,6 +555,12 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends bubblewrap tcsh zsh
+
+      - name: Install ripgrep
+        if: ${{ matrix.task == 'hmz-daemon' }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ripgrep
 
       - name: Run check
         env:

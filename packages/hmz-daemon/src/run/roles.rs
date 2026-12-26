@@ -1,13 +1,16 @@
 //! What each role of a flow is given, held to what the flow declares of it.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use hmz_wire::flow::{AgentRole, EnvRole, FlowSpec, Mode};
 use hmz_wire::pyjson::quoted;
 use serde_json::{Map, Value};
 
-use super::drivers::{Drivers, EnvKind, Harness, Machines, roles};
+use super::drivers::{AMOUNTS, Drivers, EnvKind, Harness, Machines, roles};
 use super::specs::{AgentSpec, EnvSpec, parse_agents, parse_envs};
+use crate::flow_names::known::HERE;
+use crate::placement::place_env;
 use crate::seam::Failure;
 use crate::seam::reach::{Accounts, Nous};
 
@@ -19,6 +22,7 @@ pub fn refused(why: impl Into<String>) -> Failure {
 /// What a flow declares, and what reads what its roles are given.
 #[derive(Clone, Copy)]
 pub struct Binding<'a> {
+    pub workspace: &'a Path,
     /// The flow, as it was named.
     pub named: &'a str,
     pub spec: &'a FlowSpec,
@@ -71,14 +75,68 @@ fn unserved(role: &AgentRole, harness: &Harness) -> Option<String> {
 }
 
 impl Binding<'_> {
-    /// The environment the flow itself is to run in, where one is given.
-    pub fn flow_env(&self, given: Option<&Value>) -> Result<Option<EnvSpec>, Failure> {
+    /// Every machine opted in that a role may go to, the one the flow prefers first. What only
+    /// reaching a machine tells of it, and so how much of anything it has, is held to as it is
+    /// opened: nothing is reached here.
+    fn falls_to(&self, name: &str, role: &EnvRole) -> Result<Vec<EnvSpec>, Failure> {
+        let told = |one: &&String| AMOUNTS.iter().any(|known| known.1 == **one);
+        let asked = EnvRole {
+            name: name.to_owned(),
+            capabilities: role.capabilities.iter().filter(told).cloned().collect(),
+            amounts: None,
+            // One a flow runs in is wherever it runs, which this is to say.
+            local: false,
+            ..role.clone()
+        };
+        let mut left = self.machines.opted_in(&self.drivers.envs());
+        let mut all = Vec::new();
+        loop {
+            let (at, spec) = match place_env(&asked, &left, None, None) {
+                Ok(one) => (one.selected.clone(), one.spec),
+                Err(_) if !all.is_empty() => return Ok(all),
+                Err(why) => return Err(self.unplaced(&why.kind, &why.message)),
+            };
+            left.retain(|one| *one != at);
+            all.push(self.env(name, &spec)?);
+        }
+    }
+
+    /// What nothing could be found for, as a start is refused.
+    fn unplaced(&self, kind: &str, why: &str) -> Failure {
+        Failure {
+            code: Some(409),
+            ..Failure::new(kind, format!("{}: {why}", self.named))
+        }
+    }
+
+    /// The environment the flow itself is to run in, None for this machine, and any it may be in
+    /// instead: one given, or where nobody gave one, one opted in that will do for a flow that
+    /// says what it runs in.
+    pub fn flow_env(
+        &self,
+        given: Option<&Value>,
+    ) -> Result<(Option<EnvSpec>, Vec<EnvSpec>), Failure> {
         let said = match given {
-            None | Some(Value::Null) => return Ok(None),
-            Some(Value::String(said)) if said.is_empty() => return Ok(None),
+            None | Some(Value::Null) => "",
             Some(Value::String(said)) => said,
             Some(_) => return Err(refused("flow_env must be a string.")),
         };
+        if said.is_empty() {
+            let role = self.spec.flow_env.as_ref();
+            let all = role.map(|role| self.falls_to("flow_env", role));
+            let mut all = all.and_then(Result::ok).unwrap_or_default().into_iter();
+            let Some(first) = all.next() else {
+                return Ok((None, Vec::new()));
+            };
+            // This machine may do where none opted in does.
+            let here = EnvSpec {
+                role: "flow_env".to_owned(),
+                driver: HERE.to_owned(),
+                provider: String::new(),
+                workdir: self.workspace.to_string_lossy().into_owned(),
+            };
+            return Ok((Some(first), all.chain([here]).collect()));
+        }
         let spec = self.env("flow_env", said)?;
         let driver = self
             .spec
@@ -91,7 +149,7 @@ impl Binding<'_> {
                 self.named, spec.driver
             )));
         }
-        Ok(Some(spec))
+        Ok((Some(spec), Vec::new()))
     }
 
     fn env(&self, name: &str, said: &str) -> Result<EnvSpec, Failure> {
@@ -101,7 +159,7 @@ impl Binding<'_> {
         first.ok_or_else(|| refused(format!("-e {name}=: names no environment")))
     }
 
-    pub fn agents(&self, given: &Map<String, Value>) -> Result<Agents, Failure> {
+    pub async fn agents(&self, given: &Map<String, Value>) -> Result<Agents, Failure> {
         let named = self.named;
         let mut held = Agents::new();
         for (name, said) in given {
@@ -134,8 +192,11 @@ impl Binding<'_> {
             if said.is_empty() && role.required {
                 continue;
             }
-            let read = said.into_iter().map(|one| self.agent(role, one));
-            held.push((name.clone(), read.collect::<Result<_, _>>()?));
+            let mut read = Vec::new();
+            for one in said {
+                read.push(self.agent(role, one).await?);
+            }
+            held.push((name.clone(), read));
         }
         let missing: Vec<&str> = self
             .spec
@@ -154,7 +215,7 @@ impl Binding<'_> {
         Ok(held)
     }
 
-    fn agent(&self, role: &AgentRole, said: &Value) -> Result<AgentSpec, Failure> {
+    async fn agent(&self, role: &AgentRole, said: &Value) -> Result<AgentSpec, Failure> {
         let (named, own) = (self.named, quoted(&role.name));
         let Some(said) = said.as_str() else {
             return Err(refused("agents is each role's spec, as text."));
@@ -162,7 +223,8 @@ impl Binding<'_> {
         let given = [format!("{}={said}", role.name)];
         let read = parse_agents(&given, self.drivers, self.book).map_err(refused)?;
         let read = read.into_iter().next();
-        let read = read.ok_or_else(|| refused(format!("-a {}=: names no agent", role.name)))?;
+        let mut read = read.ok_or_else(|| refused(format!("-a {}=: names no agent", role.name)))?;
+        read.harness = self.drivers.driven(read.harness).await;
         let harness = &read.harness;
         if let Some(bound) = role.harness.as_ref().filter(|one| **one != harness.id) {
             return Err(refused(format!(
@@ -188,19 +250,23 @@ impl Binding<'_> {
             return Err(refused(format!("{named}: {own} {why}")));
         }
         let account = &read.provider;
-        if !account.is_empty() && self.accounts.find(&harness.id, account)?.is_none() {
+        if !account.is_empty() && self.accounts.find(&harness.cli, account)?.is_none() {
             return Err(refused(format!(
                 "{named}: {own} names no {} account called {}; make it on the accounts page of \
                  /settings",
-                harness.id,
+                harness.cli,
                 quoted(account)
             )));
         }
         Ok(read)
     }
 
-    /// The environment of each role and pool, in the order they were given.
-    pub fn envs(&self, given: &Map<String, Value>) -> Result<Vec<EnvSpec>, Failure> {
+    /// The environment of each role and pool, in the order they were given and then those nobody
+    /// gave one, and any that one of these may have instead.
+    pub fn envs(
+        &self,
+        given: &Map<String, Value>,
+    ) -> Result<(Vec<EnvSpec>, Vec<EnvSpec>), Failure> {
         let (named, spec) = (self.named, self.spec);
         let mut held = Vec::new();
         for (name, said) in given {
@@ -238,17 +304,31 @@ impl Binding<'_> {
         }
         let asked = spec.envs.iter().filter(|one| one.required && !one.local);
         let pools = spec.pools.iter().filter(|one| one.required);
-        let asked = asked.map(|one| &one.name).chain(pools.map(|one| &one.name));
-        let missing = asked.filter(|name| !held.iter().any(|one| one.role == **name));
-        let missing: Vec<&str> = missing.map(String::as_str).collect();
-        if !missing.is_empty() {
-            return Err(refused(format!(
+        let asked = asked.map(|one| (&one.name, one));
+        let asked = asked.chain(pools.map(|one| (&one.name, &one.env)));
+        let missing = asked.filter(|(name, _)| !held.iter().any(|one| one.role == **name));
+        let missing: Vec<(&String, &EnvRole)> = missing.collect();
+        if !missing.is_empty() && self.machines.opted_in(&self.drivers.envs()).is_empty() {
+            let why = format!(
                 "{named} needs an environment for {}; specify each with \
                  -e ROLE=DRIVER[@PROVIDER]/WORKDIR",
-                roles(missing)
-            )));
+                roles(missing.iter().map(|one| one.0.as_str()))
+            );
+            return Err(Failure {
+                kind: "ResourceUnmet".to_owned(),
+                ..refused(why)
+            });
         }
-        Ok(held)
+        let mut others = Vec::new();
+        for (name, role) in missing {
+            let mut all = self.falls_to(name, role)?.into_iter();
+            held.extend(all.next());
+            // Each environment of a pool is brought up on the one machine the pool is on.
+            if !spec.pools.iter().any(|one| one.name == *name) {
+                others.extend(all);
+            }
+        }
+        Ok((held, others))
     }
 }
 

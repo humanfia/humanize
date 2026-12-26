@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use hmz_wire::flow::FlowSpec;
-use hmz_wire::harness::{Access, AgentCheckResult, Permission, Strictness};
+use hmz_wire::harness::{Access, AgentCheckResult, Permission};
 use hmz_wire::pyjson::quoted;
 use serde_json::{Map, Value, json};
 use tokio::sync::{Mutex, OnceCell};
@@ -14,16 +14,16 @@ use super::budget::{self, Asked};
 use super::drivers::Machines;
 pub use super::grounds::{Books, Check, Checks, Grounds, Listings};
 use super::holding::{Reach, reach};
-use super::resuming::{Cap, left, picks};
+use super::resuming::{By, left, picks};
 use super::roles::{Agents, Binding, labelled, openable, refused};
 use super::routes::Routes;
 use super::setting::{Settings, Strict, backup};
 use super::specs::EnvSpec;
-use super::taking::By;
+use crate::flow::Ready;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
 use crate::seam::flow::{Admitted, Found, Launch};
-use crate::seam::money::Budget;
+use crate::seam::money::{Budget, Cap};
 use crate::seam::reach::{Nous, Prices, Route as Turn};
 
 /// The permission a role declares, as a harness is asked of it.
@@ -61,6 +61,12 @@ pub struct Admission {
     flow_env: Option<EnvSpec>,
     agents: Agents,
     envs: Vec<EnvSpec>,
+    /// Where else what was given no environment may go.
+    others: Vec<EnvSpec>,
+    /// As the flow's own model writes them.
+    params: Map<String, Value>,
+    /// The worker its flow was asked in, which it is to run in.
+    ready: Option<Arc<Ready>>,
     asked: Asked,
     left: Budget,
     strict: Strict,
@@ -95,6 +101,25 @@ impl Admission {
         workspace: &Path,
         said: Map<String, Value>,
     ) -> Result<Self, Failure> {
+        Self::admits(grounds, workspace, said, false).await
+    }
+
+    /// The same, of an epic that starts here: it runs in the worker its flow was asked in, where
+    /// it runs in the workspace.
+    pub async fn starting(
+        grounds: Grounds,
+        workspace: &Path,
+        said: Map<String, Value>,
+    ) -> Result<Self, Failure> {
+        Self::admits(grounds, workspace, said, true).await
+    }
+
+    async fn admits(
+        grounds: Grounds,
+        workspace: &Path,
+        said: Map<String, Value>,
+        starts: bool,
+    ) -> Result<Self, Failure> {
         let named = said
             .get("flow")
             .and_then(Value::as_str)
@@ -102,16 +127,20 @@ impl Admission {
             .to_owned();
         let found = grounds.flows.find(workspace, &named, None).await;
         let found = found.map_err(turned_down)?;
-        let spec = grounds
-            .declares
-            .describe(&found)
-            .await
-            .map_err(turned_down)?;
+        let params = object(said.get("params"));
+        let declares = &grounds.declares;
+        let asked = if starts {
+            declares.stays(&found, params).await
+        } else {
+            declares.both(&found, params).await.map(|both| (both, None))
+        };
+        let ((spec, params), ready) = asked.map_err(turned_down)?;
         let settings = Settings::read(&grounds.places);
         let machines = Machines::of(&settings.held);
         // Read once: a nous written meanwhile is the next run's.
         let book = grounds.books.read()?;
         let binding = Binding {
+            workspace,
             named: &named,
             spec: &spec,
             drivers: &*grounds.drivers,
@@ -119,15 +148,12 @@ impl Admission {
             accounts: &*grounds.accounts,
             machines: &machines,
         };
-        let flow_env = binding.flow_env(said.get("flow_env"))?;
-        let agents = binding.agents(&object(said.get("agents")))?;
-        let envs = binding.envs(&object(said.get("envs")))?;
-        let params = object(said.get("params"));
-        grounds
-            .declares
-            .params(&found, params)
-            .await
-            .map_err(turned_down)?;
+        let (flow_env, mut others) = binding.flow_env(said.get("flow_env"))?;
+        let agents = binding.agents(&object(said.get("agents"))).await?;
+        let (envs, more) = binding.envs(&object(said.get("envs")))?;
+        others.extend(more);
+        let ready = ready.filter(|_| flow_env.is_none());
+        let params = params.map_err(turned_down)?;
         let asked = match said.get("budget") {
             Some(Value::Object(said)) => budget::read(said)
                 .map_err(|why| refused(format!("the budget is invalid: {why}")))?,
@@ -140,21 +166,18 @@ impl Admission {
         };
         let strict = settings.strict(&asked)?;
         let (picked, left) = {
-            let (epics, workspace) = (grounds.places.epics_dir(), workspace.to_owned());
-            let (canonical, named) = (spec.r#ref.clone(), named.clone());
+            let (places, workspace) = (grounds.places.clone(), workspace.to_owned());
+            let flows = [spec.r#ref.clone(), named.clone()];
             let (resumable, asked) = (spec.resumable, asked.budget);
             let resume = said.get("resume").cloned();
             let picking = tokio::task::spawn_blocking(move || {
                 let by = By {
-                    epics: &epics,
+                    places: &places,
                     workspace: &workspace,
-                    flows: [&canonical, &named],
+                    flows: &flows,
                 };
                 let picked = picks(by, resumable, resume.as_ref())?;
-                let cap = Cap {
-                    budget: asked,
-                    level: strict.level,
-                };
+                let cap = Cap::new(asked, strict.level);
                 let left = picked.as_ref().map_or(Ok(asked), |one| left(&cap, one))?;
                 Ok::<_, Failure>((picked, left))
             });
@@ -172,10 +195,11 @@ impl Admission {
         let mut own = Vec::new();
         for (_, role, agent) in labelled(&agents, &spec) {
             let check = Check {
+                role: agent.role.clone(),
                 at: turn(agent),
                 strictness: strict.level,
                 permission: permission(&role.permission),
-                reach: reach.clone(),
+                reach: reach.of(&agent.harness),
                 probe: false,
             };
             own.push(grounds.checks.agent(check).await.map_err(turned_down)?);
@@ -199,6 +223,9 @@ impl Admission {
             flow_env,
             agents,
             envs,
+            others,
+            params,
+            ready,
             asked,
             left,
             strict,
@@ -218,17 +245,23 @@ impl Admission {
         let asked = self.routes.get_or_try_init(|| async {
             let mut all = Routes::default();
             let own = self.own.iter();
-            for ((label, role, agent), own) in labelled(&self.agents, &self.spec).zip(own) {
+            let roots = labelled(&self.agents, &self.spec).map(|(_, _, agent)| agent.root());
+            let roots: Vec<String> = roots.collect();
+            let reached = self.book.routes(&roots).await;
+            let each = labelled(&self.agents, &self.spec).zip(own).zip(reached);
+            for (((label, role, agent), own), reached) in each {
                 let check = Check {
+                    role: agent.role.clone(),
                     at: Turn::default(),
                     strictness: self.strict.level,
                     permission: permission(&role.permission),
-                    reach: self.reach.clone(),
+                    reach: self.reach.of(&agent.harness),
                     probe: false,
                 };
                 let checks = &*self.grounds.checks;
-                let read = all.add(&label, agent, own, check, &*self.book, checks);
-                read.await.map_err(|why| self.of(&label, &why.message))?;
+                let read = async { all.add(&label, agent, own, check, reached?, checks).await };
+                read.await
+                    .map_err(|why: Failure| self.of(&label, &why.message))?;
             }
             Ok(all)
         });
@@ -272,10 +305,11 @@ impl Admission {
         let mut said = Vec::new();
         for (label, role, agent) in labelled(&self.agents, &self.spec) {
             let check = Check {
+                role: agent.role.clone(),
                 at: turn(agent),
                 strictness: self.strict.level,
                 permission: permission(&role.permission),
-                reach: self.reach.clone(),
+                reach: self.reach.of(&agent.harness),
                 probe: true,
             };
             let told = self.grounds.checks.agent(check).await;
@@ -402,9 +436,20 @@ impl Admission {
             let read = all.map(|(name, all)| (name.clone(), all.iter().map(one).collect()));
             read.collect::<Vec<(String, Vec<String>)>>()
         };
+        let mut others: Vec<(String, Vec<String>)> = Vec::new();
+        for one in &self.others {
+            match others.last_mut().filter(|held| held.0 == one.role) {
+                Some(held) => held.1.push(one.place()),
+                None => others.push((one.role.clone(), vec![one.place()])),
+            }
+        }
         Launch {
             workspace: self.workspace.clone(),
-            flow: self.found.clone(),
+            // As it was given: what it is found as may be another way to say it.
+            flow: Found {
+                named: self.named.clone(),
+                ..self.found.clone()
+            },
             spec: self.spec.clone(),
             task: task.to_owned(),
             attempt: attempt.to_owned(),
@@ -423,11 +468,13 @@ impl Admission {
             backup: self.backup.clone(),
             resume: self.picked.clone(),
             admitted: Admitted {
-                asked: self.asked.budget,
+                cap: Cap::new(self.asked.budget, self.strict.level),
                 budgets: [self.asked.to_json(), self.said_budget()],
-                accounted: self.strict.level == Strictness::Accounted,
+                params: self.params.clone(),
+                ready: self.ready.clone(),
                 ai,
                 concrete: spelled(&super::specs::AgentSpec::concrete),
+                others,
                 about: object(Some(&about)),
                 nous: Some(self.book.clone()),
                 prices: self.prices.clone(),
@@ -440,12 +487,12 @@ impl Admission {
 fn turn(agent: &super::specs::AgentSpec) -> Turn {
     Turn {
         nous: super::specs::nous(
-            &agent.harness.id,
+            &agent.harness.cli,
             &agent.provider,
             &agent.model,
             &agent.effort,
         ),
-        harness: agent.harness.id.clone(),
+        harness: agent.harness.cli.clone(),
         provider: agent.provider.clone(),
         model: agent.model.clone(),
         effort: agent.effort.clone(),

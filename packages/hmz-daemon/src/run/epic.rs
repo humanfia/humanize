@@ -1,11 +1,13 @@
 //! An epic made ready to run: what it was given admitted, and what runs it loaded.
 
+use std::panic::{AssertUnwindSafe, resume_unwind};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use futures_util::FutureExt as _;
 use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 
@@ -46,7 +48,8 @@ impl Epics {
         if attempt.is_empty() {
             attempt = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 16]>());
         }
-        let admission = Admission::new(self.grounds.clone(), &spec.workspace, spec.said).await?;
+        let admission =
+            Admission::starting(self.grounds.clone(), &spec.workspace, spec.said).await?;
         admission.admit().await?;
         let launch = admission.launch(&task, &attempt, spec.ai);
         let about = launch.admitted.about.clone();
@@ -105,31 +108,33 @@ impl Running for Admitted {
         // One stopped is not held up by a price list on its way.
         let held = tokio::select! {
             biased;
-            () = self.stopped.cancelled() => Ok(String::new()),
-            said = held => said,
+            () = self.stopped.cancelled() => Ok(Ok(String::new())),
+            said = AssertUnwindSafe(held).catch_unwind() => said,
         };
         match held {
-            Ok(blind) => {
+            Ok(Ok(blind)) => {
                 if !blind.is_empty() {
                     told.noticed(&blind);
                 }
                 self.running.clone().run(told).await
             }
             // Run all the same, to nothing: what loading it opened is let go of there.
-            Err(why) => {
+            why => {
                 self.running.stop();
                 let _ = self.running.clone().run(told).await;
-                Err(why)
+                why.unwrap_or_else(|panic| resume_unwind(panic))
+                    .map(|_| Outcome::Stopped)
             }
         }
     }
 
+    // What runs is told first: `run` goes on to run it as soon as `stopped` says so.
     fn stop(&self) {
-        self.stopped.cancel();
         self.running.stop();
+        self.stopped.cancel();
     }
     fn force(&self) {
-        self.stopped.cancel();
         self.running.force();
+        self.stopped.cancel();
     }
 }

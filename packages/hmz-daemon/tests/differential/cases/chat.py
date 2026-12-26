@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import ast
+import json
+import re
 import sys
+import time
 from typing import TYPE_CHECKING, Any
 
 from sides import REPO
@@ -11,7 +14,9 @@ from sides import REPO
 from . import case
 
 if TYPE_CHECKING:
-    from sides import Side
+    from collections.abc import Callable
+
+    from sides import Session, Side
 
 AGENT = "claude/claude-haiku-4-5"
 
@@ -26,11 +31,75 @@ def standin() -> str:
     return held["CLAUDE"]
 
 
+#: What the stand-in does besides: a prompt `wait` is answered with the next one it is told, one of
+#: `hold` once there is a file `go` beside it, and at `crash` it dies with no word of why.
+MORE = """
+def waited(said):
+    out({"type": "assistant", "message": {"id": str(uuid.uuid4()), "model": model,
+         "content": [{"type": "text", "text": "working"}],
+         "usage": {"input_tokens": 1, "output_tokens": 1}}})
+    if said == "hold":
+        import time
+
+        while not pathlib.Path("go").exists():
+            time.sleep(0.02)
+        return "held"
+    told = json.loads(sys.stdin.readline())
+    out({"type": "command_lifecycle", "state": "started", "command_uuid": told["uuid"]})
+    return "told: " + told["message"]["content"][0]["text"]
+
+
+def answer(said, answers=answer):
+    if said == "crash":
+        os._exit(9)
+    return waited(said) if said in ("wait", "hold") else answers(said)
+
+
+"""
+
+
+def talker() -> str:
+    """The stand-in, its turns told what to do by :data:`MORE` too."""
+    turns = "for line in sys.stdin:\n    said = json.loads(line)\n    if said.get"
+    before, found, after = standin().partition(turns)
+    assert found, "the stand-in reads its turns some other way"
+    return before + MORE + turns + after
+
+
 def listens(one: dict[str, Any]) -> bool:
     return one["type"] == "asked" and one["mode"] == "listen"
 
 
-@case(drives=True, due="`chat.list`, the environments told and how a failed turn ends")
+def works(one: dict[str, Any]) -> bool:
+    return one["type"] == "event" and one["text"] == "working"
+
+
+def ended(one: dict[str, Any]) -> bool:
+    return one["type"] == "ended"
+
+
+def waits(on: Side, until: Callable[[], object]) -> None:
+    """Asks until something is so, keeping nothing of how often it asked."""
+    kept = len(on.kept)
+    over = time.monotonic() + 20
+    while not until():
+        assert time.monotonic() < over, "it never came to be"
+        time.sleep(0.05)
+    del on.kept[kept:]
+
+
+def had(on: Side, client: Session, task: str = "one", **given: Any) -> dict[str, Any]:
+    """A chat begun, its first turn over and followed by `client`: what names its host."""
+    where = str(on.project)
+    given = {"workspace": where, "agent": AGENT, "task": task, **given}
+    slot = client.call("chat.start", **given)["slot"]
+    at = {"workspace": where, "slot": slot}
+    client.call("epic.attach", **at)
+    client.until(listens)
+    return at
+
+
+@case(drives=True)
 def two_turns(on: Side) -> None:
     on.program("claude", standin())
     client = on.start()
@@ -47,3 +116,365 @@ def two_turns(on: Side) -> None:
     client.call("chat.say", workspace=where, slot=slot, text="")
     client.until(lambda one: one["type"] == "ended")
     client.call("chat.list", workspace=where)
+
+
+def written(on: Side, name: str, task: str, *more: dict[str, Any]) -> None:
+    """Writes the record of a chat that has ended, as another hmz left it."""
+    where = re.sub(r"[^a-zA-Z0-9]", "-", str(on.project))
+    at = on.data / "hmz/chats" / where / name
+    at.mkdir(parents=True)
+    agent = {
+        "agent": "assistant", "backend": "claude", "model": "claude-haiku-4-5",
+        "effort": "auto", "provider": "", "name": "Otter",
+    }  # fmt: skip
+    day = "2026-01-02T03:04:0"
+    began = {
+        "event": "began", "at": f"{day}5.000Z", "task": task, "workspace": str(on.project),
+        "pid": 1, "agents": [agent],
+    }  # fmt: skip
+    ended = {"event": "ended", "at": f"{day}9.000Z", "how": "stopped"}
+    lines = [began, *({**one, "at": f"{day}7.000Z"} for one in more), ended]
+    said = "".join(json.dumps(one) + "\n" for one in lines)
+    (at / "chat.jsonl").write_text(said)
+
+
+FIRST, SECOND, THIRD = (f"20260102T03040{n}.000Z" for n in (5, 6, 7))
+
+
+@case()
+def kept(on: Side) -> None:
+    client = on.start()
+    where = str(on.project)
+    client.call("chat.list", workspace=where)
+    written(on, FIRST, "Fix the build,\nplease")
+    spent = {
+        "event": "usage",
+        "cost": 1.25,
+        "output_tokens": 1234567,
+        "seconds": 3725.5,
+    }
+    written(on, SECOND, "", {"event": "set", "permission": "read-only"}, spent)
+    written(on, THIRD, "t" * 300, {"event": "accounted", "accounted_cost": 0.001})
+    client.call("chat.list", workspace=where)
+    client.call("chat.list")
+    client.call("chat.list", workspace=where, q="BUILD", limit=1)
+    client.call("chat.list", workspace=where, offset=1, limit=1)
+    client.call("chat.list", workspace=where, limit=-1)
+    client.call("chat.get", chat=SECOND)
+    client.call("chat.rename", chat=FIRST, title="  The  build ")
+    client.call("chat.rename", chat=FIRST, title=" ")
+    client.call("chat.rename", chat=FIRST, title="x" * 300)
+    client.call("chat.archive", chat=FIRST)
+    client.call("chat.archive", chat=FIRST)
+    client.call("chat.list", workspace=where, archived=True)
+    client.call("chat.list", workspace=where)
+    client.call("chat.unarchive", chat=FIRST)
+    client.call("chat.agent", chat=FIRST, agent="claude/claude-opus-4-5:high")
+    client.call("chat.agent", chat=FIRST, agent="nope/x")
+    client.call("chat.agent", chat=FIRST, agent="claude")
+    client.call("chat.delete", chat=THIRD)
+    client.call("chat.delete", chat=THIRD)
+    client.call("chat.list", workspace=where)
+
+
+@case()
+def refused(on: Side) -> None:
+    client = on.start()
+    where = str(on.project)
+    written(on, FIRST, "one")
+    nowhere = str(on.root / "nowhere")
+    for name in ("", "nope", "../x", "20260102T030405.000Z-ffffff"):
+        client.call("chat.get", chat=name)
+        client.call("chat.rename", chat=name, title="x")
+        client.call("chat.archive", chat=name)
+        client.call("chat.unarchive", chat=name)
+        client.call("chat.fork", chat=name)
+        client.call("chat.backup", chat=name)
+        client.call("chat.delete", chat=name)
+        client.call("chat.agent", chat=name, agent="claude/x")
+    client.call("chat.backup", chat=FIRST)
+    client.call("chat.backup", chat=FIRST, to=["nope"])
+    client.call("chat.start", workspace=nowhere, agent=AGENT, task="x")
+    client.call("chat.start", workspace=where, agent=AGENT, task="")
+    client.call("chat.start", workspace=where, agent=AGENT, task="x", permission="root")
+    client.call("chat.start", workspace=where, agent=AGENT, task="x", prefer="both")
+    client.call("chat.start", workspace=where, agent=AGENT, task="x", slot="exec:")
+    client.call("chat.start", workspace=where, agent=AGENT, task="x", env="nope@x")
+    client.call("chat.start", workspace=where, agent=AGENT, task="x", env="ssh@")
+    client.call("chat.start", workspace=where, agent=AGENT, task="", resume="nope")
+    for slot in ("", "chat:abc", "exec:abc", "nope"):
+        client.call("chat.commands", workspace=where, slot=slot)
+        client.call("chat.set", workspace=where, slot=slot, prefer="flow")
+        client.call("chat.move", workspace=where, slot=slot, env="local/srv")
+        client.call("chat.stop", workspace=where, slot=slot)
+        client.call("chat.say", workspace=where, slot=slot, text="x")
+
+
+def outside(on: Side) -> dict[str, Any]:
+    """Writes a session of its harness's own that was had outside Humanize: what names it."""
+    where = str(on.project)
+    ident = "0b6f1f0e-3c55-4a51-9d5e-1c1f1f6a0001"
+    at = on.root / "claude/projects" / re.sub(r"[^a-zA-Z0-9]", "-", where)
+    at.mkdir(parents=True)
+    said = {
+        "type": "user", "sessionId": ident, "cwd": where,
+        "timestamp": "2026-01-02T03:04:05.000Z",
+        "message": {"role": "user", "content": "look at the build"},
+    }  # fmt: skip
+    text = [{"type": "text", "text": "it is fine"}]
+    answered = {
+        **said, "type": "assistant", "timestamp": "2026-01-02T03:04:07.000Z",
+        "message": {"model": "claude-haiku-4-5", "role": "assistant", "content": text},
+    }  # fmt: skip
+    kept = "".join(json.dumps(one) + "\n" for one in (said, answered))
+    (at / f"{ident}.jsonl").write_text(kept)
+    return {"workspace": where, "harness": "claude", "session": ident}
+
+
+@case(drives=True)
+def adopted(on: Side) -> None:
+    on.program("claude", standin())
+    named, where = outside(on), str(on.project)
+    client = on.start()
+    client.call("chat.harness.get", **named)
+    client.call("chat.harness.get", **named, trace=True)
+    client.call("chat.harness.adopt", **{**named, "session": "x"})
+    client.call("chat.harness.adopt", **named, agent="nope/x")
+    client.call("chat.harness.adopt", **named, agent=AGENT)
+    client.call("chat.harness.adopt", **named, agent=AGENT)
+    client.call("chat.list", workspace=where)
+    client.call("chat.harness.list", workspace=where)
+
+
+@case(drives=True)
+def traced(on: Side) -> None:
+    """What a session of a harness's own said and did, before it is a chat and as one."""
+    on.program("claude", standin())
+    named, where = outside(on), str(on.project)
+    written(on, FIRST, "one")
+    client = on.start()
+    client.call("chat.harness.get", **named, trace=True)
+    client.call("chat.harness.get", **{**named, "session": "x"}, trace=True)
+    chat = client.call("chat.harness.adopt", **named, agent=AGENT)["chat"]
+    for one in (chat, chat, FIRST, "nope"):
+        client.call("chat.get", chat=one, trace=True)
+    client.call("chat.list", workspace=where)
+
+
+@case()
+def harness(on: Side) -> None:
+    client = on.start()
+    where = str(on.project)
+    client.call("chat.harness.list", workspace=where)
+    client.call("chat.harness.list", workspace=str(on.root / "nowhere"))
+    client.call("chat.harness.get", workspace=where, harness="nope", session="x")
+    client.call("chat.harness.get", workspace=where, harness="claude", session="x")
+    client.call("chat.harness.adopt", workspace=where, harness="nope", session="x")
+
+
+@case(drives=True)
+def steered(on: Side) -> None:
+    on.program("claude", talker())
+    client = on.start()
+    at = had(on, client)
+    client.call("chat.say", **at, text="wait")
+    client.until(works)
+    client.call("chat.say", **at, text="also this")
+    client.until(listens)
+    client.call("chat.say", **at, text="")
+    client.until(ended)
+
+
+@case(drives=True)
+def queued(on: Side) -> None:
+    """What is said to a turn whose harness never takes it, and lines said one upon another."""
+    on.program("claude", talker())
+    client = on.start()
+    at = had(on, client)
+    client.call("chat.say", **at, text="hold")
+    client.until(works)
+    client.call("chat.say", **at, text="first")
+    client.call("chat.say", **at, text="second")
+    (on.project / "go").touch()
+    client.until(listens)
+    client.call("chat.say", **at, text="")
+    client.until(ended)
+
+
+@case(drives=True)
+def stopped(on: Side) -> None:
+    on.program("claude", talker())
+    client = on.start()
+    at = had(on, client)
+    client.call("chat.stop", **at)
+    client.call("chat.say", **at, text="wait")
+    client.until(works)
+    client.call("chat.move", **at, env="local/srv")
+    client.call("chat.stop", **at)
+    client.until(listens)
+    client.call("chat.say", **at, text="two")
+    client.until(listens)
+    client.call("chat.say", **at, text="")
+    client.until(ended)
+
+
+@case(drives=True)
+def crashed(on: Side) -> None:
+    on.program("claude", talker())
+    client = on.start()
+    at = had(on, client)
+    client.call("chat.say", **at, text="crash")
+    client.until(listens)
+    client.call("chat.say", **at, text="two")
+    client.until(listens)
+    client.call("chat.say", **at, text="")
+    client.until(ended)
+    # One whose first turn dies is over, and says why.
+    given = {"workspace": str(on.project), "agent": AGENT}
+    slot = client.call("chat.start", **given, task="crash").get("slot")
+    if slot is not None:
+        client.call("epic.attach", workspace=str(on.project), slot=slot)
+        client.until(ended)
+
+
+@case(drives=True)
+def commands(on: Side) -> None:
+    on.program("claude", talker())
+    client = on.start()
+    at = had(on, client, permission="danger-full-access")
+    client.call("chat.commands", **at)
+    for said in ("/nope", "/hmz"):
+        client.call("chat.say", **at, text=said)
+    for said in ("!echo out; echo err >&2; exit 3", "!  ", "$nope"):
+        client.call("chat.say", **at, text=said)
+        client.until(listens)
+    client.call("chat.say", **at, text="what did it say")
+    client.until(listens)
+    client.call("chat.set", **at, prefer="flow")
+    client.call("chat.set", **at, permission="workspace-write")
+    client.call("chat.say", **at, text="!echo held > held; cat held")
+    client.until(listens)
+    client.call("chat.commands", **at)
+    client.call("chat.say", **at, text="")
+    client.until(ended)
+    on.says("left", sorted(one.name for one in on.project.iterdir()))
+
+
+@case(drives=True)
+def moved(on: Side) -> None:
+    on.program("claude", talker())
+    there = on.root / "there"
+    there.mkdir()
+    client = on.start()
+    at = had(on, client)
+    client.call("chat.move", **at, env=f"local{on.root}/nowhere")
+    client.call("chat.move", **at, env="nope")
+    client.call("chat.move", **at, env=f"local{there}")
+    client.call("chat.say", **at, text='run: [["pwd"]]')
+    client.until(listens)
+    client.call("chat.say", **at, text="")
+    client.until(ended)
+    client.call("chat.list", workspace=str(on.project))
+
+
+@case(drives=True)
+def forked(on: Side) -> None:
+    on.program("claude", talker())
+    client = on.start()
+    where = str(on.project)
+    at = had(on, client)
+    chat = client.call("chat.list", workspace=where)["chats"][0]["id"]
+    client.call("chat.say", **at, text="wait")
+    client.until(works)
+    client.call("chat.fork", chat=chat)
+    client.call("chat.say", **at, text="on")
+    client.until(listens)
+    other = client.call("chat.fork", chat=chat)["chat"]
+    client.call("chat.say", **at, text="")
+    client.until(ended)
+    client.call("chat.get", chat=other)
+    given = {"workspace": where, "agent": AGENT, "resume": other}
+    slot = client.call("chat.start", **given, task="three")["slot"]
+    client.call("epic.attach", workspace=where, slot=slot)
+    client.until(listens)
+    client.call("chat.say", workspace=where, slot=slot, text="")
+    client.until(ended)
+    client.call("chat.get", chat=other)
+
+
+@case(drives=True)
+def resumed(on: Side) -> None:
+    """A chat carried on by the next daemon, while its host goes on and once it has ended."""
+    on.program("claude", talker())
+    client = on.start()
+    where = str(on.project)
+    at = had(on, client)
+    chat = client.call("chat.list", workspace=where)["chats"][0]["id"]
+    on.stop()
+    client = on.start()
+    # Its runner dials this daemon by itself, in its own time.
+    waits(on, lambda: client.call("hosts.status", **at).get("pending"))
+    given = {"workspace": where, "agent": AGENT, "resume": chat}
+    client.call("chat.start", **given, task="")
+    client.call("epic.attach", **at)
+    client.until(listens)
+    client.call("chat.say", **at, text="")
+    client.until(ended)
+    on.stop()
+    client = on.start()
+    client.call("chat.get", chat=chat)
+    slot = client.call("chat.start", **given, task="")["slot"]
+    at = {"workspace": where, "slot": slot}
+    client.call("epic.attach", **at)
+    client.until(listens)
+    client.call("chat.say", **at, text="two")
+    client.until(listens)
+    client.call("chat.say", **at, text="")
+    client.until(ended)
+    client.call("chat.get", chat=chat)
+
+
+@case(drives=True)
+def titled(on: Side) -> None:
+    settings = on.config / "hmz/settings.toml"
+    settings.write_text(settings.read_text().replace("titles = false", "titles = true"))
+    said = "def answer(said):\n"
+    title = '    if said.startswith("Title this conversation"):\n        return "A title."\n'
+    on.program("claude", talker().replace(said, said + title, 1))
+    client = on.start()
+    where = str(on.project)
+    at = had(on, client)
+    listed = {"workspace": where}
+
+    def named() -> bool:
+        return client.call("chat.list", **listed)["chats"][0]["title"] != "one"
+
+    waits(on, named)
+    client.call("chat.list", **listed)
+    client.call("chat.say", **at, text="")
+    client.until(ended)
+
+
+@case(drives=True)
+def at_a_nous(on: Side) -> None:
+    """A virtual nous a chat is had at: what is said of it, written down and remembered."""
+    on.program("claude", talker())
+    client = on.start()
+    where = str(on.project)
+    graph = [f"{AGENT}:high", f"{AGENT}:low"]
+    client.call("nous.set", name="smart", graph=graph)
+    client.call("settings.set", workspace=where, chat="smart", ai_chan="smart")
+    client.call("settings.get", workspace=where)
+    at = had(on, client, agent="smart", remember=True)
+    client.call("settings.get", workspace=where)
+    client.call("chat.list", workspace=where)
+    client.call("chat.say", **at, text="")
+    client.until(ended)
+    given = {"workspace": where, "agent": "smart", "resume": None}
+    given["resume"] = client.call("chat.list", workspace=where)["chats"][0]["id"]
+    slot = client.call("chat.start", **given, task="two")["slot"]
+    client.call("epic.attach", workspace=where, slot=slot)
+    client.until(listens)
+    client.call("chat.say", workspace=where, slot=slot, text="")
+    client.until(ended)
+    client.call("chat.start", workspace=where, agent="nobody", task="x")

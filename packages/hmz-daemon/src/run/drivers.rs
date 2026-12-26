@@ -3,25 +3,56 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 
+use async_trait::async_trait;
 use hmz_wire::pyjson::quoted;
 use regex::Regex;
 use serde_json::Value;
 
 use crate::flow_names::known::taken;
+use crate::harness::Harnesses;
+use crate::placement::Machine;
 use crate::places::Places;
-use crate::plugins::{DiscoveredPlugin, Kind, discover_plugins, find_plugin, load_manifest};
+use crate::plugins::{
+    DiscoveredPlugin, Kind, PluginManifest, discover_plugins, lacks, load_manifest,
+};
 use crate::store::settings::effective_machines;
 
 /// A harness, as far as what a role may ask of it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Harness {
-    /// The name its accounts and its spec are written under.
+    /// The id of its driver, which a role may ask for: that of the protocol for one added by hand.
     pub id: String,
+    /// The name its accounts and its spec are written under: its driver's own, or the one it was
+    /// added by hand under.
+    pub cli: String,
     /// The agent mixins it serves, by their class names.
     pub capabilities: BTreeSet<String>,
     /// The modes of reflective tool it takes: `cli`, `mcp`.
     pub reflective: BTreeSet<String>,
+    /// Whether its turns work in no environment.
+    pub nowhere: bool,
+}
+
+impl Harness {
+    /// What the manifest of its driver says of it.
+    pub fn of(said: &PluginManifest) -> Self {
+        let words = said.words("agent-mixins").unwrap_or_default();
+        let mut capabilities: BTreeSet<String> = words.iter().map(|one| mixin(one)).collect();
+        // One that forks a session forks it in place too.
+        if words.contains(&"fork") {
+            capabilities.insert(mixin("fork-in-place"));
+        }
+        let reflective = said.words("reflective").unwrap_or(vec!["cli", "mcp"]);
+        Self {
+            id: said.id.clone(),
+            cli: said.id.clone(),
+            capabilities,
+            reflective: reflective.into_iter().map(str::to_owned).collect(),
+            nowhere: !said.environment(),
+        }
+    }
 }
 
 /// An env driver, as far as what an `-e` may ask of it.
@@ -34,12 +65,19 @@ pub struct EnvKind {
     pub address: Option<Regex>,
     /// Whether it is Humanize's own.
     pub builtin: bool,
+    /// What of a machine it may grant, by the class names of the mixins.
+    pub grants: Vec<String>,
 }
 
 /// What harnesses and env drivers there are.
+#[async_trait]
 pub trait Drivers: Send + Sync {
     /// The harness a name or an alias means, or why one that is there cannot be used.
     fn harness(&self, name: &str) -> Result<Option<Harness>, String>;
+    /// That harness as the package it is driven by has it, where the nearest will not load.
+    async fn driven(&self, harness: Harness) -> Harness {
+        harness
+    }
     fn envs(&self) -> BTreeMap<String, EnvKind>;
     /// How to install an env driver only the workspace has, which runs from no workspace.
     fn uninstalled(&self, _env: &str) -> Option<String> {
@@ -57,11 +95,26 @@ fn mixin(word: &str) -> String {
     words.collect::<String>() + "AgentMixin"
 }
 
+/// The class of an env mixin a manifest names.
+fn amount(word: &str) -> Option<&'static str> {
+    AMOUNTS.iter().find(|one| one.0 == word).map(|one| one.1)
+}
+
+/// The env mixins a driver's manifest says of it. Every other depends on the machine, and is known
+/// once that is reached.
+pub const AMOUNTS: [(&str, &str); 4] = [
+    ("cpu", "CPUEnvMixin"),
+    ("memory", "MemoryEnvMixin"),
+    ("gpu", "GPUEnvMixin"),
+    ("image", "ImageEnvMixin"),
+];
+
 /// Those found on this machine.
 pub struct Installed {
     pub places: Places,
     /// Whose own packages are named where they are not installed.
     pub workspace: PathBuf,
+    pub harnesses: Arc<Harnesses>,
 }
 
 impl Installed {
@@ -96,28 +149,28 @@ fn shell_quoted(said: &str) -> String {
     format!("'{}'", said.replace('\'', r#"'"'"'"#))
 }
 
+#[async_trait]
 impl Drivers for Installed {
     fn harness(&self, name: &str) -> Result<Option<Harness>, String> {
-        crate::harness::known(&self.places, name)?;
-        let Some(found) = find_plugin(&self.places, Kind::Harness, name) else {
+        let Some((plugin, _, cli)) = crate::harness::finds(&self.places, name)? else {
             return match self.project(Kind::Harness, name) {
                 Some(why) => Err(why),
                 None => Ok(None),
             };
         };
-        let said = &found.manifest;
-        let words = said.words("agent-mixins").unwrap_or_default();
-        let mut capabilities: BTreeSet<String> = words.iter().map(|one| mixin(one)).collect();
-        // One that forks a session forks it in place too.
-        if words.contains(&"fork") {
-            capabilities.insert(mixin("fork-in-place"));
-        }
-        let reflective = said.words("reflective").unwrap_or(vec!["cli", "mcp"]);
         Ok(Some(Harness {
-            id: said.id.clone(),
-            capabilities,
-            reflective: reflective.into_iter().map(str::to_owned).collect(),
+            cli,
+            ..Harness::of(&plugin.manifest)
         }))
+    }
+
+    async fn driven(&self, harness: Harness) -> Harness {
+        let driven = self.harnesses.driver(&harness.id).await;
+        let Some(one) = driven else { return harness };
+        Harness {
+            cli: harness.cli,
+            ..Harness::of(&one.manifest)
+        }
     }
 
     fn envs(&self) -> BTreeMap<String, EnvKind> {
@@ -129,6 +182,15 @@ impl Drivers for Installed {
                 here_default: said["here-default"] == Value::Bool(true),
                 address: address.map(taken),
                 builtin: one.origin == "builtin",
+                grants: one
+                    .manifest
+                    .words("env-mixins")
+                    .map_or_else(Vec::new, |all| {
+                        all.into_iter()
+                            .filter_map(amount)
+                            .map(str::to_owned)
+                            .collect()
+                    }),
             };
             (id, kind)
         };
@@ -137,7 +199,8 @@ impl Drivers for Installed {
     }
 
     fn uninstalled(&self, env: &str) -> Option<String> {
-        self.project(Kind::Env, env)
+        let lacks = || lacks(Kind::Env, env);
+        self.project(Kind::Env, env).or_else(lacks)
     }
 }
 
@@ -200,6 +263,22 @@ impl Machines {
         said.into_iter().map(parted).collect()
     }
 
+    /// Those opted in to being chosen, by a driver there is.
+    pub fn opted_in(&self, there: &BTreeMap<String, EnvKind>) -> Vec<Machine> {
+        let all = self.0.iter().flat_map(|(driver, all)| {
+            let kind = there.get(driver);
+            all.iter().filter_map(move |(name, entry)| {
+                let capabilities = kind?.grants.clone();
+                let one = Machine::saved(driver, name, entry);
+                (one.auto && self.find(driver, name).is_some()).then_some(Machine {
+                    capabilities,
+                    ..one
+                })
+            })
+        });
+        all.collect()
+    }
+
     pub fn config(&self, driver: &str, name: &str) -> Option<&Value> {
         self.find(driver, name)
     }
@@ -217,7 +296,11 @@ pub fn roles<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
+    use crate::harness::Means;
+    use crate::plugins::drivers::Drivers as Processes;
     use crate::run::specs::parse_envs;
 
     /// REQ-ENVDRV-002: the pattern is Python's, and not every one of those is one here. The driver
@@ -233,17 +316,24 @@ mod tests {
             cache: at("cache"),
             machine: at("run"),
         };
-        for (id, takes) in [("odd", "address = '(?!-)[a-z]+'"), ("none", "")] {
+        for (id, takes) in [
+            ("odd", "address = '(?!-)[a-z]+'"),
+            ("none", ""),
+            ("toy", ""),
+        ] {
             let package = places.data.join("envdrivers").join(id);
             std::fs::create_dir_all(&package).unwrap();
             let said = format!(
                 "format = '1'\ntype = 'env-driver'\nid = '{id}'\nname = 'A'\ndescription = 'A'\n\
                  [exec]\ncommand = ['none']\n[driver]\nenv-mixins = ['cpu']\npool = 'compute'\n\
-                 here-default = false\n{takes}\n"
+                 here-default = {}\n{takes}\n",
+                id == "toy"
             );
             std::fs::write(package.join("hmz.toml"), said).unwrap();
         }
+        let drivers = Processes::own();
         let known = Installed {
+            harnesses: Harnesses::new(places.clone(), drivers, Means::default()),
             places,
             workspace: root.path().to_owned(),
         };
@@ -256,5 +346,15 @@ mod tests {
         );
         let why = read("none@[north]/w").unwrap_err();
         assert!(why.contains("none takes no machine nobody saved"), "{why}");
+
+        // One that is on this machine unless said otherwise needs no provider named.
+        let here = read("toy/x").unwrap();
+        let here = (&*here[0].driver, &*here[0].provider, &*here[0].workdir);
+        assert_eq!(here, ("toy", "", "/x"));
+        // The directory a machine was saved with is one from its root, however it was written.
+        let saved = json!({"machines": {"odd": {"box": {"workdir": "srv"}}}});
+        let saved = Machines::of(&saved);
+        let read = parse_envs(&["a=odd@box".to_owned()], &known, &saved).unwrap();
+        assert_eq!(read[0].workdir, "/srv");
     }
 }

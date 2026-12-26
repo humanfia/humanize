@@ -286,12 +286,13 @@ impl Host {
         state.queue.clear();
         state.given.clear();
         state.claimed_lines.clear();
+        state.asides.lets_go(None);
         state.handed = false;
         state.records("started", Value::Object(started));
         state.snap_run();
         state.snap_sessions(Some(number));
         state.snap_waiting();
-        state.snap("board", json!({"items": null}));
+        state.snap_board();
         state.budgeted.clone_from(&budget);
         state.snap_usage(number, None, budget);
         // Its first word waits for this lock, and so for its `started`.
@@ -306,7 +307,8 @@ impl Host {
             run: number,
         });
         // On a task of its own, so that one that panics has ended too.
-        let said = tokio::spawn(run.clone().run(telling)).await;
+        let (runs, driven) = (self.runs.clone(), run.clone());
+        let said = tokio::spawn(async move { runs.drives(driven, telling).await }).await;
         let said = said.unwrap_or_else(|why| Err(Failure::new("InternalError", why.to_string())));
         let failed = said.as_ref().err().cloned();
         let End {
@@ -482,6 +484,9 @@ impl Watch for Telling {
             about: about.clone(),
             working: false,
         });
+        if state.last == Some(self.run) {
+            state.asides.knows(&key, session, about);
+        }
         state.records(
             "opened",
             json!({
@@ -518,6 +523,7 @@ impl Watch for Telling {
             "money": said.money, "at": wall(), "mono": mono(),
         });
         state.records("event", said_so);
+        let mut holding = None;
         let handing = match said.kind.as_str() {
             "begins" => {
                 state.snap_sessions(Some(self.run));
@@ -526,7 +532,7 @@ impl Watch for Telling {
             "ends" => {
                 state.snap_sessions(Some(self.run));
                 if ours {
-                    state.unholds(self.run, &agent, &key);
+                    holding = state.unholds(self.run, &agent, &key);
                 }
                 false
             }
@@ -534,6 +540,9 @@ impl Watch for Telling {
             _ => false,
         };
         drop(state);
+        if let Some(until) = holding {
+            self.host.looks_again(until);
+        }
         if handing {
             self.host.hands_over();
         }
@@ -570,7 +579,12 @@ impl Told for Telling {
     }
 
     fn changed(&self) {
-        lock(&self.host.state).snap_calls();
+        let mut state = lock(&self.host.state);
+        state.snap_calls();
+        if state.last == Some(self.run) {
+            state.snap_board();
+        }
+        drop(state);
         self.host.lists_envs();
     }
 }

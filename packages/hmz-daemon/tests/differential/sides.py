@@ -9,7 +9,9 @@ import os
 import shutil
 import signal
 import socket
+import struct
 import subprocess
+import sys
 import tempfile
 import time
 from collections import deque
@@ -36,6 +38,9 @@ SNAPSHOTS = {
     "board", "envs", "figures",
 }  # fmt: skip
 
+#: What has every machine fence an agent with the same means.
+CONFINED = Path(__file__).with_name("confined.py")
+
 #: What every home's settings begin with: nothing is asked of the network, nor of a stand-in what
 #: a chat is to be called.
 QUIET = """\
@@ -51,6 +56,25 @@ PATIENCE = 15.0
 
 #: What each side starts under, and writes its files' modes by, whoever runs this.
 UMASK = 0o022
+
+
+def listener(at: Path) -> int | None:
+    """The pid of what listens at a socket, if anything does.
+
+    A daemon that was killed may leave a listener behind for a moment, where a connection
+    is taken and answered by nobody.
+    """
+    with socket.socket(socket.AF_UNIX) as reached:
+        try:
+            reached.connect(str(at))
+        except OSError:
+            return None
+        said = reached.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+        return struct.unpack("3i", said)[0]
+
+
+class Elsewhere(Exception):  # noqa: N818 -- nothing failed
+    """A case found that this machine has not what it needs, which it says."""
 
 
 class Session:
@@ -109,17 +133,24 @@ class Session:
                 break
             if said is None:
                 break
-            params = said["params"]
-            message = params.get("message", params)
-            self._kept.append(
-                {"session": self.name, "sub": params["sub"], "told": message}
-            )
+            message = self._takes(said)
             if is_it(message):
                 return message
         last = "\n".join(
             json.dumps(one)[:700] for one in self._kept[-24:] if "stands" not in one
         )
         raise AssertionError(f"what was waited for never came; last:\n{last}")
+
+    def catches_up(self) -> None:
+        """Takes in what it was told before the last answer it was given, and not waited for."""
+        while self._told:
+            self._takes(self._told.popleft())
+
+    def _takes(self, said: dict[str, Any]) -> dict[str, Any]:
+        params = said["params"]
+        message = params.get("message", params)
+        self._kept.append({"session": self.name, "sub": params["sub"], "told": message})
+        return message
 
     def close(self) -> None:
         self._socket.close()
@@ -151,6 +182,7 @@ class Side:
         self.settings("")
         self._sessions: list[Session] = []
         self._daemon: subprocess.Popen[bytes] | None = None
+        self._confined = True
         self.env = {
             "HOME": str(self.home),
             "PATH": f"{self.bin}:/usr/bin:/bin",
@@ -173,7 +205,7 @@ class Side:
 
     def __exit__(self, kind: object, *_: object) -> None:
         self.stop()
-        if kind is not None:
+        if kind not in {None, Elsewhere}:
             for one in ("state/hmz/daemon.log", "daemon.out"):
                 with contextlib.suppress(OSError):
                     print(
@@ -209,6 +241,20 @@ class Side:
         at.write_text(f"#!/usr/bin/python3\n{source}")
         at.chmod(0o755)
 
+    def fences(self) -> None:
+        """Leaves the daemon bubblewrap, which some agents are held by and nothing else will do."""
+        command = ["bwrap", "--unshare-user", "--unshare-pid", "--ro-bind", "/", "/"]
+        command += ["--proc", "/proc", "/bin/true"]
+        try:
+            can = subprocess.run(
+                command, check=False, capture_output=True, timeout=PATIENCE
+            )
+        except FileNotFoundError:
+            raise Elsewhere("no bwrap on this machine") from None
+        if can.returncode:
+            raise Elsewhere("bwrap can fence nothing on this machine")
+        self._confined = False
+
     def start(self) -> Session:
         """Starts the daemon, and gives a session with it that has said hello."""
         if self.side == "python":
@@ -216,6 +262,8 @@ class Side:
         else:
             command = [str(RUST), "run"]
             env = {**self.env, "HMZ_PYTHON": str(PYTHON)} if HAS_PYTHON else self.env
+        if self._confined:
+            command = [sys.executable, str(CONFINED), *command]
         log = (self.root / "daemon.out").open("ab")
         self._daemon = subprocess.Popen(
             command, env=env, cwd=self.home, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
@@ -223,7 +271,7 @@ class Side:
         )  # fmt: skip
         until = time.monotonic() + PATIENCE
         while True:
-            with contextlib.suppress(OSError):
+            if listener(self.runtime / "hmz/daemon.sock") == self._daemon.pid:
                 return self.session()
             if self._daemon.poll() is not None or time.monotonic() > until:
                 raise AssertionError((self.root / "daemon.out").read_text())
@@ -269,6 +317,18 @@ class Side:
             if "told" in one:
                 sub = subs.setdefault(one["sub"], {"records": [], "stands": {}})
                 message = one["told"]
+                over = any(told.get("type") == "ended" for told in sub["records"])
+                if message.get("type") == "sessions" and self.side == "python" and over:
+                    # Once a run is over, Python says a conversation of it open for as long as no
+                    # garbage is collected.
+                    message = {**message, "open": []}
+                if message.get("type") == "ended" and "sessions" in sub["stands"]:
+                    # Whether it was told that they closed before its end, or is only after it, is
+                    # a matter of time.
+                    sub["stands"]["sessions"] = {
+                        **sub["stands"]["sessions"],
+                        "open": [],
+                    }
                 if message.get("type") in SNAPSHOTS:
                     sub["stands"][message["type"]] = message
                 elif message.get("type") == "live":

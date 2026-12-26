@@ -1,7 +1,8 @@
 //! What opens agents and environments, and what they are kept and charged by.
 
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use async_trait::async_trait;
@@ -16,7 +17,7 @@ use super::failure::Failure;
 use super::money::Counting;
 
 /// How an agent is to be driven, beyond what its spec says.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default)]
 pub struct Driving {
     /// What the run calls it, or "" for a name of its own.
     pub name: String,
@@ -27,6 +28,13 @@ pub struct Driving {
     /// How well what its turns spend is to be counted, for the finite cost limits of its run to
     /// hold them; None where any counting will do.
     pub strictness: Option<Strictness>,
+    /// The nous book its run goes by to its end, or None for it to be read for each turn.
+    pub nous: Option<Arc<dyn Nous>>,
+    /// The price list its run goes by to its end, set before a session of it is opened; or None
+    /// for the one kept as it is opened.
+    pub prices: Option<Arc<OnceLock<Arc<dyn Prices>>>>,
+    /// Whether it is a copy of another agent opened here, whose sessions it may fork then.
+    pub copies: bool,
 }
 
 /// Opens agents.
@@ -62,6 +70,7 @@ pub trait Envs: Send + Sync {
     async fn open(&self, spec: &str) -> Result<Arc<dyn EnvDriver>, Failure>;
     /// The environment an `-e` spells for a role, opened on the first machine that can hold it:
     /// the one named, and then each it falls back to, which `moved` is told of in a line.
+    /// Dropped before it answers, it leaves nothing open.
     async fn open_for(
         &self,
         spec: &str,
@@ -69,6 +78,11 @@ pub trait Envs: Send + Sync {
         _moved: &(dyn Fn(String) + Send + Sync),
     ) -> Result<Arc<dyn EnvDriver>, Failure> {
         self.open(spec).await
+    }
+    /// Whether no machine that a driver's settings, saved under a name, bring up can fence what
+    /// runs there; None where the driver does not say. Nothing is brought up for it.
+    async fn unfenced(&self, _driver: &str, _name: &str, _saved: &Value) -> Option<bool> {
+        None
     }
 }
 
@@ -135,20 +149,51 @@ pub trait Walk: Send {
     }
     /// The turn landed on the last route given.
     fn landed(&mut self);
+    /// Tokens the attempt at the last route given has spent, beyond those said before.
+    fn spent(&mut self, _tokens: u64) {}
 }
 
-/// The nous book, as a run read it when it started.
+/// What each balance node a conversation walked through picked the last time a turn of it
+/// landed, which its next turn tries first. One of its own for each conversation.
+#[derive(Debug, Clone, Default)]
+pub struct Picked(pub Arc<Mutex<HashMap<String, String>>>);
+
+/// Somewhere a turn at a nous may be taken.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reached {
+    pub route: Route,
+    /// Whether the driver there has not said what it is, still getting ready or having failed in a
+    /// way that passes, so that nothing is known of what it takes.
+    pub unsaid: bool,
+}
+
+/// The nous book, as it was once read: a run holds one reading, and a chat reads it for each turn.
+/// Only [`Nous::routes`] asks a harness driver anything.
+#[async_trait]
 pub trait Nous: Send + Sync {
+    /// The walk of the first turn of a conversation.
     fn walk(&self, root: &str) -> Result<Box<dyn Walk>, Failure>;
-    /// Every route a turn at a nous may take.
-    fn routes(&self, root: &str) -> Result<Vec<Route>, Failure>;
+    /// The walk of a turn of a conversation whose earlier ones landed as `picked` holds. `prices`
+    /// is what the `cost` strategy goes by.
+    fn carries(
+        &self,
+        root: &str,
+        _picked: &Picked,
+        _prices: Option<Arc<dyn Prices>>,
+    ) -> Result<Box<dyn Walk>, Failure> {
+        self.walk(root)
+    }
+    /// Everywhere a turn at each of these nous may be taken, for which each driver there is asked
+    /// what it is: all of them at once, so that those not ready are waited for only once.
+    async fn routes(&self, roots: &[String]) -> Vec<Result<Vec<Reached>, Failure>>;
     /// Where an agent configured at a nous starts: the first route its walk names, whatever has
     /// been seen to fail.
-    fn entry(&self, root: &str) -> Result<Route, Failure> {
-        let first = self.routes(root)?.into_iter().next();
-        let named = hmz_wire::pyjson::quoted(root);
-        first.ok_or_else(|| Failure::refused(400, format!("{named} names no nous to start at")))
-    }
+    fn entry(&self, root: &str) -> Result<Route, Failure>;
+}
+
+/// Reads the nous book as it now stands.
+pub trait Books: Send + Sync {
+    fn read(&self) -> Result<Arc<dyn Nous>, Failure>;
 }
 
 /// What some tokens came to.
@@ -165,6 +210,11 @@ pub trait Prices: Send + Sync {
     fn quote(&self, model: &str, tokens: &Tokens) -> Result<Quote, Failure>;
     /// What `session.open` hands a harness driver of the list.
     fn sheet(&self) -> Value;
+    /// These prices as they stand now, where there are any that may change: a session is priced by
+    /// the list its driver marks its requests by.
+    fn pinned(&self) -> Option<Arc<dyn Prices>> {
+        None
+    }
 }
 
 /// The coganchor controller of this machine.

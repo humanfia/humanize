@@ -72,6 +72,7 @@ struct Going {
     to: Option<mpsc::UnboundedSender<Told>>,
     waits: Vec<Told>,
     ended: bool,
+    outlives: bool,
 }
 
 impl Going {
@@ -82,6 +83,7 @@ impl Going {
             to: None,
             waits: Vec::new(),
             ended: false,
+            outlives: false,
         }
     }
 
@@ -176,6 +178,7 @@ impl FakeSession {
                 return Err(bad(errno, program));
             }
             Does::Echoes => {}
+            Does::Outlives => going.outlives = true,
             Does::Ends(code, stdout, stderr) => {
                 going.writes(1, &stdout);
                 going.writes(2, &stderr);
@@ -214,17 +217,15 @@ impl FakeSession {
             }
             "signal" => {
                 let sent = params["sig"].as_i64().unwrap_or_default() as i32;
-                if ends(sent) {
+                if ends(sent) && (sent == libc::SIGKILL || !going.outlives) {
                     going.tells("exited", json!({ "signal": sent }));
                 }
             }
             "stop" => {
                 // As the controller does, which knows no more of one it stopped.
                 let one = state.running.remove(name).filter(|one| !one.ended);
-                let one = one.ok_or_else(|| unknown(kind, name))?;
-                if let Some(to) = one.to {
-                    let _ = to.send(closed());
-                }
+                let mut one = one.ok_or_else(|| unknown(kind, name))?;
+                one.tells("exited", json!({ "signal": libc::SIGKILL }));
             }
             _ => {}
         }

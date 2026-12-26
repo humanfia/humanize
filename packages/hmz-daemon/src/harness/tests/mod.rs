@@ -1,6 +1,7 @@
 //! The daemon's side of an agent, over the double of a harness driver in processes of its own.
 
 mod agents;
+mod books;
 mod given_up;
 mod limits;
 mod metering;
@@ -9,14 +10,16 @@ mod sessions;
 mod turns;
 mod walks;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use hmz_wire::flow::{Hook as HookKind, Moment, Verdict};
-use hmz_wire::harness::{Account, Owner, Preset, Usage as Tokens};
+use hmz_wire::harness::{
+    Account, Anchor, HarnessAt, Owner, PlacedHarness, Preset, Usage as Tokens,
+};
 use serde_json::json;
 
 use super::*;
@@ -25,7 +28,8 @@ use crate::seam::agent::{
 };
 use crate::seam::fake::{FakeClock, FakeRecord, Heard, Spent, placed};
 use crate::seam::money::{Counting, Usage};
-use crate::seam::reach::{Again, Offered, Quote, Step, Walk};
+use crate::seam::reach::{Again, Offered, Quote, Reached, Step, Walk};
+use crate::session::lock;
 
 /// A nous written ahead: where each root is walked, and what is done of each fault.
 #[derive(Default)]
@@ -59,6 +63,34 @@ impl Walk for Walks {
     }
 }
 
+/// What reads one book, whatever is asked of it.
+struct Held(Arc<Book>);
+
+impl Books for Held {
+    fn read(&self) -> Result<Arc<dyn Nous>, Failure> {
+        Ok(self.0.clone())
+    }
+}
+
+impl Book {
+    fn reaches(&self, root: &str) -> Result<Vec<Reached>, Failure> {
+        let steps = self.roots.get(root).cloned().unwrap_or_default();
+        let routes = steps.into_iter().filter_map(|one| match one {
+            Step::Take(route) => Some(Reached {
+                route,
+                unsaid: false,
+            }),
+            _ => None,
+        });
+        let routes: Vec<_> = routes.collect();
+        if routes.is_empty() && !root.contains('/') {
+            return Err(bad(format!("there is no nous {root}")));
+        }
+        Ok(routes)
+    }
+}
+
+#[async_trait]
 impl Nous for Book {
     fn walk(&self, root: &str) -> Result<Box<dyn Walk>, Failure> {
         let steps = self.roots.get(root).cloned();
@@ -70,17 +102,17 @@ impl Nous for Book {
             again: self.again.clone(),
         }))
     }
-    fn routes(&self, root: &str) -> Result<Vec<Route>, Failure> {
-        let steps = self.roots.get(root).cloned().unwrap_or_default();
-        let routes = steps.into_iter().filter_map(|one| match one {
-            Step::Take(route) => Some(route),
+    async fn routes(&self, roots: &[String]) -> Vec<Result<Vec<Reached>, Failure>> {
+        roots.iter().map(|root| self.reaches(root)).collect()
+    }
+    fn entry(&self, root: &str) -> Result<Route, Failure> {
+        let taken = self.roots.get(root).into_iter().flatten();
+        let mut taken = taken.filter_map(|one| match one {
+            Step::Take(route) => Some(route.clone()),
             _ => None,
         });
-        let routes: Vec<_> = routes.collect();
-        if routes.is_empty() && !root.contains('/') {
-            return Err(bad(format!("there is no nous {root}")));
-        }
-        Ok(routes)
+        let first = taken.next();
+        first.ok_or_else(|| bad(format!("there is no nous {root}")))
     }
 }
 
@@ -202,6 +234,7 @@ struct Bench {
     record: Arc<FakeRecord>,
     hooks: Arc<HookTable>,
     spent: Arc<Spent>,
+    drivers: Drivers,
     held: Mutex<Option<Arc<Harnesses>>>,
 }
 
@@ -209,6 +242,11 @@ impl Bench {
     /// One with the harness `double`, whose waits are over at once.
     fn new() -> Self {
         let clock = FakeClock::new(true);
+        let owner = Owner {
+            pid: std::process::id().into(),
+            started: "20260101000000000000".into(),
+            run: None,
+        };
         let bench = Self {
             home: tempfile::tempdir().unwrap(),
             means: Means {
@@ -221,6 +259,7 @@ impl Bench {
             record: FakeRecord::at("/run"),
             hooks: Arc::default(),
             spent: Arc::default(),
+            drivers: Drivers::of(owner, None),
             held: Mutex::default(),
         };
         std::fs::create_dir(bench.home.path().join("work")).unwrap();
@@ -237,7 +276,7 @@ impl Bench {
 
     fn walked(mut self, book: Book) -> Self {
         let book = Arc::new(book);
-        self.means.nous = Some(Arc::new(move || Ok(book.clone())));
+        self.means.nous = Some(Arc::new(Held(book)));
         self
     }
 
@@ -268,12 +307,7 @@ impl Bench {
     fn harnesses(&self) -> Arc<Harnesses> {
         let made = || {
             let places = Places::under(self.home.path());
-            let owner = Owner {
-                pid: std::process::id().into(),
-                started: "20260101000000000000".into(),
-                run: None,
-            };
-            Harnesses::new(places, owner, self.means.clone())
+            Harnesses::new(places, self.drivers.clone(), self.means.clone())
         };
         lock(&self.held).get_or_insert_with(made).clone()
     }

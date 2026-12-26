@@ -5,10 +5,10 @@ description: Look up every public name of hmz.sdk, with its signature, what it r
 
 # SDK
 
-Import `hmz.sdk` to drive Humanize from Python. The module exports twelve names. A daemon runs every epic you start, so epics outlive the calling process.
+Import `hmz.sdk` to drive Humanize from Python. The module exports thirteen names. A daemon runs every epic you start, so epics outlive the calling process.
 
 ```python
-from hmz.sdk import Hmz, Run, Ask, Refused, fakes
+from hmz.sdk import Hmz, Run, Ask, Refused
 ```
 
 For a walkthrough, read [The Python SDK](../builder/sdk.md) or [Drive Humanize from Python](../tutorials/drive-from-python.md).
@@ -25,18 +25,18 @@ For a walkthrough, read [The Python SDK](../builder/sdk.md) or [Drive Humanize f
 | `Flowverses` | class | Flow sources and installed flows. `Hmz().verses`. |
 | `Accounts` | class | Accounts that agents run as. `Hmz().accounts`. |
 | `Runtimes` | class | Saved runtimes. `Hmz().runtimes`. |
+| `Machines` | class | Saved execution machines. `Hmz().machines`. |
 | `EnvDrivers` | class | Env drivers and installing them. `Hmz().env_drivers`. |
 | `HarnessDrivers` | class | Harness drivers and installing them. `Hmz().harness_drivers`. |
 | `NousBook` | class | Every nous. `Hmz().nous`. |
 | `Epics` | class | Past and running epics in a workspace. `Hmz().epics`. |
-| `fakes` | module | In-memory drivers and `run_fake`. |
 
 Module rules:
 
 - `import hmz.sdk` loads nothing else. Each name is imported from its layer on first access.
 - Every name is the underlying layer object, not a wrapper.
 - Unknown names raise `AttributeError`.
-- `fakes` is an attribute: `from hmz.sdk import fakes` works, while `import hmz.sdk.fakes` raises `ModuleNotFoundError`.
+- It holds no scripted agents, environments or people. See [Test a flow](../builder/testing.md).
 - Unlisted return types are internal. See [Returned types](#returned-types) for their fields.
 
 ## Hmz {#hmz}
@@ -85,8 +85,9 @@ def run(
     flow: str | os.PathLike[str] | Flow | ModuleType,
     task: str,
     *,
-    agents: Mapping[str, str | AgentDriver] | Iterable[AgentSpec] = (),
-    envs: Mapping[str, str | EnvDriver] | Iterable[EnvSpec] = (),
+    agents: Mapping[str, str | Sequence[str]] | Iterable[AgentSpec] = (),
+    envs: Mapping[str, str] | Iterable[EnvSpec] = (),
+    flow_env: str | None = None,
     params: Mapping[str, Any] | FlowParams | None = None,
     budget: Budget | Mapping[str, Any] | None = None,
     profile_flow: bool = False,
@@ -97,14 +98,15 @@ def run(
 ) -> Run
 ```
 
-This machine's daemon holds the epic, starting first if needed. If you pass a driver object to any role, an in-process private daemon holds the epic instead; see [fakes](#fakes).
+This machine's daemon holds the epic, starting first if needed. Every role is given as a spec, never as an object.
 
 | Parameter | Accepts |
 | --- | --- |
 | `flow` | A name as `-f` takes it, a path, or a ref. Or a `Flow` (what `@flow` and `load` return) or the module that holds one, sent to the daemon as the flow it was imported out of: `<where>:<key>` for a `Flow`, `<where>` for a module, where `<where>` is the nearest directory above the module's file that holds an `hmz.toml`, and `<key>` the entry point that `hmz.toml` declares the `Flow` as. The object itself is never sent, so the epic still outlives your program. |
 | `task` | The task text. |
-| `agents` | Mapping of role to an `-a` spec without `<role>=` (such as `"claude/claude-haiku-4-5:low"`) or to a driver object, or the `AgentSpec` tuple of a `Line`. |
-| `envs` | Mapping of role to `-e` specs or environment drivers, or an `EnvSpec` iterable. |
+| `agents` | Mapping of role to an `-a` spec without `<role>=` (such as `"claude/claude-haiku-4-5:low"`), or to a sequence of them for a role that takes several, or the `AgentSpec` tuple of a `Line`. |
+| `envs` | Mapping of role to an `-e` spec without `<role>=`, or an `EnvSpec` iterable. |
+| `flow_env` | Where the flow itself runs, as a `DRIVER[@MACHINE][/WORKDIR]` spec. `None` runs it on this machine. |
 | `params` | Mapping or instance of the flow's `FlowParams`. `None` uses the defaults. |
 | `budget` | `Budget` or valid mapping: `{"cost": 5}`, `{"output_tokens": 20000}`, `{"duration": 3600}`, `{"duration": "PT1H"}`. `"1h"` is rejected. `None` is refused because every epic requires a budget. |
 | `profile_flow` | Sample the flow's Python code while running, like `--profile-flow`. |
@@ -201,7 +203,6 @@ Behavior notes:
 - If the session drops before the epic ends, the run reconnects and resumes following.
 - After the epic ends, the run stays attached for up to 60 seconds while queued backups finish.
 - Flows given by `git+` ref are checked only after fetch, when the epic starts. For such a run `declaration` stays `{}` and `unreadable()` stays `""`, and `ref` is `""` until the epic starts.
-- On a private daemon, `result` and `raised` are the exact Python objects the flow returned or raised.
 
 ## Ask and the outworlder driver {#ask}
 
@@ -475,62 +476,6 @@ Access via `Hmz().backups`. The daemon does every backup and fetch. See [Back up
 | `state(epic)` | `dict` | Status of the last backup per target: `at`, `ok`, `error`, `why`. |
 | `listed(name)` | list of `Stored` | Has the daemon fetch a target and list every epic and chat it holds, oldest first. Blocks. Raises `OSError` if the target is unreachable. |
 | `pulled(name, key)` | `str` | Has the daemon download a stored epic, and returns its name. |
-
-## fakes {#fakes}
-
-In-memory drivers for testing flows without real agents. See [Test a flow](../builder/testing.md). They ship with the daemon of hmz: without it, `from hmz.sdk import fakes` still works, and looking up any of its names raises `RuntimeError` saying to install it.
-
-```python
-async def run_fake(
-    flow: Flow | str,
-    task: str = "",
-    *,
-    agents: Mapping[str, AgentDriver | OutworlderDriver | Reply] | None = None,
-    envs: Mapping[str, EnvDriver | Mapping[str, bytes | str]] | None = None,
-    params: FlowParams | Mapping[str, Any] | None = None,
-    budget: Budget | None = None,
-    outworlder: OutworlderDriver | None = None,
-    local: EnvDriver | None = None,
-    journal: Path | None = None,
-    resume: bool = False,
-    pools: Mapping[str, Callable[[EnvRole], Awaitable[EnvDriver]]] | None = None,
-) -> Any
-
-FakeAgentDriver(harness=HarnessKind.CLAUDE, *, reply=None, model="fake", effort="",
-                provider="", capabilities=None, cost=0.0, output_tokens=1, seconds=0.0,
-                forks=None, names_late=False, name=None)
-
-FakeEnvDriver(files=None, *, workdir="/work", driver=EnvDriverKind.LOCAL, provider="",
-              capabilities=None, cpu_count=8, memory=64 * 2**30, gpu_count=0, gpu_memory=0,
-              run=None, refs=("HEAD", "main"), repo=True)
-
-FakeOutworlder(reply=None, *, away=False)
-```
-
-| Name | What it is |
-| --- | --- |
-| `run_fake` | Runs a flow with fake drivers and returns the exact Python object returned by the flow. Omitted roles default to a fake replying `ok`. Omitting `budget` means unlimited. A pool role left out of `pools` opens an empty `FakeEnvDriver` per acquire, sized to what the acquire asks for; a function given for one is called per acquire with the pool's environment role and the amounts asked for. Raises `RequirementError`, `ParamsError`, or whatever the flow raises. |
-| `FakeAgentDriver` | Scripted agent. Records `sessions`, `prompts`, `live`, `peak`, `closed`. |
-| `FakeSession` | Single session on a `FakeAgentDriver`: `prompts`, `requests`, `steered`, `tools`, `turns`, `placement`, `closed`. |
-| `FakeEnvDriver` | In-memory working directory. Records `files`, `commands`, `machine`, `clones`, `scratches`, `closed`. |
-| `FakeOutworlder` | Scripted or away human role. Records `asked`, `asks`, `shown`, `faces`. |
-| `Reply`, `Answer`, `Command`, `Handler` | Type aliases for fake scripts. |
-
-Driver objects cannot cross process boundaries. When you pass a driver to `run_fake` or `Hmz.run`, an in-process private daemon runs the epic in a temporary home directory without touching the machine's daemon. The temporary directory is deleted when the epic ends, so fake runs never appear in `Hmz().epics`.
-
-In this example, `./once/` is a flow directory whose `hmz.toml` declares one entry point, a flow with one agent role, `worker`:
-
-```python
-import asyncio
-
-from hmz.sdk import Hmz, fakes
-
-print(asyncio.run(fakes.run_fake("./once", "say hi", agents={"worker": "hi"})))
-
-worker = fakes.FakeAgentDriver(reply="done")
-run = Hmz().run("./once", "say hi", agents={"worker": worker}, budget={"cost": 1})
-print(run.run(), worker.prompts)
-```
 
 ## Returned types {#returned-types}
 

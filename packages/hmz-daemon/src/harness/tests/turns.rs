@@ -3,7 +3,7 @@
 use hmz_wire::harness::ErrorKind;
 
 use super::*;
-use crate::seam::agent::{ToolAnswer, ToolCall};
+use crate::seam::agent::{Opened, Said, ToolAnswer, ToolCall, Watch};
 
 /// A tool that says what it was asked, and fails where it is asked to.
 pub(super) struct Says;
@@ -321,6 +321,50 @@ async fn req_hrndrv_014_a_turn_is_interrupted() {
     assert_eq!(all.last().unwrap().0, "closed");
 }
 
+/// Who holds back what a turn is told besides its prompt until it is let go.
+#[derive(Default)]
+struct Holds {
+    asked: tokio::sync::Notify,
+    goes: tokio::sync::Notify,
+    took: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait]
+impl Watch for Holds {
+    fn opened(&self, _: &Arc<dyn AgentSession>, _: &Opened) {}
+    fn said(&self, _: &Arc<dyn AgentSession>, _: &Said) {}
+    fn closed(&self, _: &Arc<dyn AgentSession>) {}
+    async fn waiting(&self, _: &Arc<dyn AgentSession>) -> Vec<String> {
+        self.asked.notify_one();
+        self.goes.notified().await;
+        self.took.store(true, std::sync::atomic::Ordering::SeqCst);
+        vec!["a line".into()]
+    }
+}
+
+/// REQ-HRNDRV-014, REQ-DAEMON-030: a turn given up while it waits for a line takes none, which
+/// no agent would be told.
+#[tokio::test]
+async fn req_hrndrv_014_a_turn_given_up_takes_no_line() {
+    let bench = Bench::new();
+    let watch = Arc::new(Holds::default());
+    let opening = Opening {
+        watch: watch.clone(),
+        ..bench.opening()
+    };
+    let session = bench.agent("double/m:high").await.open(opening).await;
+    let session = session.unwrap();
+    let (of, sink) = (session.clone(), bench.spent.clone());
+    let taken = tokio::spawn(async move { of.turn(asks("echo on"), sink).await });
+    watch.asked.notified().await;
+    session.interrupt();
+    assert!(taken.await.unwrap().is_err());
+    watch.goes.notify_one();
+    assert_eq!(bench.asked("double", "turn.start").len(), 0);
+    let took = watch.took.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(!took, "it took a line no agent is told");
+}
+
 /// Two turns of one session are one after the other.
 #[tokio::test]
 async fn a_session_takes_one_turn_at_a_time() {
@@ -429,6 +473,22 @@ async fn a_turn_the_harness_cut_off_is_told_of() {
     assert_eq!(bench.turn(&session, &cut).await, text("so far"));
     assert_eq!(bench.said("notice"), ["turn cut off: too long"]);
     assert_eq!(bench.said("result"), ["so far "]);
+}
+
+/// One whose driver says by itself that it was cut off is told of once.
+#[tokio::test]
+async fn a_turn_its_driver_says_was_cut_off_is_told_of_once() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    let said = "turn cut off: too long";
+    let cut =
+        does(json!([{"event": "notice", "text": said}, {"answer": "so far", "cut": "too long"}]));
+    bench.turn(&session, &cut).await.unwrap();
+    assert_eq!(bench.said("notice"), [said]);
+    // The next one is told of all the same.
+    let cut = does(json!([{"answer": "so far", "cut": "too long"}]));
+    bench.turn(&session, &cut).await.unwrap();
+    assert_eq!(bench.said("notice"), [said; 2]);
 }
 
 /// A turn steered before any agent had its prompt goes on with both.

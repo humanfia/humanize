@@ -7,7 +7,6 @@ mod common;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -194,7 +193,7 @@ fn req_daemon_015_one_daemon_a_machine() {
         .collect();
     assert!(left.iter().all(|one| one.code() == Some(1)), "{left:?}");
     eventually("the one listens", 5, || {
-        UnixStream::connect(env.sock()).is_ok()
+        all.iter().any(|one| one.listens(&env.sock()))
     });
     local(&env).does("hosts.list", json!({}));
 }
@@ -209,7 +208,7 @@ fn req_daemon_015_its_record_is_there_before_it_serves() {
         command.arg("run").stdout(Stdio::null());
         let mut daemon = DaemonGuard(command.stderr(Stdio::null()).spawn().unwrap());
         let until = Instant::now() + Duration::from_secs(10);
-        while UnixStream::connect(env.sock()).is_err() {
+        while !daemon.listens(&env.sock()) {
             assert!(Instant::now() < until, "it does not listen");
             std::thread::yield_now();
         }
@@ -220,6 +219,25 @@ fn req_daemon_015_its_record_is_there_before_it_serves() {
         // Leaves its files, which the next one is not to be taken for.
         daemon.kill();
     }
+}
+
+/// REQ-DAEMON-015: a daemon takes the place of a listener that a killed one left behind, where a
+/// connection is taken and answered by nobody. No test is to take that one for the daemon's own.
+#[test]
+fn req_daemon_015_one_left_behind_is_not_taken_for_it() {
+    let env = IsolatedEnv::new();
+    let machine = env.runtime().join("hmz");
+    std::fs::create_dir(&machine).unwrap();
+    std::fs::set_permissions(machine, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let left = std::os::unix::net::UnixListener::bind(env.sock()).unwrap();
+    let _daemon = env.spawn_foreground();
+    let served = std::thread::spawn({
+        let sock = env.sock();
+        move || RpcClient::connect(&sock).hello()
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    drop(left);
+    assert!(served.join().unwrap().get("result").is_some());
 }
 
 /// REQ-DAEMON-015: `run` ends on either signal with status 0, takes its files with it, and does
@@ -254,7 +272,7 @@ fn req_daemon_015_signals_end_it_cleanly() {
         });
     }
     let mut daemon = DaemonGuard(command.spawn().unwrap());
-    eventually("it listens", 10, || UnixStream::connect(env.sock()).is_ok());
+    daemon.comes_up(&env.sock());
     let pid = i64::from(daemon.0.id());
     signals(pid, libc::SIGINT);
     std::thread::sleep(Duration::from_millis(300));
@@ -280,14 +298,16 @@ fn req_daemon_015_an_interrupt_after_a_terminate_is_let_be() {
     command.arg("run").stdout(Stdio::null()).stderr(full);
     let mut daemon = DaemonGuard(command.spawn().unwrap());
     drop(command);
-    eventually("it listens", 10, || UnixStream::connect(env.sock()).is_ok());
+    daemon.comes_up(&env.sock());
     local(&env).does("hosts.list", json!({}));
     let mut refused = RpcClient::connect(&env.ingress_sock());
     refused.send_unless_closed("no preamble");
     assert!(refused.is_closed_unanswered());
+    let mut client = local(&env);
     let pid = i64::from(daemon.0.id());
     signals(pid, libc::SIGTERM);
-    std::thread::sleep(Duration::from_millis(200));
+    // Which it is carrying out once it has closed its sessions.
+    assert!(client.is_closed_unanswered());
     assert!(daemon.0.try_wait().unwrap().is_none(), "it did not wait");
     signals(pid, libc::SIGINT);
     assert_eq!(ended(&mut daemon.0, Duration::from_secs(5)).code(), Some(0));
@@ -392,10 +412,7 @@ fn req_daemon_015_a_long_way_to_its_sockets() {
     let link = env.tmp.path().join("m");
     std::os::unix::fs::symlink(runtime.join("hmz"), &link).unwrap();
     let sock = link.join("daemon.sock");
-    eventually("it listens", 10, || {
-        assert!(daemon.0.try_wait().unwrap().is_none(), "it ended");
-        UnixStream::connect(&sock).is_ok()
-    });
+    daemon.comes_up(&sock);
     let mut client = RpcClient::connect(&sock);
     client.hello();
     let workspace = env.workspace.to_string_lossy().into_owned();
@@ -441,8 +458,12 @@ fn python(env: &IsolatedEnv) -> (PathBuf, PathBuf) {
         env.tmp.path().join("python3"),
         env.tmp.path().join("release"),
     );
+    let answer = json!({
+        "hmz.flows": "/x", "hmz.drivers": "/x", "hmz.harnessdrivers": "/x", "hmz.envdrivers": "/x",
+        "version": "3.12.0", "implementation": "cpython", "platform": "linux-x86_64",
+    });
     let text = format!(
-        "#!/bin/sh\ncase \"$2\" in\n*find_spec*) echo '[\"/x\", \"/x\", \"/x\", \"/x\"]' ;;\n\
+        "#!/bin/sh\ncase \"$2\" in\n*find_spec*) echo '{answer}' ;;\n\
          *version*) cat '{}' ;;\nesac\n",
         release.display()
     );
@@ -467,8 +488,12 @@ fn req_daemon_027_it_makes_way_for_a_later_release() {
         let held = client.does("hosts.list", json!({}));
         let runner = held["held"][0]["pid"].as_i64().unwrap();
         drop(client);
-        std::thread::sleep(Duration::from_secs(4));
-        assert_eq!(runs(daemon.pid), !goes, "{release}");
+        if goes {
+            eventually("it makes way", 30, || !runs(daemon.pid));
+        } else {
+            std::thread::sleep(Duration::from_secs(4));
+            assert!(runs(daemon.pid), "{release}");
+        }
         assert!(runs(runner), "its runner went with it");
         // The next one, or the same, holds it.
         let _next = goes.then(|| Detached::start(&env, |_| ()));
@@ -504,8 +529,8 @@ fn req_daemon_018_the_python_beside_the_hmz_on_path() {
     let mut command = env.cmd();
     command.arg("run").env("HMZ_PYTHON", "/bin/false");
     command.stdout(Stdio::null()).stderr(Stdio::null());
-    let _daemon = DaemonGuard(command.spawn().unwrap());
-    eventually("it listens", 10, || UnixStream::connect(env.sock()).is_ok());
+    let mut daemon = DaemonGuard(command.spawn().unwrap());
+    daemon.comes_up(&env.sock());
     local(&env).does("hosts.list", json!({}));
 }
 
@@ -525,8 +550,8 @@ fn taken(env: &IsolatedEnv, shell: &Path, change: impl FnOnce(&mut Command)) -> 
             Ok(())
         });
     }
-    let _daemon = DaemonGuard(command.spawn().unwrap());
-    eventually("it listens", 15, || UnixStream::connect(env.sock()).is_ok());
+    let mut daemon = DaemonGuard(command.spawn().unwrap());
+    daemon.comes_up(&env.sock());
     let mut client = local(env);
     let workspace = env.workspace.to_string_lossy().into_owned();
     client.does("hosts.open", json!({"workspace": workspace}));

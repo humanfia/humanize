@@ -91,6 +91,32 @@ async fn req_hrndrv_017_a_conversation_is_forked() {
     assert_eq!(refused.message, "the session to fork is closed");
 }
 
+/// REQ-HRNDRV-017: a copy of an agent forks the sessions of the one it is a copy of, and goes on
+/// in that fork.
+#[tokio::test]
+async fn req_hrndrv_017_a_copy_forks_the_sessions_of_its_agent() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    let how = How {
+        name: "beside".into(),
+        copies: true,
+        ..How::default()
+    };
+    let copy = bench.harnesses().open("double/m:high", how).await.unwrap();
+    let fork = Opening {
+        fork_of: Some(session.clone()),
+        ..bench.opening()
+    };
+    let fork = copy.open(fork).await.unwrap();
+    for said in ["b", "c"] {
+        assert_eq!(bench.turn(&fork, &format!("echo {said}")).await, text(said));
+    }
+    let opened = bench.asked("double", "session.open");
+    assert_eq!(opened.len(), 2);
+    assert_eq!(opened[1]["fork_of"], opened[0]["session_id"]);
+}
+
 /// REQ-HRNDRV-017: a fork of what was had elsewhere is of the conversation there.
 #[tokio::test]
 async fn req_hrndrv_017_a_fork_is_of_what_answered_last() {
@@ -192,6 +218,70 @@ async fn req_hrndrv_025_a_session_is_moved() {
     let refused = session.relocate(placed("/nowhere")).await.unwrap_err();
     assert_eq!(refused.kind, "UnsupportedOperation");
     assert_eq!(session.relocate(placed("/elsewhere")).await, Ok(false));
+}
+
+/// INV-DAEMON-002: a session says where its harness ran, where its work is on another machine.
+#[tokio::test]
+async fn a_session_says_where_its_harness_ran() {
+    use hmz_wire::harness::{Anchor, HarnessAt, Holder, HolderKind, PlacedHarness};
+
+    use crate::seam::env::Placement;
+
+    let bench = Bench::new();
+    let away = |provider: &str| {
+        let mut at = placed(&bench.at("work"));
+        at.wire.driver = "ssh".into();
+        at.wire.provider = provider.into();
+        at.wire.anchor = Some(Anchor {
+            target: format!("ssh://{provider}"),
+            ..Anchor::default()
+        });
+        at
+    };
+    let on = |work: Placement, on: Option<Placement>| {
+        let mut work = work;
+        work.wire.harness = Some(PlacedHarness {
+            kind: HarnessAt::Env,
+            on: on.map(|one| Box::new(one.wire)),
+            env_vars: None,
+        });
+        work
+    };
+    let here = || placed(&bench.at("work"));
+    let bare = |mut at: Placement| {
+        at.wire.driver = "docker".into();
+        at.wire.provider = String::new();
+        at
+    };
+    let agent = bench.agent("double/m:high").await;
+    for (placement, said) in [
+        (here(), ""),
+        (on(away("box"), None), "env"),
+        (on(away("box"), Some(away("box"))), "env"),
+        (on(away("box"), Some(here())), "local"),
+        (on(away("box"), Some(away("other"))), "ssh@other"),
+        (on(away("box"), Some(bare(away("box")))), "docker"),
+        // Where its driver chose, and says nothing of it.
+        (away("box"), ""),
+    ] {
+        let opening = Opening {
+            placement,
+            ..bench.opening()
+        };
+        let session = agent.open(opening).await.unwrap();
+        assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+        let line = bench.record.sessions().pop().unwrap();
+        assert_eq!(line.harness, said);
+    }
+    // But where the commands alone are fenced there.
+    let holder = Holder {
+        kind: HolderKind::Supervised,
+        backend: None,
+        there: None,
+        limitations: Vec::new(),
+    };
+    let ran_at = |at: Placement| crate::harness::seat::ran_at(&at.wire, Some(&holder));
+    assert_eq!([ran_at(away("box")), ran_at(here())], ["local", ""]);
 }
 
 /// What a conversation is opened with, as its harness driver is told.
@@ -340,4 +430,176 @@ async fn a_session_closed_is_not_opened_again() {
     let closed = ids("session.close").split_off(1);
     assert_eq!(opened.len(), 1);
     assert_eq!(opened, closed);
+}
+
+/// REQ-HRNDRV-017, REQ-HRNDRV-027: a harness that copies no conversation carries none on, one whose
+/// process was lost neither.
+#[tokio::test]
+async fn req_hrndrv_017_a_lost_conversation_nobody_can_copy_is_refused() {
+    let bench = Bench::new();
+    bench.serving("plain", "[]");
+    let agent = bench.agent("plain/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    let failed = bench.turn(&session, "fail HarnessError it could not").await;
+    assert_eq!(failed.unwrap_err().lost, None);
+    let died = bench.turn(&session, "die").await.unwrap_err();
+    assert_eq!((&*died.kind, died.lost), ("HarnessDropped", None));
+    for opened in [2, 3] {
+        let refused = bench.turn(&session, "echo b").await.unwrap_err();
+        assert_eq!(refused.kind, "UnsupportedOperation");
+        assert_eq!(refused.message, "plain cannot fork a session");
+        assert!(refused.fields.is_empty());
+        let lost = refused.lost.unwrap();
+        assert!(!lost.asked && lost.went.is_none());
+        assert_eq!(bench.asked("plain", "session.open").len(), opened);
+    }
+    assert_eq!(bench.prompts("plain").len(), 3);
+}
+
+/// REQ-HRNDRV-017: nor is it asked for again and again by an agent whose turns are tried again.
+#[tokio::test]
+async fn a_lost_conversation_is_asked_for_once_a_turn() {
+    let here = "plain/m:high";
+    let mut roots = HashMap::new();
+    roots.insert(here, vec![take(here); 5]);
+    let bench = Bench::new().walked(Book {
+        roots,
+        ..Book::default()
+    });
+    bench.serving("plain", "[]");
+    let agent = bench.agent(here).await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    let refused = bench.turn(&session, "die").await.unwrap_err();
+    assert_eq!(refused.message, "plain cannot fork a session");
+    let lost = refused.lost.unwrap();
+    let went = lost.went.unwrap().message;
+    assert!(lost.asked && went.contains("plain is gone"), "{went}");
+    assert_eq!(bench.asked("plain", "session.open").len(), 2);
+}
+
+/// A harness that works in no environment takes a turn of an agent whose own was asked to run
+/// somewhere, with the variables given for it there.
+#[tokio::test]
+async fn a_harness_that_works_nowhere_is_asked_to_run_nowhere() {
+    let here = "double/m:high";
+    let mut roots = HashMap::new();
+    roots.insert(here, vec![take(here), take("called/n:low")]);
+    let bench = Bench::new().walked(Book {
+        roots,
+        ..Book::default()
+    });
+    bench.installs("called", |said| said + "environment = false\n");
+    let mut opening = bench.opening();
+    let variables = BTreeMap::from([("KEY".to_owned(), Some("k".to_owned()))]);
+    opening.placement.wire.harness = Some(PlacedHarness {
+        kind: HarnessAt::Env,
+        on: None,
+        env_vars: Some(variables),
+    });
+    let agent = bench.agent(here).await;
+    let session = agent.open(opening).await.unwrap();
+    let turn = does(json!({"double": [failing("refused")], "called": [{"say": "there"}]}));
+    assert_eq!(bench.turn(&session, &turn).await, text("there"));
+    let at = |id: &str| bench.asked(id, "session.open")[0]["placement"]["harness"].clone();
+    assert_eq!(
+        at("double"),
+        json!({"kind": "env", "env_vars": {"KEY": "k"}})
+    );
+    assert_eq!(
+        at("called"),
+        json!({"kind": "auto", "env_vars": {"KEY": "k"}})
+    );
+}
+
+/// REQ-HRNDRV-017: a harness that forks nothing is asked for no fork, also where only the turns of
+/// an agent whose own does went on to it, and whatever became of its process.
+#[tokio::test]
+async fn req_hrndrv_017_no_fork_is_asked_of_a_harness_that_makes_none() {
+    let here = "double/m:high";
+    let mut roots = HashMap::new();
+    roots.insert(here, vec![take(here), take("plain/n:low")]);
+    let bench = Bench::new().walked(Book {
+        roots,
+        ..Book::default()
+    });
+    bench.serving("plain", "[]");
+    let agent = bench.agent(here).await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    let there = |step| does(json!({"double": [failing("refused")], "plain": [step]}));
+    let landed = bench.turn(&session, &there(json!({"say": "there"}))).await;
+    assert_eq!(landed, text("there"));
+    let forks = async || {
+        let fork = Opening {
+            fork_of: Some(session.clone()),
+            ..bench.opening()
+        };
+        why(agent.open(fork).await.and_then(|_| text("forked")))
+    };
+    let refused = (
+        "UnsupportedOperation".to_owned(),
+        "plain cannot fork a session".to_owned(),
+    );
+    assert_eq!(forks().await, refused);
+    let died = bench.turn(&session, &there(json!({"die": 1}))).await;
+    assert_eq!(died.unwrap_err().kind, "HarnessDropped");
+    assert_eq!(forks().await, refused);
+    assert_eq!(bench.asked("plain", "session.open").len(), 1);
+}
+
+/// REQ-HRNDRV-017: a conversation is kept between two turns: once the one given up is answered.
+#[tokio::test]
+async fn a_conversation_is_kept_once_its_turn_is_answered() {
+    let bench = Bench::new();
+    let gate = bench.holds(HookKind::Notification, |_| Ok(Verdict::Notification {}));
+    let session = bench.session().await;
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    let note = json!({"hook": "notification", "message": "still here"});
+    let held = does(json!([{"say": "at it"}, {"hook": note}]));
+    let given_up = bench.takes(&session, asks(&held), "text").await;
+    gate.asked_of(1).await;
+    given_up.abort();
+    assert!(given_up.await.unwrap_err().is_cancelled());
+    let mut keeping = Box::pin(session.keep(Path::new("/kept")));
+    let early = tokio::time::timeout(Duration::from_millis(200), &mut keeping).await;
+    assert!(early.is_err(), "{early:?}");
+    gate.opens();
+    assert_eq!(keeping.await.unwrap().at, "/kept/double");
+}
+
+/// REQ-DAEMON-016: a driver that takes no notice of a machine that cannot fence is not asked for a
+/// session there that its permission holds to anything.
+#[tokio::test]
+async fn req_daemon_016_nothing_is_run_where_nothing_would_hold_it() {
+    let bench = Bench::new();
+    let agent = bench.agent("double/m:high").await;
+    let opening = |preset: Preset, unfenced: bool, anchored: bool| {
+        let mut opening = bench.opening();
+        opening.permission.preset = preset;
+        let at = &mut opening.placement.wire;
+        (at.driver, at.provider) = ("other".into(), "lab".into());
+        at.unfenced = Some(unfenced);
+        at.anchor = anchored.then(|| Anchor {
+            target: "ssh://lab".into(),
+            ..Anchor::default()
+        });
+        opening
+    };
+    let asked = || bench.asked("double", "session.open").len();
+    for preset in [Preset::ReadOnly, Preset::WorkspaceWrite] {
+        let before = asked();
+        let refused = agent.open(opening(preset, true, true)).await.err().unwrap();
+        assert_eq!(refused.kind, "HarnessSandboxed");
+        let why = "other@lab: double cannot be held to its permission there: that runtime says its \
+                   machines cannot fence";
+        assert_eq!(refused.message, why);
+        assert_eq!(asked(), before);
+        // Held by the fence of that machine, or of this one.
+        agent.open(opening(preset, false, true)).await.unwrap();
+        agent.open(opening(preset, true, false)).await.unwrap();
+    }
+    let free = opening(Preset::DangerFullAccess, true, true);
+    agent.open(free).await.unwrap();
+    assert_eq!(asked(), 5);
 }

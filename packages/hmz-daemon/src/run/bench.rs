@@ -34,6 +34,8 @@ pub struct Bench {
     pub unpriced: std::sync::atomic::AtomicBool,
     /// Whether the price list is never brought up to date.
     pub slow: std::sync::atomic::AtomicBool,
+    /// Whether bringing the price list up to date panics.
+    pub breaks: std::sync::atomic::AtomicBool,
     /// How often the price list was waited for, and how often it was only asked for.
     pub fetched: [AtomicUsize; 2],
 }
@@ -128,6 +130,7 @@ impl Listings for Bench {
     }
     async fn ready(&self) {
         self.fetched[0].fetch_add(1, Ordering::Relaxed);
+        assert!(!self.breaks.load(Ordering::Relaxed), "it is broken");
         if self.slow.load(Ordering::Relaxed) {
             std::future::pending::<()>().await;
         }

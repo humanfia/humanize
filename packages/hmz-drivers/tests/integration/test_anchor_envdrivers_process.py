@@ -878,6 +878,57 @@ def test_the_end_of_input_gives_up_what_runs_and_closes_what_is_up(toy: Toy) -> 
     assert closed == ["box-four", "box-hard", "box-one", "box-two"]
 
 
+#: A driver whose `one` does not close while another open of its name goes on, which goes on
+#: until that was refused three times. Its `two` is closed only after that open is over.
+HOLDING = MODULE.replace(
+    "        if req.name in self.open_:\n",
+    """        if config.way == "again":
+            self.refused = 0
+            req.progress("waiting")
+            try:
+                await asyncio.sleep(60)
+            except asyncio.CancelledError:
+                while self.refused < 3:
+                    await asyncio.sleep(0.01)
+                self.refused = None
+                log("cancelled", req.name)
+                raise
+        if req.name in self.open_:
+""",
+).replace(
+    '        log("close", sandbox.handle)\n',
+    """        log("close", sandbox.handle)
+        if sandbox.handle == "box-one" and self.refused is not None:
+            self.refused += 1
+            raise GoneError("its name is held")
+        while self.refused is not None:
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.5)
+""",
+)
+
+
+def test_a_sandbox_whose_name_an_open_held_at_the_end_of_input_is_closed_after_it(
+    toy: Toy,
+) -> None:
+    """REQ-ENVDRV-020."""
+    toy.package(HOLDING)
+    with toy.owner() as owner:
+        for name in ("one", "two"):
+            owner.call("env.open", config=HERE, request=request(name))
+        again = {**HERE, "way": "again"}
+        opening = owner.asks("env.open", config=again, request=request("one"))
+        until(lambda: opening.progress == ["waiting"])
+        owner.ends_input()
+        assert owner.process.wait(30) == 0
+
+    assert toy.did("cancelled", "closed") == [
+        ["cancelled", "one"],
+        ["closed", "box-two"],
+        ["closed", "box-one"],
+    ]
+
+
 @pytest.mark.parametrize("raised", ["SystemExit(1)", "asyncio.CancelledError()"])
 def test_a_sandbox_that_will_not_close_keeps_no_other_up(toy: Toy, raised: str) -> None:
     """REQ-ENVDRV-020, REQ-ENVDRV-012."""

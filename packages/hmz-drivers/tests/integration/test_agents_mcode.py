@@ -208,6 +208,9 @@ def test_a_turn_let_go_of_mid_stream_leaves_nothing_running(mcode: Standins) -> 
         assert [one.text for one in seen] == ["partial"]
         assert len(tree) >= 2  # the command and the child it started
         assert [one for one in tree if _running(one)] == []
+        # The thread that held the command is over as soon as it has seen it end.
+        for one in set(threading.enumerate()) - threads:
+            one.join(timeout=5)
         assert set(threading.enumerate()) - threads == set()
     finally:
         for one in tree:

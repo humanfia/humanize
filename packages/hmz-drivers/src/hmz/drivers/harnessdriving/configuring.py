@@ -69,11 +69,7 @@ class Agent:
     @property
     def spelled(self) -> str:
         """The agent as `-a` spells it, for a refusal to say."""
-        account = f"@{self.said.account.name}" if self.said.account else ""
-        return (
-            f"{self.said.name}={self.said.harness}{account}/{self.said.model}"
-            f":{self.said.effort or 'auto'}"
-        )
+        return _spelled(self.said)
 
     @property
     def signed(self) -> tuple[str, str]:
@@ -273,6 +269,12 @@ def configured(served: Served, said: params.Agent, cancelled: Cancelled) -> Agen
     return waited(lambda: _configured(served, driver, said), cancelled)
 
 
+def _spelled(said: params.Agent) -> str:
+    """The agent as `-a` spells it, its account by name."""
+    account = f"@{said.account.name}" if said.account else ""
+    return f"{said.name}={said.harness}{account}/{said.model}:{said.effort or AUTO}"
+
+
 def _configured(served: Served, driver: HarnessDriver, said: params.Agent) -> Agent:
     """The same, of the driver loaded."""
     from hmz.coganchor import backends
@@ -308,6 +310,5 @@ def _configured(served: Served, driver: HarnessDriver, said: params.Agent) -> Ag
         if config.effort and config.effort != AUTO:
             made._check_model(config.model, config.effort)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
     except (OSError, ValueError) as refused:
-        whole = f"{said.name}={said.harness}/{said.model}:{said.effort or AUTO}"
-        raise unrecoverable(f"{whole}: {refused}") from refused
+        raise unrecoverable(f"{_spelled(said)}: {refused}") from refused
     return agent

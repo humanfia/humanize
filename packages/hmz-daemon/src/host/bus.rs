@@ -4,12 +4,12 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
-use super::{Done, Host, State, members};
+use super::{Host, State, members};
 use crate::seam::money::Usage;
 use crate::session::lock;
 
 /// How long one text in a message may be, in characters, before the rest is counted instead.
-const LONGEST: usize = 256 * 1024;
+pub(super) const LONGEST: usize = 256 * 1024;
 /// How much of a run is kept for a frontend that arrives late, in bytes as it is written.
 const KEPT: usize = 32 << 20;
 
@@ -87,6 +87,13 @@ pub(super) fn spending(usage: Option<Usage>) -> Map<String, Value> {
 }
 
 impl State {
+    /// Says something to one frontend alone, and keeps none of it.
+    pub fn tells(&self, client: &str, message: Value) {
+        if let Some(one) = self.frontends.values().find(|one| one.client == client) {
+            (one.heard)(message);
+        }
+    }
+
     fn tells_all(&self, message: &Value, but: Option<u64>) {
         for (id, one) in &self.frontends {
             if Some(*id) != but {
@@ -159,6 +166,7 @@ impl State {
             return;
         };
         (gone.heard)(json!({"type": "gone", "why": why}));
+        self.asides.lets_go(Some(&gone.client));
         self.claims.retain(|_, owner| *owner != *gone.client);
         self.snap_clients(None);
         self.snap_claims();
@@ -173,9 +181,5 @@ impl Host {
         if !state.closed {
             state.records("printed", json!({ "text": text }));
         }
-    }
-
-    pub(super) fn env_unfinished(does: &str) -> Done {
-        Err(crate::rpc::RpcError::unfinished(does).into())
     }
 }

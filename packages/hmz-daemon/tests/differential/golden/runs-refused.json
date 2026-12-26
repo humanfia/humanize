@@ -1,0 +1,997 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "x.tar.gz is not a .hmzepic file."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.tar.gz"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "x.hmzepic is not a bundle Humanize can read: not a gzip file."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "x.hmzepic is not a bundle Humanize can read: truncated header."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "x.hmzepic is not a bundle Humanize can read: empty file."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "x.hmzepic is not a bundle Humanize can read: Compressed file ended before the end-of-stream marker was reached."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "x.hmzepic holds <stamp 1>/l, which is not a file in it."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "x.hmzepic holds <stamp 1>/l, which is not a file in it."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "x.hmzepic holds <stamp 1>/d, which is not a file in it."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "x.hmzepic holds <stamp 1>/d, which is not a file in it."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "x.hmzepic holds <stamp 1>/../x, which is not a file in it."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "x.hmzepic does not hold exactly one epic."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "x.hmzepic does not hold exactly one epic."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "x.hmzepic does not hold exactly one epic."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "x.hmzepic holds an epic named '.x'."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "x.hmzepic holds an epic named '..'."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "x.hmzepic has no epic.jsonl."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "x.hmzepic has no manifest.json."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "<stamp 1> says no workspace it ran in."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "<stamp 1> says no workspace it ran in."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "<stamp 1> cannot be imported: its record cannot be read (it is not whole)."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "epic.jsonl: invalid opened.where '../x'."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "epic.jsonl: invalid opened.where 'sessions/../../x'."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "epic.jsonl: invalid opened.name '../x'."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "epic.jsonl: invalid opened.name 'a/b'."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "epic.jsonl: invalid opened.name ''."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "epic.jsonl: invalid opened.name '..'."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "result": {
+    "name": "<stamp 1>",
+    "resumable": false,
+    "why": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "data": {
+     "name": "<stamp 1>"
+    },
+    "message": "<stamp 1> is already here, at <root>/data/hmz/epics/<root>-project/<stamp 1>."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "data": {
+     "name": "<stamp 1>"
+    },
+    "message": "<stamp 1> is already here, at <root>/data/hmz/epics/<root>-project/<stamp 1>."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "data": {
+     "name": "<stamp 1>"
+    },
+    "message": "<stamp 1> is already here, at <root>/data/hmz/epics/<root>-project/<stamp 1>."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "data": {
+     "name": "<stamp 1>"
+    },
+    "message": "<stamp 1> is already here, at <root>/data/hmz/epics/<root>-project/<stamp 1>."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "data": {
+     "name": "<stamp 1>"
+    },
+    "message": "<stamp 1> is already here, at <root>/data/hmz/epics/<root>-project/<stamp 1>."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "data": {
+     "name": "<stamp 1>"
+    },
+    "message": "<stamp 1> is already here, at <root>/data/hmz/epics/<root>-project/<stamp 1>."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "<stamp 1> carries a file its manifest does not list: <stamp 1>/artifacts/<hex 2>."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "<stamp 1> says it carries artifacts it does not: ['<hex 2>']."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "<stamp 1> carries the artifact <hex 2> twice."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "<stamp 1>'s artifact <hex 2> is not the bytes it recorded."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the bundle carries <hex 2>, which its records do not say it registered."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the bundle carries <hex 2> twice."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the bundle carries <hex 2> and says it could not."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "an omitted artifact is not a reason."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "<stamp 1>/artifacts/<hex 2>/x is no artifact a bundle carries."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "data": {
+     "name": "<stamp 1>"
+    },
+    "message": "<stamp 1> is already here, at <root>/data/hmz/epics/<root>-project/<stamp 1>."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the bundle holds more registrations than a run may take (257)."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the artifact out is larger than a run may keep."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the bundle records the artifact <hex 2> at two sizes."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the manifest's artifacts are no object."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the manifest's artifacts are no object."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the manifest's artifacts hold no records."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "an artifact record is no record."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "an artifact record is not a name and a size."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Say path as a whole path on this machine."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "none.hmzepic could not be imported: [Errno 2] No such file or directory: '<root>/none.hmzepic'."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/none.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "runs.import takes handle or path, one of them."
+   },
+   "method": "runs.import",
+   "params": {},
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "runs.import takes handle or path, one of them."
+   },
+   "method": "runs.import",
+   "params": {
+    "handle": "x",
+    "path": "/x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no file x."
+   },
+   "method": "runs.import",
+   "params": {
+    "handle": "x"
+   },
+   "session": "test"
+  },
+  {
+   "case": "went",
+   "found": [
+    [
+     "another suffix",
+     400,
+     true
+    ],
+    [
+     "no archive",
+     400,
+     true
+    ],
+    [
+     "no tar",
+     400,
+     true
+    ],
+    [
+     "empty",
+     400,
+     true
+    ],
+    [
+     "cut short",
+     400,
+     true
+    ],
+    [
+     "a link",
+     400,
+     true
+    ],
+    [
+     "a hard link",
+     400,
+     true
+    ],
+    [
+     "a device",
+     400,
+     true
+    ],
+    [
+     "a pipe",
+     400,
+     true
+    ],
+    [
+     "up",
+     400,
+     true
+    ],
+    [
+     "beside",
+     400,
+     true
+    ],
+    [
+     "absolute",
+     400,
+     true
+    ],
+    [
+     "two epics",
+     400,
+     true
+    ],
+    [
+     "hidden",
+     400,
+     true
+    ],
+    [
+     "up alone",
+     400,
+     true
+    ],
+    [
+     "no epic.jsonl",
+     400,
+     true
+    ],
+    [
+     "no manifest.json",
+     400,
+     true
+    ],
+    [
+     "no workspace",
+     400,
+     true
+    ],
+    [
+     "a relative workspace",
+     400,
+     true
+    ],
+    [
+     "a record that is none",
+     400,
+     true
+    ],
+    [
+     "../x",
+     400,
+     true
+    ],
+    [
+     "sessions/../../x",
+     400,
+     true
+    ],
+    [
+     "named ../x",
+     400,
+     true
+    ],
+    [
+     "named a/b",
+     400,
+     true
+    ],
+    [
+     "named ",
+     400,
+     true
+    ],
+    [
+     "named ..",
+     400,
+     true
+    ],
+    [
+     "named .x",
+     null,
+     false
+    ],
+    [
+     "a flow it called, whose name is /x",
+     409,
+     true
+    ],
+    [
+     "a flow it called, whose where is epic.jsonl",
+     409,
+     true
+    ],
+    [
+     "a flow it called, whose where is .",
+     409,
+     true
+    ],
+    [
+     "a flow it called, whose session is s[12]",
+     409,
+     true
+    ],
+    [
+     "a flow it called, whose backend is cli/subdir",
+     409,
+     true
+    ],
+    [
+     "a flow it called, whose epic is ../x",
+     409,
+     true
+    ],
+    [
+     "unlisted",
+     400,
+     true
+    ],
+    [
+     "missing",
+     400,
+     true
+    ],
+    [
+     "twice",
+     400,
+     true
+    ],
+    [
+     "other bytes",
+     400,
+     true
+    ],
+    [
+     "other size",
+     400,
+     true
+    ],
+    [
+     "listed twice",
+     400,
+     true
+    ],
+    [
+     "both",
+     400,
+     true
+    ],
+    [
+     "no reason",
+     400,
+     true
+    ],
+    [
+     "deeper",
+     400,
+     true
+    ],
+    [
+     "another case",
+     409,
+     true
+    ],
+    [
+     "too many",
+     400,
+     true
+    ],
+    [
+     "too large",
+     400,
+     true
+    ],
+    [
+     "two sizes",
+     400,
+     true
+    ],
+    [
+     "not []",
+     400,
+     true
+    ],
+    [
+     "not x",
+     400,
+     true
+    ],
+    [
+     "not {'records': {}}",
+     400,
+     true
+    ],
+    [
+     "not {'records': [1]}",
+     400,
+     true
+    ],
+    [
+     "not {'records': [{'name': 1}]}",
+     400,
+     true
+    ]
+   ]
+  },
+  {
+   "method": "runs.list",
+   "params": {},
+   "result": {
+    "counts": {
+     "unfinished": 1
+    },
+    "flows": [
+     "ralph"
+    ],
+    "limit": 50,
+    "offset": 0,
+    "runs": [
+     {
+      "agents": [
+       {
+        "name": "NeiKos496",
+        "role": "builder",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "",
+      "error": "",
+      "flow": "ralph",
+      "folderless": false,
+      "held": false,
+      "how": "unfinished",
+      "kind": "flow",
+      "name": "<stamp 1>",
+      "resumable": false,
+      "sessions": 0,
+      "slot": "",
+      "spent": null,
+      "task": "fix it",
+      "workspace": "<root>/project"
+     }
+    ],
+    "total": 1,
+    "unreadable": []
+   },
+   "session": "test"
+  },
+  {
+   "case": "kept",
+   "found": [
+    "<root>/data/hmz/epics/<root>-project",
+    "<root>/data/hmz/epics/<root>-project/.picking",
+    "<root>/data/hmz/epics/<root>-project/<stamp 1>",
+    "<root>/data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl",
+    "<root>/data/hmz/epics/<root>-project/<stamp 1>/manifest.json"
+   ]
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/epics/<root>-project/.picking": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"opened\", \"agent\": \"a\", \"backend\": \"claude\", \"session\": \"s\", \"name\": \".x\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"x.hmzepic\", \"head\": \"abc\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\"run\": {}, \"workspace\": {\"at\": \"<root>/project\", \"head\": \"abc\"}}"
+  }
+ },
+ "told": []
+}

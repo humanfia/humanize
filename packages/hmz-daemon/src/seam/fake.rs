@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use async_trait::async_trait;
+use hmz_wire::flow::Moment;
 use hmz_wire::harness::{self, Kept, NativeCommand};
 use serde_json::{Map, Value};
 use tokio::sync::Notify;
@@ -20,7 +21,7 @@ use super::failure::Failure;
 use super::money::{Usage, UsageSink};
 use super::reach::{Agents, Clock, Driving};
 use super::record::{ChatBegins, Ending, EpicBegins, Record, Records, SessionLine};
-use super::run::{Ask, Face, Outworlder, Person, Told};
+use super::run::{Ask, Checks, Face, Outworlder, Person, Told};
 use crate::session::lock;
 
 /// A directory of this machine, as an agent is placed in it.
@@ -47,9 +48,13 @@ pub fn placed(workdir: &str) -> Placement {
 pub enum Takes {
     /// Answers, having spent that much.
     Answers(String, Usage),
+    /// Answers, having told each of these as it was spent: one may take some of another back.
+    Spends(Vec<Usage>),
     /// Answers a value.
     Values(Value),
     Fails(Failure),
+    /// Reaches a moment, and fails with what the hook hung there does.
+    Fires(Moment),
     /// Works until it is steered, whose word it answers, or interrupted.
     Waits,
 }
@@ -62,11 +67,18 @@ struct Script {
     asked: Mutex<Vec<(String, TurnRequest)>>,
     opened: Mutex<Vec<String>>,
     closed: Mutex<Vec<String>>,
+    /// Whether its sessions can be kept by nobody.
+    unkept: AtomicBool,
+    over: AtomicBool,
+    /// The commands of the harness's own that each session lists.
+    natives: Mutex<Vec<NativeCommand>>,
 }
 
 /// An agent whose turns are written ahead: past the last, each answers its prompt.
 pub struct FakeAgent {
     name: String,
+    harness: String,
+    reflective: BTreeSet<String>,
     capabilities: BTreeSet<String>,
     script: Arc<Script>,
 }
@@ -88,9 +100,31 @@ impl FakeAgent {
         };
         Arc::new(Self {
             name: name.to_owned(),
+            harness: "fake".to_owned(),
+            reflective: ["cli", "mcp"].map(str::to_owned).into(),
             capabilities: capabilities.iter().map(|one| (*one).to_owned()).collect(),
             script: Arc::new(script),
         })
+    }
+
+    /// One of a harness that takes these modes of reflective tool.
+    pub fn of(harness: &str, reflective: &[&str]) -> Arc<Self> {
+        Arc::new(Self {
+            name: "Fake1".to_owned(),
+            harness: harness.to_owned(),
+            reflective: reflective.iter().map(|one| (*one).to_owned()).collect(),
+            capabilities: BTreeSet::new(),
+            script: Arc::default(),
+        })
+    }
+
+    /// Has no session of its be kept from here on.
+    pub fn keeps_none(&self) {
+        self.script.unkept.store(true, Ordering::SeqCst);
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.script.over.load(Ordering::SeqCst)
     }
 
     /// The prompts of its turns, with the session each was asked of.
@@ -110,6 +144,11 @@ impl FakeAgent {
             .collect()
     }
 
+    /// Has every session list these commands of its harness's own.
+    pub fn lists(&self, natives: Vec<NativeCommand>) {
+        *lock(&self.script.natives) = natives;
+    }
+
     /// The sessions opened, and those closed.
     pub fn sessions(&self) -> (Vec<String>, Vec<String>) {
         let opened = lock(&self.script.opened).clone();
@@ -123,7 +162,7 @@ impl AgentDriver for FakeAgent {
         &self.name
     }
     fn harness(&self) -> &str {
-        "fake"
+        &self.harness
     }
     fn model(&self) -> &str {
         "model"
@@ -138,7 +177,7 @@ impl AgentDriver for FakeAgent {
         self.capabilities.clone()
     }
     fn reflective(&self) -> BTreeSet<String> {
-        ["cli", "mcp"].map(str::to_owned).into()
+        self.reflective.clone()
     }
 
     async fn open(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
@@ -155,6 +194,7 @@ impl AgentDriver for FakeAgent {
             model: self.model().to_owned(),
             forks: self.capabilities.contains("fork"),
             placement: Some(opening.placement.clone()),
+            permission: Some(opening.permission.clone()),
             ..Opened::default()
         };
         let session = Arc::new_cyclic(|me| FakeSession {
@@ -183,7 +223,9 @@ impl AgentDriver for FakeAgent {
         Ok(session)
     }
 
-    async fn close(&self) {}
+    async fn close(&self) {
+        self.script.over.store(true, Ordering::SeqCst);
+    }
 }
 
 /// A session of a [`FakeAgent`].
@@ -274,8 +316,22 @@ impl AgentSession for FakeSession {
                 sink.add(spent);
                 Ok(Answer::Text(text))
             }
+            Takes::Spends(all) => {
+                for spent in all {
+                    lock(&self.usage).add(spent);
+                    sink.add(spent);
+                }
+                Ok(Answer::Text("ok".to_owned()))
+            }
             Takes::Values(value) => Ok(Answer::Value(value)),
             Takes::Fails(why) => Err(why),
+            Takes::Fires(moment) => match self.opening.hooks.get(moment.hook()) {
+                Some(hook) => {
+                    let fired = hook.fire(me, moment).await;
+                    fired.map(|_| Answer::Text(String::new()))
+                }
+                None => Ok(Answer::Text(String::new())),
+            },
             Takes::Waits => self.waits().await,
         };
         match &answered {
@@ -296,6 +352,9 @@ impl AgentSession for FakeSession {
     }
 
     async fn keep(&self, sessions: &Path) -> Result<Kept, Failure> {
+        if self.script.unkept.load(Ordering::SeqCst) {
+            return Err(Failure::new("UnsupportedOperation", "it keeps none"));
+        }
         Ok(Kept {
             harness: "fake".to_owned(),
             id: self.ident.clone(),
@@ -308,7 +367,7 @@ impl AgentSession for FakeSession {
     }
 
     async fn natives(&self) -> Vec<NativeCommand> {
-        Vec::new()
+        lock(&self.script.natives).clone()
     }
 
     fn runs_at(&self) -> (String, String) {
@@ -352,6 +411,7 @@ pub struct FakeRecord {
     sessions: Mutex<Vec<SessionLine>>,
     called: Mutex<Vec<Arc<FakeRecord>>>,
     ended: Mutex<Option<Ending>>,
+    full: AtomicBool,
 }
 
 impl FakeRecord {
@@ -360,6 +420,11 @@ impl FakeRecord {
             path: path.into(),
             ..Self::default()
         })
+    }
+
+    /// Has nothing more be kept in it: there is no room.
+    pub fn fills(&self) {
+        self.full.store(true, Ordering::SeqCst);
     }
 
     /// Every line written, by its event.
@@ -392,6 +457,9 @@ impl Record for FakeRecord {
     }
 
     fn keep(&self, event: &str, said: Map<String, Value>) -> io::Result<()> {
+        if self.full.load(Ordering::SeqCst) {
+            return Err(io::Error::other("no room"));
+        }
         self.write(event, said)
     }
 
@@ -453,10 +521,14 @@ pub struct Heard {
     all: Mutex<Vec<(String, String)>>,
     /// What the next turn is told besides its prompt.
     pub lines: Mutex<Vec<String>>,
+    /// The kind of thing the next of which has it panic.
+    pub panics: Mutex<Option<&'static str>>,
 }
 
 impl Heard {
     fn hears(&self, kind: &str, text: &str) {
+        let panics = lock(&self.panics).take_if(|one| *one == kind);
+        assert!(panics.is_none(), "{kind} is not to be heard");
         lock(&self.all).push((kind.to_owned(), text.to_owned()));
     }
 
@@ -592,6 +664,8 @@ pub struct FakeOutworlder {
     pub answers: Mutex<VecDeque<Value>>,
     /// Every question asked, with its role.
     pub asked: Mutex<Vec<(String, Ask)>>,
+    /// What was wrong with each answer that was refused.
+    pub refused: Mutex<Vec<Vec<Value>>>,
     pub shown: Mutex<Vec<Value>>,
     pub faces: Mutex<Vec<Face>>,
 }
@@ -605,6 +679,23 @@ impl Outworlder for FakeOutworlder {
         lock(&self.asked).push((role.to_owned(), ask));
         let answer = lock(&self.answers).pop_front();
         answer.ok_or_else(|| Failure::new("OutworlderAway", format!("Nobody is there as {role}.")))
+    }
+    async fn checked(
+        &self,
+        ask: Ask,
+        role: &str,
+        checks: Arc<dyn Checks>,
+    ) -> Result<Value, Failure> {
+        let mut answer = self.run(ask, role).await?;
+        loop {
+            let wrong = checks.check(&answer).await?;
+            if wrong.is_empty() {
+                return Ok(answer);
+            }
+            lock(&self.refused).push(wrong);
+            let next = lock(&self.answers).pop_front();
+            answer = next.ok_or_else(|| Failure::new("OutworlderAway", "Nobody is there."))?;
+        }
     }
     fn show(&self, context: Vec<Value>, _session: &str, _role: &str) {
         lock(&self.shown).extend(context);

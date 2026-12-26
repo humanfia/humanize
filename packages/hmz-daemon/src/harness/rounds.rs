@@ -108,8 +108,18 @@ impl Talk {
     /// if it was.
     async fn round(&self, flight: &Flight, ask: &mut Ask) -> Result<String, Failure> {
         self.unsays();
-        for one in self.opening.watch.waiting(&self.me()).await {
-            ask.prompt = format!("{}\n\n{one}", ask.prompt);
+        // A command of the harness is only its own line.
+        if !ask.native {
+            let (cut, me) = (flight.cut(), self.me());
+            // Cut off while it waits, it takes none: a line taken then would reach no agent.
+            let words = tokio::select! {
+                biased;
+                () = cut.cancelled() => Vec::new(),
+                words = self.opening.watch.waiting(&me) => words,
+            };
+            for one in words {
+                ask.prompt = format!("{}\n\n{one}", ask.prompt);
+            }
         }
         self.tells("begins", ask.prompt.clone());
         let landed = self.walked(flight, ask).await;
@@ -118,13 +128,13 @@ impl Talk {
             Ok((landed, turn_id)) => {
                 let own = landed.cut.filter(|one| !one.is_empty());
                 if let Some(why) = cut.map(str::to_owned).or(own) {
-                    self.narrates(format!("turn cut off: {why}"));
+                    self.cut_off(&why);
                 }
                 self.says(&self.meter.result(landed.text.clone(), Some(&turn_id)));
                 Ok(landed.text.trim().to_owned())
             }
             Err(_) if cut.is_some() => {
-                self.narrates(format!("turn cut off: {}", cut.unwrap_or_default()));
+                self.cut_off(cut.unwrap_or_default());
                 let said = self.sofar();
                 self.says(&self.meter.result(said.clone(), None));
                 Ok(said)

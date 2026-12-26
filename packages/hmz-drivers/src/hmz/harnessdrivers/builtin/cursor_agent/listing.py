@@ -12,8 +12,6 @@ from typing import TYPE_CHECKING
 
 from hmz.drivers._internal.model.accounts import Model
 
-from .agent import GROK_EFFORTS
-
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -56,6 +54,8 @@ def catalogue(profile: Profile, run: Callable[..., str]) -> list[Model]:
     # bullet -- a hint to sign in -- is not read as a list of models.
     marked = [line.strip() for line in raw if _MARKED.match(line)]
     if marked:
+        from .agent import GROK_EFFORTS
+
         # Grok Build's `cursor-agent`: who it is signed in as, the default, and one id a
         # line behind a marker -- a star for the default -- with no rung in any of them,
         # a rung being asked for with `--effort` and not said per model here.

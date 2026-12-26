@@ -114,6 +114,8 @@ pub struct ToolAnswer {
 /// What answers one moment of a session.
 #[async_trait]
 pub trait Hook: Send + Sync {
+    /// A failure stops the turn the moment came in, which fails with it as it is; where that turn
+    /// is over, it stops no other.
     async fn fire(
         &self,
         session: Arc<dyn AgentSession>,
@@ -185,6 +187,8 @@ pub struct Opened {
     pub placement: Option<Placement>,
     /// Where its harness ran, for work on another machine: `local`, `env` or a machine; or "".
     pub harness: String,
+    /// What it may touch, where that is known.
+    pub permission: Option<Permission>,
 }
 
 /// Whoever follows the sessions of a run as they work.
@@ -232,7 +236,8 @@ pub struct Opening {
     pub fork_of: Option<Arc<dyn AgentSession>>,
     /// The kept conversation it goes on from.
     pub carry_on: Option<Kept>,
-    /// The run's own directory, under which each CLI keeps its conversations.
+    /// The run's own directory, under which each CLI keeps its conversations; empty for one that
+    /// is not to be kept.
     pub sessions: PathBuf,
     /// The agent's memory across the sessions of its role, or None for none.
     pub memory: Option<PathBuf>,
@@ -279,6 +284,13 @@ pub trait AgentSession: Send + Sync {
     /// The model and effort it now runs at, which a native command may have changed.
     fn runs_at(&self) -> (String, String);
 
+    /// What confines what this session runs, as the coganchor controller takes it, or None where
+    /// it is held to nothing. A session that cannot say refuses, which is never no fence.
+    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
+        let why = "what holds this session cannot be said";
+        Err(Failure::new("UnsupportedOperation", why))
+    }
+
     /// Stops the turn in flight, if any, which then fails.
     fn interrupt(&self);
 
@@ -315,6 +327,10 @@ pub trait AgentDriver: Send + Sync {
     fn name(&self) -> &str;
     /// The harness, by its driver's id.
     fn harness(&self) -> &str;
+    /// The name its CLI is known by: its harness's own, or the one it was added by hand under.
+    fn cli(&self) -> &str {
+        self.harness()
+    }
     fn model(&self) -> &str;
     /// The effort in the harness's own words, or "" for its default.
     fn effort(&self) -> &str;
@@ -329,11 +345,22 @@ pub trait AgentDriver: Send + Sync {
         true
     }
 
+    /// The efforts its harness takes, the hardest first; none where it takes none.
+    async fn efforts(&self) -> Result<Vec<String>, Failure> {
+        Ok(Vec::new())
+    }
+
     /// Asks every route its turns may take, its own first, whether it admits the agent. Starts
     /// no session and spends nothing.
     async fn check(&self, _asked: &Admission) -> Result<Vec<Admitted>, Failure> {
         let why = format!("{} says nothing before it is started.", self.harness());
         Err(Failure::new("UnsupportedOperation", why))
+    }
+
+    /// The same of where its first turn is taken alone, which waits for no other harness.
+    async fn starts(&self, asked: &Admission) -> Result<Admitted, Failure> {
+        let first = self.check(asked).await?.into_iter().next();
+        first.ok_or_else(|| Failure::new("InternalError", "An agent has a route of its own."))
     }
 
     /// Opens a conversation. The leaf of `HarnessError` says why one cannot be.

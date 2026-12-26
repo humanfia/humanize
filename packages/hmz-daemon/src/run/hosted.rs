@@ -4,14 +4,18 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use hmz_wire::harness::{Permission, Preset};
+use hmz_wire::env::Owner;
+use hmz_wire::harness::{Permission, Preset, Strictness};
 use serde_json::{Value, json};
 
 use super::stage::{Client, House};
+use crate::envs::Environments;
+use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::agent::{AgentDriver, HookTable, Opening, Said};
 use crate::seam::fake::{FakeAgent, FakeRecord, placed};
-use crate::seam::run::Outcome;
+use crate::seam::reach::Envs;
+use crate::seam::run::{Derived, HeldEnv, Outcome, Running};
 use crate::session::lock;
 
 const STRICT: &str = "strict_cost_caps = true\n";
@@ -32,6 +36,49 @@ fn runs(house: &House, at: usize) -> bool {
 
 async fn status(client: &Client) -> Value {
     Value::Object(client.asks(json!({"do": "status"})).await.unwrap())
+}
+
+/// The environments of an epic are listed as it says they came to be: one derived from another is
+/// no root of its own, and none that is asked for by its role from outside.
+#[tokio::test]
+async fn an_epics_derived_environments_are_told_from_its_roots() {
+    let house = House::new("", "", true);
+    let client = house.attaches();
+    client.starts(json!({})).await.unwrap();
+    eventually("it runs", || lock(&house.run(0).told).is_some()).await;
+    let root = tempfile::tempdir().unwrap();
+    let owner = Owner {
+        pid: std::process::id().into(),
+        started: String::new(),
+        run: None,
+    };
+    let envs = Environments::new(Places::under(root.path()), owner, None);
+    let here = format!("local/{}", root.path().display());
+    let held = async |id: &str, chain: &str, parent: Option<&str>| HeldEnv {
+        id: id.to_owned(),
+        role: "repo".to_owned(),
+        driver: envs.open(&here).await.unwrap(),
+        derived: Derived {
+            chain: chain.to_owned(),
+            parent: parent.map(str::to_owned),
+            ..Derived::default()
+        },
+    };
+    let all = vec![
+        held("e1", "local@x", None).await,
+        held("e2", "local@x#subdir(a)", Some("local@x")).await,
+    ];
+    *lock(&house.run(0).held) = all;
+    let told = lock(&house.run(0).told).clone().unwrap();
+    told.changed();
+    let mut late = house.attaches();
+    let envs = late.hears("envs").await["envs"].clone();
+    assert_eq!(envs[1]["parent"], envs[0]["id"], "{envs}");
+    assert_eq!(envs[1]["chain"], "repo#subdir(a)");
+    let asks = json!({"do": "hosts.env.list"});
+    let outside = house.host.env(asks.as_object().unwrap().clone()).await;
+    let outside = outside.unwrap()["envs"].as_array().unwrap().len();
+    assert_eq!(outside, 1);
 }
 
 /// REQ-DAEMON-005: an epic starting or going refuses another start, and goes on as it was; one
@@ -185,6 +232,18 @@ async fn a_start_is_called_something() {
     named.dedup();
     assert_eq!(named.len(), 3);
     assert!(named.iter().all(|one| one.len() == 22), "{named:?}");
+}
+
+/// An epic goes by its flow's name as it was given, whatever the name is found as.
+#[tokio::test]
+async fn an_epic_goes_by_the_name_its_flow_was_given() {
+    let house = House::new("", "", true);
+    let mut one = house.attaches();
+    let named = "git+file:///one";
+    one.starts(json!({"flow": named})).await.unwrap();
+    assert_eq!(one.hears("started").await["flow"], named);
+    assert_eq!(house.run(0).flow(), named);
+    assert_eq!(house.run(0).launch.flow.named, named);
 }
 
 /// What `started` says of an epic, in its order.
@@ -489,7 +548,10 @@ async fn an_epic_is_run_with_what_it_was_admitted_with() {
     eventually("it runs", || runs(&house, 0)).await;
     let launch = &house.run(0).launch;
     assert_eq!(launch.backup, ["b2", "b1"]);
-    assert!(launch.strictly_capped && !launch.admitted.accounted);
+    assert!(launch.strictly_capped);
+    let cap = &launch.admitted.cap;
+    assert_eq!(cap.level, Strictness::Exact);
+    assert_eq!(cap.budget.cost.unwrap().most, 5.0);
     // Waited for once, as it was admitted, and not again as it began.
     let fetched = [0, 1].map(|at| house.bench.fetched[at].load(Ordering::Relaxed));
     assert_eq!(fetched, [1, 0]);
