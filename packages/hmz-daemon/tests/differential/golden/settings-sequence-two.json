@@ -633,7 +633,7 @@
    "text": ""
   },
   "config/hmz/settings.toml": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\nlisten = [\"tcp://127.0.0.1:0\", \"p2p\"]\ndetails = false\n\n[workspaces.\"<root>/project/b.c\"]\nflow = \"git+https://h/x#y\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"git+https://h/x#y\".agents]\nc = \"codex/a/b:c:low\"\nb = \"codex/a/b:c:low\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"git+https://h/x#y\".params]\nq = true\np = false\nr = \"back\\\\slash\"\n[workspaces.\"<root>/project/d e\"]\n\n[[ice_servers]]\nurls = \"stun:a\"\n\n[[ice_servers]]\nurls = [\"turn:b\"]\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n"
   }
  },

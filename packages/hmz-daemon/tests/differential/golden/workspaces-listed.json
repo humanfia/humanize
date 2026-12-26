@@ -30,7 +30,7 @@
       "chats": 1,
       "epics": 0,
       "here": false,
-      "last": "<time 1>",
+      "last": "<time>",
       "name": "b",
       "path": "<root>/project/b",
       "running": false,
@@ -40,7 +40,7 @@
       "chats": 0,
       "epics": 2,
       "here": false,
-      "last": "<time 2>",
+      "last": "<time>",
       "name": "a",
       "path": "<root>/project/a",
       "running": false,
@@ -50,7 +50,7 @@
       "chats": 0,
       "epics": 1,
       "here": false,
-      "last": "<time 3>",
+      "last": "<time>",
       "name": "gone",
       "path": "<root>/project/gone",
       "running": false,
@@ -102,7 +102,7 @@
       "chats": 1,
       "epics": 0,
       "here": false,
-      "last": "<time 1>",
+      "last": "<time>",
       "name": "b",
       "path": "<root>/project/b",
       "running": false,
@@ -112,7 +112,7 @@
       "chats": 0,
       "epics": 2,
       "here": false,
-      "last": "<time 2>",
+      "last": "<time>",
       "name": "a",
       "path": "<root>/project/a",
       "running": false,
@@ -122,7 +122,7 @@
       "chats": 0,
       "epics": 1,
       "here": false,
-      "last": "<time 3>",
+      "last": "<time>",
       "name": "gone",
       "path": "<root>/project/gone",
       "running": false,
@@ -154,7 +154,7 @@
       "chats": 1,
       "epics": 0,
       "here": true,
-      "last": "<time 1>",
+      "last": "<time>",
       "name": "b",
       "path": "<root>/project/b",
       "running": false,
@@ -164,7 +164,7 @@
       "chats": 0,
       "epics": 2,
       "here": false,
-      "last": "<time 2>",
+      "last": "<time>",
       "name": "a",
       "path": "<root>/project/a",
       "running": false,
@@ -174,7 +174,7 @@
       "chats": 0,
       "epics": 1,
       "here": false,
-      "last": "<time 3>",
+      "last": "<time>",
       "name": "gone",
       "path": "<root>/project/gone",
       "running": false,
@@ -217,7 +217,7 @@
       "chats": 1,
       "epics": 0,
       "here": false,
-      "last": "<time 1>",
+      "last": "<time>",
       "name": "b",
       "path": "<root>/project/b",
       "running": false,
@@ -227,7 +227,7 @@
       "chats": 0,
       "epics": 2,
       "here": false,
-      "last": "<time 2>",
+      "last": "<time>",
       "name": "a",
       "path": "<root>/project/a",
       "running": false,
@@ -237,7 +237,7 @@
       "chats": 0,
       "epics": 1,
       "here": false,
-      "last": "<time 3>",
+      "last": "<time>",
       "name": "gone",
       "path": "<root>/project/gone",
       "running": false,
@@ -303,7 +303,7 @@
       "chats": 0,
       "epics": 2,
       "here": true,
-      "last": "<time 2>",
+      "last": "<time>",
       "name": "a",
       "path": "<root>/project/a",
       "running": false,
@@ -313,7 +313,7 @@
       "chats": 1,
       "epics": 0,
       "here": false,
-      "last": "<time 1>",
+      "last": "<time>",
       "name": "b",
       "path": "<root>/project/b",
       "running": false,
@@ -323,7 +323,7 @@
       "chats": 0,
       "epics": 1,
       "here": false,
-      "last": "<time 3>",
+      "last": "<time>",
       "name": "gone",
       "path": "<root>/project/gone",
       "running": false,
@@ -375,7 +375,7 @@
       "chats": 1,
       "epics": 0,
       "here": false,
-      "last": "<time 1>",
+      "last": "<time>",
       "name": "b",
       "path": "<root>/project/b",
       "running": false,
@@ -385,7 +385,7 @@
       "chats": 0,
       "epics": 2,
       "here": false,
-      "last": "<time 2>",
+      "last": "<time>",
       "name": "a",
       "path": "<root>/project/a",
       "running": false,
@@ -395,7 +395,7 @@
       "chats": 0,
       "epics": 1,
       "here": false,
-      "last": "<time 3>",
+      "last": "<time>",
       "name": "gone",
       "path": "<root>/project/gone",
       "running": false,
@@ -437,7 +437,7 @@
       "chats": 1,
       "epics": 0,
       "here": false,
-      "last": "<time 1>",
+      "last": "<time>",
       "name": "b",
       "path": "<root>/project/b",
       "running": false,
@@ -447,7 +447,7 @@
       "chats": 0,
       "epics": 2,
       "here": false,
-      "last": "<time 2>",
+      "last": "<time>",
       "name": "a",
       "path": "<root>/project/a",
       "running": false,
@@ -457,7 +457,7 @@
       "chats": 0,
       "epics": 1,
       "here": false,
-      "last": "<time 3>",
+      "last": "<time>",
       "name": "gone",
       "path": "<root>/project/gone",
       "running": false,
@@ -494,16 +494,16 @@
    "text": ""
   },
   "config/hmz/settings.toml": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\n\n[workspaces.\"<root>/project/c\"]\nflow = \"x\"\n\n[workspaces.\"<root>/project/b\"]\n\n[workspaces.\"<root>/home\"]\n"
   },
   "data/hmz/chats/-w/b1/chat.jsonl": {
    "mode": "0o664",
-   "text": "not a line\n{\"event\": \"began\", \"at\": \"<time 1>\", \"workspace\": \"<root>/project/link\", \"task\": \"hi\"}\n"
+   "text": "not a line\n{\"event\": \"began\", \"at\": \"<time>\", \"workspace\": \"<root>/project/link\", \"task\": \"hi\"}\n"
   },
   "data/hmz/chats/-w/h1/chat.jsonl": {
    "mode": "0o664",
-   "text": "not a line\n{\"event\": \"began\", \"at\": \"<time 4>\", \"workspace\": \"<root>/project/c\", \"task\": \"hi\", \"ai\": true}\n"
+   "text": "not a line\n{\"event\": \"began\", \"at\": \"<time>\", \"workspace\": \"<root>/project/c\", \"task\": \"hi\", \"ai\": true}\n"
   },
   "data/hmz/chats/-w/none/chat.jsonl": {
    "mode": "0o664",
@@ -511,19 +511,19 @@
   },
   "data/hmz/epics/-w/a1/epic.jsonl": {
    "mode": "0o664",
-   "text": "not a line\n{\"event\": \"began\", \"at\": \"<time 5>\", \"workspace\": \"<root>/project/a\", \"task\": \"hi\", \"flow\": \"x\"}\n"
+   "text": "not a line\n{\"event\": \"began\", \"at\": \"<time>\", \"workspace\": \"<root>/project/a\", \"task\": \"hi\", \"flow\": \"x\"}\n"
   },
   "data/hmz/epics/-w/a2/epic.jsonl": {
    "mode": "0o664",
-   "text": "not a line\n{\"event\": \"began\", \"at\": \"<time 2>\", \"workspace\": \"<root>/project/a\", \"task\": \"hi\", \"flow\": \"chat\"}\n"
+   "text": "not a line\n{\"event\": \"began\", \"at\": \"<time>\", \"workspace\": \"<root>/project/a\", \"task\": \"hi\", \"flow\": \"chat\"}\n"
   },
   "data/hmz/epics/-w/f1/epic.jsonl": {
    "mode": "0o664",
-   "text": "not a line\n{\"event\": \"began\", \"at\": \"<time 6>\", \"workspace\": \"<root>/state/hmz/nofolder/tmp1\", \"task\": \"hi\", \"flow\": \"x\"}\n"
+   "text": "not a line\n{\"event\": \"began\", \"at\": \"<time>\", \"workspace\": \"<root>/state/hmz/nofolder/tmp1\", \"task\": \"hi\", \"flow\": \"x\"}\n"
   },
   "data/hmz/epics/-w/n1/epic.jsonl": {
    "mode": "0o664",
-   "text": "not a line\n{\"event\": \"began\", \"at\": \"<time 3>\", \"workspace\": \"<root>/project/gone/../gone\", \"task\": \"hi\", \"flow\": \"x\"}\n"
+   "text": "not a line\n{\"event\": \"began\", \"at\": \"<time>\", \"workspace\": \"<root>/project/gone/../gone\", \"task\": \"hi\", \"flow\": \"x\"}\n"
   }
  },
  "told": []
