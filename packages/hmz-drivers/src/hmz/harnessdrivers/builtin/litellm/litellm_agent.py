@@ -62,6 +62,8 @@ from hmz.harnessdrivers.engine import (
     serve,
 )
 
+from .litellm_models import LITELLM_SDK
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping
     from pathlib import Path
@@ -76,10 +78,6 @@ if TYPE_CHECKING:
     )
 
 __all__ = ["LITELLM_SDK", "LiteLLMAgent", "LiteLLMAgentConfig", "LiteLLMSession"]
-
-#: The litellm the `[litellm]` extra installs, written the way somebody installing it by hand
-#: has to write it. It MUST be kept in step with `hmz/pyproject.toml`, the copy that binds.
-LITELLM_SDK = "litellm>=1.105"
 
 _EXTRA = (
     "litellm is not installed in this Python environment, where it is the [litellm] extra "

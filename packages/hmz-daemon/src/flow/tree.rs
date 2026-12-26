@@ -94,6 +94,9 @@ pub struct Live {
     pub turns: usize,
     /// Whether its deadline stopped it.
     pub expired: bool,
+    /// Whether a turn or a call in it was refused, or cut short, by a spent budget, and it has
+    /// asked for neither since.
+    pub spent_out: bool,
     pub done: Option<f64>,
     pub total: Option<f64>,
     pub spent: Usage,
@@ -140,6 +143,15 @@ impl Call {
             let why = format!("{canonical}: {whose} has ended");
             Err(failure(ErrorKind::FlowCancelled, why))
         })
+    }
+
+    pub fn runs_out(&self) {
+        lock(&self.live).spent_out = true;
+    }
+
+    /// Whatever budget was spent, its flow goes on to ask for more.
+    pub fn asks_more(&self) {
+        lock(&self.live).spent_out = false;
     }
 
     pub fn goes_on(&self) -> Result<(), Failure> {

@@ -127,8 +127,9 @@ def forked(on: Side) -> None:
 
 @case(
     differs={
-        r"/calls/1/(result|error)": "a fork reads the files of the flow alone "
-        "({flow:dir}/** of effects.yaml), where Python copies what a link leads to"
+        r"/calls/1/(result|error)": "a fork follows a link within the flow and into the "
+        "workspace alone ({flow:dir}/** and {workspace}/** of effects.yaml), where Python "
+        "copies whatever one leads to"
     }
 )
 def forked_link_out(on: Side) -> None:

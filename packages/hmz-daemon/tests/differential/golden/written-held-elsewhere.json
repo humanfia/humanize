@@ -1,0 +1,1329 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.list",
+   "params": {},
+   "result": {
+    "counts": {
+     "running": 1
+    },
+    "flows": [
+     "ralph"
+    ],
+    "limit": 50,
+    "offset": 0,
+    "runs": [
+     {
+      "agents": [
+       {
+        "name": "NeiKos496",
+        "role": "builder",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "",
+      "error": "",
+      "flow": "ralph",
+      "folderless": false,
+      "held": false,
+      "how": "running",
+      "kind": "flow",
+      "name": "<stamp 1>",
+      "resumable": true,
+      "sessions": 0,
+      "slot": "",
+      "spent": {
+       "cost": 0.25,
+       "money": "$0.25",
+       "output_tokens": 1200,
+       "seconds": "<float>",
+       "tokens": "1.2k",
+       "worked": "<lasting>"
+      },
+      "task": "fix it",
+      "workspace": "<root>/project"
+     }
+    ],
+    "total": 1,
+    "unreadable": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "counts": {
+     "running": 1
+    },
+    "flows": [
+     "ralph"
+    ],
+    "limit": 50,
+    "offset": 0,
+    "runs": [
+     {
+      "agents": [
+       {
+        "name": "NeiKos496",
+        "role": "builder",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "",
+      "error": "",
+      "flow": "ralph",
+      "folderless": false,
+      "held": false,
+      "how": "running",
+      "kind": "flow",
+      "name": "<stamp 1>",
+      "resumable": true,
+      "sessions": 0,
+      "slot": "",
+      "spent": {
+       "cost": 0.25,
+       "money": "$0.25",
+       "output_tokens": 1200,
+       "seconds": "<float>",
+       "tokens": "1.2k",
+       "worked": "<lasting>"
+      },
+      "task": "fix it",
+      "workspace": "<root>/project"
+     }
+    ],
+    "total": 1,
+    "unreadable": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.list",
+   "params": {
+    "status": "done"
+   },
+   "result": {
+    "counts": {
+     "running": 1
+    },
+    "flows": [
+     "ralph"
+    ],
+    "limit": 50,
+    "offset": 0,
+    "runs": [],
+    "total": 0,
+    "unreadable": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 1>",
+    "backed": {},
+    "backup": [],
+    "barred": "<stamp 1> cannot be resumed: it is still going",
+    "began": "<time>",
+    "budget": null,
+    "calls": [],
+    "ended": "",
+    "envs": [
+     "box=local/x"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "running",
+    "kind": "flow",
+    "line": [
+     "<stamp 1>"
+    ],
+    "liveness": "running",
+    "name": "<stamp 1>",
+    "params": {},
+    "picked_up": "",
+    "picks_up": false,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "",
+    "resumable": true,
+    "sessions": [],
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "spent_before": 0.0,
+    "state": {
+     "k0": 1
+    },
+    "task": "fix it\nand well",
+    "unread": "",
+    "used": [
+     "box=local/x"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.artifacts",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "result": {
+    "artifacts": []
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "There is no backup target: add one in Settings."
+   },
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.bundle",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "result": {
+    "filename": "<stamp 1>.hmzepic",
+    "handle": "<handle 1>",
+    "manifest": {
+     "agents": [
+      {
+       "agent": "builder",
+       "backend": "claude",
+       "effort": "high",
+       "model": "m",
+       "name": "NeiKos496",
+       "provider": "work",
+       "runs": "claude@work/m:high"
+      }
+     ],
+     "artifacts": {
+      "carried": [],
+      "omitted": [],
+      "records": []
+     },
+     "backends": {
+      "claude": {
+       "command": "claude",
+       "executable": "",
+       "logs": true,
+       "sha256": "",
+       "version": ""
+      }
+     },
+     "called": [],
+     "envs": [
+      "box=local/x"
+     ],
+     "epic": "<stamp 1>",
+     "held": [
+      "resume.jsonl",
+      "epic.jsonl",
+      "manifest.json"
+     ],
+     "humanize": "0.0.0",
+     "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+     "made": "<time>",
+     "python": "<version>",
+     "redacted": [
+      "every account's own variables, by value, less what the run says it ran",
+      "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+      "whatever is signed into a URL, as a user, a password or a query",
+      "anything a log named as a token, a secret, a key or a password"
+     ],
+     "run": {
+      "began": "<time>",
+      "ended": "",
+      "flow": "ralph",
+      "how": "left unfinished",
+      "resumable": true,
+      "task": "fix it\nand well"
+     },
+     "sessions": [],
+     "used": [
+      "box=local/x"
+     ],
+     "workspace": {
+      "at": "<root>/project",
+      "head": ""
+     }
+    },
+    "size": "int",
+    "type": "application/vnd.hmz.epic+gzip"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.get",
+   "params": {
+    "chat": "<stamp 2>"
+   },
+   "result": {
+    "adopted": "",
+    "agent": "claude/claude-haiku-4-5:auto",
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "auto",
+      "model": "claude-haiku-4-5",
+      "name": "Otter",
+      "provider": "",
+      "role": "assistant",
+      "runs": "claude/claude-haiku-4-5:auto"
+     }
+    ],
+    "archived": false,
+    "asking": [],
+    "at": "<root>/data/hmz/chats/<root>-project/<stamp 2>",
+    "backed": {},
+    "backup": [],
+    "began": "<time>",
+    "earlier": 0,
+    "env": "local<root>/project",
+    "folderless": false,
+    "forked": "",
+    "id": "<stamp 2>",
+    "model": "claude-haiku-4-5",
+    "permission": "workspace-write",
+    "prefer": "",
+    "sessions": [],
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "state": "going",
+    "task": "Fix the build",
+    "title": "Fix the build",
+    "updated": "<time>",
+    "workdir": "<root>/project",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "Chat <stamp 2> has a turn open; fork it once it is done."
+   },
+   "method": "chat.fork",
+   "params": {
+    "chat": "<stamp 2>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.rename",
+   "params": {
+    "chat": "<stamp 2>",
+    "title": "Another title"
+   },
+   "result": {
+    "agent": "claude/claude-haiku-4-5:auto",
+    "archived": false,
+    "asking": [],
+    "began": "<time>",
+    "env": "local<root>/project",
+    "folderless": false,
+    "id": "<stamp 2>",
+    "model": "claude-haiku-4-5",
+    "permission": "workspace-write",
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "state": "going",
+    "title": "Another title",
+    "updated": "<time>",
+    "workdir": "<root>/project",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.archive",
+   "params": {
+    "chat": "<stamp 2>"
+   },
+   "result": {
+    "agent": "claude/claude-haiku-4-5:auto",
+    "archived": true,
+    "asking": [],
+    "began": "<time>",
+    "env": "local<root>/project",
+    "folderless": false,
+    "id": "<stamp 2>",
+    "model": "claude-haiku-4-5",
+    "permission": "workspace-write",
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "state": "going",
+    "title": "Another title",
+    "updated": "<time>",
+    "workdir": "<root>/project",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.list",
+   "params": {
+    "archived": true,
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "chats": [
+     {
+      "agent": "claude/claude-haiku-4-5:auto",
+      "archived": true,
+      "asking": [],
+      "began": "<time>",
+      "env": "local<root>/project",
+      "folderless": false,
+      "id": "<stamp 2>",
+      "model": "claude-haiku-4-5",
+      "permission": "workspace-write",
+      "slot": "",
+      "spent": {
+       "cost": 0.25,
+       "money": "$0.25",
+       "output_tokens": 1200,
+       "seconds": "<float>",
+       "tokens": "1.2k",
+       "worked": "<lasting>"
+      },
+      "state": "going",
+      "title": "Another title",
+      "updated": "<time>",
+      "workdir": "<root>/project",
+      "workspace": "<root>/project"
+     }
+    ],
+    "limit": 50,
+    "offset": 0,
+    "total": 1
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.unarchive",
+   "params": {
+    "chat": "<stamp 2>"
+   },
+   "result": {
+    "agent": "claude/claude-haiku-4-5:auto",
+    "archived": false,
+    "asking": [],
+    "began": "<time>",
+    "env": "local<root>/project",
+    "folderless": false,
+    "id": "<stamp 2>",
+    "model": "claude-haiku-4-5",
+    "permission": "workspace-write",
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "state": "going",
+    "title": "Another title",
+    "updated": "<time>",
+    "workdir": "<root>/project",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "Chat <stamp 2> has a turn open; change its model once it is done."
+   },
+   "method": "chat.agent",
+   "params": {
+    "agent": "claude/claude-opus-4-5:high",
+    "chat": "<stamp 2>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.get",
+   "params": {
+    "chat": "<stamp 2>"
+   },
+   "result": {
+    "adopted": "",
+    "agent": "claude/claude-haiku-4-5:auto",
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "auto",
+      "model": "claude-haiku-4-5",
+      "name": "Otter",
+      "provider": "",
+      "role": "assistant",
+      "runs": "claude/claude-haiku-4-5:auto"
+     }
+    ],
+    "archived": false,
+    "asking": [],
+    "at": "<root>/data/hmz/chats/<root>-project/<stamp 2>",
+    "backed": {},
+    "backup": [],
+    "began": "<time>",
+    "earlier": 0,
+    "env": "local<root>/project",
+    "folderless": false,
+    "forked": "",
+    "id": "<stamp 2>",
+    "model": "claude-haiku-4-5",
+    "permission": "workspace-write",
+    "prefer": "",
+    "sessions": [],
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "state": "going",
+    "task": "Fix the build",
+    "title": "Another title",
+    "updated": "<time>",
+    "workdir": "<root>/project",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "There is no backup target: add one in Settings."
+   },
+   "method": "chat.backup",
+   "params": {
+    "chat": "<stamp 2>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "chats": [
+     {
+      "agent": "claude/claude-haiku-4-5:auto",
+      "archived": false,
+      "asking": [],
+      "began": "<time>",
+      "env": "local<root>/project",
+      "folderless": false,
+      "id": "<stamp 2>",
+      "model": "claude-haiku-4-5",
+      "permission": "workspace-write",
+      "slot": "",
+      "spent": {
+       "cost": 0.25,
+       "money": "$0.25",
+       "output_tokens": 1200,
+       "seconds": "<float>",
+       "tokens": "1.2k",
+       "worked": "<lasting>"
+      },
+      "state": "going",
+      "title": "Another title",
+      "updated": "<time>",
+      "workdir": "<root>/project",
+      "workspace": "<root>/project"
+     }
+    ],
+    "limit": 50,
+    "offset": 0,
+    "total": 1
+   },
+   "session": "test"
+  },
+  {
+   "case": "the record of <stamp 2>",
+   "found": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"Fix the build\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter\"}], \"workspace\": \"<root>/project\", \"held\": {\"ino\": <int>}}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"set\", \"at\": \"<time>\", \"title\": \"Another title\"}\n{\"event\": \"set\", \"at\": \"<time>\", \"archived\": true}\n{\"event\": \"set\", \"at\": \"<time>\", \"archived\": false}\n"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "<stamp 2> goes on in another process already"
+   },
+   "method": "chat.start",
+   "params": {
+    "agent": "claude/claude-haiku-4-5",
+    "resume": "<stamp 2>",
+    "task": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "Chat <stamp 2> has a turn open; delete it once it is done."
+   },
+   "method": "chat.delete",
+   "params": {
+    "chat": "<stamp 2>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.list",
+   "params": {},
+   "result": {
+    "counts": {
+     "unfinished": 1
+    },
+    "flows": [
+     "ralph"
+    ],
+    "limit": 50,
+    "offset": 0,
+    "runs": [
+     {
+      "agents": [
+       {
+        "name": "NeiKos496",
+        "role": "builder",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "",
+      "error": "",
+      "flow": "ralph",
+      "folderless": false,
+      "held": false,
+      "how": "unfinished",
+      "kind": "flow",
+      "name": "<stamp 1>",
+      "resumable": true,
+      "sessions": 0,
+      "slot": "",
+      "spent": {
+       "cost": 0.25,
+       "money": "$0.25",
+       "output_tokens": 1200,
+       "seconds": "<float>",
+       "tokens": "1.2k",
+       "worked": "<lasting>"
+      },
+      "task": "fix it",
+      "workspace": "<root>/project"
+     }
+    ],
+    "total": 1,
+    "unreadable": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "counts": {
+     "unfinished": 1
+    },
+    "flows": [
+     "ralph"
+    ],
+    "limit": 50,
+    "offset": 0,
+    "runs": [
+     {
+      "agents": [
+       {
+        "name": "NeiKos496",
+        "role": "builder",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "",
+      "error": "",
+      "flow": "ralph",
+      "folderless": false,
+      "held": false,
+      "how": "unfinished",
+      "kind": "flow",
+      "name": "<stamp 1>",
+      "resumable": true,
+      "sessions": 0,
+      "slot": "",
+      "spent": {
+       "cost": 0.25,
+       "money": "$0.25",
+       "output_tokens": 1200,
+       "seconds": "<float>",
+       "tokens": "1.2k",
+       "worked": "<lasting>"
+      },
+      "task": "fix it",
+      "workspace": "<root>/project"
+     }
+    ],
+    "total": 1,
+    "unreadable": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.list",
+   "params": {
+    "status": "done"
+   },
+   "result": {
+    "counts": {
+     "unfinished": 1
+    },
+    "flows": [
+     "ralph"
+    ],
+    "limit": 50,
+    "offset": 0,
+    "runs": [],
+    "total": 0,
+    "unreadable": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 1>",
+    "backed": {},
+    "backup": [],
+    "barred": "",
+    "began": "<time>",
+    "budget": null,
+    "calls": [],
+    "ended": "",
+    "envs": [
+     "box=local/x"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "unfinished",
+    "kind": "flow",
+    "line": [
+     "<stamp 1>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 1>",
+    "params": {},
+    "picked_up": "",
+    "picks_up": true,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "",
+    "resumable": true,
+    "sessions": [],
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "spent_before": 0.0,
+    "state": {
+     "k0": 1
+    },
+    "task": "fix it\nand well",
+    "unread": "",
+    "used": [
+     "box=local/x"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.artifacts",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "result": {
+    "artifacts": []
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "There is no backup target: add one in Settings."
+   },
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.bundle",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "result": {
+    "filename": "<stamp 1>.hmzepic",
+    "handle": "<handle 2>",
+    "manifest": {
+     "agents": [
+      {
+       "agent": "builder",
+       "backend": "claude",
+       "effort": "high",
+       "model": "m",
+       "name": "NeiKos496",
+       "provider": "work",
+       "runs": "claude@work/m:high"
+      }
+     ],
+     "artifacts": {
+      "carried": [],
+      "omitted": [],
+      "records": []
+     },
+     "backends": {
+      "claude": {
+       "command": "claude",
+       "executable": "",
+       "logs": true,
+       "sha256": "",
+       "version": ""
+      }
+     },
+     "called": [],
+     "envs": [
+      "box=local/x"
+     ],
+     "epic": "<stamp 1>",
+     "held": [
+      "resume.jsonl",
+      "epic.jsonl",
+      "manifest.json"
+     ],
+     "humanize": "0.0.0",
+     "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+     "made": "<time>",
+     "python": "<version>",
+     "redacted": [
+      "every account's own variables, by value, less what the run says it ran",
+      "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+      "whatever is signed into a URL, as a user, a password or a query",
+      "anything a log named as a token, a secret, a key or a password"
+     ],
+     "run": {
+      "began": "<time>",
+      "ended": "",
+      "flow": "ralph",
+      "how": "left unfinished",
+      "resumable": true,
+      "task": "fix it\nand well"
+     },
+     "sessions": [],
+     "used": [
+      "box=local/x"
+     ],
+     "workspace": {
+      "at": "<root>/project",
+      "head": ""
+     }
+    },
+    "size": "int",
+    "type": "application/vnd.hmz.epic+gzip"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.get",
+   "params": {
+    "chat": "<stamp 2>"
+   },
+   "result": {
+    "adopted": "",
+    "agent": "claude/claude-haiku-4-5:auto",
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "auto",
+      "model": "claude-haiku-4-5",
+      "name": "Otter",
+      "provider": "",
+      "role": "assistant",
+      "runs": "claude/claude-haiku-4-5:auto"
+     }
+    ],
+    "archived": false,
+    "asking": [],
+    "at": "<root>/data/hmz/chats/<root>-project/<stamp 2>",
+    "backed": {},
+    "backup": [],
+    "began": "<time>",
+    "earlier": 0,
+    "env": "local<root>/project",
+    "folderless": false,
+    "forked": "",
+    "id": "<stamp 2>",
+    "model": "claude-haiku-4-5",
+    "permission": "workspace-write",
+    "prefer": "",
+    "sessions": [],
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "state": "resting",
+    "task": "Fix the build",
+    "title": "Another title",
+    "updated": "<time>",
+    "workdir": "<root>/project",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "<stamp 2> cannot be forked: its conversation is not kept in the chat."
+   },
+   "method": "chat.fork",
+   "params": {
+    "chat": "<stamp 2>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.rename",
+   "params": {
+    "chat": "<stamp 2>",
+    "title": "Another title"
+   },
+   "result": {
+    "agent": "claude/claude-haiku-4-5:auto",
+    "archived": false,
+    "asking": [],
+    "began": "<time>",
+    "env": "local<root>/project",
+    "folderless": false,
+    "id": "<stamp 2>",
+    "model": "claude-haiku-4-5",
+    "permission": "workspace-write",
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "state": "resting",
+    "title": "Another title",
+    "updated": "<time>",
+    "workdir": "<root>/project",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.archive",
+   "params": {
+    "chat": "<stamp 2>"
+   },
+   "result": {
+    "agent": "claude/claude-haiku-4-5:auto",
+    "archived": true,
+    "asking": [],
+    "began": "<time>",
+    "env": "local<root>/project",
+    "folderless": false,
+    "id": "<stamp 2>",
+    "model": "claude-haiku-4-5",
+    "permission": "workspace-write",
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "state": "resting",
+    "title": "Another title",
+    "updated": "<time>",
+    "workdir": "<root>/project",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.list",
+   "params": {
+    "archived": true,
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "chats": [
+     {
+      "agent": "claude/claude-haiku-4-5:auto",
+      "archived": true,
+      "asking": [],
+      "began": "<time>",
+      "env": "local<root>/project",
+      "folderless": false,
+      "id": "<stamp 2>",
+      "model": "claude-haiku-4-5",
+      "permission": "workspace-write",
+      "slot": "",
+      "spent": {
+       "cost": 0.25,
+       "money": "$0.25",
+       "output_tokens": 1200,
+       "seconds": "<float>",
+       "tokens": "1.2k",
+       "worked": "<lasting>"
+      },
+      "state": "resting",
+      "title": "Another title",
+      "updated": "<time>",
+      "workdir": "<root>/project",
+      "workspace": "<root>/project"
+     }
+    ],
+    "limit": 50,
+    "offset": 0,
+    "total": 1
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.unarchive",
+   "params": {
+    "chat": "<stamp 2>"
+   },
+   "result": {
+    "agent": "claude/claude-haiku-4-5:auto",
+    "archived": false,
+    "asking": [],
+    "began": "<time>",
+    "env": "local<root>/project",
+    "folderless": false,
+    "id": "<stamp 2>",
+    "model": "claude-haiku-4-5",
+    "permission": "workspace-write",
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "state": "resting",
+    "title": "Another title",
+    "updated": "<time>",
+    "workdir": "<root>/project",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.agent",
+   "params": {
+    "agent": "claude/claude-opus-4-5:high",
+    "chat": "<stamp 2>"
+   },
+   "result": {
+    "agent": "claude/claude-opus-4-5:high",
+    "archived": false,
+    "asking": [],
+    "began": "<time>",
+    "env": "local<root>/project",
+    "folderless": false,
+    "id": "<stamp 2>",
+    "model": "claude-opus-4-5",
+    "permission": "workspace-write",
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "state": "resting",
+    "title": "Another title",
+    "updated": "<time>",
+    "workdir": "<root>/project",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.get",
+   "params": {
+    "chat": "<stamp 2>"
+   },
+   "result": {
+    "adopted": "",
+    "agent": "claude/claude-opus-4-5:high",
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "claude-opus-4-5",
+      "name": "Otter",
+      "provider": "",
+      "role": "assistant",
+      "runs": "claude/claude-opus-4-5:high"
+     }
+    ],
+    "archived": false,
+    "asking": [],
+    "at": "<root>/data/hmz/chats/<root>-project/<stamp 2>",
+    "backed": {},
+    "backup": [],
+    "began": "<time>",
+    "earlier": 0,
+    "env": "local<root>/project",
+    "folderless": false,
+    "forked": "",
+    "id": "<stamp 2>",
+    "model": "claude-opus-4-5",
+    "permission": "workspace-write",
+    "prefer": "",
+    "sessions": [],
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "state": "resting",
+    "task": "Fix the build",
+    "title": "Another title",
+    "updated": "<time>",
+    "workdir": "<root>/project",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "There is no backup target: add one in Settings."
+   },
+   "method": "chat.backup",
+   "params": {
+    "chat": "<stamp 2>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "chats": [
+     {
+      "agent": "claude/claude-opus-4-5:high",
+      "archived": false,
+      "asking": [],
+      "began": "<time>",
+      "env": "local<root>/project",
+      "folderless": false,
+      "id": "<stamp 2>",
+      "model": "claude-opus-4-5",
+      "permission": "workspace-write",
+      "slot": "",
+      "spent": {
+       "cost": 0.25,
+       "money": "$0.25",
+       "output_tokens": 1200,
+       "seconds": "<float>",
+       "tokens": "1.2k",
+       "worked": "<lasting>"
+      },
+      "state": "resting",
+      "title": "Another title",
+      "updated": "<time>",
+      "workdir": "<root>/project",
+      "workspace": "<root>/project"
+     }
+    ],
+    "limit": 50,
+    "offset": 0,
+    "total": 1
+   },
+   "session": "test"
+  },
+  {
+   "case": "the record of <stamp 2>",
+   "found": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"Fix the build\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter\"}], \"workspace\": \"<root>/project\", \"held\": {\"ino\": <int>}}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"set\", \"at\": \"<time>\", \"title\": \"Another title\"}\n{\"event\": \"set\", \"at\": \"<time>\", \"archived\": true}\n{\"event\": \"set\", \"at\": \"<time>\", \"archived\": false}\n{\"event\": \"set\", \"at\": \"<time>\", \"title\": \"Another title\"}\n{\"event\": \"set\", \"at\": \"<time>\", \"archived\": true}\n{\"event\": \"set\", \"at\": \"<time>\", \"archived\": false}\n{\"event\": \"set\", \"at\": \"<time>\", \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-opus-4-5\", \"effort\": \"high\", \"provider\": \"\", \"name\": \"Otter\"}]}\n"
+  },
+  {
+   "method": "chat.delete",
+   "params": {
+    "chat": "<stamp 2>"
+   },
+   "result": {},
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/epics/<root>-project/.picking": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/.held": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": true, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2, \"held\": {\"ino\": <int>}}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/resume.jsonl": {
+   "mode": "0o644",
+   "text": "{\"t\": \"journal\", \"v\": 1}\n{\"t\": \"call\", \"id\": 1, \"parent\": 0, \"digest\": \"d\", \"seq\": 0, \"ref\": \"ralph\"}\n{\"t\": \"set\", \"id\": 1, \"key\": \"k0\", \"value\": 1}\n"
+  }
+ },
+ "told": []
+}

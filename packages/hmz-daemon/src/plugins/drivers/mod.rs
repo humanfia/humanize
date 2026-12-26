@@ -23,7 +23,6 @@ use tokio::runtime::Handle;
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
-use files::Files;
 use telling::{Answer, Telling};
 
 use super::{DiscoveredPlugin, Process};
@@ -70,8 +69,8 @@ struct Pool {
     held: Mutex<HashMap<PathBuf, Arc<Slot>>>,
     /// What each driver says it is, or is still asked.
     told: Mutex<HashMap<PathBuf, Telling>>,
-    /// What those edited where they are say they are, and their files as they were then.
-    edited: tokio::sync::Mutex<HashMap<PathBuf, (Files, Answer)>>,
+    /// What those edited where they are say they are.
+    edited: tokio::sync::Mutex<HashMap<PathBuf, Answer>>,
     /// The packages another was driven in place of, and why.
     passed: Mutex<HashSet<(PathBuf, String)>>,
     loading: Semaphore,
@@ -266,6 +265,10 @@ impl Drivers {
         let process = match usable {
             Some((_, process)) => process.clone(),
             None => {
+                // Never beside one that is still ending, whose sessions go on in the new one.
+                if let Some((_, ending)) = held.as_ref().filter(|(_, one)| one.is_closed()) {
+                    ending.ends().await;
+                }
                 // Whoever is in the middle of something there goes on with it.
                 drop(held.take());
                 let process = Arc::new(Driving::start(plugin, &self.0.owner).await?);

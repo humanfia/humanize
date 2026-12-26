@@ -144,6 +144,7 @@ impl Epic {
             live: Mutex::new(Live::new()),
             moved: Notify::new(),
         });
+        parent.asks_more();
         lock(&parent.live).going += 1;
         lock(&self.calls).insert(call.number, call.clone());
         lock(&self.going).insert(call.number, call.clone());

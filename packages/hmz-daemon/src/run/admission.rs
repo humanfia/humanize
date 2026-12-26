@@ -2,7 +2,6 @@
 //! the same of it, through [`check`].
 
 use std::path::{Path, PathBuf};
-use std::pin::{Pin, pin};
 use std::sync::{Arc, OnceLock};
 
 use hmz_wire::flow::FlowSpec;
@@ -83,35 +82,8 @@ pub struct Admission {
     pricing: Mutex<()>,
 }
 
-/// Every nous agents were given, as they were spelled.
-pub fn roots(agents: Option<&Value>) -> Vec<String> {
-    let given = agents.and_then(Value::as_object).into_iter().flatten();
-    let each = given.flat_map(|(_, said)| match said {
-        Value::Array(all) => all.iter().collect(),
-        one => vec![one],
-    });
-    each.filter_map(Value::as_str).map(str::to_owned).collect()
-}
-
 fn object(said: Option<&Value>) -> Map<String, Value> {
     said.and_then(Value::as_object).cloned().unwrap_or_default()
-}
-
-/// Waits for the first of two alone, the second going on meanwhile: with what that came to, where
-/// it was over by then.
-pub async fn beside<T, U>(
-    first: impl Future<Output = T>,
-    mut second: Pin<&mut impl Future<Output = U>>,
-) -> (T, Option<U>) {
-    let mut first = pin!(first);
-    let mut over = None;
-    loop {
-        tokio::select! {
-            biased;
-            first = &mut first => return (first, over),
-            second = &mut second, if over.is_none() => over = Some(second),
-        }
-    }
 }
 
 /// A flow that cannot be found, loaded or called so, as a start is refused.
@@ -157,30 +129,19 @@ impl Admission {
         let found = found.map_err(turned_down)?;
         let params = object(said.get("params"));
         let declares = &grounds.declares;
-        let asked = async {
-            if starts {
-                return declares.stays(&found, params).await;
-            }
-            let both = declares.again(&found, params).await;
-            both.map(|both| (both, None))
+        let asked = if starts {
+            declares.stays(&found, params).await
+        } else {
+            declares
+                .again(&found, params)
+                .await
+                .map(|both| (both, None))
         };
-        // Beside each other, as both start processes. What the flow refuses is told first, and does
-        // not wait for the drivers: one not up yet is let go of with the reading.
-        // Read once: a nous written meanwhile is the next run's.
-        let leads = roots(said.get("agents"));
-        let (asked, book) = {
-            let mut book = pin!(grounds.books.read(&leads));
-            let (asked, read) = beside(asked, book.as_mut()).await;
-            let asked = asked.map_err(turned_down)?;
-            let read = match read {
-                Some(read) => read,
-                None => book.await,
-            };
-            (asked, read?)
-        };
-        let ((spec, params), ready) = asked;
+        let ((spec, params), ready) = asked.map_err(turned_down)?;
         let settings = Settings::read(&grounds.places);
         let machines = Machines::of(&settings.held);
+        // Read once: a nous written meanwhile is the next run's.
+        let book = grounds.books.read()?;
         let binding = Binding {
             workspace,
             named: &named,
@@ -237,10 +198,11 @@ impl Admission {
         let mut own = Vec::new();
         for (_, role, agent) in labelled(&agents, &spec) {
             let check = Check {
+                role: agent.role.clone(),
                 at: turn(agent),
                 strictness: strict.level,
                 permission: permission(&role.permission),
-                reach: reach.clone(),
+                reach: reach.of(&agent.harness),
                 probe: false,
             };
             own.push(grounds.checks.agent(check).await.map_err(turned_down)?);
@@ -286,17 +248,23 @@ impl Admission {
         let asked = self.routes.get_or_try_init(|| async {
             let mut all = Routes::default();
             let own = self.own.iter();
-            for ((label, role, agent), own) in labelled(&self.agents, &self.spec).zip(own) {
+            let roots = labelled(&self.agents, &self.spec).map(|(_, _, agent)| agent.root());
+            let roots: Vec<String> = roots.collect();
+            let reached = self.book.routes(&roots).await;
+            let each = labelled(&self.agents, &self.spec).zip(own).zip(reached);
+            for (((label, role, agent), own), reached) in each {
                 let check = Check {
+                    role: agent.role.clone(),
                     at: Turn::default(),
                     strictness: self.strict.level,
                     permission: permission(&role.permission),
-                    reach: self.reach.clone(),
+                    reach: self.reach.of(&agent.harness),
                     probe: false,
                 };
                 let checks = &*self.grounds.checks;
-                let read = all.add(&label, agent, own, check, &*self.book, checks);
-                read.await.map_err(|why| self.of(&label, &why.message))?;
+                let read = async { all.add(&label, agent, own, check, reached?, checks).await };
+                read.await
+                    .map_err(|why: Failure| self.of(&label, &why.message))?;
             }
             Ok(all)
         });
@@ -340,10 +308,11 @@ impl Admission {
         let mut said = Vec::new();
         for (label, role, agent) in labelled(&self.agents, &self.spec) {
             let check = Check {
+                role: agent.role.clone(),
                 at: turn(agent),
                 strictness: self.strict.level,
                 permission: permission(&role.permission),
-                reach: self.reach.clone(),
+                reach: self.reach.of(&agent.harness),
                 probe: true,
             };
             let told = self.grounds.checks.agent(check).await;

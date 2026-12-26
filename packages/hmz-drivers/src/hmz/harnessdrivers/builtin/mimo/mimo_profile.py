@@ -11,7 +11,11 @@ from hmz.drivers._internal.model.accounts import Asked, Way
 from hmz.harnessdrivers import Profile, Sign
 from hmz.harnessdrivers.builtin.opencode.opencode_profile import VARIANTS, opencoded
 
-__all__ = ["PROFILE"]
+__all__ = ["DATABASE", "PROFILE"]
+
+#: What the database is called under mimocode's share directory: the one every turn is told
+#: to keep its session in (`MimoCodeSession.database`).
+DATABASE = "mimocode.db"
 
 #: mimocode, as it reported itself.
 PROFILE = Profile(

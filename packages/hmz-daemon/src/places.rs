@@ -386,6 +386,67 @@ impl FileLock {
 mod tests {
     use super::*;
 
+    /// Where this test, run once more with these variables alone, is to write what it finds.
+    const FOUND: &str = "HMZ_TEST_PLACES";
+
+    /// The directories of a process are in the bases the variables name, where those are whole
+    /// paths, and else where the home has them; and the machine's own is in the runtime
+    /// directory, or, where that is none, under the user's number in the temporary one.
+    #[test]
+    fn the_places_are_where_the_variables_say_and_else_in_the_home() {
+        if let Some(found) = env::var_os(FOUND) {
+            let at = Places::resolve();
+            let all = [at.config, at.data, at.state, at.cache, at.machine];
+            let all = all.map(|one| one.to_string_lossy().into_owned());
+            return fs::write(found, all.join("\n")).unwrap();
+        }
+        let root = tempfile::tempdir().unwrap();
+        let at = |name: &str| root.path().join(name).to_string_lossy().into_owned();
+        for one in ["run", "tmp"] {
+            fs::create_dir(root.path().join(one)).unwrap();
+        }
+        let bases = ["CONFIG", "DATA", "STATE", "CACHE"].map(|one| format!("XDG_{one}_HOME"));
+        let resolves = |base: Option<&dyn Fn(&str) -> String>, runtime: Option<&str>| {
+            let mut again = std::process::Command::new(env::current_exe().unwrap());
+            again
+                .args([
+                    "--exact",
+                    "places::tests::the_places_are_where_the_variables_say_and_else_in_the_home",
+                ])
+                .env_clear()
+                .env("HOME", at("home"))
+                .env("TMPDIR", at("tmp"))
+                .env(FOUND, at("found"));
+            for one in &bases {
+                if let Some(base) = base {
+                    again.env(one, base(one));
+                }
+            }
+            if let Some(runtime) = runtime {
+                again.env("XDG_RUNTIME_DIR", runtime);
+            }
+            let ran = again.output().unwrap();
+            assert!(ran.status.success(), "{ran:?}");
+            let found = fs::read_to_string(at("found")).unwrap();
+            found.lines().map(ToOwned::to_owned).collect::<Vec<_>>()
+        };
+        let beside = at(&format!("tmp/hmz-{}", nix::unistd::getuid()));
+        let homes = ["config", "local/share", "local/state", "cache"];
+        let homes = homes.map(|one| at(&format!("home/.{one}/hmz")));
+        let of_home = |machine: &str| [&homes[..], &[machine.to_owned()]].concat();
+        for base in [None, Some(""), Some("relative/base")] {
+            let base = base.map(|base| move |_: &str| base.to_owned());
+            let base = base.as_ref().map(|one| one as &dyn Fn(&str) -> String);
+            for runtime in [None, Some(""), Some("run"), Some(&*at("none"))] {
+                assert_eq!(resolves(base, runtime), of_home(&beside), "{runtime:?}");
+            }
+        }
+        assert_eq!(resolves(None, Some(&at("run"))), of_home(&at("run/hmz")));
+        let named = resolves(Some(&|one| at(one)), None);
+        let bases = bases.each_ref().map(|one| at(&format!("{one}/hmz")));
+        assert_eq!(named, [&bases[..], &[beside]].concat());
+    }
+
     #[test]
     fn a_file_that_cannot_be_put_in_place_leaves_nothing_beside_it() {
         let root = tempfile::tempdir().unwrap();

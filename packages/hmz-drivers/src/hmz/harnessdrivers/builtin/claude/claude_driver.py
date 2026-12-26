@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Any, cast
 from hmz.harnessdrivers import Adoption, Flowing, Listing, Mirroring, Tallying
 
 from . import claude_models, claude_traces
-from .claude_agent import ClaudeCodeAgent, ClaudeCodeAgentConfig
 from .claude_profile import PROFILE
 from .claude_records import serving, tier_of
 
@@ -26,6 +25,8 @@ if TYPE_CHECKING:
 
     from hmz.harnessdrivers import Profile
     from hmz.harnessdrivers.engine import AgentConfig, Session
+
+    from .claude_agent import ClaudeCodeAgent, ClaudeCodeAgentConfig
 
 __all__ = ["ClaudeDriver"]
 
@@ -171,8 +172,20 @@ class ClaudeDriver:
     """Claude Code: its profile, the agent driving it and its config, and what else it can do."""
 
     profile: Profile = PROFILE
-    agent = ClaudeCodeAgent
-    config = ClaudeCodeAgentConfig
+
+    @property
+    def agent(self) -> type[ClaudeCodeAgent]:
+        """The class driving it, imported with the engine it is written on."""
+        from .claude_agent import ClaudeCodeAgent
+
+        return ClaudeCodeAgent
+
+    @property
+    def config(self) -> type[ClaudeCodeAgentConfig]:
+        """What that is built from."""
+        from .claude_agent import ClaudeCodeAgentConfig
+
+        return ClaudeCodeAgentConfig
 
     def listing(self) -> Listing:
         """Claude Code's own catalogue, asked of it with a control request."""

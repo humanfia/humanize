@@ -311,6 +311,15 @@ mod tests {
         }
     }
 
+    /// REQ-DAEMON-036: a value that begins another leaves nothing of that one.
+    #[test]
+    fn the_longer_of_two_values_is_struck_whole() {
+        let scrub = striking(&["horse-battery", "horse-battery-staple"], &[]);
+        let said = "it is horse-battery-staple, once horse-battery";
+        let struck = format!("it is {REDACTED}, once {REDACTED}");
+        assert_eq!(scrub.struck(said), struck);
+    }
+
     /// REQ-DAEMON-036: what Python struck out of the same texts, as JSON: a text, and it struck.
     #[test]
     fn every_shape_python_strikes_is_struck() {
