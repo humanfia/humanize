@@ -31,6 +31,8 @@ struct State {
     carried: Option<String>,
     placement: Placement,
     flight: Option<Arc<Flight>>,
+    /// The turns asked for that wait for it to be answered.
+    waiting: Vec<Arc<Flight>>,
     /// What the agent said in the round going.
     sofar: Vec<String>,
     turns: u64,
@@ -106,6 +108,7 @@ impl Talk {
                     carried,
                     placement: opening.placement.clone(),
                     flight: None,
+                    waiting: Vec::new(),
                     sofar: Vec::new(),
                     turns: 0,
                     started: false,
@@ -167,6 +170,20 @@ impl Talk {
 
     pub fn flight(&self) -> Option<Arc<Flight>> {
         lock(&self.state).flight.clone()
+    }
+
+    /// The turn a word or an interruption is for: the one in flight, or the next where that one is
+    /// ending already.
+    fn meant(&self) -> Option<Arc<Flight>> {
+        let state = lock(&self.state);
+        let mut all = state.flight.iter().chain(&state.waiting);
+        all.find(|one| !one.is_ending()).cloned()
+    }
+
+    /// Takes no more words for the turn in flight, and holds it no longer.
+    fn lands(&self, flight: &Flight) {
+        flight.ends();
+        lock(&self.state).flight = None;
     }
 
     /// The nous its next turn is walked from.
@@ -249,14 +266,23 @@ impl Talk {
         sink: Arc<dyn UsageSink>,
     ) -> Result<Answer, Failure> {
         let _turning = self.turning.clone().lock_owned().await;
-        self.open()?;
-        if flight.is_interrupted() {
-            return Err(interrupted());
+        {
+            let mut state = lock(&self.state);
+            state.waiting.retain(|one| !Arc::ptr_eq(one, &flight));
+            state.flight = Some(flight.clone());
         }
-        let clock = self.who.harnesses.means.clock.clone();
-        afford(&request.limits, clock.now())?;
+        let now = self.who.harnesses.means.clock.now();
+        let ready = self.open().and_then(|()| {
+            if flight.is_interrupted() {
+                return Err(interrupted());
+            }
+            afford(&request.limits, now)
+        });
+        if let Err(why) = ready {
+            self.lands(&flight);
+            return Err(why);
+        }
         self.meter.begin(sink, request.limits);
-        lock(&self.state).flight = Some(flight.clone());
         let limits = &request.limits;
         let hard = limits.deadline.filter(|_| !limits.deadline_graceful);
         let _until = hard.map(|deadline| {
@@ -270,8 +296,7 @@ impl Talk {
             }))
         });
         let said = self.rounds(&flight, &request).await;
-        flight.ends();
-        lock(&self.state).flight = None;
+        self.lands(&flight);
         let over = self.meter.ends();
         if let Some(why) = flight.raised() {
             return Err(why);
@@ -338,6 +363,8 @@ impl AgentSession for Talk {
     ) -> Result<Answer, Failure> {
         let me = self.me.upgrade().expect("called through what holds it");
         let flight = Arc::new(Flight::default());
+        // From here on, so that what is said or stopped before it begins is said to it.
+        lock(&self.state).waiting.push(flight.clone());
         let _waits = Waits(flight.clone());
         // Apart from whoever waits for it: one that stops waiting leaves it to be interrupted and
         // answered, before which the driver takes no other.
@@ -350,7 +377,7 @@ impl AgentSession for Talk {
 
     async fn steer(&self, text: &str, queued: bool) -> Result<(), Failure> {
         self.steerable()?;
-        let flight = self.flight().ok_or_else(no_turn)?;
+        let flight = self.meant().ok_or_else(no_turn)?;
         let gone = || {
             let why = session_error("the turn ended before it could be steered");
             why.with("refusal", json!(Refusal::NoTurn))
@@ -364,7 +391,7 @@ impl AgentSession for Talk {
 
     async fn interject(&self, text: &str) -> Result<(), Failure> {
         self.steerable()?;
-        let flight = self.flight().ok_or_else(no_turn)?;
+        let flight = self.meant().ok_or_else(no_turn)?;
         self.puts(&flight, text).await
     }
 
@@ -421,7 +448,7 @@ impl AgentSession for Talk {
     }
 
     fn interrupt(&self) {
-        if let Some(flight) = self.flight() {
+        if let Some(flight) = self.meant() {
             flight.interrupts();
         }
     }
@@ -432,9 +459,11 @@ impl AgentSession for Talk {
             if std::mem::replace(&mut state.closed, true) {
                 return;
             }
+            for one in state.flight.iter().chain(&state.waiting) {
+                one.interrupts();
+            }
             state.started
         };
-        self.interrupt();
         if started {
             let _ = hooks::fires(&self.opening.hooks, self.me(), Moment::SessionEnd {}).await;
         }

@@ -1,6 +1,7 @@
 //! The daemon's side of an agent, over the double of a harness driver in processes of its own.
 
 mod agents;
+mod given_up;
 mod limits;
 mod metering;
 mod orders;
@@ -154,12 +155,40 @@ type Answers = Box<dyn Fn(Moment) -> Result<Verdict, Failure> + Send + Sync>;
 struct Hung {
     answers: Answers,
     asked: Mutex<Vec<Moment>>,
+    /// What each answer waits for a permit of, where it waits.
+    gate: Option<tokio::sync::Semaphore>,
+}
+
+impl Hung {
+    /// Has one answer more be given.
+    fn opens(&self) {
+        self.gate.as_ref().unwrap().add_permits(1);
+    }
+
+    /// Waits until it was asked that many times.
+    async fn asked_of(&self, times: usize) {
+        waited("the hook", || lock(&self.asked).len() >= times).await;
+    }
+}
+
+/// Waits until something is so.
+async fn waited(what: &str, is_so: impl Fn() -> bool) {
+    let waits = async {
+        while !is_so() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let waited = tokio::time::timeout(Duration::from_secs(20), waits).await;
+    waited.unwrap_or_else(|_| panic!("no {what}"));
 }
 
 #[async_trait]
 impl Hook for Hung {
     async fn fire(&self, _: Arc<dyn AgentSession>, moment: Moment) -> Result<Verdict, Failure> {
         lock(&self.asked).push(moment.clone());
+        if let Some(gate) = &self.gate {
+            gate.acquire().await.unwrap().forget();
+        }
         (self.answers)(moment)
     }
 }
@@ -328,23 +357,56 @@ impl Bench {
         kind: HookKind,
         answers: impl Fn(Moment) -> Result<Verdict, Failure> + Send + Sync + 'static,
     ) -> Arc<Hung> {
+        self.hung(kind, Box::new(answers), None)
+    }
+
+    /// Hangs a hook that answers so, each time only once it is let to.
+    fn holds(
+        &self,
+        kind: HookKind,
+        answers: impl Fn(Moment) -> Result<Verdict, Failure> + Send + Sync + 'static,
+    ) -> Arc<Hung> {
+        let gate = tokio::sync::Semaphore::new(0);
+        self.hung(kind, Box::new(answers), Some(gate))
+    }
+
+    fn hung(
+        &self,
+        kind: HookKind,
+        answers: Answers,
+        gate: Option<tokio::sync::Semaphore>,
+    ) -> Arc<Hung> {
         let hook = Arc::new(Hung {
-            answers: Box::new(answers),
+            answers,
             asked: Mutex::default(),
+            gate,
         });
         self.hooks.set(kind, Some(hook.clone()));
         hook
     }
 
-    /// The parameters of every call of a method that a harness's processes heard.
-    fn asked(&self, id: &str, method: &str) -> Vec<serde_json::Value> {
+    /// Every message a harness's processes heard.
+    fn messages(&self, id: &str) -> Vec<serde_json::Value> {
         let heard = std::fs::read_to_string(self.package(id).join("heard.jsonl"));
         let heard = heard.unwrap_or_default();
-        let all = heard
-            .lines()
-            .map(|one| serde_json::from_str::<serde_json::Value>(one).unwrap());
+        let all = heard.lines().map(|one| serde_json::from_str(one).unwrap());
+        all.collect()
+    }
+
+    /// The parameters of every call of a method that a harness's processes heard.
+    fn asked(&self, id: &str, method: &str) -> Vec<serde_json::Value> {
+        let all = self.messages(id).into_iter();
         let asked = all.filter(|one| one["method"] == method);
         asked.map(|one| one["params"].clone()).collect()
+    }
+
+    /// The answer a harness's process is given that holds these words, once it is.
+    async fn verdict(&self, id: &str, words: &str) -> serde_json::Value {
+        let holds = |one: &serde_json::Value| {
+            one.get("method").is_none() && one.to_string().contains(words)
+        };
+        waited(words, || self.messages(id).iter().any(holds)).await;
+        self.messages(id).into_iter().find(holds).unwrap()
     }
 
     /// The prompts of every attempt a harness was asked for.

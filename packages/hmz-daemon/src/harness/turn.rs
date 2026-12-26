@@ -24,6 +24,8 @@ pub(super) struct Running {
 #[derive(Default)]
 struct State {
     interrupted: bool,
+    /// Whether it is past a limit that is not graceful.
+    spent: bool,
     /// What a hook of it failed with, which is what it fails with.
     raised: Option<Failure>,
     /// Words the round that begins next goes on with.
@@ -36,6 +38,13 @@ struct State {
     why: Option<&'static str>,
     /// Whether it takes no more words.
     done: bool,
+}
+
+impl State {
+    /// Whether it has no other round, whatever is said to it.
+    fn is_ending(&self) -> bool {
+        self.done || self.interrupted || self.spent || self.raised.is_some()
+    }
 }
 
 /// One turn, from being asked for to being answered: one round after another of the agent's.
@@ -101,7 +110,9 @@ impl Flight {
 
     /// Cuts the round going off for a limit reached.
     pub fn spends(&self) {
-        Self::cuts(&mut lock(&self.state), SPENT);
+        let mut state = lock(&self.state);
+        state.spent = true;
+        Self::cuts(&mut state, SPENT);
     }
 
     pub fn interrupts(&self) {
@@ -130,11 +141,15 @@ impl Flight {
         state.interrupted || state.raised.is_some()
     }
 
+    pub fn is_ending(&self) -> bool {
+        lock(&self.state).is_ending()
+    }
+
     /// Has the next round go on with these words, `now` cutting this one off for them. Whether
     /// there is to be one.
     pub fn steers(&self, text: &str, now: bool) -> bool {
         let mut state = lock(&self.state);
-        if state.done {
+        if state.is_ending() {
             return false;
         }
         state.steers.push(text.to_owned());
