@@ -153,6 +153,20 @@ impl Chat {
         });
     }
 
+    /// Waits until so many of its sessions are said to be working, and answers which.
+    fn working(&mut self, many: usize) -> Value {
+        let is = |one: &Value| {
+            one["working"]
+                .as_array()
+                .is_some_and(|all| all.len() == many)
+        };
+        let said = |one: &&Value| one["type"] == "sessions";
+        let last = self.seen.iter().rfind(said).filter(|one| is(one)).cloned();
+        let last =
+            last.unwrap_or_else(|| self.until("sessions working", |one| said(&one) && is(one)));
+        last["working"].clone()
+    }
+
     fn slot(&self) -> Value {
         json!({"workspace": self.workspace, "slot": self.slot})
     }
@@ -222,6 +236,20 @@ fn req_daemon_016_a_chat_from_start_to_end() {
     let heard = home.heard();
     assert_eq!(heard[0]["method"], json!("driver.hello"));
     assert_eq!(heard[0]["params"]["plugin"]["format"], json!("1"));
+    // One conversation, allowed the web, given no skill, and carrying none on.
+    let opened: Vec<_> = heard
+        .iter()
+        .filter(|one| one["method"] == "session.open")
+        .collect();
+    assert_eq!(opened.len(), 1);
+    let opened = &opened[0]["params"];
+    assert_eq!(
+        opened["permission"],
+        json!({"preset": "workspace-write", "network": true})
+    );
+    assert_eq!(opened["skills"], json!([]));
+    assert_eq!(opened["hooks"], json!(["ask_user"]));
+    assert!(opened["carry_on"].is_null() && opened["fork_of"].is_null());
     let turns = heard.iter().filter(|one| one["method"] == "turn.start");
     let prompts: Vec<_> = turns.map(|one| &one["params"]["prompt"]).collect();
     assert_eq!(prompts, [&json!("echo hello"), &json!("echo again")]);
@@ -283,10 +311,12 @@ fn req_daemon_031_a_question_of_a_chat_is_answered() {
 fn req_daemon_032_a_turn_is_steered_and_stopped() {
     let home = Home::new();
     let mut chat = Chat::start(&home, "wait");
-    chat.hears("text");
+    let said = chat.hears("text");
+    assert_eq!(chat.working(1), json!([said["key"]]));
     chat.say("a word");
     assert_eq!(chat.hears("result")["text"], json!("heard a word"));
     chat.between();
+    chat.working(0);
     let given = chat.slot();
     let nothing = chat.client.call("chat.stop", given.clone());
     assert_eq!(nothing["error"]["code"], json!(409), "{nothing}");

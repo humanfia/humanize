@@ -528,6 +528,23 @@ async fn a_link_that_cannot_be_followed_is_not_searched() {
     }
 }
 
+/// Each is told by what it is on, wherever that is.
+#[tokio::test]
+async fn an_environment_is_listed_by_its_driver() {
+    let root = tempfile::tempdir().unwrap();
+    let (doing, client) = going(Machine::at(root.path())).await;
+    let far = Machine::far(std::path::Path::new("/srv/x"), root.path());
+    doing.holds("gpu", "", None, far);
+    let listed = client.outside("list", json!({})).await;
+    let all = listed["envs"].as_array().unwrap().iter();
+    let all: Vec<_> = all.map(|one| (&one["kind"], &one["workdir"])).collect();
+    let at = json!(root.path());
+    assert_eq!(
+        all,
+        [(&json!("local"), &at), (&json!("ssh"), &json!("/srv/x"))]
+    );
+}
+
 #[tokio::test]
 async fn an_environment_that_cannot_do_it_says_so() {
     let root = tempfile::tempdir().unwrap();

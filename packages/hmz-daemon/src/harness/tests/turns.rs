@@ -563,6 +563,7 @@ async fn req_hrndrv_024_a_goal_is_told_as_one() {
     let session = agent.open(bench.opening()).await.unwrap();
     let asked = TurnRequest {
         native: true,
+        effort: Some("high".into()),
         ..asks("/goal all is well")
     };
     let answer = session.turn(asked, bench.spent.clone()).await;
@@ -577,6 +578,10 @@ async fn req_hrndrv_024_a_goal_is_told_as_one() {
     };
     let goal = json!(["all is well", true, false]);
     assert_eq!(said("goes"), [goal, json!(["and on", false, false])]);
+    // At the effort asked of it, all of it.
+    let efforts = bench.asked("goes", "turn.start").into_iter();
+    let efforts: Vec<_> = efforts.map(|one| one["effort"].clone()).collect();
+    assert_eq!(efforts, [json!("high"), json!("high")]);
 
     let session = bench.session().await;
     bench.hooks.set(HookKind::Stop, None);

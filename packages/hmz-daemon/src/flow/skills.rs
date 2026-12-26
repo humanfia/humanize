@@ -403,8 +403,10 @@ mod tests {
         holds(&other, &["theirs"]);
         std::os::unix::fs::symlink(other.join("skills/theirs"), flow.join("skills/theirs"))
             .unwrap();
+        holds(&flow.join("more"), &["shared"]);
+        std::os::unix::fs::symlink("../more/skills/shared", flow.join("skills/shared")).unwrap();
         let found = inside(&flow.join(SKILLS));
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].name, "own");
+        let names: Vec<_> = found.iter().map(|one| one.name.as_str()).collect();
+        assert_eq!(names, ["own", "shared"]);
     }
 }

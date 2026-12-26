@@ -62,10 +62,13 @@ fn ended(child: &mut Child, within: Duration) -> ExitStatus {
 /// `run` where it is not to start: how it ended, and why it said it did.
 fn refused(env: &IsolatedEnv) -> (Option<i32>, String) {
     let mut command = env.cmd();
-    command.arg("run").stdout(Stdio::null());
+    command.arg("run").stdout(Stdio::piped());
     let mut daemon = DaemonGuard(command.stderr(Stdio::piped()).spawn().unwrap());
     let status = ended(&mut daemon.0, Duration::from_secs(5));
     let mut why = String::new();
+    let mut said = daemon.0.stdout.take().unwrap();
+    said.read_to_string(&mut why).unwrap();
+    assert_eq!(why, "", "what is wrong is said on stderr alone");
     let mut said = daemon.0.stderr.take().unwrap();
     said.read_to_string(&mut why).unwrap();
     (status.code(), why)
@@ -434,17 +437,19 @@ fn stopping(env: &IsolatedEnv, how: i32) -> (DaemonGuard, std::io::PipeReader) {
 }
 
 /// hmz-daemon(1), `run`: it is a second interrupt that ends it at once, and one that comes while
-/// a terminate is carried out leaves nothing behind.
+/// a terminate is carried out, or another terminate, leaves nothing behind.
 #[test]
-fn req_daemon_015_an_interrupt_after_a_terminate_is_let_be() {
+fn req_daemon_015_a_signal_after_a_terminate_is_let_be() {
     let env = IsolatedEnv::new();
-    let (mut daemon, unread) = stopping(&env, libc::SIGTERM);
-    signals(i64::from(daemon.0.id()), libc::SIGINT);
-    assert_eq!(ended(&mut daemon.0, Duration::from_secs(5)).code(), Some(0));
-    for one in [env.sock(), env.ingress_sock(), env.daemon_json()] {
-        assert!(!one.exists(), "{} is left", one.display());
+    for again in [libc::SIGINT, libc::SIGTERM] {
+        let (mut daemon, unread) = stopping(&env, libc::SIGTERM);
+        signals(i64::from(daemon.0.id()), again);
+        assert_eq!(ended(&mut daemon.0, Duration::from_secs(5)).code(), Some(0));
+        for one in [env.sock(), env.ingress_sock(), env.daemon_json()] {
+            assert!(!one.exists(), "{} is left", one.display());
+        }
+        drop(unread);
     }
-    drop(unread);
 }
 
 /// hmz-daemon(1), `daemon`: one started while another is still going away takes its place once it

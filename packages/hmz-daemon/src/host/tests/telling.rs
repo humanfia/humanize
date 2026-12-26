@@ -132,4 +132,22 @@ async fn the_same_name_twice_is_told_apart() {
     assert_eq!(attach("").1, format!("{own}#2"));
     assert_eq!(attach("ada").1, "ada");
     assert_eq!(attach("ada").1, "ada#2");
+    assert_eq!(held.host.detach_all(), 5);
+    assert_eq!(held.host.detach_all(), 0);
+    assert_eq!(attach("ada").1, "ada");
+}
+
+/// openrpc.json `hosts.detach`: every frontend is let go, each told so, and how many there were
+/// is answered.
+#[tokio::test(start_paused = true)]
+async fn every_frontend_is_let_go_of_at_once() {
+    let held = held("", []);
+    let all = [held.attach(None), held.attach(None), held.attach(None)];
+    assert_eq!(held.host.detach_all(), 3);
+    for (_, told) in &all {
+        let gone = of(told, "gone");
+        assert_eq!(gone.len(), 1, "{gone:?}");
+        assert_eq!(gone[0]["why"], "let go");
+    }
+    assert_eq!(held.host.status()["attached"], 0);
 }

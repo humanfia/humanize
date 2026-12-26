@@ -662,6 +662,11 @@ fn req_daemon_016_the_nearest_driver_answers() {
         mine.join("a").display()
     );
     refused(&kept, 400, &why);
+    // What a flowverse brings goes with it alone.
+    own(&theirs.join("three"), "harness", "three", "");
+    let kept = client.does("harnessdrivers.remove", json!({ "id": "three" }));
+    assert_eq!(kept["removed"], false);
+    assert!(theirs.join("three/hmz.toml").is_file());
 
     package(
         &home.at("own/envdrivers/builtin/x"),
@@ -680,13 +685,21 @@ fn req_daemon_016_the_nearest_driver_answers() {
     own(&home.at("elsewhere"), "env", "linked", "");
     std::fs::create_dir_all(home.data("envdrivers")).unwrap();
     symlink(home.at("elsewhere"), home.data("envdrivers/linked")).unwrap();
+    let holding = home.data("envdrivers/holding");
+    own(&holding, "env", "holding", "");
+    symlink(home.at("elsewhere"), holding.join("link")).unwrap();
     let said = client.does("envdrivers.list", json!({}));
     assert_eq!(ids(&said["env_drivers"]), ["x"]);
+    let whys = whys(&said);
+    let holds = format!(
+        "driver contains a symbolic link: {}",
+        holding.join("link").display()
+    );
     let why = format!(
         "{} is reached through a symbolic link",
         home.data("envdrivers/linked").display()
     );
-    assert_eq!(whys(&said), [why]);
+    assert_eq!(whys, [holds, why]);
 }
 
 fn git(at: &Path, all: &[&str]) {
@@ -773,6 +786,8 @@ fn req_daemon_042_a_driver_comes_from_wherever_it_is_said_to_be() {
         (&json!(url), 40)
     );
 
+    // What a run of it left there is no part of it.
+    put(&repository.join("drivers/one/__pycache__/x.pyc"), "");
     let archive = home.at("one.tar.gz");
     let packed = Command::new("tar")
         .args([
@@ -789,6 +804,8 @@ fn req_daemon_042_a_driver_comes_from_wherever_it_is_said_to_be() {
         said["result"]["touched"]["installed"]["url"],
         json!(archive)
     );
+    let copy = home.data("envdrivers/one");
+    assert!(copy.join("hmz.toml").is_file() && !copy.join("__pycache__").exists());
 
     let pointing = home.at("pointing");
     let to =
@@ -855,8 +872,23 @@ fn req_daemon_042_a_driver_comes_from_wherever_it_is_said_to_be() {
         "@theirs/one: flowverses do not list harnesses; install one by its path or URL",
     );
 
-    // The user's copy goes first, then the flowverse's.
-    for (id, removed) in [("one", true), ("@theirs/one", true), ("one", false)] {
+    // The user's copy goes first, though it runs here no more, then the flowverse's.
+    let later = format!("requires-python = \"<3\"\n{OBJECT}");
+    package(&copy, "env", "one", "0", &later);
+    let listed = client.does("envdrivers.list", json!({}));
+    assert_eq!(
+        whys(&listed),
+        [format!(
+            "one runs on Python <3, and Humanize runs on {PYTHON}"
+        )]
+    );
+    assert_eq!(listed["env_drivers"][0]["verse"], "theirs");
+    for (id, removed) in [
+        ("one", true),
+        ("@theirs/one", true),
+        ("one", false),
+        ("@theirs/one", false),
+    ] {
         let said = client.does("envdrivers.remove", json!({ "id": id }));
         assert_eq!(said["removed"], removed, "{id}");
     }

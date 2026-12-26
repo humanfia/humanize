@@ -25,7 +25,8 @@ one of a process that is gone at its place. While there is one `~/.talker/cli` i
 program is `talker`, or whose package is, where there is one `~/.talker/packaged`; and one
 `~/.talker/missing` has something it needs be missing. While there is one `~/.talker/plain` it lists
 neither `/model` nor `/effort`, and while there is one `~/.talker/unread` it cannot say what
-sessions it had.
+sessions it had. While there is one `~/.talker/down` every turn fails before its conversation is
+named.
 
 A copy of it under another id keeps its home and what it is told by that id.
 """
@@ -269,6 +270,8 @@ def start(number: object, params: dict[str, Any]) -> dict[str, Any]:
         if session["carries"] and (HOME / "missing").exists():
             why = "nothing of it is kept"
             raise base.RefusedError("SessionError", why, lost=True)
+        if (HOME / "down").exists():
+            raise base.RefusedError("HarnessRefused", "It is down.")
         session["turns"] += 1
         if session["turns"] == 1:
             keeps(session, session["said"])

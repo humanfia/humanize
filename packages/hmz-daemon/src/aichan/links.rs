@@ -275,4 +275,25 @@ mod tests {
         drop(others);
         assert!(is_answered(&at).await);
     }
+
+    /// REQ-DAEMON-001: her link is reached however long the path of the machine directory is,
+    /// which no socket's own may be, and is nobody's but the user's.
+    #[tokio::test]
+    async fn a_scoped_link_is_reached_in_a_directory_too_deep_for_a_socket() {
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(&root.path().join("deep/".repeat(30)));
+        places.ensure_dirs().unwrap();
+        let app = DaemonApp::new(places.clone());
+        let links = app.part::<Links>();
+        links.serves(&app);
+        let one = json!({"slot": "ai:one", "scope": "daemon", "preset": "read-only"});
+        links.listens(one.as_object().unwrap()).unwrap();
+        let at = at(&places, "ai:one");
+        assert!(at.as_os_str().len() > 108);
+        let mode = std::fs::metadata(&at).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        let link = super::super::link::Link::new(at, String::new());
+        let said = link.call("workspaces.list", Entry::new()).await.unwrap();
+        assert!(said["workspaces"].is_array(), "{said}");
+    }
 }

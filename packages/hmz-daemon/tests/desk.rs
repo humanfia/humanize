@@ -364,6 +364,8 @@ fn req_daemon_033_a_paired_device_opens_no_terminal() {
         "",
         "[envs]\npaired_terminals = false\n",
         "[envs]\npaired_terminals = 1\n",
+        "envs = \"on\"\n",
+        "envs = true\n",
     ] {
         put(&env.config, "hmz/settings.toml", on);
         for (method, said) in [("env.term.open", &opens), ("env.term.input", &types)] {
