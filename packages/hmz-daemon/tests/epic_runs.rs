@@ -77,9 +77,9 @@ fn req_daemon_028_an_epic_ends_as_its_flow_does() {
     leaves(&env, &mut client);
 }
 
-/// REQ-DAEMON-012: an epic runs on a CLI somebody added, which its records have under its own name
-/// and its flow under the harness of the protocol it speaks; and what it kept is gone on with by
-/// the epic that picks it up.
+/// REQ-DAEMON-013, REQ-HRNDRV-017: an epic runs on a CLI somebody added, given to its role by name.
+/// Its records have that name, and its flow the harness of the protocol it speaks; and what it kept
+/// is gone on with by the epic that picks it up.
 #[test]
 fn an_epic_runs_on_a_cli_somebody_added() {
     let env = IsolatedEnv::new();

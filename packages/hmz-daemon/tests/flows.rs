@@ -1988,7 +1988,7 @@ fn a_call_starts_one_worker() {
     assert_eq!(kept(&at, "workers").len(), 4);
 }
 
-/// REQ-DAEMON-012: a CLI somebody added is given to a role under its own name, and is what the
+/// REQ-DAEMON-011, REQ-DAEMON-013: a CLI somebody added is given to a role under its own name, and is what the
 /// protocol it speaks is to a role that asks for that.
 #[test]
 fn a_check_takes_a_cli_somebody_added() {

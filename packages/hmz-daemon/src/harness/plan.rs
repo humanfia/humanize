@@ -154,6 +154,10 @@ impl Who {
     /// The route made out: this agent's own, another, or None where nothing here can take a turn
     /// there.
     pub fn plan(&self, route: &Route) -> Option<Arc<Plan>> {
+        // As it was opened, whatever has become since of a CLI somebody added.
+        if self.owns(route) {
+            return Some(self.own.clone());
+        }
         let (plugin, command, harness) = self.harnesses.finds(&route.harness).ok()??;
         let route = Route {
             harness,
