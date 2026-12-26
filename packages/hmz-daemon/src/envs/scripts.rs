@@ -159,9 +159,10 @@ rm -rf -- "$gone"
 /// a file: one of the index, and one of every file git does not ignore, untracked ones too, whose
 /// parents are what was checked out, where anything was, and the first. The files are added to a
 /// copy of the index, whose stat cache saves reading what did not change, kept beside the real one
-/// so that a split index finds what it shares. The commits are Humanize's, whoever the repository
-/// says commits, and never signed. A workspace's own `.hmz/` is left out. What the index names and a
-/// partial clone left out is named all the same, as the clone itself names it.
+/// so that a split index finds what it shares, and with its time, by which git knows a file that
+/// changed as the index was written. The commits are Humanize's, whoever the repository
+/// says commits, and never signed. Every `.hmz/` is left out, a workspace being any directory. What
+/// the index names and a partial clone left out is named all the same, as the clone itself names it.
 pub const SNAPSHOT: &str = concat!(
     to_top!(),
     r#"
@@ -174,13 +175,14 @@ case $index in /*) ;; *) index=$PWD/$index ;; esac
 held=$index.hmz-snapshot.$$
 trap 'rm -f -- "$held" "$held.lock"' EXIT
 rm -f -- "$held"
-[ ! -f "$index" ] || cp -- "$index" "$held"
+[ ! -f "$index" ] || cp -p -- "$index" "$held"
 head=$($git rev-parse -q --verify 'HEAD^{commit}') || head=
 on=${head:+-p $head}
 if is_partial; then unheld=--missing-ok; else unheld=; fi
 staged=$(GIT_INDEX_FILE=$held $git write-tree $unheld)
 kept=$($git commit-tree --no-gpg-sign $on -m "hmz: the index at snapshot $1" "$staged")
-GIT_INDEX_FILE=$held $git -c advice.addEmbeddedRepo=false add -A -- . ':(exclude).hmz'
+GIT_INDEX_FILE=$held $git -c advice.addEmbeddedRepo=false add -A -- . \
+  ':(exclude,glob)**/.hmz' ':(exclude,glob)**/.hmz/**'
 tree=$(GIT_INDEX_FILE=$held $git write-tree $unheld)
 snap=$($git commit-tree --no-gpg-sign $on -p "$kept" -m "hmz: snapshot $1" "$tree")
 $git update-ref -m "hmz: snapshot $1" "$ref" "$snap"
@@ -192,59 +194,18 @@ printf '%s\n' "$ref"
 ///
 /// A commit a snapshot ref points at is a snapshot, whose parents say what was checked out and what
 /// was in the index; any other commit is all three. The files are made the commit's first, removing
-/// every other that git does not ignore, untracked repositories too and a workspace's own `.hmz/`
-/// not, and the index put back, so that a rewind git refuses halfway leaves what is checked out
-/// where it was. Only then is the branch, or a detached `HEAD`, moved as `git reset` moves it, or
-/// made unborn again for a snapshot taken before the first commit, which a detached `HEAD` cannot
-/// be and is refused before anything is done. A merge, cherry-pick or revert under way is
-/// forgotten.
+/// every other, untracked repositories too, and the index put back, so that a rewind git refuses
+/// halfway leaves what is checked out and what is untracked where it was. Only then is the branch,
+/// or a detached `HEAD`, moved as `git reset` moves it, or made unborn again for a snapshot taken
+/// before the first commit, which a detached `HEAD` cannot be and is refused before anything is
+/// done. A merge, cherry-pick or revert under way is forgotten.
+///
+/// Neither what git ignores as this is called nor any `.hmz/`, a workspace being any directory, is
+/// written or removed, be it that the commit has a file there: the index then says that it differs.
 ///
 /// Where `$2` is empty nothing is fetched, and nothing at all done where a partial clone left out
 /// what would be written.
-pub const REWIND: &str = concat!(
-    to_top!(),
-    r#"
-ref=$1 fetches=$2
-[ -n "$fetches" ] || export $shut
-sha=$($git rev-parse -q --verify "$ref^{commit}") || {
-  echo "git knows no commit $ref" >&2; exit 4; }
-head=$sha index=$sha
-if [ -n "$($git for-each-ref --points-at "$sha" --count=1 --format=x refs/hmz/snapshots/)" ]
-then
-  set -- $($git rev-list --parents -n 1 "$sha")
-  if [ $# -gt 2 ]; then head=$2 index=$3; else head= index=$2; fi
-fi
-branch=$($git symbolic-ref -q HEAD) || branch=
-if [ -z "$head" ] && [ -z "$branch" ]; then
-  echo "$ref was taken before the first commit, and a detached HEAD cannot be unborn" >&2
-  exit 5
-fi
-if [ -z "$fetches" ] && is_partial; then
-  lacks=
-  $git ls-tree -r "$index" >/dev/null 2>&1 &&
-    changed=$($git diff-index --no-abbrev --ignore-submodules=all "$sha" 2>/dev/null) &&
-    lacks=$(lacking "$changed") || lacks="some directories"
-  [ -z "$lacks" ] || {
-    echo "this partial clone is without what $lacks were at $ref, and nothing is fetched for a" \
-      "rewind: \`git diff $ref\`, run there, fetches it" >&2
-    exit 6
-  }
-fi
-$git read-tree --reset -u "$sha"
-$git clean -ffdq -e /.hmz
-[ "$index" = "$sha" ] || $git read-tree "$index"
-if [ -n "$head" ]; then
-  $git update-ref -m "hmz: rewind to $ref" HEAD "$head"
-else
-  $git update-ref -d "$branch" 2>/dev/null || :
-fi
-for state in MERGE_HEAD MERGE_MSG MERGE_MODE MERGE_RR AUTO_MERGE SQUASH_MSG \
-  CHERRY_PICK_HEAD REVERT_HEAD; do
-  rm -f -- "$($git rev-parse --git-path "$state")"
-done
-$git update-index -q --refresh >/dev/null 2>&1 || :
-"#
-);
+pub const REWIND: &str = concat!(to_top!(), include_str!("rewind.sh"));
 
 /// Lists the snapshots of the repository it is run in, the oldest first.
 pub const SNAPSHOTS: &str = concat!(

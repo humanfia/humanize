@@ -464,7 +464,14 @@ async fn req_daemon_034_a_working_tree_is_one_place() {
     put(&work, ".gitignore", "ignored\n");
     git(&work, &["add", "-A"]);
     git(&work, &["commit", "-qm", "first"]);
-    let trees = ["../beside", ".hmz/own", "ignored/tree", "nested"];
+    let trees = [
+        "../beside",
+        ".hmz/own",
+        "ignored/tree",
+        "nested",
+        "sub/.hmz/own",
+        "nested/.hmz/own",
+    ];
     for (n, at) in trees.iter().enumerate() {
         git(
             &work,
@@ -483,7 +490,9 @@ async fn req_daemon_034_a_working_tree_is_one_place() {
         ("work/gone", true),
         // Cleaning takes away a repository nothing has it leave be.
         ("work/nested", true),
+        ("work/nested/.hmz/own", true),
         ("work/.hmz/own/sub", false),
+        ("work/sub/.hmz/own", false),
         ("work/ignored/tree", false),
         ("beside", false),
         ("beside/sub", false),

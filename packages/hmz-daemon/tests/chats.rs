@@ -1660,6 +1660,40 @@ fn req_daemon_034_an_epic_is_working_where_a_chat_rewinds() {
     assert_eq!(chat.answered("echo two"), "two");
 }
 
+/// REQ-DAEMON-034: from a workspace below the top of its repository, what is ignored now is left
+/// though it was not then, a worktree an agent works in too, and so is the workspace's `.hmz/`.
+#[test]
+fn req_daemon_034_a_chat_rewinds_nothing_ignored_nor_its_flows() {
+    let home = Home::new();
+    let file = committed(&home);
+    let work = file.with_file_name("");
+    std::fs::write(work.join(".gitignore"), "tree/\n.env\n").unwrap();
+    git(&work, &["worktree", "add", "-q", "-b", "within", "tree"]);
+    let held = [".env", "tree/new", "sub/.env", "sub/.hmz/flows/mine/f"];
+    for name in held {
+        let at = work.join(name);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, "mine").unwrap();
+    }
+    std::fs::write(work.join("sub/new"), "new").unwrap();
+    let mut working = Chat::with(
+        &home,
+        json!({"agent": "talker/m:high", "task": "echo one",
+            "env": format!("local{}", work.join("tree").display())}),
+    );
+    working.between();
+    working.say("wait");
+    working.hears("text");
+    let env = format!("local{}", work.join("sub").display());
+    let (_chat, said) = rewinds(&home, json!({ "env": env }));
+    assert_eq!(said["result"], json!({}), "{said}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "was");
+    for name in held {
+        assert_eq!(std::fs::read_to_string(work.join(name)).unwrap(), "mine");
+    }
+    assert!(!work.join("sub/new").exists() && !work.join(".gitignore").exists());
+}
+
 /// REQ-DAEMON-034: a chat works in the worktree it was moved to, and no more in the one it left.
 #[test]
 fn req_daemon_034_a_chat_moved_works_where_it_is_now() {
