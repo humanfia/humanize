@@ -1,16 +1,21 @@
 //! The worker a flow was asked in, kept for the epic that starts.
 
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::FutureExt as _;
 use serde_json::{Map, Value, json};
 
 use super::bench::{Bench, Wire, env, spec};
 use super::declares::{declaring, gone};
-use super::ending::until;
+use super::ending::{none_is_left, until};
 use crate::flow::{Declaring, Ready};
+use crate::seam::Failure;
 use crate::seam::flow::Declares;
+use crate::seam::record::Ending;
 use crate::seam::run::Outcome;
+use crate::session::lock;
 
 fn answers() -> Wire {
     let said = || serde_json::to_value(spec(json!({"description": "It is."}))).unwrap();
@@ -118,6 +123,68 @@ async fn an_epic_that_is_stopped_waits_for_no_worker_it_never_used() {
     gone(&bench).await;
 }
 
+/// What a run panics with, which whoever drives it is to be told as a panic.
+async fn panicked(ran: impl Future<Output = Result<Outcome, Failure>>) -> String {
+    let ran = AssertUnwindSafe(ran).catch_unwind().await;
+    *ran.unwrap_err().downcast::<String>().unwrap()
+}
+
+/// REQ-DAEMON-014: nor does the worker of one that panics before it took it stay, and what had
+/// come up for it is closed.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_epic_that_panics_keeps_no_worker() {
+    let mut bench = Bench::new(json!({
+        "envs": [env("one", &[], json!({})), env("panics", &[], json!({}))],
+    }));
+    let flow = bench.launch.flow.at.clone();
+    let serves = tokio::spawn(async move { answers().serves(&flow).await });
+    bench.launch.admitted.ready = Some(asked(&bench).await);
+    // Held on to, as a host holds the run it shows.
+    let running = bench.loads().await.unwrap();
+    let why = panicked(running.clone().run(bench.told.clone())).await;
+    assert!(why.contains("its driver is broken"), "{why}");
+    let mut closed = bench.envs.log();
+    closed.retain(|one| one.starts_with("closed"));
+    assert_eq!(closed, ["closed one-0", "closed work"]);
+    gone(&bench).await;
+    serves.await.unwrap();
+    until("it is not counted", || bench.workers.gone().is_some()).await;
+}
+
+/// REQ-DAEMON-014, REQ-DAEMON-028: an epic that panics once its worker runs, before its flow does
+/// or after, ends as one that crashed: its worker is ended, what it made is closed and its record
+/// says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_epic_that_panics_ends_its_worker_and_its_record() {
+    for at in ["began", "changed"] {
+        let bench = Bench::new(json!({
+            "envs": [env("one", &["TemporaryClonedDirEnvMixin"], json!({}))],
+        }));
+        let (spec, told) = (bench.launch.spec.clone(), bench.told.clone());
+        *lock(&told.panics) = Some("began").filter(|one| *one == at);
+        let ran = bench.runs(|wire: Wire| async move {
+            let call = wire.begins(&spec).await?;
+            let one = &call["envs"]["one"]["env"];
+            let clone = json!({"env": one, "how": {"kind": "temp_clone", "id": "copy"}});
+            wire.call("env.derive", clone).await?;
+            wire.ends(&call, true).await?;
+            *lock(&told.panics) = Some(at);
+            Ok(json!({"value": null}))
+        });
+        let why = panicked(ran).await;
+        assert!(why.contains("is not to be heard"), "{why}");
+        assert!(!bench.is_up() && bench.workers.gone().is_some(), "{at}");
+        let failed = Ending::Failed(String::new());
+        assert_eq!(bench.record().ended(), Some(failed), "{at}");
+        let mut log = bench.envs.log();
+        log.retain(|one| one.starts_with("closed"));
+        let made = (at == "changed").then_some("closed .temp_clone-copy");
+        let all = made.into_iter().chain(["closed one-0", "closed work"]);
+        assert_eq!(log, all.collect::<Vec<_>>());
+        none_is_left(&bench);
+    }
+}
+
 /// All it printed as its flow was loaded is told, in order, and what it prints after.
 #[tokio::test(flavor = "multi_thread")]
 async fn all_that_is_printed_as_a_flow_is_loaded_is_told() {
@@ -211,6 +278,6 @@ async fn an_epic_whose_worker_cannot_be_kept_starts_another() {
         });
         assert_eq!(ran.await.unwrap(), Outcome::Done(Value::Null), "{case}");
         assert_ne!(bench.worker(), worker, "{case}");
-        assert!(!super::bench::runs(worker), "{case}: the first is ended");
+        until("the first is ended", || !super::bench::runs(worker)).await;
     }
 }

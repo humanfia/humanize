@@ -207,3 +207,37 @@ fn req_daemon_014_a_runner_that_refused_a_start_leaves_no_worker() {
     drop(client);
     goes_after(runner, worker);
 }
+
+/// REQ-DAEMON-014, REQ-DAEMON-028: a runner told to go waits for the worker of a running epic,
+/// and then for the epic to say in its record how it ended.
+#[test]
+fn req_daemon_014_a_runner_that_goes_has_its_epic_recorded_to_its_end() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let at = json!({"workspace": env.workspace, "slot": ""});
+    let runner = client.does("hosts.open", at.clone())["pid"].as_i64();
+    let runner = i32::try_from(runner.unwrap()).unwrap();
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    let start = tasked(&env, &sub, "wait");
+    std::fs::write(env.workspace.join("tasked/lingers"), "").unwrap();
+    client.does("epic.start", start);
+    waits(&env);
+    let epic = loop {
+        let name = hears(&mut client, "run")["epic"].clone();
+        if let Some(name) = name.as_str().filter(|one| !one.is_empty()) {
+            break name.to_owned();
+        }
+    };
+    let workers = std::fs::read_to_string(env.workspace.join("tasked/workers")).unwrap();
+    let worker = workers.lines().last().unwrap().parse().unwrap();
+    // SAFETY: the runner is of this test's own daemon.
+    unsafe { libc::kill(runner, libc::SIGTERM) };
+    goes_after(runner, worker);
+    let last = record(&env, &epic).pop().unwrap();
+    assert_eq!(
+        (&last["event"], &last["how"]),
+        (&json!("ended"), &json!("stopped"))
+    );
+}

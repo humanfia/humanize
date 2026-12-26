@@ -295,12 +295,20 @@ impl Seat {
         talk.meter.opens(turn_id);
         flight.attempts(turn_id);
         let driving = &live.driving;
-        let mut asked = driving.ask(method::TURN_START, &asked).await?;
-        lock(&self.state).sent += 1;
+        // Before it is asked for: what an agent says at once may be answered with words for it.
         flight.runs(Some(Running {
             live: live.clone(),
             turn_id: turn_id.to_owned(),
         }));
+        let mut asked = match driving.ask(method::TURN_START, &asked).await {
+            Ok(asked) => asked,
+            Err(why) => {
+                flight.runs(None);
+                return Err(why);
+            }
+        };
+        flight.gives();
+        lock(&self.state).sent += 1;
         let answered = tokio::select! {
             answered = driving.answer(&mut asked) => Some(answered),
             () = cut.cancelled() => None,
