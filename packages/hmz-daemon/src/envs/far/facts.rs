@@ -148,3 +148,102 @@ pub async fn asked(anchor: &Arc<Anchor>) -> Result<String, Trouble> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+    use std::process::Command;
+
+    use tempfile::TempDir;
+
+    use super::*;
+
+    /// A program of the machine asked, which says something.
+    fn installs(home: &Path, name: &str, script: &str) {
+        let at = home.join("bin").join(name);
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        fs::write(&at, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(&at, Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn says(probe: &str, home: &Path, env: &[(&str, &str)]) -> Facts {
+        let ran = Command::new("/bin/sh")
+            .args(["-c", probe])
+            .env_clear()
+            .env("HOME", home)
+            .env("PATH", format!("{}/bin:/usr/bin:/bin", home.display()))
+            .envs(env.iter().copied())
+            .current_dir(home)
+            .output()
+            .unwrap();
+        assert!(ran.status.success(), "{ran:?}");
+        assert_eq!(text(&ran.stderr), "");
+        Facts::read(&text(&ran.stdout)).unwrap()
+    }
+
+    fn held(at: &Path) -> BTreeMap<String, Option<Vec<u8>>> {
+        let all = walkdir::WalkDir::new(at).into_iter().map(Result::unwrap);
+        all.map(|one| (one.path().display().to_string(), fs::read(one.path()).ok()))
+            .collect()
+    }
+
+    /// State is where XDG says, and nothing of the machine is touched to find that out: not
+    /// where an earlier release kept it either.
+    #[test]
+    fn a_machine_says_where_state_is_and_is_left_as_it_was() {
+        let held_by = TempDir::new().unwrap();
+        let home = held_by.path().canonicalize().unwrap();
+        installs(
+            &home,
+            "nvidia-smi",
+            "echo '0, GPU-a, 24576'; echo '1, GPU-b, 8192'",
+        );
+        for old in [".humanize/plugins", "old"] {
+            fs::create_dir_all(home.join(old)).unwrap();
+            fs::write(home.join(old).join("kept"), "x").unwrap();
+        }
+        let was = held(&home);
+        let old = home.join("old").display().to_string();
+        let state = home.join("a state").display().to_string();
+        let usual = home.join(".local/state/hmz").display().to_string();
+
+        for (env, at) in [
+            (vec![("HUMANIZE_HOME", old.as_str())], usual.clone()),
+            (vec![("XDG_STATE_HOME", "")], usual.clone()),
+            (vec![("XDG_STATE_HOME", "not/whole")], usual),
+            (vec![("XDG_STATE_HOME", &state)], format!("{state}/hmz")),
+        ] {
+            let facts = says(PROBE, &home, &env);
+            assert_eq!(facts.state, at, "{env:?}");
+            assert_eq!(facts.home, home.to_str().unwrap());
+            assert_eq!(
+                (facts.hardware.gpus, facts.hardware.gpu_memory),
+                (2, 8 << 30)
+            );
+            assert!(facts.hardware.cpus > 0 && facts.hardware.memory > 0);
+        }
+        assert_eq!(held(&home), was);
+    }
+
+    /// As a Mac is.
+    #[test]
+    fn a_machine_without_a_proc_says_its_memory() {
+        let home = TempDir::new().unwrap();
+        installs(
+            home.path(),
+            "sysctl",
+            "[ \"$2\" = hw.memsize ] && echo 17179869184",
+        );
+
+        let facts = says(
+            &PROBE.replace("/proc/meminfo", "/no/such/file"),
+            home.path(),
+            &[],
+        );
+
+        assert_eq!(facts.hardware.memory, 16 << 30);
+    }
+}

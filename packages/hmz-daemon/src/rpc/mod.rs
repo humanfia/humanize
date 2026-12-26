@@ -141,6 +141,8 @@ pub struct ParamSpec {
 pub struct MethodSpec {
     pub name: String,
     pub writes: bool,
+    /// Whether it says of a value that it is refused.
+    pub refuses: bool,
     pub reach_scope: String,
     /// In the order declared, which is the order they are checked in.
     pub params: Vec<ParamSpec>,
@@ -163,6 +165,7 @@ pub fn catalog() -> &'static OpenRpcCatalog {
                 let spec = MethodSpec {
                     name: one["name"].as_str().unwrap_or_default().to_owned(),
                     writes: one.get("x-hmz-writes").and_then(Value::as_bool) == Some(true),
+                    refuses: refuses(one),
                     reach_scope: one["x-hmz-reach"]["scope"]
                         .as_str()
                         .unwrap_or("any")
@@ -179,6 +182,11 @@ pub fn catalog() -> &'static OpenRpcCatalog {
             .collect();
         OpenRpcCatalog { doc, methods }
     })
+}
+
+fn refuses(method: &Value) -> bool {
+    let mut errors = method["errors"].as_array().into_iter().flatten();
+    errors.any(|one| one["$ref"] == "#/components/errors/Refused")
 }
 
 fn param_spec(doc: &Value, param: &Value) -> ParamSpec {

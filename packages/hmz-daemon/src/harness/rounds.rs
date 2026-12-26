@@ -3,6 +3,7 @@
 use hmz_wire::flow::{Moment, Verdict};
 use serde_json::Value;
 
+use super::plan::Who;
 use super::seat::session_error;
 use super::session::Talk;
 use super::turn::Flight;
@@ -13,6 +14,12 @@ use crate::seam::agent::TurnRequest;
 /// What a prompt for the harness's own goal command begins with.
 const GOAL: &str = "/goal ";
 
+/// What a prompt has the goal command of an agent's harness achieve, where it is one for it.
+pub(super) fn objective<'a>(who: &Who, prompt: &'a str) -> Option<&'a str> {
+    let goals = who.own.capabilities().contains("goal-command");
+    prompt.strip_prefix(GOAL).filter(|_| goals)
+}
+
 impl Talk {
     /// Whether the turn in flight goes no further.
     fn stops(&self, flight: &Flight) -> bool {
@@ -21,8 +28,7 @@ impl Talk {
 
     /// Has a turn's rounds, each going on for as long as a hook or a word sends the agent on.
     pub async fn rounds(&self, flight: &Flight, request: &TurnRequest) -> Result<String, Failure> {
-        let goals = self.who.own.capabilities().contains("goal-command");
-        let objective = request.prompt.strip_prefix(GOAL).filter(|_| goals);
+        let objective = objective(&self.who, &request.prompt);
         let limits = &request.limits;
         let mut ask = Ask {
             prompt: objective.unwrap_or(&request.prompt).to_owned(),
