@@ -29,8 +29,10 @@ EPIC = dict.fromkeys(
     (r"/told/.*", r"/files/data/hmz/epics/.*"), "the epic, and not its backups"
 )
 
-#: A flow that takes a turn in a session, which closes with it, and ends as it is told to.
+#: A flow that takes a turn in a session, closes it, and ends as it is told to.
 WORKS = """
+import asyncio
+
 from hmz.flows import Agent, AgentCollection, EnvCollection, FlowParams, LocalEnv, flow
 
 
@@ -50,6 +52,9 @@ class Params(FlowParams):
 async def works(task, *, agents, envs, params, ctx):
     session = await agents.worker.spawn()
     await agents.worker.run(task, session=session)
+    # It closes as it is let go of, and is given the time to while the epic goes on.
+    del session
+    await asyncio.sleep(1)
     if params.fails:
         raise ValueError("no such thing")
 """
