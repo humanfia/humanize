@@ -264,6 +264,7 @@ class Session:
         self._moments.hangs(self.hung)
         self.engine.watch(self._heard)
         self.conversation.bills(self._bills)
+        self.conversation.pid_told(self.hosts)
         # A fork comes with its original's, which are the original's owner's to answer.
         if self._tools or self.conversation.tools:
             self.conversation.offers(self._tools)
@@ -276,6 +277,12 @@ class Session:
         del session
         if agent is self.engine and self.channel is not None:
             self.channel.tells(event)
+
+    def hosts(self) -> None:
+        """Tells the owner the process its CLI runs in, where another program started that."""
+        pid = self.conversation.pid_here
+        if pid is not None and self.channel is not None:
+            self.channel.runs(pid)
 
     def _bills(
         self, agent: AgentBase
