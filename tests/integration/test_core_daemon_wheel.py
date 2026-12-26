@@ -136,6 +136,8 @@ def test_a_wheel_carries_the_program_and_brings_what_it_runs(tmp_path: Path) -> 
             "hmz-flowrt",
             "hmz-drivers",
             "hmz-coganchor",
+            # What reads the times a person gives, for the daemon to ask.
+            "dateparser>=1.4.3",
             *(
                 f"hmz-drivers[{one}] ; extra == '{one}'"
                 for one in ("dsh", "kimi", "litellm")
