@@ -12,17 +12,15 @@ official index, as anybody's are.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
 from tests.e2e.real import SAMPLE
 from tests.support.homes import as_them, setting
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 #: The sample project the tasks are set on, not itself a test.
 collect_ignore = ["sample"]
@@ -48,12 +46,16 @@ def _clones_nothing_elsewhere() -> None:
 
 @pytest.fixture(autouse=True)
 def _loops_installed(
-    _humanize_home: None, _no_real_agents: None, monkeypatch: pytest.MonkeyPatch
+    _keeps_git_on_this_machine: None,
+    _no_real_agents: None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Fetches the official index and installs the loops out of it, into the test's home."""
     from hmz.sdk.client import Client
 
-    # What the root sets to make every clone from GitHub fail at once.
+    # What the root says to make every clone from GitHub fail at once: in the home's own git
+    # settings, which its guard has looked for by now, and in variables.
+    (Path(os.environ["XDG_CONFIG_HOME"]) / "git" / "config").unlink()
     for name in ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"):
         monkeypatch.delenv(name)
     with Client.local() as client:

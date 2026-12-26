@@ -3,7 +3,7 @@
 The page builds one flow, `best_of`, among the project's own: it checks out a git worktree
 per attempt, has one agent take a turn in each at once, runs the project's check in every
 worktree, puts the smallest change that passed into the project, and removes the worktrees.
-Here it is tested on fakes, run from the command line, and watched while its three sessions
+Here it is tested without an agent, run from the command line, and watched while its three sessions
 work. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_tutorials_parallel_worktrees.py`.
 """
@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 from playwright.sync_api import expect
 
 from tests.e2e.docs import shots
-from tests.e2e.docs.conftest import AGENT, MODEL, write_flow
+from tests.e2e.docs.conftest import AGENT, MODEL, finds_flows, write_flow
 from tests.e2e.web.doubles_browser import go
 from tests.support.doubles_tui import shows
 from tests.support.kept import Runs
@@ -82,7 +82,13 @@ async def best_of(
     task: str, *, agents: Agents, envs: Envs, params: Params, ctx: FlowContext
 ) -> int | None:
     """Several attempts at one task, each in its own worktree. The best is kept."""
-    coder, workspace = agents["coder"], envs["workspace"]
+    return await kept_of(task, agents["coder"], envs["workspace"], params)
+
+
+async def kept_of(
+    task: str, coder: Agent, workspace: Workspace, params: Params
+) -> int | None:
+    """Has every attempt made, keeps the best, and says which it was."""
     trees: list[Workspace] = []
 
     async def attempt(number: int) -> Attempt | None:
@@ -133,46 +139,77 @@ async def best_of(
 '''
 
 #: The page's test of it, as the page prints it.
-_TEST = """
+_TEST = '''
 import asyncio
 
-from hmz.sdk import fakes
+from best_of import Params, kept_of
 
-CHANGED = {"1": 40, "2": 9, "3": 12}  # lines each attempt changes
-FAILS = "2"  # the attempt whose check fails
+CHANGED = {1: 40, 2: 9, 3: 12}  # lines each attempt changes
+FAILS = 2  # the attempt whose check fails
+
+
+class Coder:
+    """Stands in for the agent, and counts the turns under way at once."""
+
+    def __init__(self) -> None:
+        self.now = self.peak = 0
+
+    async def spawn(self) -> object:
+        return object()
+
+    async def run(self, prompt: str, *, session: object, budget: object) -> str:
+        self.now += 1
+        self.peak = max(self.peak, self.now)
+        await asyncio.sleep(0.01)  # long enough for the turns to overlap
+        self.now -= 1
+        return "done"
+
+
+class Tree:
+    """Stands in for a worktree, and answers the commands run in it."""
+
+    def __init__(self, number: int) -> None:
+        self.number, self.workdir = number, f"/trees/{number}"
+
+    def __enter__(self) -> "Tree":
+        return self
+
+    def __exit__(self, *_: object) -> None: ...
+
+    async def exec(self, argv: list[str]) -> tuple[int, str, str]:
+        if "pytest" in argv:
+            return int(self.number == FAILS), "", ""
+        if "--numstat" in argv:
+            return 0, f"{CHANGED[self.number]}\\t0\\tshop/checkout.py\\n", ""
+        return 0, "", ""
+
+
+class Workspace:
+    """Stands in for the project, and keeps the commands run in it."""
+
+    def __init__(self) -> None:
+        self.trees = 0
+        self.commands: list[list[str]] = []
+
+    async def derive_worktree(self) -> Tree:
+        self.trees += 1
+        return Tree(self.trees)
+
+    async def exec(self, argv: list[str]) -> tuple[int, str, str]:
+        self.commands.append(argv)
+        return 0, "", ""
 
 
 def test_the_smallest_passing_attempt_is_kept() -> None:
-    attempts: dict[str, str] = {}  # worktree -> attempt number
+    coder, project = Coder(), Workspace()
 
-    async def reply(prompt: str, *, session: fakes.FakeSession, **_: object) -> str:
-        number = prompt.split("attempt ")[1][0]
-        attempts[str(session.placement.workdir)] = number
-        await asyncio.sleep(0.01)  # long enough for the turns to overlap
-        return "done"
-
-    def run(command: tuple[str, ...], env: fakes.FakeEnvDriver) -> tuple[int, str, str]:
-        number = attempts.get(str(env.workdir), "")
-        if command == ("python3", "-m", "pytest", "-q"):
-            return int(number == FAILS), "", ""
-        if command == ("git", "diff", "--cached", "--numstat"):
-            return 0, f"{CHANGED[number]}\\t0\\tshop/checkout.py\\n", ""
-        return 0, "", ""
-
-    project = fakes.FakeEnvDriver({"shop/checkout.py": b""}, run=run)
-    coder = fakes.FakeAgentDriver(reply=reply)
-
-    kept = asyncio.run(
-        fakes.run_fake(
-            "@local/best_of", "add a discount code", agents={"coder": coder}, local=project
-        )
-    )
+    kept = asyncio.run(kept_of("add a discount code", coder, project, Params()))
 
     assert kept == 3  # attempt 2 is smaller, but its check failed
     assert coder.peak == 3  # three turns at once
-    removed = sum(one[:3] == ("git", "worktree", "remove") for one in project.commands)
-    assert removed == 3  # every worktree is gone
-"""
+    removed = [one[-1] for one in project.commands if one[:3] == ["git", "worktree", "remove"]]
+    assert removed == ["/trees/1", "/trees/2", "/trees/3"]  # every worktree is gone
+'''
 
 #: Attempt 1: a module of its own for the codes, and a test. It passes, at some length.
 _ONE = {
@@ -310,8 +347,9 @@ _EXEC = [
 ]
 
 
-def test_the_flow_is_tested_on_fakes(world: World) -> None:
+def test_the_flow_is_tested_without_an_agent(world: World) -> None:
     _own(world)
+    finds_flows(world)
     (world.workspace / "tests" / "test_best_of.py").write_text(_TEST)
     shots.cli(
         ["python3", "-m", "pytest", "-q", "tests/test_best_of.py"],

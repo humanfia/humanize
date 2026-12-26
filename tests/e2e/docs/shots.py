@@ -110,6 +110,10 @@ A picture that does not draw as its screenshot fails saying which file it is and
 differ, and neither of its two files is written. Set `HMZ_SHOTS_KEEP` to a directory to
 have both kept there, and look at them.
 
+The pictures the docs show are made on a Mac, in its fonts. To check that the scenes still run,
+there or on Linux, set `HMZ_SHOTS_TO` to a directory to have every picture written there and
+those of the docs left alone. Anywhere but on a Mac nothing runs without it.
+
 Names and sizes
 ===============
 
@@ -128,11 +132,13 @@ Nothing private
 ===============
 
 A picture shows nothing of the machine it was made on. `world` stages a person (`alex`), a
-machine (`studio`), a home and a project (`~/shop`) under a temporary directory, stand-in
-agents and stand-in flows; a scene adds only made-up names to it -- never a real account,
-key, path or project. Text is drawn as paths, so nothing can be searched for afterwards:
-look at each picture you write, both files of it (open the SVG in a browser), before you
-leave it.
+home and a project (`~/shop`) under a temporary directory, stand-in agents and stand-in
+flows; a scene adds only made-up names to it -- never a real account, key, path or project.
+The machine is `studio`, of 8 CPUs and 16 GiB: the daemon says what the real one is called and
+has, and `disguise.py` puts the made-up one in its place as a page or a terminal is drawn. A
+picture that still says the real one is refused, and not written. Text is drawn as paths, so
+nothing can be searched for afterwards: look at each picture you write, both files of it (open
+the SVG in a browser), before you leave it.
 
 What it cannot do
 =================
@@ -185,6 +191,9 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from tests.e2e.docs import disguise
+from tests.e2e.web.doubles_browser import CHROMIUM
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
@@ -197,7 +206,7 @@ if TYPE_CHECKING:
 __all__ = [
     "APP",
     "DESKTOP",
-    "GATE",
+    "INIT",
     "REEL",
     "SHOTS",
     "SIDES",
@@ -209,8 +218,13 @@ __all__ = [
     "web",
 ]
 
-#: Where the pictures are written: what the docs serve as `/shots/<name>.svg`.
-SHOTS = Path(__file__).resolve().parents[3] / "docs" / "public" / "shots"
+#: Where the pictures are written: what the docs serve as `/shots/<name>.svg`, or the directory
+#: `HMZ_SHOTS_TO` names.
+#: A scene runs in a directory of its own, so what is named from this one is said whole here.
+SHOTS = Path(
+    os.environ.get("HMZ_SHOTS_TO")
+    or Path(__file__).resolve().parents[3] / "docs" / "public" / "shots"
+).absolute()
 
 #: The two sides every picture is written on: light (False), then dark (True). The light one
 #: is `<name>.svg` and the dark one `<name>.dark.svg`, which the docs show by their theme.
@@ -782,6 +796,16 @@ def _document(
 # --------------------------------------------------------------------------------------
 
 
+#: Has a page place its letters as print does, to a fraction of a pixel. A Mac always does; on
+#: Linux Chromium puts them on whole ones on a screen, and what is printed is not what is shown.
+_PRECISE = """() => {
+  if (window.__hmzPrecise) return;
+  window.__hmzPrecise = new CSSStyleSheet();
+  window.__hmzPrecise.replaceSync("* { text-rendering: geometricPrecision !important }");
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, window.__hmzPrecise];
+}"""
+
+
 def _take(
     page: Page,
     defs: Mapping[bool, _Defs],
@@ -827,6 +851,10 @@ def _take(
     assert size is not None, "the page has no window"
     whole = _Box(0, 0, size["width"], size["height"])
     at = at or whole
+    if sys.platform != "darwin":
+        for frame in page.frames:
+            with contextlib.suppress(Exception):
+                frame.evaluate(_PRECISE)
     page.evaluate(_SETTLED)
     was = _dark(page)
     # As the scene left it first: nothing is turned for that one.
@@ -1006,12 +1034,17 @@ def _vectors(printed: bytes) -> str:
     """A page printed as a PDF, read back as an SVG: every letter the path it is drawn by.
 
     Raises:
-      AssertionError: If it was printed on more than one sheet.
+      AssertionError: If it was printed on more than one sheet, or says anything of the
+        machine it is taken on.
     """
     import pymupdf
 
     pdf: Any
     with pymupdf.open(stream=printed, filetype="pdf") as pdf:
+        real = disguise.tells("".join(one.get_text() for one in pdf))
+        assert real is None, (
+            f"the picture says {real!r}, which is of the machine it is taken on"
+        )
         assert pdf.page_count == 1, (
             f"the page was printed on {pdf.page_count} sheets, not one: the document itself"
             " scrolls, or something in it grew taller than the window once printed"
@@ -1134,6 +1167,9 @@ GATE = """(() => {
       socket.dispatchEvent(new MessageEvent('message', { data, origin, lastEventId }))
   }
 })()"""
+
+#: What `world.page()` runs in a page before any script of its own.
+INIT = disguise.SCRIPT + GATE
 
 #: Holds everything that scrolls to the height it has, and lets it go again. Printed, a page
 #: is laid out anew as paper, and what scrolls inside a column that shares its height out may
@@ -1270,7 +1306,9 @@ class _Studio:
 
             self._close = contextlib.ExitStack()
             driving = self._close.enter_context(sync_playwright())
-            self._browser = driving.chromium.launch(env={**os.environ, "HOME": _HOME})
+            self._browser = driving.chromium.launch(
+                args=CHROMIUM, env={**os.environ, "HOME": _HOME}
+            )
             self._close.callback(self._browser.close)
         return self._browser
 
@@ -1286,6 +1324,16 @@ class _Studio:
 
 
 _studio = _Studio()
+
+
+def opens() -> None:
+    """Opens the pictures' own browser: once, before the first scene of a session.
+
+    Not in a scene: what is left running in a test's own runtime directory is ended with that
+    test (`tests.support.daemons`), and this is for every scene.
+    """
+    _kept_apart()
+    _studio.does(lambda _: None)
 
 
 def shut() -> None:
@@ -1738,17 +1786,29 @@ def _themed(app: App[Any], name: str) -> None:
 
 
 def _rendered(app: App[Any]) -> Console:
-    """The screen as it stands, printed on a console that recorded it."""
+    """The screen as it stands, printed on a console that recorded it: of the made-up machine."""
+    from rich.segment import Segment
+    from rich.text import Text
+
     running = cast("Any", app)
     width, height = app.size
     console = _console(width, height)
-    console.print(
-        running.screen._compositor.render_update(  # noqa: SLF001 -- as export_screenshot
-            full=True,
-            screen_stack=running._background_screens,  # noqa: SLF001
-            simplify=False,
-        )
+    screen = running.screen._compositor.render_update(  # noqa: SLF001 -- as export_screenshot
+        full=True,
+        screen_stack=running._background_screens,  # noqa: SLF001
+        simplify=False,
     )
+    rows = [
+        Text.assemble(*((one.text, one.style or "") for one in row if not one.control))
+        for row in Segment.split_lines(console.render(screen))
+    ]
+    if disguise.tells("\n".join(row.plain for row in rows)) is None:
+        console.print(screen)
+        return console
+    for row in rows:
+        console.print(
+            disguise.line(row), no_wrap=True, overflow="crop", highlight=False
+        )
     return console
 
 
@@ -1865,18 +1925,23 @@ class _Ran:
                 lines.append(line)
             while lines and not lines[-1].plain:
                 lines.pop()
-            yield at, lines
+            yield at, [disguise.line(one) for one in lines]
 
 
 def _run(
-    argv: Sequence[str], cwd: Path | None, columns: int, rows: int, patience: float
+    argv: Sequence[str],
+    cwd: Path | None,
+    columns: int,
+    rows: int,
+    patience: float,
+    status: int,
 ) -> _Ran:
     """Runs a command in a terminal of its own, under the environment as it is staged.
 
     `hmz` is this checkout's, run by this Python, whatever `PATH` holds.
 
     Raises:
-      AssertionError: If it has not ended within `patience` seconds.
+      AssertionError: If it has not ended within `patience` seconds, or not with `status`.
     """
     run = [sys.executable, "-m", "hmz", *argv[1:]] if argv[0] == "hmz" else list(argv)
     ours, theirs = pty.openpty()
@@ -1918,7 +1983,10 @@ def _run(
             if running.poll() is None:
                 running.kill()
             os.close(ours)
-        return _Ran(said, columns, rows, running.wait())
+        ran = _Ran(said, columns, rows, running.wait())
+    wrote = b"".join(written for _, written in said).decode(errors="replace")
+    assert ran.status == status, f"{shlex.join(argv)} ended with {ran.status}:\n{wrote}"
+    return ran
 
 
 def _prompt(typed: str, columns: int, *, caret: bool = False) -> list[Text]:
@@ -1953,6 +2021,7 @@ def _put(name: str, written: Mapping[bool, str], most: int) -> Path:
     Returns:
       The light file.
     """
+    _kept_apart()
     assert re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", name), (
         f"a picture is named in lower case with dashes, as `chat-new`: not {name!r}"
     )
@@ -1967,6 +2036,14 @@ def _put(name: str, written: Mapping[bool, str], most: int) -> Path:
     for dark, svg in written.items():
         (SHOTS / _file(name, dark)).write_text(svg + "\n", encoding="utf-8")
     return SHOTS / _file(name, False)
+
+
+def _kept_apart() -> None:
+    """Refuses to write over the docs' pictures with some that are not in a Mac's fonts."""
+    assert sys.platform == "darwin" or os.environ.get("HMZ_SHOTS_TO"), (
+        "the docs' pictures are taken on a Mac: set HMZ_SHOTS_TO to a directory to have"
+        " those of this machine written there"
+    )
 
 
 def _pair() -> dict[bool, _Defs]:
@@ -2107,8 +2184,9 @@ def cli(
     columns: int = 88,
     title: str = "Terminal",
     patience: float = 120,
+    status: int = 0,
     most: int = STILL,
-) -> Path:
+) -> str:
     """Runs a command in a real terminal and writes a still of what it printed.
 
     The command runs once, and what it printed is drawn twice: in a terminal with a light
@@ -2124,17 +2202,23 @@ def cli(
       columns: How wide the terminal is.
       title: What the terminal's window is titled.
       patience: How many seconds it may run.
+      status: What it is to end with: a picture of a refusal says which.
       most: The most bytes it may be.
 
     Returns:
-      The light file written.
+      What the terminal showed as the command ended.
+
+    Raises:
+      AssertionError: If it ended with another, and shows something else than is meant.
     """
-    ran = _run(argv, cwd, columns, 200, patience)
+    ran = _run(argv, cwd, columns, 200, patience, status)
     screens = [lines for _, lines in ran.screens()]
     lines = _prompt(shlex.join(argv), columns) if typed else []
-    lines += screens[-1] if screens else []
+    shown = screens[-1] if screens else []
+    lines += shown
     defs = _pair()
-    return _still(name, _drawn(_screen(lines, columns, title), defs), defs, most=most)
+    _still(name, _drawn(_screen(lines, columns, title), defs), defs, most=most)
+    return "\n".join(line.plain.rstrip() for line in shown)
 
 
 def _status(state: str, detail: Any) -> str:
@@ -2395,7 +2479,8 @@ class Reel:
         hold: float = 3.0,
         frames: int = 12,
         patience: float = 120,
-    ) -> None:
+        status: int = 0,
+    ) -> str:
         """Runs a command in a real terminal and takes frames of it as it went.
 
         The command is typed after a prompt, a few characters a frame, and then what the
@@ -2413,11 +2498,17 @@ class Reel:
           hold: How many seconds the last frame, with all it printed, is shown.
           frames: The most frames taken of it running: the screens between are left out.
           patience: How many seconds it may run.
+          status: What it is to end with: a picture of a refusal says which.
+
+        Returns:
+          What the terminal showed as the command ended.
+
+        Raises:
+          AssertionError: If it ended with another, and shows something else than is meant.
         """
         said = shlex.join(argv)
-        ran = _run(
-            argv, cwd, columns, rows - len(_prompt(said, columns)) * typed, patience
-        )
+        room = rows - len(_prompt(said, columns)) * typed
+        ran = _run(argv, cwd, columns, room, patience, status)
         steps: list[tuple[list[Text], float]] = []
         if typed:
             steps.append((_prompt("", columns, caret=True), 0.7))
@@ -2454,6 +2545,7 @@ class Reel:
                 cut=True,
                 poster=at == len(steps) - 1,
             )
+        return "\n".join(line.plain for line in steps[-1][0])
 
     def splash(
         self,

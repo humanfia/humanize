@@ -15,12 +15,13 @@ use crate::host::{Board, Host, answered};
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::agent::{AgentDriver, AgentSession, Answer, Opened, Said, TurnRequest};
-use crate::seam::env::Placement;
+use crate::seam::env::{EnvDriver, Placement};
 use crate::seam::fake::placed;
 use crate::seam::money::{Usage, UsageSink};
 use crate::seam::reach::Parts;
 use crate::seam::run::{
-    ChatSpec, Chatting, EpicSpec, HeldEnv, Outcome, Outworlder, Person, Running, Runs, Told,
+    ChatSpec, Chatting, EpicSpec, HeldEnv, LiveCall, Outcome, Outworlder, Person, Running, Runs,
+    Told,
 };
 use crate::session::lock;
 
@@ -111,6 +112,9 @@ impl Running for Flow {
     fn about(&self) -> Map<String, Value> {
         Map::new()
     }
+    fn budget(&self) -> Option<Value> {
+        None
+    }
     fn usage(&self) -> Usage {
         Usage::default()
     }
@@ -118,6 +122,12 @@ impl Running for Flow {
         None
     }
     fn envs(&self) -> Vec<HeldEnv> {
+        Vec::new()
+    }
+    fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)> {
+        Vec::new()
+    }
+    fn calls(&self) -> Vec<LiveCall> {
         Vec::new()
     }
     fn board(&self) -> Option<Arc<Board>> {
@@ -134,6 +144,9 @@ impl Running for Flow {
     }
     fn stop(&self) {
         self.stopped.cancel();
+    }
+    fn force(&self) {
+        self.stop();
     }
 }
 
@@ -201,6 +214,9 @@ impl AgentSession for Seated {
         lock(&self.landing).push_back((text.to_owned(), lands));
         landed.await.expect("the test lands every word")
     }
+    async fn interject(&self, text: &str) -> Result<(), Failure> {
+        self.steer(text, true).await
+    }
     async fn keep(&self, _: &Path) -> Result<Kept, Failure> {
         Err(Failure::new("UnsupportedOperation", "nothing is kept"))
     }
@@ -213,11 +229,18 @@ impl AgentSession for Seated {
     fn runs_at(&self) -> (String, String) {
         ("model".into(), "high".into())
     }
+    fn set_to(&self) -> String {
+        self.runs_at().0
+    }
     fn forks(&self) -> bool {
         self.forks
     }
     fn copies(&self, name: &str) -> Arc<dyn AgentDriver> {
         self.copies.as_ref().expect("the test makes agents")(self, name)
+    }
+    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
+        let why = "what holds this session cannot be said";
+        Err(Failure::new("UnsupportedOperation", why))
     }
     fn interrupt(&self) {}
     async fn close(&self) {}

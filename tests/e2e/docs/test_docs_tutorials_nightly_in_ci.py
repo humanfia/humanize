@@ -155,7 +155,7 @@ def test_the_line_is_tried_by_hand(world: World, tmp_path: Path) -> None:
 def test_a_line_with_no_budget_is_refused(world: World, tmp_path: Path) -> None:
     _released(tmp_path)
     _project(world)
-    shots.cli(["sh", "ci/nightly.sh"], f"{_PAGE}-refused")
+    shots.cli(["sh", "ci/nightly.sh"], f"{_PAGE}-refused", status=2)
 
 
 def test_the_run_is_read_exported_and_backed_up(world: World, tmp_path: Path) -> None:
@@ -190,7 +190,7 @@ def test_the_run_is_read_exported_and_backed_up(world: World, tmp_path: Path) ->
     )
     shots.cli(["python", "ci/export.py"], f"{_PAGE}-export")
     shots.cli(
-        ["hmz", "backup", "list", "--target", "nightly"],
+        ["hmz", "backup", "list", "--from", "nightly"],
         f"{_PAGE}-backup",
         columns=120,
     )

@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use super::admission::{Check, Checks, Grounds, Listings};
 use super::drivers::Installed;
 use super::epic::Epics;
+use super::readied::Readied;
 use crate::accounts::Accounts;
 use crate::api::{DaemonApp, Part};
 use crate::catalogue::PriceList;
@@ -158,6 +159,7 @@ pub fn epics(
             controller: Some(controller),
             workers: shelf.workers.clone(),
         }),
+        readied: Readied::default(),
     }
 }
 

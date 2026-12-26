@@ -14,7 +14,6 @@ import os
 import re
 import sqlite3
 import urllib.parse
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from playwright.sync_api import expect
@@ -29,6 +28,8 @@ from tests.e2e.web.doubles_browser import go
 from tests.support.doubles_tui import on, onto, opens, shows, typed, wrapped
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     import pytest
     from playwright.sync_api import Locator, Page
 
@@ -133,9 +134,9 @@ def _claude_session(world: World, hours: float = 3) -> Path:
     return log
 
 
-def _stub(name: str) -> None:
+def _stub(world: World, name: str) -> None:
     """A CLI that is only a name on PATH: installed, as far as its sessions are listed."""
-    at = Path(os.environ["PATH"].split(os.pathsep)[0]) / name
+    at = world.home.parent / "bin" / name
     at.write_text("#!/bin/sh\n")
     at.chmod(0o755)
 
@@ -144,7 +145,7 @@ def _codex_session(
     world: World, monkeypatch: pytest.MonkeyPatch, hours: float = 26
 ) -> None:
     """A session Codex had of its own in the project, as it writes a rollout."""
-    _stub("codex")
+    _stub(world, "codex")
     monkeypatch.setenv("CODEX_HOME", str(world.home / ".codex"))
     here = str(world.workspace.resolve())
     began = _ago(hours + 0.1)
@@ -179,7 +180,7 @@ def _opencode_session(
     world: World, monkeypatch: pytest.MonkeyPatch, hours: float = 50
 ) -> None:
     """A session OpenCode had of its own in the project, in the database it keeps."""
-    _stub("opencode")
+    _stub(world, "opencode")
     monkeypatch.setenv("XDG_DATA_HOME", str(world.home / ".local" / "share"))
     store = world.home / ".local" / "share" / "opencode" / "opencode.db"
     store.parent.mkdir(parents=True)

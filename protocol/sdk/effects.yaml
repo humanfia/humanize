@@ -1,11 +1,13 @@
 # ${NAME} is an environment variable; ${XDG_*_HOME} stand for their defaults ($HOME/.config,
-# $HOME/.local/share, $HOME/.local/state, $HOME/.cache) where unset, and ${TMPDIR} for the
+# $HOME/.local/share, $HOME/.local/state) where unset, and ${TMPDIR} for the
 # temporary directory as Python's tempfile finds it (TMPDIR, TEMP or TMP, else /tmp, /var/tmp or
 # /usr/tmp).
 # {source:name} is a value known only at run time: {arg:...} what the calling program passes a
 # member, {flow:dir} the directory of a flow it passes or names, {route:...} a route of a
 # daemon of `daemons` that `Client.named` reaches, {route:tmp} each temporary directory the host
 # of an ssh route may name (TMPDIR, TEMP, TMP, macOS's DARWIN_USER_TEMP_DIR, /tmp, /var/tmp).
+# {proxy:url} is the proxy a proxy variable or, on macOS, the system's settings name; {tls:ca}
+# certifi's certificates, or those SSL_CERT_FILE or REQUESTS_CA_BUNDLE names.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 version: 1
 unit: sdk
@@ -29,12 +31,15 @@ filesystem:
     - ssh:${XDG_RUNTIME_DIR}/hmz/daemon.json  # on the host of an ssh route, by its probe: whether a daemon runs there
     - ssh:{route:tmp}/hmz-{uid}/daemon.json
     - ssh:{route:tmp}/humanize-{uid}/daemon.json
+    - "{tls:ca}"  # by sentry-sdk, for a report
+    - ${CLIENT_CERT_FILE}  # the same
+    - ${CLIENT_KEY_FILE}
   write:
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `daemons`, `workspaces`, under its lock
     - ${XDG_RUNTIME_DIR}/hmz/daemon.log  # appended, by the daemon it starts
     - ${TMPDIR}/hmz-{uid}/daemon.log
     - "{arg:destination}"  # what a member is told to write, as the `output` of `Epics.bundled` and `Epics.traced`
-    - ${SSLKEYLOGFILE}  # where it is set: the TLS secrets of a `tcp` route, appended by Python's ssl
+    - ${SSLKEYLOGFILE}  # where it is set: the TLS secrets of a report, appended by urllib3 under sentry-sdk
   create:
     - ${XDG_CONFIG_HOME}/hmz/
     - ${XDG_DATA_HOME}/hmz/
@@ -56,6 +61,8 @@ network:
     - tcp://{route:host}:{route:port}  # TLS 1.3, the daemon's secret as external PSK
     - ssh://{route:host}:*  # a route; a probe; a replacement
     - https://astral.sh:443/uv/0.12.24/install.sh  # fetched by the ssh host, replacing an hmz of another version there
+    - "https://{proxy:url}"  # by sentry-sdk, for a report
+    - "http://{proxy:url}"
   listen: []
 
 env:
@@ -71,7 +78,24 @@ env:
     - TMP
     - HOME
     - PATH
-    - SSLKEYLOGFILE  # by Python's ssl
+    - SSLKEYLOGFILE  # by urllib3, under sentry-sdk
+    - HTTP_PROXY  # by Python's urllib, for sentry-sdk: every variable whose name ends in _proxy, in any case; on macOS also the system's proxy settings
+    - HTTPS_PROXY
+    - ALL_PROXY
+    - NO_PROXY
+    - REQUEST_METHOD  # by Python's urllib, beside those
+    - SSL_CERT_FILE  # by sentry-sdk
+    - REQUESTS_CA_BUNDLE  # the same, where SSL_CERT_FILE is not set
+    - CLIENT_CERT_FILE  # by sentry-sdk: a certificate of its own to show, and the key of it
+    - CLIENT_KEY_FILE
+    - SENTRY_ENVIRONMENT  # by sentry-sdk: what a report says it comes from
+    - SENTRY_DEBUG  # by sentry-sdk, as the next six; this one and SENTRY_PRINT_ENVELOPES have it write to standard error
+    - SENTRY_KEEP_ALIVE
+    - SENTRY_PRINT_ENVELOPES
+    - SENTRY_USE_ENVIRONMENT
+    - SENTRY_TRACE
+    - SENTRY_BAGGAGE
+    - SENTRY_SPOTLIGHT  # looked at and not gone by: a report goes to one address alone
   write:
     - TMPDIR  # on the daemon it starts
     - HMZ_PYTHON  # on the daemon it starts, where that daemon is installed beside this Python and nothing set it
@@ -104,6 +128,6 @@ system:
 
 observability:
   stdout: false
-  stderr: false
+  stderr: true  # by sentry-sdk, where SENTRY_DEBUG or SENTRY_PRINT_ENVELOPES is set
   endpoints:
     - https://o4511914126344192.ingest.us.sentry.io:443  # once `Hmz.reports()` started reporting

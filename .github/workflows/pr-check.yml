@@ -73,6 +73,7 @@ jobs:
               - tests/support/integration.py
               - tests/support/flows/**
               - tests/support/daemons.py
+              - tests/support/due.tsv
             kernel: &kernel
               - packages/hmz-daemon/src/**
               - packages/hmz-drivers/src/hmz/drivers/**
@@ -134,6 +135,8 @@ jobs:
               - protocol/harnessdriver/openrpc.json
               - tests/support/harness_owner.py
               - tests/support/harness_talk.py
+              - tests/support/doubles_agents.py
+              - tests/support/harness_here.py
               - tests/support/harnessdrivers/**
               - tests/support/daemon/**
               - tests/support/coganchor/**
@@ -141,6 +144,7 @@ jobs:
               - *unit
               - packages/hmz-sdk-python/src/hmz/sdk/**
               - packages/hmz-sdk-python/tests/unit/**
+              - protocol/daemon/openrpc.json
               - tests/support/core/doubles_trust.py
               - tests/support/core/memory.py
             unit-hmz-tui:
@@ -181,6 +185,8 @@ jobs:
               - tests/support/doubles_daemon.py
               - tests/support/harness_owner.py
               - tests/support/harness_talk.py
+              - tests/support/doubles_agents.py
+              - tests/support/harness_here.py
               - tests/support/harnessdrivers/**
               - tests/support/doubles_core.py
               - tests/support/records.py

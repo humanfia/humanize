@@ -12,7 +12,7 @@ use super::Harnesses;
 use super::answers::spelled;
 use super::seat::Seat;
 use super::spec::AUTO;
-use crate::plugins::DiscoveredPlugin;
+use crate::plugins::{DiscoveredPlugin, Wanted};
 use crate::seam::Failure;
 use crate::seam::reach::{Driving as How, Nous, Prices, Route};
 
@@ -227,7 +227,7 @@ impl Who {
         if self.owns(&route, begins) {
             return Some(self.own.clone());
         }
-        let found = self.harnesses.finds(&route.harness).await;
+        let found = self.harnesses.finds(&route.harness, Wanted::Driven).await;
         let (plugin, command, _) = found.ok()??;
         let account = self.harnesses.account(&route.harness, &route.provider);
         Some(Arc::new(Plan {

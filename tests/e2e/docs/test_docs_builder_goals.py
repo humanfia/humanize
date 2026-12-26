@@ -135,6 +135,7 @@ def test_a_harness_with_no_goal_command_is_refused_before_it_starts(
             "ship it",
         ],
         "builder-goals-refused",
+        status=2,
     )
 
 

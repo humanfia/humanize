@@ -11,14 +11,17 @@ use tokio::sync::{Semaphore, mpsc, watch};
 use super::bench::{Bench, flow};
 use super::doubles::Book;
 use super::epic::Epics;
-use crate::host::{Done, Host};
+use super::readied::Readied;
+use crate::host::{Board, Done, Host};
 use crate::lifecycle::telemetry;
 use crate::places::Places;
 use crate::seam::Failure;
+use crate::seam::env::EnvDriver;
 use crate::seam::flow::{Engine, Launch};
 use crate::seam::money::Usage;
 use crate::seam::run::{
-    ChatSpec, Chatting, EpicSpec, HeldEnv, Outcome, Outworlder, Person, Running, Runs, Told, apart,
+    ChatSpec, Chatting, EpicSpec, HeldEnv, LiveCall, Outcome, Outworlder, Person, Running, Runs,
+    Told, apart, rooted,
 };
 use crate::session::lock;
 
@@ -35,6 +38,10 @@ pub struct Acting {
     pub asked: Mutex<Vec<&'static str>>,
     /// The environments it holds.
     pub held: Mutex<Vec<HeldEnv>>,
+    /// The flow calls going in it.
+    pub calling: Mutex<Vec<LiveCall>>,
+    /// More names than those of what it holds.
+    pub named: Mutex<Vec<(String, Arc<dyn EnvDriver>)>>,
 }
 
 impl Acting {
@@ -83,6 +90,17 @@ impl Running for Acting {
     }
     fn envs(&self) -> Vec<HeldEnv> {
         lock(&self.held).clone()
+    }
+    fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)> {
+        let mut roots = rooted(self.envs());
+        roots.extend(lock(&self.named).iter().cloned());
+        roots
+    }
+    fn calls(&self) -> Vec<LiveCall> {
+        lock(&self.calling).clone()
+    }
+    fn board(&self) -> Option<Arc<Board>> {
+        None
     }
 
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
@@ -136,6 +154,8 @@ impl Engine for Stage {
             at: Mutex::default(),
             asked: Mutex::default(),
             held: Mutex::default(),
+            calling: Mutex::default(),
+            named: Mutex::default(),
         });
         lock(&self.loaded).push(run.clone());
         Ok(run)
@@ -149,6 +169,9 @@ struct Made(Epics);
 impl Runs for Made {
     fn chat(&self, _: ChatSpec, _: Arc<dyn Person>) -> Result<Arc<dyn Chatting>, Failure> {
         unreachable!("no chat is started here")
+    }
+    async fn readies(&self, spec: EpicSpec) {
+        self.0.readies(spec).await;
     }
     async fn epic(
         &self,
@@ -239,6 +262,7 @@ impl House {
         let runs = Made(telemetry::watched(Epics {
             grounds: bench.grounds(&places),
             engine: stage.clone(),
+            readied: Readied::default(),
         }));
         let workspace = root.path().canonicalize().unwrap();
         let workspace = workspace.to_string_lossy();

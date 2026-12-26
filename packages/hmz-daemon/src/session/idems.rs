@@ -171,6 +171,38 @@ mod tests {
         assert_eq!(writes(0, Ok(json!(2))).await, Ok(json!(1)));
     }
 
+    /// REQ-DAEMON-003: a refusal is answered again with all it said, its data too.
+    #[tokio::test(start_paused = true)]
+    async fn a_refusal_is_answered_again_with_its_data() {
+        let (idems, never) = (Idems::default(), CancellationToken::new());
+        let refused = Err(RpcError::with_data(409, "It is held.", json!({"by": 1})));
+        for said in [refused.clone(), Ok(json!("carried out again"))] {
+            let doing = async { said };
+            assert_eq!(idems.once("a", "k", "m", &never, doing).await, refused);
+        }
+    }
+
+    /// REQ-DAEMON-003: a write cut short may have been carried out: a repeat of it, whether it
+    /// waited already or comes later, is answered -32603, and does not wait for ever.
+    #[tokio::test(start_paused = true)]
+    async fn a_write_cut_short_is_not_waited_for() {
+        let (idems, never) = (Idems::default(), CancellationToken::new());
+        let quick = Duration::from_secs(1);
+        let first = idems.once("a", "k", "m", &never, std::future::pending());
+        let again = || {
+            let doing = async { Ok(json!("carried out again")) };
+            tokio::time::timeout(
+                Duration::from_secs(9),
+                idems.once("a", "k", "m", &never, doing),
+            )
+        };
+        let (first, waited) = tokio::join!(tokio::time::timeout(quick, first), again());
+        assert!(first.is_err(), "it was not cut short");
+        for said in [waited, again().await] {
+            assert_eq!(said.expect("it waits").unwrap_err().code, -32603);
+        }
+    }
+
     #[tokio::test(start_paused = true)]
     async fn no_more_than_so_many_answers_are_kept() {
         let (idems, never) = (Idems::default(), CancellationToken::new());

@@ -385,8 +385,10 @@ mod tests {
         let held = store.scratch().unwrap();
         let name = held.path().file_name().unwrap().to_str().unwrap();
         assert!(name.len() > 4 && name.starts_with("hmz."), "{name}");
-        let mode = held.path().metadata().unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o700);
+        for one in [held.path(), held.path().parent().unwrap()] {
+            let mode = one.metadata().unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700, "{}", one.display());
+        }
     }
 
     /// REQ-DAEMON-035: a handle lasts as long as it is used, and ten minutes more.
