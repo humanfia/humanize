@@ -10,9 +10,9 @@ use futures_util::stream::{self, StreamExt};
 use hmz_wire::flow::FlowSpec;
 use serde_json::{Value, json};
 
-use super::bench::{Bench, runs};
+use super::bench::{Bench, Wire, agent, runs};
 use super::crowd::usage;
-use super::ending::none_is_left;
+use super::ending::{none_is_left, until};
 use super::real::{ended, limited, packs, printed};
 use super::steps::{Moment, Said, Stepped, Steps, Then};
 use crate::epic::{outlay, picks_up};
@@ -20,7 +20,7 @@ use crate::flow::journal::RESUME;
 use crate::seam::Failure;
 use crate::seam::flow::Declares;
 use crate::seam::money::Usage;
-use crate::seam::record::Records;
+use crate::seam::record::{Ending, Records};
 use crate::seam::run::{Outcome, Running};
 
 const FLOW: &str = r#"
@@ -305,4 +305,57 @@ async fn a_word_said_at_any_moment_is_taken_or_refused() {
         assert_eq!(printed, said);
     })
     .await;
+}
+
+/// REQ-DAEMON-028: a run that is forced was stopped, though its flow fails of what a call of its is
+/// refused with then, and says so before whoever runs it looks.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_forced_run_is_stopped_whatever_its_flow_makes_of_it() {
+    let flow = json!({"agents": [agent("coder", json!(null))]});
+    let mut bench = Bench::new(flow);
+    let steps = Steps::new(|_| 0.0);
+    bench.agents = Some(Arc::new(Stepped(steps.clone())));
+    let running = bench.loads().await.unwrap();
+    let [forced, failed] = [(); 2].map(|()| Arc::new(AtomicBool::new(false)));
+    let (forces, sees, fails) = (running.clone(), forced.clone(), failed.clone());
+    steps.at(move |moment, _| {
+        if moment != Moment::Asked {
+            return Then::GoesOn;
+        }
+        if !sees.load(Ordering::SeqCst) {
+            // What runs it is woken on this thread, and on no other while this one is busy.
+            forces.force();
+            sees.store(true, Ordering::SeqCst);
+            let runtime = tokio::runtime::Handle::current();
+            // Another thread is to look for what comes in, as this one did last.
+            std::thread::spawn(move || drop(runtime.spawn(async {})));
+            let began = Instant::now();
+            while !fails.load(Ordering::SeqCst) && began.elapsed() < Duration::from_secs(10) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            // Until that has reached the daemon too.
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        Then::Holds
+    });
+    let spec = bench.launch.spec.clone();
+    let ran = bench.drives(running, Wire::default(), |wire: Wire| async move {
+        let top = wire.begins(&spec).await?;
+        let coder = &top["agents"]["coder"]["agent"];
+        let session = wire.opens(coder).await?;
+        let first = wire.turns(&top, (coder, &session), json!(null));
+        let second = async {
+            until("it is forced", || forced.load(Ordering::SeqCst)).await;
+            let other = wire.opens(coder).await?;
+            wire.turns(&top, (coder, &other), json!(null)).await
+        };
+        let said = tokio::select! {
+            _ = first => unreachable!("it is held"),
+            said = second => said,
+        };
+        failed.store(true, Ordering::SeqCst);
+        said
+    });
+    assert_eq!(ran.await.unwrap(), Outcome::Stopped);
+    assert_eq!(bench.record().ended(), Some(Ending::Stopped));
 }

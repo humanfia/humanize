@@ -47,6 +47,11 @@ if TYPE_CHECKING:
 #: The engines a page is drawn by: Chromium's, and WebKit's, which the macOS app's window is.
 ENGINES = ("chromium", "webkit")
 
+#: What Chromium is started with: letters smoothed in greys, as on a Mac. Where the fonts of a
+#: Linux ask for it, it smooths them in the colours of an LCD's stripes, which nothing drawn
+#: as paths has, the pictures of the docs among it.
+CHROMIUM = ("--disable-lcd-text",)
+
 # Where Playwright keeps its browsers is under the home of whoever installed them, and a test
 # gives the stand-in a home of its own: the browsers are pinned to the real one before it does.
 os.environ.setdefault(
@@ -104,7 +109,10 @@ def opened(
 
     with sync_playwright() as driving:
         kind = driving.webkit if engine == "webkit" else driving.chromium
-        browser = kind.launch(env={**os.environ, "HOME": _HOME})
+        browser = kind.launch(
+            args=CHROMIUM if engine == "chromium" else (),
+            env={**os.environ, "HOME": _HOME},
+        )
         try:
             context = browser.new_context(
                 viewport={"width": width, "height": height},

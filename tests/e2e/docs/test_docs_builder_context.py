@@ -5,8 +5,7 @@ Run it by naming it: `uv run pytest e2e/docs/test_docs_builder_context.py`.
 
 from __future__ import annotations
 
-import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from playwright.sync_api import expect
 
@@ -99,23 +98,6 @@ def _own(world: World, name: str, source: str) -> None:
     write_flow(flow, source)
 
 
-def _epic(world: World, task: str, **how: Any) -> str:
-    """Starts an epic of the page's flow once the one before it is let go of.
-
-    An epic is said to have ended a moment before its host lets go of it, and one started
-    in that moment is refused as `a flow is already running`.
-    """
-    deadline = time.monotonic() + 60
-    here = str(world.workspace)
-    while any(
-        one.get("held") for one in world.call("runs.list", workspace=here)["runs"]
-    ):
-        assert time.monotonic() < deadline, "the epic before was never let go of"
-        time.sleep(0.3)
-    time.sleep(0.5)
-    return world.epic("@local/second_try", task, **how)
-
-
 def test_an_error_the_flow_catches_is_a_second_try(world: World) -> None:
     _own(world, "second_try", _SECOND_TRY)
     # The second prompt holds both keys, and the first key found answers it.
@@ -126,7 +108,7 @@ def test_an_error_the_flow_catches_is_a_second_try(world: World) -> None:
 def test_an_error_the_flow_does_not_catch_fails_the_epic(world: World) -> None:
     _own(world, "second_try", _SECOND_TRY)
     world.says({"coupon": _FAIL})
-    shots.cli(_EXEC, "builder-context-failed")
+    shots.cli(_EXEC, "builder-context-failed", status=1)
 
 
 def test_each_way_a_flow_ends_is_a_state_in_the_app(world: World) -> None:
@@ -138,9 +120,9 @@ def test_each_way_a_flow_ends_is_a_state_in_the_app(world: World) -> None:
             "coupon": _WORK,
         }
     )
-    _epic(world, _TASK)
-    _epic(world, _BROKEN, failing=True)
-    stopped = _epic(world, _LONG, until=None)
+    world.epic("@local/second_try", _TASK)
+    world.epic("@local/second_try", _BROKEN, failing=True)
+    stopped = world.epic("@local/second_try", _LONG, until=None)
     world.stop(stopped)
     with world.page(desktop=True, height=560) as page:
         go(page, f"/epics/{stopped}")

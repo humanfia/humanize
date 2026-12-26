@@ -23,8 +23,8 @@ from typing import TYPE_CHECKING, Any
 from playwright.sync_api import expect
 
 from hmz.tui.flows.menu import Flows
-from tests.e2e.docs import shots
-from tests.e2e.docs.conftest import MODEL
+from tests.e2e.docs import disguise, shots
+from tests.e2e.docs.conftest import HOST, MODEL
 from tests.e2e.web.doubles_browser import go
 from tests.support.doubles_tui import on, onto, opens, shows
 
@@ -163,7 +163,9 @@ def _moved(world: World, remote: Path, name: str) -> None:
             text = one.read_text()
             for path in (str(world.workspace.resolve()), str(world.workspace)):
                 text = text.replace(path, _THERE)
-            one.write_text(text.replace('"studio"', f'"{_AWAY}"'))
+            # It is called what this one is: by its real name, which the daemon asks for.
+            text = disguise.text(text).replace(f'"{HOST}"', f'"{_AWAY}"')
+            one.write_text(text)
     _git(clone, "add", "-A")
     _git(clone, "commit", "-q", "-m", f"Back up epic {name} (end)")
     _git(clone, "push", "-q", "origin", "HEAD:refs/heads/main")
@@ -308,8 +310,8 @@ def test_backing_up_and_downloading_from_the_command_line(world: World) -> None:
     reel = shots.Reel(f"{_PAGE}-cli")
     for argv in (
         ["hmz", "backup", "run", here],
-        ["hmz", "backup", "list", "--target", _LAB],
-        ["hmz", "backup", "pull", there, "--target", _LAB],
+        ["hmz", "backup", "list", "--from", _LAB],
+        ["hmz", "backup", "pull", there, "--from", _LAB],
     ):
         reel.cli(argv, columns=116, rows=8, hold=4.0)
     reel.save()

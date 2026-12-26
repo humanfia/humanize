@@ -75,6 +75,7 @@ impl Going {
         let epics = crate::run::epic::Epics {
             grounds: bench().grounds(&places),
             engine: on.reports.watches(engine.clone()),
+            readied: crate::run::readied::Readied::default(),
         };
         let slow = Arc::new(Slow::default());
         let (run, ended) = begins(&epics, &engine, &slow, agent, &root).await;
