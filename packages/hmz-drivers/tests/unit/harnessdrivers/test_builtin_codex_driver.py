@@ -293,5 +293,19 @@ def test_codex_asks_about_everything_while_a_permission_hook_is_hung(
     }
 
 
+def test_a_secret_codex_signs_in_with_is_read_off_stdin_and_kept_nowhere_else() -> None:
+    asking = {way.name: way for way in PROFILE.ways if way.argv and way.asks}
+
+    assert {name: way.stdin for name, way in asking.items()} == {
+        "key": "OPENAI_API_KEY",
+        "token": "CODEX_ACCESS_TOKEN",
+    }
+    for way in asking.values():
+        assert [(one.env, one.secret, one.keep) for one in way.asks] == [
+            (way.stdin, True, False)
+        ]
+        assert not any(way.stdin in word for word in way.argv)
+
+
 def test_codex_is_asked_for_its_users_questions_by_a_feature() -> None:
     assert ASKING_FEATURE == "default_mode_request_user_input"

@@ -8,6 +8,32 @@ use tokio::sync::Notify;
 use super::*;
 use crate::session::lock;
 
+/// REQ-DAEMON-001: an answer longer than a turn could hold is cut, and says by how much.
+#[test]
+fn a_long_answer_is_cut_and_says_so() {
+    let whole = "\u{e9}".repeat(MOST);
+    assert_eq!(told(json!(whole)), whole);
+    let cut = told(json!(format!("{whole}abcde")));
+    assert_eq!(cut, format!("{whole}\n... cut: 5 more characters"));
+}
+
+/// REQ-DAEMON-001: the setting she is shown how to write is one `settings.set` takes.
+#[test]
+fn the_setting_she_is_shown_to_write_can_be_written() {
+    let all = offered(Link::new("/nowhere/ai-0.sock".into(), String::new()));
+    let takes = &all
+        .iter()
+        .find(|one| one.name == "settings_set")
+        .unwrap()
+        .parameters;
+    let told = &takes["properties"]["values"]["description"];
+    let (_, shown) = told.as_str().unwrap().split_once("e.g. ").unwrap();
+    let shown: Map<String, Value> = serde_json::from_str(shown.trim_end_matches('.')).unwrap();
+    assert!(!shown.is_empty());
+    let spec = &crate::rpc::catalog().methods["settings.set"];
+    crate::rpc::validate_params(spec, &shown).unwrap();
+}
+
 /// REQ-DAEMON-001: a tool that fails is answered with the kind of failure it was.
 #[tokio::test]
 async fn a_tool_that_fails_says_how() {
@@ -159,14 +185,4 @@ async fn her_session_is_opened_once_and_let_go_of() {
     drop(tools);
     let over = tokio::time::timeout(Duration::from_secs(5), heard.over.notified());
     over.await.expect("it is closed with her conversation");
-}
-
-/// REQ-DAEMON-001: an answer longer than she could read is cut, and says by how much.
-#[tokio::test]
-async fn a_long_answer_is_cut_and_says_so() {
-    let (tools, _heard, _at) = linked(|_| Some(json!("\u{e9}".repeat(200_007))));
-    let said = does(&tools, "nous_list", json!({})).await.unwrap();
-    let cut = "\n... cut: 7 more characters";
-    assert_eq!(said, "\u{e9}".repeat(200_000) + cut);
-    assert_eq!(told(json!("x".repeat(200_000))), "x".repeat(200_000));
 }

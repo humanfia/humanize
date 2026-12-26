@@ -11,7 +11,8 @@ git='git -c core.hooksPath=/dev/null -c core.fsmonitor=false'
     };
 }
 
-/// To the top of the git worktree the script is run in, refusing where it is run in none.
+/// To the top of the git worktree the script is run in, refusing where it is run in none. Where it
+/// was run is `$under` that, empty or with a slash after it.
 macro_rules! to_top {
     () => {
         concat!(
@@ -20,6 +21,7 @@ macro_rules! to_top {
 set -eu
 top=$($git rev-parse --show-toplevel) || exit 3
 [ -n "$top" ] || { echo "$PWD is not in a git worktree" >&2; exit 3; }
+under=$($git rev-parse --show-prefix)
 cd -- "$top"
 "#,
             include_str!("partial.sh"),
@@ -53,6 +55,7 @@ exec /bin/sh -l
 ///   each other inside it stay so. The ones outside it are the original's, and dropped.
 /// - A `.git` file is a linked worktree whose repository is elsewhere. It is replaced with a clone
 ///   of that one which shares its objects, checked out where the original is, with its index.
+///   Where that one is a partial clone, so is the clone, of the same server: it lacks the same.
 ///   Paths are made absolute by `cd` and `pwd -P`, since git before 2.31 has no `--path-format`.
 /// - Any `.git` file below that still names a repository outside the copy is removed, which leaves
 ///   its directory part of the copy's own repository. A submodule's names one inside, and is kept.
@@ -118,6 +121,15 @@ elif [ -f "$part/.git" ]; then
     $git --git-dir="$part/.git" update-ref --no-deref HEAD "$sha"
   fi
   [ ! -f "$gitdir/index" ] || cp -- "$gitdir/index" "$part/.git/index"
+  if $git -C "$src" config --local --get-regexp \
+    '^(extensions\.partialclone|remote\..*\.(promisor|partialclonefilter))$' >/dev/null
+  then
+    $git --git-dir="$part/.git" config --remove-section remote.origin 2>/dev/null || :
+    $git -C "$src" config --local --get-regexp '^(remote\..*|extensions\.partialclone)$' |
+      while read -r name value; do
+        $git --git-dir="$part/.git" config --add "$name" "$value"
+      done
+  fi
 fi
 find "$part" -mindepth 2 -name .git -type f 2>/dev/null | while IFS= read -r file; do
   at=$(sed -n 's/^gitdir: //p' "$file")
@@ -159,12 +171,15 @@ rm -rf -- "$gone"
 /// a file: one of the index, and one of every file git does not ignore, untracked ones too, whose
 /// parents are what was checked out, where anything was, and the first. The files are added to a
 /// copy of the index, whose stat cache saves reading what did not change, kept beside the real one
-/// so that a split index finds what it shares. The commits are Humanize's, whoever the repository
-/// says commits, and never signed. A workspace's own `.hmz/` is left out. What the index names and a
-/// partial clone left out is named all the same, as the clone itself names it.
+/// so that a split index finds what it shares, and with its time, by which git knows a file that
+/// changed as the index was written. The commits are Humanize's, whoever the repository
+/// says commits, and never signed. The `.hmz/` at the top and that of the workspace are left
+/// out: any other is files as others are. What the index names and a partial clone left out is named
+/// all the same, as the clone itself names it.
 pub const SNAPSHOT: &str = concat!(
     to_top!(),
     r#"
+export $shut
 ref=refs/hmz/snapshots/$1
 $git check-ref-format "$ref" || { echo "$1 is not a name git keeps a ref under" >&2; exit 2; }
 export GIT_AUTHOR_NAME=humanize GIT_AUTHOR_EMAIL=humanize@localhost \
@@ -174,13 +189,17 @@ case $index in /*) ;; *) index=$PWD/$index ;; esac
 held=$index.hmz-snapshot.$$
 trap 'rm -f -- "$held" "$held.lock"' EXIT
 rm -f -- "$held"
-[ ! -f "$index" ] || cp -- "$index" "$held"
+[ ! -f "$index" ] || cp -p -- "$index" "$held"
 head=$($git rev-parse -q --verify 'HEAD^{commit}') || head=
 on=${head:+-p $head}
 if is_partial; then unheld=--missing-ok; else unheld=; fi
 staged=$(GIT_INDEX_FILE=$held $git write-tree $unheld)
 kept=$($git commit-tree --no-gpg-sign $on -m "hmz: the index at snapshot $1" "$staged")
-GIT_INDEX_FILE=$held $git -c advice.addEmbeddedRepo=false add -A -- . ':(exclude).hmz'
+# As patterns from their first byte on: git refuses to leave out by its name what it ignores.
+own=$(printf '%s' "$under" | LC_ALL=C sed 's/[][*?\\]/\\&/g; 1s/^[^\\]/\\&/')[.]hmz
+GIT_INDEX_FILE=$held $git -c advice.addEmbeddedRepo=false add -A -- . \
+  ':(exclude,glob)[.]hmz' ':(exclude,glob)[.]hmz/**' \
+  ":(exclude,glob)$own" ":(exclude,glob)$own/**"
 tree=$(GIT_INDEX_FILE=$held $git write-tree $unheld)
 snap=$($git commit-tree --no-gpg-sign $on -p "$kept" -m "hmz: snapshot $1" "$tree")
 $git update-ref -m "hmz: snapshot $1" "$ref" "$snap"
@@ -192,64 +211,24 @@ printf '%s\n' "$ref"
 ///
 /// A commit a snapshot ref points at is a snapshot, whose parents say what was checked out and what
 /// was in the index; any other commit is all three. The files are made the commit's first, removing
-/// every other that git does not ignore, untracked repositories too and a workspace's own `.hmz/`
-/// not, and the index put back, so that a rewind git refuses halfway leaves what is checked out
-/// where it was. Only then is the branch, or a detached `HEAD`, moved as `git reset` moves it, or
-/// made unborn again for a snapshot taken before the first commit, which a detached `HEAD` cannot
-/// be and is refused before anything is done. A merge, cherry-pick or revert under way is
-/// forgotten.
+/// every other, untracked repositories too, and the index put back, so that a rewind git refuses
+/// halfway leaves what is checked out and what is untracked where it was. Only then is the branch,
+/// or a detached `HEAD`, moved as `git reset` moves it, or made unborn again for a snapshot taken
+/// before the first commit, which a detached `HEAD` cannot be and is refused before anything is
+/// done. A merge, cherry-pick or revert under way is forgotten.
+///
+/// What git ignores as this is called, the `.hmz/` at the top and that of the workspace are neither
+/// written nor removed, be it that the commit has a file there: the index then says that it differs.
 ///
 /// Where `$2` is empty nothing is fetched, and nothing at all done where a partial clone left out
 /// what would be written.
-pub const REWIND: &str = concat!(
-    to_top!(),
-    r#"
-ref=$1 fetches=$2
-[ -n "$fetches" ] || export $shut
-sha=$($git rev-parse -q --verify "$ref^{commit}") || {
-  echo "git knows no commit $ref" >&2; exit 4; }
-head=$sha index=$sha
-if [ -n "$($git for-each-ref --points-at "$sha" --count=1 --format=x refs/hmz/snapshots/)" ]
-then
-  set -- $($git rev-list --parents -n 1 "$sha")
-  if [ $# -gt 2 ]; then head=$2 index=$3; else head= index=$2; fi
-fi
-branch=$($git symbolic-ref -q HEAD) || branch=
-if [ -z "$head" ] && [ -z "$branch" ]; then
-  echo "$ref was taken before the first commit, and a detached HEAD cannot be unborn" >&2
-  exit 5
-fi
-if [ -z "$fetches" ] && is_partial; then
-  lacks=
-  $git ls-tree -r "$index" >/dev/null 2>&1 &&
-    changed=$($git diff-index --no-abbrev --ignore-submodules=all "$sha" 2>/dev/null) &&
-    lacks=$(lacking "$changed") || lacks="some directories"
-  [ -z "$lacks" ] || {
-    echo "this partial clone is without what $lacks were at $ref, and nothing is fetched for a" \
-      "rewind: \`git diff $ref\`, run there, fetches it" >&2
-    exit 6
-  }
-fi
-$git read-tree --reset -u "$sha"
-$git clean -ffdq -e /.hmz
-[ "$index" = "$sha" ] || $git read-tree "$index"
-if [ -n "$head" ]; then
-  $git update-ref -m "hmz: rewind to $ref" HEAD "$head"
-else
-  $git update-ref -d "$branch" 2>/dev/null || :
-fi
-for state in MERGE_HEAD MERGE_MSG MERGE_MODE MERGE_RR AUTO_MERGE SQUASH_MSG \
-  CHERRY_PICK_HEAD REVERT_HEAD; do
-  rm -f -- "$($git rev-parse --git-path "$state")"
-done
-$git update-index -q --refresh >/dev/null 2>&1 || :
-"#
-);
+pub const REWIND: &str = concat!(to_top!(), include_str!("rewind.sh"));
 
 /// Lists the snapshots of the repository it is run in, the oldest first.
 pub const SNAPSHOTS: &str = concat!(
     to_top!(),
     r#"
+export $shut
 $git for-each-ref --sort=committerdate --format='%(refname)' refs/hmz/snapshots/
 "#
 );

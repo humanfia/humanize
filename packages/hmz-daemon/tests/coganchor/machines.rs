@@ -243,7 +243,8 @@ async fn a_command_nobody_reads_is_held() {
         assert_eq!(stream, Stream::Out);
         read += some.len();
     }
-    assert_eq!(read, much);
+    let ended = (running.status(), running.dropped());
+    assert_eq!(read, much, "{ended:?}, and what was dropped");
     assert!(done.exists());
     assert_eq!(running.wait().await, Status::Exited(0));
 

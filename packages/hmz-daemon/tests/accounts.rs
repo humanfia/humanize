@@ -507,6 +507,10 @@ fn a_sign_in_is_handed_back_to_run_at_a_terminal() {
     let listed = client.does("accounts.list", json!({}));
     assert_eq!(account(&listed, "one", "p")["sets"], json!(["ONE_REGION"]));
 
+    let mut number = json!({"cli": "one", "name": "q", "way": "paste"});
+    number["answers"] = json!({"ONE_PASTED": 1, "ONE_REGION": "here"});
+    let why = "Say each answer as text.";
+    refused(&mut client, "accounts.login", number, 400, why);
     let asks = |name: &str, way: &str| json!({"cli": "one", "name": name, "way": way});
     for (asked, why) in [
         (asks("", "sign-in"), "Name the account of one to sign in."),

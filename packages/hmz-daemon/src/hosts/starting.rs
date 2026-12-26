@@ -21,7 +21,7 @@ use tokio::time::{Instant, timeout_at};
 
 use super::{Hosted, Hosts, Left, REDIALLING};
 use crate::epic::{self, under};
-use crate::lifecycle::logs;
+use crate::lifecycle::{apart, logs};
 use crate::places::{atomic_write, temporary};
 use crate::plugins;
 use crate::rpc::RpcError;
@@ -267,6 +267,7 @@ impl Hosts {
             .stdin(Stdio::null())
             .stdout(log.try_clone()?)
             .stderr(log);
+        apart(&mut command);
         // SAFETY: only async-signal-safe calls between the fork and the exec.
         unsafe {
             command.pre_exec(move || {
@@ -617,11 +618,14 @@ fn unreaped(pid: i32) -> bool {
     }
 }
 
-/// Whether a process there is has ended and was left to this process to reap, which it does.
+/// The same, one left to this process to reap being reaped.
 #[cfg(not(target_os = "linux"))]
 fn unreaped(pid: i32) -> bool {
     // SAFETY: a plain system call that asks for no status.
-    unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) == pid }
+    let own = unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) == pid };
+    #[cfg(target_vendor = "apple")]
+    let own = own || crate::lifecycle::unreaped(pid).is_some();
+    own
 }
 
 /// Whether a directory has anything in it, or cannot be told to have nothing.

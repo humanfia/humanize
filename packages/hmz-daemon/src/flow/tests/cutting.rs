@@ -94,6 +94,12 @@ async fn a_hard_limit_holds_around_a_tighter_graceful_one() {
             2.0,
             true,
         ),
+        // A hard limit of its own is of that alone, and the other holds as its call has it.
+        (
+            json!({"duration": 600.0, "graceful": {"duration": false, "cost": false, "output_tokens": false}}),
+            4.0,
+            false,
+        ),
     ];
     for (own, spends, is_cut) in cases {
         let flow = json!({"agents": [agent("worker", json!(null))]});

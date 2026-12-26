@@ -56,8 +56,17 @@ fn plain(said: Value, root: &str) -> Value {
             kept.map(|(key, value)| (key, plain(value, root))).collect()
         }
         Value::Array(some) => some.into_iter().map(|one| plain(one, root)).collect(),
-        Value::String(text) => json!(text.replace(root, "<held>")),
+        Value::String(text) => json!(zoned(&text).replace(root, "<held>")),
         said => said,
+    }
+}
+
+/// A date of no offset as a new Git writes it, where an older one, as that of a Mac is, writes the
+/// offset out.
+pub fn zoned(date: &str) -> String {
+    match date.strip_suffix("+00:00") {
+        Some(at) if at.contains('T') => format!("{at}Z"),
+        _ => date.to_owned(),
     }
 }
 

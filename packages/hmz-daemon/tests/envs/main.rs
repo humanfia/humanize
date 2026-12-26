@@ -16,5 +16,6 @@ mod kept;
 mod local;
 mod partial;
 mod placed;
+mod rewinding;
 mod screens;
 mod spelled;

@@ -171,6 +171,36 @@ fn a_turn_waits_for_what_was_charged_to_it() {
     assert_eq!(*lock(&sink.taken), [3, 0]);
 }
 
+/// REQ-DAEMON-044: what is priced is each model's tokens as its driver counted them: those that
+/// went to a one-hour cache and those a dearer price applies to, beside the rest.
+#[test]
+fn tokens_are_priced_as_their_driver_counted_them() {
+    #[derive(Default)]
+    struct Asked(Mutex<Vec<(String, Tokens)>>);
+    impl Prices for Asked {
+        fn quote(&self, model: &str, tokens: &Tokens) -> Result<Quote, Failure> {
+            lock(&self.0).push((model.to_owned(), tokens.clone()));
+            List.quote(model, tokens)
+        }
+        fn sheet(&self) -> serde_json::Value {
+            List.sheet()
+        }
+    }
+    let asked = Arc::new(Asked::default());
+    let (meter, _) = metered(Some(asked.clone()));
+    let mut one = charge(&(0, 6, 0, 0, 0, false));
+    let written = Tokens {
+        kinds: BTreeMap::from([("cache_write".to_owned(), 2.0)]),
+        hour: Some(40.0),
+        tiered: Some(BTreeMap::from([("cache_write>200".to_owned(), 2.0)])),
+    };
+    one.models.insert("n".to_owned(), written);
+    let models = one.models.clone();
+    meter.charged(one);
+    let asked: BTreeMap<String, Tokens> = lock(&asked.0).iter().cloned().collect();
+    assert_eq!(asked, models);
+}
+
 /// REQ-DAEMON-044: what has no price is no money, and is not said to be all that was spent.
 #[test]
 fn what_has_no_price_is_not_known() {

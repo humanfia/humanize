@@ -87,8 +87,10 @@ const NEVER: [&str; 12] = [
 
 const VERSE: &str = "format = \"0\"\ntype = \"flowverse\"\nname = \"Theirs\"\nflows = \".\"\n";
 
-/// Humanize's own flowverse, which a daemon fetches as it starts, is nowhere.
-const NOWHERE: &str = "[url \"file:///nowhere/\"]\n\tinsteadOf = https://github.com/humanfia/\n";
+/// Humanize's own flowverse, which a daemon fetches as it starts, is nowhere. And no helper of the
+/// machine's own is asked: that of a Mac is the keychain, which may wait for somebody to unlock it.
+const NOWHERE: &str = "[credential]\n\thelper =\n\
+                       [url \"file:///nowhere/\"]\n\tinsteadOf = https://github.com/humanfia/\n";
 
 fn put(at: &Path, text: &str) {
     std::fs::create_dir_all(at.parent().unwrap()).unwrap();
@@ -626,6 +628,8 @@ fn req_daemon_047_a_repository_sent_on_to_plain_http_is_not_fetched() {
     put(&verse.join("hmz.toml"), VERSE);
     commits(&verse);
     let host = Host::of(&home);
+    // A Mac's own settings have it ask the keychain, which waits for somebody to open it.
+    put(&home.env.config.join("git/config"), NOWHERE);
     let ask = home.at("ask");
     runnable(&ask, "#!/bin/sh\necho token\n");
     home.given = BTreeMap::from([
@@ -802,4 +806,88 @@ fn req_daemon_047_a_repository_the_users_git_sends_on_is_told_of() {
         let noted = runs(&mut client);
         assert!(noted.len() == 1 && is_told(&noted[0], scheme), "{noted:?}");
     }
+}
+
+/// REQ-DAEMON-045 (A flow has a newer version): a flowverse nobody edited is fetched as the daemon
+/// starts, also after a start that could not reach it, for a user whose git keeps no log. One that
+/// somebody committed to is left to them, and that is logged.
+#[test]
+fn req_daemon_045_a_flowverse_is_fetched_again_after_a_start_that_did_not_reach_it() {
+    let home = Home::new();
+    let settings = home.env.config.join("git/config");
+    let keeps_none = "[core]\n\tlogAllRefUpdates = false\n";
+    put(&settings, &format!("{NOWHERE}{keeps_none}"));
+    let (verse, away) = (home.at("srv/verse"), home.at("away"));
+    let offers = |text: &str| {
+        put(&verse.join("hmz.toml"), &format!("{VERSE}# {text}\n"));
+        commits(&verse);
+    };
+    offers("one");
+    let log = home.at("log");
+    let starts = || {
+        let to = std::fs::File::create(&log).unwrap();
+        let daemon = home.env.spawn_logging(home.env.cmd(), to.into());
+        let mut client = RpcClient::connect(&home.env.sock());
+        assert!(client.hello().get("result").is_some());
+        (daemon, client)
+    };
+    let waits = |what: &str, is_so: &dyn Fn() -> bool| {
+        let until = Instant::now() + Duration::from_secs(20);
+        while !is_so() {
+            assert!(Instant::now() < until, "{what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let (daemon, mut client) = starts();
+    let url = format!("git+file://{}", verse.display());
+    let added = client.does("flowverses.add", json!({ "url": url, "name": "named" }));
+    let is_edited = |said: &Value| {
+        let mut all = said["verses"].as_array().unwrap().iter();
+        all.find(|one| one["name"] == "named").unwrap()["edited"] == true
+    };
+    assert!(!is_edited(&added));
+    drop(daemon);
+    let kept = home.env.data.join("hmz/flowverses");
+    let all = walkdir::WalkDir::new(kept).into_iter().flatten();
+    let clone = all
+        .map(walkdir::DirEntry::into_path)
+        .find(|at| at.ends_with(".git"))
+        .unwrap();
+    let clone = clone.parent().unwrap();
+    let head = |at: &Path| {
+        let mut asks = Command::new("git");
+        let done = asks.arg("-C").arg(at).args(["rev-parse", "HEAD"]).output();
+        String::from_utf8(done.unwrap().stdout).unwrap()
+    };
+    let is_there = || head(clone) == head(&verse);
+
+    offers("two");
+    let (daemon, _) = starts();
+    waits("it is not fetched as the daemon starts", &is_there);
+    drop(daemon);
+
+    std::fs::rename(&verse, &away).unwrap();
+    let (daemon, _) = starts();
+    let fetched = clone.join(".git/FETCH_HEAD");
+    waits("it is not looked for", &|| {
+        std::fs::read(&fetched).unwrap().is_empty()
+    });
+    drop(daemon);
+    std::fs::rename(&away, &verse).unwrap();
+
+    offers("three");
+    let (daemon, _) = starts();
+    waits("it is never fetched again", &is_there);
+    drop(daemon);
+
+    put(&clone.join("mine"), "mine");
+    commits(clone);
+    let own = head(clone);
+    offers("four");
+    let (_daemon, _) = starts();
+    let told = || std::fs::read_to_string(&log).unwrap();
+    waits("nothing is said of it", &|| {
+        told().contains("named is not fetched")
+    });
+    assert_eq!(head(clone), own);
 }
