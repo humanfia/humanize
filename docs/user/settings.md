@@ -156,7 +156,7 @@ Add `--json` for one JSON object. `hmz config set --help` lists every setting it
 ## Good to know
 
 - Once **Error reports** is set to **On** or **Off**, you cannot return it to **Not set**.
-- No environment variable overrides the saved error-report choice. Settings Humanize has no page for, such as `releases`, `prices`, `strict_cost_caps`, `watchdog` or `name`, are edited by hand in [settings.toml](../reference/settings.md).
+- No environment variable overrides the saved error-report choice. Settings Humanize has no page for, such as `releases`, `prices`, `strict_cost_caps`, `watchdog` or `name`, are edited by hand in [settings.toml](../reference/settings.md). If a slip leaves the file unreadable, Humanize runs on its defaults and refuses to save any setting, naming the file, until you correct or remove it.
 - In the terminal, saving `Forget` at the same time as a changed `Default agent` forgets both and does not write the agent.
 - Forgetting a folder keeps its chats, epics, and files intact.
 - An older address of a folder's page in Settings, such as `#/settings/workspace`, opens that folder's Workspace settings. An address with `daemon=<name>` in its query switches the whole app to that daemon.
