@@ -31,6 +31,7 @@ from tests.e2e.web.doubles_browser import (
     stop,
 )
 from tests.support.doubles_core import AGENT, hmz_run, install, write_flow
+from tests.support.doubles_tui import MODEL, install_claude
 from tests.support.doubles_web import served
 from tests.support.records import JOURNAL, chats, every, lines
 
@@ -1231,66 +1232,18 @@ def test_an_epic_is_found_by_its_task(project: Path, engine: str) -> None:
         expect(page.locator("[data-hmz=overlay]")).to_be_hidden()
 
 
-#: A chat of the project's own that asks its person to pick one of two before going on.
-_PICKING = '''
-from typing import Literal
-
-from pydantic import BaseModel
-
-from hmz.flows import (
-    Agent, AgentCollection, EnvCollection, FlowContext, FlowParams, LocalEnv, Outworlder,
-    flow,
-)
-
-
-class Agents(AgentCollection):
-    """An agent and its person."""
-
-    assistant: Agent
-    human: Outworlder
-
-
-class Envs(EnvCollection):
-    """The workspace."""
-
-    workspace: LocalEnv
-
-
-class Pick(BaseModel):
-    colour: Literal["red", "blue"]
-
-
-@flow(agents=Agents, envs=Envs, params=FlowParams)
-async def chat(
-    task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
-) -> None:
-    """Asks which, then says it."""
-    assistant, human = agents["assistant"], agents["human"]
-    conversation, person = await assistant.spawn(), await human.spawn()
-    await assistant.run(task, session=conversation, env=envs["workspace"])
-    picked = await human.run("Which colour?", session=person, output_schema=Pick)
-    said = f"colour {picked.colour}"
-    while said:
-        said = await human.run(
-            await assistant.run(said, session=conversation, env=envs["workspace"]),
-            session=person,
-        )
-'''
-
-
-@pytest.mark.skip(
-    reason="a chat asks only what its harness asks, and this page's stand-in `claude` "
-    "asks nothing; the TUI and host tests cover a chat's question"
-)
 def test_a_chat_asks_in_its_conversation_and_is_answered_there(
-    project: Path, engine: str
+    project: Path, engine: str, tmp_path: Path
 ) -> None:
-    write_flow(project / ".hmz" / "flows", "chat", _PICKING)
+    # A `claude` that stops in its turn to ask, as Claude Code does.
+    install_claude(tmp_path / "bin")
     with served() as site, opened(site, engine=engine) as page:
-        started = _starts(page, "chat", "first")
-        # A chat of its own, followed on its own host.
-        where = {"workspace": started["workspace"], "slot": started["slot"]}
-        go(page, f"/live?{urllib.parse.urlencode(where)}")
+        go(page, "/new/chat")
+        expect(
+            page.locator("[data-role=assistant] [data-hmz=pick-model]")
+        ).to_have_attribute("data-value", MODEL)
+        page.locator("[data-hmz=composer-text]").fill("ask me one")
+        page.locator("[data-hmz=composer-text]").press("Enter")
         page.wait_for_url(re.compile(r".*#/chats/[^/?]+$"))
 
         # What it asks is asked in the thread, its answers there to pick, never as a card.
@@ -1300,13 +1253,13 @@ def test_a_chat_asks_in_its_conversation_and_is_answered_there(
         expect(chips).to_have_text(["red", "blue"])
         expect(page.locator("[data-hmz=waiting]")).to_have_count(0)
         chips.nth(1).click()
-        expect(thread).to_contain_text("did: colour blue")
+        expect(thread).to_contain_text("picked blue")
         expect(page.locator("[data-hmz=thread-ask]")).to_have_count(0)
 
         say = page.locator("[data-hmz=say] textarea")
         say.fill("more")
         say.press("Enter")
-        expect(thread).to_contain_text("did: more")
+        expect(thread).to_contain_text("heard more")
 
 
 @pytest.mark.parametrize("name", _PAGES)
