@@ -201,7 +201,9 @@ fn nothing_signed_into_a_target_is_said() {
     const TOKEN: &str = "glpat-ABCDEFGHIJKLMNOP";
     let home = Home::new();
     // Repositories git reaches as paths, and names as it was given them where they fail.
-    let kept = repository(&home, &format!("kept.git?private_token={TOKEN}"));
+    let kept = format!("me:hunter2@hunter2@host/kept.git?private_token={TOKEN}");
+    let kept = repository(&home, &kept);
+    let own = kept.to_str().unwrap().replace("/me:", "//me:");
     let gone = home.env.tmp.path().join("gone.git");
     let gone = gone.display();
     let lost = [
@@ -209,7 +211,7 @@ fn nothing_signed_into_a_target_is_said() {
         ("minted", format!("{gone}/{TOKEN}")),
         ("named", format!("{gone}/GIT_TOKEN=hunter2hunter2")),
     ];
-    let mut said = target("own", &kept);
+    let mut said = target("own", Path::new(&own));
     for (name, url) in &lost {
         said += &target(name, Path::new(url));
     }

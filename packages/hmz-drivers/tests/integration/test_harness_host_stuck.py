@@ -212,7 +212,9 @@ def test_an_install_runs_for_as_long_as_anything_waits_for_it(work: Path) -> Non
         assert len(starts.read_text().split()) == 2
 
 
-def test_a_driver_that_is_loaded_needs_nothing_installed_again(work: Path) -> None:
+def test_a_driver_that_is_loaded_is_asked_with_nothing_installed_again(
+    work: Path,
+) -> None:
     """REQ-HRNDRV-008."""
     package = changed(work, "PROFILE = Profile(", "PROFILE = Profile(", NEEDS)
     starts = installer(work, INSTALLS)
@@ -221,11 +223,15 @@ def test_a_driver_that_is_loaded_needs_nothing_installed_again(work: Path) -> No
         (site,) = (work.parent).rglob("site")
         shutil.rmtree(site)
         installer(work, "sys.exit('there is no toy-needs')")
-        assert owner.call("driver.prepare") == {}
         assert owner.call("driver.info")["profile"]["name"] == "scripted"
         assert owner.call("agent.check", **CHECKING)["counting"] == "exact"
         assert Talk(owner, work).turn(prompt="hi")["text"] == "did: hi"
         assert len(starts.read_text().split()) == 1
+        # Asked for by name, it is installed again, or said not to be.
+        assert "there is no toy-needs" in owner.refused("driver.prepare").message
+        installer(work, INSTALLS)
+        assert owner.call("driver.prepare") == {}
+        assert site.is_dir()
 
 
 def test_an_install_that_fails_says_why(work: Path) -> None:

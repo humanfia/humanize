@@ -38,6 +38,8 @@ const NOTICE: &str = "Earlier Humanize paths were found. Run `hmz migrate` to co
 #[test]
 fn an_earlier_home_is_found_once_and_left_alone() {
     let env = IsolatedEnv::new();
+    // Settings of this release are what those of an earlier one would become.
+    std::fs::remove_file(env.settings_toml()).unwrap();
     let root = env.tmp.path().to_owned();
     let home = root.join(".hmz");
     put(
