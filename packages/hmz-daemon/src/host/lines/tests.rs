@@ -4,6 +4,7 @@ use std::time::Duration;
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
+use super::LATEST;
 use super::doubles::{Client, Flow, Flows, Held, Lands, Seated, paused, settles};
 use crate::seam::Failure;
 use crate::session::lock;
@@ -84,7 +85,8 @@ async fn a_line_refused_is_first_again_and_why_is_said() {
 }
 
 /// REQ-DAEMON-030, "Steering an open turn": a line said before the turn is at its agent goes into
-/// that turn once it is, though nothing else moves.
+/// that turn once it is, though nothing else moves: the agent has none open yet, or has not heard
+/// of the turn.
 #[tokio::test(start_paused = true)]
 async fn a_line_said_too_early_for_its_turn_is_in_it_all_the_same() {
     let held = Held::new(Flows::default());
@@ -93,8 +95,8 @@ async fn a_line_said_too_early_for_its_turn_is_in_it_all_the_same() {
     let seat = run.opens("A").await;
     run.begins(&seat).await;
     said(&alice, "early word", "A").await;
-    for waits in [250, 500, 1000] {
-        landing(&seat).1.send(Err(early())).unwrap();
+    for (why, waits) in [(unsent(), 250), (early(), 500), (unsent(), 1000)] {
+        landing(&seat).1.send(Err(why)).unwrap();
         settles().await;
         assert_eq!(texts(&alice.last("waiting")["queued"]), ["early word"]);
         assert!(lock(&seat.landing).is_empty(), "it is not asked at once");
@@ -106,6 +108,37 @@ async fn a_line_said_too_early_for_its_turn_is_in_it_all_the_same() {
     run.says(&seat, "took", "early word").await;
     assert_eq!(alice.last("said")["text"], "early word");
     assert_eq!(alice.of("refused"), Vec::<Value>::new());
+}
+
+/// REQ-DAEMON-030, "The turn ends as a line is handed over": a line refused as its turn ends is the
+/// next turn's, and is given to no other, whenever it was to be tried again.
+#[tokio::test(start_paused = true)]
+async fn a_line_no_turn_took_is_given_once() {
+    for is_over in [false, true] {
+        let held = Held::new(Flows::default());
+        let alice = held.client("alice");
+        let run = held.started(&alice).await;
+        let seat = run.opens("A").await;
+        run.begins(&seat).await;
+        said(&alice, "a word", "A").await;
+        let (_, lands) = landing(&seat);
+        if is_over {
+            run.says(&seat, "ends", "").await;
+        }
+        lands.send(Err(unsent())).unwrap();
+        settles().await;
+        assert_eq!(texts(&alice.last("waiting")["queued"]), ["a word"]);
+        if !is_over {
+            run.says(&seat, "ends", "").await;
+        }
+        assert_eq!(run.begins(&seat).await, ["a word"]);
+        tokio::time::sleep(LATEST * 2).await;
+        settles().await;
+        assert!(lock(&seat.landing).is_empty());
+        assert_eq!(alice.of("said").len(), 1);
+        assert_eq!(alice.last("waiting")["queued"], json!([]));
+        assert!(alice.of("refused").is_empty() && alice.of("unheld").is_empty());
+    }
 }
 
 /// REQ-DAEMON-030, "Taking a line back".

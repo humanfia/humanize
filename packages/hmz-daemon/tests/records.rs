@@ -463,7 +463,7 @@ const RENAMES: &[i64] = &[libc::SYS_rename, libc::SYS_renameat, libc::SYS_rename
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 const LINKS: &[i64] = &[libc::SYS_link, libc::SYS_linkat];
 #[cfg(all(target_os = "linux", not(target_arch = "x86_64")))]
-const RENAMES: &[i64] = &[libc::SYS_renameat2];
+const RENAMES: &[i64] = &[libc::SYS_renameat, libc::SYS_renameat2];
 #[cfg(all(target_os = "linux", not(target_arch = "x86_64")))]
 const LINKS: &[i64] = &[libc::SYS_linkat];
 

@@ -56,15 +56,15 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
+    from hmz.drivers._internal.model.reflective import (
+        ReflectiveToolProtocol as ReflectiveTool,
+    )
     from hmz.harnessdrivers.engine import (
         AnchorConfig,
         Fence,
         Loaded,
         Toolbox,
         Virtual,
-    )
-    from hmz.harnessdrivers.engine import (
-        ReflectiveToolProtocol as ReflectiveTool,
     )
 
 #: What the CLI is installed as. The tarball calls the file `antigravity` and the installer

@@ -13,8 +13,12 @@ from .profile import PROFILE
 
 __all__ = ["programs"]
 
-#: Where Codex's npm package keeps the native CLI it hands over to, under the package.
-_VENDOR_BIN = os.path.join("vendor", "x86_64-unknown-linux-musl", "bin")
+#: The npm packages the native CLI Codex hands over to comes in, one for each kind of machine,
+#: and where each keeps it.
+_NATIVE = (
+    ("codex-linux-x64", os.path.join("vendor", "x86_64-unknown-linux-musl", "bin")),
+    ("codex-linux-arm64", os.path.join("vendor", "aarch64-unknown-linux-musl", "bin")),
+)
 
 #: Where its standalone installer keeps every release it installed, under its home: a store
 #: per program -- the CLI, the app server's daemon -- each with the link naming the release
@@ -42,24 +46,16 @@ def programs(program: str, shebang: tuple[str, ...]) -> list[str]:
             kept.extend((os.path.abspath(found), os.path.realpath(found)))
 
     package = os.path.dirname(os.path.dirname(program))
-    candidates = [
-        program,
-        os.path.join(package, _VENDOR_BIN, "codex"),
-        os.path.join(
-            package,
-            "node_modules",
-            "@openai",
-            "codex-linux-x64",
-            _VENDOR_BIN,
-            "codex",
-        ),
-        os.path.join(
-            os.path.dirname(package),
-            "codex-linux-x64",
-            _VENDOR_BIN,
-            "codex",
-        ),
-    ]
+    candidates = [program]
+    for named, vendor in _NATIVE:
+        candidates.extend(
+            os.path.join(one, vendor, "codex")
+            for one in (
+                package,
+                os.path.join(package, "node_modules", "@openai", named),
+                os.path.join(os.path.dirname(package), named),
+            )
+        )
     for candidate in candidates:
         if os.path.basename(candidate) != "codex" or not os.path.isfile(candidate):
             continue

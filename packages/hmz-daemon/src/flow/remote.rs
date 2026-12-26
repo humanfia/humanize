@@ -39,6 +39,9 @@ const RELAYING: Duration = Duration::from_millis(100);
 /// How much of files goes in one command: what a system takes as one argument is 128 KiB.
 const PIECE: usize = 60 * 1024;
 
+/// How long taking away what was half made there is waited for.
+const REMOVING: Duration = Duration::from_secs(5);
+
 /// Names the directory everything is kept in there.
 const ROOT: &str = r#"root="${XDG_CACHE_HOME:-$HOME/.cache}/hmz/flow-workers""#;
 
@@ -101,14 +104,15 @@ struct Beside {
 }
 
 impl Beside {
-    /// Waits for what is put together in it, and for it to be gone where that fails.
+    /// Waits for what is put together in it, and a while for it to be gone where that fails: a
+    /// machine that answers nothing any more holds no stop up, and has it swept once it does.
     async fn holds<T>(
         mut self,
         made: impl Future<Output = Result<T, Failure>>,
     ) -> Result<T, Failure> {
         let made = made.await;
         if made.is_err() {
-            removes(&*self.env, &self.at).await;
+            let _ = tokio::time::timeout(REMOVING, removes(&*self.env, &self.at)).await;
         }
         self.left = false;
         made
