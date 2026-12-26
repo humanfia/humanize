@@ -130,6 +130,30 @@ pub fn is_json(text: &str) -> bool {
     value(text, blank(text, 0)).is_some_and(|end| blank(text, end) == text.len())
 }
 
+/// How many lists and objects a value in JSON is in at its deepest.
+pub fn depth(text: &str) -> usize {
+    let (mut at, mut within, mut most) = (0, 0, 0);
+    while let Some(one) = text.as_bytes().get(at) {
+        match one {
+            b'"' => match string(text, at) {
+                Some(end) => {
+                    at = end;
+                    continue;
+                }
+                None => return most,
+            },
+            b'[' | b'{' => {
+                within += 1;
+                most = most.max(within);
+            }
+            b']' | b'}' => within = within.saturating_sub(1),
+            _ => {}
+        }
+        at += 1;
+    }
+    most
+}
+
 /// Reads an object written on a line. Its member `value` is kept as the text it has, and as null
 /// in what is read.
 pub fn record(line: &str) -> Option<(Map<String, Value>, Option<&str>)> {

@@ -1,0 +1,233 @@
+//! What a run keeps where the records of this machine are: what it was admitted with, and what
+//! whoever picks it up reads of it.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use hmz_wire::flow::ErrorKind;
+use proptest::prelude::*;
+use serde_json::{Value, json};
+
+use super::bench::{Bench, Said, Wire, agent, env, spec};
+use super::resume::jsons;
+use crate::epic::{HEADER, Making, events, journal, picks_up, replayable};
+use crate::flow::journal::{Journal, Past, RESUME};
+use crate::flow::scan;
+use crate::seam::Failure;
+use crate::seam::fake::{FakeAgent, Takes};
+use crate::seam::money::{Budget, Counting, Limit, Usage};
+use crate::seam::run::Outcome;
+
+/// An epic whose record is made as the daemon makes them, and where it is.
+async fn ran<Fut>(
+    bench: &Bench,
+    flow: impl FnOnce(Wire) -> Fut,
+) -> (Result<Outcome, Failure>, PathBuf)
+where
+    Fut: Future<Output = Said>,
+{
+    let running = bench.loads().await.unwrap();
+    let ran = bench.drives(running.clone(), Wire::default(), flow).await;
+    (ran, running.at().unwrap_or_default())
+}
+
+fn said(at: &Path, event: &str) -> Value {
+    let all = events(&journal(at));
+    let found = all.into_iter().rfind(|one| one["event"] == *event);
+    Value::Object(found.expect("it is said"))
+}
+
+fn nested(deep: usize) -> String {
+    "[".repeat(deep) + &"]".repeat(deep)
+}
+
+/// REQ-FLOW-022, REQ-FLOW-023, REQ-FLOW-032: what a run saved is what the next one, held to every
+/// check there is of a pick-up, goes on from; and one alone does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_is_picked_up_from_the_records_of_this_machine() {
+    let mut bench = Bench::with(
+        json!({
+            "resumable": true,
+            "agents": [agent("worker", json!(null))],
+            "envs": [env("one", &["TemporaryClonedDirEnvMixin"], json!({}))],
+        }),
+        FakeAgent::new("Fake1", [Takes::Answers("ok".into(), Usage::default())]),
+    );
+    bench.records = Some(Arc::new(Making(bench.places())));
+    let top = bench.launch.spec.clone();
+    let part = |parent: &Value| {
+        let part = spec(json!({"ref": "local/part:SUB", "name": "part", "resumable": true}));
+        json!({
+            "parent": parent["call"], "flow": part, "task": "part", "digest": "d",
+            "agents": {}, "envs": {}, "pools": {}, "default_env": parent["default_env"]["env"],
+        })
+    };
+    let set = async |wire: &Wire, of: &Value, value: &str| {
+        let set = json!({"call": of["call"], "key": "n", "value": value});
+        wire.call("state.set", set).await
+    };
+    let (ended, first) = ran(&bench, |wire: Wire| async move {
+        let call = wire.begins(&top).await?;
+        let place = &call["envs"]["one"]["env"];
+        let clone = json!({"env": place, "how": {"kind": "temp_clone", "id": "copy"}});
+        wire.call("env.derive", clone).await?;
+        let worker = &call["agents"]["worker"]["agent"];
+        let session = wire.opens(worker).await?;
+        wire.turns(&call, (worker, &session), json!(null)).await?;
+        let sub = wire.call("call.begin", part(&call)).await?;
+        set(&wire, &sub, &nested(255)).await?;
+        // Kept, it could not be read again, nor anything beside it.
+        let why = set(&wire, &sub, &nested(256)).await.unwrap_err();
+        assert_eq!(why.kind(), "FlowRuntimeError");
+        assert_eq!(
+            why.message,
+            "local/part:SUB: the value of \"n\" is nested deeper than 255"
+        );
+        wire.ends(&sub, true).await?;
+        set(&wire, &call, "NaN").await?;
+        Err(ErrorKind::Raised.fault("it broke"))
+    })
+    .await;
+    assert_eq!(ended.unwrap_err().kind, "Raised");
+    let how = said(&first, "ended");
+    assert_eq!(
+        (&how["how"], &how["error"]),
+        (&json!("failed"), &json!("Raised"))
+    );
+    assert!(picks_up(&bench.places(), &first));
+
+    bench.launch.resume = Some(first.clone());
+    let top = bench.launch.spec.clone();
+    let (ended, next) = ran(&bench, |wire: Wire| async move {
+        let call = wire.begins(&top).await?;
+        assert_eq!(call["state"], json!({"n": "NaN"}));
+        let sub = wire.call("call.begin", part(&call)).await?;
+        assert_eq!(sub["state"], json!({"n": nested(255)}));
+        Err(ErrorKind::CostExceeded.fault("it is spent"))
+    })
+    .await;
+    assert_eq!(ended.unwrap_err().kind, "CostExceeded");
+    let how = said(&next, "ended");
+    assert_eq!(
+        (&how["how"], &how["error"]),
+        (&json!("stopped"), &json!("CostExceeded"))
+    );
+    assert_eq!(
+        said(&next, "began")["picked_up"],
+        json!(first.file_name().unwrap().to_str())
+    );
+    assert!(picks_up(&bench.places(), &next));
+
+    let (again, none) = ran(&bench, |_| async { panic!("never run") }).await;
+    assert_eq!(again.unwrap_err().code, Some(409));
+    assert_eq!(none, PathBuf::new());
+}
+
+/// REQ-DAEMON-014: the record of an epic says what it was asked for, and the run what is left.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_record_says_what_the_epic_was_admitted_with() {
+    let flow = json!({"agents": [agent("worker", json!(null))]});
+    let mut bench = Bench::with(flow, FakeAgent::new("Fake1", []));
+    bench.records = Some(Arc::new(Making(bench.places())));
+    let of = |most: f64| Budget {
+        duration: Some(Limit {
+            most,
+            graceful: true,
+        }),
+        ..Budget::default()
+    };
+    bench.launch.budget = of(60.0);
+    let admitted = &mut bench.launch.admitted;
+    admitted.asked = of(90.0);
+    admitted.budgets = [of(90.0).to_json(), of(60.0).to_json()];
+    admitted.ai = true;
+    admitted.concrete = vec![("worker".into(), vec!["codex@work/m:high".into()])];
+    let spec = bench.launch.spec.clone();
+    let running = bench.loads().await.unwrap();
+    assert_eq!(running.budget(), Some(of(60.0).to_json()));
+    let flow = |wire: Wire| async move {
+        let status = wire.begins(&spec).await?;
+        wire.ends(&status, true).await?;
+        Ok(json!({"value": null}))
+    };
+    let ran = bench.drives(running.clone(), Wire::default(), flow).await;
+    ran.unwrap();
+    let began = said(&running.at().unwrap(), "began");
+    assert_eq!(began["budget"]["duration"], 90.0);
+    assert_eq!(began["ai"], true);
+    assert_eq!(
+        began["agents"],
+        json!([{
+            "agent": "worker", "name": "Fake1", "backend": "codex", "model": "m",
+            "effort": "high", "provider": "work",
+        }])
+    );
+}
+
+/// A cost that is accounted holds a strict cap where the machine lets it, and no other.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_strict_cap_is_held_by_an_accounted_cost_where_that_is_enough() {
+    let spent = Usage {
+        cost: 0.5,
+        output_tokens: 1,
+        counting: Counting::Accounted,
+        ..Usage::default()
+    };
+    for accounted in [true, false] {
+        let flow = json!({"agents": [agent("worker", json!(null))]});
+        let takes = [Takes::Answers("ok".into(), spent)];
+        let mut bench = Bench::with(flow, FakeAgent::new("Fake1", takes));
+        bench.launch.strictly_capped = true;
+        bench.launch.admitted.accounted = accounted;
+        bench.launch.budget.cost = Some(Limit {
+            most: 2.5,
+            graceful: true,
+        });
+        let spec = bench.launch.spec.clone();
+        let ran = bench.runs(|wire: Wire| async move {
+            let call = wire.begins(&spec).await?;
+            let worker = &call["agents"]["worker"]["agent"];
+            let session = wire.opens(worker).await?;
+            let turn = wire.turns(&call, (worker, &session), json!(null)).await;
+            assert_eq!(turn.is_ok(), accounted, "{turn:?}");
+            Ok(json!({"value": null}))
+        });
+        let ran = ran.await;
+        assert_eq!(ran.is_ok(), accounted, "{ran:?}");
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(192))]
+
+    /// INV-FLOW-007 pbt: a journal is read alike by the engine and by whatever asks whether it
+    /// can be picked up, but for a value nested deeper than a call may keep.
+    #[test]
+    fn a_journal_is_read_alike_by_all_who_read_it(
+        all in proptest::collection::vec((any::<String>(), jsons()), 1..6),
+    ) {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let at = tempfile::tempdir().unwrap();
+            let journal = Journal::open(at.path(), None).unwrap();
+            journal.call(1, 0, "d", 0, "local/top:FLOW");
+            for (key, value) in &all {
+                journal.set(1, key, value).unwrap();
+            }
+            journal.close();
+            let held = std::fs::read(at.path().join(RESUME)).unwrap();
+            assert!(held.starts_with(HEADER));
+            let past = Past::read(&held).unwrap();
+            let read = replayable(&held);
+            let deepest = all.iter().map(|one| scan::depth(&one.1)).max().unwrap();
+            if deepest > crate::epic::DEEPEST {
+                read.unwrap_err();
+            } else if deepest < crate::epic::DEEPEST {
+                let read = read.unwrap();
+                let state = read.call(1).unwrap().state.iter();
+                let state: Vec<_> = state.map(|(a, b)| (a.to_owned(), b.to_owned())).collect();
+                assert_eq!(past.call(1).unwrap().state, state);
+            }
+        });
+    }
+}

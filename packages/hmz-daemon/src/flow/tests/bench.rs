@@ -18,6 +18,7 @@ use crate::seam::fake::{FakeAgent, FakeClock, FakeOutworlder, FakeRecord, Heard}
 use crate::seam::flow::{Admitted, Engine, Found, Launch};
 use crate::seam::money::Budget;
 use crate::seam::reach::{Controller, Parts};
+use crate::seam::record::Records;
 use crate::seam::run::{Outcome, Running};
 use crate::session::lock;
 
@@ -44,6 +45,8 @@ pub struct Bench {
     pub told: Arc<Heard>,
     pub launch: Launch,
     pub controller: Option<Arc<dyn Controller>>,
+    /// Where its record is made instead of in `kept`.
+    pub records: Option<Arc<dyn Records>>,
 }
 
 /// What a flow declares, said short: what a spec needs besides is as little as it can be.
@@ -148,6 +151,7 @@ impl Bench {
             told: Arc::default(),
             launch,
             controller: None,
+            records: None,
             home,
         }
     }
@@ -180,7 +184,10 @@ impl Bench {
             parts: Parts {
                 agents: Arc::new(Opens(self.agent.clone(), self.openings.clone())),
                 envs: self.envs.clone(),
-                records: self.kept.clone(),
+                records: match &self.records {
+                    Some(records) => records.clone(),
+                    None => self.kept.clone(),
+                },
                 clock: self.clock.clone(),
             },
             flows: self.installed.clone(),
@@ -190,7 +197,13 @@ impl Bench {
 
     pub async fn loads(&self) -> Result<Arc<dyn Running>, Failure> {
         let engine = self.engine();
-        engine.load(self.launch.clone(), self.person.clone()).await
+        let mut launch = self.launch.clone();
+        if launch.admitted.budgets[0].is_null() {
+            let said = launch.budget.to_json();
+            launch.admitted.asked = launch.budget;
+            launch.admitted.budgets = [said.clone(), said];
+        }
+        engine.load(launch, self.person.clone()).await
     }
 
     /// The record of the epic last run.
