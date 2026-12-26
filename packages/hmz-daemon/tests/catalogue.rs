@@ -243,7 +243,6 @@ proptest! {
 fn the_newest_release_is_learned_from_the_source_the_settings_name() {
     let env = IsolatedEnv::new();
     let kept = env.runtime().join("hmz/releases.json");
-    std::fs::remove_file(&kept).unwrap();
     let source = env.tmp.path().join("pypi.json");
     std::fs::write(&source, r#"{"info": {"version": "99.1.0"}}"#).unwrap();
     std::fs::create_dir_all(env.settings_toml().parent().unwrap()).unwrap();
@@ -267,7 +266,6 @@ fn the_newest_release_is_learned_from_the_source_the_settings_name() {
 fn a_release_that_may_not_be_asked_for_is_not() {
     let env = IsolatedEnv::new();
     let kept = env.runtime().join("hmz/releases.json");
-    std::fs::remove_file(&kept).unwrap();
     std::fs::create_dir_all(env.settings_toml().parent().unwrap()).unwrap();
     std::fs::write(env.settings_toml(), "releases = false\n").unwrap();
     let _daemon = env.spawn_foreground();
@@ -323,7 +321,6 @@ fn chats(env: &IsolatedEnv, client: &mut RpcClient) -> Value {
 fn req_daemon_044_a_turn_is_priced_by_the_list_its_driver_was_handed() {
     let env = IsolatedEnv::new();
     let kept = env.runtime().join("hmz/prices.json");
-    std::fs::remove_file(&kept).unwrap();
     let source = env.tmp.path().join("published.json");
     let list = json!({"currency": "USD", "unit": "per 1M tokens", "versions": [
         {"date": "2026-09-01", "models": [{"id": "m", "pricingItems": [

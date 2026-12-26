@@ -5,8 +5,8 @@ may read, the paths it may change, the paths beneath those it may only read or n
 all, and whether it may go online -- and, where it may not, the few hosts it still has to
 reach to run at all. It is said in coganchor's own words rather than
 in the flow API's, so that coganchor stays a layer that knows nothing of flows: a flow's
-`Permission` is read into one by :func:`hmz.runtime.flowing.harnessing.fenced`, and anything
-else that drives a CLI through coganchor may build one by hand.
+`Permission` is read into one by whoever runs the flow, and anything else that drives a CLI
+through coganchor may build one by hand.
 
 A CLI that can be told what it may reach is told natively, and the part it was told is taken
 off the fence by its driver (:meth:`hmz.coganchor.agents.AgentBase.natively`). Whatever is

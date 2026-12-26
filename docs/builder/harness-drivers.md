@@ -7,8 +7,9 @@ description: Drive a coding agent CLI of your own, as a package hmz loads throug
 
 A harness driver drives one coding agent CLI: what `-a <role>=<id>/<model>` names before the
 `/`. Claude Code, Codex and Kimi Code are each a harness, and so is a CLI of your own. A driver
-is shipped the way a flow is, as a directory or an archive with an `hmz.toml` at its root, and
-is written in Python against `hmz.harnessdrivers` and `hmz.harnessdrivers.engine`.
+is shipped the way a flow is, as a directory or an archive with an `hmz.toml` at its root. This
+guide writes one in Python against `hmz.harnessdrivers` and `hmz.harnessdrivers.engine`;
+[a driver that is a program](#a-driver-that-is-a-program) may be written in any language.
 
 A driver says three things: what the CLI is (its profile), the class that drives it (an agent
 and its sessions), and what that class is built from (its config). Everything else hmz can do
@@ -47,19 +48,19 @@ order = 1000
 
 | Key | Required | Meaning |
 | --- | --- | --- |
-| `format` | yes | `"0"`, as a string. |
+| `format` | yes | `"0"`, as a string, for a driver in Python. |
 | `type` | yes | `"harness-driver"`. |
 | `id` | yes | What `-a` names it by. Matches `[a-z][a-z0-9-]*`. |
 | `name` | yes | What it is shown as: the product's own name, `Claude Code`. Pickers and chips show it. |
 | `description` | no | One line about it. |
 | `url` | no | Where it is published: `git+<scheme>://<repository>[@<ref>][#<dir>]`, or an `https://` URL of an archive. |
 | `dependencies` | no | [PEP 508](https://peps.python.org/pep-0508/) requirements its modules import beyond the standard library and hmz. |
-| `requires-python` | no | The Python versions it runs on. A driver that excludes the Python hmz runs on is skipped, and refused when installed. |
+| `requires-python` | no | The Python versions it runs on. A driver that excludes the Python hmz runs drivers on is skipped, and refused when installed. |
 | `driver.object` | yes | `<module>:<attr>`, the module a dotted path from the driver's root: a `HarnessDriver`, or a class whose instance made with no arguments is one. |
 | `driver.aliases` | no | The other names `-a` may call it by. Default none. |
 | `driver.agent-mixins` | no | The agent mixins of `hmz.flows` its agents serve, by name. Default none. |
 | `driver.reflective` | no | The modes of a flow's `ReflectiveTool` it takes: `mcp`, handed over as MCP servers or functions; `cli`, programs on a shell it has. Default both. |
-| `driver.environment` | no | Whether its turns work in an environment. `false` for a driver that starts no program -- a model called from hmz's own process -- whose turns are given no `env`. Default `true`. |
+| `driver.environment` | no | Whether its turns work in an environment. `false` for a driver that starts no program -- a model called from the driver's own process -- whose turns are given no `env`. Default `true`. |
 | `driver.order` | no | Where it is offered among the harnesses, lower first; those of one order by id. hmz's own give theirs in tens below 1000. Default `1000`. |
 
 An agent mixin is named by its class's name in kebab case without `AgentMixin`:
@@ -82,10 +83,9 @@ List a mixin only where your agent class does what it promises. The whole format
 
 ### Naming the modules
 
-A driver is imported into the process that drives its CLI, beside every other driver, so its
-modules share one namespace with theirs. Name your top-level module after the driver --
-`my_cli_driver`, not `driver` -- and import your other modules through it. A driver whose module
-is already imported from somewhere else is refused rather than handed that other module.
+A driver runs in a process of its own, beside hmz's modules, which are found before its own.
+Name your top-level module after the driver -- `my_cli_driver`, not `driver` -- and import your
+other modules through it, so that none is taken for another.
 
 hmz's own drivers are modules of hmz: their `object` is written whole from hmz's root,
 `hmz.harnessdrivers.builtin.<pkg>.<pkg>_driver:<Name>Driver`, `<pkg>` being the id with its `-`
@@ -234,7 +234,7 @@ A project can keep sources in `.hmz/harnessdrivers/`. Listing reads their manife
 shows them as skipped. Review the code before running
 `hmz driver harness install ./.hmz/harnessdrivers/ID`. This installs an independent copy
 for all projects. It must contain no symbolic links or local dependency references.
-Reinstall after edits and restart any process that loaded the previous copy.
+Reinstall after edits: what is running already goes on with the previous copy.
 
 Active drivers are found in three places, each searched for directories and archives whose `hmz.toml`
 says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
@@ -249,9 +249,11 @@ says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
   to is skipped, with why; so is one that cannot be read or does not run on this Python.
 - hmz asks the driver every question it has of a harness: which class drives it, its
   profile, and each capability. A CLI added by hand, answered by no driver, is driven over ACP.
-- A driver is imported into the process that drives its CLI -- the daemon's, a run's --
-  rather than one of its own: an agent's sessions are threads of that process. Its top-level
-  module is imported from its own directory, and that directory and the site its
+- A driver runs in a process of its own, never inside the daemon: hmz starts it the first time
+  a workspace, a chat or a command asks something of the driver, speaks JSON-RPC 2.0 with it
+  over its standard input and output, and ends it with whatever asked. An agent's sessions are
+  threads of that process. A process that dies fails the turns it had under way, and the next
+  call starts another. Its top-level module is imported from its own directory, and that directory and the site its
   `dependencies` are installed into (with `uv pip install --target`, under
   `~/.cache/hmz/harnessdrivers/<id>/`) go last on the module path, after hmz's own: nothing a
   driver ships hides a module hmz imports. hmz's own drivers, modules of hmz named whole, put
@@ -260,20 +262,43 @@ says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
   installs any missing dependencies. Listing alone never installs them. A driver of hmz's own has no site: its `dependencies` are the extra of hmz named
   after it -- DeepSeek Harness's are `hmz[dsh]` -- installed with hmz, and what is missing of
   them is said where the harness is offered, with the line that adds them.
-- A driver that loaded is kept for as long as the process runs: every agent and config made
-  of it is of its classes, and so is what another driver importing its modules holds, so its
-  modules are never imported afresh beneath them. Edit it, or install it again, and the daemon
-  says once in its log that it is driven as it was until hmz is restarted: stop the daemon
-  and start it again to drive the new code. hmz's own drivers ship with hmz and are never
-  looked at again.
+- A driver that loaded is kept for as long as its process runs. Edit it, or install it again,
+  and a run or a chat under way goes on with the driver as it was.
 - A driver that will not load -- a module that will not import, an object that is no driver,
   a profile naming another id -- is said once in the daemon's log. Where it shadows a driver
   of the same id from a farther place -- hmz's own, say -- that one is driven in its place,
   and the log says why; otherwise it is left out: its harness is no harness anybody can run,
-  and every other harness is as it was. Building an agent of it says why. It is not tried again
-  until its `hmz.toml` is edited, and then its modules are imported afresh.
-- `hmz driver harness list` attempts to import active and shadowed drivers to report
-  load errors. The daemon also does this when answering install and remove requests.
+  and every other harness is as it was. Building an agent of it says why.
+- `hmz driver harness list` starts active and shadowed drivers to report which do not load, and
+  so does the answer to an install or a remove.
+
+### A driver that is a program
+
+With `format = "1"`, `[exec] command` names the program that is the driver. hmz starts it in the
+package's directory, and the two speak
+[`protocol/harnessdriver/openrpc.json`](https://github.com/humanfia/humanize/blob/main/protocol/harnessdriver/openrpc.json)
+over its standard input and output, one JSON object a line, each calling the other: hmz sends
+`driver.hello` first, then `session.open`, `turn.start` and the rest, and the driver answers
+them and calls back with what the agent says, the tools it uses and what it spends. It logs on
+its standard error.
+
+```toml [hmz.toml]
+format = "1"
+type = "harness-driver"
+id = "my-cli"
+name = "My CLI"
+
+[exec]
+command = ["./bin/my-cli-driver"]
+setup = ["make", "build"]              # run once, as it is installed
+
+[driver]
+aliases = ["mine"]
+agent-mixins = ["fork", "steering"]
+```
+
+It has no `object`, `dependencies` or `requires-python`: what the driver is, its profile among
+it, it says in answer to `driver.info`.
 
 ## Bind a role to one driver
 
@@ -452,7 +477,7 @@ in place. Neither command runs while an epic is going.
 ## Read hmz's own
 
 hmz's own drivers live in
-[`hmz/src/hmz/harnessdrivers/builtin/`](https://github.com/humanfia/humanize/tree/main/hmz/src/hmz/harnessdrivers/builtin),
+[`packages/hmz-drivers/src/hmz/harnessdrivers/builtin/`](https://github.com/humanfia/humanize/tree/main/packages/hmz-drivers/src/hmz/harnessdrivers/builtin),
 one directory per harness. `acp` is the protocol itself, the harness every CLI added by hand
 is driven as: its agent is the engine's `AcpAgent`, whose pieces (`ACP_*`, `acp_bridged`) are
 what a driver of a CLI speaking the protocol under its own name builds on, as Grok Build's

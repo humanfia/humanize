@@ -1,10 +1,11 @@
 //! Shared black-box harness: an isolated home, the real binary, and an NDJSON client.
 #![allow(dead_code)]
 
-mod contract;
+pub mod contract;
 
 use std::collections::VecDeque;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -12,6 +13,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
+
+/// The settings of a new home, which ask nobody for prices or releases.
+const ASKS_NOBODY: &str = "prices = \"\"\nreleases = \"\"\n";
 
 pub fn daemon_bin() -> &'static str {
     env!("CARGO_BIN_EXE_hmz-daemon")
@@ -45,11 +49,10 @@ impl IsolatedEnv {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700)).unwrap();
         }
-        // Learned today, whatever the settings a test writes: no test asks PyPI or OpenLLMPrices.
-        let machine = runtime.join("hmz");
-        std::fs::create_dir(&machine).unwrap();
-        std::fs::write(machine.join("releases.json"), r#"{"latest": "0.0.0"}"#).unwrap();
-        std::fs::write(machine.join("prices.json"), "{}").unwrap();
+        // No test asks PyPI or OpenLLMPrices; see `learned` for one that writes settings of its own.
+        std::fs::create_dir(config.join("hmz")).unwrap();
+        let settings = config.join("hmz/settings.toml");
+        std::fs::write(settings, ASKS_NOBODY).unwrap();
         Self {
             tmp,
             config,
@@ -93,7 +96,23 @@ impl IsolatedEnv {
         self.config.join("hmz").join("settings.toml")
     }
 
+    /// Has what the settings name no source of be learned already, in a machine directory as the
+    /// daemon makes it.
+    fn learned(&self) {
+        let machine = self.runtime.join("hmz");
+        let made = std::fs::DirBuilder::new().mode(0o700).create(&machine);
+        assert!(made.is_ok() || machine.is_dir());
+        let settings = std::fs::read_to_string(self.settings_toml()).unwrap_or_default();
+        for (name, kept) in [("releases", r#"{"latest": "0.0.0"}"#), ("prices", "{}")] {
+            let at = machine.join(format!("{name}.json"));
+            if (settings == ASKS_NOBODY || !settings.contains(name)) && !at.exists() {
+                std::fs::write(at, kept).unwrap();
+            }
+        }
+    }
+
     pub fn spawn_foreground(&self) -> DaemonGuard {
+        self.learned();
         let child = self
             .cmd()
             .arg("run")
@@ -166,6 +185,26 @@ impl RpcClient {
         self.writer.write_all(line.as_bytes()).unwrap();
         self.writer.write_all(b"\n").unwrap();
         self.writer.flush().unwrap();
+    }
+
+    /// Sends a line on a connection the daemon may be closing already, which is no failure.
+    pub fn send_unless_closed(&mut self, line: &str) {
+        let sent = self.writer.write_all(format!("{line}\n").as_bytes());
+        let gone = [ErrorKind::BrokenPipe, ErrorKind::ConnectionReset];
+        if let Err(why) = sent {
+            assert!(gone.contains(&why.kind()), "{why}");
+        }
+    }
+
+    /// Whether the daemon closed this with nothing more written. Closing with something still
+    /// unread resets it.
+    pub fn is_closed_unanswered(&mut self) -> bool {
+        let mut line = String::new();
+        let closed = match self.reader.read_line(&mut line) {
+            Ok(read) => read == 0,
+            Err(why) => why.kind() == ErrorKind::ConnectionReset,
+        };
+        closed && line.is_empty()
     }
 
     pub fn read_json(&mut self) -> Value {

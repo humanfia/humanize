@@ -12,6 +12,7 @@ use tokio::sync::watch;
 use super::source::{Answer, Reading, named};
 use super::{fresh, loose};
 use crate::api::{DaemonApp, Part};
+use crate::lifecycle::later;
 use crate::places::{Places, atomic_write};
 use crate::seam::reach::{Clock, SystemClock};
 
@@ -124,9 +125,7 @@ impl Releases {
 /// Whether a release is newer than the one running. A source tree says `0.0.0`, and is behind
 /// none.
 fn is_newer(latest: &str, running: &str) -> bool {
-    let read = |said: &str| Version::from_str(said).ok();
-    running != "0.0.0"
-        && matches!((read(latest), read(running)), (Some(latest), Some(running)) if latest > running)
+    running != "0.0.0" && later(latest, running)
 }
 
 #[cfg(test)]

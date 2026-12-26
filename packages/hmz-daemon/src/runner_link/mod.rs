@@ -54,6 +54,7 @@ use tokio::net::UnixStream;
 
 use crate::host::{Host, answered};
 use crate::hosts::CLOSED;
+use crate::places::reached;
 use crate::rpc::PROTOCOL_VERSION;
 use told::told;
 
@@ -238,7 +239,8 @@ impl Link {
 
     /// Dials once: refused with what to write down, or None where no daemon answered.
     async fn dials(&self, carrier: &Arc<Carrier>) -> Result<Peer, Option<String>> {
-        let stream = UnixStream::connect(&self.sock).await.map_err(|_| None)?;
+        let sock = reached(&self.sock).map_err(|_| None)?;
+        let stream = UnixStream::connect(&sock.at).await.map_err(|_| None)?;
         let own = nix::unistd::getuid().as_raw();
         if !stream.peer_cred().is_ok_and(|one| one.uid() == own) {
             return Err(Some(

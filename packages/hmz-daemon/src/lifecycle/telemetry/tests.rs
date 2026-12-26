@@ -609,6 +609,7 @@ impl hmz_wire::peer::Serve for Hears {
 async fn a_runner_a_panic_ends_is_held_and_unreachable_until_it_is_gone() {
     let root = tempfile::tempdir().unwrap();
     let places = Places::under(root.path());
+    std::fs::create_dir(places.machine.parent().unwrap()).unwrap();
     places.ensure_dirs().unwrap();
     std::fs::write(places.settings_toml(), "enable_sentry = true\n").unwrap();
     std::fs::write(places.prices_json(), "{}").unwrap();

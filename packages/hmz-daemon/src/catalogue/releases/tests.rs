@@ -97,6 +97,22 @@ fn newer_is_only_a_release_past_the_running_one() {
     }
 }
 
+/// openrpc.json `session.hello`, `newer`; releases.schema.json.
+#[tokio::test]
+async fn a_newer_release_is_the_one_kept_where_it_is_later() {
+    let kept = kept();
+    let at = kept.releases.places.releases_json();
+    for (said, newer) in [
+        (r#"{"latest": "1.3.0"}"#, "1.3.0"),
+        (r#"{"latest": "0.2.0"}"#, ""),
+        ("", ""),
+        ("[]", ""),
+    ] {
+        std::fs::write(&at, said).unwrap();
+        assert_eq!(kept.releases.newer(false).await, newer, "{said}");
+    }
+}
+
 /// Every hello that asks waits on the one asking, and for five seconds at most.
 #[tokio::test]
 async fn it_is_learned_once_for_the_life_of_the_daemon() {
