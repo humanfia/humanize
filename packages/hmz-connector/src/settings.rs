@@ -13,21 +13,38 @@ use crate::paths;
 #[derive(Deserialize, Default)]
 struct SettingsFile {
     #[serde(default)]
-    ice_servers: Vec<IceServer>,
+    ice_servers: Vec<toml::Value>,
 }
 
 /// Reads `ice_servers` from `settings.toml`, returning an empty list if absent or malformed.
 pub fn read_ice_servers() -> Vec<IceServer> {
-    read_ice_servers_from(&paths::settings_path()).unwrap_or_default()
+    read_ice_servers_from(&paths::settings_path())
 }
 
-/// The `ice_servers` of a settings file, an empty list where there is no file, or None where it
-/// cannot be read.
-fn read_ice_servers_from(path: &Path) -> Option<Vec<IceServer>> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => Some(parsed(text)?.ice_servers),
-        Err(why) => (why.kind() == ErrorKind::NotFound).then(Vec::new),
+/// The `ice_servers` of a settings file: none where there is no file or it cannot be read, and
+/// without each that is none. What is wrong is said, but not what is there: it may be a credential.
+fn read_ice_servers_from(path: &Path) -> Vec<IceServer> {
+    let at = path.display();
+    let said = match std::fs::read_to_string(path) {
+        Ok(text) => parsed(text).map(|said| said.ice_servers),
+        Err(why) if why.kind() == ErrorKind::NotFound => return Vec::new(),
+        Err(_) => None,
+    };
+    let Some(said) = said else {
+        tracing::warn!("{at} cannot be read: no server of its ice_servers is used");
+        return Vec::new();
+    };
+    let mut servers = Vec::with_capacity(said.len());
+    for (one, server) in said.into_iter().enumerate() {
+        match server.try_into() {
+            Ok(server) => servers.push(server),
+            Err(_) => tracing::warn!(
+                "{at}: number {} of its ice_servers is none, and is passed over",
+                one + 1
+            ),
+        }
     }
+    servers
 }
 
 /// Reads a settings file, each whole number `toml` has no room for as 0, and each float without
@@ -79,26 +96,22 @@ impl Ice {
     pub fn new(path: PathBuf) -> Self {
         Self {
             stamp: stamp(&path),
-            servers: read_ice_servers_from(&path).unwrap_or_default(),
+            servers: read_ice_servers_from(&path),
             path,
         }
     }
 
-    /// Reads the file again where it has changed, and whether it names other servers now. One that
-    /// cannot be read leaves those there were.
+    /// Reads the file again where it has changed, and whether it names other servers now.
     pub fn is_changed(&mut self) -> bool {
         let now = stamp(&self.path);
         if now == self.stamp {
             return false;
         }
         self.stamp = now;
-        match read_ice_servers_from(&self.path) {
-            Some(servers) if servers != self.servers => {
-                self.servers = servers;
-                true
-            }
-            _ => false,
-        }
+        let servers = read_ice_servers_from(&self.path);
+        let is_other = servers != self.servers;
+        self.servers = servers;
+        is_other
     }
 }
 
@@ -137,29 +150,42 @@ mod tests {
                  said = \"= 9223372036854775808\"\nseed = {seed}\n\n{TURN}"
             );
             std::fs::write(&at, &text).unwrap();
-            let read = read_ice_servers_from(&at).unwrap_or_else(|| panic!("{seed}"));
-            assert_eq!(read.len(), 1, "{seed}");
+            assert_eq!(read_ice_servers_from(&at).len(), 1, "{seed}");
         }
     }
 
-    /// hmz-connector.1.scd: "Provides ... ice_servers settings": a file nobody can read, as one half
-    /// written, says nothing of them, and those it named last stand.
+    /// What is in use does not depend on when the program started: a file nobody can read names no
+    /// server, as it changes too, so that one taken out of use does not go on being used.
     #[test]
-    fn a_file_that_cannot_be_read_keeps_the_servers_there_were() {
+    fn a_file_that_cannot_be_read_names_no_server() {
         let dir = tempfile::tempdir().unwrap();
         let at = dir.path().join("settings.toml");
-        std::fs::write(&at, TURN).unwrap();
-        let mut ice = Ice::new(at.clone());
-        assert_eq!(ice.servers.len(), 1);
-        assert!(!ice.is_changed());
-        for broken in ["[[ice_servers]\n", "a = 12345678901234567890x\n", "a = \n"] {
+        for broken in [
+            "[[ice_servers]\n",
+            "a = 12345678901234567890x\n",
+            "a = \n",
+            "ice_servers = 1\n",
+        ] {
+            std::fs::write(&at, TURN).unwrap();
+            let mut ice = Ice::new(at.clone());
+            assert_eq!(ice.servers.len(), 1);
+            assert!(!ice.is_changed());
             std::fs::write(at.with_extension("new"), broken).unwrap();
             std::fs::rename(at.with_extension("new"), &at).unwrap();
-            assert!(!ice.is_changed(), "{broken}");
-            assert_eq!(ice.servers.len(), 1, "{broken}");
+            assert!(ice.is_changed(), "{broken}");
+            assert!(ice.servers.is_empty(), "{broken}");
+            assert!(Ice::new(at.clone()).servers.is_empty(), "{broken}");
         }
-        std::fs::remove_file(&at).unwrap();
-        assert!(ice.is_changed());
-        assert!(ice.servers.is_empty());
+    }
+
+    #[test]
+    fn a_server_that_is_none_hides_no_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path().join("settings.toml");
+        let odd = "[[ice_servers]]\nurls = \"turn:odd.test\"\ncredentialType = \"password\"\n";
+        std::fs::write(&at, format!("{odd}{TURN}{odd}")).unwrap();
+        let read = read_ice_servers_from(&at);
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].urls, ["turn:turn.example.org"]);
     }
 }
