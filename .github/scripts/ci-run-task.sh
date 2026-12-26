@@ -249,6 +249,8 @@ task_pkg_daemon() {
   # The golden records were made where bubblewrap works: without it a permission that Landlock
   # alone cannot hold is refused, as Python's daemon refuses it too.
   ensure_linux_userns_open
+  # They run the `coganchor` beside the daemon, whichever build of it is there.
+  [[ -x target/debug/coganchor ]] || cargo build --locked -p coganchor
   cargo test --locked --no-fail-fast -p hmz-wire -p hmz-daemon
   if [[ "${GITHUB_ACTIONS:-}" == true && -x /usr/bin/rg ]]; then
     searches_without_rg

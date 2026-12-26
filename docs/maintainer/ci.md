@@ -10,14 +10,14 @@ Two standalone workflows run the repository's checks, sharing one atomic task ex
 
 | Workflow | Runs on | Topology & scope |
 | --- | --- | --- |
-| `pr-check.yml` | pull request `opened`, `synchronize`, `reopened`, `edited` | 3 stages on `ubuntu-latest` alone: `dispatch` (Conventional Commit PR title check + path filters + optional musl debug-bin cache warm) → single unified 1-to-1 `run` matrix (`static`, `docs`, matched `hmz-*`, matched `integration/*`) → **`merge-ready`** (the one check that gates a merge) |
+| `pr-check.yml` | pull request `opened`, `synchronize`, `reopened`, `edited` | 3 stages on `ubuntu-latest` alone: `dispatch` (Conventional Commit PR title check + path filters) → every matched check 1-to-1 (`static`, `docs`, matched `hmz-*`, matched `integration/*`), in `run` or, after `debug-bins` has warmed the musl debug-bin cache, in `run-built` → **`merge-ready`** (the one check that gates a merge) |
 | `full-check.yml` | every night on `main`; on every push to `release/*`; by hand on any branch; via `workflow_call` from `publish.yml` | 3 stages across all platforms: `dispatch` → `run` across 4 runtimes (`ubuntu-0`, `ubuntu-1` on `ubuntu-latest`, `macos-0` on self-hosted `hmz-macos`, `windows-0` on `windows-latest`) without early-stop → `analyze` (aggregates JSON artifacts, writes step summary, manages `main is red` issue on `main`, and sets the final status) |
 | `publish.yml` | a maintainer's dispatch of a release, with its version, on `release/X.Y` | plans the release, calls `full-check.yml` (`post_issue: false`) on the commit released, and only then builds and publishes ([Releasing](releasing.md)) |
 
 ## `pr-check.yml` (pull requests, `ubuntu-latest` only)
 
 `pr-check.yml` is completely self-contained and never merges packages or topics. `dispatch` emits
-one flat `run` matrix containing every matched item 1-to-1:
+every matched item 1-to-1, each a check of the name below:
 
 | Task | Runs | Selected when the change touched |
 | --- | --- | --- |
@@ -32,14 +32,19 @@ one flat `run` matrix containing every matched item 1-to-1:
 | `hmz-drivers` | `hmz-drivers` unit and package-integration tests | `packages/hmz-drivers/`, its runtime dependencies, or the daemon's crates |
 | `integration/core`, `integration/daemon`, `integration/tui`, `integration/web`, `integration/anchor`, `integration/agents`, `integration/reach` | cross-package integration tests under `tests/integration/test_<topic>_*.py` (1 job per topic) | what that topic's tests import, or `.github/scripts/build-coganchor-debug.sh` |
 
-When any selected entry needs the static musl debug `coganchor`, `hmz-connector` and `hmz-daemon`,
-`dispatch` checks their cache inline: Python/JS/docs PRs hit `main`'s cache in seconds, while
-Rust-touching PRs build the binaries once in `dispatch` so downstream matrix jobs restore them
-without compiling Rust in parallel.
+Those that run the static musl debug `coganchor`, `hmz-connector` and `hmz-daemon` (every
+`integration/*`, and the integration tests of `hmz-coganchor` and `hmz-drivers`) are in the matrix of
+`run-built`, which waits for the job `debug-bins`: Python/JS/docs PRs hit `main`'s cache in seconds,
+while Rust-touching PRs build the binaries there once, and the checks restore them without compiling
+Rust in parallel. Every other check is in the matrix of `run` and starts as soon as `dispatch` has
+ended, `hmz-daemon` among them: its tests run a `coganchor` it builds itself. Both jobs are one
+definition of steps. Where no check needs the binaries, `debug-bins` and `run-built` are skipped, and
+`merge-ready` passes; it fails where they are skipped for any other reason.
 
 `pyproject.toml`, any `packages/hmz*/pyproject.toml`, `uv.lock`, `tests/support/homes.py`,
 `tests/support/integration.py`, or root `conftest.py` run every package and topic. A change to
-`pr-check.yml` runs every check only if `.env`, `.permissions`, `.on`, or `.jobs.run` changed;
+`pr-check.yml` runs every check only if `.env`, `.permissions`, `.on`, or a job between `dispatch`
+and `merge-ready` changed;
 editing filters runs only `integration/core` (where `tests/integration/test_core_ci_filters.py` verifies
 every filter against test imports). A change to `.github/scripts/ci-run-task.sh` or a pull request
 touching 3,000+ files runs all PR checks. `dispatch` fails if any suite lacks a filter or any
@@ -106,7 +111,7 @@ built from, and a run that hits a cache writes nothing:
 | pre-commit's hooks | `.pre-commit-config.yaml` |
 | the npm package pyright fetches | `uv.lock` |
 | the npm packages that validate `protocol/` | their versions, in `env` (`REDOCLY`, `ASYNCAPI`) |
-| the debug `coganchor`, `hmz-connector` and `hmz-daemon` the Linux integration tests run | the system, the workspace's Cargo files and the crates' sources; `dispatch` warms them once on miss before matrix jobs restore them |
+| the debug `coganchor`, `hmz-connector` and `hmz-daemon` the Linux integration tests run | the system, the workspace's Cargo files and the crates' sources; `debug-bins` (in `full-check.yml`, `dispatch`) warms them once on miss before matrix jobs restore them |
 | Rust's `target/` (`rust-cache`) | the workspace's lockfile and the toolchain |
 | all 5 Landlock kernels | the kernel versions, `ci/kernel.config` and `ci/landlock-kernel-matrix.sh` |
 | pnpm's store | the workspace's `pnpm-lock.yaml` |
