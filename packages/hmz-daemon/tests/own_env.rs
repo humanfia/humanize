@@ -85,7 +85,9 @@ impl Home {
         spec["envs"] = json!(envs);
         std::fs::write(at.join("spec.json"), spec.to_string()).unwrap();
         std::fs::write(at.join("places"), "").unwrap();
-        let _ = std::fs::remove_file(at.join("placed.json"));
+        for one in ["placed.json", "calls.json", "called.json"] {
+            let _ = std::fs::remove_file(at.join(one));
+        }
         let all = start.as_object_mut().unwrap();
         all.extend(given.as_object().unwrap().clone());
         start
@@ -358,6 +360,93 @@ fn req_envdrv_008_a_package_of_python_that_does_not_say_is_taken_where_it_is_nam
     home.says("flow_env", &role("flow_env", true, &wants));
     let checked = home.checks(&start);
     assert!(checked["error"].is_null(), "{checked}");
+    leaves(&home.env, &mut home.client);
+}
+
+/// REQ-DAEMON-011, INV-FLOW-005, REQ-FLOW-021: a flow that is called is held to the machine mixins
+/// it declares as one that is started is, wherever it comes to be: nothing of it begins where the
+/// driver does not serve them.
+#[test]
+fn inv_flow_005_a_flow_called_is_held_to_its_machine_mixins() {
+    let mut home = Home::new();
+    let at = home.directory("there").display().to_string();
+    let own = [
+        role("full", false, &json!({})),
+        role("none", false, &json!({})),
+    ];
+    let envs = json!({"full": format!("double{at}"), "none": format!("bare{at}")});
+    let wants = json!({"capabilities": ["ImageEnvMixin"]});
+    let itself = role("flow_env", true, &wants);
+    let docs = [role("docs", true, &wants)];
+    let called = |flow_env: Option<&Value>, envs: &[Value], given: &Value| {
+        let mut flow = json!({
+            "ref": "called:main", "name": "main", "description": "", "hidden": false,
+            "resumable": false, "at": "/x", "params": {}, "agents": [], "envs": envs, "pools": [],
+        });
+        if let Some(role) = flow_env {
+            flow["flow_env"] = role.clone();
+        }
+        let mut call = json!({ "flow": flow });
+        let all = call.as_object_mut().unwrap();
+        all.extend(given.as_object().unwrap().clone());
+        call
+    };
+    let (full, none) = (json!({"flow_env": "full"}), json!({"flow_env": "none"}));
+    let nothing = json!({});
+    // Each call, and the role it is refused for: where the caller is itself on what serves none.
+    let calls = [
+        (called(Some(&itself), &[], &nothing), Some("flow_env")),
+        (called(None, &docs, &nothing), Some("docs")),
+        (called(Some(&itself), &[], &none), Some("flow_env")),
+        (called(None, &docs, &none), Some("docs")),
+        (
+            called(None, &docs, &json!({"envs": {"docs": "none"}})),
+            Some("docs"),
+        ),
+        (called(Some(&itself), &docs, &full), None),
+        (
+            called(None, &docs, &json!({"envs": {"docs": "full"}})),
+            None,
+        ),
+        (called(None, &[role("docs", true, &nothing)], &none), None),
+    ];
+    let here = |role: Option<&'static str>, at: usize| role.filter(|_| at > 1);
+    for (put, is_bare) in [
+        (json!({"flow_env": format!("bare{at}")}), true),
+        (nothing.clone(), false),
+    ] {
+        let mut given = json!({ "envs": envs });
+        let all = given.as_object_mut().unwrap();
+        all.extend(put.as_object().unwrap().clone());
+        let start = home.flow(&own, &given);
+        let all: Vec<&Value> = calls.iter().map(|one| &one.0).collect();
+        std::fs::write(home.at().join("calls.json"), json!(all).to_string()).unwrap();
+        let (ended, _) = home.ends(start);
+        assert_eq!(ended["how"], "done", "{ended}");
+        let heard = std::fs::read_to_string(home.at().join("called.json")).unwrap();
+        let heard: Vec<Value> = serde_json::from_str(&heard).unwrap();
+        assert_eq!(heard.len(), calls.len());
+        for (number, (said, (call, refused))) in heard.iter().zip(&calls).enumerate() {
+            // This machine serves all there is of one.
+            let refused = if is_bare {
+                *refused
+            } else {
+                here(*refused, number)
+            };
+            let error = &said["error"];
+            let Some(role) = refused else {
+                assert!(error.is_null(), "{number}: {call}: {error}");
+                continue;
+            };
+            assert_eq!(
+                error["data"]["kind"], "CapabilityMissing",
+                "{number}: {said}"
+            );
+            let why = error["message"].as_str().unwrap();
+            let names = ["called:main", role, "ImageEnvMixin", "bare"];
+            assert!(names.iter().all(|one| why.contains(one)), "{number}: {why}");
+        }
+    }
     leaves(&home.env, &mut home.client);
 }
 

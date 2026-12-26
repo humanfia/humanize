@@ -8,6 +8,7 @@ use hmz_wire::pyjson::quoted;
 use super::failing::failure;
 use super::mixins::{self, Granted, lacking};
 use super::permission;
+use crate::plugins::Serves;
 use crate::seam::Failure;
 use crate::seam::agent::AgentDriver;
 use crate::seam::env::EnvDriver;
@@ -142,6 +143,21 @@ pub fn serves(canonical: &str, role: &EnvRole, driver: &dyn EnvDriver) -> Result
     };
     let (name, given) = (quoted(&role.name), driver.spelled());
     let why = format!("{canonical}: {name} needs {names}, which {given} does not support{why}");
+    Err(failure(ErrorKind::CapabilityMissing, why))
+}
+
+/// Refuses a driver whose package says it does not serve a machine mixin a role declares.
+pub fn serves_of_a_machine(
+    canonical: &str,
+    role: &EnvRole,
+    driver: &dyn EnvDriver,
+    package: &Serves,
+) -> Result<(), Failure> {
+    let Some(names) = package.lacks(&role.capabilities) else {
+        return Ok(());
+    };
+    let (name, given) = (quoted(&role.name), driver.spelled());
+    let why = format!("{canonical}: {name} needs {names}, which {given} does not support");
     Err(failure(ErrorKind::CapabilityMissing, why))
 }
 

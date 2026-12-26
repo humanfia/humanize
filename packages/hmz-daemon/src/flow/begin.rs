@@ -20,6 +20,7 @@ use super::roles::{self, Grant, agent_fills, env_fills, meets, outworlder_fills,
 use super::sessions::Line;
 use super::skills::{Brought, brought};
 use super::tree::{Call, DEPTH, Flow, Live, Writes};
+use crate::plugins::is_of_a_machine;
 use crate::seam::Failure;
 use crate::seam::agent::AgentDriver;
 use crate::session::lock;
@@ -70,6 +71,7 @@ impl Epic {
         };
         if let (Some(role), Some(at)) = (&spec.flow_env, &flow_env) {
             serves(canonical, role, &*at.place.driver)?;
+            self.serves_of_a_machine(canonical, role, at).await?;
             meets(canonical, role, &*at.place.driver)?;
         }
         let mut agents = Vec::new();
@@ -83,6 +85,7 @@ impl Epic {
         for role in &spec.envs {
             let given = said.envs.get(&role.name);
             if let Some(view) = self.places(canonical, role, given, flow_env.as_ref())? {
+                self.serves_of_a_machine(canonical, role, &view).await?;
                 envs.push((role.name.clone(), view));
             }
         }
@@ -174,6 +177,24 @@ impl Epic {
                 })
                 .collect(),
             default_env: self.hands_env(&default, &call),
+        })
+    }
+
+    /// Refuses an environment whose driver does not serve a machine mixin a role declares, which
+    /// its package says of it.
+    async fn serves_of_a_machine(
+        &self,
+        canonical: &str,
+        role: &EnvRole,
+        at: &View,
+    ) -> Result<(), Failure> {
+        if !role.capabilities.iter().any(|one| is_of_a_machine(one)) {
+            return Ok(());
+        }
+        let driver = &*at.place.driver;
+        let package = self.installed.serves(driver.driver()).await;
+        package.map_or(Ok(()), |package| {
+            roles::serves_of_a_machine(canonical, role, driver, &package)
         })
     }
 
