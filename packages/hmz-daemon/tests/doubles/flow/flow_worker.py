@@ -4,8 +4,8 @@
 - `params.json`: its `flow.params`, or `{"refused": [...]}`, the errors of a `ParamsError`.
 
 A task is what to do: `return`, `raise`, `fail`, `print`, which writes to its standard error
-too, or `wait` until it is given up, once `waiting` is there. Its agent `worker` is told
-`echo <task>` first: its answer is the value.
+too, or `wait` until it is given up, once `waiting` is there; `catch` waits so too, and returns
+as it is given up. Its agent `worker` is told `echo <task>` first: its answer is the value.
 
 Every call it takes is kept in `heard.jsonl`, and each time it starts its pid in `workers`.
 Where these are there, as when its flow is imported or once it is told to stop:
@@ -112,8 +112,8 @@ def main() -> None:
         if (HERE / "keeps").exists():
             asked = {"call": call["call"], "session": session}
             kept.write_text(json.dumps(asks("session.keep", asked)))
-        if run["task"] == "wait":
-            (HERE / "waiting").touch()
+        if run["task"] in ("wait", "catch"):
+            (HERE / "waiting").write_text(run["task"])
             return {}
         if run["task"] == "print":
             os.write(1, b"said\n")
@@ -149,7 +149,14 @@ def main() -> None:
                         "data": data,
                     }
                 }
+                if (HERE / "waiting").read_text() == "catch":
+                    said = {"result": {"value": "caught"}}
                 whose = running
+            elif one["method"] == "call.expire" and running:
+                data = {"kind": "DurationExceeded"}
+                why = one["params"]["message"]
+                said = {"error": {"code": 409, "message": why, "data": data}}
+                whose, running = running, None
             elif "id" in one:
                 whose = one["id"]
                 said = answered(one["method"], one["params"])

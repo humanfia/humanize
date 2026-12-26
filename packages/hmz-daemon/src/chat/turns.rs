@@ -12,10 +12,10 @@ use tokio::sync::MutexGuard;
 use tokio_util::sync::CancellationToken;
 
 use super::changing::KEPT_NOUS;
-use super::losing::{restarted, went};
+use super::losing::{Opened, restarted, went};
 use super::shifting::runs_at;
 use super::talk::{Chat, State};
-use super::telling::{Telling, fails};
+use super::telling::fails;
 use super::titling::{self, Untitled};
 use super::{ASSISTANT, Kind, canonical, preferred, remember, resolve, runs, shell};
 use crate::epic::{Had, SESSIONS, read_chat, where_kept};
@@ -138,11 +138,13 @@ impl Chat {
             carry_on: kept,
             sessions: record.path().join(SESSIONS),
             memory: None,
-            watch: Arc::new(Telling(told)),
+            watch: told,
             record,
         };
-        let session = driver.open(opening).await?;
+        let mut opened = Opened(Some(driver.open(opening).await?));
+        let session = opened.0.clone().expect("just opened");
         let natives = session.natives().await;
+        opened.0 = None;
         let mut state = lock(&self.state);
         state.session = Some(session.clone());
         state.natives = natives;

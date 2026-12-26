@@ -5,6 +5,7 @@ use std::time::Duration;
 use hmz_wire::flow::ErrorKind;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
+use super::checked::Checked;
 use super::failing::failure;
 use crate::api::{DaemonApp, Part};
 use crate::going::{Going, Held};
@@ -15,6 +16,8 @@ use crate::seam::Failure;
 pub struct Workers {
     there: Going,
     over: CancellationToken,
+    /// What those that are gone said of a flow whose epic may start next.
+    pub checked: Checked,
 }
 
 impl Part for Workers {

@@ -33,11 +33,9 @@ pub fn starts(command: &mut Command) -> io::Result<(Child, Option<Own>)> {
 
 /// What the programs of the run this process holds are started from.
 pub fn roots() -> Roots {
-    let me = std::process::id() as i32;
     Roots {
-        ours: std::iter::once(me)
-            .chain(lock(&OWN).iter().copied())
-            .collect(),
+        ours: vec![std::process::id() as i32],
+        started: lock(&OWN).iter().copied().collect(),
         turns: Vec::new(),
     }
 }

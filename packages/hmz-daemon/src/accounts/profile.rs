@@ -178,5 +178,6 @@ pub fn added(name: &str) -> DriverInfo {
         install: None,
         traces: false,
         skills: false,
+        counts: None,
     }
 }

@@ -311,7 +311,19 @@ task_runtime_macos_rust() {
   cargo build --locked -p coganchor -p hmz-connector -p hmz-daemon
   cargo fmt --check -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon
   cargo clippy --locked -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon --all-targets -- -D warnings
-  cargo test --locked --no-fail-fast -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon
+  (
+    # The runner is a machine somebody uses: no test finds their home, their keychain or a daemon
+    # of theirs. In /private/tmp, for the length of a socket's path and as no link leads there.
+    export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+    home="$(mktemp -d /private/tmp/hmz.XXXXXX)"
+    trap 'rm -rf "$home"' EXIT
+    mkdir -m 700 "$home/run" "$home/tmp"
+    export HOME="$home" XDG_RUNTIME_DIR="$home/run" TMPDIR="$home/tmp"
+    # The doubles are written for the project's Python, which that of macOS is too old for.
+    export PATH="$PWD/.venv/bin:$PATH"
+    unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME CLAUDE_CONFIG_DIR
+    cargo test --locked --no-fail-fast -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon
+  )
 }
 
 task_runtime_macos_desktop() {

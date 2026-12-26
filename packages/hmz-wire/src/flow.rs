@@ -123,7 +123,7 @@ macro_rules! read_unless {
 }
 
 read_unless!(is_object: ErrorKind Mode Preset Access Hook DriverType EnvMixin);
-read_unless!(is_object: Pool Destroyed NotFinite Version);
+read_unless!(is_object: Pool Destroyed NotFinite Version Cause);
 read_unless!(is_array: ErrorData Refused Nothing Blob BlobName Permission);
 read_unless!(is_array: Grant Budget Graceful Usage Amounts Tool AgentRole);
 read_unless!(is_array: EnvRole PoolRole FlowSpec AgentHandle OutworlderHandle);
@@ -1348,6 +1348,24 @@ pub struct CallEndParams {
     pub call: Id,
     /// Whether it returned.
     pub ok: bool,
+    /// What one that did not ended by.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub cause: Option<Cause>,
+}
+
+/// What a called flow that did not return ended by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(remote = "Self", rename_all = "kebab-case")]
+pub enum Cause {
+    /// A `BudgetExceeded`.
+    Spent,
+    /// Its caller gave it up.
+    Cancelled,
+    Raised,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

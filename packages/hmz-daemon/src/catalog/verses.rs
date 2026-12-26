@@ -9,6 +9,7 @@ use super::Catalog;
 use super::archive::opened;
 use super::download::download;
 use super::git;
+use super::index::tags;
 use super::installing::STALE;
 use super::manifest::{FILE, Flowverse as Described, Manifest, read, reason};
 use super::names::{LOCAL, MINE, OFFICIAL, USER, check_name, is_name, plain, quoted, tilded};
@@ -316,6 +317,11 @@ impl Catalog {
 
     /// Takes what a flowverse's source says now. What is installed out of it stays as it is.
     pub fn fetch(&self, name: &str) -> Result<Flowverse, String> {
+        self.takes(name, |tags| drop(fs::remove_file(tags)))
+    }
+
+    /// Fetches a flowverse, then has `renews` see to what is kept of the tags its refs name.
+    fn takes(&self, name: &str, renews: impl Fn(&Path)) -> Result<Flowverse, String> {
         let _turn = Turn::at(&self.kept(name))?;
         let Some(one) = self.flowverse(name) else {
             return Err(format!("no flowverse called {}", quoted(name)));
@@ -329,7 +335,7 @@ impl Catalog {
             return Err(format!("{name} is {why}; there is nothing to fetch"));
         }
         self.fetched(&one)?;
-        let _ = fs::remove_file(self.kept(name).join(TAGS));
+        renews(&self.kept(name).join(TAGS));
         Ok(self.flowverse(name).unwrap_or(one))
     }
 
@@ -345,12 +351,15 @@ impl Catalog {
         }
     }
 
-    /// Fetches every flowverse, but for one whose clone somebody wrote into; one that
-    /// cannot be reached stays as it is.
+    /// Fetches every flowverse, but for one whose clone somebody changed, which nobody asked to
+    /// have taken back. One that cannot be reached stays as it is, and so does what was known of
+    /// the repositories its refs name.
     pub fn fetch_every(&self) {
-        let every = self.flowverses().into_iter();
-        for one in every.filter(|one| one.source.is_some() && !one.is_edited()) {
-            let _ = self.fetch(&one.name);
+        for one in self.flowverses() {
+            let changed = one.fetched && one.kind() == "git" && !git::is_untouched(&one.at);
+            if one.source.is_some() && !changed {
+                let _ = self.takes(&one.name, tags::renews);
+            }
         }
     }
 

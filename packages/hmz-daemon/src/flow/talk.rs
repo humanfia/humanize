@@ -60,6 +60,8 @@ struct Asked {
     method: &'static str,
     /// Whoever waits for the answer; None once they gave the call up.
     answers: Option<oneshot::Sender<Result<Value, Fault>>>,
+    /// Told to give it up: told so again, it would give up what it does to end.
+    cancelled: bool,
 }
 
 #[derive(Default)]
@@ -191,7 +193,12 @@ impl Talk {
             if !self.is_over() {
                 let method = call.method();
                 let answers = Some(answers);
-                state.asked.insert(id.clone(), Asked { method, answers });
+                let asked = Asked {
+                    method,
+                    answers,
+                    cancelled: false,
+                };
+                state.asked.insert(id.clone(), asked);
             }
             id
         };
@@ -271,8 +278,17 @@ impl Talk {
         }
     }
 
-    /// Asks for a call to be given up, whose answer goes on being waited for.
+    /// Asks for a call to be given up, whose answer goes on being waited for. Only the first
+    /// time is the worker told, and never of one it answered.
     pub fn cancels(&self, id: &str) {
+        let first = {
+            let mut state = lock(&self.state);
+            let asked = state.asked.get_mut(id);
+            asked.is_some_and(|one| !std::mem::replace(&mut one.cancelled, true))
+        };
+        if !first {
+            return;
+        }
         let id = RequestId::Text(id.to_owned());
         self.tells(WorkerCall::RpcCancel(RpcCancelParams { id }));
     }

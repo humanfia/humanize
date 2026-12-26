@@ -463,3 +463,49 @@ async fn those_that_hang_keep_no_other_from_being_loaded() {
     assert_eq!((one.unwrap(), two.unwrap()), (None, None));
     assert!(good.unwrap().is_some());
 }
+
+/// REQ-DAEMON-016: a pool that is closed waits for no driver that is slow to say hello, and starts
+/// none after.
+#[tokio::test]
+async fn a_pool_that_closes_gives_up_one_that_starts() {
+    let root = tempfile::tempdir().unwrap();
+    let mut one = harness(root.path(), r#"{"driver.hello": {"hang": 1}}"#);
+    let pid = lasting(
+        root.path(),
+        &mut one.manifest.exec.as_mut().unwrap().command,
+    );
+    let pool = pool(None);
+    let (asked, ()) = tokio::join!(pool.using(&one), async {
+        until("it was not started", async || pid.exists()).await;
+        let closes = tokio::time::timeout(Duration::from_secs(10), pool.close());
+        closes.await.expect("it waits for the driver");
+    });
+    assert_eq!(asked.err().unwrap().kind, "Cancelled");
+    until("it was left running", async || is_gone(&pid)).await;
+    std::fs::remove_file(&pid).unwrap();
+    assert!(pool.using(&one).await.is_err());
+    assert!(!pid.exists());
+}
+
+/// REQ-DAEMON-016: a pool that rests ends what nobody uses, and the rest once nobody does; one
+/// used anew is kept again.
+#[tokio::test]
+async fn a_pool_that_rests_keeps_what_is_used() {
+    let root = tempfile::tempdir().unwrap();
+    let one = harness(root.path(), "{}");
+    let pool = pool(None);
+    drop(pool.using(&one).await.unwrap());
+    let slot = lock(&pool.0.held)[root.path()].clone();
+    let is_kept = async || slot.process.lock().await.is_some();
+    pool.rests();
+    until("one nobody uses is kept", async || !is_kept().await).await;
+    let used = pool.using(&one).await.unwrap();
+    pool.rests();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(is_kept().await && !used.is_closed());
+    drop(used);
+    until("one used no more is kept", async || !is_kept().await).await;
+    drop(pool.using(&one).await.unwrap());
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(is_kept().await, "it goes on resting");
+}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from typing import TYPE_CHECKING, Any
 
@@ -13,6 +14,8 @@ from . import case
 from .chat import AGENT, ended, listens, waits, written
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sides import Session, Side
 
 #: A harness of the tests' own, which bubblewrap holds, as it does every one that she runs on.
@@ -62,14 +65,55 @@ def scripted(on: Side) -> None:
     on.program("scripted", "")
 
 
+def settled(on: Side) -> None:
+    """Has what both hosts do for this harness, each its own way, read the same.
+
+    Python has it in a process of its own: it keeps its sessions where that says, and calls her
+    tools itself, so that it is told of one that fails without what kind of failure that is. One
+    that asks for them over their server, as every other does, is told it by either.
+    """
+    for one in on.kept:
+        told = one.get("told", {})
+        match told.get("text", "").partition(": "):
+            case ("failed", _, why):
+                told["text"] = f"failed: {_failure(why)}"
+            case ("said", _, said) if said.startswith("{"):
+                told["text"] = {"said": json.loads(said)}
+    if on.side == "rust":
+        return
+    own = str(on.home / ".scripted")
+    kept: dict[str, Path] = {}
+    for record in (on.data / "hmz/chats").glob("*/*/chat.jsonl"):
+        text = record.read_text()
+        for line in map(json.loads, text.splitlines()):
+            if line["event"] == "opened" and line["where"] == own:
+                kept[line["agent"]] = record.parent / "sessions/scripted"
+        record.write_text(text.replace(json.dumps(own), '"sessions/scripted"'))
+    for one in on.kept:
+        told = one.get("told", {})
+        if told.get("kept") == own:
+            told["kept"] = str(kept[told["agent"]])
+
+
+def _failure(why: str) -> str:
+    """What a tool failed with, a call that is not as its schema says being told in one line."""
+    kind, found, rest = why.partition(": ")
+    if found and kind in {"Refused", "ValidationError"}:
+        return rest
+    wrong = re.findall(r"(?m)^(\S+)\n  (.*?) \[type=", why)
+    return "; ".join(f"{at}: {what}" for at, what in wrong) or why
+
+
 def reached(on: Side, preset: str, **scope: Any) -> None:
     """A conversation of a scope: what its tools reach, as she is told it, and what they do not."""
     scripted(on)
     other = on.root / "other"
     other.mkdir()
     done = {"event": "ended", "at": "2026-01-02T00:01:00.000Z", "how": "done"}
-    Record(on, OURS, began(on), done)
-    Record(on, THEIRS, began(on, workspace=str(other)), done, where=str(other))
+    of = [{**began(on)["agents"][0], "name": "Builder1"}]
+    Record(on, OURS, began(on, agents=of), done)
+    there = began(on, agents=of, workspace=str(other))
+    Record(on, THEIRS, there, done, where=str(other))
     written(on, CHAT, "Fix the build")
     client = on.start()
     given = {"nous": NOUS, "preset": preset, **scope}
@@ -100,6 +144,10 @@ def reached(on: Side, preset: str, **scope: Any) -> None:
         ("no.such", {}),
     ]
     says(client, at, [{"method": one, "params": of} for one, of in asked])
+    for one in client.call("hosts.list")["held"]:
+        if one["workspace"] == str(other):
+            follows(on, client, one["slot"], other)
+    remembered(on, client, at)
     client.call("aichan.list")
     client.call("chat.list")
     client.call("chat.say", **at, text="")
@@ -107,6 +155,43 @@ def reached(on: Side, preset: str, **scope: Any) -> None:
     client.call("aichan.forget", id=made["id"])
     client.call("aichan.list")
     client.call("chat.list")
+    settled(on)
+
+
+def follows(on: Side, client: Session, slot: str, workspace: Path) -> None:
+    """Attaches to the chat she started until it waits, its agent given a name of its own.
+
+    It is drawn by chance from a few dozen, and may be hers.
+    """
+    told = len(on.kept)
+    client.call("epic.attach", workspace=str(workspace), slot=slot)
+    client.until(listens)
+    sub = on.kept[-1]["sub"]
+    client.call("hosts.stop", workspace=str(workspace), slot=slot)
+    client.until(lambda one: one["type"] == "gone")
+    name = next(
+        one["told"]["agent"]
+        for one in on.kept[told:]
+        if one.get("sub") == sub and one["told"]["type"] == "opened"
+    )
+    for at in range(told, len(on.kept)):
+        if on.kept[at].get("sub") == sub:
+            on.kept[at] = json.loads(json.dumps(on.kept[at]).replace(name, "Another1"))
+    kept = re.sub(r"[^a-zA-Z0-9]", "-", str(workspace))
+    for record in (on.data / "hmz/chats" / kept).glob("*/chat.jsonl"):
+        record.write_text(record.read_text().replace(name, "Another1"))
+
+
+def remembered(on: Side, client: Session, at: dict[str, Any]) -> None:
+    """Waits until what she last said is kept, which either daemon looks for now and then."""
+    client.call("chat.say", **at, text="thanks")
+    said = client.until(listens)["text"]
+
+    def kept() -> bool:
+        listed = client.call("aichan.list")["conversations"]
+        return any(one["latest"] == said for one in listed)
+
+    waits(on, kept)
 
 
 def says(client: Session, at: dict[str, Any], calls: list[dict[str, Any]]) -> None:
@@ -163,8 +248,10 @@ def tools(on: Side) -> None:
         client.until(listens)
     client.call("chat.say", **at, text="where")
     client.until(listens)
+    remembered(on, client, at)
     client.call("chat.say", **at, text="")
     client.until(ended)
+    settled(on)
 
 
 @case(drives=True)
@@ -176,8 +263,9 @@ def attached(on: Side) -> None:
     at = {"workspace": made["workspace"], "slot": made["slot"]}
     client.call("epic.attach", **at)
     client.until(listens)
-    client.call("chat.say", **at, text="")
-    client.until(ended)
+    remembered(on, client, at)
+    client.call("hosts.stop", **at)
+    client.until(lambda one: one["type"] == "gone")
 
     def folded() -> bool:
         return client.call("aichan.list")["conversations"][0]["state"] == "folded"
@@ -189,5 +277,7 @@ def attached(on: Side) -> None:
     client.until(listens)
     client.call("chat.say", **at, text="recall")
     client.until(listens)
+    remembered(on, client, at)
     client.call("chat.say", **at, text="")
     client.until(ended)
+    settled(on)

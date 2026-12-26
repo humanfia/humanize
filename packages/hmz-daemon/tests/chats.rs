@@ -147,6 +147,65 @@ fn req_daemon_032_a_turn_is_stopped_while_another_conversation_is_opened() {
     assert_eq!(home.prompts(), ["leave", "echo three"]);
 }
 
+/// REQ-DAEMON-032: one stopped once that conversation is open, and lists its commands yet, leaves
+/// none open that nobody goes on in.
+#[test]
+fn req_daemon_032_a_conversation_opened_for_a_turn_that_is_stopped_is_closed() {
+    let home = Home::new();
+    home.told("sole");
+    let mut chat = Chat::start(&home, "leave");
+    chat.between();
+    left(&home);
+    let mute = home.told("mute");
+    let asked = |method: &str| -> Vec<Value> {
+        let heard = home.heard().into_iter();
+        let those = heard.filter(|one| one["method"] == method);
+        those
+            .map(|one| one["params"]["session_id"].clone())
+            .collect()
+    };
+    let had = asked("session.natives").len();
+    chat.say("echo two");
+    let anew = eventually("its commands asked after", || {
+        asked("session.natives").get(had).cloned()
+    });
+    assert_eq!(asked("session.open").last(), Some(&anew));
+    chat.calls("chat.stop", json!({}));
+    assert_eq!(chat.between(), "That turn was stopped.");
+    eventually("it closed", || {
+        asked("session.close").contains(&anew).then_some(())
+    });
+    std::fs::remove_file(mute).unwrap();
+    chat.say("echo three");
+    assert_eq!(chat.between(), format!("{NO_COPY}\n\nthree"));
+}
+
+/// REQ-DAEMON-032: a stop that finds no turn is refused, also where a conversation lost is opened
+/// again at another model, and what was said is taken.
+#[test]
+fn req_daemon_032_nothing_is_stopped_while_a_chat_is_taken_to_its_model() {
+    let home = Home::new();
+    home.told("sole");
+    let mut chat = Chat::start(&home, "leave");
+    chat.between();
+    left(&home);
+    let given = json!({"chat": chat.chat, "agent": "talker/n:high"});
+    home.client().does("chat.agent", given);
+    let slow = home.told("slow");
+    chat.say("echo two");
+    eventually("another opened", || {
+        let heard = home.heard().into_iter();
+        let opens = heard.filter(|one| one["method"] == "session.open");
+        let anew = opens.filter(|one| one["params"]["carry_on"].is_null());
+        (anew.count() == 2).then_some(())
+    });
+    let stopped = chat.calls("chat.stop", json!({}));
+    assert_eq!(refused(&stopped).0, 409, "{stopped}");
+    std::fs::remove_file(slow).unwrap();
+    let said = chat.between();
+    assert!(said.ends_with("\n\ntwo"), "{said}");
+}
+
 /// REQ-DAEMON-032: a `!` command is run in the new conversation as well.
 #[test]
 fn req_daemon_032_a_command_is_run_though_the_conversation_is_lost() {

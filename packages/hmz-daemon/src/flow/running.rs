@@ -106,7 +106,7 @@ impl Flowing {
         epic.ending.cancel();
         for call in epic.going() {
             if epic.ended(&call) {
-                epic.closes_out(&call, false);
+                epic.closes_out(&call, false, None);
                 let me = epic.clone();
                 epic.reaps(async move { me.over(&call).await });
             }

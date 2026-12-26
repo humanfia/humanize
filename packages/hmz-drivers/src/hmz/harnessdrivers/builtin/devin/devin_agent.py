@@ -702,6 +702,13 @@ class DevinAgent(AgentBase):
         self._isolated_file: Path | None = None
         self._cleanup: weakref.finalize[Any, Any] | None = None
 
+    @classmethod
+    def has(cls, at: Path, session_id: str) -> bool:
+        """Whether either of its stores holds it: a file named for it, or a row of a database."""
+        from .devin_listed import DATABASE, has
+
+        return super().has(at, session_id) or has(at / DATABASE, session_id)
+
     def new(self, cwd: str | os.PathLike[str] | None = None) -> DevinSession:
         """Opens a new Devin CLI conversation."""
         return DevinSession(self, cwd)

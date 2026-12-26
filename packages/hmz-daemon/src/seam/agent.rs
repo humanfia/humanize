@@ -152,8 +152,8 @@ impl HookTable {
 /// What an agent said as it worked, `begins` to `ends`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Said {
-    /// `begins`, `ends`, `result` and `failed`, which bracket a turn, or a kind of the
-    /// contract's `Event`.
+    /// `begins`, `ends` and `result`, which bracket a turn, or a kind of the contract's `Event`.
+    /// `failed` is a chat's to say: a turn of a flow's may be got over.
     pub kind: String,
     pub text: String,
     /// The CLI's id of the subagent it is about, or "".
@@ -283,6 +283,11 @@ pub trait AgentSession: Send + Sync {
 
     /// The model and effort it now runs at, which a native command may have changed.
     fn runs_at(&self) -> (String, String);
+
+    /// The model its agent is set to, wherever its last turn went.
+    fn set_to(&self) -> String {
+        self.runs_at().0
+    }
 
     /// What confines what this session runs, as the coganchor controller takes it, or None where
     /// it is held to nothing. A session that cannot say refuses, which is never no fence.

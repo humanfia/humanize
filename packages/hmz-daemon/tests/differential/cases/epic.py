@@ -228,6 +228,56 @@ def refused(on: Side) -> None:
         )
 
 
+#: A flow whose author suggests an agent for some of its roles.
+MEANS = '''
+from hmz.flows import Agent, AgentCollection, LocalEnv, flow
+
+
+class Coder(Agent):
+    default_agent = "claude/opus:high"
+
+
+class Judge(Agent):
+    default_agent = "codex/m;n"
+
+
+class Agents(AgentCollection):
+    coder: Coder
+    critic: Agent
+    judge: Judge
+    spare: Coder | None = None
+
+
+@flow(agents=Agents)
+async def means(task, *, agents, envs, params, ctx):
+    """Is never called."""
+'''
+
+
+@case(
+    differs={
+        r"/calls/2/error/message": (
+            "REQ-DAEMON-012: the refusal names the agent the flow's author suggests",
+            r".* its author suggests -a coder=claude/opus:high -a 'judge=codex/m;n'",
+        )
+    }
+)
+def unfilled(on: Side) -> None:
+    client = on.start()
+    at = on.project / "means"
+    at.mkdir()
+    (at / "__init__.py").write_text(MEANS)
+    (at / "hmz.toml").write_text(
+        'format = "0"\ntype = "flow"\nid = "means"\nname = "means"\n\n'
+        '[entries.means]\nfunction = "__init__:means"\n'
+    )
+    sub = attached(client, str(on.project))
+    given = {"flow": "./means:means", "task": "it", "budget": {"cost": 1}}
+    client.call("epic.start", sub=sub, **given, agents={})
+    client.call("epic.start", sub=sub, **given, agents={"critic": AGENT, "zed": AGENT})
+    client.call("epic.status", sub=sub)
+
+
 @case()
 def ends(on: Side) -> None:
     on.program("claude", standin())

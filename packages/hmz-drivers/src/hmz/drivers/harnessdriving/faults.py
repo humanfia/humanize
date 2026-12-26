@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
@@ -22,6 +23,7 @@ __all__ = [
     "unknown",
     "unrecoverable",
     "unsupported",
+    "withheld",
 ]
 
 #: The kind each fault of a turn is.
@@ -60,6 +62,16 @@ _CODES: Final[Mapping[str, int]] = MappingProxyType(
         "UnsupportedOperation": 409,
     }
 )
+
+#: How CLIs say that there is no conversation of a name, or that another process has it open,
+#: within so many characters of it.
+_WITHHELD: Final = re.compile(
+    r"\bnot found\b|\bno (?:\w+ )?(?:conversation|session|chat|thread|rollout)\b"
+    r"|\bunknown (?:conversation|session|chat|thread)\b|\bdoes not exist\b"
+    r"|\b(?:already|still) (?:in use|open|running|active|locked)\b|\b(?:is|in) (?:use|locked)\b",
+    re.IGNORECASE,
+)
+_BESIDE: Final = 60
 
 #: What a CLI that is not there exits with, as a shell says it.
 _NOTHING_TO_RUN: Final = 127
@@ -140,6 +152,20 @@ def raised(error: BaseException, harness: str) -> Fault:
     if isinstance(error, ValueError):
         return unrecoverable(said)
     return unrecoverable(f"{type(error).__name__}: {said}")
+
+
+def withheld(why: Fault, conversation: str) -> bool:
+    """Whether a turn failed as its CLI had no conversation of the name to resume, or not for it.
+
+    Args:
+      why: What it is answered with.
+      conversation: The name, or "" for one that was to resume none.
+    """
+    # Beside its name: that something else is not found says nothing of it.
+    beside = str(why).partition(conversation) if conversation else ("", "", "")
+    return bool(beside[1]) and any(
+        _WITHHELD.search(one) for one in (beside[0][-_BESIDE:], beside[2][:_BESIDE])
+    )
 
 
 def _failed(error: subprocess.CalledProcessError, fault: str, fix: str) -> Fault:

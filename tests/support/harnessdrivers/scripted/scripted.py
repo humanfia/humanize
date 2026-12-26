@@ -30,6 +30,7 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+from hmz.coganchor.agents.base import afar
 from hmz.coganchor.types import Model, NativeCommand
 from hmz.harnessdrivers import Listing, Profile, Sign
 from hmz.harnessdrivers.engine import (
@@ -304,6 +305,18 @@ class ScriptedAgent(AgentBase):
             raise RuntimeError(f"scripted: no conversation {session_id} under {kept}")
         held = self.new(cwd)
         held.recalls(session_id, json.loads(at.read_text(encoding="utf-8")))
+        return held
+
+    def resume(
+        self, session_id: str, cwd: str | os.PathLike[str] | None = None
+    ) -> SessionBase:
+        held = super().resume(session_id, cwd)
+        assert isinstance(held, Conversation)
+        if not afar(self.config.machine):
+            at = pathlib.Path(self.keeps or "", "scripted", session_id)
+            if not at.exists():
+                raise RuntimeError(f"scripted: no conversation {session_id} under {at}")
+            held.said = json.loads(at.read_text(encoding="utf-8"))
         return held
 
 

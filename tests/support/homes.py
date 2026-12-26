@@ -506,14 +506,18 @@ def home_of(tmp_path: Path) -> Path:
 
 
 def quieted(under: Path) -> None:
-    """Starts the settings file of a home under one directory with :data:`QUIET`.
+    """Starts the settings files of a home under one directory, Humanize's with :data:`QUIET`.
 
-    Where it has none yet: the home is as :func:`places` lays it out.
+    Where it has none yet: the home is as :func:`places` lays it out. `git` is told there that
+    GitHub is a directory that is not there: a daemon fetches Humanize's own flowverse as it
+    starts, by a `git` that is told little of the daemon's environment.
     """
-    at = under / "config" / "hmz" / "settings.toml"
-    if not at.exists():
-        at.parent.mkdir(parents=True, exist_ok=True)
-        at.write_text(QUIET)
+    nowhere = f'[url "{under / "no-github"}/"]\n\tinsteadOf = https://github.com/\n'
+    for name, text in {"hmz/settings.toml": QUIET, "git/config": nowhere}.items():
+        at = under / "config" / name
+        if not at.exists():
+            at.parent.mkdir(parents=True, exist_ok=True)
+            at.write_text(text)
 
 
 def rehome(monkeypatch: pytest.MonkeyPatch, under: Path) -> None:
