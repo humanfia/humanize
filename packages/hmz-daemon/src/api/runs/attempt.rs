@@ -13,11 +13,11 @@ use super::asked_of;
 use crate::api::files::aside;
 use crate::api::workspace::resolved;
 use crate::api::{Ask, DaemonApp};
+use crate::epic::{Event, attempted, picking, strerror, text};
 use crate::hosts::recorded;
 use crate::places::Places;
 use crate::rpc::{RpcError, RpcResult};
-use crate::store::epics::framed::text;
-use crate::store::epics::{Event, attempted, locks, name_of, picking, reason};
+use crate::store::epics::{locks, name_of};
 
 static NAMED: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?:([0-9a-f]{12})_)?[A-Za-z0-9_-]+$").expect("a pattern"));
@@ -77,7 +77,7 @@ fn made(
     mut unseen: Vec<String>,
     elsewhere: bool,
 ) -> Value {
-    let (made, unread) = attempted(places, attempt, workspace);
+    let (made, unread) = attempted(places, attempt, Path::new(workspace));
     match &made[..] {
         [(epic, began)] if put(places, epic, began, attempt, workspace) => {
             return answer("present", &name_of(epic), "");
@@ -109,7 +109,7 @@ fn put(places: &Places, epic: &Path, began: &Event, attempt: &str, workspace: &s
     let Some(Ok(_still)) = epic.parent().map(picking) else {
         return false;
     };
-    let (made, _) = attempted(places, attempt, workspace);
+    let (made, _) = attempted(places, attempt, Path::new(workspace));
     made.iter().any(|one| one.0 == epic)
 }
 
@@ -164,7 +164,7 @@ fn runners(places: &Places, workspace: &str) -> (BTreeSet<String>, Vec<String>) 
         // None was ever started.
         Err(why) if why.kind() == ErrorKind::NotFound => Vec::new(),
         Err(why) => {
-            let why = reason(&why);
+            let why = strerror(&why);
             unseen.push(format!("the hosts' records cannot be listed ({why})"));
             Vec::new()
         }
@@ -218,7 +218,8 @@ fn stores_here(places: &Places, said: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::epics::{JOURNAL, Kind, under};
+    use crate::epic::JOURNAL;
+    use crate::store::epics::{Kind, under};
 
     fn begins(places: &Places, name: &str, said: Value) -> PathBuf {
         let at = under(places, Kind::Epic, "/w").join(name);

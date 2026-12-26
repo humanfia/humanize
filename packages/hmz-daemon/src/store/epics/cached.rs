@@ -8,16 +8,15 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::json;
 
-use super::{
-    Kind, Ran, absent, every, is_called, journal, looked_up, name_of, read, reason, under,
-};
+use super::{Kind, absent, looked_up, name_of, under};
 use crate::api::workspace::resolved;
+use crate::epic::{Had, chats, every, read, records, strerror};
 use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::session::lock;
 
 /// One as last read, and the stamp of what it was read off.
-type Read = (Vec<i64>, Option<Arc<Ran>>);
+type Read = (Vec<i64>, Option<Arc<Had>>);
 
 /// The epics, or chats, there are, as last read.
 pub struct Runs {
@@ -37,7 +36,7 @@ impl Runs {
 
     /// One of them, or None for a directory that holds none of the kind. An error is kept for no
     /// reading after: a record made readable again may keep the stamp it had.
-    pub fn read(&self, at: &Path) -> io::Result<Option<Arc<Ran>>> {
+    pub fn read(&self, at: &Path) -> io::Result<Option<Arc<Had>>> {
         let stamp = stamp(at);
         if let Some((held, ran)) = lock(&self.read).get(at)
             && !stamp.is_empty()
@@ -45,7 +44,7 @@ impl Runs {
         {
             return Ok(ran.clone());
         }
-        let ran = read(&self.places, at)?.filter(|ran| ran.kind == self.kind);
+        let ran = read(&self.places, at)?.filter(|ran| ran.chat == (self.kind == Kind::Chat));
         let ran = ran.map(Arc::new);
         // One whose sessions could not all be read is read again: nothing may say it changed.
         if !stamp.is_empty() && ran.as_ref().is_none_or(|ran| ran.unread.is_empty()) {
@@ -55,9 +54,13 @@ impl Runs {
     }
 
     /// Every one that can be read, newest first: of one workspace, or of all.
-    pub fn all(&self, workspace: Option<&str>) -> Vec<Arc<Ran>> {
+    pub fn all(&self, workspace: Option<&str>) -> Vec<Arc<Had>> {
         let mut ran_in = RanIn::default();
-        let mut held: Vec<Arc<Ran>> = every(&self.places, self.kind)
+        let every = match self.kind {
+            Kind::Epic => every(&self.places),
+            Kind::Chat => chats(&self.places, None),
+        };
+        let mut held: Vec<Arc<Had>> = every
             .iter()
             .rev()
             .filter_map(|at| self.read(at).ok().flatten())
@@ -70,7 +73,7 @@ impl Runs {
     /// Every one, newest first, and the names of those that cannot be read, oldest first: of all
     /// workspaces as far as each can be listed, or of one -- an error where that cannot be --
     /// with those kept where its own are, whose workspace nothing says.
-    pub fn inventory(&self, workspace: Option<&str>) -> io::Result<(Vec<Arc<Ran>>, Vec<String>)> {
+    pub fn inventory(&self, workspace: Option<&str>) -> io::Result<(Vec<Arc<Had>>, Vec<String>)> {
         let own = workspace.map(|one| under(&self.places, self.kind, one));
         let kept = std::fs::read_dir(self.kind.kept(&self.places));
         let mut kept: Vec<PathBuf> = kept
@@ -106,12 +109,7 @@ impl Runs {
                 }
             }
         }
-        held.sort_by(|one, other| {
-            other
-                .name
-                .cmp(&one.name)
-                .then_with(|| other.at.cmp(&one.at))
-        });
+        held.sort_by_cached_key(|one| std::cmp::Reverse((one.name(), one.at.clone())));
         self.keeps(&held);
         held.retain(|ran| workspace.is_none_or(|one| ran_in.of(ran) == one));
         unreadable.sort();
@@ -120,7 +118,7 @@ impl Runs {
 
     /// The one of a name, of whichever workspace: 404 where there is none, and 503 where one is
     /// there and cannot be read.
-    pub fn named(&self, name: &str) -> Result<Arc<Ran>, RpcError> {
+    pub fn named(&self, name: &str) -> Result<Arc<Had>, RpcError> {
         let word = self.kind.word();
         let found = looked_up(&self.places, self.kind, name)
             .and_then(|at| at.map_or(Ok(None), |at| self.read(&at)));
@@ -130,7 +128,7 @@ impl Runs {
             Err(why) => {
                 let why = format!(
                     "The record of {word} {name} cannot be read: {}.",
-                    reason(&why)
+                    strerror(&why)
                 );
                 Err(unreadable(why))
             }
@@ -138,7 +136,7 @@ impl Runs {
     }
 
     /// Lets go of what the disk no longer has.
-    fn keeps(&self, held: &[Arc<Ran>]) {
+    fn keeps(&self, held: &[Arc<Had>]) {
         let there: std::collections::HashSet<&PathBuf> = held.iter().map(|one| &one.at).collect();
         lock(&self.read).retain(|at, _| there.contains(at));
     }
@@ -154,7 +152,7 @@ pub fn unreadable(why: String) -> RpcError {
 pub struct RanIn(HashMap<String, String>);
 
 impl RanIn {
-    pub fn of(&mut self, ran: &Ran) -> &str {
+    pub fn of(&mut self, ran: &Had) -> &str {
         let said = &ran.workspace;
         self.0.entry(said.clone()).or_insert_with(|| match &**said {
             "" => String::new(),
@@ -167,16 +165,6 @@ impl RanIn {
 /// size. Nothing where that cannot be looked at.
 fn stamp(at: &Path) -> Vec<i64> {
     let looked = || -> io::Result<Vec<i64>> {
-        let own = journal(at);
-        let mut records = Vec::new();
-        for one in std::fs::read_dir(at)? {
-            let one = one?;
-            if one.file_name().to_str().is_some_and(is_called) {
-                records.push(one.path());
-            }
-        }
-        records.sort();
-        records.insert(0, own);
         let of = |at: &Path| -> io::Result<_> {
             let said = at.symlink_metadata()?;
             let times = [
@@ -190,7 +178,7 @@ fn stamp(at: &Path) -> Vec<i64> {
         let (ino, times, _) = of(at)?;
         let mut stamp = vec![ino];
         stamp.extend(times);
-        for one in &records {
+        for one in &records(at) {
             let (ino, times, size) = of(one)?;
             stamp.extend([ino, size]);
             stamp.extend(times);
@@ -203,6 +191,7 @@ fn stamp(at: &Path) -> Vec<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::epic::JOURNAL;
 
     fn begins(places: &Places, kind: Kind, workspace: &str, name: &str) -> PathBuf {
         let at = under(places, kind, workspace).join(name);
@@ -222,8 +211,8 @@ mod tests {
         let runs = Runs::new(places.clone(), Kind::Epic);
         let one = begins(&places, Kind::Epic, "/w/one", "1");
         let two = begins(&places, Kind::Epic, "/w/two", "2");
-        let names = |(held, unread): (Vec<Arc<Ran>>, Vec<String>)| {
-            let held: Vec<String> = held.iter().map(|one| one.name.clone()).collect();
+        let names = |(held, unread): (Vec<Arc<Had>>, Vec<String>)| {
+            let held: Vec<String> = held.iter().map(|one| one.name()).collect();
             (held, unread)
         };
         let (none, no): (Vec<String>, [&str; 0]) = (Vec::new(), []);
@@ -233,12 +222,12 @@ mod tests {
         assert!(Arc::ptr_eq(&first, &runs.read(&one).unwrap().unwrap()));
         assert_eq!(runs.all(Some("/w/two")).len(), 1);
 
-        let record = one.join(super::super::JOURNAL);
+        let record = one.join(JOURNAL);
         let ended = "{\"event\": \"ended\", \"at\": \"x\", \"how\": \"done\"}\n";
         let said = std::fs::read_to_string(&record).unwrap();
         std::fs::write(&record, said + ended).unwrap();
         assert_eq!(runs.read(&one).unwrap().unwrap().how, "done");
-        std::fs::write(two.join(super::super::JOURNAL), "no\n").unwrap();
+        std::fs::write(two.join(JOURNAL), "no\n").unwrap();
         let held = names(runs.inventory(None).unwrap());
         assert_eq!(held, (vec!["1".into()], vec!["2".into()]));
         assert_eq!(names(runs.inventory(Some("/w/one")).unwrap()).1, no);

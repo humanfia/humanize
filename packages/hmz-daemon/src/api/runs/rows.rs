@@ -10,10 +10,10 @@ use serde_json::{Map, Value, json};
 use super::Recorded;
 use crate::api::workspace::resolved;
 use crate::api::{Ask, DaemonApp};
+use crate::epic::{Had, Liveness, ending, found, liveness, text};
 use crate::places::Places;
 use crate::session::Reach;
-use crate::store::epics::framed::text;
-use crate::store::epics::{Liveness, Ran, RanIn, ending, labelled, liveness};
+use crate::store::epics::{RanIn, labelled};
 
 /// How much of a task is said in the list: its first line, and as much of it.
 const TOLD: usize = 240;
@@ -118,14 +118,14 @@ fn hers(places: &Places) -> HashSet<String> {
 /// Which epics the hosts are going with: one that says which, that; and one that has named none
 /// yet, the newest of its flow and task in its workspace that has not ended and may be going.
 pub fn held_by<'a>(
-    runs: &[Arc<Ran>],
+    runs: &[Arc<Had>],
     going: impl IntoIterator<Item = &'a Going>,
     live: &HashMap<PathBuf, Liveness>,
 ) -> HashMap<PathBuf, &'a Going> {
     let mut held: HashMap<PathBuf, &Going> = HashMap::new();
     let mut ran_in = RanIn::default();
     for one in going.into_iter().filter(|one| !one.chat) {
-        let is = |ran: &&Arc<Ran>| {
+        let is = |ran: &&Arc<Had>| {
             if !ran.ended.is_empty() || held.contains_key(&ran.at) {
                 return false;
             }
@@ -134,7 +134,7 @@ pub fn held_by<'a>(
                     && (one.task.is_empty() || ran.task == one.task)
                     && live.get(&ran.at) != Some(&Liveness::Stopped)
             } else {
-                ran.name == one.epic
+                ran.name() == one.epic
             };
             named && ran_in.of(ran) == one.workspace
         };
@@ -152,27 +152,6 @@ pub struct Found<'a> {
     pub text: &'a str,
 }
 
-impl Found<'_> {
-    fn is(&self, ran: &Ran, how: &str) -> bool {
-        let wanted = folded(self.text);
-        let holds = |said: &str| folded(said).contains(&wanted);
-        (self.how.is_empty() || self.how == how)
-            && (self.flow.is_empty() || self.flow == ran.flow)
-            && (wanted.is_empty()
-                || [&ran.task, &ran.flow, &ran.name]
-                    .into_iter()
-                    .any(|one| holds(one)))
-    }
-}
-
-/// A text with no case, each letter folded alone.
-fn folded(said: &str) -> String {
-    said.chars()
-        .flat_map(char::to_uppercase)
-        .flat_map(char::to_lowercase)
-        .collect()
-}
-
 /// One page of the epics there are, newest first, as `runs.list` answers it. An error where
 /// those of the workspace cannot be listed.
 pub fn listed(
@@ -188,7 +167,7 @@ pub fn listed(
     if !told.all() {
         // Of no workspace that can be read off them.
         unreadable.clear();
-        every.retain(|ran| told.told(&ran.name, ran_in.of(ran)));
+        every.retain(|ran| told.told(&ran.name(), ran_in.of(ran)));
     }
     let mut hers = told.1;
     hers.extend(
@@ -197,7 +176,7 @@ pub fn listed(
             .filter(|one| one.hers())
             .map(|one| one.epic.clone()),
     );
-    every.retain(|ran| !ran.ai && !hers.contains(&ran.name));
+    every.retain(|ran| !ran.ai && !hers.contains(&ran.name()));
     unreadable.retain(|name| !hers.contains(name));
     let live = every
         .iter()
@@ -211,7 +190,7 @@ pub fn listed(
         let how = ending(ran, one.is_some() || live[&ran.at] != Liveness::Stopped);
         let count = counts.get(how).and_then(Value::as_u64).unwrap_or(0) + 1;
         counts.insert(how.to_owned(), json!(count));
-        if wanted.is(ran, how) {
+        if found(ran, how, wanted.how, wanted.flow, wanted.text) {
             shown.push((ran, how, one));
         }
     }
@@ -229,7 +208,7 @@ pub fn listed(
 /// One epic as a row of the list, `held` by the host going with it.
 pub fn row(
     places: &Places,
-    ran: &Ran,
+    ran: &Had,
     workspace: &str,
     how: &str,
     held: Option<&Going>,
@@ -243,7 +222,7 @@ pub fn row(
         json!({"name": name, "role": one.role, "runs": one.spec()})
     });
     let said = json!({
-        "name": ran.name, "workspace": workspace, "folderless": folderless(places, workspace),
+        "name": ran.name(), "workspace": workspace, "folderless": folderless(places, workspace),
         "kind": "flow", "flow": ran.flow, "task": first(&ran.task),
         "began": ran.began, "ended": ran.ended, "how": how, "error": ran.error,
         "agents": agents.collect::<Vec<_>>(), "sessions": ran.sessions.len(),
@@ -260,6 +239,7 @@ pub fn row(
 
 /// The first line of a task, cut where it is long.
 fn first(task: &str) -> String {
+    // What ends it is kept: this is no title.
     let blank = |one: char| one.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&one);
     let ends = |one: char| matches!(one, '\n'..='\r' | '\u{1c}'..='\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}');
     let line = task.trim_matches(blank).split(ends).next().unwrap_or("");
@@ -302,8 +282,16 @@ mod tests {
 
     #[test]
     fn what_is_searched_for_has_no_case() {
-        assert!(folded("STRASSE ΟΔΟΣ").contains(&folded("straße")));
-        assert!(folded("οδος").contains(&folded("ΟΣ")));
+        let holds = |task: &str, text: &str| {
+            let ran = Had {
+                task: task.to_owned(),
+                ..Had::default()
+            };
+            found(&ran, "done", "", "", text)
+        };
+        assert!(holds("STRASSE ΟΔΟΣ", "straße"));
+        assert!(holds("οδος", "ΟΣ"));
+        assert!(!holds("οδος", "x"));
     }
 
     #[test]

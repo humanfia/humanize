@@ -264,7 +264,7 @@
        "output_tokens": 1200,
        "seconds": "<float>",
        "tokens": "1.2k",
-       "worked": "1m01s"
+       "worked": "<lasting>"
       },
       "task": "fix it",
       "workspace": "<root>/project"
@@ -298,7 +298,7 @@
        "output_tokens": 1200,
        "seconds": "<float>",
        "tokens": "1.2k",
-       "worked": "1m01s"
+       "worked": "<lasting>"
       },
       "task": "fix it",
       "workspace": "<root>/project"
@@ -530,7 +530,7 @@
        "output_tokens": 1200,
        "seconds": "<float>",
        "tokens": "1.2k",
-       "worked": "1m01s"
+       "worked": "<lasting>"
       },
       "task": "fix it",
       "workspace": "<root>/project"
@@ -564,7 +564,7 @@
        "output_tokens": 1200,
        "seconds": "<float>",
        "tokens": "1.2k",
-       "worked": "1m01s"
+       "worked": "<lasting>"
       },
       "task": "fix it",
       "workspace": "<root>/project"
@@ -880,7 +880,7 @@
        "output_tokens": 1200,
        "seconds": "<float>",
        "tokens": "1.2k",
-       "worked": "1m01s"
+       "worked": "<lasting>"
       },
       "task": "fix it",
       "workspace": "<root>/project"
@@ -1202,7 +1202,7 @@
        "output_tokens": 1200,
        "seconds": "<float>",
        "tokens": "1.2k",
-       "worked": "1m01s"
+       "worked": "<lasting>"
       },
       "task": "fix it",
       "workspace": "<root>/project"
@@ -1251,7 +1251,7 @@
  ],
  "files": {
   "config/hmz/settings.toml": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
   },
   "data/hmz/chats/<root>-project/<stamp 11>/chat.jsonl": {

@@ -9,11 +9,9 @@ use hmz_wire::pyjson::{self, Style};
 use serde_json::{Map, Value, json};
 
 use super::scrub::STRUCK;
-use crate::epic::now;
+use crate::epic::{Called, Had, JOURNAL, Kept, MANIFEST, journal, loads, now, tree};
 use crate::store::artifacts::hashed;
-use crate::store::epics::{
-    self, Called, Harness, Harnesses, JOURNAL, MANIFEST, Ran, Session, framed::parsed, name_of,
-};
+use crate::store::epics::{Harness, Harnesses, name_of};
 use crate::store::running::{Ended, Program};
 
 /// How long a program is given to say its version, or a repository its commit: without either,
@@ -64,9 +62,9 @@ fn writes(said: &Value, deep: usize, held: &mut String) {
 /// the files of it that went in; `held` every file that did.
 pub fn manifest(
     epic: &Path,
-    ran: &Ran,
+    ran: &Had,
     harnesses: &dyn Harnesses,
-    logs: &[(&Session, Vec<String>)],
+    logs: &[(&Kept, Vec<String>)],
     held: &[String],
 ) -> Map<String, Value> {
     let named: BTreeSet<&str> = ran
@@ -103,7 +101,7 @@ pub fn manifest(
         })
         .collect();
     let mut called = Vec::new();
-    calls(&epics::tree(epic), JOURNAL, &mut called);
+    calls(&tree(epic), JOURNAL, &mut called);
     let programs: Map<String, Value> = backends
         .iter()
         .map(|(name, told)| ((*name).to_owned(), program(name, told)))
@@ -150,7 +148,7 @@ fn went(how: &str) -> &str {
     }
 }
 
-fn session(one: &Session, logs: &[String], told: &Told) -> Value {
+fn session(one: &Kept, logs: &[String], told: &Told) -> Value {
     let record = if one.record.is_empty() {
         JOURNAL
     } else {
@@ -158,7 +156,7 @@ fn session(one: &Session, logs: &[String], told: &Told) -> Value {
     };
     let mut said = json!({
         "name": one.name, "agent": one.agent, "backend": one.backend, "provider": one.provider,
-        "session": one.ident, "flow": one.flow, "record": record, "at": one.at, "logs": logs,
+        "session": one.ident, "flow": one.flow, "record": record, "at": one.opened, "logs": logs,
     });
     if logs.is_empty() {
         let name = &one.backend;
@@ -166,10 +164,10 @@ fn session(one: &Session, logs: &[String], told: &Told) -> Value {
         said["because"] = json!(match told {
             Ok(None) =>
                 format!("Humanize knows no backend called '{name}', so knows no logs of one"),
-            Ok(Some(harness)) if harness.globs.is_empty() => format!(
+            Ok(Some(harness)) if harness.profile.logs.is_empty() => format!(
                 "{} keeps its sessions to itself -- there is no file Humanize can read one out \
                  of, so there is none to carry",
-                harness.name
+                harness.profile.name
             ),
             Ok(Some(_)) => "nothing was logged here, or what was has since gone".to_owned(),
             Err(why) => format!("where {name} logs its sessions could not be told: {why}"),
@@ -191,8 +189,8 @@ fn calls(called: &[Called], under: &str, held: &mut Vec<Value>) {
 
 /// The commit an imported run was said to be on: its workspace here is another checkout.
 fn pinned(epic: &Path) -> Option<String> {
-    let said = std::fs::read(epics::journal(epic)).ok()?;
-    let mut lines = said.rsplit(|one| *one == b'\n').filter_map(parsed);
+    let said = std::fs::read(journal(epic)).ok()?;
+    let mut lines = said.rsplit(|one| *one == b'\n').filter_map(loads);
     let last = lines.find(|one| one["event"] == "imported")?;
     Some(last["head"].as_str().unwrap_or("").to_owned())
 }
@@ -227,14 +225,14 @@ fn program(name: &str, told: &Told) -> Value {
             return said;
         }
     };
-    let found = found(&harness.name).and_then(|at| at.canonicalize().ok());
+    let found = found(&harness.profile.name).and_then(|at| at.canonicalize().ok());
     let hashed = |at: &PathBuf| hashed(File::open(at)?).map(|(_, holds)| holds);
     json!({
-        "command": harness.name,
+        "command": harness.profile.name,
         "executable": found.as_ref().map(|at| at.to_string_lossy()).unwrap_or_default(),
         "version": found.as_deref().map(version).unwrap_or_default(),
         "sha256": found.as_ref().and_then(|at| hashed(at).ok()).unwrap_or_default(),
-        "logs": !harness.globs.is_empty(),
+        "logs": !harness.profile.logs.is_empty(),
     })
 }
 

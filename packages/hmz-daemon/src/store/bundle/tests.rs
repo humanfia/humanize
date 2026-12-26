@@ -8,10 +8,9 @@ use serde_json::{Value, json};
 use tar::EntryType;
 
 use super::*;
+use crate::epic::{CHATTED, JOURNAL, TAKEN, sessions};
 use crate::places::Places;
-use crate::store::epics::{
-    CHATTED, Harness, Harnesses, JOURNAL, Kind, TAKEN, name_of, sessions, under,
-};
+use crate::store::epics::{Harness, Harnesses, Kind, name_of, under};
 
 struct NoHarness;
 
@@ -152,7 +151,7 @@ fn what_is_brought_in_is_put_in_the_epic() {
     let at = here.brings("1", &record, &also).unwrap();
     assert!(at.join("sessions/logger/p/1.jsonl").is_file());
     assert!(at.join("kept/two/p/2.jsonl").is_file());
-    let places: Vec<String> = sessions(&at).into_iter().map(|one| one.place).collect();
+    let places: Vec<String> = sessions(&at).0.into_iter().map(|one| one.at).collect();
     assert_eq!(places, ["sessions/logger", "kept/two"]);
     let record = fs::read_to_string(at.join(JOURNAL)).unwrap();
     assert!(

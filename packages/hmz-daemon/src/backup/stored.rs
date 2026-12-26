@@ -7,10 +7,10 @@ use serde_json::{Value, json};
 
 use super::git::Clone;
 use super::{Backups, Target, configured, plain};
+use crate::epic::{CHATTED, JOURNAL, MANIFEST, chatted, loads, strerror, text};
 use crate::store::beneath;
 use crate::store::bundle::placed;
-use crate::store::epics::framed::{framed, parsed, text};
-use crate::store::epics::{CHATTED, JOURNAL, Kind, MANIFEST, kind_of, name_of, reason};
+use crate::store::epics::name_of;
 
 /// Why a target could not be asked, or what it was asked for is not to be had.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,7 +23,7 @@ pub enum Failed {
 
 impl From<io::Error> for Failed {
     fn from(why: io::Error) -> Self {
-        Self::Unreached(reason(&why))
+        Self::Unreached(strerror(&why))
     }
 }
 
@@ -154,19 +154,11 @@ fn stored(at: &Path) -> Option<Stored> {
             .ok()?;
         Some(said)
     };
-    let (record, said) = match read(JOURNAL) {
-        Some(said) => (JOURNAL, said),
-        None => (CHATTED, read(CHATTED)?),
-    };
-    let (events, _) = framed(&said);
-    let began = events
-        .iter()
-        .find(|one| one.get("event") == Some(&json!("began")));
-    let chat = kind_of(
-        &at.join(record),
-        began.unwrap_or(&crate::store::epics::Event::new()),
-    ) == Kind::Chat;
-    let manifest = parsed(&read(MANIFEST)?).filter(Value::is_object)?;
+    if read(JOURNAL).is_none() {
+        read(CHATTED)?;
+    }
+    let chat = chatted(at);
+    let manifest = loads(&read(MANIFEST)?).filter(Value::is_object)?;
     let (run, ran_in) = (&manifest["run"], &manifest["workspace"]);
     let of = |said: &Value, name: &str| text(said.get(name));
     let ended = of(run, "ended");

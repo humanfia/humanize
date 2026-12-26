@@ -7,14 +7,13 @@ use std::path::{Path, PathBuf};
 use hmz_wire::pyjson::{Style, dumps};
 use serde_json::{Map, Value, json};
 
-use crate::epic::SESSIONS;
+use crate::epic::{
+    CHATTED, Event, JOURNAL, MANIFEST, RESUME, SESSIONS, claims, loads, note, picking, predecessor,
+    read, recorded, records, session, sessions, strerror, synced, text, unclaimed, where_kept,
+};
 use crate::places::Places;
 use crate::store::artifacts::ARTIFACTS;
-use crate::store::epics::framed::{parsed, text};
-use crate::store::epics::{
-    self, Event, JOURNAL, Kind, MANIFEST, RESUME, checked_paths, claims, kept_at, name_of, noted,
-    picking, predecessor, reason, recorded, records, synced, unclaimed,
-};
+use crate::store::epics::{self, Kind, name_of};
 
 /// Why an epic is not brought in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,12 +139,12 @@ pub(super) fn places(
         into = epics::under(places, Kind::Chat, &workspace);
         here(&into)?;
         std::fs::create_dir_all(&into).map_err(io)?;
-        std::fs::rename(epic.join(JOURNAL), epic.join(epics::CHATTED)).map_err(io)?;
+        std::fs::rename(epic.join(JOURNAL), epic.join(CHATTED)).map_err(io)?;
     }
     let mut said = Map::new();
     said.insert("from".into(), json!(arriving.origin));
     said.insert("head".into(), json!(head(arriving.manifest)));
-    noted(&epic, "imported", said).map_err(io)?;
+    note(&epic, "imported", said).map_err(io)?;
     let at = into.join(name);
     if chat {
         here(&into)?;
@@ -154,7 +153,7 @@ pub(super) fn places(
     }
     // The epics there are held still meanwhile, as where one is picked up: one that goes on
     // from another there claims it, and where one did already, the line forks for all to see.
-    let _still = picking(&into).map_err(io)?;
+    let _still = picking(&into).map_err(Refused::Bad)?;
     here(&into)?;
     let source = predecessor(&epic, &into).map_err(Refused::Bad)?;
     let Some(source) = source else {
@@ -180,7 +179,7 @@ pub(super) fn places(
     if unclaimed(&source, name) && std::fs::rename(&at, &epic).is_ok() {
         return Err(io(why));
     }
-    let (why, source) = (reason(&why), name_of(&source));
+    let (why, source) = (strerror(&why), name_of(&source));
     Err(Refused::Bad(format!(
         "{name} could not be imported whole ({why}): it stays at {}, going on from {source}",
         at.display()
@@ -188,7 +187,7 @@ pub(super) fn places(
 }
 
 pub(super) fn unread(source: &str, why: &io::Error) -> String {
-    format!("{source} could not be imported: {}", reason(why))
+    format!("{source} could not be imported: {}", strerror(why))
 }
 
 /// The directory an epic is made in, gone once it is in place, or is not to be.
@@ -207,12 +206,12 @@ impl Drop for Staged {
 
 /// Whether an epic is one an earlier version began for a chat.
 fn was_chat(places: &Places, epic: &Path) -> io::Result<bool> {
-    Ok(epics::read(places, epic)?.is_some_and(|ran| ran.kind == Kind::Chat))
+    Ok(read(places, epic)?.is_some_and(|ran| ran.chat))
 }
 
 /// The commit a manifest says its workspace was on, or "".
 fn head(manifest: &[u8]) -> String {
-    let said = parsed(manifest).unwrap_or_default();
+    let said = loads(manifest).unwrap_or_default();
     text(said["workspace"].get("head"))
 }
 
@@ -252,17 +251,17 @@ fn rehomed(epic: &Path) -> Result<(), String> {
 
 /// One line of a record as it is to be here, or None as it is.
 fn rehomes(record: &str, line: &str) -> Result<Option<String>, String> {
-    let Some(Value::Object(mut said)) = parsed(line.as_bytes()) else {
+    let Some(Value::Object(mut said)) = loads(line.as_bytes()) else {
         return Ok(None);
     };
-    let Some(session) = checked_paths(record, &said, "", true)? else {
+    let Some(kept) = session(record, &said, "", true)? else {
         return Ok(None);
     };
-    placeable(record, &said, &session.place)?;
-    if said.get("where").and_then(Value::as_str).unwrap_or("") == session.place {
+    placeable(record, &said, &kept.at)?;
+    if said.get("where").and_then(Value::as_str).unwrap_or("") == kept.at {
         return Ok(None);
     }
-    said.insert("where".into(), json!(session.place));
+    said.insert("where".into(), json!(kept.at));
     Ok(Some(dumps(&Value::Object(said), Style::DEFAULT)))
 }
 
@@ -289,9 +288,9 @@ fn settles(epic: &Path, beside: &Path) -> Result<(), String> {
     }
     let filed = beside.join(format!(".{SESSIONS}"));
     std::fs::rename(&staged, &filed).map_err(unread)?;
-    for one in epics::sessions(epic) {
+    for one in sessions(epic).0 {
         let source = filed.join(&one.name);
-        let target = kept_at(epic, &one);
+        let target = where_kept(epic, &one);
         if !source.is_dir() || !target.starts_with(epic) {
             continue;
         }

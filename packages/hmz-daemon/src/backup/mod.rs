@@ -14,12 +14,13 @@ use std::time::Duration;
 use serde_json::{Map, json};
 
 use crate::api::{DaemonApp, Part};
+use crate::epic::{JOURNAL, MANIFEST, note, strerror};
 use crate::places::Places;
 use crate::session::lock;
 use crate::store::backends::Backends;
 use crate::store::beneath;
 use crate::store::bundle::{Laying, laid_out};
-use crate::store::epics::{Harnesses, JOURNAL, MANIFEST, name_of, noted, reason};
+use crate::store::epics::{Harnesses, name_of};
 
 pub use keeping::Keeping;
 pub use stored::{Failed, Stored};
@@ -106,7 +107,7 @@ impl Backups {
                 let works = std::thread::Builder::new().name("hmz-backup".into());
                 if let Err(why) = works.spawn(move || this.works(&target)) {
                     queued.remove(name);
-                    unworked.push((name, reason(&why)));
+                    unworked.push((name, strerror(&why)));
                 }
                 continue;
             };
@@ -153,7 +154,7 @@ impl Backups {
             let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(backs_up));
             let error = match done {
                 Ok(Ok(())) => String::new(),
-                Ok(Err(why)) => plain(&reason(&why)),
+                Ok(Err(why)) => plain(&strerror(&why)),
                 Err(_) => "it failed unexpectedly".to_owned(),
             };
             went(&next.epic, name, &error, &next.why);
@@ -204,7 +205,7 @@ fn went(epic: &Path, name: &str, error: &str, why: &str) {
     said.insert("error".into(), json!(error));
     said.insert("why".into(), json!(why));
     // One that has gone meanwhile has nowhere to say it.
-    let _ = noted(epic, "backed", said);
+    let _ = note(epic, "backed", said);
 }
 
 /// Takes out of an epic's copy how it was backed up, which is the epic's own to say: carried,

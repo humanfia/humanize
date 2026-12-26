@@ -13,8 +13,8 @@ use hmz_wire::pyjson::{Style, dumps};
 use regex::{Captures, Regex};
 use serde_json::Value;
 
+use crate::epic::Had;
 use crate::places::Places;
-use crate::store::epics::Ran;
 
 /// What stands where something was taken out.
 pub const REDACTED: &str = "[redacted]";
@@ -90,7 +90,7 @@ pub struct Scrubber {
 
 impl Scrubber {
     /// For one run: every account's values but what the run is read by, the names of what ran.
-    pub fn of(places: &Places, ran: &Ran) -> Self {
+    pub fn of(places: &Places, ran: &Had) -> Self {
         let mut read_by: BTreeSet<&str> = ran.flow.split('/').collect();
         read_by.insert(&ran.flow);
         for one in &ran.agents {

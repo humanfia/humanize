@@ -5,8 +5,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 
+use crate::epic::text;
 use crate::places::Places;
-use crate::store::epics::framed::text;
 use crate::store::settings::read_settings_json;
 
 /// When an epic is backed up with nobody asking.

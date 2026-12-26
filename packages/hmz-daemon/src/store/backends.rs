@@ -121,9 +121,7 @@ fn logging(profile: Profile) -> Harness {
     let home = std::env::home_dir().unwrap_or_default();
     Harness {
         home: homed(&profile, moved.as_deref().map(Path::new), &home),
-        name: profile.name,
-        globs: profile.logs,
-        encodes: profile.encodes == Some(true),
+        profile,
     }
 }
 

@@ -13,8 +13,8 @@ use sha2::{Digest, Sha256};
 use unicode_general_category::{GeneralCategory, get_general_category};
 
 use super::beneath;
-use super::epics::framed::parsed;
-use super::epics::{MANIFEST, name_of, records};
+use super::epics::name_of;
+use crate::epic::{MANIFEST, loads, records};
 use crate::rpc::RpcError;
 use crate::session::lock;
 
@@ -99,7 +99,7 @@ pub fn named(name: &str) -> Result<String, String> {
 /// The files the text of a record registers, in order.
 pub fn registered(record: &str) -> Vec<Artifact> {
     let read = |line: &str| {
-        let said = parsed(line.as_bytes())?;
+        let said = loads(line.as_bytes())?;
         let digest = said["digest"].as_str()?;
         let is = said["event"] == "artifact" && is_digest(digest);
         is.then_some(Artifact {
@@ -172,7 +172,7 @@ fn left_out(epic: &Path) -> Option<(Vec<String>, HashMap<String, String>)> {
     let at = epic.canonicalize().ok()?.join(MANIFEST);
     let mut said = Vec::new();
     beneath::opened(&at).ok()?.read_to_end(&mut said).ok()?;
-    let said = parsed(String::from_utf8_lossy(&said).as_bytes())?;
+    let said = loads(String::from_utf8_lossy(&said).as_bytes())?;
     let said = said.get("artifacts").filter(|one| one.is_object())?;
     let of = |name: &str| said[name].as_array().into_iter().flatten();
     let digest = |one: &Value| {

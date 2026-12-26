@@ -11,9 +11,10 @@ use super::{Recorded, sentence};
 use crate::api::files::aside;
 use crate::api::workspace::resolved;
 use crate::api::{Ask, DaemonApp};
+use crate::epic::{foreign, picks_up};
 use crate::rpc::{RpcError, RpcResult};
 use crate::store::bundle::{Refused, imported};
-use crate::store::epics::{checked, foreign, liveness, name_of};
+use crate::store::epics::name_of;
 use crate::store::running::{Ended, Program};
 
 /// The longest name, in bytes, an archive may be sent under.
@@ -72,7 +73,7 @@ fn brings(app: &DaemonApp, archive: &Path) -> RpcResult {
     Ok(json!({
         "name": name_of(&at),
         "workspace": if workspace.is_empty() { workspace } else { resolved(Path::new(&workspace)) },
-        "resumable": checked(&at, true, liveness(&at)).is_ok(), "why": foreign(&at),
+        "resumable": picks_up(&app.places, &at), "why": foreign(&at),
     }))
 }
 

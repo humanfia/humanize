@@ -15,13 +15,11 @@ use sha2::{Digest, Sha256};
 use super::EXTENSION;
 use super::manifest::{manifest, pretty};
 use super::scrub::Scrubber;
-use crate::epic::SESSIONS;
+use crate::epic::{Had, Kept, MANIFEST, RESUME, SESSIONS, TRACES, read, records};
 use crate::places::Places;
 use crate::store::artifacts::{ARTIFACTS, Artifact, registered};
 use crate::store::beneath;
-use crate::store::epics::{
-    Harnesses, MANIFEST, RESUME, Ran, Session, TRACES, logs, name_of, read, records,
-};
+use crate::store::epics::{Harnesses, logs, name_of};
 
 /// How much of a file is held in memory once struck, before the rest goes to the disk.
 const SPOOL: usize = 1 << 20;
@@ -100,7 +98,7 @@ fn hands(
             format!("{} is not a run", epic.display()),
         )
     };
-    let ran: Ran = read(with.places, epic)?.ok_or_else(gone)?;
+    let ran: Had = read(with.places, epic)?.ok_or_else(gone)?;
     let root = epic.canonicalize()?;
     let scrub = Scrubber::of(with.places, &ran);
     let mut names = Names(HashSet::from([MANIFEST.to_owned()]));
@@ -126,7 +124,7 @@ fn hands(
         }
         held.push(name);
     }
-    let mut logged: Vec<(&Session, Vec<String>)> = Vec::new();
+    let mut logged: Vec<(&Kept, Vec<String>)> = Vec::new();
     for one in &ran.sessions {
         // One opened again is the same files.
         if let Some((_, kept)) = logged.iter().find(|(other, _)| other.name == one.name) {

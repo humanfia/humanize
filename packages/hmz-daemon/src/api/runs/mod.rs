@@ -13,10 +13,11 @@ use time::OffsetDateTime;
 use super::files::{aside, within};
 use super::{Ask, DaemonApp, Part, workspace};
 use crate::backup::Kept;
+use crate::epic::strerror;
 use crate::rpc::{RpcError, RpcResult};
 use crate::store::artifacts::{catalog, media_type, verified};
 use crate::store::bundle::{self, Laying};
-use crate::store::epics::{Kind, Runs, reason, spending, unreadable};
+use crate::store::epics::{Kind, Runs, spending, unreadable};
 
 use rows::{Found, listed, running};
 
@@ -79,7 +80,7 @@ async fn list(ask: Ask) -> RpcResult {
         };
         let page = (offset as usize, limit as usize);
         listed(&ask, &going, of.as_deref(), &wanted, page).map_err(|why| {
-            let (of, why) = (of.as_deref().unwrap_or(""), reason(&why));
+            let (of, why) = (of.as_deref().unwrap_or(""), strerror(&why));
             unreadable(format!("The epics of {of} cannot be listed: {why}."))
         })
     })
@@ -100,7 +101,7 @@ async fn artifacts(ask: Ask) -> RpcResult {
 }
 
 fn failed(why: &std::io::Error) -> RpcError {
-    RpcError::internal(sentence(&reason(why)))
+    RpcError::internal(sentence(&strerror(why)))
 }
 
 async fn artifact(ask: Ask) -> RpcResult {
@@ -134,7 +135,7 @@ async fn bundled(ask: Ask) -> RpcResult {
             let size = file.metadata()?.len();
             let handle = ask.app.files.reading(&ask.session, file, Some(scratch))?;
             Ok(json!({
-                "handle": handle, "filename": format!("{}{}", ran.name, bundle::EXTENSION),
+                "handle": handle, "filename": format!("{}{}", ran.name(), bundle::EXTENSION),
                 "size": size, "type": bundle::TYPE, "manifest": manifest,
             }))
         };
@@ -180,7 +181,7 @@ async fn usage(ask: Ask) -> RpcResult {
         let recorded = ask.app.part::<Recorded>();
         let mut runs = recorded.epics.all(of.as_deref());
         runs.extend(recorded.chats.all(of.as_deref()));
-        Ok(spending(&runs, days, OffsetDateTime::now_utc()))
+        Ok(spending(&runs, days as u32, OffsetDateTime::now_utc()))
     })
     .await
 }

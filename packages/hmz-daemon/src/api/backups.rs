@@ -38,7 +38,7 @@ async fn epics(ask: Ask) -> RpcResult {
         let here: HashSet<(String, String)> = [&recorded.epics, &recorded.chats]
             .into_iter()
             .flat_map(|runs| runs.all(None))
-            .map(|ran| (ran_in.of(&ran).to_owned(), ran.name.clone()))
+            .map(|ran| (ran_in.of(&ran).to_owned(), ran.name()))
             .collect();
         let told = held.iter().rev().map(|one| {
             // Where one brought in would be put.
