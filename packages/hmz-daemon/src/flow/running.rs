@@ -218,54 +218,62 @@ impl Flowing {
         let _ = epic.opened.set(opened);
         // Stopped as it starts, it is let start and ended: dropped halfway, what it had started
         // would be left behind.
-        let (worker, at) = match self.starts().await {
-            Ok(started) => started,
+        let (worker, ready) = match self.starts().await {
+            Ok((worker, at)) => {
+                let ready = async {
+                    worker.takes().await?;
+                    Ok((self.params(&at).await?, at))
+                };
+                let ready = tokio::select! {
+                    biased;
+                    () = epic.stopping.cancelled() => None,
+                    ready = ready => Some(ready),
+                };
+                (Some(worker), ready)
+            }
             // What was being put on another machine for it was cut short.
-            Err(_) if epic.stopping.is_cancelled() => return Ok(Outcome::Stopped),
+            Err(_) if epic.stopping.is_cancelled() => (None, None),
             Err(why) => return Err(why),
-        };
-        let ready = async {
-            worker.takes().await?;
-            self.params(&at).await
-        };
-        let ready = tokio::select! {
-            biased;
-            () = epic.stopping.cancelled() => None,
-            ready = ready => Some(ready),
         };
         // Made to its end, a stop come meanwhile or not: one let go of halfway is nobody's to end.
         let ready = match ready {
-            Some(Ok(params)) => Some(self.records(params).await),
-            Some(Err(why)) => Some(Err(why)),
-            None => None,
-        };
-        match ready {
-            Some(Ok(())) => {}
+            Some(Ok((params, at))) => self.records(params).await.map(|()| Some(at)),
+            Some(Err(why)) => Err(why),
+            // Stopped before its worker was ready, it is there as one that was stopped.
             None => {
-                worker.ends().await;
-                return Ok(Outcome::Stopped);
+                let params = epic.launch.admitted.params.clone();
+                self.records(params).await.map(|()| None)
             }
-            Some(Err(why)) => {
-                worker.ends().await;
+        };
+        let at = match ready {
+            Ok(at) => at,
+            Err(why) => {
+                if let Some(worker) = worker {
+                    worker.ends().await;
+                }
                 if let Some(record) = epic.record.get() {
                     let _ = record.end(recorded(&Err(why.clone())));
                 }
                 return Err(why);
             }
-        }
+        };
         let record = epic.record.get().expect("begun");
         told.began(record.path());
-        let ran = match &epic.up().lacks {
-            Some(why) => Err(why.clone()),
-            None => self.flows(at).await,
-        };
-        let ran = match ran {
-            // Told to stop, it went without a word, or was signalled with this process's group.
-            Err(_) if epic.stopping.is_cancelled() && epic.talk.is_lost() => Ok(Outcome::Stopped),
-            ran => ran,
+        let ran = match (at, &epic.up().lacks) {
+            (None, _) => Ok(Outcome::Stopped),
+            (Some(_), Some(why)) => Err(why.clone()),
+            (Some(at), None) => match self.flows(at).await {
+                // Told to stop, it went without a word, or was signalled with this process's group.
+                Err(_) if epic.stopping.is_cancelled() && epic.talk.is_lost() => {
+                    Ok(Outcome::Stopped)
+                }
+                ran => ran,
+            },
         };
         self.settles().await;
-        worker.ends().await;
+        if let Some(worker) = worker {
+            worker.ends().await;
+        }
         self.closes_made().await;
         let ran = match ran {
             Ok(Outcome::Stopped) => Ok(Outcome::Stopped),

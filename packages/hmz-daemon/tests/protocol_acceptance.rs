@@ -6,6 +6,7 @@ use std::io::BufRead;
 
 use serde_json::{Value, json};
 
+use common::flows::{hears, leaves, tasked, waits};
 use common::{IsolatedEnv, RpcClient};
 
 /// REQ-DAEMON-001, REQ-DAEMON-002, REQ-DAEMON-015, INV-DAEMON-001, INV-DAEMON-002:
@@ -262,39 +263,27 @@ fn req_daemon_010_016_flow_env_and_manifests() {
     }
 }
 
-/// REQ-DAEMON-005: a second `epic.start` on a host whose epic is going is refused with 409.
-///
-/// Red until runs really start: the earlier stub passed this by setting a string. The requirements
-/// it also claimed (REQ-DAEMON-011 to REQ-DAEMON-014, INV-DAEMON-006) need a running flow.
+/// REQ-DAEMON-005: a second `epic.start` on a host whose epic is going is refused with 409, and
+/// the epic goes on.
 #[test]
-#[ignore = "epic.start is not implemented yet"]
 fn req_daemon_005_exclusive_epic_start() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
-    assert!(client.hello().get("result").is_some());
-
-    // REQ-DAEMON-005, REQ-DAEMON-011..014, INV-DAEMON-006:
-    // Verify hosts.open / epic.attach / epic.start exclusivity (409 on double start)
-    let opened = client.call(
-        "hosts.open",
-        json!({ "workspace": env.workspace.to_string_lossy() }),
+    client.hello();
+    let workspace = env.workspace.to_string_lossy().into_owned();
+    client.does("hosts.open", json!({"workspace": workspace}));
+    let sub = client.does("epic.attach", json!({"workspace": workspace}))["sub"].clone();
+    client.does("epic.start", tasked(&env, &sub, "wait"));
+    let second = client.call("epic.start", tasked(&env, &sub, "return"));
+    assert_eq!(second["error"]["code"], 409, "{second}");
+    waits(&env);
+    client.does("epic.stop", json!({"sub": sub}));
+    let ended = hears(&mut client, "ended");
+    assert_eq!(
+        (&ended["run"], &ended["how"]),
+        (&json!(1), &json!("stopped")),
+        "{ended}"
     );
-    assert!(
-        opened.get("result").is_some(),
-        "hosts.open failed: {opened}"
-    );
-
-    let att = client.call(
-        "epic.attach",
-        json!({ "workspace": env.workspace.to_string_lossy() }),
-    );
-    let sub = att["result"]["sub"]
-        .as_str()
-        .expect("sub missing")
-        .to_owned();
-    let s1 = client.call("epic.start", json!({ "sub": sub, "task": "first" }));
-    assert!(s1.get("result").is_some(), "first epic.start failed: {s1}");
-    let s2 = client.call("epic.start", json!({ "sub": sub, "task": "second" }));
-    assert_eq!(s2["error"]["code"].as_i64(), Some(409));
+    leaves(&env, &mut client);
 }
