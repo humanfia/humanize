@@ -109,7 +109,7 @@ impl Driver {
             }
         }
         let why = format!(
-            "{root} has no model for effort {}. Use \"check again\" under the account's models to \
+            "{root} has no model for effort {}. Use \"Refresh models\" under the account's models to \
              refresh its catalogue.",
             quoted(&asked.effort)
         );

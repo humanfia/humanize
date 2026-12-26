@@ -61,6 +61,13 @@ def test_doctor_json_reports_checks(
         "service",
         "controller",
     } <= names
+    # hmz-doctor(1): what each check has. A script reads these names.
+    for one in data["checks"]:
+        assert one["status"] in ("ok", "warn", "fail"), one
+        assert isinstance(one["summary"], str), one
+        assert one["summary"], one
+        assert isinstance(one.get("hint", ""), str), one
+        assert "detail" not in one, one
 
 
 def test_doctor_unreachable_target_exits_3(
@@ -272,7 +279,7 @@ def test_doctor_fails_the_sockets_of_a_machine_s_directory_that_cannot_be_used(
     data = json.loads(capsys.readouterr().out)
     assert data["ok"] is False
     (sockets,) = (one for one in data["checks"] if one["name"] == "sockets")
-    assert (sockets["status"], sockets["detail"]) == (
+    assert (sockets["status"], sockets["summary"]) == (
         "fail",
         f"{unusable} is not a directory only this user can write; remove it",
     )
