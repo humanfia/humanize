@@ -124,6 +124,12 @@ fn paths_list_one_directory() {
         std::fs::create_dir_all(env.tmp.path().join(name)).unwrap();
     }
     put(&env, "src/afile", "");
+    let docker = env.env_driver("docker").join("hmz.toml");
+    let manifest = std::fs::read_to_string(&docker).unwrap() + "here-default = true\n";
+    std::fs::write(docker, manifest).unwrap();
+    env.env_driver("ssh");
+    std::fs::create_dir_all(env.settings_toml().parent().unwrap()).unwrap();
+    std::fs::write(env.settings_toml(), "[machines.docker.box]\n").unwrap();
     let _daemon = env.spawn_foreground();
     let mut client = client(&env);
     let whole = env.tmp.path().canonicalize().unwrap();
@@ -155,9 +161,14 @@ fn paths_list_one_directory() {
         assert_eq!(client.does("paths.list", there(env)), expected);
     }
     let unlisted = "The directories of docker@box cannot be listed from here; write the path.";
-    let none = "-e 'workspace=nope/~/src': 'nope' is not a driver; one of apple-container, docker, \
-                local, slurm, ssh, swarm";
-    for (env, why) in [("docker@box", unlisted), ("nope", none)] {
+    let unsaved = "-e 'workspace=ssh@none/~/src': no ssh runtime is saved as 'none'; save one on the \
+                   runtimes page of /settings";
+    let nowhere = "-e 'workspace=nope/~/src': 'nope' is not a driver; one of docker, ssh";
+    for (env, why) in [
+        ("docker@box", unlisted),
+        ("ssh@none", unsaved),
+        ("nope", nowhere),
+    ] {
         let said = client.call("paths.list", there(env));
         assert_eq!(said["error"], json!({ "code": 404, "message": why }));
     }

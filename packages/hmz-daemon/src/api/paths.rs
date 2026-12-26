@@ -1,22 +1,19 @@
 //! `paths.*`: the directories of a machine, as a client browses and completes them. No file is
 //! read.
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use hmz_wire::pyjson::quoted;
 use serde_json::{Value, json};
 
 use super::Ask;
 use super::workspace::{self, aside};
 use crate::envs::LocalEnvs;
-use crate::placement::parse_env_spec;
-use crate::plugins::{Kind, discover_plugins};
+use crate::flow_names::given::{parse_envs, place};
+use crate::flow_names::known::{HERE, Here as Known};
 use crate::rpc::{RpcError, RpcResult};
 use crate::seam::Failure;
 use crate::seam::env::EntryKind;
 use crate::seam::reach::Envs;
-use crate::store::machines::DRIVERS;
 
 methods! {
     "paths.list" => list,
@@ -100,29 +97,31 @@ fn listed(ask: &Ask) -> RpcResult {
 /// What is in one directory of the machine an `-e` names; None where it is this one's. Whatever
 /// keeps it from being listed is a 404, the one refusal the contract states.
 async fn listed_there(ask: &Ask, env: &str, at: &str) -> Result<Option<Value>, RpcError> {
-    let said = if at.is_empty() { "~" } else { at };
-    let spec = format!("{env}/{}", said.trim_start_matches('/'));
-    let there = parse_env_spec(&spec).map_err(|why| RpcError::not_found(why.message))?;
-    let drivers = drivers(ask);
-    if !drivers.contains(&there.driver) {
-        let (said, drivers) = (
-            quoted(&format!("workspace={spec}")),
-            Vec::from_iter(drivers).join(", "),
-        );
-        let why = format!(
-            "-e {said}: {} is not a driver; one of {drivers}",
-            quoted(&there.driver)
-        );
-        return Err(RpcError::not_found(why));
+    if env == HERE {
+        // Itself, whether or not there is a driver of it.
+        return Ok(None);
     }
+    let said = if at.is_empty() { "~" } else { at };
+    let spec = format!("workspace={env}/{}", said.trim_start_matches('/'));
+    let places = ask.app.places.clone();
+    let there = aside(move || {
+        let known = Known::new(&places, &std::env::home_dir().unwrap_or_default());
+        parse_envs(&known, &[spec])
+    });
+    let there = there.await?.map_err(RpcError::not_found)?;
+    let [there] = there.as_slice() else {
+        let why = format!("The directories of {env} cannot be listed: it names more than one.");
+        return Err(RpcError::not_found(why));
+    };
     if there.driver != "ssh" {
-        if there.machine.is_none() && there.address.is_none() {
-            // Itself, or a container here, which is handed a directory of this machine.
+        if there.provider.is_empty() {
+            // A container here, which is handed a directory of this machine.
             return Ok(None);
         }
         let why = format!("The directories of {env} cannot be listed from here; write the path.");
         return Err(RpcError::not_found(why));
     }
+    let spec = place(&there.driver, &there.provider, &there.workdir);
     let failed = |why: Failure| match (why.code, why.kind.as_str()) {
         (Some(code), _) if code < 0 => RpcError::new(code, why.message),
         (_, "EnvFileNotFound") => {
@@ -147,13 +146,6 @@ async fn listed_there(ask: &Ask, env: &str, at: &str) -> Result<Option<Value>, R
         &up.unwrap_or_default(),
         found.collect(),
     )))
-}
-
-/// Every driver of environments there is.
-fn drivers(ask: &Ask) -> BTreeSet<String> {
-    let found = discover_plugins(&ask.app.places, Kind::Env).into_keys();
-    let named = DRIVERS.iter().map(|one| (*one).to_owned());
-    found.chain(named).chain(["local".to_owned()]).collect()
 }
 
 /// One directory as it is answered: its directories first, each by name.
