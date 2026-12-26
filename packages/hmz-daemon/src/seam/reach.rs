@@ -54,6 +54,9 @@ pub struct Need {
     pub role: String,
     /// The one driver the role is typed as, which it never falls back off.
     pub driver: Option<String>,
+    /// The machine mixins it declares, by the names of their classes: it never falls back onto a
+    /// driver that does not serve them all.
+    pub mixins: Vec<String>,
     pub cpu_count: u64,
     /// Bytes.
     pub memory: u64,

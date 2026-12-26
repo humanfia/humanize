@@ -16,7 +16,7 @@ use super::failing::failure;
 use super::mixins;
 use super::remote::Far;
 use crate::places::Places;
-use crate::plugins::{Kind, PluginManifest, find_plugin};
+use crate::plugins::{Kind, PluginManifest, find_plugin, is_of_a_machine};
 use crate::seam::Failure;
 use crate::seam::env::EnvDriver;
 use crate::seam::flow::Flows;
@@ -134,6 +134,10 @@ fn need(canonical: &str, role: &EnvRole) -> Need {
         flow: canonical.to_owned(),
         role: role.name.clone(),
         driver: role.driver.clone(),
+        mixins: {
+            let all = role.capabilities.iter();
+            all.filter(|one| is_of_a_machine(one)).cloned().collect()
+        },
         cpu_count: amounts.cpu_count.unwrap_or(0),
         memory: amounts.memory.unwrap_or(0),
         gpu_count: amounts.gpu_count.unwrap_or(0),

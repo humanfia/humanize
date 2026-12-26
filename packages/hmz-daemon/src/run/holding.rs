@@ -114,8 +114,7 @@ pub async fn reach(
 
     let (mut fenceless, mut anywhere) = (!away.is_empty(), false);
     for one in &away {
-        let driver = declared(spec, &one.role).and_then(|role| role.driver.as_deref());
-        for at in candidates(one, driver, there, machines) {
+        for at in candidates(one, declared(spec, &one.role), there, machines) {
             let says = unfenced(&at, there, machines, checks).await;
             // Only a machine of a driver that says what it can fence is known not to be this one.
             let elsewhere = if builtin(there, &at.driver) {
