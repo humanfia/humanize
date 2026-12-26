@@ -592,6 +592,7 @@ fn written(client: &mut RpcClient, sub: &str, lines: usize) -> String {
 /// The directories of flows and turns there are, and those of fences.
 /// The directory of the user's own ssh connections is no flow's: a fence that is built from bwrap
 /// makes it, to keep it from its program, and it stays.
+#[cfg(target_os = "linux")]
 fn left(runtime: &Path) -> Vec<PathBuf> {
     let masters = format!("hmz-ssh-{}", nix::unistd::getuid());
     [runtime.join("hmz/tmp"), temporary(runtime)]

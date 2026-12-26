@@ -198,6 +198,8 @@ def does(session_id: str, turn_id: str, script: str, words: queue.Queue) -> dict
                         "Cancelled", "The turn was interrupted.", said=text
                     )
                 says("took", word)
+            case {"forgets": _}:
+                session["unnamed"] = True
             case {"stuck": _}:
                 threading.Event().wait()
             case {"fail": kind, "why": why, **data}:
