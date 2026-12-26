@@ -103,6 +103,8 @@ NEVER = {
     r"refused 400": "declared of its family: nothing it is told is refused as a value",
     r"chat\.(get|list|harness\.(list|get)) is never refused 409": "declared of its family: "
     "what only reads conflicts with nothing",
+    r"hosts\.env\.list is never refused 404": "declared of its family: it names no environment",
+    r"opened\.person .*": "what a person is asked in is told by `asked`: only an agent opens one",
     r"accounts\.models is never refused 400": "an account that is not there answers 404",
     r"epic\.(face|status) is never refused 409": "only where the link to its host closes "
     "between the look-up and the call: by the next one the subscription has gone, 410",
@@ -113,6 +115,11 @@ NEVER = {
     r"gone\.why is never \"out of Ai-chan's scope\"": "told only over her own link, whose "
     "tools attach to nothing (src/hosts/tests/attaching.rs)",
 }
+
+#: What Ai-chan is told of a call refused her, 403 over the link her tools ask it on.
+HERS = re.compile(
+    r"failed: (?:([\w.]+) is out of Ai-chan's scope: |Ai-chan cannot call ([\w.]+)\.)"
+)
 
 
 def empty(value: object) -> bool:
@@ -186,6 +193,8 @@ class Held:
 
     def _takes(self, message: dict[str, Any]) -> None:
         kind = message.get("type", "")
+        if kind == "event" and (hers := HERS.match(str(message["text"]))):
+            self.refused[hers[1] or hers[2]].add(403)
         for at, value in members(message):
             self.told[kind][at] = self.told[kind].get(at, False) or not empty(value)
             if f"{kind}.{at}" in WORDS:
