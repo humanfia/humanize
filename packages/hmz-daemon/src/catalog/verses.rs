@@ -17,6 +17,7 @@ use super::placing::{Holding, Turn};
 use super::program::{cancelled, during};
 use super::scan::Skipped;
 use super::source::{Source, archived, expanded, kept_at, located, name_of, stem};
+use crate::places::make_private_dir;
 
 /// Humanize's own flowverse, listed whether or not it was ever fetched.
 const OFFICIAL_URL: &str = "git+https://github.com/humanfia/flowverse";
@@ -415,7 +416,9 @@ fn refers(by: &Path, url: &str) -> Result<(), String> {
     let url = toml_edit::Value::from(url);
     let text =
         format!("format = \"0\"\ntype = \"ref\"\n\n[ref]\nof = \"flowverse\"\nurl = {url}\n");
-    fs::create_dir(&made)
+    // Its user's alone: a URL may say how to sign in.
+    make_private_dir(&made)
+        .map_err(io::Error::other)
         .and_then(|()| fs::write(made.join(FILE), text))
         .and_then(|()| fs::rename(&made, by))
         .map_err(|why| format!("{} could not be written: {}", by.display(), reason(&why)))

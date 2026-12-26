@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{By, Done, Host, No, State, members};
 use crate::lifecycle::logs;
-use crate::places::ensure_private_dir;
+use crate::places::make_private_dir;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
 use crate::seam::agent::{
@@ -169,7 +169,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn makes(state: &Path) -> anyhow::Result<Self> {
         let under = state.join("asides");
-        ensure_private_dir(&under)?;
+        make_private_dir(&under)?;
         let at = under.join(format!("hmz.{}", hex::encode(rand::random::<[u8; 8]>())));
         DirBuilder::new().mode(0o700).create(&at)?;
         Ok(Self(at))

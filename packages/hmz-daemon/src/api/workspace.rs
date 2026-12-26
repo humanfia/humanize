@@ -98,8 +98,7 @@ pub fn place(places: &Places, said: &str, gone: bool) -> Result<String, RpcError
             return Err(RpcError::not_found(why));
         }
         // Whoever cleans this machine took it: a folderless workspace is made again.
-        crate::places::ensure_private_dir(&at)
-            .map_err(|why| RpcError::new(503, why.to_string()))?;
+        crate::places::make_private_dir(&at).map_err(|why| RpcError::new(503, why.to_string()))?;
     }
     Ok(resolved(&at))
 }
