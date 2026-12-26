@@ -183,7 +183,8 @@ async def used(
     except asyncio.CancelledError:
         raise
     except BaseException as error:  # noqa: BLE001 -- the tool failing, not the flow
-        return {"text": f"{type(error).__name__}: {words(error)}", "failed": True}
+        name, said = type(error).__name__, words(error).strip()
+        return {"text": f"{name}: {said}" if said else name, "failed": True}
     return {"text": text, "failed": False}
 
 

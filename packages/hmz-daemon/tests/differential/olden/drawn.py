@@ -254,7 +254,7 @@ class Drawer(Together):
             preset = by.choice(["read-only", "workspace-write", "danger-full-access"])
             worker.append(f"    permission = Permission(preset='{preset}')")
         if self.tools:
-            worker.append("    tools = (COUNTS, BREAKS)")
+            worker.append("    tools = (COUNTS, BREAKS, WORDLESS)")
         if len(worker) == 1:
             worker.append("    pass")
         least = by.randint(0, 2)
