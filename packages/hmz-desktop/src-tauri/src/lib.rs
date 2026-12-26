@@ -555,6 +555,14 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The log of the app, begun afresh once it is longer than it may be.
+fn logs() -> tauri_plugin_log::Builder {
+    tauri_plugin_log::Builder::new()
+        .level(log::LevelFilter::Info)
+        .max_file_size(40_000)
+        .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepOne)
+}
+
 pub fn run() {
     let app = tauri::Builder::default()
         // First: a second launch hands over to the first before anything else is set up.
@@ -563,11 +571,7 @@ pub fn run() {
         }))
         // To stdout and ~/Library/Logs/ai.humanfia.hmz, or on Windows
         // %LOCALAPPDATA%\ai.humanfia.hmz\logs.
-        .plugin(
-            tauri_plugin_log::Builder::new()
-                .level(log::LevelFilter::Info)
-                .build(),
-        )
+        .plugin(logs().build())
         .plugin(
             // Not whether it is visible: closing it only hides it. Nor the update's window,
             // centred anew each time.
@@ -672,6 +676,49 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// INV-DESKTOP-001.
+    #[test]
+    fn a_log_longer_than_it_may_be_is_begun_afresh() {
+        use log::Log;
+        use tauri_plugin_log::{Target, TargetKind};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Humanize Desktop.log");
+        // One an earlier launch left, over already.
+        std::fs::write(&path, "x".repeat(40_001)).unwrap();
+        let app = tauri::test::mock_app();
+        let (_, _, log) = logs()
+            .targets([Target::new(TargetKind::Folder {
+                path: dir.path().into(),
+                file_name: Some("Humanize Desktop".into()),
+            })])
+            .split(app.handle())
+            .unwrap();
+
+        let long = |path: &Path| std::fs::metadata(path).unwrap().len();
+        assert!(long(&path) < 40_001);
+        let mut longest = 0;
+        for n in 0..3_000 {
+            log.log(
+                &log::Record::builder()
+                    .level(log::Level::Info)
+                    .target("hmz")
+                    .args(format_args!("line {n:04} of what an app says"))
+                    .build(),
+            );
+            log.flush();
+            longest = longest.max(long(&path));
+        }
+        // It was filled more than once, and what it says last is in it.
+        assert!((30_000..=40_000).contains(&longest), "{longest}");
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("line 2999")
+        );
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
 
     #[test]
     fn shares_the_vendor_files_with_a_face_alone() {

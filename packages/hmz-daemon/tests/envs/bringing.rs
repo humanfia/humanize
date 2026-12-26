@@ -100,6 +100,31 @@ async fn a_refusal_moves_an_environment_to_the_next_machine() {
     assert_eq!(*moved.lock().unwrap(), [(line.to_owned(), at)]);
 }
 
+/// REQ-ENVDRV-011: the machines tried are those the first one names, in its order, and none that
+/// only one of them names.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_machines_tried_are_the_first_ones_in_order() {
+    let refuses = |fallback: &str| {
+        format!(
+            "does = \"refuse\"\nkind = \"ResourceUnmet\"\nwhy = \"none\"\nfallback = [{fallback}]\n"
+        )
+    };
+    let home = Home::new(&format!(
+        "[runtimes.double.a]\n{}[runtimes.double.b]\n{}[runtimes.double.c]\n{}\
+         [runtimes.double.d]\n[runtimes.double.e]\n",
+        refuses("\"double:c\", \"double:b\", \"double:e\""),
+        refuses("\"double:d\""),
+        refuses("\"double:d\""),
+    ));
+
+    let env = home.settles("a", &need("worker")).await.unwrap();
+
+    assert_eq!(env.provider(), "e");
+    let heard = home.heard("env.open");
+    let machines: Vec<&Value> = heard.iter().map(|one| &one["request"]["machine"]).collect();
+    assert_eq!(machines, ["a", "c", "b", "e"]);
+}
+
 /// REQ-ENVDRV-011, scenario "Nothing holds it"; REQ-ENVDRV-010 for the kinds.
 #[tokio::test(flavor = "multi_thread")]
 async fn where_nothing_holds_it_every_refusal_is_said_as_the_last_ones_kind() {

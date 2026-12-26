@@ -31,6 +31,8 @@ struct End {
     answers: Mutex<HashMap<String, Answers>>,
     /// Every call taken but `flow.run`, by its method.
     taken: Mutex<Vec<(String, Value)>>,
+    /// The id and the params of each of them that nothing here answers.
+    unanswered: Mutex<Vec<(Value, Value)>>,
     moved: Notify,
     counted: std::sync::atomic::AtomicU64,
     /// What the first `worker.take` says it speaks, or "" for the contract's own.
@@ -113,6 +115,15 @@ impl Wire {
         let taken = lock(&self.0.taken);
         let taken = taken.iter().filter(|one| one.0 == method);
         taken.map(|one| one.1.clone()).collect()
+    }
+
+    /// Answers a call taken long ago, the one whose params are these.
+    pub async fn settles(&self, is: impl Fn(&Value) -> bool, said: Said) {
+        let found = lock(&self.0.unanswered)
+            .iter()
+            .find(|one| is(&one.1))
+            .map(|one| one.0.clone());
+        self.done(&found.expect("it was taken"), said).await;
     }
 
     /// Waits until something of a method was taken, and answers the first.
@@ -266,7 +277,6 @@ impl Wire {
         let (mut runs, mut cancels) = (Some(runs), Some(cancels));
         let mut line = self.connects(None).await;
         let mut running = Value::Null;
-        let mut unanswered: Vec<Value> = Vec::new();
         let protocol = lock(&self.0.protocol).clone();
         let protocol = Some(protocol).filter(|one| !one.is_empty());
         let mut said = json!({"protocol": protocol.as_deref().unwrap_or("1"), "wait": 25});
@@ -290,7 +300,8 @@ impl Wire {
                 if method == "rpc.cancel" && params["id"] == running {
                     cancels.take().map(|one| one.send(()));
                 }
-                if method == "rpc.cancel" && unanswered.contains(&params["id"]) {
+                let held = |id: &Value| lock(&self.0.unanswered).iter().any(|one| one.0 == *id);
+                if method == "rpc.cancel" && held(&params["id"]) {
                     self.done(&params["id"], Err(Fault::cancelled())).await;
                 }
                 let answer = lock(&self.0.answers)
@@ -305,7 +316,10 @@ impl Wire {
                 });
                 match answer {
                     Some(answer) => self.done(&call["id"], answer).await,
-                    None => unanswered.push(call["id"].clone()),
+                    None => {
+                        let one = (call["id"].clone(), params.clone());
+                        lock(&self.0.unanswered).push(one);
+                    }
                 }
             }
             if taken["stop"] == true {

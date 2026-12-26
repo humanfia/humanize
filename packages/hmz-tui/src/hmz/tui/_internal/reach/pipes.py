@@ -127,11 +127,17 @@ class ProcessPipe:
     def trusted(self) -> bool:
         return self._trusted
 
-    def recv(self, size: int) -> bytes:
+    def opens(self) -> None:
+        """Waits until the child carries, raising why it does not where it ends before."""
+        if not self._syncs():
+            raise ConnectionError(self._said or "It ended before it was open.")
+
+    def _syncs(self) -> bool:
+        """Reads up to and including :data:`SYNC`; whether it came before the end."""
         while not self._synced:
             read = self._read(_CHUNK)
             if not read:
-                return read
+                return False
             self._held += read
             at = self._held.find(SYNC, 0, _SYNCING)
             if at >= 0:
@@ -140,6 +146,11 @@ class ProcessPipe:
             elif len(self._held) >= _SYNCING:
                 msg = f"No {SYNC.decode().strip()} line came within the first {_SYNCING} bytes."
                 raise ConnectionError(msg)
+        return True
+
+    def recv(self, size: int) -> bytes:
+        if not self._syncs():
+            return b""
         if self._held:
             read, self._held = self._held[:size], self._held[size:]
             return read

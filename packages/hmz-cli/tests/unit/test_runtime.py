@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 import pytest
@@ -12,6 +12,9 @@ from hmz.cli import main, tree
 from hmz.cli._internal.words import t
 from hmz.sdk import Refused
 from hmz.sdk.families.runtimes import Checked, Discovered, Driver, Listed, Runtime
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 #: The schema of each driver's `Config`, as `runtimes.drivers` answers it.
 SCHEMAS: dict[str, dict[str, Any]] = {
@@ -259,8 +262,11 @@ def test_replacing_keeps_what_the_line_does_not_set(
 
 
 def test_a_runtime_is_written_to_every_daemon_named(
-    runtimes: mock.Mock, capsys: pytest.CaptureFixture[str]
+    runtimes: mock.Mock,
+    capsys: pytest.CaptureFixture[str],
+    conforms: Callable[[Any, str], None],
 ) -> None:
+    """REQ-CLI-003."""
     line = ["runtime", "add", "ssh", "box", "--replace", "port=23"]
     line += ["-t", "lab", "-t", "gpu"]
 
@@ -270,6 +276,7 @@ def test_a_runtime_is_written_to_every_daemon_named(
     assert runtimes.set.call_count == 2
     assert main([*line, "--json"]) == 0
     said = json.loads(capsys.readouterr().out)
+    conforms(said, "targets")
     assert [(one["target"], one["ok"]) for one in said["targets"]] == [
         ("lab", True),
         ("gpu", True),
