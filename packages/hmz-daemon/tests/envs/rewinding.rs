@@ -236,6 +236,33 @@ async fn req_daemon_034_an_ignored_file_is_not_written_over() {
     assert!(!named.contains(&"Data".into()) && named.contains(&"settings".into()));
 }
 
+/// The `.hmz` of the workspace is its own however git spells the way to it, where a file system
+/// takes two names for one: as of a directory that was renamed to another case since.
+#[tokio::test]
+async fn req_daemon_034_the_hmz_of_a_workspace_is_spared_however_git_spells_it() {
+    let tree = Tree::new();
+    tree.git(&["config", "core.ignorecase", "true"]);
+    for name in ["a", "sub/a"] {
+        tree.puts(name, "one\n");
+    }
+    tree.commits();
+    tree.puts("Sub/.hmz/f", "one\n");
+    tree.git(&["update-index", "--add", "--cacheinfo", &{
+        let blob = tree.git(&["hash-object", "-w", "Sub/.hmz/f"]);
+        format!("100644,{},Sub/.hmz/f", blob.trim())
+    }]);
+    tree.git(&["commit", "-qm", "two"]);
+    tree.puts("Sub/.hmz/f", "mine\n");
+    // Such a file system finds it by the other name too.
+    tree.puts("sub/.hmz/g", "mine\n");
+    tree.puts("a", "two\n");
+    tree.rewinds("sub", "HEAD~1", false).await.unwrap();
+    assert_eq!(tree.reads("a").as_deref(), Some("one\n"));
+    for name in ["Sub/.hmz/f", "sub/.hmz/g"] {
+        assert_eq!(tree.reads(name).as_deref(), Some("mine\n"), "{name}");
+    }
+}
+
 /// A directory where git has a file is ignored as any other is, a repository of its own too.
 #[tokio::test]
 async fn req_daemon_034_what_is_ignored_where_a_file_was_is_left() {
