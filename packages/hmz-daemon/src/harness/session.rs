@@ -55,7 +55,7 @@ pub(super) struct Talk {
     pub picked: Picked,
     id: String,
     /// Held by the turn going, for as long as its driver has not answered it.
-    turning: Arc<tokio::sync::Mutex<()>>,
+    pub turning: Arc<tokio::sync::Mutex<()>>,
     state: Mutex<State>,
 }
 

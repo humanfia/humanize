@@ -170,7 +170,7 @@ objects! {
     Bundled {};
     Sign {};
     Launcher {};
-    DriverInfo {};
+    DriverInfo { counts: some(|all: &Vec<String>| distinct(all)) };
     Listing {};
     Accounting {};
     Mirroring {};
@@ -317,7 +317,7 @@ fn kinds(all: &BTreeMap<String, f64>) -> bool {
     all_counted(all) && all.keys().all(named)
 }
 
-fn distinct(all: &[HookKind]) -> bool {
+fn distinct<T: PartialEq>(all: &[T]) -> bool {
     all.iter()
         .enumerate()
         .all(|(at, one)| !all[..at].contains(one))

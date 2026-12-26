@@ -28,11 +28,11 @@ once its input has ended, and goes on until no file `lingers` is there.
 Where its manifest names no mixin that forks, no conversation is forked or carried on in a copy. One
 is regained where it was had, which a line of `had.jsonl` beside this file says of each. While there
 is a file `afar` there, one had on another machine is carried on in no copy, and while there is one
-`sole`, none is carried on at all. Its CLI reports the kinds of token `counts.json` lists, or those
-it says nothing of. Where its manifest says that it works in
-no environment, it runs nowhere it is asked to.
+`sole`, none is carried on at all. Where its manifest says that it works in no environment, it runs
+nowhere it is asked to.
 
-Its efforts are those a file `efforts.json` beside this one lists, or four of its own.
+Its efforts are those a file `efforts.json` beside this one lists, or four of its own. Its CLI
+reports the kinds of token `counts.json` lists, or those it says nothing of.
 
 An agent at the model `refused` cannot be configured, and one at the effort `odd` neither.
 

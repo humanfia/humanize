@@ -104,3 +104,42 @@ async fn req_daemon_043_a_turn_goes_on_where_its_conversation_is_lost() {
         .collect();
     assert_eq!(carried, [false, true, true, false]);
 }
+
+/// REQ-DAEMON-043, REQ-DAEMON-032: one lost between turns fails the next, wherever it was had, and
+/// no other route answers it with nothing of what was said.
+#[tokio::test]
+async fn req_daemon_043_a_turn_with_nothing_tried_fails_where_its_conversation_is_lost() {
+    let there = "other/n:low";
+    for root in [
+        &[take(PLAIN), take(there)][..],
+        &[take(there), take(PLAIN), take(there)],
+    ] {
+        let bench = bench(PLAIN, root);
+        let agent = bench.agent(PLAIN).await;
+        let session = agent.open(bench.opening()).await.unwrap();
+        assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+        let at = if session.runs_at().0 == "n" {
+            "other"
+        } else {
+            "plain"
+        };
+        std::fs::write(bench.package(at).join("sole"), "").unwrap();
+        let pid = std::fs::read_to_string(bench.package(at).join("pid")).unwrap();
+        // SAFETY: a plain system call, of a process of this test.
+        assert_eq!(
+            unsafe { libc::kill(pid.parse().unwrap(), libc::SIGKILL) },
+            0
+        );
+        let process = Path::new("/proc").join(pid);
+        waited("end of the driver", || !process.exists()).await;
+        let asked = || ["plain", "other"].map(|id| bench.prompts(id).len());
+        let before = asked();
+        // Which its owner knows once it can be asked nothing.
+        while !session.natives().await.is_empty() {}
+        let failed = bench.turn(&session, "echo b").await.unwrap_err();
+        assert_eq!(failed.message, gone(&session));
+        let lost = failed.lost.unwrap();
+        assert!(!lost.asked && lost.went.is_none());
+        assert_eq!(asked(), before);
+    }
+}

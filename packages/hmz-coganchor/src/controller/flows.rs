@@ -100,7 +100,7 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     let controller = Arc::clone(&session.controller);
     let cb_for_callee = cb_handle.clone();
     let flow_for_callee = flow_handle.clone();
-    let callee: Callee = Arc::new(move |params: Value| {
+    let callee: Callee = Arc::new(move |params: Value, given_up| {
         let controller = Arc::clone(&controller);
         let cb_handle = cb_for_callee.clone();
         let flow_handle = flow_for_callee.clone();
@@ -129,6 +129,7 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
                         "flow": flow_handle,
                         "line": line,
                     }),
+                    given_up,
                 )
                 .await?;
             if let Some(reply) = answer.get("line").and_then(Value::as_str)

@@ -19,7 +19,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 const BIN: &str = env!("CARGO_BIN_EXE_coganchor");
-const NODE_PROTOCOL: &str = "3.6.0";
+const NODE_PROTOCOL: &str = "3.7.0";
 
 // ---------------------------------------------------------------------------
 // Black-box helpers for `coganchor attach` and `coganchor controller`

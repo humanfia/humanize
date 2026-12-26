@@ -53,7 +53,7 @@ async fn a_worker_that_never_takes_a_call_aborts_the_start() {
     for (exec, says) in [
         (vec!["no-such-program"], "cannot be started"),
         (
-            vec!["/bin/sh", "-c", "echo why >&2; exit 7"],
+            vec!["/bin/sh", "-c", "echo why; echo unsaid >&2; exit 7"],
             "with status 7",
         ),
         (vec!["/bin/sh", "-c", "kill -9 $$"], "by signal 9"),
@@ -68,7 +68,13 @@ async fn a_worker_that_never_takes_a_call_aborts_the_start() {
         assert!(why.message.contains(says), "{why}");
     }
     assert!(lock(&bench.kept.made).is_empty(), "nothing is written down");
-    assert!(bench.told.all().contains(&("printed".into(), "why".into())));
+    let printed = bench
+        .told
+        .all()
+        .into_iter()
+        .filter(|one| one.0 == "printed");
+    // What it writes to its standard error is for the log.
+    assert_eq!(printed.map(|one| one.1).collect::<Vec<_>>(), ["why"]);
     let log = bench.envs.log();
     let count = |what: &str| log.iter().filter(|one| one.starts_with(what)).count();
     assert_eq!(count("opened"), count("closed"));
