@@ -3,13 +3,14 @@
 
 mod common;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use common::flows::{hears, leaves, tasked, waits};
+use common::pythons::{installed, python, ran, script, works};
 use common::{IsolatedEnv, RpcClient};
 
 /// The lines of the record of an epic, by its name.
@@ -206,4 +207,149 @@ fn req_daemon_014_a_runner_that_refused_a_start_leaves_no_worker() {
     let worker = fetched_worker(&env);
     drop(client);
     goes_after(runner, worker);
+}
+
+/// REQ-DAEMON-014, REQ-DAEMON-028: a runner told to go waits for the worker of a running epic,
+/// and then for the epic to say in its record how it ended.
+#[test]
+fn req_daemon_014_a_runner_that_goes_has_its_epic_recorded_to_its_end() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let at = json!({"workspace": env.workspace, "slot": ""});
+    let runner = client.does("hosts.open", at.clone())["pid"].as_i64();
+    let runner = i32::try_from(runner.unwrap()).unwrap();
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    let start = tasked(&env, &sub, "wait");
+    std::fs::write(env.workspace.join("tasked/lingers"), "").unwrap();
+    client.does("epic.start", start);
+    waits(&env);
+    let epic = loop {
+        let name = hears(&mut client, "run")["epic"].clone();
+        if let Some(name) = name.as_str().filter(|one| !one.is_empty()) {
+            break name.to_owned();
+        }
+    };
+    let workers = std::fs::read_to_string(env.workspace.join("tasked/workers")).unwrap();
+    let worker = workers.lines().last().unwrap().parse().unwrap();
+    // SAFETY: the runner is of this test's own daemon.
+    unsafe { libc::kill(runner, libc::SIGTERM) };
+    goes_after(runner, worker);
+    let last = record(&env, &epic).pop().unwrap();
+    assert_eq!(
+        (&last["event"], &last["how"]),
+        (&json!("ended"), &json!("stopped"))
+    );
+}
+
+/// Has a directory hold a `hmz-flowrt-worker`, which does as the worker double does.
+fn worker(bin: &Path) {
+    script(&bin.join("hmz-flowrt-worker"), &works(bin));
+}
+
+/// Starts an epic of a flow by a daemon whose `PATH` begins with a directory. Answers how it ended,
+/// or why it did not start.
+fn ends(env: &IsolatedEnv, on_path: &Path, mut command: Command, runs: &str) -> Value {
+    let path = format!("{}:/usr/local/bin:/usr/bin:/bin", on_path.display());
+    // A shell that says nothing of the environment to take.
+    command.env("PATH", path).env("SHELL", "/bin/false");
+    let _daemon = env.spawns(command);
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let workspace = env.workspace.to_string_lossy().into_owned();
+    let sub = client.does("epic.attach", json!({"workspace": workspace}))["sub"].clone();
+    let asked = tasked(env, &sub, "return");
+    let manifest = env.workspace.join("tasked/hmz.toml");
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    let before = r#"["python3", "flow_worker.py"]"#;
+    assert!(text.contains(before));
+    std::fs::write(manifest, text.replace(before, runs)).unwrap();
+    let said = client.call("epic.start", asked);
+    let ended = if said.get("error").is_some() {
+        said
+    } else {
+        hears(&mut client, "ended")
+    };
+    leaves(env, &mut client);
+    ended
+}
+
+/// The command of a flow run by the worker Humanize brings.
+const OURS: &str = r#"["hmz-flowrt-worker", "--package", "."]"#;
+
+/// A home, the directory of the interpreter `HMZ_PYTHON` is to name, the one `PATH` is to begin
+/// with, and a daemon told the first.
+fn homes() -> (IsolatedEnv, PathBuf, PathBuf, Command) {
+    let env = IsolatedEnv::new();
+    let (named, on_path) = (env.tmp.path().join("named"), env.tmp.path().join("other"));
+    let mut command = env.cmd();
+    command.env("HMZ_PYTHON", named.join("python3"));
+    (env, named, on_path, command)
+}
+
+/// REQ-DAEMON-018: the worker Humanize brings, which a flow of format 1 names, is the interpreter
+/// `HMZ_PYTHON` names, and no script of its name: which Python one would run on is not known.
+#[test]
+fn req_daemon_018_the_worker_of_humanize_is_the_python_named() {
+    let (env, named, on_path, command) = homes();
+    let bin = env.tmp.path().join("bin");
+    python(&named);
+    let scripts = [env.tmp.path().join("beside"), bin.clone(), on_path.clone()];
+    for one in &scripts {
+        worker(one);
+    }
+    // The one beside the interpreter writes elsewhere than that does.
+    std::fs::rename(
+        scripts[0].join("hmz-flowrt-worker"),
+        named.join("hmz-flowrt-worker"),
+    )
+    .unwrap();
+    let ended = ends(&env, &on_path, installed(&bin, &command), OURS);
+    assert_eq!(ended["how"], "done", "{ended}");
+    let with = "-Pm hmz.flows.worker --package .";
+    assert_eq!(ran(&named).as_deref(), Some(with));
+    for one in &scripts {
+        assert_eq!(ran(one), None, "{}", one.display());
+    }
+}
+
+/// REQ-DAEMON-018: a file of that name in the flow's own directory is the flow's own worker.
+#[test]
+fn req_daemon_018_a_worker_of_the_flow_itself_is_its_own() {
+    let (env, named, on_path, command) = homes();
+    python(&named);
+    let own = env.workspace.join("tasked");
+    worker(&own);
+    let ended = ends(&env, &on_path, command, OURS);
+    assert_eq!(ended["how"], "done", "{ended}");
+    assert_eq!(ran(&own).as_deref(), Some("--package ."));
+    assert_eq!(ran(&named), None);
+}
+
+/// REQ-DAEMON-018: with no usable interpreter such a flow is refused, saying which were tried, and
+/// is run by no worker beside the daemon or on `PATH`.
+#[test]
+fn req_daemon_018_no_worker_with_no_python_found() {
+    let (env, named, on_path, command) = homes();
+    let bin = env.tmp.path().join("bin");
+    worker(&bin);
+    worker(&on_path);
+    let ended = ends(&env, &on_path, installed(&bin, &command), OURS);
+    let why = ended["error"]["message"].as_str().unwrap_or_default();
+    let tried = named.join("python3").display().to_string();
+    assert!(why.contains(&tried), "{ended}");
+    assert_eq!((ran(&bin), ran(&on_path)), (None, None));
+}
+
+/// Any other program a flow names is its own or on `PATH`: the `python3` beside the daemon is
+/// Humanize's.
+#[test]
+fn a_flow_that_names_python_is_not_run_on_that_of_humanize() {
+    let (env, _, on_path, command) = homes();
+    let bin = env.tmp.path().join("bin");
+    script(&bin.join("python3"), "exit 1");
+    let runs = r#"["python3", "flow_worker.py"]"#;
+    let ended = ends(&env, &on_path, installed(&bin, &command), runs);
+    assert_eq!(ended["how"], "done", "{ended}");
 }

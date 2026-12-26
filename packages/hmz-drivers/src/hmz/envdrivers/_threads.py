@@ -7,7 +7,6 @@ what a driver does on a thread is waited for: nothing of it goes on after its an
 from __future__ import annotations
 
 import asyncio
-import contextlib
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -36,10 +35,17 @@ async def to_its_end[T](does: Coroutine[object, object, T]) -> T:
     return task.result()
 
 
-async def over(working: asyncio.Future[Any]) -> None:
-    """Waits until something is over, whoever is cancelled meanwhile, and however it ended."""
-    with contextlib.suppress(asyncio.CancelledError):
+async def over(working: asyncio.Future[Any]) -> asyncio.CancelledError | None:
+    """Waits until something is over, however it ended.
+
+    Returns:
+      The cancel of whoever waits, where one came meanwhile.
+    """
+    try:
         await to_its_end(_over(working))
+    except asyncio.CancelledError as given_up:
+        return given_up
+    return None
 
 
 async def _over(working: asyncio.Future[Any]) -> None:
