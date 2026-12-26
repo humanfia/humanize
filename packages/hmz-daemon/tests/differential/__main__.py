@@ -104,7 +104,10 @@ def run(case: cases.Case, left: str, right: str) -> tuple[str, str]:
         )
         said += [f"  {at}", *(f"    {line}" for line in lines)]
     # What is declared of Rust and not so is a declaration that would hide the next one there.
-    for pattern in case.differs if right == "rust" and left != "rust" else ():
+    declared = [*case.differs] if right == "rust" and left != "rust" else []
+    if macos.HERE and left == "golden":
+        declared += macos.declared(case.name)
+    for pattern in declared:
         if pattern not in met:
             differs = "DIFFERS"
             said.append(f"  {pattern}: declared to differ, and nothing there does so")
