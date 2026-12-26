@@ -24,7 +24,16 @@ from jsonschema import Draft202012Validator
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
-__all__ = ["PATIENCE", "Asked", "Owner", "RefusedError", "package", "request", "until"]
+__all__ = [
+    "PATIENCE",
+    "Asked",
+    "Owner",
+    "RefusedError",
+    "lives",
+    "package",
+    "request",
+    "until",
+]
 
 #: How long anything here may take before it is a hang.
 PATIENCE = 60.0
@@ -280,6 +289,13 @@ class Owner:
             os.killpg(self.process.pid, signal.SIGKILL)
             self.process.wait()
         self._reading.join(PATIENCE)
+
+
+def lives(pid: int) -> bool:
+    """Whether a process is there and has not ended, reaped or not."""
+    asked = ["ps", "-o", "stat=", "-p", str(pid)]
+    said = subprocess.run(asked, capture_output=True, text=True, check=False).stdout
+    return said.strip()[:1] not in ("", "Z")
 
 
 def until(holds: Callable[[], bool], within: float = PATIENCE) -> None:
