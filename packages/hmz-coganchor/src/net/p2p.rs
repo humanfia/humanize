@@ -680,6 +680,33 @@ mod tests {
         assert_eq!(got, data);
     }
 
+    /// A side that goes while more is still sent to it says all it had said first.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn bytes_written_before_close_arrive_though_more_is_sent_here() {
+        let (mut a, b) = pair().await;
+        let (mut b_read, mut b_write) = tokio::io::split(b);
+        // Which nobody reads, so that some of it always waits to be.
+        let sending = tokio::spawn(async move {
+            let more = vec![1u8; CHUNK];
+            while b_write.write_all(&more).await.is_ok() {}
+        });
+        let data: Vec<u8> = (0..SEND_LIMIT * 4).map(|i| (i * 31 % 251) as u8).collect();
+        let said = data.clone();
+        let saying = tokio::spawn(async move {
+            a.write_all(&said).await.unwrap();
+            drop(a);
+        });
+        let mut got = Vec::new();
+        tokio::time::timeout(Duration::from_secs(20), b_read.read_to_end(&mut got))
+            .await
+            .expect("EOF in time")
+            .unwrap();
+        assert_eq!(got.len(), data.len());
+        assert!(got == data);
+        saying.await.unwrap();
+        sending.await.unwrap();
+    }
+
     /// ICE gives a side up within 30 seconds, and nothing else says that it is gone.
     #[test]
     fn a_side_that_vanished_ends_what_is_read() {

@@ -122,15 +122,16 @@ fn answers(said: &Value) -> bool {
 #[tokio::test]
 async fn an_offer_is_made_again_to_who_was_not_listening_yet() {
     let relay = relay(|_| false).await;
+    let mut serving = None;
     let serves = async {
         while relay.told.lock().unwrap().is_empty() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        served(&[&relay])
+        serving = Some(served(&[&relay]));
     };
-    let (came, serving) = tokio::join!(asked(&relay), serves);
+    let (came, ()) = tokio::join!(asked(&relay), serves);
     assert_eq!(came.as_deref(), Some(&b"to an offer"[..]));
-    serving.abort();
+    serving.unwrap().abort();
     // The same event, which a machine answers once, and not another one of the same offer.
     let told = relay.told.lock().unwrap();
     let offers: Vec<_> = told
