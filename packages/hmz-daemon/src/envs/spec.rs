@@ -13,7 +13,7 @@ use crate::flow_names::given::{fallbacks, is_readable, parse_envs};
 use crate::flow_names::known::{Cli, Driver, Known, taken};
 use crate::flow_names::naming::is_identifier;
 use crate::places::Places;
-use crate::plugins::{DiscoveredPlugin, Kind, discover_plugins, find_plugin};
+use crate::plugins::{DiscoveredPlugin, Kind, discover_plugins, find_plugin, lacks};
 use crate::rpc::RpcError;
 use crate::seam::Failure;
 use crate::store::settings::{effective_machines, read_settings_json};
@@ -99,8 +99,8 @@ impl Known for There {
             .collect()
     }
 
-    fn uninstalled(&self, _kind: Kind, _name: &str) -> Option<String> {
-        None
+    fn uninstalled(&self, kind: Kind, name: &str) -> Option<String> {
+        lacks(kind, name)
     }
 
     fn saved(&self, driver: &str, name: &str) -> Option<Value> {
@@ -124,7 +124,8 @@ pub fn choose(places: &Places, spec: &Spec) -> Result<Chosen, Failure> {
         return Ok(Chosen::Here);
     }
     let Some(plugin) = found else {
-        return Err(unavailable(format!("there is no env driver {driver}")));
+        let none = || format!("there is no env driver {driver}");
+        return Err(unavailable(lacks(Kind::Env, driver).unwrap_or_else(none)));
     };
     let address = provider.strip_prefix('[');
     let address = address.map(|one| one.trim_end_matches(']').to_owned());
