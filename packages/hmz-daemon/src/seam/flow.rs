@@ -58,8 +58,7 @@ pub trait Declares: Send + Sync {
         let spec = self.describe(flow).await?;
         Ok((spec, self.params(flow, given).await))
     }
-    /// What it said of both when it was last asked, if that was just before and the flow's files
-    /// are as they were: told once.
+    /// What it said of both when it was last asked, if the flow's files are as they were.
     async fn told(&self, _flow: &Found, _given: &Map<String, Value>) -> Option<Both> {
         None
     }

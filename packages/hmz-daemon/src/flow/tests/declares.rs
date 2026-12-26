@@ -188,10 +188,10 @@ async fn a_worker_that_runs_no_flow_is_served_what_flows_refer_to_alone() {
     assert!(why.message.contains("with status 4"), "{why}");
 }
 
-/// A start that follows a check of the same starts no worker of its own to ask what the flow
-/// declares, once; and starts one where anything it was read from is not as it was.
+/// Whoever asks what a flow declares after a check of the same starts no worker of its own, however
+/// often and long after; and starts one where anything it was read from is not as it was.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_start_is_told_what_its_check_was_told_where_nothing_has_changed() {
+async fn what_a_check_was_told_is_told_for_as_long_as_nothing_has_changed() {
     let mut bench = Bench::new(json!({}));
     let home = bench.home.path().canonicalize().unwrap();
     let (at, other) = (home.join("stands"), home.join("other"));
@@ -254,7 +254,8 @@ async fn a_start_is_told_what_its_check_was_told_where_nothing_has_changed() {
 
     assert!(asks(false, 1).await);
     assert!(!asks(true, 1).await, "the check just before is told");
-    assert!(asks(true, 1).await, "and once");
+    clock.passes(Duration::from_secs(86_400));
+    assert!(!asks(true, 1).await, "and every one after it");
     assert!(asks(true, 2).await, "of other params");
     assert!(asks(false, 9).await);
     assert!(asks(true, 9).await, "one refused");
@@ -264,12 +265,15 @@ async fn a_start_is_told_what_its_check_was_told_where_nothing_has_changed() {
         std::fs::write(one, said).unwrap();
         assert!(asks(true, 3).await, "{} says {said}", one.display());
     }
-    assert!(asks(false, 4).await);
-    clock.passes(Duration::from_secs(59));
-    assert!(!asks(true, 4).await);
-    assert!(asks(false, 4).await);
-    clock.passes(Duration::from_secs(60));
-    assert!(asks(true, 4).await, "a minute after");
+    // Of more than are kept, the one longest untold is let go of.
+    assert!(asks(false, 1).await);
+    for size in 10..17 {
+        assert!(asks(false, size).await);
+    }
+    assert!(!asks(true, 1).await);
+    assert!(asks(false, 17).await);
+    assert!(!asks(true, 1).await);
+    assert!(asks(true, 10).await);
     // Another workspace may have another flow by the same name beside it.
     assert!(asks(false, 5).await);
     let elsewhere = Declaring {

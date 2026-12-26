@@ -776,6 +776,37 @@ fn a_start_after_its_check_starts_the_worker_it_runs_in_alone() {
     client.does("epic.start", start);
 }
 
+/// A flow checked again, as each `hmz run` checks its own, is asked nothing where none of its files
+/// has changed. What was declared then refuses nothing by itself.
+#[test]
+fn a_flow_that_stands_as_it_was_is_checked_with_no_worker() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let mut asked = checking(&env, &tasked(&env, &json!(""), "return"));
+    let own = apart(&env, "");
+    let started = || lines(&own.join("workers")).len();
+    let first = client.does("flows.check", asked.clone());
+    for _ in 0..2 {
+        assert_eq!(
+            client.does("flows.check", asked.clone())["declared"],
+            first["declared"]
+        );
+    }
+    assert_eq!(started(), 1);
+    std::fs::write(env.workspace.join("tasked/new.py"), "").unwrap();
+    client.does("flows.check", asked.clone());
+    assert_eq!(started(), 2);
+
+    let was = std::fs::read_to_string(own.join("spec.json")).unwrap();
+    let now = was.replace("\"name\":\"worker\"", "\"name\":\"other\"");
+    std::fs::write(own.join("spec.json"), now).unwrap();
+    asked["agents"] = json!({"other": asked["agents"]["worker"]});
+    client.does("flows.check", asked);
+    assert_eq!(started(), 3);
+}
+
 /// What a process of a start writes down of itself as it starts: what it is, whose it is, and its
 /// number.
 fn notes(kind: &str, at: &Path) -> String {
