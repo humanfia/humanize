@@ -306,6 +306,13 @@ class Side:
                     # Once a run is over, Python says a conversation of it open for as long as no
                     # garbage is collected.
                     message = {**message, "open": []}
+                if message.get("type") == "ended" and "sessions" in sub["stands"]:
+                    # Whether it was told that they closed before its end, or is only after it, is
+                    # a matter of time.
+                    sub["stands"]["sessions"] = {
+                        **sub["stands"]["sessions"],
+                        "open": [],
+                    }
                 if message.get("type") in SNAPSHOTS:
                     sub["stands"][message["type"]] = message
                 elif message.get("type") == "live":

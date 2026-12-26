@@ -99,7 +99,7 @@ def had(on: Side, client: Session, task: str = "one", **given: Any) -> dict[str,
     return at
 
 
-@case(drives=True, due="which tokens a harness counts, and how a failed turn ends")
+@case(drives=True)
 def two_turns(on: Side) -> None:
     on.program("claude", standin())
     client = on.start()

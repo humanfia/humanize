@@ -92,7 +92,7 @@ def nothing_to_ask(on: Side) -> None:
     client.call("btw.leave", workspace=f"{where}/nowhere", aside="a")
 
 
-@case(drives=True, due="the Python host of the built-in drivers")
+@case(drives=True)
 def beside_a_chat(on: Side) -> None:
     on.program("claude", standin())
     client = on.start()

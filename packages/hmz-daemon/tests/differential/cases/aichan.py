@@ -57,6 +57,8 @@ def scripted(on: Side) -> None:
     """Installs the harness that does what its prompt says, a step after another."""
     of = REPO / "tests/support/harnessdrivers/scripted"
     shutil.copytree(of, on.data / "hmz/harnessdrivers/scripted")
+    # Never run, but looked for before the harness is taken for one that is here.
+    on.program("scripted", "")
 
 
 def reached(on: Side, preset: str, **scope: Any) -> None:
