@@ -379,7 +379,7 @@ fn is_earlier_home(project: &Path) -> bool {
     if configured.is_some_and(|one| real(&one) == project) {
         return true;
     }
-    let Some(default) = std::env::home_dir().map(|home| home.join(".hmz")) else {
+    let Some(default) = crate::places::home().map(|home| home.join(".hmz")) else {
         return false;
     };
     real(&default) == project

@@ -101,7 +101,7 @@ fn detaches() -> std::io::Result<()> {
             }
         }
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = hmz_daemon::places::home();
     if !home.is_some_and(|home| std::env::set_current_dir(home).is_ok()) {
         std::env::set_current_dir("/")?;
     }
