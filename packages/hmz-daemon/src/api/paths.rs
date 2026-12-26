@@ -3,17 +3,21 @@
 
 use std::path::{Path, PathBuf};
 
+use hmz_wire::env::Owner;
 use serde_json::{Value, json};
 
 use super::Ask;
 use super::workspace::{self, aside};
-use crate::envs::LocalEnvs;
+use crate::envs::Environments;
 use crate::flow_names::given::{parse_envs, place};
 use crate::flow_names::known::{HERE, Here as Known};
+use crate::hosts::recorded;
+use crate::places::Places;
 use crate::rpc::{RpcError, RpcResult};
 use crate::seam::Failure;
-use crate::seam::env::EntryKind;
+use crate::seam::env::{Entry, EntryKind};
 use crate::seam::reach::Envs;
+use crate::store::secrets::utc_stamp;
 
 methods! {
     "paths.list" => list,
@@ -129,11 +133,13 @@ async fn listed_there(ask: &Ask, env: &str, at: &str) -> Result<Option<Value>, R
         }
         _ => RpcError::not_found(why.message),
     };
-    let there = LocalEnvs.open(&spec).await.map_err(failed)?;
-    let found = there.list(".").await;
-    let whole = PathBuf::from(there.workdir());
-    there.close().await;
-    let found = found.map_err(failed)?.into_iter().map(|one| {
+    let looks = tokio::spawn(looks(ask.app.places.clone(), spec));
+    let looked = looks
+        .await
+        .map_err(|why| RpcError::not_found(why.to_string()))?;
+    let (whole, found) = looked.map_err(failed)?;
+    let whole = PathBuf::from(whole);
+    let found = found.into_iter().map(|one| {
         let directory = matches!(one.kind, EntryKind::Dir | EntryKind::Link);
         (one.name, directory)
     });
@@ -146,6 +152,29 @@ async fn listed_there(ask: &Ask, env: &str, at: &str) -> Result<Option<Value>, R
         &up.unwrap_or_default(),
         found.collect(),
     )))
+}
+
+/// What an environment opened for nothing else holds, and its workdir. In a task of its own, so that
+/// the environment and its driver's process are ended whoever asked is gone.
+async fn looks(places: Places, spec: String) -> Result<(String, Vec<Entry>), Failure> {
+    let started = &recorded(&places.daemon_json())["started"];
+    let owner = Owner {
+        pid: std::process::id().into(),
+        started: started.as_str().map_or_else(utc_stamp, str::to_owned),
+        run: None,
+    };
+    // Other machines are reached through the controller, which nothing here opens yet.
+    let envs = Environments::new(places, owner, None);
+    let found = match envs.open(&spec).await {
+        Ok(there) => {
+            let found = there.list(".").await;
+            there.close().await;
+            found.map(|found| (there.workdir().to_owned(), found))
+        }
+        Err(why) => Err(why),
+    };
+    envs.close().await;
+    found
 }
 
 /// One directory as it is answered: its directories first, each by name.

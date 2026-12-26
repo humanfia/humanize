@@ -1888,6 +1888,13 @@ def test_the_backend_of_a_driver_in_no_table_is_its_class_name() -> None:
     )
 
 
+def test_the_variables_an_agent_is_given_are_on_top_of_its_account_s() -> None:
+    agent = Scripted(AgentConfig(model="m1", effort=""), backend="double")
+    agent.env_vars = {"KEPT": "1", "GONE": None}
+    assert dict(agent.environment()) == {"KEPT": "1"}
+    assert agent.hushed() == frozenset({"GONE"})
+
+
 def test_an_agent_says_where_it_runs() -> None:
     agent = Scripted(AgentConfig(model="m1", effort=""), backend="double")
     assert agent.spec == "double/m1"

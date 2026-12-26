@@ -690,6 +690,9 @@ class AgentBase(ABC):
         #: every session this agent opens. Left unset by an agent driven by hand, which is
         #: not a run of anything.
         self.epic: Journal | None = None
+        #: What its turns are run with on top of its account, None for a variable they are run
+        #: without. Read as each of its processes starts.
+        self.env_vars: Mapping[str, str | None] = {}
         #: Where this agent keeps its sessions where somebody has said, which is where the
         #: conversation it was forked into life from is kept -- None for where its CLI keeps
         #: them -- and whether anybody has: nobody having said is wherever its run keeps them.
@@ -2532,7 +2535,8 @@ class AgentBase(ABC):
         """
         from hmz.coganchor import providers
 
-        return providers.environ(self.provider)
+        said = {**providers.environ(self.provider), **self.env_vars}
+        return {name: value for name, value in said.items() if value is not None}
 
     def hushed(self) -> frozenset[str]:
         """The variables a turn of this agent is run without, whoever left them lying about.
@@ -2551,7 +2555,9 @@ class AgentBase(ABC):
         from hmz.coganchor import providers
         from hmz.coganchor.backends import named
 
-        return providers.hushed(self.provider, named(self.backend))
+        unset = {name for name, value in self.env_vars.items() if value is None}
+        hushed = providers.hushed(self.provider, named(self.backend))
+        return (hushed - self.env_vars.keys()) | unset
 
     def _environ(self) -> dict[str, str] | None:
         """The whole environment one of this agent's processes is started with.
