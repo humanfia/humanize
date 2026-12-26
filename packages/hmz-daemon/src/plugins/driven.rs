@@ -169,6 +169,7 @@ impl Drivers {
             return Err(Unusable::Pending(why));
         };
         agrees(manifest, &info).map_err(Unusable::Refused)?;
+        self.keeps(one, &info);
         Ok(info)
     }
 }
