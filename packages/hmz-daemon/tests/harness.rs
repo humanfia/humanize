@@ -215,6 +215,18 @@ fn req_hrndrv_020_an_agent_no_harness_takes_opens_no_session() {
     assert!(!heard.contains("session.open"), "{heard}");
 }
 
+/// REQ-HRNDRV-020: what a driver refuses the agent of a chat for names it as the chat was given it,
+/// and not by the codename the driver was told.
+#[test]
+fn req_hrndrv_020_an_agent_of_a_chat_is_refused_as_it_was_given() {
+    let (env, _daemon, mut client) = home();
+    let agent = "double/m:wild";
+    let given = json!({"workspace": env.workspace, "agent": agent, "task": "echo a"});
+    let said = client.call("chat.start", given);
+    let why = format!("assistant={agent}: no such effort");
+    assert_eq!(said["error"]["message"], why, "{said}");
+}
+
 /// Every file a process has in its memory.
 #[cfg(target_os = "linux")]
 fn maps(pid: i32) -> String {

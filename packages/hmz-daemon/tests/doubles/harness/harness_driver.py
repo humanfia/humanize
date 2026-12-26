@@ -39,7 +39,8 @@ what a file `ran` there does of where that was.
 Its efforts are those a file `efforts.json` beside this one lists, or four of its own. Its CLI
 reports the kinds of token `counts.json` lists, or those it says nothing of.
 
-An agent at the model `refused` cannot be configured, and one at the effort `odd` neither. One at
+An agent at the model `refused` cannot be configured, and one at the effort `odd` neither, nor one
+at `wild`, which is refused by the name it was given, as the drivers of format 0 refuse one. One at
 the model `absent` can be, but its CLI is not installed, as opening a session finds. One at
 the model `unfenced` can be, but not held to its permission as a session is opened, nor any where a
 session is moved to a directory `unfenced`.
@@ -261,6 +262,9 @@ def checked(agent: dict) -> None:
     if agent["model"] == "refused" or agent["effort"] == "odd":
         why = f"no such {'model' if agent['model'] == 'refused' else 'effort'}"
         raise RefusedError("HarnessUnrecoverable", why)
+    if agent["effort"] == "wild":
+        named = f"{agent['name']}={agent['harness']}/{agent['model']}:{agent['effort']}"
+        raise RefusedError("HarnessUnrecoverable", f"{named}: no such effort")
 
 
 def described() -> dict:

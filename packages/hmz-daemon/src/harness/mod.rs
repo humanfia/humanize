@@ -41,6 +41,7 @@ use driver::Driver;
 pub use names::codename;
 use plan::{Plan, Who};
 pub use process::Driving;
+use seat::given_as;
 use session::Talk;
 use spec::Spec;
 
@@ -290,7 +291,14 @@ impl Agents for Arc<Harnesses> {
             granular: None,
         });
         let told = walk::admits(&who, &who.own, (&who.own.model, &who.own.effort), &plainly).await;
-        told.map_err(refused)?;
+        told.map_err(|why| {
+            let is_named = why.message.starts_with(&format!("{}=", who.name));
+            if is_named {
+                given_as(&who, &who.how.role, why)
+            } else {
+                refused(why)
+            }
+        })?;
         Ok(Arc::new(Driver::of(who)))
     }
 }
