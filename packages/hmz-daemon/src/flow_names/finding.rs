@@ -217,7 +217,7 @@ impl Place<'_> {
     }
 
     pub fn not_offered(&self, name: &str, own: bool) -> String {
-        let why = format!("{name} is not a flow on offer here");
+        let why = format!("{} is not a flow on offer here", plain(name));
         match self.missing(name, own).as_str() {
             "" => format!("{why}."),
             reason => format!("{why} -- {reason}"),
@@ -416,6 +416,14 @@ impl Finding {
     }
 }
 
+/// Whether something is still in a directory once every link to it is followed.
+fn is_within(root: &Path, at: &Path) -> bool {
+    match (fs::canonicalize(root), fs::canonicalize(at)) {
+        (Ok(root), Ok(at)) => at.starts_with(root),
+        _ => false,
+    }
+}
+
 #[async_trait]
 impl Flows for Finding {
     async fn find(
@@ -439,7 +447,7 @@ impl Flows for Finding {
                     })
                     .await;
                 return Err(if from.is_none() && now != asked {
-                    let why = format!("{named}: {}", is_now(&asked, &now));
+                    let why = format!("{}: {}", plain(named), is_now(&asked, &now));
                     Failure::new("FlowNotFound", why)
                 } else {
                     Failure::new("FlowRefError", why)
@@ -458,7 +466,11 @@ impl Flows for Finding {
         let named = named.to_owned();
         self.asks(workspace, move |place| {
             let at = checkout.join(&said.place);
-            let is_there = at.join("hmz.toml").is_file() || at.is_file() && is_archive(&at);
+            let manifest = at.join("hmz.toml");
+            // A commit says what is there, which it cannot of anything a link of it leads out to.
+            let is_there = manifest.is_file() && is_within(&checkout, &manifest)
+                || at.is_file() && is_archive(&at);
+            let is_there = is_there && is_within(&checkout, &at);
             if !is_there {
                 let within = if said.place.is_empty() {
                     "its root"
