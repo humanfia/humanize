@@ -1394,3 +1394,33 @@ async fn req_daemon_034_a_runner_not_heard_of_may_be_working() {
     let (rewinding, _dialled) = tokio::join!(hosts.rewinds(&by, "1:local"), dials);
     assert_eq!(rewinding.unwrap().working.as_array().unwrap().len(), 1);
 }
+
+/// REQ-DAEMON-019: a client that went, and a host that did, are let go of whole; and what a host
+/// still says to a client that went reaches no other, though its session took the place of that one.
+#[tokio::test]
+async fn req_daemon_019_who_went_is_let_go_of_and_is_mistaken_for_nobody() {
+    let daemon = Daemon::new();
+    let (runner, mut asked) = daemon.dials("", "9999.0");
+    let hosted = Arc::downgrade(&daemon.hosts().get("/work", "").unwrap());
+    let mut tags = HashSet::new();
+    for _ in 0..50 {
+        let (session, client) = {
+            let (session, client, _told) = daemon.session(None);
+            (Arc::downgrade(&session), client)
+        };
+        let hello = json!({"protocol": "4.16.0", "client": {"name": "one", "kind": "cli"}});
+        client.call("session.hello", hello).await.unwrap();
+        let at = json!({"workspace": "/work", "slot": ""});
+        client.call("epic.attach", at).await.unwrap();
+        client.close();
+        waits(|| session.strong_count() == 0).await;
+        while let Ok((method, said)) = asked.try_recv() {
+            if method == "attach" {
+                assert!(tags.insert(said["tag"].to_string()), "{said} names two");
+            }
+        }
+    }
+    assert_eq!(tags.len(), 50);
+    runner.close();
+    waits(|| hosted.strong_count() == 0).await;
+}
