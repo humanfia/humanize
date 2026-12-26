@@ -238,7 +238,13 @@ mod tests {
         assert_eq!(held[0].label(), "make · 7");
         assert_eq!((held[0].began, held[0].ended), (10.5, 10.5));
         assert_eq!((held[1].began, held[1].ended), (20.5, 30.0));
-        assert_eq!(held[1].threads.len(), 1);
+        let thread = Thread {
+            tid: 9,
+            began: 20.0,
+            ended: 30.0,
+            cpu: 0.25,
+        };
+        assert_eq!(held[1].threads, [thread]);
     }
 
     #[test]

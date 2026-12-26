@@ -2747,7 +2747,8 @@ async fn a_checkout_there_is_nowhere_to_keep_says_why() {
     assert_eq!(
         message,
         format!(
-            "file:///nowhere/x could not be fetched: [Errno 17] File exists: '{}'",
+            "file:///nowhere/x could not be fetched: {} is not a directory only this user can \
+             write; remove it",
             machine.display()
         )
     );

@@ -176,7 +176,7 @@ def test_answering_no_stops_what_was_reporting(
     telemetry.answered(enable_sentry=False)
 
     assert sent.closed == 1
-    assert sent.inits[-1] == {"dsn": ""}
+    assert sent.inits[-1] == {"dsn": "", "spotlight": False}
     telemetry.crash(RuntimeError("after"))
     assert sent.exceptions == []
 
@@ -195,7 +195,7 @@ def test_an_answer_kept_elsewhere_is_taken_without_reading_or_writing_anything(
     telemetry.answered(enable_sentry=None)
 
     assert telemetry.enabled() is None
-    assert sent.inits[-1] == {"dsn": ""}
+    assert sent.inits[-1] == {"dsn": "", "spotlight": False}
     assert held == {"enable_sentry": False}
 
 

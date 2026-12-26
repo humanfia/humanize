@@ -537,6 +537,67 @@ fn req_daemon_001_the_widest_reach_has_its_ends() {
     assert_eq!(no(&mut ai, "runtimes.check", named), out);
 }
 
+/// REQ-DAEMON-001 INV-DAEMON-002: an epic of hers is on nobody's list of the epics, though only
+/// her host says whose it is; and epics that cannot be listed are said to be so to her as well,
+/// and never as none.
+#[test]
+fn req_daemon_001_epics_are_listed_without_hers_and_never_to_her_as_none() {
+    let home = Home::new();
+    let mine = home.workspace();
+    let held = made(&home, json!({}));
+    let hers_is = home.client().does("hosts.status", held.chat.slot())["epic"].clone();
+    let hers_is = hers_is.as_str().unwrap();
+    let plain = |one: char| {
+        if one.is_ascii_alphanumeric() {
+            one
+        } else {
+            '-'
+        }
+    };
+    let flat: String = mine.chars().map(plain).collect();
+    let kept = home.env.data.join("hmz/epics").join(flat);
+    for name in ["20260102T000000.000Z-aaaaaa", hers_is] {
+        let at = kept.join(name);
+        std::fs::create_dir_all(&at).unwrap();
+        let began = json!({
+            "event": "began", "at": "2026-01-02T03:04:05Z", "flow": "ralph", "task": "hello",
+            "workspace": mine, "agents": [],
+        });
+        let ended = json!({"event": "ended", "at": "2026-01-02T03:04:06Z", "how": "done"});
+        std::fs::write(at.join("epic.jsonl"), format!("{began}\n{ended}\n")).unwrap();
+    }
+    // Of the files of hers, none says so any more.
+    let all = walkdir::WalkDir::new(home.env.data.join("hmz/ai")).into_iter();
+    let mut lists = all.flatten().map(walkdir::DirEntry::into_path);
+    let list = lists
+        .find(|one| one.ends_with("conversations.yaml"))
+        .unwrap();
+    let said = std::fs::read_to_string(&list).unwrap();
+    assert!(said.contains(hers_is), "{said}");
+    std::fs::write(&list, said.replace(hers_is, "another")).unwrap();
+    let said = home.client().does("runs.list", json!({"workspace": mine}));
+    assert_eq!(said["runs"].as_array().unwrap().len(), 1, "{said}");
+    assert_eq!(said["runs"][0]["name"], "20260102T000000.000Z-aaaaaa");
+    assert_eq!(said["counts"], json!({"done": 1}));
+
+    let mut ai = hers(&home, &held.chat.slot);
+    let listed = ai.does("runs.list", json!({"workspace": mine}));
+    assert_eq!(listed["total"], 1, "{listed}");
+    let may = |mode| {
+        std::fs::set_permissions(&kept, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    may(0o300);
+    if std::fs::read_dir(&kept).is_ok() {
+        may(0o755);
+        eprintln!("not asked: whoever runs this may read anywhere");
+        return;
+    }
+    let refused = ai.call("runs.list", json!({"workspace": mine}));
+    may(0o755);
+    assert_eq!(refused["error"]["code"], 503, "{refused}");
+    assert_eq!(refused["error"]["data"], json!({"unreadable": true}));
+}
+
 /// REQ-DAEMON-032: a conversation whose chat an earlier release kept as an epic is refused until
 /// that is moved: begun anew, it would lose the record it has. Nor is that record hers to read.
 #[test]

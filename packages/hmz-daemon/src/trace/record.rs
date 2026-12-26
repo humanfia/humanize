@@ -77,3 +77,38 @@ pub fn stamp(epic: &Path) -> Option<Vec<i64>> {
     }
     Some(stamp)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::epic::Kept;
+
+    /// One an agent went on in from another run is read where that run keeps it. One written down
+    /// as anywhere else, which a CLI's own home may be, is no place to read.
+    #[test]
+    fn sessions_are_read_of_this_run_and_of_the_others_it_went_on_from() {
+        let session = |backend: &str, at: &str| Kept {
+            backend: backend.into(),
+            at: at.into(),
+            ..Kept::default()
+        };
+        let ran = Had {
+            at: "/data/epics/w/2".into(),
+            sessions: vec![
+                session("claude", "/data/epics/w/1/sessions/claude"),
+                session("codex", "sessions/codex"),
+                session("codex", "/somewhere/codex"),
+                // Not laid out by harness.
+                session("claude", "/data/epics/w/0/sessions/ada-1"),
+            ],
+            ..Had::default()
+        };
+        assert_eq!(
+            kept(&ran, Path::new("/data")),
+            [
+                PathBuf::from("/data/epics/w/1/sessions"),
+                PathBuf::from("/data/epics/w/2/sessions"),
+            ]
+        );
+    }
+}

@@ -1128,6 +1128,57 @@ fn a_file_is_made_whole_or_not_at_all() {
     assert_eq!(fs::read_dir(root.path()).unwrap().count(), 2);
 }
 
+/// One cut off as it is written, put on disk or put in its place is not there, nor is anything
+/// beside it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_not_made_leaves_nothing() {
+    for calls in [&[libc::SYS_write][..], &[libc::SYS_fsync], LINKS] {
+        let root = tempfile::tempdir().unwrap();
+        let at = root.path().join("claim");
+        let made = std::thread::spawn(move || {
+            fails_at(calls);
+            epic::creates(&at, b"one\n", 0o600).map_err(|why| why.raw_os_error())
+        });
+        assert_eq!(made.join().unwrap(), Err(Some(libc::EIO)));
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0, "{calls:?}");
+    }
+}
+
+/// A link put in the place of the file written beside, before that is given its name, is named
+/// itself: what it leads to gets no other name.
+#[test]
+fn a_link_put_in_the_way_of_a_file_being_made_is_not_followed() {
+    let said = vec![b'x'; 8 << 20];
+    for _ in 0..50 {
+        let root = tempfile::tempdir().unwrap();
+        let (under, secret) = (root.path().join("in"), root.path().join("secret"));
+        fs::create_dir(&under).unwrap();
+        fs::write(&secret, "secret\n").unwrap();
+        let (at, lead, within) = (under.join("copy"), secret.clone(), under.clone());
+        let swaps = std::thread::spawn(move || {
+            let until = Instant::now() + Duration::from_secs(10);
+            while Instant::now() < until {
+                if let Some(one) = fs::read_dir(&within).unwrap().flatten().next() {
+                    return one.file_name() != "copy"
+                        && fs::remove_file(one.path()).is_ok()
+                        && symlink(&lead, one.path()).is_ok();
+                }
+            }
+            false
+        });
+        let _ = epic::creates(&at, &said, 0o600);
+        swaps.join().unwrap();
+        assert_eq!(fs::metadata(&secret).unwrap().nlink(), 1);
+        assert_eq!(fs::read(&secret).unwrap(), b"secret\n");
+        // Otherwise it was in its place, or gone, before it could be put in the way.
+        if fs::symlink_metadata(&at).is_ok_and(|one| one.is_symlink()) {
+            return;
+        }
+    }
+    panic!("none was put in the way in time");
+}
+
 /// The logs of a session are those of its own, as its CLI lays them out, through no link.
 #[test]
 fn a_sessions_logs_are_found_through_no_link() {
@@ -1290,8 +1341,8 @@ fn chats(machine: &Machine) -> Arc<dyn Record> {
     making.chat(chatting(machine)).unwrap()
 }
 
-/// A fork has sessions of its own, wherever the chat it is of keeps them, and is held as that
-/// chat is.
+/// A fork has sessions of its own, wherever the chat it is of keeps them, and is held and titled
+/// as that chat is.
 #[test]
 fn a_fork_shares_no_session_with_its_chat() {
     let machine = Machine::new();
@@ -1319,7 +1370,11 @@ fn a_fork_shares_no_session_with_its_chat() {
     let _ = fs::remove_dir_all(&sessions);
     symlink(&moved, &sessions).unwrap();
 
+    let title = said(json!({"title": "Greeting"}));
+    epic::note(chat.path(), "set", title).unwrap();
     let fork = epic::forked(chat.path()).unwrap();
+    let title = epic::read_chat(&fork).unwrap().unwrap().title;
+    assert_eq!(title, "Greeting", "and not its first line");
     fs::write(fork.join("sessions/claude/s1.jsonl"), "two\n").unwrap();
     assert_eq!(fs::read(moved.join("claude/s1.jsonl")).unwrap(), b"one\n");
     let began = |at: &Path| -> Value {

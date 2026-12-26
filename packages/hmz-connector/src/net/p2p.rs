@@ -243,6 +243,7 @@ enum Side {
 struct Events {
     gathered: watch::Sender<bool>,
     failed: watch::Sender<bool>,
+    lost: watch::Sender<bool>,
     channels: mpsc::UnboundedSender<Arc<dyn DataChannel>>,
 }
 
@@ -260,6 +261,9 @@ impl PeerConnectionEventHandler for Events {
             RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed
         ) {
             self.failed.send_replace(true);
+        }
+        if state == RTCPeerConnectionState::Failed {
+            self.lost.send_replace(true);
         }
     }
 
@@ -289,6 +293,7 @@ where
     let deadline = Instant::now() + OPEN_TIMEOUT;
     let (gathered, gathered_rx) = watch::channel(false);
     let (failed, failed_rx) = watch::channel(false);
+    let (lost, lost_rx) = watch::channel(false);
     let (channels, channels_rx) = mpsc::unbounded_channel();
     let peer: Arc<dyn PeerConnection> = Arc::new(
         PeerConnectionBuilder::new()
@@ -300,6 +305,7 @@ where
             .with_handler(Arc::new(Events {
                 gathered,
                 failed,
+                lost,
                 channels,
             }))
             .with_udp_addrs(udp.iter().map(|addr| (*addr).to_owned()).collect())
@@ -329,7 +335,7 @@ where
                     let _ = channel.close().await;
                 }
             });
-            Ok(P2pStream::new(peer, channel))
+            Ok(P2pStream::new(peer, channel, lost_rx))
         }
         Ok(Err(error)) => {
             let _ = peer.close().await;
@@ -473,11 +479,15 @@ pub struct P2pStream {
 }
 
 impl P2pStream {
-    fn new(peer: Arc<dyn PeerConnection>, channel: Arc<dyn DataChannel>) -> Self {
+    fn new(
+        peer: Arc<dyn PeerConnection>,
+        channel: Arc<dyn DataChannel>,
+        lost: watch::Receiver<bool>,
+    ) -> Self {
         let (inner, pump) = tokio::io::duplex(BUFFER);
         let (carried, closed) = watch::channel(());
         tokio::spawn(async move {
-            carry(peer, channel, pump).await;
+            carry(peer, channel, lost, pump).await;
             drop(carried);
         });
         Self { inner, closed }
@@ -491,20 +501,31 @@ impl P2pStream {
     }
 }
 
-/// Carries bytes between the stream and the channel until either ends, then closes both.
-async fn carry(peer: Arc<dyn PeerConnection>, channel: Arc<dyn DataChannel>, pump: DuplexStream) {
+/// Carries bytes between the stream and the channel until either ends, or until the other side is
+/// given up for lost, which the channel itself never says; then closes both.
+async fn carry(
+    peer: Arc<dyn PeerConnection>,
+    channel: Arc<dyn DataChannel>,
+    mut lost: watch::Receiver<bool>,
+    pump: DuplexStream,
+) {
     let (mut from_stream, mut to_stream) = tokio::io::split(pump);
     let inbound = async {
+        let mut is_read = true;
         loop {
-            match channel.poll().await {
+            // What came before is read first.
+            let event = tokio::select! {
+                biased;
+                event = channel.poll() => event,
+                _ = lost.wait_for(|lost| *lost) => return,
+            };
+            match event {
                 Some(DataChannelEvent::OnMessage(message)) if !message.is_string => {
-                    if to_stream.write_all(&message.data).await.is_err() {
-                        return false;
-                    }
+                    // Nobody reads any more: what was written before is still to go out, and
+                    // `outbound` ends once it has.
+                    is_read = is_read && to_stream.write_all(&message.data).await.is_ok();
                 }
-                Some(DataChannelEvent::OnMessage(_) | DataChannelEvent::OnClose) | None => {
-                    return true;
-                }
+                Some(DataChannelEvent::OnMessage(_) | DataChannelEvent::OnClose) | None => return,
                 Some(_) => {}
             }
         }
@@ -523,7 +544,7 @@ async fn carry(peer: Arc<dyn PeerConnection>, channel: Arc<dyn DataChannel>, pum
         }
     };
     let closed_there = tokio::select! {
-        closed_there = inbound => closed_there,
+        () = inbound => true,
         () = outbound => false,
     };
     // Both halves go: what is read ends after the bytes already buffered, and writing fails.
@@ -669,6 +690,33 @@ mod tests {
             .expect("EOF in time")
             .unwrap();
         assert_eq!(got, data);
+    }
+
+    /// A side that goes while more is still sent to it says all it had said first.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn bytes_written_before_close_arrive_though_more_is_sent_here() {
+        let (mut a, b) = pair().await;
+        let (mut b_read, mut b_write) = tokio::io::split(b);
+        // Which nobody reads, so that some of it always waits to be.
+        let sending = tokio::spawn(async move {
+            let more = vec![1u8; CHUNK];
+            while b_write.write_all(&more).await.is_ok() {}
+        });
+        let data: Vec<u8> = (0..SEND_LIMIT * 4).map(|i| (i * 31 % 251) as u8).collect();
+        let said = data.clone();
+        let saying = tokio::spawn(async move {
+            a.write_all(&said).await.unwrap();
+            drop(a);
+        });
+        let mut got = Vec::new();
+        tokio::time::timeout(Duration::from_secs(20), b_read.read_to_end(&mut got))
+            .await
+            .expect("EOF in time")
+            .unwrap();
+        assert_eq!(got.len(), data.len());
+        assert!(got == data);
+        saying.await.unwrap();
+        sending.await.unwrap();
     }
 
     #[tokio::test]
