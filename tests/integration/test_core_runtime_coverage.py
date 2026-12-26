@@ -244,7 +244,10 @@ def test_every_host_the_code_connects_to_is_listed() -> None:
             found.lower().rstrip(".")
             for found in HOST.findall(path.read_text(errors="replace"))
         }
-        if host not in NOT_CONNECTED and host not in listed[_program(path)]
+        # No name under `.test` leads anywhere (RFC 2606): the tests within a source file use them.
+        if not host.endswith(".test")
+        and host not in NOT_CONNECTED
+        and host not in listed[_program(path)]
     }
 
     assert not missing, (

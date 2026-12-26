@@ -10,15 +10,19 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use common::drivers::{self, Driver};
 use common::{IsolatedEnv, RpcClient, contract, double};
+use hmz_daemon::catalog::Catalog;
+use hmz_daemon::epic::Making;
+use hmz_daemon::flow_names::finding::Finding;
 use hmz_daemon::flow_names::known::Here;
-use hmz_daemon::flow_names::serving::{Admission, Installed, Resumable, Serving, Start, Whose};
-use hmz_daemon::flow_names::shelves::{Held, Manifest, OnDisk, Shelves, Verse};
+use hmz_daemon::flow_names::serving::{Admission, Installed, Serving, Start, Whose};
 use hmz_daemon::placement::{Nous, read_flow_env};
 use hmz_daemon::places::Places;
 use hmz_daemon::rpc::{RpcError, RpcResult};
 use hmz_daemon::seam::Failure;
 use hmz_daemon::seam::flow::{Declares, Found};
+use hmz_daemon::seam::record::{Ending, EpicBegins, Records};
 use hmz_wire::flow::{EnvRole, FlowSpec, Mode};
 use serde_json::{Map, Value, json};
 
@@ -763,7 +767,7 @@ fn manifests_are_held_to_their_schemas() {
         (
             "f",
             format!("{base}{exec}setup = []\n"),
-            "exec.setup: Input should be a list of words".into(),
+            "exec.setup: Tuple should have at least 1 item after validation, not 0".into(),
         ),
         (
             "g",
@@ -923,6 +927,17 @@ fn agents_and_environments_are_parsed() {
         one("other", "", "y", ""),
     ];
     assert_eq!(said, json!({"agents": read, "envs": []}));
+    // A virtual nous is the agent its first turn is taken by, and keeps its name.
+    let smart = json!({"name": "smart", "graph": ["double@work/m:high", "double/y"]});
+    client.does("nous.set", smart);
+    let mut parse = |agents: Value| {
+        let asked = json!({"workspace": home.workspace(), "agents": agents});
+        called(&mut client, "flows.parse", asked)
+    };
+    let mut first = one("coder", "work", "m", "high");
+    first["nous"] = json!("smart");
+    let said = parse(json!(["coder=smart"])).unwrap();
+    assert_eq!(said["agents"], json!([first]));
     for (agents, holds) in [
         (json!(["coder=nobody/x"]), "nobody"),
         (json!(["coder"]), "coder"),
@@ -998,7 +1013,7 @@ struct Clis;
 
 #[async_trait]
 impl Installed for Clis {
-    fn clis(&self, workspace: &Path) -> Vec<(String, Nous)> {
+    async fn clis(&self, workspace: &Path) -> Vec<(String, Nous)> {
         assert!(workspace.ends_with("workspace"), "{}", workspace.display());
         let one = |name: &str, reflective: &[Mode]| {
             let nous = Nous {
@@ -1016,18 +1031,9 @@ impl Installed for Clis {
         ]
     }
 
-    async fn backends(&self, _workspace: &Path) -> Result<Map<String, Value>, RpcError> {
+    async fn backends(&self, _workspace: &Path) -> Map<String, Value> {
         let said = json!({"clis": {}, "installable": {}, "adding": {}, "swarms": []});
-        Ok(said.as_object().unwrap().clone())
-    }
-}
-
-struct One;
-
-impl Resumable for One {
-    fn resumed(&self, _workspace: &Path, flow: &str) -> Option<(String, bool)> {
-        assert_eq!(flow, "goal:main");
-        Some(("20260101-goal".into(), true))
+        said.as_object().unwrap().clone()
     }
 }
 
@@ -1099,11 +1105,13 @@ impl Served {
             asked,
         });
         let admits = Arc::new(Admits(Mutex::default()));
-        let mut serving = Serving::new(&places);
-        serving.declares = Some(declared.clone());
-        serving.installed = Some(Arc::new(Clis));
-        serving.epics = Some(Arc::new(One));
-        serving.admission = Some(admits.clone());
+        let loads = declared.clone();
+        let serving = Serving {
+            flows: Arc::new(Finding::new(&places)),
+            places,
+            declares: Arc::new(move |_| loads.clone()),
+            installed: Arc::new(Clis),
+        };
         Self {
             home,
             serving,
@@ -1125,6 +1133,32 @@ impl Served {
             "flows.setup",
             self.serving.setup(&self.home.env.workspace, said).await,
         )
+    }
+
+    /// Has an epic of a flow stop with its progress saved, and gives its name.
+    fn saves(&self, flow: &str) -> String {
+        let begins = EpicBegins {
+            flow: flow.to_owned(),
+            git_ref: flow.to_owned(),
+            workspace: self.home.env.workspace.clone(),
+            params: json!({}),
+            resumable: true,
+            ..EpicBegins::default()
+        };
+        let epic = Making(self.home.places()).epic(begins).unwrap();
+        let header = json!({"t": "journal", "v": 1});
+        let call = json!({"t": "call", "id": 1, "parent": 0, "digest": "d", "seq": 0, "ref": flow});
+        writes(
+            &epic.path().join("resume.jsonl"),
+            &format!("{header}\n{call}\n"),
+        );
+        epic.end(Ending::Stopped).unwrap();
+        epic.path()
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned()
     }
 
     /// Installs the stand-in driver, so that `-a` has a CLI to name.
@@ -1154,6 +1188,7 @@ fn why(said: RpcResult) -> (i64, String) {
 #[tokio::test]
 async fn a_flow_is_answered_as_it_declares_itself() {
     let served = Served::new();
+    let epic = served.saves("goal:main");
     let said = served.serving.got(served.whose(), "goal").await;
     let said = answers("flows.get", said).unwrap();
     let asked = served.declared.asked.lock().unwrap()[0].clone();
@@ -1176,7 +1211,7 @@ async fn a_flow_is_answered_as_it_declares_itself() {
     );
     assert_eq!(
         (&said["resumes"], &said["resumed"]),
-        (&json!(true), &json!("20260101-goal"))
+        (&json!(true), &json!(epic))
     );
     let agent = |name: &str, more: Value| {
         let mut said = json!({"name": name, "required": true, "auto": false, "harness": "",
@@ -1354,42 +1389,17 @@ async fn a_flow_is_set_up_and_remembered() {
     assert_eq!(said["remembered"]["agents"], json!({"coder": "smart"}));
 }
 
-/// The places on disk, where one flowverse is known to list more than is installed out of it.
-struct Listing(OnDisk);
-
-impl Shelves for Listing {
-    fn verses(&self, workspace: &Path) -> Vec<Verse> {
-        self.0.verses(workspace)
-    }
-
-    fn held(&self, under: &Path, mine: bool) -> Held {
-        self.0.held(under, mine)
-    }
-
-    fn opened(&self, at: &Path) -> Result<PathBuf, String> {
-        self.0.opened(at)
-    }
-
-    fn read(&self, at: &Path) -> Result<Manifest, String> {
-        self.0.read(at)
-    }
-
-    fn lists(&self, verse: &Verse, flow: &str) -> bool {
-        verse.name == "team" && flow == "sized"
-    }
-}
-
 /// REQ-DAEMON-001: a flow a flowverse lists and nobody installed is told of before the
 /// workspace's own of that name, as Python tells it (`flows-not-installed` of the goldens).
 #[tokio::test]
 async fn a_missing_install_is_told_of_first() {
-    let mut served = Served::new();
-    served.serving.shelves = Arc::new(Listing(OnDisk::new(&served.serving.places)));
+    let served = Served::new();
     let catalog = served.home.env.tmp.path().join("catalog");
     writes(
         &catalog.join("hmz.toml"),
         "format = \"0\"\ntype = \"flowverse\"\nname = \"Team\"\nflows = \".\"\n",
     );
+    flow(&catalog.join("sized"), "sized", &[("main", "")]);
     let team = "format = \"0\"\ntype = \"ref\"\n[ref]\nof = \"flowverse\"\nurl = ";
     let team = format!("{team}\"{}\"\n", catalog.display());
     writes(&served.home.own.join("team/hmz.toml"), &team);
@@ -1408,6 +1418,43 @@ async fn a_missing_install_is_told_of_first() {
         let said = json!({"flow": name, "budget": {"cost": 1}});
         assert_eq!(why(served.sets(said).await), (404, expected));
     }
+}
+
+/// REQ-DAEMON-001: a clone of the URL a flowverse had before is none of the one it has now, and
+/// lists nothing for it.
+#[tokio::test]
+async fn a_clone_of_another_url_is_not_the_flowverses() {
+    let served = Served::new();
+    let upstream = |name: &str| {
+        let at = served.home.env.tmp.path().join(name);
+        let text = "format = \"0\"\ntype = \"flowverse\"\nname = \"Team\"\nflows = \".\"\n";
+        writes(&at.join("hmz.toml"), text);
+        flow(&at.join("sized"), "sized", &[("main", "")]);
+        git(&at, &["init", "--quiet"]);
+        git(&at, &["add", "--all"]);
+        git(&at, &["commit", "--quiet", "--message", "x"]);
+        format!("git+file://{}", at.display())
+    };
+    let (was, now) = (upstream("was"), upstream("now"));
+    let points = |url: &str| {
+        let text = "format = \"0\"\ntype = \"ref\"\n[ref]\nof = \"flowverse\"\nurl = ";
+        writes(
+            &served.home.own.join("team/hmz.toml"),
+            &format!("{text}\"{url}\"\n"),
+        );
+    };
+    let asked = async || why(served.serving.got(served.whose(), "@team/sized").await).1;
+    let unfetched = "@team/sized is not a flow on offer here -- the team flowverse has not been \
+                     fetched yet -- fetch it from /flow";
+    points(&was);
+    assert_eq!(asked().await, unfetched);
+    let catalog = Catalog::new(&served.serving.places, Some(served.whose().workspace));
+    catalog.fetch("team").unwrap();
+    let listed = "@team/sized is not a flow on offer here -- not installed -- install it from \
+                  /flow (flowverse team)";
+    assert_eq!(asked().await, listed);
+    points(&now);
+    assert_eq!(asked().await, unfetched);
 }
 
 /// REQ-DAEMON-024: settings that cannot be read are neither written over nor taken for written.
@@ -1433,7 +1480,7 @@ async fn a_check_is_admitted_and_answered() {
     let workspace = &served.home.env.workspace;
     let checked = served
         .serving
-        .checked(workspace, said.as_object().unwrap())
+        .checked(workspace, said.as_object().unwrap(), &*served.admits)
         .await;
     let checked = answers("flows.check", checked).unwrap();
     assert_eq!(
@@ -1465,7 +1512,7 @@ async fn a_check_is_admitted_and_answered() {
     ] {
         let refused = served
             .serving
-            .checked(workspace, said.as_object().unwrap())
+            .checked(workspace, said.as_object().unwrap(), &*served.admits)
             .await;
         assert_eq!(why(refused), (400, message.to_owned()));
     }
@@ -1483,16 +1530,17 @@ async fn a_flow_env_on_another_driver_is_refused() {
         driver: Some("docker".into()),
         ..typed.envs[0].clone()
     });
-    served.serving.declares = Some(Arc::new(Declared {
+    let typed = Arc::new(Declared {
         spec: typed,
         asked: Mutex::default(),
-    }));
+    });
+    served.serving.declares = Arc::new(move |_| typed.clone());
     let workspace = served.home.env.workspace.clone();
     let check = async |given: &str| {
         let said = json!({"flow": "goal", "flow_env": given});
         served
             .serving
-            .checked(&workspace, said.as_object().unwrap())
+            .checked(&workspace, said.as_object().unwrap(), &*served.admits)
             .await
     };
     let expected =
@@ -1531,10 +1579,10 @@ fn an_at_sign_in_a_workdir_names_no_machine() {
     assert!(why.contains("ssh has nothing on this machine"), "{why}");
 }
 
-/// REQ-DAEMON-001: what is not put in place yet is refused, never answered as though done.
+/// REQ-DAEMON-001: the env drivers there are, Humanize's own in the order they are told of.
 #[tokio::test]
-async fn what_is_not_in_place_is_refused() {
-    let mut served = Served::new();
+async fn environments_are_listed_with_what_was_added_last() {
+    let served = Served::new();
     served.home.installs_envs();
     let answer = served.serving.backends(&served.home.env.workspace).await;
     assert_eq!(
@@ -1549,13 +1597,132 @@ async fn what_is_not_in_place_is_refused() {
             "another"
         ])
     );
-    served.serving.installed = None;
-    for said in [
-        served.serving.backends(&served.home.env.workspace).await,
-        served.serving.got(served.whose(), "goal").await,
-    ] {
-        assert_eq!(said.unwrap_err().code, -32603);
+}
+
+/// Has a flow declare what it is said to by a worker of its own, `doubles/flow`.
+fn works(at: &Path, spec: &Value) {
+    let text = "format = \"1\"\ntype = \"flow\"\nid = \"worked\"\nname = \"worked\"\n\
+                description = \"works by itself\"\n\
+                [exec]\ncommand = [\"python3\", \"flow_worker.py\"]\n\
+                [entries.main]\nfunction = \"worked:main\"\n";
+    writes(&at.join("hmz.toml"), text);
+    let worker = double("flow").join("flow_worker.py");
+    fs::copy(worker, at.join("flow_worker.py")).unwrap();
+    writes(&at.join("spec.json"), &spec.to_string());
+}
+
+/// REQ-DAEMON-001: each CLI here is told of with its accounts, one that lacks what its driver
+/// needs with the way to add it, and one that is not here with that alone.
+#[test]
+fn coding_agents_are_told_of_with_their_accounts() {
+    let home = Home::new();
+    drivers::settings(
+        &home.env,
+        "[clis]\nmine = [\"sh\", \"-c\", \"true\"]\nlost = [\"/nonexistent/lost\"]\n",
+    );
+    let install = |id: &str, order, also| Driver::install(&home.env, id, order, &[], also);
+    let ways = json!([{"name": "key", "about": "a key",
+        "asks": [{"env": "WHOLE_KEY", "about": "the key", "secret": true}]}]);
+    let whole = json!({"profile": {"swarms": true, "ways": ways}, "models": {"advisory": ["big"]}});
+    install("whole", 1, whole);
+    let half = json!({"models": {"advisory": ["some"]}});
+    fs::write(install("half", 2, half).0.join("missing"), "").unwrap();
+    let gone = json!({"install": {"programless": false}, "profile": {"swarms": true}});
+    install("no-such-program", 3, gone);
+    let bare = json!({"install": null});
+    install("sh", 4, bare);
+    let _daemon = drivers::daemon(&home.env);
+    let mut client = RpcClient::connect(&home.env.sock());
+    client.hello();
+    let made = json!({"cli": "whole", "name": "work", "way": "key", "answers": {"WHOLE_KEY": "x"}});
+    called(&mut client, "accounts.create", made).unwrap();
+    let asked = json!({"workspace": home.workspace()});
+    let said = called(&mut client, "flows.backends", asked).unwrap();
+    let models = |name: &str, efforts: &[&str]| json!([{"name": name, "efforts": efforts}]);
+    let account = |name: &str, models: Value| json!({"name": name, "models": models, "asked": ""});
+    let every = ["high", "low"];
+    let work = account("work", models("big", &every));
+    let own = account("", models("big", &every));
+    assert_eq!(
+        said["clis"],
+        json!({
+            "whole": {"accounts": [own, work], "ready": true},
+            "sh": {"accounts": [account("", json!([]))], "ready": true},
+            "mine": {
+                "accounts": [account("", models("as configured", &["as configured"]))],
+                "ready": true,
+            },
+        })
+    );
+    assert_eq!(said["installable"], json!({"half": models("some", &every)}));
+    let ids = ["whole", "half", "no-such-program", "sh", "mine", "lost"];
+    let adding = ids.map(|id| {
+        (
+            id.to_owned(),
+            json!(format!("install {id}, then reopen Humanize")),
+        )
+    });
+    // With no Python of Humanize's there is none to install a package into.
+    assert_eq!(said["adding"], Value::Object(Map::from_iter(adding)));
+    assert_eq!(said["swarms"], json!(["whole"]));
+}
+
+/// REQ-DAEMON-014: a flow is loaded by a worker of its own, whichever language it is written in,
+/// and each role answered with the CLIs here that serve it.
+#[test]
+fn a_flow_is_loaded_by_the_worker_it_brings() {
+    let home = Home::new();
+    drivers::settings(&home.env, "");
+    for (order, id) in [(1, "one"), (2, "other")] {
+        Driver::install(&home.env, id, order, &[], json!({}));
     }
+    let at = home.own.join("worked");
+    let mut spec = json!(spec());
+    spec["ref"] = json!("worked:main");
+    spec["agents"][2]["harness"] = json!("other");
+    works(&at, &spec);
+    writes(&at.join("params.json"), "{\"rounds\": 3}");
+    let _daemon = drivers::daemon(&home.env);
+    let mut client = RpcClient::connect(&home.env.sock());
+    client.hello();
+    let there = |more: Value| {
+        let mut said = json!({"workspace": home.workspace()});
+        said.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        said
+    };
+    let said = called(
+        &mut client,
+        "flows.get",
+        there(json!({"name": "@local/worked"})),
+    )
+    .unwrap();
+    assert_eq!(
+        (&said["ref"], &said["resumes"]),
+        (&json!("worked:main"), &json!(false))
+    );
+    let clis = said["agents"].as_array().unwrap().iter();
+    let clis: Vec<&Value> = clis.map(|one| &one["clis"]).collect();
+    let both = json!(["one", "other"]);
+    assert_eq!(clis, [&both, &both, &json!(["other"]), &both]);
+    let heard = fs::read_to_string(at.join("heard.jsonl")).unwrap();
+    let heard: Value = serde_json::from_str(heard.lines().next().unwrap()).unwrap();
+    assert_eq!(heard["params"], json!({"at": at, "entry": "main"}));
+
+    let asked = |given: Value| there(json!({"flow": "@local/worked", "params": given}));
+    let said = called(&mut client, "flows.params", asked(json!({"title": "x"})));
+    assert_eq!(said, Ok(json!({"params": {"rounds": 3, "title": "x"}})));
+    writes(
+        &at.join("params.json"),
+        "{\"refused\": [{\"path\": [\"rounds\"], \"message\": \"is to be less\"}]}",
+    );
+    let said = called(&mut client, "flows.params", asked(json!({})));
+    assert_eq!(said, Err((400, "rounds: is to be less".into())));
+    fs::remove_file(at.join("flow_worker.py")).unwrap();
+    let (code, why) = called(&mut client, "flows.params", asked(json!({}))).unwrap_err();
+    assert_eq!(code, 404);
+    assert!(why.starts_with("@local/worked cannot be set up: "), "{why}");
 }
 
 /// Runs git in a repository of the test's own.
@@ -1656,7 +1823,7 @@ async fn a_ref_comes_to_a_flow() {
     let own = own.to_str().unwrap();
     writes(
         &served.home.own.join("off/hmz.toml"),
-        "type = \"flowverse\"\n",
+        "format = \"0\"\ntype = \"flowverse\"\nname = \"x\"\nflows = \".\"\n",
     );
     for (named, kind, message) in [
         ("", "FlowRefError", "'' is not a flow ref".to_owned()),
@@ -1769,6 +1936,11 @@ async fn a_flow_of_a_repository_is_pinned() {
         .to_str()
         .unwrap()
         .to_owned();
+    // What installs a flow of it finds the same checkout.
+    let machine = served.home.env.runtime().canonicalize().unwrap();
+    let theirs = format!("file://{}", repository.display());
+    let kept = hmz_daemon::catalog::git::kept(&machine.join("hmz/pinned"), &theirs, &sha);
+    assert_eq!(kept.as_deref(), first.at.parent());
     fs::remove_dir_all(&repository).unwrap();
     let pinned = format!("{url}@{sha}#sub");
     let again = served.finds(&pinned, None).await.unwrap();
@@ -1796,14 +1968,18 @@ async fn one_clone_is_made_for_two_at_once() {
         let root = tempfile::tempdir().unwrap();
         let path = std::env::var("PATH").unwrap();
         let git = root.path().join("git");
-        let said =
-            "#!/bin/sh\necho \"$1\" >> \"$GIT_ASKED\"\nPATH=\"${PATH#*:}\" exec git \"$@\"\n";
-        writes(&git, said);
+        let asked = root.path().join("asked");
+        // It is told nothing but where git and what git needs is.
+        let said = format!(
+            "#!/bin/sh\necho \"$1\" >> '{}'\nPATH=\"${{PATH#*:}}\" exec git \"$@\"\n",
+            asked.display()
+        );
+        writes(&git, &said);
         fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
         let done = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", NAME])
             .env("PATH", format!("{}:{path}", root.path().display()))
-            .env("GIT_ASKED", root.path().join("asked"))
+            .env("GIT_ASKED", asked)
             .output()
             .unwrap();
         let said = String::from_utf8_lossy(&done.stdout);

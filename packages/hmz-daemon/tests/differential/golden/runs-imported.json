@@ -1,0 +1,363 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "result": {
+    "name": "<stamp 1>",
+    "resumable": false,
+    "why": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "data": {
+     "name": "<stamp 1>"
+    },
+    "message": "<stamp 1> is already here, at <root>/data/hmz/epics/<root>-project/<stamp 1>."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 1>",
+    "backed": {},
+    "backup": [],
+    "barred": "",
+    "began": "<time>",
+    "budget": null,
+    "calls": [],
+    "ended": "<time>",
+    "envs": [
+     "box=local/x"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "done",
+    "kind": "flow",
+    "line": [
+     "<stamp 1>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 1>",
+    "params": {},
+    "picked_up": "",
+    "picks_up": false,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "",
+    "resumable": false,
+    "sessions": [],
+    "slot": "",
+    "spent": null,
+    "spent_before": 0.0,
+    "state": {},
+    "task": "fix it\nand well",
+    "unread": "",
+    "used": [
+     "box=local/x"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "files.create",
+   "params": {
+    "name": "two.hmzepic",
+    "size": "<size>"
+   },
+   "result": {
+    "handle": "<handle 1>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.import",
+   "params": {
+    "handle": "<handle 1>"
+   },
+   "result": {
+    "name": "<stamp 2>",
+    "resumable": true,
+    "why": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no file <handle 1>."
+   },
+   "method": "runs.import",
+   "params": {
+    "handle": "<handle 1>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 2>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 2>",
+    "backed": {},
+    "backup": [],
+    "barred": "",
+    "began": "<time>",
+    "budget": null,
+    "calls": [],
+    "ended": "<time>",
+    "envs": [
+     "box=local/x"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "done",
+    "kind": "flow",
+    "line": [
+     "<stamp 1>",
+     "<stamp 2>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 2>",
+    "params": {},
+    "picked_up": "<stamp 1>",
+    "picks_up": true,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "",
+    "resumable": true,
+    "sessions": [],
+    "slot": "",
+    "spent": null,
+    "spent_before": null,
+    "state": {
+     "k0": 1
+    },
+    "task": "fix it\nand well",
+    "unread": "",
+    "used": [
+     "box=local/x"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "result": {
+    "name": "<stamp 3>",
+    "resumable": false,
+    "why": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 3>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 3>",
+    "backed": {},
+    "backup": [],
+    "barred": "",
+    "began": "<time>",
+    "budget": null,
+    "calls": [],
+    "ended": "<time>",
+    "envs": [
+     "box=local/x"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "done",
+    "kind": "flow",
+    "line": [
+     "<stamp 3>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 3>",
+    "params": {},
+    "picked_up": "",
+    "picks_up": false,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "",
+    "resumable": false,
+    "sessions": [],
+    "slot": "",
+    "spent": null,
+    "spent_before": 0.0,
+    "state": {},
+    "task": "fix it\nand well",
+    "unread": "a line of epic.jsonl is not one (opened says no time it was written at)",
+    "used": [
+     "box=local/x"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "result": {
+    "name": "<stamp 4>",
+    "resumable": false,
+    "why": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no epic <stamp 4>."
+   },
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 4>"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/chats/<root>-project/<stamp 4>/chat.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"chat\", \"flow\": \"\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"x.hmzepic\", \"head\": \"abc\"}\n"
+  },
+  "data/hmz/chats/<root>-project/<stamp 4>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\"run\": {}, \"workspace\": {\"at\": \"<root>/project\", \"head\": \"abc\"}}"
+  },
+  "data/hmz/epics/<root>-project/.picking": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/.taken": {
+   "mode": "0o600",
+   "text": "<stamp 2>\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"x.hmzepic\", \"head\": \"abc\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\"run\": {}, \"workspace\": {\"at\": \"<root>/project\", \"head\": \"abc\"}}"
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": true, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2, \"picked_up\": \"<stamp 1>\"}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"two.hmzepic\", \"head\": \"abc\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\"run\": {}, \"workspace\": {\"at\": \"<root>/project\", \"head\": \"abc\"}}"
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/resume.jsonl": {
+   "mode": "0o644",
+   "text": "{\"t\": \"journal\", \"v\": 1}\n{\"t\": \"call\", \"id\": 1, \"parent\": 0, \"digest\": \"d\", \"seq\": 0, \"ref\": \"ralph\"}\n{\"t\": \"set\", \"id\": 1, \"key\": \"k0\", \"value\": 1}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"opened\", \"agent\": \"a\", \"backend\": \"claude\", \"session\": \"s\", \"name\": \"a-s\", \"provider\": \"\", \"where\": \"sessions/claude\"}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"x.hmzepic\", \"head\": \"abc\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\"run\": {}, \"workspace\": {\"at\": \"<root>/project\", \"head\": \"abc\"}}"
+  }
+ },
+ "told": []
+}

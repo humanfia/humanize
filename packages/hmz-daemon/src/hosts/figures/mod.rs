@@ -4,7 +4,7 @@
 mod bill;
 mod graph;
 mod listed;
-mod words;
+pub mod words;
 
 use std::sync::Arc;
 

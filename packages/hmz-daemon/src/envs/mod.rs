@@ -35,6 +35,7 @@ use driver::Env;
 use drivers::{Drivers, Host};
 use here::Here;
 use machine::{Machine, Shared};
+pub use spec::read as read_env;
 use spec::{Chosen, Spec, choose, machine};
 use trouble::{error, kind, unavailable};
 

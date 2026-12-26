@@ -93,6 +93,13 @@ impl Env {
         Ok(&self.machine)
     }
 
+    /// The machine, once what was given up on it is dead: whoever gives up a command and goes on
+    /// finds it gone, as where giving up is waiting for that.
+    async fn ready(&self) -> Result<&Arc<dyn Machine>, Failure> {
+        self.open()?.shared().works.buries().await;
+        self.open()
+    }
+
     fn closed(&self) -> Failure {
         error(format!("the environment at {} is closed", self.workdir))
     }
@@ -154,7 +161,7 @@ impl Env {
 
     /// Runs one of the scripts over the worktree the workdir is in, for what it printed.
     async fn git(&self, git: &str, given: &str, doing: &str) -> Result<String, Failure> {
-        let machine = self.open()?.clone();
+        let machine = self.ready().await?.clone();
         let cwd = machine.absolute(&self.workdir).await?;
         let argv = script(git, &[given]);
         let begun = machine.shared().begins(None);
@@ -297,7 +304,7 @@ impl EnvDriver for Env {
             return Err(Failure::new(kind::VALUE, why));
         }
         sound(&argv, env)?;
-        let machine = self.open()?.clone();
+        let machine = self.ready().await?.clone();
         let cwd = machine.absolute(&self.workdir).await?;
         let (env, workdir) = (env.to_vec(), self.workdir.clone());
         let limit = limit.filter(|one| !one.is_zero());
@@ -316,19 +323,19 @@ impl EnvDriver for Env {
     }
 
     async fn read(&self, path: &str) -> Result<Vec<u8>, Failure> {
-        let machine = self.open()?;
+        let machine = self.ready().await?;
         let (at, beneath) = self.beneath(machine, path, "read").await?;
         machine.read(&at, beneath.as_deref()).await
     }
 
     async fn write(&self, path: &str, data: &[u8]) -> Result<(), Failure> {
-        let machine = self.open()?;
+        let machine = self.ready().await?;
         let (at, beneath) = self.beneath(machine, path, "write").await?;
         machine.write(&at, data.to_vec(), beneath.as_deref()).await
     }
 
     async fn list(&self, path: &str) -> Result<Vec<Entry>, Failure> {
-        let machine = self.open()?;
+        let machine = self.ready().await?;
         let mut held = machine.list(&self.at(machine, path).await?).await?;
         held.sort_by(|one, other| {
             let file = |entry: &Entry| entry.kind != EntryKind::Dir;
@@ -338,17 +345,17 @@ impl EnvDriver for Env {
     }
 
     async fn stat(&self, path: &str) -> Result<Entry, Failure> {
-        let machine = self.open()?;
+        let machine = self.ready().await?;
         machine.stat(&self.at(machine, path).await?).await
     }
 
     async fn mkdir(&self, path: &str) -> Result<(), Failure> {
-        let machine = self.open()?;
+        let machine = self.ready().await?;
         machine.mkdir(&self.at(machine, path).await?, None).await
     }
 
     async fn rename(&self, path: &str, to: &str) -> Result<(), Failure> {
-        let machine = self.open()?;
+        let machine = self.ready().await?;
         let source = self.at(machine, path).await?;
         let target = self.at(machine, to).await?;
         machine.stat(&source).await?;
@@ -372,7 +379,7 @@ impl EnvDriver for Env {
     }
 
     async fn remove(&self, path: &str) -> Result<(), Failure> {
-        let machine = self.open()?;
+        let machine = self.ready().await?;
         let target = paths::normal(&self.at(machine, path).await?);
         let workdir = paths::normal(&machine.absolute(&self.workdir).await?);
         if paths::is_under(&workdir, &target) {
@@ -402,7 +409,7 @@ impl EnvDriver for Env {
             return Err(Failure::new(kind::VALUE, why));
         }
         sound(&argv, &[])?;
-        let machine = self.open()?.clone();
+        let machine = self.ready().await?.clone();
         let cwd = machine.absolute(&self.workdir).await?;
         // Killed with this environment and with its machine until it ends, and where whoever opens
         // it is gone before it is theirs.
@@ -439,7 +446,7 @@ impl EnvDriver for Env {
             return Err(Failure::new(kind::VALUE, why));
         }
         let workdir = paths::join(&self.workdir, &under);
-        let machine = self.open()?;
+        let machine = self.ready().await?;
         let at = paths::normal(&machine.absolute(&workdir).await?);
         let workspace = paths::normal(&machine.absolute(&self.workspace).await?);
         machine.mkdir(&at, Some(&workspace)).await?;
@@ -457,7 +464,7 @@ impl EnvDriver for Env {
             let why = format!("{} is not a ref to check out", words::repr(named));
             return Err(Failure::new(kind::WORKTREE, why));
         }
-        let machine = self.open()?.clone();
+        let machine = self.ready().await?.clone();
         let source = machine.absolute(&self.workdir).await?;
         let target = match dir {
             None => names::worktree_dir(&machine.state().await?, &source, git_ref),
@@ -472,7 +479,7 @@ impl EnvDriver for Env {
     }
 
     async fn temp_clone(&self, id: &str, holder: &str) -> Result<Arc<dyn EnvDriver>, Failure> {
-        let machine = self.open()?.clone();
+        let machine = self.ready().await?.clone();
         let source = machine.absolute(&self.workdir).await?;
         let target = names::clone_dir(&machine.state().await?, &source, id);
         if paths::is_under(&target, &source) {
@@ -506,7 +513,7 @@ impl EnvDriver for Env {
     }
 
     async fn destroy_temp_clone(&self, id: &str) -> Result<(), Failure> {
-        let machine = self.open()?.clone();
+        let machine = self.ready().await?.clone();
         let source = machine.absolute(&self.workdir).await?;
         let target = names::clone_dir(&machine.state().await?, &source, id);
         let key = (machine.identity(), target.clone());
@@ -534,7 +541,7 @@ impl EnvDriver for Env {
     }
 
     async fn scratch(&self, id: &str) -> Result<Arc<dyn EnvDriver>, Failure> {
-        let machine = self.open()?.clone();
+        let machine = self.ready().await?.clone();
         let source = machine.absolute(&self.workdir).await?;
         let target = names::scratch_dir(&machine.state().await?, &source, id);
         let turn = holds::turn(&(machine.identity(), target.clone())).await;
@@ -542,6 +549,9 @@ impl EnvDriver for Env {
         let at = target.clone();
         let made = machine.shared().begins(None).does(|work| async move {
             let _turn = turn;
+            // Reached first, which may take long and is not to be waited for once it is given up.
+            work.while_wanted(machine.state()).await?;
+            work.goes_on()?;
             work.while_open(machine.mkdir(&at, None)).await
         });
         let made = made.await;
@@ -550,7 +560,7 @@ impl EnvDriver for Env {
     }
 
     async fn destroy_scratch(&self, id: &str) -> Result<(), Failure> {
-        let machine = self.open()?.clone();
+        let machine = self.ready().await?.clone();
         let source = machine.absolute(&self.workdir).await?;
         let target = names::scratch_dir(&machine.state().await?, &source, id);
         let turn = holds::turn(&(machine.identity(), target.clone())).await;

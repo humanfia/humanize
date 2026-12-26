@@ -13,7 +13,6 @@ use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::coganchor::CogAnchorClient;
-use crate::desk::DeskState;
 use crate::hosts::{Hosts, Records};
 use crate::places::Places;
 use crate::rpc::{RpcError, RpcResult};
@@ -175,7 +174,6 @@ pub struct DaemonApp {
     pub sessions: Sessions,
     pub hosts: Arc<Hosts>,
     pub files: FileStore,
-    pub desk: DeskState,
     pub coganchor: CogAnchorClient,
     parts: Mutex<HashMap<TypeId, Arc<OnceLock<Kept>>>>,
 }
@@ -188,7 +186,12 @@ pub trait Part: Send + Sync + 'static {
 }
 
 /// What is begun as the daemon starts, beside what it is asked.
-pub const BEGUN: &[fn(&Arc<DaemonApp>)] = &[crate::store::migration::begins];
+pub const BEGUN: &[fn(&Arc<DaemonApp>)] = &[
+    crate::store::migration::begins,
+    crate::nous::scan::begins,
+    crate::catalogue::begins,
+    crate::aichan::begins,
+];
 
 impl DaemonApp {
     pub fn new(places: Places) -> Arc<Self> {
@@ -198,7 +201,6 @@ impl DaemonApp {
             hosts,
             files: FileStore::new(&places.cache),
             sessions: Sessions::default(),
-            desk: DeskState::default(),
             parts: Mutex::default(),
             coganchor: CogAnchorClient::new(places.clone()),
             places,
@@ -214,6 +216,13 @@ impl DaemonApp {
         // Made outside the lock, so that one may ask for another as it is made.
         let kept = held.get_or_init(|| Arc::new(T::new(self))).clone();
         kept.downcast().expect("kept under its own type")
+    }
+
+    /// Keeps this one of its kind, which a test made.
+    #[cfg(test)]
+    pub(crate) fn keeps<T: Part>(&self, part: T) {
+        let kept: Kept = Arc::new(part);
+        lock(&self.parts).insert(TypeId::of::<T>(), Arc::new(OnceLock::from(kept)));
     }
 }
 

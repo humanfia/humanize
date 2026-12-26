@@ -10,7 +10,7 @@ import re
 import socket
 from typing import TYPE_CHECKING, Any
 
-from sides import ORACLE, PYTHON
+from sides import ORACLE, PYTHON, REPO
 
 if TYPE_CHECKING:
     from sides import Side
@@ -41,23 +41,43 @@ _LINE = rf"(?:(?!{_END}).)*{_END}"
 _FRAMES = re.compile(
     rf"(?:  File {_QUOTE}(?!<root>)[^\"\\]*{_QUOTE}, line \d+, in {_LINE}(?:    {_LINE})*)+"
 )
+#: What Python's own asyncio leaves before what a script raised, none of it the script's: that a
+#: run was started from no loop.
+_LOOPLESS = re.compile(
+    rf"Traceback \(most recent call last\):{_END}  <frames>{_END}"
+    rf"RuntimeError: no running event loop{_END}{{2}}"
+    rf"During handling of the above exception, another exception occurred:{_END}{{2}}"
+)
 
 
 class _Settles:
-    def __init__(self, on: Side, names: list[str], attempts: list[str]) -> None:
+    def __init__(
+        self,
+        on: Side,
+        names: list[str],
+        attempts: list[str],
+        handles: list[str],
+    ) -> None:
         self._seen: dict[str, str] = {}
         self._counts: dict[str, int] = {}
         self._own = [(str(on.root), "<root>"), (socket.gethostname(), "<host>")]
         # A workspace's name on disk.
         self._own.append((re.sub(r"[^a-zA-Z0-9]", "-", str(on.root)), "<root>"))
-        # What each side runs on.
-        beside = (PYTHON if on.side == "rust" else ORACLE / ".venv/bin/python").parent
-        self._own += [(str(beside / one), "<python>") for one in ("python3", "python")]
-        self._own.append((str(ORACLE), "<daemon>"))
+        # What each side runs on. The oracle may be a link to the one of another worktree.
+        for oracle in dict.fromkeys((ORACLE, ORACLE.resolve())):
+            beside = (
+                PYTHON if on.side == "rust" else oracle / ".venv/bin/python"
+            ).parent
+            self._own += [
+                (str(beside / one), "<python>") for one in ("python3", "python")
+            ]
+            self._own.append((str(oracle), "<daemon>"))
+        self._own.append((str(REPO), "<repo>"))
         self._own.sort(key=lambda one: -len(one[0]))
         self._named = [
             *(("agent", one) for one in names),
             *(("attempt", one) for one in attempts),
+            *(("handle", one) for one in handles),
         ]
 
     def _label(self, kind: str, value: str) -> str:
@@ -69,7 +89,7 @@ class _Settles:
     def text(self, said: str) -> str:
         for own, called in self._own:
             said = said.replace(own, called)
-        said = _FRAMES.sub(_framed, said)
+        said = _LOOPLESS.sub("", _FRAMES.sub(_framed, said))
         for kind, name in self._named:
             if name in said:
                 said = said.replace(name, self._label(kind, name))
@@ -116,16 +136,19 @@ def settled(said: dict[str, Any], on: Side) -> Any:
     """What a side did, as it is compared."""
     names: list[str] = []
     attempts: list[str] = []
+    handles: list[str] = []
     for one in said["calls"]:
         result = one.get("result")
         if isinstance(result, dict) and result.get("attempt"):
             attempts.append(result["attempt"])
+        if isinstance(result, dict) and result.get("handle"):
+            handles.append(result["handle"])
     for sub in said["told"]:
         for one in sub["records"]:
             if one.get("type") == "opened" and one["agent"] not in names:
                 names.append(one["agent"])
             if one.get("type") == "started":
                 names += [name for name in one["names"].values() if name not in names]
-    settles = _Settles(on, names, attempts)
+    settles = _Settles(on, names, attempts, handles)
     # The calls first: what is first named by an answer is numbered there.
     return {key: settles.value(said[key]) for key in ("calls", "told", "files")}

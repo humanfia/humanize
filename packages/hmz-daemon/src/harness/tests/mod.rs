@@ -1,6 +1,7 @@
 //! The daemon's side of an agent, over the double of a harness driver in processes of its own.
 
 mod agents;
+mod books;
 mod given_up;
 mod limits;
 mod metering;
@@ -56,6 +57,16 @@ impl Walk for Walks {
     }
     fn landed(&mut self) {
         *lock(&self.landed) += 1;
+    }
+}
+
+/// What reads one book, whatever is asked of it.
+struct Held(Arc<Book>);
+
+#[async_trait]
+impl Books for Held {
+    async fn read(&self, _: &[String]) -> Result<Arc<dyn Nous>, Failure> {
+        Ok(self.0.clone())
     }
 }
 
@@ -237,7 +248,7 @@ impl Bench {
 
     fn walked(mut self, book: Book) -> Self {
         let book = Arc::new(book);
-        self.means.nous = Some(Arc::new(move || Ok(book.clone())));
+        self.means.nous = Some(Arc::new(Held(book)));
         self
     }
 

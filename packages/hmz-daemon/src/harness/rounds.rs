@@ -108,8 +108,11 @@ impl Talk {
     /// if it was.
     async fn round(&self, flight: &Flight, ask: &mut Ask) -> Result<String, Failure> {
         self.unsays();
-        for one in self.opening.watch.waiting(&self.me()).await {
-            ask.prompt = format!("{}\n\n{one}", ask.prompt);
+        // A command of the harness is only its own line.
+        if !ask.native {
+            for one in self.opening.watch.waiting(&self.me()).await {
+                ask.prompt = format!("{}\n\n{one}", ask.prompt);
+            }
         }
         self.tells("begins", ask.prompt.clone());
         let landed = self.walked(flight, ask).await;
