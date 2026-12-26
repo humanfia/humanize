@@ -85,6 +85,10 @@ struct State {
     from: From,
     /// Whether the conversation was named in the process it is in now, which can fork it.
     named: bool,
+    /// Whether the process it is in now was asked to go on with it in its place.
+    regained: bool,
+    /// What its last turn failed with, where its CLI said then that it has no such conversation.
+    gone: Option<Failure>,
     /// What the CLI calls the conversation, and what holds it.
     ident: Option<String>,
     holder: Option<Value>,
@@ -178,6 +182,8 @@ impl Seat {
             live: None,
             from,
             named: false,
+            regained: false,
+            gone: None,
             ident: None,
             holder: None,
             parent,
@@ -287,9 +293,14 @@ impl Seat {
         }
         self.leaves().await;
         let talk = self.talk()?;
-        let opened = self.begins(&talk, talk.placement(), None).await;
+        let is_current = std::ptr::eq(self, &*talk.current());
+        let gone = lock(&self.state).gone.take().filter(|_| !is_current);
+        let opened = match gone {
+            Some(why) => Err(why),
+            None => self.begins(&talk, talk.placement(), None).await,
+        };
         let lost = opened.as_ref().err().and_then(|why| why.lost.as_ref());
-        let Some(lost) = lost.filter(|_| !std::ptr::eq(self, &*talk.current())) else {
+        let Some(lost) = lost.filter(|_| !is_current) else {
             return opened;
         };
         // The talk goes on in the conversation of another route, and is not lost with this one,
@@ -409,6 +420,7 @@ impl Seat {
             let mut state = lock(&self.state);
             state.live = Some(live.clone());
             state.named = false;
+            state.regained = from.regain;
         }
         if talk.is_closed() {
             // Closed meanwhile, which found none to close here.
@@ -458,7 +470,7 @@ impl Seat {
             answered = driving.answer(&mut asked) => Some(answered),
             () = cut.cancelled() => None,
         };
-        let answered: Result<TurnResult, Failure> = match answered {
+        let mut answered: Result<TurnResult, Failure> = match answered {
             Some(answered) => answered,
             None => {
                 asked.cancel();
@@ -487,6 +499,22 @@ impl Seat {
                 talk.meter.unknown(turn_id);
             }
             Err(_) => {}
+        }
+        // Only the CLI can say that it has no such conversation, where that is on another machine.
+        // One it has it names first.
+        if let Err(why) = &mut answered
+            && why.kind == ErrorKind::SessionError.as_str()
+            && {
+                let state = lock(&self.state);
+                state.regained && !state.named
+            }
+        {
+            why.lost = Some(Lost {
+                why: why.message.clone(),
+                ..Lost::default()
+            });
+            self.close().await;
+            lock(&self.state).gone = Some(why.clone());
         }
         answered
     }
@@ -556,6 +584,7 @@ impl Seat {
         let mut state = lock(&self.state);
         state.from = From::Nothing;
         state.ident = None;
+        state.gone = None;
         state.holder = None;
         state.parent.clear();
     }

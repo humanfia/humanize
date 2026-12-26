@@ -28,7 +28,8 @@ once its input has ended, and goes on until no file `lingers` is there.
 Where its manifest names no mixin that forks, no conversation is forked or carried on in a copy. One
 is regained where it was had, which a line of `had.jsonl` beside this file says of each. While there
 is a file `afar` there, one had on another machine is carried on in no copy, and while there is one
-`sole`, none is carried on at all. Its CLI reports the kinds of token `counts.json` lists, or those
+`sole`, none is carried on at all; while there is one `adrift`, the first turn of one regained says
+that there is none. Its CLI reports the kinds of token `counts.json` lists, or those
 it says nothing of. Where its manifest says that it works in
 no environment, it runs nowhere it is asked to.
 
@@ -414,6 +415,10 @@ def start(number: object, params: dict) -> dict:
     words = going[whose]
     session["turns"] += 1
     try:
+        # A conversation on another machine that is not there: only its CLI can say so.
+        adrift = Path(__file__).with_name("adrift").exists()
+        if adrift and session.get("untold") and "conversation" in session:
+            raise RefusedError("SessionError", "There is no such conversation.")
         # In a new one where it moved; else named once, by the name it had if it was regained.
         unnamed, untold = session.pop("unnamed", False), session.pop("untold", False)
         if unnamed or untold:
