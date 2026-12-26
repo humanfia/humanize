@@ -257,10 +257,9 @@ async fn router(by: SslAcceptor) -> (u16, Arc<Mutex<usize>>) {
 async fn looks(url: &str) -> Result<(), String> {
     let seed: SeedFn = Arc::new(|_| [7; 32]);
     let found = Ipns::new(url.to_owned()).read(&seed, b"a place").await;
-    match found {
-        Ok(found) => Ok(assert_eq!(found, None)),
-        Err(why) => Err(format!("{why:#}")),
-    }
+    let found = found.map_err(|why| format!("{why:#}"))?;
+    assert_eq!(found, None);
+    Ok(())
 }
 
 fn both(url: &str) -> [Arc<dyn Medium>; 2] {
