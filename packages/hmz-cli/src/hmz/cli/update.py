@@ -38,12 +38,12 @@ def update(argv: list[str]) -> int:
     Returns:
       Zero once it is the newest release; three if unreachable; one on failure.
     """
-    import argparse
     import json
 
+    from .parsing import Parser
     from .tree import DONE, REFUSED, UNREACHED
 
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="hmz update",
         allow_abbrev=False,
         description="Update hmz to its newest release, preserving installed extras.",

@@ -57,6 +57,12 @@ pub fn lacks(kind: Kind, name: &str) -> Option<String> {
     names.contains(&name).then(|| waited(|| python().err()))?
 }
 
+/// Humanize's own env drivers where no Python has them, by id, and why they are not there. None
+/// where one has.
+pub fn missing_envs() -> Option<(&'static [&'static str], String)> {
+    waited(|| python().err()).map(|why| (&ENVS[..], why))
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;

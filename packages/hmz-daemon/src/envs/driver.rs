@@ -184,10 +184,10 @@ impl Env {
     }
 
     /// Runs one of the scripts over the worktree the workdir is in, for what it printed.
-    async fn git(&self, git: &str, given: &str, doing: &str) -> Result<String, Failure> {
+    async fn git(&self, git: &str, given: &[&str], doing: &str) -> Result<String, Failure> {
         let machine = self.ready().await?.clone();
         let cwd = machine.absolute(&self.workdir).await?;
-        let argv = script(git, &[given]);
+        let argv = script(git, given);
         let begun = self.begins(false);
         let ran =
             begun.does(|work| async move { machine::runs(&*machine, &work, &argv, &cwd).await });
@@ -601,23 +601,24 @@ impl EnvDriver for Env {
     async fn snapshot(&self, name: Option<&str>) -> Result<String, Failure> {
         let name = name.map_or_else(taken_now, str::to_owned);
         whole(&name)?;
-        let said = self.git(scripts::SNAPSHOT, &name, "snapshot").await?;
+        let said = self.git(scripts::SNAPSHOT, &[&name], "snapshot").await?;
         Ok(said.trim().to_owned())
     }
 
-    async fn rewind(&self, git_ref: &str) -> Result<(), Failure> {
+    async fn rewind(&self, git_ref: &str, fetches: bool) -> Result<(), Failure> {
         whole(git_ref)?;
         if !is_ref(git_ref) {
             let why = format!("{} is not a ref to rewind to", words::repr(git_ref));
             return Err(Failure::new(kind::REWIND, why));
         }
-        self.git(scripts::REWIND, git_ref, "rewind").await?;
+        let given = [git_ref, if fetches { "fetches" } else { "" }];
+        self.git(scripts::REWIND, &given, "rewind").await?;
         Ok(())
     }
 
     async fn snapshots(&self) -> Result<Vec<String>, Failure> {
         let doing = "list the snapshots of";
-        let said = self.git(scripts::SNAPSHOTS, "", doing).await?;
+        let said = self.git(scripts::SNAPSHOTS, &[], doing).await?;
         let kept = said.lines().filter(|one| !one.is_empty());
         Ok(kept.map(str::to_owned).collect())
     }

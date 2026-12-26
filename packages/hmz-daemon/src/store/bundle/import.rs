@@ -15,7 +15,7 @@ use serde_json::Value;
 use tar::EntryType;
 
 use super::EXTENSION;
-use super::staging::{Arriving, Member, Refused, one, places, unread};
+use super::staging::{Arriving, Member, Refused, one, places, unread, unwalked};
 use crate::epic::{CHATTED, JOURNAL, MANIFEST, loads};
 use crate::places::Places;
 use crate::store::artifacts::{ARTIFACTS, MOST, MOST_BYTES, MOST_TOTAL, hashed, is_digest};
@@ -49,14 +49,14 @@ pub fn imported(places_: &Places, archive: &Path) -> Result<PathBuf, Refused> {
         origin: &source,
     };
     places(places_, &arriving, |into| {
-        extracts(archive, into).map_err(|why| unreadable(&source, &why))
+        extracts(archive, into).map_err(|(why, at)| unreadable(&source, &why, &at))
     })
 }
 
 /// Reads one epic, or chat, laid out as files in a directory of its name in, as a bundle is.
 pub fn placed(places_: &Places, epic: &Path, origin: &str) -> Result<PathBuf, Refused> {
     let name = name_of(epic);
-    let bad = |why: io::Error| Refused::Bad(unread(&name, &why));
+    let bad = |why: io::Error, at: &Path| Refused::Bad(unread(&name, &why, at));
     let chat = !epic.join(JOURNAL).is_file();
     let (kind, record) = if chat {
         (Kind::Chat, CHATTED)
@@ -65,7 +65,7 @@ pub fn placed(places_: &Places, epic: &Path, origin: &str) -> Result<PathBuf, Re
     };
     let mut members = Vec::new();
     for found in walkdir::WalkDir::new(epic).sort_by_file_name() {
-        let found = found.map_err(|why| bad(why.into()))?;
+        let found = found.map_err(|why| Refused::Bad(unwalked(&name, why, epic)))?;
         let under = found.path().strip_prefix(epic).unwrap_or(found.path());
         let under = under
             .to_str()
@@ -87,8 +87,9 @@ pub fn placed(places_: &Places, epic: &Path, origin: &str) -> Result<PathBuf, Re
     }
     one(origin, &members, record).map_err(Refused::Bad)?;
     let read = |name: &str| {
-        let read = File::open(epic.join(name)).and_then(|one| whole(one, name));
-        read.map_err(bad)
+        let at = epic.join(name);
+        let read = File::open(&at).and_then(|one| whole(one, name));
+        read.map_err(|why| bad(why, &at))
     };
     let arriving = Arriving {
         name: &name,
@@ -98,23 +99,21 @@ pub fn placed(places_: &Places, epic: &Path, origin: &str) -> Result<PathBuf, Re
         origin,
     };
     places(places_, &arriving, |into| {
-        let copies = || {
-            for (one, kind) in &members {
-                let (from, to) = (epic.with_file_name(one), into.join(one));
-                match kind {
-                    Member::Directory => std::fs::create_dir_all(to)?,
-                    _ => std::fs::copy(from, to).map(|_| ())?,
-                }
-            }
-            Ok(())
-        };
-        copies().map_err(|why| unread(&name, &why))
+        for (one, kind) in &members {
+            let (from, to) = (epic.with_file_name(one), into.join(one));
+            let copied = match kind {
+                Member::Directory => std::fs::create_dir_all(to),
+                _ => std::fs::copy(&from, to).map(|_| ()),
+            };
+            copied.map_err(|why| unread(&name, &why, &from))?;
+        }
+        Ok(())
     })
 }
 
-fn unreadable(source: &str, why: &io::Error) -> String {
+fn unreadable(source: &str, why: &io::Error, at: &Path) -> String {
     match why.raw_os_error() {
-        Some(_) => unread(source, why),
+        Some(_) => unread(source, why, at),
         None => format!("{source} is not a bundle Humanize can read: {why}"),
     }
 }
@@ -268,7 +267,7 @@ fn artifact(at: &str, kind: Member) -> Option<&str> {
 
 impl Opened {
     fn of(archive: &Path, source: &str) -> Result<Self, String> {
-        let bad = |why: io::Error| unreadable(source, &why);
+        let bad = |why: io::Error| unreadable(source, &why, archive);
         let mut members = Vec::new();
         let (mut manifest, mut record) = (Vec::new(), Vec::new());
         let mut blobs = Vec::new();
@@ -341,13 +340,16 @@ fn artifacts(name: &str, manifest: &[u8], blobs: &[Blob]) -> Result<(), String> 
             ));
         }
     }
-    let mut missing = carried.keys().filter(|one| !found.contains(&***one));
-    match missing.next() {
-        Some(one) => Err(format!(
-            "{name} says it carries artifacts it does not: {one}"
-        )),
-        None => Ok(()),
+    let mut missing: Vec<&str> = carried.keys().map(|one| &**one).collect();
+    missing.retain(|one| !found.contains(one));
+    if missing.is_empty() {
+        return Ok(());
     }
+    missing.sort_unstable();
+    Err(format!(
+        "{name} says it carries artifacts it does not: ['{}']",
+        missing.join("', '")
+    ))
 }
 
 /// The size of each blob a manifest says is carried, by digest, all it says of artifacts
@@ -376,6 +378,9 @@ fn carried(manifest: &[u8]) -> Result<HashMap<String, u64>, String> {
     };
     let mut sizes: HashMap<String, u64> = HashMap::new();
     for one in records {
+        if !one.is_object() {
+            return Err("an artifact record is no record".into());
+        }
         let (Some(name), Some(size)) = (one["name"].as_str(), one["size"].as_u64()) else {
             return Err("an artifact record is not a name and a size".into());
         };
@@ -431,21 +436,22 @@ fn carried(manifest: &[u8]) -> Result<HashMap<String, u64>, String> {
     Ok(held)
 }
 
-/// Writes every member of an archive, checked already, under a directory nothing else is in.
-fn extracts(archive: &Path, into: &Path) -> io::Result<()> {
+/// Writes every member of an archive, checked already, under a directory nothing else is in:
+/// where it cannot, why, and of which file.
+fn extracts(archive: &Path, into: &Path) -> Result<(), (io::Error, PathBuf)> {
     let odd = || io::Error::other("it is not what it was as it was checked");
     each(
         archive,
-        |why| why,
+        |why| (why, archive.to_owned()),
         |entry, named, kind| {
             let name = lands(&named);
             if name.is_empty() || name.starts_with('/') || name.split('/').any(|one| one == "..") {
-                return Err(odd());
+                return Err((odd(), archive.to_owned()));
             }
             let at = into.join(name);
-            match kind {
-                Member::Other => return Err(odd()),
-                Member::Directory => std::fs::create_dir_all(&at)?,
+            let mut writes = || match kind {
+                Member::Other => Err(odd()),
+                Member::Directory => std::fs::create_dir_all(&at),
                 Member::File => {
                     std::fs::create_dir_all(at.parent().ok_or_else(odd)?)?;
                     match std::fs::remove_file(&at) {
@@ -468,9 +474,10 @@ fn extracts(archive: &Path, into: &Path) -> io::Result<()> {
                     if let Some(when) = UNIX_EPOCH.checked_add(Duration::from_secs(when)) {
                         let _ = file.set_modified(when);
                     }
+                    Ok(())
                 }
-            }
-            Ok(())
+            };
+            writes().map_err(|why| (why, at.clone()))
         },
     )
 }

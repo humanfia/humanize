@@ -60,7 +60,7 @@ The keys of `spent` are `input`, `output`, `cache_read`, `cache_write` and `reas
 
 ## Messages of an attached epic
 
-An interface attached to an epic's host is told these messages. `hmz epic attach --json`, `hmz epic claim --json` and `hmz epic start --follow --json` print them one a line: see the [CLI reference](cli.md#hmz-run). Every message is a JSON object with a `type` key. Readers must ignore unknown types and keys.
+An interface attached to an epic's host is told these messages. `hmz run attach --json`, `hmz run claim --json` and `hmz run start --follow --json` print them one a line: see the [CLI reference](cli.md#hmz-run). Every message is a JSON object with a `type` key. Readers must ignore unknown types and keys.
 
 ### Order
 
@@ -141,7 +141,7 @@ Each epic and chat keeps an append-only JSON Lines record on disk. See [Files on
 
 Every line is a JSON object with `event` (the event name), `at` (the UTC time it was written, as in `2026-11-21T05:13:22.007Z`), and that event's keys. The file is UTF-8 with non-ASCII characters escaped. Readers must ignore unknown keys and events. The lines of an epic record and of a call record are stated in [`protocol/daemon/schemas/epic-record.schema.json`](https://github.com/humanfia/humanize/blob/main/protocol/daemon/schemas/epic-record.schema.json).
 
-![The four events of a short epic's record, printed by jq](/shots/reference-events-record.svg)
+![The events of a short epic's record, printed by jq](/shots/reference-events-record.svg)
 
 ### Events of an epic record
 

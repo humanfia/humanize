@@ -15,7 +15,7 @@ use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 
-use crate::places::ensure_private_dir;
+use crate::places::make_private_dir;
 use crate::rpc::RpcError;
 use crate::seam::reach::{Clock, SystemClock};
 use crate::session::{Session, lock};
@@ -132,7 +132,7 @@ impl FileStore {
 
     /// Makes a directory for one file a handle is to carry, or a method is to make.
     pub fn scratch(&self) -> io::Result<Scratch> {
-        ensure_private_dir(&self.0.root).map_err(io::Error::other)?;
+        make_private_dir(&self.0.root).map_err(io::Error::other)?;
         loop {
             let name = hex::encode(rand::random::<[u8; 4]>());
             let at = self.0.root.join(format!("hmz.{name}"));
@@ -398,10 +398,10 @@ mod tests {
         let (session, _client) = session(&root);
         let handle = store.create(&session, "a", 6).unwrap();
         for at in [0, 3] {
-            clock.passes(UNUSED);
+            clock.passes(Duration::from_secs(600));
             assert_eq!(store.write(&session, &handle, at, "YWJj").unwrap(), at + 3);
         }
-        clock.passes(UNUSED + Duration::from_millis(1));
+        clock.passes(Duration::from_millis(600_001));
         assert_eq!(held(&root), 1);
         assert_eq!(store.taken(&session, &handle).unwrap_err().code, 404);
         assert_eq!(held(&root), 0);

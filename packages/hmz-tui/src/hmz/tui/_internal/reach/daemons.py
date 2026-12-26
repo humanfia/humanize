@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 from hmz.tui._internal.model import Refused
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
     from types import TracebackType
 
     from hmz.tui._internal.reach import Route
@@ -212,7 +212,8 @@ class Unreached(RuntimeError):  # noqa: N818 -- what it is, as `Refused` is name
 
     Attributes:
       seen: How it stands, `{state, detail, version}`, where it is not up; else empty.
-      status: The error code it refused with, or 503 where it was not reached.
+      status: The error code it refused with, its hello included, or 503 where it was not
+        reached.
     """
 
     def __init__(
@@ -1005,10 +1006,19 @@ def _secured(
         proc.stdin.flush()
         pipe = ProcessPipe(proc, trusted=False)
         opened(pipe)
+        with _within(route, pipe, until):
+            pipe.opens()
         return pipe, until
     pipe = dial(route, timeout=OPENING)
     opened(pipe)
     # Its 30 seconds include the handshake.
+    with _within(route, pipe, until):
+        return psk.dial(pipe, key, name), until
+
+
+@contextlib.contextmanager
+def _within(route: Route, pipe: Pipe, until: float) -> Generator[None]:
+    """Closes a carrier still opening when its time is over, and says that this is why it failed."""
     late = threading.Event()
 
     def gives_up() -> None:
@@ -1018,10 +1028,12 @@ def _secured(
     timer = threading.Timer(max(until - time.monotonic(), 0), gives_up)
     timer.start()
     try:
-        return psk.dial(pipe, key, name), until
+        yield
     except Exception as why:
         if late.is_set():
             # Closed from this side: the far one refused nothing.
+            from hmz.tui._internal.reach import OPENING
+
             msg = f"{route} did not open within {OPENING:g} seconds."
             raise TimeoutError(msg) from why
         raise
@@ -1079,6 +1091,7 @@ class _Remote:
         self._where = name
         self.state = IDLE
         self.detail = ""
+        self.status = 503
         self.there = ""
         self.entry: dict[str, Any] | None = None
         self.session: _Session | None = None
@@ -1148,6 +1161,7 @@ class _Remote:
     def _keeps(self) -> None:
         """Reaches it, holds it while it lasts, and reaches it again after a wait."""
         from hmz.tui._internal.reach import Backoff
+        from hmz.tui._internal.rpc import RpcError
 
         backoff = Backoff()
         while not self._closed.is_set():
@@ -1160,6 +1174,8 @@ class _Remote:
                 self._ends()
                 if self._closed.is_set():
                     break
+                refused = why.__cause__
+                self.status = refused.code if isinstance(refused, RpcError) else 503
                 self._says(FAILED, str(why) or type(why).__name__)
                 if self._declined:
                     # Not again by itself: when the user next asks to connect (3.8.3.9).
@@ -1628,4 +1644,7 @@ class Remotes:
             )
             if held.state == UP:
                 return held
-            raise Unreached(held.detail or f"{name} is not reached yet.", held.seen())
+            status = held.status if held.state == FAILED else 503
+            raise Unreached(
+                held.detail or f"{name} is not reached yet.", held.seen(), status
+            )

@@ -7,12 +7,12 @@ add` installs are all read off the one declaration, so that none of them can say
 others do not.
 
 Every command here is a client of a daemon (:class:`hmz.sdk.client.Client`) and takes the
-same three options: `--json` for one JSON document instead of text, `--daemon` for a daemon
+same three options: `--json` for one JSON document instead of text, `--target` for a daemon
 other than this machine's, and `--no-color`. It answers with the same exit statuses: 0 done,
 1 refused by the daemon, 2 a line that cannot be read, 3 a daemon that cannot be reached,
 130 interrupted.
 
-A command that is `several` writes the same to every daemon `--daemon` names, where it names
+A command that is `several` writes the same to every daemon `--target` names, where it names
 more than one: each in turn, each answering for itself, the command ending with the highest
 status any of them ended with. Named once or not at all, it is as any other command.
 
@@ -22,14 +22,13 @@ that parsed and still cannot be read (:class:`Unread`), the workspace a line nam
 :func:`sure`).
 
 But for a command that is `local`, which asks no daemon to do anything: what it does is done
-on this machine, to this user's own files, so it takes no `--daemon`, and it is refused here or
+on this machine, to this user's own files, so it takes no `--target`, and it is refused here or
 not at all. This machine's daemon is asked at most what it reads, and one not reached is a
 refusal too.
 """
 
 from __future__ import annotations
 
-import argparse
 import io
 import json
 import sys
@@ -40,7 +39,10 @@ from typing import TYPE_CHECKING, Any, Final, NoReturn, TextIO, cast
 
 from hmz.cli._internal.words import t
 
+from .parsing import Parser
+
 if TYPE_CHECKING:
+    import argparse
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from hmz.sdk.client import Client
@@ -228,10 +230,10 @@ class Command:
     passes: Callable[[list[str]], int] | None = None
     commands: tuple[Command, ...] = ()
     local: bool = False
-    """Whether it asks no daemon to do anything: it then takes no `--daemon`, never ends
+    """Whether it asks no daemon to do anything: it then takes no `--target`, never ends
     unreached, and asks this machine's daemon at most what it reads."""
     several: bool = False
-    """Whether it writes the same to every daemon `--daemon` names, given more than once."""
+    """Whether it writes the same to every daemon `--target` names, given more than once."""
 
     def texts(self) -> Iterable[str]:
         """Every text this command and the ones under it say."""
@@ -817,7 +819,7 @@ def described(path: Sequence[str], command: Command) -> dict[str, Any]:
     return said
 
 
-class _Parser(argparse.ArgumentParser):
+class _Parser(Parser):
     """A parser that says a command's whole declaration for `--help`, and refuses in one voice."""
 
     said: Callable[[], str] | None = None

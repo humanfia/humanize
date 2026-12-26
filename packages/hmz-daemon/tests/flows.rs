@@ -2519,7 +2519,7 @@ async fn one_clone_is_made_for_two_at_once() {
         let asked = root.path().join("asked");
         // It is told nothing but where git and what git needs is.
         let said = format!(
-            "#!/bin/sh\necho \"$1\" >> '{}'\nPATH=\"${{PATH#*:}}\" exec git \"$@\"\n",
+            "#!/bin/sh\necho \" $* \" >> '{}'\nPATH=\"${{PATH#*:}}\" exec git \"$@\"\n",
             asked.display()
         );
         writes(&git, &said);
@@ -2544,7 +2544,7 @@ async fn one_clone_is_made_for_two_at_once() {
     let (one, other) = tokio::join!(served.finds(&named, None), served.finds(&named, None));
     assert_eq!(one.unwrap().at, other.unwrap().at);
     let asked = fs::read_to_string(log).unwrap();
-    let clones = asked.lines().filter(|one| *one == "clone").count();
+    let clones = asked.lines().filter(|one| one.contains(" clone ")).count();
     assert_eq!(clones, 1, "{asked}");
 }
 

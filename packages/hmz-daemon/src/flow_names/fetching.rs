@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 use super::naming::plain;
 use crate::catalog::{git, offloaded};
 use crate::epic::whole;
-use crate::places::{Places, ensure_private_dir};
+use crate::places::{Places, make_private_dir};
 use crate::seam::Failure;
 
 /// The checkouts of this machine, by repository and commit.
@@ -55,7 +55,7 @@ impl Pins {
 /// of handing this user a checkout to trust.
 fn owned(machine: &Path) -> io::Result<()> {
     if !machine.exists()
-        && let Err(why) = ensure_private_dir(machine)
+        && let Err(why) = make_private_dir(machine)
     {
         match why.downcast_ref::<io::Error>() {
             // Something is there that is no directory: a link that leads nowhere, say.

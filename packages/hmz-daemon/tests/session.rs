@@ -23,7 +23,7 @@ fn local(env: &IsolatedEnv) -> RpcClient {
 
 /// A daemon whose Python says it is none once the pipe given with it is let go of, and so
 /// `machines.drivers` is answered no sooner. It is started as often as it is looked for.
-fn slow(env: &IsolatedEnv) -> (DaemonGuard, PathBuf) {
+fn slow(env: &IsolatedEnv) -> (Slow, PathBuf) {
     let (python, waits) = (env.tmp.path().join("python3"), env.tmp.path().join("waits"));
     nix::unistd::mkfifo(&waits, nix::sys::stat::Mode::S_IRWXU).unwrap();
     let text = format!("#!/bin/sh\nread -r _ < '{}'\nexit 1\n", waits.display());
@@ -35,7 +35,23 @@ fn slow(env: &IsolatedEnv) -> (DaemonGuard, PathBuf) {
         command.stdout(Stdio::null()).stderr(Stdio::null());
         command
     };
-    (started(env, child), waits)
+    let daemon = started(env, child);
+    (Slow(daemon, waits.clone()), waits)
+}
+
+/// A daemon whose Python may be waiting still as the test ends.
+struct Slow(DaemonGuard, PathBuf);
+
+impl Drop for Slow {
+    fn drop(&mut self) {
+        self.0.kill();
+        // Opened and closed, the pipe has come to its end for whoever reads it, if anybody does.
+        let mut pipe = File::options();
+        let _ = pipe
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(&self.1);
+    }
 }
 
 /// Opens a pipe once somebody reads it, who waits until it is written to and closed.
@@ -462,8 +478,39 @@ fn a_daemon_whose_name_cannot_be_written_says_to_what() {
     assert!(why.ends_with(".new: File too large (os error 27)"), "{why}");
 }
 
-/// REQ-DAEMON-003: a refusal is replayed as an answer is, another device's key is its own, and a
-/// key the contract does not allow is refused with nothing carried out.
+/// REQ-DAEMON-003: a key is one device's: another that says the same has its own write carried
+/// out, and is answered for that one.
+#[test]
+fn req_daemon_003_a_key_is_one_devices() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = local(&env);
+    let mut devices: Vec<RpcClient> = ["phone", "tablet"]
+        .into_iter()
+        .map(|name| {
+            client.does("secrets.generate", json!({"name": name}));
+            let mut device = RpcClient::connect(&env.ingress_sock());
+            device.send_unless_closed(&json!({"trusted": false, "device": name}).to_string());
+            assert_eq!(device.hello()["result"]["device"], name);
+            device
+        })
+        .collect();
+    devices.push(client);
+    for (at, device) in devices.iter_mut().enumerate() {
+        let one = env.tmp.path().join(format!("one-{at}"));
+        std::fs::create_dir(&one).unwrap();
+        let one = one.canonicalize().unwrap();
+        let said = json!({"workspace": one, "idem": "the-same"});
+        let first = device.does("workspaces.add", said.clone());
+        assert_eq!(first["kept"], json!(one));
+        // Were it carried out again, it would be refused now.
+        std::fs::remove_dir(&one).unwrap();
+        assert_eq!(device.does("workspaces.add", said), first);
+    }
+}
+
+/// REQ-DAEMON-003: a refusal is replayed as an answer is, one key is every session's of a
+/// device, and a key the contract does not allow is refused with nothing carried out.
 #[test]
 fn req_daemon_003_what_a_key_is_kept_with() {
     let env = IsolatedEnv::new();
@@ -690,11 +737,11 @@ fn a_daemon_is_named_by_its_store_and_its_machine_directory() {
     std::fs::remove_dir_all(env.runtime().join("hmz")).unwrap();
 }
 
-/// effects.yaml: the directories of a daemon, those of its home and the machine's, are for its
-/// user alone however few modes are masked, and so is the name of the machine directory, which
-/// is left with nothing beside it.
+/// The directory of a daemon's state it makes, the machine's and the one of its hosts are for its
+/// user alone however few modes are masked, and so is the name of the machine directory, which is
+/// left with nothing beside it.
 #[test]
-fn every_directory_of_a_daemon_is_private() {
+fn every_directory_a_daemon_starts_with_is_private() {
     use std::os::unix::process::CommandExt;
     let env = IsolatedEnv::new();
     let user = nix::unistd::getuid();
@@ -721,9 +768,7 @@ fn every_directory_of_a_daemon_is_private() {
         daemon.comes_up(&at);
         assert!(RpcClient::connect(&at).hello().get("result").is_some());
         let mode = |at: &Path| std::fs::metadata(at).unwrap().permissions().mode() & 0o777;
-        let of_home = [&env.config, &env.data, &env.state].map(|one| one.join("hmz"));
-        let hosts = machine.join("hosts");
-        for one in of_home.iter().chain([&machine, &hosts]) {
+        for one in [&env.state.join("hmz"), &machine, &machine.join("hosts")] {
             assert_eq!(mode(one), 0o700, "{}", one.display());
         }
         let name = machine.join("name");

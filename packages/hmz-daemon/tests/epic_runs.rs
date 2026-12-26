@@ -379,6 +379,22 @@ fn is_there(pid: i32) -> bool {
     unsafe { libc::kill(pid, 0) == 0 }
 }
 
+/// The worker of the flow of a test that a runner started, and its epic runs in. The one the daemon
+/// asks what the flow declares may start after it, and is gone soon.
+fn worker_of(env: &IsolatedEnv, runner: i32) -> i32 {
+    let started = lines(&env.workspace.join("tasked/workers"));
+    let is_its = |one: &&String| {
+        let asked = Command::new("ps")
+            .args(["-o", "ppid=", "-p", one.as_str()])
+            .output();
+        let whose = String::from_utf8(asked.unwrap().stdout).unwrap();
+        whose.trim() == runner.to_string()
+    };
+    let its: Vec<&String> = started.iter().filter(is_its).collect();
+    assert_eq!(its.len(), 1, "{started:?}");
+    its[0].parse().unwrap()
+}
+
 /// The worker started for the flow of a repository, once it is.
 fn fetched_worker(env: &IsolatedEnv) -> i32 {
     let until = Instant::now() + Duration::from_secs(30);
@@ -434,12 +450,38 @@ fn req_daemon_014_a_runner_that_closes_leaves_no_worker_that_hangs() {
     goes_after(runner, worker);
 }
 
+/// The file a hanging driver is noted in by its line, `<parent> <driver> <what it started>`: all of
+/// them end with the test, the daemon's own too, which a daemon that is killed cannot end.
+struct Hanging(PathBuf);
+
+impl Hanging {
+    fn started(&self, is_of: impl Fn(i32) -> bool) -> Vec<i32> {
+        let all = std::fs::read_to_string(&self.0).unwrap_or_default();
+        let all = all.lines().map(|one| {
+            let pids = one.split(' ').map(|one| one.parse().unwrap());
+            pids.collect::<Vec<i32>>()
+        });
+        let all = all.filter(|one| is_of(one[0]));
+        all.flat_map(|one| one[1..].to_vec()).collect()
+    }
+}
+
+impl Drop for Hanging {
+    fn drop(&mut self) {
+        for one in self.started(|_| true) {
+            // SAFETY: it is what this test had started.
+            unsafe { libc::kill(one, libc::SIGKILL) };
+        }
+    }
+}
+
 /// REQ-DAEMON-026: a runner that goes leaves no harness driver, nor what that started in its
 /// process group, though both the worker of a flow that is being loaded and the driver of an epic
 /// before it hang: each is given its time beside the other.
 #[test]
 fn req_daemon_026_a_runner_that_closes_leaves_no_driver_that_hangs() {
     let env = IsolatedEnv::new();
+    let hanging = Hanging(env.data.join("hmz/harnessdrivers/double/pids"));
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
@@ -449,8 +491,8 @@ fn req_daemon_026_a_runner_that_closes_leaves_no_driver_that_hangs() {
     let sub = client.does("epic.attach", at.clone())["sub"].clone();
     let start = tasked(&env, &sub, "return");
     let hangs = "    import subprocess\n    started = subprocess.Popen(['sleep', '600'])\n    \
-                 Path(__file__).with_name('pids').write_text(\
-                 f'{os.getpid()} {started.pid}')\n";
+                 with Path(__file__).with_name('pids').open('a') as pids:\n        \
+                 pids.write(f'{os.getppid()} {os.getpid()} {started.pid}\\n')\n";
     patches(
         &env,
         "    with Path(__file__).with_name(\"heard.jsonl\")",
@@ -461,10 +503,8 @@ fn req_daemon_026_a_runner_that_closes_leaves_no_driver_that_hangs() {
     patches(&env, ending, "    time.sleep(600)\n");
     client.does("epic.start", start);
     hears(&mut client, "ended");
-    let pids = env.data.join("hmz/harnessdrivers/double/pids");
-    let pids = std::fs::read_to_string(pids).unwrap();
-    let pids: Vec<i32> = pids.split(' ').map(|one| one.parse().unwrap()).collect();
-    assert!(pids.iter().all(|one| is_there(*one)));
+    let pids = hanging.started(|parent| parent == runner);
+    assert!(!pids.is_empty() && pids.iter().all(|one| is_there(*one)));
 
     std::fs::remove_dir_all(env.workspace.join("tasked")).unwrap();
     let flow = fetched(&env, "hangs");
@@ -482,10 +522,6 @@ fn req_daemon_026_a_runner_that_closes_leaves_no_driver_that_hangs() {
         std::thread::sleep(Duration::from_millis(20));
     }
     let left: Vec<i32> = pids.into_iter().filter(|one| is_there(*one)).collect();
-    for one in &left {
-        // SAFETY: it is what this test had started.
-        unsafe { libc::kill(*one, libc::SIGKILL) };
-    }
     assert!(left.is_empty(), "left behind: {left:?}");
 }
 
@@ -514,6 +550,36 @@ fn req_daemon_014_a_runner_that_refused_a_start_leaves_no_worker() {
     goes_after(runner, worker);
 }
 
+/// INV-DAEMON-007: a flow runs in its worker, and none of it, nor of what runs it, is in the
+/// memory of the runner or the daemon.
+#[cfg(target_os = "linux")]
+#[test]
+fn inv_daemon_007_no_flow_runs_in_the_daemon() {
+    let env = IsolatedEnv::new();
+    let daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let at = json!({"workspace": env.workspace, "slot": ""});
+    let runner = client.does("hosts.open", at.clone())["pid"]
+        .as_u64()
+        .unwrap();
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    client.does("epic.start", tasked(&env, &sub, "wait"));
+    waits(&env);
+    let worker = worker_of(&env, i32::try_from(runner).unwrap());
+    let worker = u64::try_from(worker).unwrap();
+    let maps = |pid: u64| std::fs::read_to_string(format!("/proc/{pid}/maps")).unwrap();
+    assert!(maps(worker).contains("python"));
+    for pid in [runner, u64::from(daemon.0.id())] {
+        assert_ne!(pid, worker);
+        for code in ["python", "tasked", ".py"] {
+            assert!(!maps(pid).contains(code), "{pid} maps {code}");
+        }
+    }
+    client.does("epic.stop", json!({"sub": sub}));
+    hears(&mut client, "ended");
+}
+
 /// REQ-DAEMON-014, REQ-DAEMON-028: a runner told to go waits for the worker of a running epic,
 /// and then for the epic to say in its record how it ended.
 #[test]
@@ -531,8 +597,7 @@ fn req_daemon_014_a_runner_that_goes_has_its_epic_recorded_to_its_end() {
     client.does("epic.start", start);
     waits(&env);
     let epic = begun(&mut client, "");
-    let workers = std::fs::read_to_string(env.workspace.join("tasked/workers")).unwrap();
-    let worker = workers.lines().last().unwrap().parse().unwrap();
+    let worker = worker_of(&env, runner);
     // SAFETY: the runner is of this test's own daemon.
     unsafe { libc::kill(runner, libc::SIGTERM) };
     goes_after(runner, worker);
@@ -543,7 +608,7 @@ fn req_daemon_014_a_runner_that_goes_has_its_epic_recorded_to_its_end() {
     );
 }
 
-/// INV-DAEMON-002: a start is nowhere only where every host of the workspace has said so. While
+/// A start is nowhere only where every host of the workspace has said so. While
 /// one does not answer it is not known where the start is, or a client would make it again.
 #[test]
 fn inv_daemon_002_a_start_is_not_absent_while_a_host_is_silent() {

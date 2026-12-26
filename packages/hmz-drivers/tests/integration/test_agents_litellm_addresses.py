@@ -250,6 +250,7 @@ def test_an_account_goes_to_its_own_provider_whatever_the_environment_names(
     model: str,
     address: str,
 ) -> None:
+    """REQ-HRNDRV-030: an address exported."""
     with pytest.raises(Failed):
         _agent(monkeypatch, way, model).new()("hello")
 
@@ -306,6 +307,7 @@ def test_an_account_is_refused_while_every_call_is_sent_to_a_proxy(
 def test_no_account_goes_where_an_exported_variable_names(
     elsewhere: Endpoint, abroad: list[httpx.Request]
 ) -> None:
+    """REQ-HRNDRV-030: under no account."""
     config = LiteLLMAgentConfig(model="openai/stand-in", effort="")
 
     assert LiteLLMAgent(config).new()("hello") == "hello"
@@ -373,6 +375,7 @@ def _alone(tmp_path: Path, model: str, **env: str) -> dict[str, object]:
 
 
 def test_no_env_file_above_litellm_is_read(tmp_path: Path) -> None:
+    """REQ-HRNDRV-030: an address in a file."""
     said = _alone(tmp_path, "openai/gpt-4o", OPENAI_API_KEY="sk-exported")
 
     assert set(said["asked"]) == {"api.openai.com"}  # pyright: ignore[reportArgumentType]

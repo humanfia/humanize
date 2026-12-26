@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -19,6 +20,11 @@ fn texts(said: &Value) -> Vec<String> {
 
 fn unsent() -> Failure {
     Failure::new("SessionError", "no turn is running to take it").with("refusal", json!("no-turn"))
+}
+
+fn early() -> Failure {
+    let why = "the turn is between two of its rounds";
+    Failure::new("SessionError", why).with("refusal", json!("between-turns"))
 }
 
 fn landing(session: &Arc<Seated>) -> (String, Lands) {
@@ -77,11 +83,37 @@ async fn a_line_refused_is_first_again_and_why_is_said() {
     assert_eq!(alice.last("said")["key"], "A/1");
 }
 
+/// REQ-DAEMON-030, "Steering an open turn": a line said before the turn is at its agent goes into
+/// that turn once it is, though nothing else moves.
+#[tokio::test(start_paused = true)]
+async fn a_line_said_too_early_for_its_turn_is_in_it_all_the_same() {
+    let held = Held::new(Flows::default());
+    let alice = held.client("alice");
+    let run = held.started(&alice).await;
+    let seat = run.opens("A").await;
+    run.begins(&seat).await;
+    said(&alice, "early word", "A").await;
+    for waits in [250, 500, 1000] {
+        landing(&seat).1.send(Err(early())).unwrap();
+        settles().await;
+        assert_eq!(texts(&alice.last("waiting")["queued"]), ["early word"]);
+        assert!(lock(&seat.landing).is_empty(), "it is not asked at once");
+        tokio::time::sleep(Duration::from_millis(waits)).await;
+        settles().await;
+    }
+    landing(&seat).1.send(Ok(())).unwrap();
+    settles().await;
+    run.says(&seat, "took", "early word").await;
+    assert_eq!(alice.last("said")["text"], "early word");
+    assert_eq!(alice.of("refused"), Vec::<Value>::new());
+}
+
 /// REQ-DAEMON-030, "Taking a line back".
 #[tokio::test(start_paused = true)]
 async fn a_line_taken_back_goes_nowhere_and_one_taken_stays() {
     let held = Held::new(Flows::default());
     let alice = held.client("alice");
+    let bob = held.client("bob");
     assert_eq!(
         alice.asks("unsay", json!({"id": "l1"})).await,
         json!({"ok": false, "why": "no flow is running"})
@@ -91,13 +123,19 @@ async fn a_line_taken_back_goes_nowhere_and_one_taken_stays() {
     said(&alice, "one", "A").await;
     said(&alice, "two", "A").await;
     let ids = alice.last("waiting")["queued"].clone();
+    // "Nobody is working": whoever looks sees them, until a turn takes them.
+    let waits = || texts(&bob.last("waiting")["queued"]);
+    assert_eq!(waits(), ["one", "two"]);
     let (one, two) = (&ids[0]["id"], &ids[1]["id"]);
     assert_eq!(
         alice.asks("unsay", json!({ "id": one })).await,
         json!({"ok": true, "id": one, "text": "one", "to": "A"})
     );
     assert_eq!(alice.last("unsaid")["by"], "alice");
+    assert_eq!(waits(), ["two"]);
     assert_eq!(run.begins(&seat).await, ["two"]);
+    settles().await;
+    assert!(waits().is_empty());
     let why = "that line has already been claimed by a turn";
     assert_eq!(
         alice.asks("unsay", json!({ "id": two })).await,
@@ -399,21 +437,35 @@ fn a_line_passed_as_it_is_put_into_a_turn_going_is_no_disorder() {
 /// A turn that waits for a word of a conversation's turn before the one it has going now.
 #[test]
 fn a_word_of_a_turn_before_the_one_going_is_landed_too() {
-    use Moves::{Begins, Ends, Says};
-    let all = [
-        Begins(0, 0),
-        Says(0),
-        Begins(1, 0),
-        Says(0),
-        Says(3),
-        Ends(1),
-        Ends(0),
-        Ends(0),
-        Says(0),
-        Begins(1, 0),
-        Begins(2, 0),
+    use Moves::{Begins, Ends, Lands, Says};
+    let some = [
+        vec![
+            Begins(0, 0),
+            Says(0),
+            Begins(1, 0),
+            Says(0),
+            Says(3),
+            Ends(1),
+            Ends(0),
+            Ends(0),
+            Says(0),
+            Begins(1, 0),
+            Begins(2, 0),
+        ],
+        vec![
+            Begins(1, 0),
+            Begins(0, 0),
+            Says(0),
+            Says(3),
+            Lands(0, 0),
+            Ends(1),
+            Begins(1, 0),
+            Begins(2, 0),
+        ],
     ];
-    paused(comes_out(all.into())).unwrap();
+    for all in some {
+        paused(comes_out(all)).unwrap();
+    }
 }
 
 proptest! {

@@ -46,7 +46,7 @@ A flow role can opt into cross-session memory by declaring `MemoryAgentMixin` (s
 Where Humanize cannot keep cross-session memory off, the session fails rather than run with it, and the error says what to change:
 
 - **A setting that outranks Humanize**: a session in a chat or flow fails while an administrator's requirements file or managed config pins a CLI's memory on, until that setting is removed or set to the value the error names.
-- **The CLI on another machine**: a session of Qwen Code, MiniMax Code, Oh My Pi, Grok Build or MiMo Code (or any role using `MemoryAgentMixin`) fails if the flow asks for the runtime's own CLI or for Humanize's CLI on another machine, since memory isolation runs on this machine; leave `harness_runtime` unset or name this machine.
+- **The CLI on another machine**: a session of Qwen Code, MiniMax Code, Oh My Pi, Grok Build or MiMo Code (or any role using `MemoryAgentMixin`) fails if the flow asks for the runtime's own CLI or for Humanize's CLI on another machine, since memory isolation runs on this machine; leave `harness_env` unset or pass an environment on this machine.
 - **MiMo Code without sessions kept in the run**: a MiMo Code turn fails where Humanize keeps no sessions with the run, because its memory is kept beside them: on a Mac, in a Linux container that forbids tracing, or with `sessions_in_epic = false`; it runs on a Linux machine where Humanize can supervise the CLI, with `sessions_in_epic` on.
 - **MiMo Code with `MIMOCODE_HOME`**: a MiMo Code turn fails while `MIMOCODE_HOME` moves its directories away from where Humanize keeps its sessions, until it is unset for the run.
 

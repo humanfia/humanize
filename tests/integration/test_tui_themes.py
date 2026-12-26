@@ -224,6 +224,22 @@ async def test_a_variable_that_decides_the_theme_wins_and_the_page_says_so(
         assert kept()["theme"] == "critical-teal"
 
 
+async def test_no_color_asked_for_decides_the_theme_and_the_page_says_so(
+    workspace: Path,
+) -> None:
+    app = Humanize(no_color=True)
+    async with app.run_test(size=SIZE) as pilot:
+        assert app.theme == "terminal"
+        await into(pilot, "themes")
+        await shows(pilot, "--no-color was given and decides this")
+
+        await opens(pilot, "pair:critical-teal")
+        await shows(pilot, "Saved")
+
+        assert app.theme == "terminal"
+        assert kept()["theme"] == "critical-teal"
+
+
 async def test_a_language_is_shown_as_the_cursor_moves_kept_on_enter_and_opened_in_again(
     workspace: Path,
 ) -> None:

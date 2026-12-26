@@ -29,6 +29,7 @@ from __future__ import annotations
 import contextlib
 import os
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -133,14 +134,22 @@ def _runs(argv: list[str]) -> int:
     from hmz.cli._internal.model import Refused
     from hmz.sdk import Hmz
 
-    from .output import Out, Shown, unreached
+    from .output import Out, Shown, plainly, unreached
 
     hmz = Hmz()
     # If it has been answered yes, and never otherwise: a run with nobody at a terminal is a
     # run with nobody to ask, and silence is not an answer.
     hmz.reports()
     with _before():
-        line = hmz.read(argv)
+        if plainly(argv):
+            from hmz.sdk.lines import read
+
+            # The SDK's line has no such option: how a line is written is this command's.
+            argv = list(argv)
+            argv.remove("--no-color")
+            line = read(argv, None, colour=False)
+        else:
+            line = hmz.read(argv)
     # Only now that the line is known to name a flow: `--help` has already exited inside the
     # reading above, and a line that runs nothing must not pay for a validation library to
     # learn the name of what a run that spent its budget raises.
@@ -218,7 +227,7 @@ def _runs(argv: list[str]) -> int:
                 return 1
             elif isinstance(why, OSError):
                 print(unreached(why), file=sys.stderr)
-                raise SystemExit(1) from why
+                raise SystemExit(_unreached(why)) from why
             else:
                 raise
         finally:
@@ -228,6 +237,15 @@ def _runs(argv: list[str]) -> int:
     if ended:
         raise SystemExit(128 + ended[0])
     return 0
+
+
+def _unreached(why: OSError) -> int:
+    """What a run ends with where its controller is not reached, or is of another version."""
+    import errno
+
+    from .tree import REFUSED, UNREACHED
+
+    return REFUSED if why.errno == errno.EADDRINUSE else UNREACHED
 
 
 @contextlib.contextmanager
@@ -249,7 +267,7 @@ def _before() -> Generator[None]:
         raise SystemExit(2) from error
     except OSError as error:
         print(unreached(error), file=sys.stderr)
-        raise SystemExit(1) from error
+        raise SystemExit(_unreached(error)) from error
 
 
 def _backs_up(running: Run, say: Callable[[str], object]) -> None:
@@ -519,9 +537,9 @@ def discovered_commands() -> dict[str, Any]:
 
 def _line(*, plain: bool = False) -> ArgumentParser:
     """The line `hmz` itself takes."""
-    import argparse
+    from .parsing import Parser
 
-    class Line(argparse.ArgumentParser):
+    class Line(Parser):
         def format_help(self) -> str:
             from .commands.help import top
 
@@ -548,24 +566,105 @@ def summaries() -> dict[str, str]:
     return found
 
 
-def opens(humanize: Callable[..., Any]) -> int:
-    """Opens the terminal interface as a frontend of this machine's controller."""
-    from hmz.cli._internal.reach import local
+def enters(workspace: str) -> str | None:
+    """Goes to the workspace a line names: an interface reads its own off where it runs.
 
-    from .output import Out
+    Returns:
+      Why it could not, or None.
+    """
+    from .tree import whole
 
     try:
+        os.chdir(Path(whole(workspace)).expanduser())
+    except (OSError, RuntimeError) as why:
+        return str(why)
+    return None
+
+
+class _Waited:
+    """The daemons of other machines, each waited for while it is brought to this version."""
+
+    def client(self, name: str) -> Any:
+        """The session with one, which lets go of whatever reached it as it is closed."""
+        from hmz.sdk.client import Client
+
+        return Client.named(name, kind="tui")
+
+
+def _said_no(why: OSError) -> bool:
+    """Whether a controller was reached and refused, rather than not reached.
+
+    One of another protocol refuses whoever says hello; 503 and 504 are how one says that what
+    it was to reach in turn did not answer.
+    """
+    import errno
+
+    code = getattr(why.__cause__, "code", None)
+    return why.errno == errno.EADDRINUSE or code not in (None, 0, 503, 504)
+
+
+def opens(
+    humanize: Callable[..., Any],
+    *,
+    target: str = "",
+    workspace: str | None = None,
+    no_color: bool = False,
+) -> int:
+    """Opens the terminal interface as a frontend of one workspace's runs.
+
+    Args:
+      humanize: The interface, given its link and, for another machine's controller, which.
+      target: The controller, as `hmz remote` names it: "" or `local` for this machine's.
+      workspace: The workspace on the controller's machine, or None for the directory this was
+        typed in.
+      no_color: Whether the line said `--no-color`, which the interface alone is told: in the
+        environment, the daemon started here and all it starts would inherit it.
+
+    Returns:
+      What `hmz tui` exits with.
+    """
+    from hmz.cli._internal.reach import local
+    from hmz.cli._internal.reach.daemons import LOCAL
+    from hmz.cli._internal.reach.link import remote
+
+    from .output import Out
+    from .tree import REFUSED, UNREACHED, whole
+
+    here = whole(workspace) if workspace is not None else str(Path.cwd())
+    afar = (target, here) if target and target != LOCAL else None
+    if afar is None and workspace is not None:
+        why = enters(workspace)
+        if why is not None:
+            print(f"hmz tui: {why}", file=sys.stderr)
+            return REFUSED
+    held = "the runs held here" if afar is None else target
+    try:
         with Out() as out:
-            out.spins(lambda: "connecting to the runs held here")
-            link = local.attach("tui", figures=True)
+            out.spins(lambda: f"connecting to {held}")
+            link: Any = (
+                local.attach("tui", figures=True)
+                if afar is None
+                else remote(_Waited(), *afar, figures=True)
+            )
     except local.Older as why:
-        print(f"hmz: {why}", file=sys.stderr)
-        return 1
+        print(f"hmz tui: {why}", file=sys.stderr)
+        return REFUSED
     except OSError as failed:
-        print(f"hmz: the controller cannot be reached: {failed}", file=sys.stderr)
-        return 1
-    app = humanize(link=link)
-    app.run()
+        if _said_no(failed):
+            print(f"hmz tui: {failed}", file=sys.stderr)
+            return REFUSED
+        print(f"hmz tui: the controller cannot be reached: {failed}", file=sys.stderr)
+        return UNREACHED
+    try:
+        told: dict[str, Any] = {} if afar is None else {"afar": afar}
+        if no_color:
+            told["no_color"] = True
+        app = humanize(link=link, **told)
+        app.run()
+    finally:
+        if afar is not None:
+            # With it goes what reached the machine: an `ssh` left would outlive this.
+            link.close()
     return app.return_code or 0
 
 
@@ -638,7 +737,10 @@ def main(argv: list[str] | None = None) -> int:
 
         memory.withheld()
         _on_this_python()
+    from . import output
+
     arguments = sys.argv[1:] if argv is None else argv
+    plain = output.plainly(arguments)
     if not arguments:
         return _overview()
     if arguments in (["--version"], ["-V"]):
@@ -646,7 +748,7 @@ def main(argv: list[str] | None = None) -> int:
     if arguments[0] in ("-h", "--help"):
         from .commands.help import top
 
-        print(top(colour=False if "--no-color" in arguments else None), end="")
+        print(top(colour=False if plain else None), end="")
         return 0
 
     head, rest = arguments[0], arguments[1:]
@@ -681,7 +783,7 @@ def main(argv: list[str] | None = None) -> int:
         return tree.missing_plugin(head, pkg, extra, as_json="--json" in rest)
 
     # 5. Anything else: argparse reports the usage error and exits with status 2.
-    parser = _line(plain="--no-color" in arguments)
+    parser = _line(plain=plain)
     commands = parser.add_subparsers(metavar="COMMAND", required=True)
     for name in summaries():
         commands.add_parser(name, add_help=False)

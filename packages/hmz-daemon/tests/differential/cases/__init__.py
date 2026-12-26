@@ -3,17 +3,35 @@
 from __future__ import annotations
 
 import importlib
+import json
 import pkgutil
 import re
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from sides import Side
 
-__all__ = ["Case", "case", "every"]
+__all__ = ["Case", "Meant", "case", "every", "puts"]
+
+#: Why something differs, and what the right side then says: a pattern of the whole of it, which
+#: anything but text is held to as JSON, or what makes it of what the left side says.
+Meant = tuple[str, "str | Callable[[Any], object]"]
+
+
+def puts(*changes: tuple[str, str]) -> Callable[[Any], object]:
+    """What a text is with each pattern in it replaced; each of them has to be there."""
+
+    def made(said: Any) -> object:
+        for pattern, put in changes:
+            said, many = re.subn(pattern, put, said)
+            if not many:
+                return None
+        return said
+
+    return made
 
 
 @dataclass(frozen=True)
@@ -24,8 +42,9 @@ class Case:
       name: What it is run by, and its golden kept under.
       does: The script.
       drives: Whether it needs flows or drivers, and so a Python with `hmz-drivers`.
-      differs: What is meant to differ, a pattern of where to why: the requirement that says so.
-        With a pattern of what the right side says there, only that is meant.
+      differs: What is meant to differ, a pattern of where to why, the requirement that says so,
+        and to what is said there instead. What it is not is a difference like any other, and so
+        is one that is declared and is not there.
       due: What is still to be done before it is the same, whose differences are said and pass.
       unrecorded: Why it is only compared with Python: what it does is another on each machine.
       reads: The case whose golden it lays out and reads, and is recorded with.
@@ -34,19 +53,28 @@ class Case:
     name: str
     does: Callable[[Side], None]
     drives: bool = False
-    differs: dict[str, str | tuple[str, str]] = field(default_factory=dict)
+    differs: dict[str, Meant] = field(default_factory=dict)
     due: str = ""
     unrecorded: str = ""
     reads: str = ""
 
-    def meant(self, at: str, theirs: object) -> str | None:
-        for pattern, meant in self.differs.items():
-            why, says = (meant, None) if isinstance(meant, str) else meant
+    def meant(self, at: str, mine: object, theirs: object) -> tuple[str, str] | None:
+        """Which declaration says what differs there, and why it does; None for none."""
+        for pattern, (why, says) in self.differs.items():
             if not re.fullmatch(pattern, at):
                 continue
-            if says is None or (isinstance(theirs, str) and re.fullmatch(says, theirs)):
-                return why
+            if not isinstance(says, str):
+                made = says(mine) if isinstance(mine, str) else None
+                same = made is not None and made == theirs
+            else:
+                same = re.fullmatch(says, _said(theirs)) is not None
+            if same:
+                return pattern, why
         return None
+
+
+def _said(value: object) -> str:
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
 
 
 _CASES: dict[str, Case] = {}
@@ -55,7 +83,7 @@ _CASES: dict[str, Case] = {}
 def case(
     *,
     drives: bool = False,
-    differs: dict[str, str | tuple[str, str]] | None = None,
+    differs: dict[str, Meant] | None = None,
     due: str = "",
     unrecorded: str = "",
     reads: str = "",

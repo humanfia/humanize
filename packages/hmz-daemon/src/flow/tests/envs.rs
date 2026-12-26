@@ -150,6 +150,32 @@ async fn an_environment_is_told_by_what_it_came_from() {
     ran.await.unwrap();
 }
 
+/// `envs`: a run says none of its environments before all it was given, and the workspace by the
+/// role that takes it, not only once the flow is loaded and its call begins.
+#[tokio::test(flavor = "multi_thread")]
+async fn environments_are_first_told_as_the_flow_has_them() {
+    let some = ["ShellEnvMixin"];
+    let local = env("code", &some, json!({"local": true}));
+    let bench = Bench::new(
+        json!({"envs": [env("one", &some, json!({})), env("two", &some, json!({})), local]}),
+    );
+    let spec = bench.launch.spec.clone();
+    let running = bench.loads().await.unwrap();
+    *lock(&bench.told.looks) = Some(Arc::downgrade(&running));
+    let ran = bench.drives(running, Wire::default(), |wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        wire.ends(&call, true).await?;
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+    let told = bench.told.all().into_iter();
+    let told: Vec<_> = told
+        .filter(|one| one.0 == "changed" && !one.1.is_empty())
+        .collect();
+    assert!(!told.is_empty());
+    assert!(told.iter().all(|one| one.1 == "one two code"), "{told:?}");
+}
+
 /// REQ-FLOW-030: what a flow derives is there until it lets go of it, or its call ends.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_is_derived_is_let_go_of_once() {
@@ -686,12 +712,21 @@ async fn the_environment_of_a_flow_is_what_its_turns_work_in() {
                 .unwrap()
                 .contains("/there/base-")
         );
+        // REQ-FLOW-011: a flow called with none of its own works where its caller does.
+        let sub = super::calls::begins(&call, json!({}), json!({}));
+        let sub = wire.call("call.begin", sub).await?;
+        assert_eq!(
+            sub["default_env"]["workdir"],
+            call["default_env"]["workdir"]
+        );
+        wire.ends(&sub, true).await?;
         Ok(json!({"value": null}))
     });
     ran.await.unwrap();
 }
 
-/// INV-FLOW-005, for a flow called by another: refused before it is a call.
+/// INV-FLOW-005, REQ-FLOW-011, for a flow called by another: refused before it is a call, and run
+/// in the environment it was given otherwise.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_subflow_whose_flow_env_lacks_what_it_needs_is_no_call() {
     let bench = Bench::new(json!({"envs": [env("at", &[], json!({}))]}));
@@ -725,8 +760,17 @@ async fn a_subflow_whose_flow_env_lacks_what_it_needs_is_no_call() {
                 1 + usize::from(met),
                 "{needs:?} {cpus}: {begun:?}"
             );
-            if met {
-                wire.ends(&begun?, true).await?;
+            match begun {
+                Ok(begun) => {
+                    let (works, at) = (&begun["default_env"], &top["envs"]["at"]);
+                    assert_eq!(works["workdir"], at["workdir"]);
+                    assert_ne!(works["workdir"], top["default_env"]["workdir"]);
+                    wire.ends(&begun, true).await?;
+                }
+                Err(why) if needs.iter().all(|one| served.contains(one)) => {
+                    assert_eq!(why.kind(), "ResourceUnmet", "{why:?}");
+                }
+                Err(why) => assert_eq!(why.kind(), "CapabilityMissing", "{why:?}"),
             }
         }
         Ok(json!({"value": null}))

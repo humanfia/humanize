@@ -1,6 +1,7 @@
 //! Turns whose attempts fail, walked along the nous of their agent.
 
 use super::*;
+use crate::seam::reach::Clock as _;
 
 pub(super) fn book(roots: &[(&'static str, &[Step])]) -> Book {
     let roots = roots.iter().map(|(root, steps)| (*root, steps.to_vec()));
@@ -67,8 +68,8 @@ async fn req_daemon_043_a_nous_walked_again_says_where_it_goes() {
     assert_eq!(bench.said("notice"), [again, onward, onward]);
 }
 
-/// REQ-DAEMON-043: a turn goes on elsewhere in a conversation of its own, and the next begins
-/// where its nous does.
+/// REQ-DAEMON-043, REQ-HRNDRV-011: a turn goes on elsewhere in a conversation of its own, and the
+/// next begins where its nous does.
 #[tokio::test]
 async fn req_daemon_043_a_turn_goes_on_at_another_route() {
     let steps = [take(HERE), take("other@work/n:low")];
@@ -130,7 +131,7 @@ async fn what_a_fence_takes_away_is_said_once() {
     };
     assert_eq!(bench.turn(&session, &prompt).await, text("there"));
     assert_eq!(said(), ["Landlock", "Another", "Another"]);
-    session.relocate(placed("/elsewhere")).await.unwrap();
+    session.relocate(placed(&bench.at("beside"))).await.unwrap();
     bench.turn(&session, &prompt).await.unwrap();
     assert_eq!(said()[3..], ["Landlock", "Another", "Another"]);
 }
@@ -188,6 +189,32 @@ async fn req_daemon_043_a_wait_is_cut_off() {
     let taken = bench.takes(&session, asked, "notice").await;
     taken.abort();
     assert_eq!(bench.turn(&session, "echo next").await, text("next"));
+}
+
+/// REQ-DAEMON-043: nor is one whose time runs out while it waits.
+#[tokio::test]
+async fn req_daemon_043_a_wait_ends_with_the_time_there_was() {
+    let steps = [take(HERE), wait(3600), take(HERE)];
+    let bench = Bench::new().walked(book(&[(HERE, &steps)])).still();
+    let session = bench.session().await;
+    let limits = Limits {
+        deadline: Some(bench.clock.now() + Duration::from_secs(60)),
+        deadline_graceful: false,
+        ..Limits::default()
+    };
+    let asked = TurnRequest {
+        limits,
+        ..asks(&does(json!([failing("throttled")])))
+    };
+    let taken = bench.takes(&session, asked, "notice").await;
+    bench.clock.passes(Duration::from_secs(59));
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert!(!taken.is_finished());
+    bench.clock.passes(Duration::from_secs(1));
+    let ended = tokio::time::timeout(Duration::from_secs(20), taken).await;
+    let ended = ended.expect("it waits no longer than it may").unwrap();
+    assert_eq!(why(ended).0, "DurationExceeded");
+    assert_eq!(bench.prompts("double").len(), 1);
 }
 
 /// REQ-DAEMON-043: a route this turn cannot be taken at is passed over, and nothing asked of it.

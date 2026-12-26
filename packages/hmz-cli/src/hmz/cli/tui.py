@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import argparse
 import importlib
 import sys
 from typing import TYPE_CHECKING
 
+from .parsing import Parser
 from .tree import DONE, MISSING, REFUSED, missing_plugin
 
 if TYPE_CHECKING:
@@ -31,17 +31,10 @@ def _load_tui() -> ModuleType | None:
 
 def tui(argv: list[str]) -> int:
     """Runs ``hmz tui``."""
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="hmz tui",
         allow_abbrev=False,
         description="Open the interactive Textual terminal interface.",
-    )
-    parser.add_argument(
-        "workspace_pos",
-        nargs="?",
-        default=None,
-        metavar="WORKSPACE",
-        help="workspace directory to focus (defaults to the current directory)",
     )
     parser.add_argument(
         "-t",
@@ -55,7 +48,7 @@ def tui(argv: list[str]) -> int:
         "--workspace",
         default=None,
         metavar="DIR",
-        help="workspace directory to focus",
+        help="workspace directory to open (the current directory by default)",
     )
     parser.add_argument(
         "--no-color", action="store_true", help="print without terminal colours"
@@ -72,7 +65,7 @@ def tui(argv: list[str]) -> int:
         action="store_true",
         help="write additional diagnostic messages",
     )
-    parser.parse_args(argv)
+    given = parser.parse_args(argv)
 
     mod = _load_tui()
     if mod is None:
@@ -86,12 +79,17 @@ def tui(argv: list[str]) -> int:
         return INTERRUPTED
     try:
         if hasattr(mod, "Humanize"):
-            return opens(mod.Humanize)
+            return opens(
+                mod.Humanize,
+                target=given.target,
+                workspace=given.workspace,
+                no_color=given.no_color,
+            )
         if hasattr(mod, "main"):
             result = mod.main()
             return int(result) if isinstance(result, int) else DONE
     except KeyboardInterrupt:
-        return DONE
+        return INTERRUPTED
     except OSError as why:
         print(f"hmz tui: {why}", file=sys.stderr)
         return REFUSED

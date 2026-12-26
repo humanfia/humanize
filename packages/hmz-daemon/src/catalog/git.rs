@@ -3,17 +3,21 @@
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
+
+use walkdir::WalkDir;
 
 use super::digest::blake2b;
 use super::manifest::reason;
 use super::names::{plain, quoted};
 use super::placing::{Holding, Turn, put};
 use super::program::{run, told};
-use super::source::host_of;
+use super::source::{host_of, protects_skills, unprotected};
 use crate::epic::whole;
 
 /// How long one command is given. A repository of text files takes seconds.
@@ -23,6 +27,16 @@ const CHECKING_OUT: Duration = Duration::from_secs(120);
 
 /// What a repository is fetched over, also where its host sends git on to elsewhere.
 const ROADS: &str = "https:ssh:file";
+
+/// What a git at work in a repository that was fetched is told first. Where the user's settings have
+/// it look for hooks among a repository's own files, whoever may push there would run what they
+/// like here; and it leaves none to watch the files.
+const OWN: [&str; 4] = [
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "core.fsmonitor=false",
+];
 
 /// What every git is told of this process's environment: where it and what it runs are, where its
 /// settings are, and how it reaches a host: by which ssh, with the keys of which agent, through
@@ -80,8 +94,9 @@ const SETTING: [&str; 2] = ["GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"];
 #[derive(Clone, Copy)]
 enum By<'a> {
     User,
-    /// The author of a flow, for its skills, by this URL.
-    Flow(&'a str),
+    /// The author of a flow, for its skills, by this URL; and what says that a git is at work in
+    /// the clone of it.
+    Flow(&'a str, Option<BorrowedFd<'a>>),
 }
 
 impl By<'_> {
@@ -90,18 +105,35 @@ impl By<'_> {
         let mut names = TOLD.to_vec();
         match self {
             Self::User => names.extend(GITHUB.iter().chain(&ANSWERS)),
-            Self::Flow(url) if is_github(url) => names.extend(GITHUB),
-            Self::Flow(_) => {}
+            Self::Flow(url, _) if is_github(url) => names.extend(GITHUB),
+            Self::Flow(..) => {}
         }
         // Never a prompt for a password nobody is there to type.
         told(&mut command, &names).env("GIT_TERMINAL_PROMPT", "0");
         match self {
             Self::User => command.envs(settings()),
             // A program to ask that the user's settings name answers whatever host asks as well.
-            Self::Flow(_) => command.args(["-c", "core.askPass="]),
+            Self::Flow(..) => command.args(["-c", "core.askPass="]),
         };
+        if let Self::Flow(_, Some(works)) = self {
+            holds(&mut command, works);
+        }
         command
     }
+}
+
+/// Has a program hold what this process has open for as long as it is there.
+fn holds(command: &mut Command, open: BorrowedFd<'_>) {
+    let open = open.as_raw_fd();
+    let keeps = move || {
+        // SAFETY: a plain system call, which may be made between a fork and an exec.
+        match unsafe { libc::fcntl(open, libc::F_SETFD, 0) } {
+            0 => Ok(()),
+            _ => Err(io::Error::last_os_error()),
+        }
+    };
+    // SAFETY: what is run there allocates nothing and takes no lock.
+    unsafe { command.pre_exec(keeps) };
 }
 
 /// The settings given by variables: of so many as there are said to be, and how many that is.
@@ -146,7 +178,10 @@ fn said(by: By<'_>, patience: Duration, words: &[&OsStr]) -> Result<String, Stri
     let named = words.get(if words[0] == "-C" { 2 } else { 0 });
     let named = named.and_then(|one| one.to_str()).unwrap_or("");
     let mut command = by.git();
-    let command = command.args(words).env("GIT_ALLOW_PROTOCOL", ROADS);
+    let command = command
+        .args(OWN)
+        .args(words)
+        .env("GIT_ALLOW_PROTOCOL", ROADS);
     let ran = run(command, patience).map_err(|why| match why.kind() {
         ErrorKind::NotFound => "git is not installed here, and this is a git repository".to_owned(),
         _ => format!("git could not be run: {}", reason(&why)),
@@ -158,8 +193,31 @@ fn said(by: By<'_>, patience: Duration, words: &[&OsStr]) -> Result<String, Stri
         )),
         Some(true) => Ok(ran.out),
         Some(false) if ran.err.trim().is_empty() => Err(format!("git {named} failed")),
-        Some(false) => Err(signed_out(ran.err.trim())),
+        Some(false) => Err(sent_on(&ran.err).unwrap_or_else(|| signed_out(ran.err.trim()))),
     }
+}
+
+/// How it is said that git was to ask another place than the one named, by a scheme it may not.
+const SENT_ON: &str = "an insteadOf in your git configuration sends it on, and ";
+
+/// What there is to say where git may not ask by the scheme of a URL. That of the one it was given
+/// is seen to before, so that the user's own configuration made another of it.
+fn sent_on(said: &str) -> Option<String> {
+    let (_, said) = said.split_once("transport '")?;
+    let (scheme, _) = said.split_once("' not allowed")?;
+    Some(format!("{SENT_ON}{}", unprotected(scheme)))
+}
+
+/// Whether what went wrong stays so until the user's git is configured otherwise.
+pub fn is_sent_on(why: &str) -> bool {
+    why.contains(SENT_ON)
+}
+
+/// Why a repository cannot be fetched as the user's git is configured, before it is tried.
+pub fn unreachable(url: &str) -> Option<String> {
+    let asked = git(&words(&["ls-remote", "--get-url", "--", url])).ok()?;
+    let why = protects_skills(asked.trim()).err()?;
+    Some(format!("{SENT_ON}{why}"))
 }
 
 /// What git said, without what signs the URLs in it.
@@ -215,14 +273,39 @@ pub fn is_untouched(clone: &Path) -> bool {
     // Not with what gpg says of each, which the user's settings may ask for.
     let log = ["log", "--walk-reflogs", "--no-show-signature"];
     let log = [&log[..], &["--format=%H %gs"]].concat();
+    let stands_so = |said: String| {
+        let mut all = said.lines().filter_map(|line| line.split_once(' '));
+        let fetches = |how: &str| how.starts_with("clone:") || how == TAKEN;
+        let Some((stands, _)) = all.clone().next() else {
+            return is_at_fetched(clone);
+        };
+        all.find(|(_, how)| fetches(how))
+            .is_some_and(|(commit, _)| commit == stands)
+    };
     is_clone(clone)
         && git(&at(clone, &said)).is_ok_and(|said| said.trim().is_empty())
-        && git(&at(clone, &log)).is_ok_and(|said| {
-            let mut all = said.lines().filter_map(|line| line.split_once(' '));
-            let fetches = |how: &str| how.starts_with("clone:") || how == TAKEN;
-            let stands = all.clone().next().map(|(commit, _)| commit);
-            stands == all.find(|(_, how)| fetches(how)).map(|(commit, _)| commit)
-        })
+        && git(&at(clone, &log)).is_ok_and(stands_so)
+}
+
+/// Whether a clone that keeps no log of where it stood, as the user's settings may have it, is at
+/// the commit last fetched into it, or else at one it was cloned with.
+fn is_at_fetched(clone: &Path) -> bool {
+    let commit = |of: &str| {
+        let said = git(&at(clone, &["rev-parse", "--quiet", "--verify", of]));
+        said.ok().map(|said| said.trim().to_owned())
+    };
+    let Some(stands) = commit("HEAD") else {
+        return false;
+    };
+    if let Some(fetched) = commit("FETCH_HEAD") {
+        return fetched == stands;
+    }
+    let mut said = vec!["for-each-ref", "--points-at", &stands, "refs/remotes"];
+    // A tag is cloned with no branch. On one, a tag there may be the user's own.
+    if git(&at(clone, &["symbolic-ref", "--quiet", "HEAD"])).is_err() {
+        said.push("refs/tags");
+    }
+    git(&at(clone, &said)).is_ok_and(|said| !said.trim().is_empty())
 }
 
 /// Takes what a repository says now into a clone of it, whatever is in that.
@@ -243,14 +326,44 @@ pub fn clone(url: &str, to: &Path, of: Option<&str>) -> Result<(), String> {
 }
 
 /// Has the clone of a repository of skills that a flow names at a path, taken on to what it says
-/// now where it can be reached.
-pub fn skills(url: &str, to: &Path) -> Result<(), String> {
+/// now where it can be reached. What is answered is why it was not, where that is for the user to
+/// mend.
+pub fn skills(url: &str, to: &Path) -> Result<Option<String>, String> {
     if is_clone(to) {
+        let works = at_work(to);
+        let by = By::Flow(url, works.as_ref().map(AsFd::as_fd));
         // One here already is what a flow works by where the repository cannot be reached.
-        let _ = refreshed(By::Flow(url), to, "origin", None);
-        return Ok(());
+        let why = refreshed(by, to, "origin", None).err();
+        return Ok(why.filter(|why| is_sent_on(why)));
     }
-    cloned(By::Flow(url), url, to, None)
+    cloned(By::Flow(url, None), url, to, None).map(|()| None)
+}
+
+/// Says that a git is at work in a clone, to every process here, for as long as what is answered is
+/// held. Where none is, what one that was killed left locked is let go of first: one that is not
+/// old may be of a git that does not say so.
+fn at_work(clone: &Path) -> Option<fs::File> {
+    let git = clone.join(".git");
+    let works = fs::File::open(&git).ok()?;
+    if works.try_lock().is_ok() {
+        let since = SystemTime::now().checked_sub(PATIENCE * 2);
+        for one in locks(&git) {
+            let made = one.metadata().and_then(|of| of.modified());
+            if made.is_ok_and(|made| since.is_some_and(|since| made < since)) {
+                let _ = fs::remove_file(one);
+            }
+        }
+    }
+    works.lock_shared().ok().map(|()| works)
+}
+
+/// Every lock there is in the directory git keeps a repository in.
+pub fn locks(git: &Path) -> impl Iterator<Item = PathBuf> {
+    let within = WalkDir::new(git).into_iter();
+    let within = within.filter_entry(|one| one.file_name() != "objects");
+    let files = within.flatten().filter(|one| one.file_type().is_file());
+    let files = files.map(walkdir::DirEntry::into_path);
+    files.filter(|one| one.extension().is_some_and(|one| one == "lock"))
 }
 
 fn cloned(by: By<'_>, url: &str, to: &Path, of: Option<&str>) -> Result<(), String> {
@@ -377,6 +490,7 @@ fn stands_at(patience: Duration, url: &str, of: Option<&str>) -> Result<Option<S
 
 #[cfg(test)]
 pub mod tests {
+    use super::super::program::during;
     use super::*;
 
     /// A repository of a test's own, which nothing outside this machine is asked for.
@@ -505,6 +619,155 @@ pub mod tests {
         assert!(!is_untouched(&to), "a commit that is there still");
         refresh(&to, &theirs.url(), None).unwrap();
         assert!(is_untouched(&to), "taken to what is fetched");
+    }
+
+    /// A repository of skills, and the clone of it that a flow which names it works by.
+    fn of_skills(root: &Path) -> (Repository, PathBuf) {
+        let theirs = Repository::new(&root.join("theirs"));
+        theirs.write("a", "1");
+        theirs.commit();
+        let to = root.join("kept");
+        skills(&theirs.url(), &to).unwrap();
+        (theirs, to)
+    }
+
+    /// `effects.yaml`, `signal://SIGTERM`: a git given up amid a fetch is told to end first, and
+    /// takes its locks with it, so that the next one goes on.
+    #[test]
+    fn a_fetch_given_up_leaves_no_lock() {
+        let root = tempfile::tempdir().unwrap();
+        let (theirs, to) = of_skills(root.path());
+        // More than a pipe holds, of which nothing can be packed.
+        let much: String = (0..60_000_u32)
+            .map(|one| blake2b(&one.to_le_bytes(), 8))
+            .collect();
+        theirs.write("much", &much);
+        let commit = theirs.commit();
+        // What git asks says the beginning, and then nothing more.
+        let slow = root.path().join("slow");
+        let says =
+            "#!/bin/sh\ngit-upload-pack \"$@\" | { dd bs=4096 count=20 2>/dev/null; sleep 60; }\n";
+        fs::write(&slow, says).unwrap();
+        let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        fs::set_permissions(&slow, runs).unwrap();
+        let mine = Repository(to.clone());
+        mine.git(&["config", "remote.origin.uploadpack", slow.to_str().unwrap()]);
+        let call = tokio_util::sync::CancellationToken::new();
+        let (url, at, given_up) = (theirs.url(), to.clone(), call.clone());
+        let fetches = std::thread::spawn(move || during(given_up, || skills(&url, &at)));
+        let locked = to.join(".git/shallow.lock");
+        let until = std::time::Instant::now() + Duration::from_secs(30);
+        while !locked.exists() {
+            assert!(std::time::Instant::now() < until, "nothing is locked");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        call.cancel();
+        fetches.join().unwrap().unwrap();
+        assert!(!locked.exists(), "a lock is left");
+        mine.git(&["config", "--unset", "remote.origin.uploadpack"]);
+        skills(&theirs.url(), &to).unwrap();
+        assert_eq!(standing(&to), commit);
+    }
+
+    /// `effects.yaml`, `{role:skill}` fetched: what a git that was killed left locked is got over
+    /// once no git can hold it, and is left alone while one may.
+    #[test]
+    fn a_lock_is_taken_away_once_no_git_holds_it() {
+        let root = tempfile::tempdir().unwrap();
+        let (theirs, to) = of_skills(root.path());
+        let brings = || {
+            skills(&theirs.url(), &to).unwrap();
+            standing(&to)
+        };
+        for name in ["shallow.lock", "index.lock", "refs/heads/main.lock"] {
+            let before = standing(&to);
+            theirs.write("a", name);
+            let after = theirs.commit();
+            let at = to.join(".git").join(name);
+            let lock = fs::File::create(&at).unwrap();
+            assert_eq!(brings(), before, "{name}: just made");
+            assert!(at.exists(), "{name}: just made");
+
+            let old = std::time::SystemTime::now() - PATIENCE * 3;
+            lock.set_modified(old).unwrap();
+            let works = fs::File::open(to.join(".git")).unwrap();
+            works.lock_shared().unwrap();
+            assert_eq!(brings(), before, "{name}: of one at work");
+            assert!(at.exists(), "{name}: of one at work");
+
+            // What is started here has all that is open here until it runs, whoever starts it.
+            drop(works);
+            let until = std::time::Instant::now() + Duration::from_secs(20);
+            while brings() != after {
+                let is_late = std::time::Instant::now() > until;
+                assert!(!is_late, "{name}: of one that is gone");
+            }
+            assert!(!at.exists(), "{name}: of one that is gone");
+        }
+    }
+
+    /// The same: a git is at work for as long as it is there, also once whoever started it is not.
+    #[test]
+    fn a_git_says_itself_that_it_is_at_work() {
+        let root = tempfile::tempdir().unwrap();
+        let (theirs, to) = of_skills(root.path());
+        let (url, here) = (theirs.url(), at_work(&to).unwrap());
+        let mut git = By::Flow(&url, Some(here.as_fd())).git();
+        git.args(["-c", "alias.waits=!exec sleep 60", "waits"]);
+        let mut git = git.process_group(0).spawn().unwrap();
+        drop(here);
+        let looks = fs::File::open(to.join(".git")).unwrap();
+        assert!(looks.try_lock().is_err(), "nothing says it is at work");
+        // SAFETY: a plain system call, on what this test started and has not waited for.
+        unsafe { libc::killpg(git.id() as i32, libc::SIGKILL) };
+        git.wait().unwrap();
+        let until = std::time::Instant::now() + Duration::from_secs(20);
+        while looks.try_lock().is_err() {
+            assert!(
+                std::time::Instant::now() < until,
+                "said by one that is gone"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// REQ-DAEMON-045: where git keeps no log of a clone, a commit made there is somebody's too, and
+    /// what was fetched is not.
+    #[test]
+    fn a_commit_in_a_clone_without_a_log_is_somebodys() {
+        let root = tempfile::tempdir().unwrap();
+        let theirs = Repository::new(&root.path().join("theirs"));
+        theirs.write("a", "1");
+        let first = theirs.commit();
+        theirs.git(&["tag", "v1"]);
+        theirs.git(&["branch", "other"]);
+        theirs.write("a", "2");
+        theirs.commit();
+        for (at, of) in [
+            ("default", None),
+            ("tag", Some("v1")),
+            ("branch", Some("other")),
+            ("ref", Some("refs/heads/other")),
+            ("commit", Some(first.as_str())),
+        ] {
+            let to = root.path().join(at);
+            clone(&theirs.url(), &to, of).unwrap();
+            let mine = Repository(to.clone());
+            mine.git(&["config", "core.logAllRefUpdates", "false"]);
+            // As a clone made under that setting is.
+            fs::remove_dir_all(to.join(".git/logs")).unwrap();
+            assert!(is_untouched(&to), "{at}: as it was cloned");
+            mine.write("a", "mine");
+            assert!(!is_untouched(&to), "{at}: written into");
+            mine.commit();
+            assert!(!is_untouched(&to), "{at}: committed");
+            refresh(&to, &theirs.url(), of).unwrap();
+            assert!(is_untouched(&to), "{at}: taken to what is fetched");
+            assert!(!to.join(".git/logs/HEAD").exists(), "{at}");
+            mine.write("a", "mine");
+            mine.commit();
+            assert!(!is_untouched(&to), "{at}: committed again");
+        }
     }
 
     #[test]

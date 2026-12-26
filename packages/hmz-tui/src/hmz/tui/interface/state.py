@@ -27,6 +27,7 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.text import Text
 from textual.app import App
+from textual.filter import NoColor
 from textual.theme import Theme
 
 from hmz.tui import humanfia, own
@@ -389,6 +390,9 @@ class _State(App[None]):
         agents: Mapping[str, Runs] | None = None,
         params: BaseModel | None = None,
         link: Link | None = None,
+        afar: tuple[str, str] | None = None,
+        *,
+        no_color: bool = False,
     ) -> None:
         """Initializes an interface holding no agents, because nothing is running yet.
 
@@ -407,12 +411,22 @@ class _State(App[None]):
             hold them here, in this process -- where closing the interface and stopping the
             run are the same thing, and `/exit` offers staying here rather than an answer
             that cannot be carried out.
+          afar: The daemon of another machine that link is through and the workspace there, or
+            None for this machine's.
+          no_color: Whether to draw as under `NO_COLOR`, which is not set for it: what this
+            process starts would inherit it.
         """
         # `ansi_color` up front rather than left to the theme: Textual picks the filter it
         # runs every colour through inside `App.__init__`, before a theme set below could
         # have said anything, and under `NO_COLOR` the wrong one there turns the whole
         # interface a single shade of black.
         super().__init__(ansi_color=True)
+        #: Whether no colour was asked for apart from the environment, which Textual reads.
+        self.asked_no_color = no_color
+        if no_color and not self.no_color:
+            self.no_color = self.error_console.no_color = True
+            # Where Textual puts its own: after what makes the terminal's colours true ones.
+            self._filters.insert(1, NoColor())
         # Drawn in humanfia's colours, which are the web page's. `TEXTUAL_THEME` still wins,
         # for anyone who would rather have another -- read here rather than left to Textual,
         # whose own default for it was settled when this module was imported -- and under
@@ -430,7 +444,9 @@ class _State(App[None]):
         # What Settings > Themes and Language keep comes after those two, and the language
         # before anything is drawn (`own.py`).
         kept = own.kept(self._opened_on.get("look"))
-        self.theme = humanfia.chosen(os.environ, self.available_themes, kept.looks())
+        self.theme = humanfia.chosen(
+            os.environ, self.available_themes, kept.looks(), no_color=no_color
+        )
         speak(kept.speaks(os.environ))
         own.hears_focus(self)
         #: The zones beside the log, and what is open in them.
@@ -542,9 +558,9 @@ class _State(App[None]):
         self._daemon = LOCAL_DAEMON
         #: The daemon of another machine and the workspace there whose host this follows,
         #: or None for this machine's: where every host is reached, until esc comes back.
-        self._afar: tuple[str, str] | None = None
+        self._afar: tuple[str, str] | None = afar
         #: Which host the link held is attached to, as `(slot, afar)`.
-        self._linked_to: tuple[str, tuple[str, str] | None] = ("", None)
+        self._linked_to: tuple[str, tuple[str, str] | None] = ("", afar)
         #: And the Ai-chan conversation that host is, or None.
         self._linked_ai: dict[str, Any] | None = None
         #: Requests waiting to be asked, in order, on the one thread that asks them: a line
