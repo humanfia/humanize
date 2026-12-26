@@ -482,14 +482,11 @@ fn req_daemon_016_an_answer_waits_on_no_list_of_commands() {
     chat.between();
     let mute = home.told("mute");
     chat.say("echo two");
-    chat.hears("ends");
-    let why = "no turn is open, so there is nothing to stop";
-    eventually("the turn over", || {
-        let stopped = home.client().call("chat.stop", chat.slot());
-        let over = stopped["error"]["message"] == why;
-        over.then_some(())
-    });
     assert_eq!(chat.between(), "two");
+    // A turn still open would be stopped by this.
+    let stopped = home.client().call("chat.stop", chat.slot());
+    let why = "no turn is open, so there is nothing to stop";
+    assert_eq!(stopped["error"]["message"], why, "{stopped}");
     assert!(mute.exists());
     // Those it had stand.
     let listed = chat.calls("chat.commands", json!({}));

@@ -289,8 +289,11 @@ fn req_daemon_005_exclusive_epic_start() {
     let workspace = env.workspace.to_string_lossy().into_owned();
     client.does("hosts.open", json!({"workspace": workspace}));
     let sub = client.does("epic.attach", json!({"workspace": workspace}))["sub"].clone();
-    client.does("epic.start", tasked(&env, &sub, "wait"));
-    let second = client.call("epic.start", tasked(&env, &sub, "return"));
+    // Both before either is started: each writes the flow anew.
+    let first = tasked(&env, &sub, "wait");
+    let second = tasked(&env, &sub, "return");
+    client.does("epic.start", first);
+    let second = client.call("epic.start", second);
     assert_eq!(second["error"]["code"], 409, "{second}");
     waits(&env);
     client.does("epic.stop", json!({"sub": sub}));
