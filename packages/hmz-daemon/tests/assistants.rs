@@ -592,7 +592,7 @@ fn req_daemon_032_she_is_briefed_at_the_first_words_of_every_conversation() {
     let process = Path::new("/proc").join(std::fs::read_to_string(pid).unwrap());
     eventually("gone", || (!process.exists()).then_some(()));
     let said = chat.answered("echo two");
-    assert!(said.starts_with(&anew(NO_COPY)), "{said}");
+    assert!(said.starts_with(&anew("nothing of it is kept")), "{said}");
     briefed(home.prompts().len() - 1, "echo two");
     assert_eq!(chat.answered("echo three"), "three");
 }
