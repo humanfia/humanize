@@ -37,7 +37,8 @@ fn bad(why: impl Into<String>) -> RpcError {
 /// The nous a conversation is made with: the one given, or the one last used.
 fn nous(ask: &Ask) -> Result<String, RpcError> {
     let places = &ask.app.places;
-    let held = read_settings_json(&places.settings_toml()).unwrap_or(Value::Null);
+    // It is written there for the next one, so a file that cannot be read makes none.
+    let held = read_settings_json(&places.settings_toml())?;
     let nous = match ask.text("nous") {
         "" => held[ROLE].as_str().unwrap_or(""),
         nous => nous,
