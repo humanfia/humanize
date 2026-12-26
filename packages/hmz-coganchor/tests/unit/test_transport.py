@@ -232,6 +232,9 @@ def test_an_endpoint_reads_as_the_daemon_it_names(
         "ssh://",
         "ssh://h/path",
         "ssh://h?bad",
+        "ssh://-oProxyCommand=id",
+        "ssh://me@-oProxyCommand=id",
+        "ssh://h -v",
         "npipe:////./pipe/docker",
     ],
 )
