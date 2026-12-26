@@ -231,23 +231,45 @@ fn req_daemon_039_a_turn_done_is_told_though_a_look_found_nothing_waiting() {
     }
 }
 
-/// REQ-DAEMON-039: a turn that a chat took and ended with since it was last looked at is told by
-/// what it spent.
+/// REQ-DAEMON-039: a turn that a chat took and ended with since it was last looked at is told, and
+/// not what its last turn is only now said to have spent.
 #[test]
-fn req_daemon_039_a_turn_a_chat_ends_with_between_two_looks_is_told() {
+fn req_daemon_039_a_chat_that_ends_is_told_of_a_turn_and_not_of_late_spending() {
     let named = json!({"flow": "", "epic": "", "chat": "c1"});
     let ended = json!({"ended": with(over("stopped", 5_000.0, ""), named)});
-    let ended = with(chat("done", None), ended);
-    let listening = with(chat("done", Some("q1")), spent(3, "PT1S"));
-    for (came_to, kinds) in [
-        (spent(3, "PT1S")["usage"].clone(), &[][..]),
-        (spent(7, "PT2S")["usage"].clone(), &["done"]),
-        // A runner of an earlier release does not say.
-        (Value::Null, &[]),
+    let turns = |status: Value, turns: Value| match turns {
+        Value::Null => status,
+        turns => with(status, json!({ "turns": turns })),
+    };
+    // A runner of an earlier release counts none.
+    for (first, last, kinds) in [
+        (json!(1), json!(1), &[][..]),
+        (json!(1), json!(2), &["done"]),
+        (Value::Null, Value::Null, &[]),
     ] {
-        let watched = Watched::at(&listening);
-        let ended = with(ended.clone(), json!({"spent": came_to}));
-        assert_eq!(watched.kinds(&ended), kinds, "{came_to}");
+        let going = with(chat("running", None), spent(3, "PT0S"));
+        let listening = with(chat("done", Some("q1")), spent(3, "PT1S"));
+        let late = with(chat("done", Some("q1")), spent(9, "PT1S"));
+        let closing = with(chat("done", None), spent(12, "PT1S"));
+        let ended = turns(with(chat("done", None), ended.clone()), last);
+        for looks in [&[][..], &[&late], &[&closing], &[&late, &closing]] {
+            let zero = if first.is_null() {
+                Value::Null
+            } else {
+                json!(0)
+            };
+            let watched = Watched::at(&turns(going.clone(), zero));
+            assert_eq!(
+                watched.kinds(&turns(listening.clone(), first.clone())),
+                ["done"]
+            );
+            for one in looks {
+                let one = turns((*one).clone(), first.clone());
+                assert!(watched.looks(&one).is_empty(), "{one}");
+            }
+            assert_eq!(watched.kinds(&ended), kinds, "{looks:?}");
+            assert!(watched.looks(&ended).is_empty());
+        }
         // Nor is what was over when the daemon came any news.
         assert!(Watched::at(&ended).looks(&ended).is_empty());
     }
@@ -261,17 +283,30 @@ enum Does {
 }
 
 /// How a chat stands from one moment to the next, each with how many turns it has ended and
-/// whether that is to be told by then: as it waits for its next line, and once it has ended.
-fn moments(carried: bool, does: &[Does]) -> Vec<(Value, usize, bool)> {
+/// whether that is to be told by then: as it waits for its next line, and once it has ended. What a
+/// turn spent is said while it goes, and more of it `late`, whatever the chat does by then. Its
+/// runner `counts` its turns, or is of an earlier release.
+fn moments(carried: bool, does: &[Does], (counts, late): (bool, u64)) -> Vec<Moment> {
     let host = json!({"pid": 1, "started": "1970-01-01T00:16:41Z", "run": 1});
-    let (mut turns, mut questions, mut said) = (0_usize, 0, Vec::new());
-    let mut stands = |turn: &str, listens: bool, turns: usize, spends: usize| {
+    let (mut questions, mut spends, mut said) = (0, 0, Vec::new());
+    let mut stands = |turn: &str, listens: bool, turns: u64, more: u64| {
         questions += usize::from(listens);
         let question = format!("q{questions}");
         let status = chat(turn, listens.then_some(question.as_str()));
-        let usage = spent(spends as u64, &format!("PT{turns}S"));
-        said.push((with(with(status, usage), host.clone()), turns, listens));
+        for more in [more, late] {
+            spends += more;
+            let usage = spent(spends, &format!("PT{turns}S"));
+            let mut status = with(with(status.clone(), usage), host.clone());
+            if counts {
+                status["turns"] = json!(turns);
+            }
+            said.push((status, turns, listens));
+            if turns == 0 {
+                break;
+            }
+        }
     };
+    let mut turns = 0;
     let first = (!carried).then_some(&Does::Turn);
     if carried {
         stands("done", false, 0, 0);
@@ -280,47 +315,62 @@ fn moments(carried: bool, does: &[Does]) -> Vec<(Value, usize, bool)> {
     for one in first.into_iter().chain(does) {
         // The line is taken, and nothing has come of it.
         if turns > 0 || carried {
-            stands("done", false, turns, turns * 7);
+            stands("done", false, turns, 0);
         }
         if matches!(one, Does::Turn) {
-            stands("running", false, turns, turns * 7);
-            stands("running", false, turns, turns * 7 + 3);
+            stands("running", false, turns, 0);
+            stands("running", false, turns, 3);
             turns += 1;
-            stands("done", false, turns, turns * 7);
+            stands("done", false, turns, 4);
         }
-        stands("done", true, turns, turns * 7);
+        stands("done", true, turns, 0);
     }
-    stands("done", false, turns, turns * 7);
+    stands("done", false, turns, 0);
     let (mut last, ..) = said.last().unwrap().clone();
     let named = json!({"flow": "", "epic": "", "chat": "c1"});
-    last["spent"] = last["usage"].take();
+    last["usage"] = Value::Null;
     last["ended"] = with(over("stopped", 5_000.0, ""), named);
     last["ended"]["run"] = json!(1);
     said.push((last, turns, true));
     said
 }
 
+/// How a chat stands, how many turns it has ended, and whether those are to be told by then.
+type Moment = (Value, u64, bool);
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(400))]
 
     /// REQ-DAEMON-039: whichever moments of a chat are looked at, a look that finds it waiting or
     /// ended tells that a turn is done where one has ended since the last that did, and once; and
-    /// no other tells of anything.
+    /// no other tells of anything. Of a runner that does not count them, a turn that a chat ended
+    /// with may be missed where no look fell in it, one first seen when it has ended is taken to
+    /// have ended in a turn, and none is told twice.
     #[test]
     fn req_daemon_039_every_turn_of_a_chat_is_told_whenever_it_is_looked_at(
         carried in any::<bool>(),
         does in prop::collection::vec(prop_oneof![Just(Does::Turn), Just(Does::Command)], 0..5),
-        looked in prop::collection::vec(0_usize..3, 40),
+        looked in prop::collection::vec(0_usize..3, 64),
+        counts in any::<bool>(),
+        late in 0_u64..3,
     ) {
         let watched = Watched::at(&json!({"attached": 0}));
-        let mut told = 0;
-        let moments = moments(carried, &does);
+        let (mut told, mut unseen) = (0, true);
+        let moments = moments(carried, &does, (counts, if counts { late } else { 0 }));
         let last = moments.len() - 1;
         for (at, (status, turns, tells)) in moments.iter().enumerate() {
             // Each moment is passed over, or looked at once or twice.
             for _ in 0..looked[at].max(usize::from(at == last)) {
-                let due = *tells && *turns > told;
+                let taken = std::mem::take(&mut unseen) && at == last && !counts;
+                let due = taken || *tells && *turns > told;
                 let kinds = watched.kinds(status);
+                if due && at == last && !counts && kinds.is_empty() {
+                    let after = moments.iter().position(|one| one.1 == *turns).unwrap();
+                    let before = looked[..after].iter().rposition(|one| *one > 0);
+                    let seen = before.is_some_and(|at| moments[at].0["turn"] == "running");
+                    prop_assert!(before.is_some() && !seen, "{}", status);
+                    return Ok(());
+                }
                 prop_assert_eq!(kinds, vec!["done"; usize::from(due)], "{} {}", at, status);
                 if due {
                     told = *turns;

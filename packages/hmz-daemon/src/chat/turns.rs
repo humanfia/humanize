@@ -82,6 +82,7 @@ impl Holding<'_> {
         {
             let mut state = lock(&self.chat.state);
             (state.between, state.turning) = (true, None);
+            state.turns += u64::from(std::mem::take(&mut state.took));
         }
         self.busy = None;
         let said = self.chat.person.next(answered).await;
@@ -224,6 +225,7 @@ impl Chat {
             state.interrupted = false;
             state.turning = Some(stops.clone());
             state.between = false;
+            state.took = true;
         }
         let request = TurnRequest {
             prompt: prompt.to_owned(),

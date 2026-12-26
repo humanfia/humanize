@@ -129,6 +129,10 @@ impl Chatting for Chat {
         lock(&self.state).between
     }
 
+    fn turns(&self) -> u64 {
+        lock(&self.state).turns
+    }
+
     fn env(&self) -> String {
         lock(&self.state).env.clone()
     }

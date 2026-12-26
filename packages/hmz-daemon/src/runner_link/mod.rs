@@ -23,8 +23,10 @@
 //!   `said.working`.
 //! - `unhold` `{hold}`: lets go of it.
 //! - `detach` `{client}`: lets that frontend go. Answered `{}`.
-//! - `status` `{}`: answered the runner's `pid`, `workspace`, `slot`, `started`, `kind` and
-//!   `protocol`, and the host's `Status`.
+//! - `status` `{asked?}`: answered the runner's `pid`, `workspace`, `slot`, `started`, `kind` and
+//!   `protocol`, and the host's `Status`. Where `asked` is true, each question of `pending` says
+//!   when it was asked as `at`, and a chat's host how many turns it has ended as `turns`: neither
+//!   is for a client.
 //! - `detach_all` `{}`: lets every frontend go. Answered `{let_go}`, how many there were.
 //!
 //! `ask`, `chat`, `env` and `env_on` are answered `{ok: true, ...}` with the result, or
@@ -36,8 +38,8 @@
 //!
 //! - `told` `{tag, message}`: a message for the frontend attached with that tag, in order. `gone`
 //!   is its last.
-//! - `went`, how it stands as it goes, as `status` says it: the last thing said, before the link
-//!   closes.
+//! - `went`, how it stands as it goes, as `status` says it where it is `asked`: the last thing
+//!   said, before the link closes.
 //!
 //! A link that closes otherwise lets go of every frontend attached down it and leaves the runs
 //! going. The runner dials again until a daemon takes it, and what it says then is said afresh:
@@ -149,22 +151,28 @@ impl Carrier {
 
     /// How the runner and its host stand.
     pub fn status(&self) -> Value {
+        self.with(self.host.status())
+    }
+
+    /// What the runner says of itself, with how its host stands.
+    fn with(&self, stands: Map<String, Value>) -> Value {
         let mut said = self.own.clone();
         if let Value::Object(said) = &mut said {
-            said.extend(self.host.status());
+            said.extend(stands);
         }
         said
     }
 
-    /// How they stand, with what the daemon alone goes by: when each question was asked, and what
-    /// a run that is over has spent.
+    /// How they stand, with what the daemon alone goes by: when each question was asked, and how
+    /// many turns a chat has ended.
     fn told_more(&self) -> Value {
-        let mut stands = self.status();
-        self.host.when_asked(&mut stands["pending"]);
-        if stands["usage"].is_null() {
-            stands["spent"] = self.host.spent();
+        let (stands, turns) = self.host.stood();
+        let mut said = self.with(stands);
+        self.host.when_asked(&mut said["pending"]);
+        if let Some(turns) = turns {
+            said["turns"] = json!(turns);
         }
-        stands
+        said
     }
 
     fn attach(&self, link: &Peer, said: &Map<String, Value>) -> Result<Value, Fault> {
@@ -433,10 +441,7 @@ mod tests {
         };
         assert_eq!((why.code, why.message.as_str()), (409, CLOSED));
         // The link goes on.
-        let stands = daemon.call("status", json!({})).await.unwrap();
-        assert_eq!((&stands["pid"], stands.get("spent")), (&json!(7), None));
-        let stands = daemon.call("status", json!({"asked": true})).await;
-        assert_eq!(stands.unwrap().get("spent"), Some(&Value::Null));
+        assert_eq!(daemon.call("status", json!({})).await.unwrap()["pid"], 7);
 
         let held = idle();
         let carrier = Carrier::new(held.host.clone(), json!({}));
