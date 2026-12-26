@@ -99,6 +99,10 @@ impl AgentDriver for Driver {
     }
 
     fn harness(&self) -> &str {
+        &self.who.own.plugin.manifest.id
+    }
+
+    fn cli(&self) -> &str {
         &self.who.own.harness
     }
 

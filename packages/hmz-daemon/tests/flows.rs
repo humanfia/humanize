@@ -1896,6 +1896,32 @@ fn a_question_is_answered_before_its_worker_goes() {
     }
 }
 
+/// A daemon that goes on by itself, ended where a test is over before it.
+struct Detached<'a>(&'a IsolatedEnv);
+
+impl Detached<'_> {
+    fn pid(&self) -> Option<i32> {
+        let record = fs::read_to_string(self.0.daemon_json()).ok()?;
+        let record: Value = serde_json::from_str(&record).ok()?;
+        record["pid"].as_i64()?.try_into().ok()
+    }
+}
+
+impl Drop for Detached<'_> {
+    fn drop(&mut self) {
+        // One that still starts is there in a moment.
+        let mut waits = if std::thread::panicking() { 100 } else { 0 };
+        while self.pid().is_none() && waits > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            waits -= 1;
+        }
+        if let Some(pid) = self.pid().filter(|pid| *pid > 1) {
+            // SAFETY: a daemon that is gone took its record away, and this test started it.
+            unsafe { libc::kill(pid, libc::SIGTERM) };
+        }
+    }
+}
+
 /// REQ-DAEMON-027: a worker slow to go keeps the daemon there, which serves whoever comes
 /// meanwhile, and goes once the worker did.
 #[test]
@@ -1907,10 +1933,11 @@ fn a_worker_slow_to_go_keeps_the_daemon_serving() {
     command
         .arg("daemon")
         .env("HMZ_PYTHON", "/nonexistent/python3");
+    let detached = Detached(&home.env);
     assert!(command.status().unwrap().success());
     // One that goes on by itself is there a while after what started it is gone.
     let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while !home.env.daemon_json().exists() {
+    while detached.pid().is_none() {
         assert!(std::time::Instant::now() < until, "no daemon came");
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
@@ -1919,17 +1946,13 @@ fn a_worker_slow_to_go_keeps_the_daemon_serving() {
         client.hello();
         client
     };
-    let pid = || {
-        let record = fs::read_to_string(home.env.daemon_json()).unwrap();
-        serde_json::from_str::<Value>(&record).unwrap()["pid"].clone()
-    };
-    let first = pid();
+    let first = detached.pid();
     let asked = json!({"workspace": home.workspace(), "name": "@local/worked"});
     called(&mut client(), "flows.get", asked).unwrap();
     // The client left, longer ago than a daemon stays for nobody.
     std::thread::sleep(std::time::Duration::from_secs(5));
     called(&mut client(), "hosts.list", json!({})).unwrap();
-    assert_eq!(pid(), first);
+    assert_eq!(detached.pid(), first);
     all_go(&at, "workers", 1);
     let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while home.env.daemon_json().exists() {
@@ -1963,6 +1986,55 @@ fn a_call_starts_one_worker() {
     let refused = called(&mut client, "flows.check", there).unwrap_err();
     assert_eq!(refused, (400, "The params are refused.".to_owned()));
     assert_eq!(kept(&at, "workers").len(), 4);
+}
+
+/// REQ-DAEMON-012: a CLI somebody added is given to a role under its own name, and is what the
+/// protocol it speaks is to a role that asks for that.
+#[test]
+fn a_check_takes_a_cli_somebody_added() {
+    let home = Home::new();
+    let at = worked(&home, &[]);
+    drivers::settings(&home.env, "[clis]\nmine = [\"mine\", \"--acp\"]\n");
+    let acp = Driver::install(&home.env, "acp", 2, &[], json!({}));
+    let spec = fs::read_to_string(at.join("spec.json")).unwrap();
+    let mut spec: Value = serde_json::from_str(&spec).unwrap();
+    let mut typed = spec["agents"][0].clone();
+    typed["name"] = json!("typed");
+    typed["harness"] = json!("acp");
+    spec["agents"].as_array_mut().unwrap().push(typed);
+    writes(&at.join("spec.json"), &spec.to_string());
+    let _daemon = drivers::daemon(&home.env);
+    let mut client = RpcClient::connect(&home.env.sock());
+    client.hello();
+    let mut checks = |typed: &str| {
+        let agents = json!({"coder": "mine/m", "typed": typed});
+        let asked = json!({"workspace": home.workspace(), "flow": "@local/worked",
+            "agents": agents, "budget": {"duration": 60}, "params": {}});
+        called(&mut client, "flows.check", asked)
+    };
+    checks("mine/m").unwrap();
+    let asked = acp.asked("agent.check");
+    assert!(!asked.is_empty());
+    for one in asked {
+        let agent = &one["agent"];
+        let command = json!(["mine", "--acp"]);
+        assert_eq!(
+            (&agent["harness"], &agent["command"]),
+            (&json!("mine"), &command)
+        );
+    }
+    let (code, why) = checks("one/m").unwrap_err();
+    assert!(
+        code == 400 && why.contains("'typed' requires acp, but got one"),
+        "{why}"
+    );
+    let (code, why) = checks("nope/m").unwrap_err();
+    assert!(code == 400 && why.contains("unknown CLI 'nope'"), "{why}");
+    let (code, why) = checks("mine@work/m").unwrap_err();
+    assert!(
+        code == 400 && why.contains("'typed' names no mine account called 'work'"),
+        "{why}"
+    );
 }
 
 /// Runs git in a repository of the test's own.

@@ -102,7 +102,7 @@ async fn an_added_harness_is_driven_by_its_protocol() {
     )
     .unwrap();
     let agent = bench.agent("mine/m").await;
-    assert_eq!(agent.harness(), "mine");
+    assert_eq!((agent.harness(), agent.cli()), ("acp", "mine"));
     let session = agent.open(bench.opening()).await.unwrap();
     let told = &bench.asked("acp", "session.open")[0]["agent"];
     assert_eq!(told["harness"], "mine");

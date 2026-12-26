@@ -51,6 +51,7 @@ impl Drivers for Own {
         let class = |one: &&str| format!("{one}AgentMixin");
         Ok(Some(Harness {
             id: name.to_owned(),
+            cli: name.to_owned(),
             capabilities: capabilities.iter().map(class).collect(),
             reflective: reflective
                 .iter()
