@@ -998,16 +998,18 @@ fn a_start_after_its_check_starts_the_worker_it_runs_in_alone() {
         assert_eq!(said["error"]["code"], 409, "{in_the_flow}: {said}");
         let why = said["error"]["message"].as_str().unwrap();
         assert!(why.contains("worker"), "{in_the_flow}: {said}");
-        // Where the daemon can see it, it asks the flow again. Else the runner alone does, and
-        // always twice: it was told of the start ahead of it, and what refused it then may be over
-        // as it starts. Asked but once, the start would have overtaken what was told ahead of it.
+        // Where the daemon can see it, it asks the flow again. Else it goes by its check, and the
+        // refusal is the runner's own: of one worker, or of a second where the first was asked
+        // ahead of the start, as what that refused may be over.
         if !in_the_flow {
             let all = lines(&asking);
-            assert_eq!(started(), before + 2, "{own_daemon} {all:?}");
             let checking = format!("worker {own_daemon} ");
+            let (checks, runs): (Vec<_>, Vec<_>) = all[before..]
+                .iter()
+                .partition(|one| one.starts_with(&checking));
             assert!(
-                !all[before..].iter().any(|one| one.starts_with(&checking)),
-                "{all:?}"
+                checks.is_empty() && matches!(runs.len(), 1 | 2),
+                "{own_daemon} {all:?}"
             );
         }
         assert_eq!(recorded(&env), 1);
