@@ -146,6 +146,7 @@ async fn a_worker_that_does_not_answer_is_ended() {
     let ends = tokio::spawn(async move { workers.end().await });
     let (declaring, why) = asked.await.unwrap();
     assert_eq!(why.message, "The daemon is stopping.");
+    bench.is_waited(20).await;
     bench.passes(19).await;
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(bench.is_up() && !ends.is_finished());

@@ -638,6 +638,8 @@ pub struct FakeClock {
     began: (Instant, SystemTime),
     passed: Mutex<Duration>,
     moved: Notify,
+    /// How long each who waits on it is to wait.
+    waited: Mutex<Vec<Duration>>,
     /// Whether a wait is over at once, the clock moving on by it.
     pub skips: bool,
 }
@@ -648,6 +650,7 @@ impl FakeClock {
             began: (Instant::now(), SystemTime::UNIX_EPOCH),
             passed: Mutex::default(),
             moved: Notify::new(),
+            waited: Mutex::default(),
             skips,
         })
     }
@@ -661,6 +664,11 @@ impl FakeClock {
     /// How long it has moved since it was made.
     pub fn passed(&self) -> Duration {
         *lock(&self.passed)
+    }
+
+    /// Whether somebody waits on it for just so long.
+    pub fn is_waited(&self, lasting: Duration) -> bool {
+        lock(&self.waited).contains(&lasting)
     }
 }
 
@@ -678,6 +686,7 @@ impl Clock for FakeClock {
             return tokio::task::yield_now().await;
         }
         let until = self.passed() + lasting;
+        let _waits = Waits::on(self, lasting);
         loop {
             let moved = self.moved.notified();
             if self.passed() >= until {
@@ -685,6 +694,24 @@ impl Clock for FakeClock {
             }
             moved.await;
         }
+    }
+}
+
+/// One who waits on a clock.
+struct Waits<'a>(&'a FakeClock, Duration);
+
+impl<'a> Waits<'a> {
+    fn on(clock: &'a FakeClock, lasting: Duration) -> Self {
+        lock(&clock.waited).push(lasting);
+        Self(clock, lasting)
+    }
+}
+
+impl Drop for Waits<'_> {
+    fn drop(&mut self) {
+        let mut waited = lock(&self.0.waited);
+        let at = waited.iter().position(|one| *one == self.1);
+        waited.swap_remove(at.expect("it waits"));
     }
 }
 
