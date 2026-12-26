@@ -65,6 +65,8 @@ struct Script {
     asked: Mutex<Vec<(String, TurnRequest)>>,
     opened: Mutex<Vec<String>>,
     closed: Mutex<Vec<String>>,
+    /// The commands of the harness's own that each session lists.
+    natives: Mutex<Vec<NativeCommand>>,
 }
 
 /// An agent whose turns are written ahead: past the last, each answers its prompt.
@@ -111,6 +113,11 @@ impl FakeAgent {
             .iter()
             .map(|one| one.1.clone())
             .collect()
+    }
+
+    /// Has every session list these commands of its harness's own.
+    pub fn lists(&self, natives: Vec<NativeCommand>) {
+        *lock(&self.script.natives) = natives;
     }
 
     /// The sessions opened, and those closed.
@@ -319,7 +326,7 @@ impl AgentSession for FakeSession {
     }
 
     async fn natives(&self) -> Vec<NativeCommand> {
-        Vec::new()
+        lock(&self.script.natives).clone()
     }
 
     fn runs_at(&self) -> (String, String) {
