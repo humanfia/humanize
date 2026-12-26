@@ -41,7 +41,12 @@ pub(super) enum From {
 }
 
 impl From {
+    /// What a fork of a conversation goes on from: where its session is closed, what was kept.
     pub fn fork(of: Arc<Seat>) -> Self {
+        let closed = of.talk.upgrade().filter(|one| one.is_closed());
+        if let (Some(talk), Some(id)) = (closed, of.ident()) {
+            return Self::Kept(of.kept(talk.sessions(), id));
+        }
         let sent = lock(&of.state).sent;
         Self::Fork(of, sent)
     }
@@ -78,10 +83,15 @@ struct State {
     holder: Option<Value>,
     /// What it was forked from, or "".
     parent: String,
+    /// What the session it is had in now goes on from in a copy, or "": a conversation that one
+    /// names is a fork of that, and one named after it is no fork of the one before.
+    copies: String,
     model: String,
     effort: String,
     /// How many attempts of a turn it was asked for.
     sent: u64,
+    /// Whether a turn landed in the conversation it is.
+    landed: bool,
 }
 
 pub(super) struct Seat {
@@ -186,10 +196,12 @@ impl Seat {
             named: false,
             ident: None,
             holder: None,
+            copies: parent.clone(),
             parent,
             model: plan.model.clone(),
             effort,
             sent: 0,
+            landed: false,
         };
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
@@ -202,6 +214,23 @@ impl Seat {
 
     pub fn ident(&self) -> Option<String> {
         lock(&self.state).ident.clone()
+    }
+
+    /// The conversation the next attempt goes on in, where that is known. Its CLI may have kept
+    /// nothing of one no turn landed in, and begin anew; but one whose process is gone is given it.
+    pub fn resumes(&self) -> Option<String> {
+        let goes_on = self.live().is_none() || lock(&self.state).landed;
+        self.ident().filter(|_| goes_on)
+    }
+
+    /// The conversation, as it is kept with others of its harness.
+    fn kept(&self, sessions: &Path, id: String) -> Kept {
+        let harness = self.plan.harness.clone();
+        Kept {
+            at: said(&sessions.join(&harness)),
+            harness,
+            id,
+        }
     }
 
     pub fn runs_at(&self) -> (String, String) {
@@ -239,12 +268,7 @@ impl Seat {
         }
         let state = lock(&self.state);
         let kept = |of: &Seat, id: String| -> Result<Kept, Failure> {
-            let sessions = self.talk()?.sessions().join(&of.plan.harness);
-            Ok(Kept {
-                harness: of.plan.harness.clone(),
-                id,
-                at: said(&sessions),
-            })
+            Ok(of.kept(self.talk()?.sessions(), id))
         };
         if let Some(ident) = &state.ident {
             return Ok((None, Some(kept(self, ident.clone())?)));
@@ -387,6 +411,7 @@ impl Seat {
             let mut state = lock(&self.state);
             state.live = Some(live.clone());
             state.named = false;
+            state.copies = state.ident.as_ref().unwrap_or(&state.parent).clone();
         }
         if talk.is_closed() {
             // Closed meanwhile, which found none to close here.
@@ -460,6 +485,7 @@ impl Seat {
                 state.model.clone_from(&landed.model);
                 state.effort.clone_from(&landed.effort);
                 state.named = true;
+                state.landed = true;
             }
             Err(why) if why.kind == ErrorKind::HarnessDropped.as_str() && driving.is_closed() => {
                 talk.meter.unknown(turn_id);
@@ -487,6 +513,7 @@ impl Seat {
                     at: said(&self.talk()?.sessions().join(&self.plan.harness)),
                     id: was.clone(),
                 });
+                state.copies.clone_from(&was);
                 state.parent = was;
             }
             state.holder = None;
@@ -501,6 +528,8 @@ impl Seat {
         state.ident = None;
         state.holder = None;
         state.parent.clear();
+        state.copies.clear();
+        state.landed = false;
     }
 
     /// Ends its session. The conversation can still be gone on from.
@@ -546,9 +575,8 @@ impl Route for Seat {
             if known && same || state.ident.is_none() && state.parent == line.ident {
                 return Ok(());
             }
-            // Named again, it is a copy of what it was called.
-            let parent = state.ident.as_ref().unwrap_or(&state.parent);
-            (known, if known { &state.parent } else { parent }.clone())
+            let parent = if known { &state.parent } else { &state.copies };
+            (known, parent.clone())
         };
         let line = SessionLine { parent, ..line };
         let written = if known {

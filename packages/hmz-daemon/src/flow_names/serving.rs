@@ -14,6 +14,7 @@ use super::given::{parse_agents, parse_envs};
 use super::known::{HERE, Here, Known};
 use super::naming::{plain, stripped};
 use super::package::{self, Kind};
+use super::refs::unprotected;
 use super::roles::{agent_role, env_role, pool_role, set_agents};
 use super::setups::{self, Setup};
 use crate::catalog::Catalog;
@@ -281,10 +282,11 @@ impl Serving {
         let flow = said.get("flow").and_then(Value::as_str).unwrap_or("");
         // Read as a ref is, spaces around it aside: a check reaches no other machine.
         if stripped(flow).starts_with("git+") {
-            return Err(RpcError::bad_request(format!(
-                "{} is fetched from another machine; check it once fetched.",
-                plain(flow)
-            )));
+            let why = unprotected(flow).unwrap_or_else(|| {
+                let flow = plain(flow);
+                format!("{flow} is fetched from another machine; check it once fetched.")
+            });
+            return Err(RpcError::bad_request(why));
         }
         let is_text = |one: &Value| match one {
             Value::Array(all) => all.iter().all(Value::is_string),

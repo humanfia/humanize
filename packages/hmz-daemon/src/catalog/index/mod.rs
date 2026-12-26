@@ -1,7 +1,7 @@
 //! What a flowverse lists: the flows and env drivers it holds and those its refs name, each with
 //! every version there is.
 
-mod tags;
+pub mod tags;
 pub mod versions;
 
 use std::collections::HashMap;
