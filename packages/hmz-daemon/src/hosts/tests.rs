@@ -1396,3 +1396,30 @@ async fn req_daemon_034_a_runner_not_heard_of_may_be_working() {
     let (rewinding, _dialled) = tokio::join!(hosts.rewinds(&by, "1:local"), dials);
     assert_eq!(rewinding.unwrap().working.as_array().unwrap().len(), 1);
 }
+
+/// REQ-DAEMON-026: the sockets of a runner that has ended are taken away, but not while another
+/// runs that names its own alike: the names say only a part of whose they are.
+#[tokio::test]
+async fn sockets_that_may_be_a_living_runners_stay() {
+    let daemon = Daemon::new();
+    let (record, _lock) = daemon.record("", &left("ended", json!(0)));
+    let said = whose(&record);
+    let machine = &daemon.app.places.machine;
+    let [socket, longer, others] = ["0a1f", "0a1f0", "0A1F"]
+        .map(|own| machine.join(format!("flow-{said}{own}.sock")))
+        .map(|at| {
+            drop(std::os::unix::net::UnixListener::bind(&at).unwrap());
+            at
+        });
+    let like = record.with_file_name(format!("{said}00000000.json"));
+    let lives = File::create(format!("{}.lock", like.display())).unwrap();
+    fs::write(&like, "{}").unwrap();
+    runs(&lives);
+    assert!(daemon.hosts().settles(&record).await.unwrap());
+    assert!(!record.exists() && socket.exists());
+
+    drop(lives);
+    // Its record has gone already, as where somebody else settled it.
+    assert!(daemon.hosts().settles(&record).await.unwrap());
+    assert!(!socket.exists() && longer.exists() && others.exists());
+}

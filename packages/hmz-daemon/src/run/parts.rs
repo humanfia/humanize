@@ -41,11 +41,11 @@ pub struct Shelf {
 }
 
 impl Shelf {
-    /// One whose harnesses are asked in the processes of `drivers`.
-    pub fn new(places: &Places, drivers: Drivers) -> Self {
+    /// One whose harnesses are asked in the processes of `drivers`, and which counts the workers
+    /// of its flows among `workers`.
+    pub fn new(places: &Places, drivers: Drivers, workers: Arc<Workers>) -> Self {
         let accounts = Arc::new(Accounts::over(places.clone(), drivers));
         let flows: Arc<dyn Flows> = Arc::new(Finding::new(places));
-        let workers = Arc::<Workers>::default();
         let asked = (places.clone(), flows.clone(), workers.clone());
         Self {
             places: places.clone(),
@@ -413,7 +413,10 @@ mod tests {
         let spec = serde_json::from_value(spec).unwrap();
         let app = DaemonApp::new(places.clone());
         let work = root.path();
-        let (shelf, envs) = (Shelf::new(&places, Drivers::own()), environments(&places));
+        let (shelf, envs) = (
+            Shelf::new(&places, Drivers::own(), Arc::default()),
+            environments(&places),
+        );
         let harnesses = Harnesses::new(places.clone(), Drivers::own(), shelf.means());
         let runs = grounds(&shelf, work, &harnesses, envs.clone());
         for of in [checking(&app, work), runs] {

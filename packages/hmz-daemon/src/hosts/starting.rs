@@ -375,6 +375,7 @@ impl Hosts {
         if !locks(&held.0, libc::LOCK_EX)? {
             return Ok(false);
         }
+        self.unsockets(record);
         if !record.exists() {
             return Ok(true);
         }
