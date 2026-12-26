@@ -26,7 +26,7 @@ def read(on: Side) -> None:
     client.call("settings.get")
 
 
-@case(drives=True, due="`env.validate`, of the Python env drivers' host")
+@case(drives=True)
 def machines(on: Side) -> None:
     on.settings(HAND)
     client = on.start()

@@ -2,7 +2,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -37,8 +37,12 @@ impl Home {
             cache: at("cache"),
             machine: at("run"),
         };
+        // The machine's directory is only ever made in one that is there.
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(root.path().join("run"))
+            .unwrap();
         places.ensure_dirs().unwrap();
-        fs::set_permissions(root.path().join("run"), fs::Permissions::from_mode(0o700)).unwrap();
         Self { root, places }
     }
 
