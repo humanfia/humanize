@@ -72,6 +72,7 @@ An agent mixin is named by its class's name in kebab case without `AgentMixin`:
 | `blocking-pre-tool-use-hook` | `BlockingPreToolUseHookAgentMixin` |
 | `goal-command` | `GoalCommandAgentMixin` |
 | `loop-command` | `LoopCommandAgentMixin` |
+| `memory` | `MemoryAgentMixin` |
 | `steering` | `SteeringAgentMixin` |
 | `permission-request-hook` | `PermissionRequestHookAgentMixin` |
 | `subagent-start-hook` | `SubagentStartHookAgentMixin` |
@@ -133,8 +134,9 @@ A session's id, once the first turn has landed, is `self._id`; the agent's confi
 `self._agent.config`. A turn yields `Event`s -- `text`, `tool`, and a `result` it ends on.
 The engine also hands you what hmz's own drivers are written with: hooks (`Moment`,
 `Occasion`, `Verdict`), starting a program as a turn of this run (`popen`, `run`), a CLI's
-home built for one run (`merged`, `merger`), the preload that watches a Node CLI from inside
-(`preloaded`), and the flow's own tools served to a CLI (`Toolbox`, `serve`). A driver imports
+home built for one run (`merged`, `merger`), and the flow's own tools served to a CLI
+(`Toolbox`, `serve`). A Node CLI whose profile's `preloads` names a variable, `NODE_OPTIONS`
+say, is watched from inside for a role's hooks. A driver imports
 `hmz.harnessdrivers`, `hmz.harnessdrivers.engine` and `hmz.coganchor.types`, and nothing else of hmz's.
 
 A session's record says what held it to its permission: whatever holds the process its turns

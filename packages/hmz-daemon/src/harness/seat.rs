@@ -14,7 +14,7 @@ use hmz_wire::harness::{
 };
 use serde_json::{Map, Value, json};
 
-use super::plan::Plan;
+use super::plan::{Plan, Who};
 use super::process::Route;
 use super::session::Talk;
 use super::turn::{Flight, Running};
@@ -173,10 +173,13 @@ fn closed() -> Failure {
     session_error("the session is closed")
 }
 
+fn by_role(talk: &Talk, why: Failure) -> Failure {
+    given_as(&talk.who, &talk.opening.role, why)
+}
+
 /// What a driver refuses an agent with names it as it was told of it, by what the run calls it.
 /// Whoever gave the agent knows it by its role and what they wrote for it, as `-a` spells both.
-fn by_role(talk: &Talk, mut why: Failure) -> Failure {
-    let (who, role) = (&talk.who, &talk.opening.role);
+pub(super) fn given_as(who: &Who, role: &str, mut why: Failure) -> Failure {
     let named = why.message.strip_prefix(&who.name);
     let rest = named.and_then(|rest| rest.strip_prefix('='));
     let Some(rest) = rest.filter(|_| !role.is_empty()) else {

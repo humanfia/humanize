@@ -1761,21 +1761,6 @@ def test_stopping_the_agent_takes_its_server_down(
     assert _servers(spawner)[0].returncode is not None
 
 
-def _met(proc: Process, thread: str, turn: str) -> None:
-    """Takes a turn that meets the goal it is of."""
-    proc.say(
-        _item("completed", thread, turn, **_message("met it")),
-        {
-            "method": "thread/goal/updated",
-            "params": {"threadId": thread, "goal": {"status": "complete"}},
-        },
-        {
-            "method": "thread/status/changed",
-            "params": {"threadId": thread, "status": {"type": "idle"}},
-        },
-    )
-
-
 @pytest.mark.parametrize(
     ("override", "configured"), [(False, None), (True, "low"), (True, None)]
 )
@@ -2503,7 +2488,7 @@ def test_live_model_checks_prompts_and_goals_but_not_settings(
     session = _agent(effort="high").new(tmp_path)
     assert "gpt-y" in _native(session, "/model gpt-y")
     session("inherited")
-    with pytest.raises(Failed, match="check again"):
+    with pytest.raises(Failed, match="Refresh models"):
         list(session.stream("too-high", effort="high"))
     with pytest.raises(Failed) as raised:
         session.pursue("goal-too-high", effort="high")

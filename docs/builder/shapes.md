@@ -110,7 +110,7 @@ How an agent receives the schema depends on its harness:
 | The schema is | Harness (`-a`) |
 | --- | --- |
 | enforced by the harness | `claude`, `codex`, `agy`, `grok`, `mcode`, `qwen`, `litellm` |
-| added to the prompt | `cursor-agent`, `opencode`, `mimo`, `kimi`, `pi`, `omp`, `dsh`, `acp` |
+| added to the prompt | `cursor-agent`, `opencode`, `mimo`, `kimi`, `pi`, `omp`, `dsh`, `devin`, `acp` |
 
 `litellm` enforces the schema only for a model it knows accepts one; for any other model it adds the schema to the prompt. Prompt-only harnesses can still answer out of shape, so keep the retry loop.
 

@@ -18,6 +18,7 @@ use super::placing::{Holding, Turn, keeps_private, put, unmoved};
 use super::program::{run, told};
 use super::source::{host_of, protects_skills, unprotected};
 use crate::epic::whole;
+use crate::lifecycle::apart;
 
 /// How long one command is given. A repository of text files takes seconds.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -104,6 +105,7 @@ enum By<'a> {
 impl By<'_> {
     fn git(self) -> Command {
         let mut command = Command::new("git");
+        apart(&mut command);
         let mut names = TOLD.to_vec();
         match self {
             Self::User => names.extend(GITHUB.iter().chain(&ANSWERS)),

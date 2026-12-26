@@ -119,7 +119,7 @@ Pass these arguments when calling a flow:
 
 The called flow runs with its own `ctx`, sessions, and hooks, and cannot use a session you opened. If it raises an exception, you receive that exception unwrapped with its original class.
 
-Read a flow object's attributes to inspect its declaration: `description`, `expected_agents`, `expected_envs`, `expected_params`, and `resumable`.
+Read a flow object's attributes to inspect its declaration: `description`, `expected_agents`, `expected_envs`, `expected_params`, `expected_pools`, `expected_flow_env`, and `resumable`.
 
 If a flow is defined in the same file, it is already a flow object. You can await `review(...)` directly without calling `load`.
 
@@ -164,7 +164,7 @@ Every agent or environment you pass must meet the called role's declarations. Hu
 | A permission | `PermissionTooNarrow` |
 | One harness, such as `ClaudeCodeAgent` | `HarnessMismatch` |
 | CPUs, memory or GPUs | `ResourceUnmet` |
-| A `LocalEnv` | `CapabilityMissing`, if the environment is not on this machine |
+| A `LocalEnv` | `CapabilityMissing`, if your role lacks `ShellEnvMixin`, `FilesEnvMixin`, `TemporaryClonedDirEnvMixin` or `ScratchDirEnvMixin` |
 
 All of these exceptions inherit from `RequirementError`. Passing an object that is not an agent or environment of the current epic raises `RequirementError` directly.
 
@@ -174,7 +174,7 @@ Your agent can only pass on capabilities that your own role declares. Because `g
 
 The called flow receives only what its own role declares: its mixins, permission, skills, tools, and command lines. It never receives extra capabilities held by your flow.
 
-Names in a mapping that the called flow does not declare are ignored. You can omit roles that the run provides automatically. An omitted `LocalEnv` role receives the epic's directory, which lets `envs={}` work for `goal`. A called flow's turns work in your default environment at the moment of the call, granted no mixins: to run commands there, the called flow declares a role and you pass it. See [The default environment](environments.md#the-default-environment). An omitted `Outworlder` role receives the epic's person. To answer for the person from your flow instead, see [The person as an agent](outworlder.md).
+Names in a mapping that the called flow does not declare are ignored. You can omit roles that the run provides automatically. An omitted `LocalEnv` role receives the epic's directory, or the environment the flow runs in where `--flow-env` moved it, which lets `envs={}` work for `goal`. A called flow's turns work in your default environment at the moment of the call, granted no mixins: to run commands there, the called flow declares a role and you pass it. See [The default environment](environments.md#the-default-environment). An omitted `Outworlder` role receives the epic's person. To answer for the person from your flow instead, see [The person as an agent](outworlder.md).
 
 ## Pass params
 

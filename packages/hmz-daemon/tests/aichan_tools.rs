@@ -3,12 +3,10 @@
 mod chatting;
 mod common;
 
-use std::process::Command;
-
 use serde_json::{Value, json};
 
+use chatting::Home;
 use chatting::aichan::{made, tool};
-use chatting::{Home, eventually};
 use common::played::{Played, hello, idle};
 
 /// One of hers that may change things in the workspace.
@@ -93,6 +91,10 @@ fn req_daemon_001_the_methods_listed_are_those_she_may_call() {
 #[cfg(target_os = "linux")]
 #[test]
 fn req_daemon_001_a_user_id_is_read_whole() {
+    use std::process::Command;
+
+    use chatting::eventually;
+
     let mut home = Home::new();
     home.daemon.take();
     let own = home.env.cmd();

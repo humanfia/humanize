@@ -318,13 +318,9 @@ async fn req_hrndrv_017_a_fork_of_a_lost_conversation_fails() {
     let session = agent.open(bench.opening()).await.unwrap();
     assert_eq!(bench.turn(&session, "echo a").await, text("a"));
     let pid = std::fs::read_to_string(bench.package("plain").join("pid")).unwrap();
-    // SAFETY: a plain system call, of a process of this test.
-    assert_eq!(
-        unsafe { libc::kill(pid.parse().unwrap(), libc::SIGKILL) },
-        0
-    );
-    let process = Path::new("/proc").join(pid);
-    waited("end of the driver", || !process.exists()).await;
+    let pid = Pid::from_raw(pid.parse().unwrap());
+    kill(pid, Signal::SIGKILL).unwrap();
+    waited("end of the driver", || kill(pid, None).is_err()).await;
     let forks = Opening {
         fork_of: Some(session.clone()),
         ..bench.opening()

@@ -209,9 +209,17 @@ def test_a_new_turn_claude_has_worked_on_is_not_said_again(
 
 @pytest.mark.parametrize("preset", ["danger-full-access", "workspace-write"])
 def test_the_process_of_a_cli_the_controller_started_is_told(
-    owner: Owner, work: Path, tmp_path: Path, preset: str
+    owner: Owner,
+    work: Path,
+    tmp_path: Path,
+    request: pytest.FixtureRequest,
+    preset: str,
 ) -> None:
     """REQ-HRNDRV-032: of each turn, before its answer, of a CLI held open over them too."""
+    if preset == "danger-full-access":
+        # Held to nothing, it is started by the controller only to be supervised, which keeps its
+        # sessions in the run: where nothing can supervise it, it is the driver's own.
+        request.getfixturevalue("supervised")
     sessions = tmp_path / "sessions"
     sessions.mkdir()
     grant = {"preset": preset, "network": True}

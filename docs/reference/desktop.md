@@ -166,11 +166,11 @@ The app reads no `HUMANIZE_HMZ`: name the `hmz` to run in `config.json` instead 
 
 ## Building from source
 
-The app is a Tauri 2 project in `desktop/`, built with pnpm. Run these in that directory:
+The app is a Tauri 2 project in `packages/hmz-desktop/`, built with pnpm. Run these in that directory:
 
 | Command | Does |
 | --- | --- |
-| `pnpm dev` | Runs the app on the page in `web/static` |
+| `pnpm dev` | Runs the app on the page in `packages/hmz-web/src/hmz/web/static/` |
 | `pnpm build` | Builds the app and its disk image on macOS, the installer on Windows |
 | `pnpm dmg-background` | Draws the disk image's backgrounds again. macOS only |
 | `pnpm nsis-images` | Draws the Windows installer's pictures again |
@@ -224,8 +224,8 @@ A connection that fails or ends gives its reason as a sentence. The most common 
 | `hmz <version> on <host> is too old to be reached: it has no daemon command.` | The `hmz` on the host of an `ssh` route has no `hmz connector stdio`, and the app would use it as it is |
 | `The latest release of hmz is too old to be reached: it has no daemon command.` | A development build installed the latest release on the host, found it has no `hmz connector stdio`, and removed it again |
 | `<route> did not open within 30 seconds.` | The connection or its TLS took too long |
-| `<name> did not accept this secret.` | The daemon has no such secret: it was mistyped, rotated or revoked. Ask for a new one with `hmz secret create` |
-| `TLS with <name> failed: <why>` | The TLS handshake failed for another reason |
+| `hmz: the daemon cannot be reached: the other end did not accept this secret` | The daemon has no such secret: it was mistyped, rotated or revoked. Ask for a new one with `hmz secret create` |
+| `hmz: the daemon cannot be reached: <why>` | The connection, or its TLS, failed for another reason |
 | `The daemon closed it.` | The daemon ended the connection without saying why. Otherwise the reason is the last line its process wrote to standard error |
 
 ### Limits

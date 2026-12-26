@@ -253,8 +253,12 @@ fn req_daemon_001_what_humanize_opened_is_no_session_of_a_harnesss_own() {
     let mut elsewhere = given.clone();
     elsewhere["workspace"] = json!(there);
     client.does("chat.start", elsewhere);
-    let hers = json!({"scope": "daemon", "nous": "talker/m:high", "task": "hello"});
-    client.does("aichan.create", hers);
+    // Ai-chan runs on Linux alone.
+    let has_her = cfg!(target_os = "linux");
+    if has_her {
+        let hers = json!({"scope": "daemon", "nous": "talker/m:high", "task": "hello"});
+        client.does("aichan.create", hers);
+    }
     let named = || {
         let heard = home.heard().into_iter();
         let named = heard.filter_map(|one| {
@@ -262,7 +266,7 @@ fn req_daemon_001_what_humanize_opened_is_no_session_of_a_harnesss_own() {
             let id = one["params"]["session_id"].as_str().filter(|_| open)?;
             Some(format!("conversation-{}", &id[..8]))
         });
-        Some(named.collect::<Vec<_>>()).filter(|one| one.len() == 2)
+        Some(named.collect::<Vec<_>>()).filter(|one| one.len() == 1 + usize::from(has_her))
     };
     let mut ours = eventually("opened", named);
     ours.push("of-an-epic".to_owned());
@@ -293,7 +297,7 @@ fn req_daemon_001_what_humanize_opened_is_no_session_of_a_harnesss_own() {
         let said: String = kept
             .map(|one| std::fs::read_to_string(one.path()).unwrap())
             .collect();
-        (said.matches("\"opened\"").count() == 2).then_some(())
+        (said.matches("\"opened\"").count() == 1 + usize::from(has_her)).then_some(())
     };
     eventually("written down", written);
     let mut all = listed(&home);

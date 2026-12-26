@@ -204,7 +204,7 @@ Non-zero exits do not fail the turn. The agent reads the output and exit status 
 
 | | Harness (`-a`) |
 | --- | --- |
-| `mcp` and `cli` | `claude`, `codex`, `cursor-agent`, `opencode`, `mimo`, `qwen`, `grok`, `pi`, `omp`, `agy`, `dsh`, `kimi`, `mcode`, `acp` |
+| `mcp` and `cli` | `claude`, `codex`, `cursor-agent`, `opencode`, `mimo`, `qwen`, `grok`, `pi`, `omp`, `agy`, `dsh`, `kimi`, `mcode`, `devin`, `acp` |
 | `mcp` only | `litellm` |
 
 On `litellm`, `mcp`-mode tools are offered as functions in the chat completion. When the model calls one, Humanize runs it in the flow, sends the answer back, and asks again; the turn ends on the first completion that calls no tool. Every completion counts toward the turn's tokens and budget. A turn whose 100th completion still calls tools fails.
