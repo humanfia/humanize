@@ -820,7 +820,8 @@ async fn a_lock_says_whose_it_is_without_hard_links() {
     }
 }
 
-/// An index that is a link is locked and replaced where it leads, as git does.
+/// An index that is a link is locked and replaced where it leads, as git does, whose words name the
+/// link all the same.
 #[tokio::test]
 async fn an_index_that_is_a_link_stays_one() {
     let afar = Afar::new().await;
@@ -832,14 +833,14 @@ async fn an_index_that_is_a_link_stays_one() {
     std::os::unix::fs::symlink("real", &index).unwrap();
     tree.puts("a", "two\n");
     tree.puts("p", "two\n");
-    let adds = "case \" $* \" in *\" -u \"*) '$0' add p 2>.git/said && : >.git/added ;; esac
-        exec '$0' \"$@\"";
+    let adds = "case \" $* \" in *\" -u \"*) env -u GIT_INDEX_FILE '$0' add p 2>.git/said \\
+        && : >.git/added ;; esac; exec '$0' \"$@\"";
     afar.has("git", adds);
     for _ in 0..2 {
         afar.env.rewind("HEAD", false).await.unwrap();
         let said = tree.reads(".git/said").unwrap();
-        assert!(said.contains("real.lock"), "{said}");
         assert!(!tree.at.join(".git/added").exists());
+        assert!(said.contains("index.lock"), "{said}");
         assert!(fs::symlink_metadata(&index).unwrap().is_symlink());
         assert_eq!(tree.git(&["status", "--porcelain"]), "");
     }
