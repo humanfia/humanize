@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use common::drivers::Driver;
+use common::drivers::{Driver, settings};
 use common::flows::tasked;
 use common::pythons::script;
 use common::{DaemonGuard, IsolatedEnv, RpcClient, double, processes};
@@ -215,6 +215,18 @@ fn req_hrndrv_020_an_agent_no_harness_takes_opens_no_session() {
     assert!(!heard.contains("session.open"), "{heard}");
 }
 
+/// REQ-HRNDRV-020: what a driver refuses the agent of a chat for names it as the chat was given it,
+/// and not by the codename the driver was told.
+#[test]
+fn req_hrndrv_020_an_agent_of_a_chat_is_refused_as_it_was_given() {
+    let (env, _daemon, mut client) = home();
+    let agent = "double/m:wild";
+    let given = json!({"workspace": env.workspace, "agent": agent, "task": "echo a"});
+    let said = client.call("chat.start", given);
+    let why = format!("assistant={agent}: no such effort");
+    assert_eq!(said["error"]["message"], why, "{said}");
+}
+
 /// Every file a process has in its memory.
 #[cfg(target_os = "linux")]
 fn maps(pid: i32) -> String {
@@ -330,10 +342,10 @@ fn req_daemon_043_a_turn_whose_driver_dies_goes_on_elsewhere() {
 const UNINSTALLED: &str = "the harness driver needs cannot be loaded: uv could not install what \
                            needs depends on: there is no toy";
 
-/// A home with the double, and with `needs`, a driver of format 0 whose dependencies cannot be
+/// A home with the double, and with one more driver, of format 0, whose dependencies cannot be
 /// installed. The Python that would host it is a double too, which answers every call that has to
 /// install them first with that.
-fn uninstallable() -> (IsolatedEnv, DaemonGuard, RpcClient) {
+fn uninstallable(id: &str) -> (IsolatedEnv, DaemonGuard, RpcClient) {
     let env = IsolatedEnv::new();
     let root = env.tmp.path().canonicalize().unwrap();
     let own = |name: &str| root.join("own").join(name);
@@ -353,10 +365,12 @@ fn uninstallable() -> (IsolatedEnv, DaemonGuard, RpcClient) {
     let python = root.join("python");
     script(&python, &text);
 
-    let at = env.data.join("hmz/harnessdrivers/needs");
+    let at = env.data.join("hmz/harnessdrivers").join(id);
     std::fs::create_dir_all(&at).unwrap();
-    let manifest = "format = \"0\"\ntype = \"harness-driver\"\nid = \"needs\"\nname = \"Needs\"\n\
-                    dependencies = [\"toy\"]\ndriver.object = \"the_driver:Driver\"\n";
+    let manifest = format!(
+        "format = \"0\"\ntype = \"harness-driver\"\nid = \"{id}\"\nname = \"Needs\"\n\
+         dependencies = [\"toy\"]\ndriver.object = \"the_driver:Driver\"\n"
+    );
     std::fs::write(at.join("hmz.toml"), manifest).unwrap();
     let (_, alone) = UNINSTALLED.split_once(": ").unwrap();
     let says: serde_json::Map<_, _> = INSTALLING
@@ -388,8 +402,12 @@ const INSTALLING: [&str; 4] = [
 
 /// The calls that `needs` tried to install what it depends on for.
 fn installs(data: &Path) -> Vec<String> {
-    let heard = std::fs::read_to_string(data.join("hmz/harnessdrivers/needs/heard"));
-    let heard = heard.unwrap_or_default();
+    installs_of(data, "needs")
+}
+
+fn installs_of(data: &Path, id: &str) -> Vec<String> {
+    let at = data.join("hmz/harnessdrivers").join(id).join("heard");
+    let heard = std::fs::read_to_string(at).unwrap_or_default();
     let tries = heard.lines().filter_map(|one| one.split_once(' '));
     let tries = tries.filter(|one| INSTALLING.contains(&one.1));
     tries.map(|one| one.1.to_owned()).collect()
@@ -399,7 +417,7 @@ fn installs(data: &Path) -> Vec<String> {
 /// for each agent made: a start refused for it is refused as the first try fails.
 #[test]
 fn req_daemon_016_an_install_that_fails_is_tried_once() {
-    let (env, _daemon, mut client) = uninstallable();
+    let (env, _daemon, mut client) = uninstallable("needs");
     // Not `epic.start`, which the host of the epic makes ready for beside the check of it.
     let start = tasked(&env, &Value::Null, "return");
     let given = json!({
@@ -429,11 +447,60 @@ fn req_daemon_016_an_install_that_fails_is_tried_once() {
     }
 }
 
+/// REQ-DAEMON-016: a start of an epic tries to install what its driver depends on in one process,
+/// though its host makes ready for it beside the check of it.
+#[test]
+fn req_daemon_016_a_start_installs_what_its_driver_depends_on_once() {
+    let (env, _daemon, mut client) = uninstallable("needs");
+    // Held until it is let go, a second try has the time to come.
+    let goes = env.data.join("goes");
+    let says = json!({"driver.prepare": {
+        "once": goes, "refuse": ["HarnessUnrecoverable", UNINSTALLED],
+    }});
+    let at = env.data.join("hmz/harnessdrivers/needs/says.json");
+    std::fs::write(at, says.to_string()).unwrap();
+    let sub = json!({"workspace": env.workspace, "slot": ""});
+    let sub = client.does("epic.attach", sub)["sub"].clone();
+    let mut start = tasked(&env, &sub, "return");
+    start["agents"] = json!({"worker": "needs/m"});
+    let data = env.data.clone();
+    let lets = std::thread::spawn(move || {
+        let until = Instant::now() + Duration::from_secs(20);
+        while installs(&data).is_empty() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_secs(2));
+        std::fs::write(goes, "").unwrap();
+    });
+    let said = client.call("epic.start", start);
+    lets.join().unwrap();
+    let why = said["error"]["message"].as_str().unwrap_or_default();
+    assert!(why.contains(UNINSTALLED), "{said}");
+    assert_eq!(installs(&env.data), ["driver.prepare"]);
+}
+
+/// REQ-DAEMON-016: so it is for a CLI added by hand, which is driven by a driver of another name.
+#[test]
+fn req_daemon_016_an_install_for_a_cli_added_by_hand_is_tried_once() {
+    let (env, _daemon, mut client) = uninstallable("acp");
+    settings(&env, "[clis]\nmine = [\"mine\", \"--acp\"]\n");
+    let start = tasked(&env, &Value::Null, "return");
+    let given = json!({
+        "workspace": env.workspace, "flow": start["flow"], "budget": start["budget"],
+        "agents": {"worker": "mine/m"},
+    });
+    let said = client.call("flows.check", given);
+    let why = said["error"]["message"].as_str().unwrap_or_default();
+    let (_, alone) = UNINSTALLED.split_once(": ").unwrap();
+    assert!(why.contains(alone), "{said}");
+    assert_eq!(installs_of(&env.data, "acp"), ["driver.prepare"]);
+}
+
 /// REQ-DAEMON-043, REQ-DAEMON-016: a turn that comes to a harness whose dependencies cannot be
 /// installed tries it once and goes on past it.
 #[test]
 fn req_daemon_043_a_turn_goes_past_an_install_that_fails_once() {
-    let (env, daemon, client) = uninstallable();
+    let (env, daemon, client) = uninstallable("needs");
     let behind =
         "[chat]\ntitles = false\n[nous.\"double/m:high\"]\nthen = [\"needs/m\", \"double/n\"]\n";
     std::fs::write(env.settings_toml(), behind).unwrap();
