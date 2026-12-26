@@ -219,6 +219,35 @@ import os; os.write(1, b'{"jsonrpc":"2.0"}\\n')
         assert "err\n" in worker.log
 
 
+def test_what_is_written_straight_to_a_descriptor_is_not_printed(
+    tmp_path: Path,
+) -> None:
+    """REQ-FLOW-013: what Python prints is the standard output, and the rest the error."""
+    at = flow(
+        tmp_path,
+        """
+import logging, os, subprocess, sys
+print("to out")
+print("to err", file=sys.stderr)
+logging.warning("a warning")
+os.write(1, b"straight to 1\\n")
+os.write(2, b"straight to 2\\n")
+subprocess.run(["/bin/sh", "-c", "echo another to 1; echo another to 2 >&2"], check=True)
+""",
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
+        started(daemon, at, agents={"coder": "a0"}).result()
+        daemon.stop()
+        assert worker.ends() == 0
+        assert worker.printed == "to out\nto err\nWARNING:root:a warning\n"
+        assert worker.raw.splitlines() == [
+            "straight to 1",
+            "straight to 2",
+            "another to 1",
+            "another to 2",
+        ]
+
+
 def test_a_thread_a_flow_leaves_does_not_keep_the_worker(tmp_path: Path) -> None:
     """REQ-FLOW-016."""
     at = flow(
