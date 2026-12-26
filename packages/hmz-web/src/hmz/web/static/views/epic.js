@@ -491,7 +491,7 @@ export function mount(root, { parts, query }) {
     // Read once of the daemon each time it is opened, behind what was kept of it.
     const unread = !run && !traceFresh
     if (shape === 'list') {
-      region('agent-list', [model.agents.map(({ name, role, working, status, spec, sessions, tokens }) => [name, role, working, status, spec, tokens, sessions.map((one) => [one.key, one.working, one.turns.length])]), mode.focus], () => fill(listed, listOf(model, detail.name, mode.focus)))
+      region('agent-list', [model.agents.map(({ name, role, working, status, spec, said, sessions, tokens }) => [name, role, working, status, spec, said, tokens, sessions.map((one) => [one.key, one.about, one.working, one.turns.length])]), mode.focus], () => fill(listed, listOf(model, detail.name, mode.focus)))
       if (unread && !tracing && !traceError) readTrace()
       return
     }

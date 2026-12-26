@@ -376,7 +376,10 @@ mod tests {
         let (one, about) = found(&mut table, &child);
         assert!(about.began >= before, "{} and {before}", about.began);
         child.0.kill().unwrap();
-        while !table.about(&one).unwrap().ended {
+        // Nothing is said of it for the instant in which it is ending.
+        let until = Instant::now() + Duration::from_secs(10);
+        while !table.about(&one).is_some_and(|about| about.ended) {
+            assert!(Instant::now() < until, "it is never said to have ended");
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(table.about(&one).unwrap().began, about.began);

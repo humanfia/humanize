@@ -205,11 +205,14 @@ async fn a_conversation_an_added_harness_kept_is_carried_on() {
     adds(&bench, &["mine", "renamed"]);
     let agent = bench.agent("mine/m").await;
     let session = agent.open(bench.opening()).await.unwrap();
-    let unnamed = session.keep(Path::new("/kept")).await.unwrap_err();
+    let unnamed = session
+        .keep(Path::new(&bench.at("kept")))
+        .await
+        .unwrap_err();
     let said = "acp: the session has not been named yet";
     assert_eq!(unnamed.message, said);
     assert_eq!(bench.turn(&session, "echo a").await, text("a"));
-    let kept = session.keep(Path::new("/kept")).await.unwrap();
+    let kept = session.keep(Path::new(&bench.at("kept"))).await.unwrap();
     assert_eq!(kept.harness, "acp");
     let carries = |harness: &str| Opening {
         carry_on: Some(hmz_wire::harness::Kept {
