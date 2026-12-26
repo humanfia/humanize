@@ -1,6 +1,7 @@
 //! Where each harness logs its sessions, as its own driver says.
 
 use std::collections::HashMap;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -26,10 +27,14 @@ const AGAIN: Duration = Duration::from_secs(30);
 
 type Said = Result<Harness, String>;
 
-/// What one driver last said and when, held while it is asked.
-type Asked = Arc<Mutex<Option<(Instant, Said)>>>;
+/// What one driver last said, when, and as which package, held while it is asked.
+type Asked = Arc<Mutex<Option<(Instant, Stamp, Said)>>>;
 
-/// The harnesses installed, each asked of its driver once.
+/// The files a package is of, each by where it is, which file it is, how long, and when it was
+/// last written: another where the package was installed again, or edited where it is.
+type Stamp = Vec<(PathBuf, u64, u64, (i64, i64))>;
+
+/// The harnesses installed, each asked of its driver once, and again once that is another.
 pub struct Backends {
     places: Places,
     runtime: Handle,
@@ -57,15 +62,38 @@ impl Harnesses for Backends {
             .or_default()
             .clone();
         let mut held = lock(&slot);
-        if let Some((at, said)) = &*held
+        // Before it is asked: what changes meanwhile has it asked again.
+        let stamp = stamp(&plugin.root);
+        if let Some((at, asked, said)) = &*held
+            && *asked == stamp
             && (said.is_ok() || at.elapsed() < AGAIN)
         {
             return said.clone().map(Some);
         }
         let said = self.runtime.block_on(asked(&plugin));
-        *held = Some((Instant::now(), said.clone()));
+        *held = Some((Instant::now(), stamp, said.clone()));
         said.map(Some)
     }
+}
+
+/// The stamp of the package in a directory, but for what Python makes of it as it runs.
+fn stamp(root: &Path) -> Stamp {
+    let within = walkdir::WalkDir::new(root).sort_by_file_name().into_iter();
+    let within = within.filter_entry(|one| one.file_name() != "__pycache__");
+    let files = within
+        .flatten()
+        .filter(|one| !one.file_type().is_dir() || one.depth() == 0);
+    let one = |one: walkdir::DirEntry| {
+        // Of what a link in it leads to.
+        let said = one.path().metadata().ok()?;
+        let (size, when) = if said.is_dir() {
+            (0, (0, 0))
+        } else {
+            (said.size(), (said.ctime(), said.ctime_nsec()))
+        };
+        Some((one.into_path(), said.ino(), size, when))
+    };
+    files.filter_map(one).collect()
 }
 
 /// Starts a driver's process, asks it what its harness is, and ends it.

@@ -254,6 +254,57 @@ fn a_bundle_holds_no_credential() {
     assert_eq!(said, SECRET.as_bytes());
 }
 
+/// REQ-DAEMON-036: where a harness logs is what its driver says as it is now, however it came to
+/// be another.
+#[test]
+fn a_driver_that_changed_is_asked_again() {
+    let home = Home::new();
+    let epic = home.epic(ONE);
+    epic.session("s-1", "{}\n");
+    let home = home.started();
+    let mut client = home.client();
+    let logs = |client: &mut common::RpcClient| {
+        let (manifest, _) = bundled(client, ONE, false);
+        manifest["sessions"][0]["logs"].as_array().unwrap().len()
+    };
+    assert_eq!(logs(&mut client), 1);
+
+    let source = home.env.tmp.path().join("logger");
+    fs::create_dir(&source).unwrap();
+    let kept = home.env.data.join("hmz/harnessdrivers/logger");
+    let program = "logging_driver.py";
+    let elsewhere = |from: &std::path::Path, to: &std::path::Path| {
+        let said = fs::read_to_string(from.join(program)).unwrap();
+        assert!(said.contains("\"projects/"));
+        fs::write(
+            to.join(program),
+            said.replace("\"projects/", "\"elsewhere/"),
+        )
+        .unwrap();
+    };
+    fs::copy(kept.join("hmz.toml"), source.join("hmz.toml")).unwrap();
+    elsewhere(&kept, &source);
+    client.does("harnessdrivers.install", json!({"source": source}));
+    assert_eq!(
+        logs(&mut client),
+        0,
+        "the driver that was replaced was gone by"
+    );
+
+    // One edited where it is, by hand.
+    let said = fs::read_to_string(kept.join(program)).unwrap();
+    fs::write(
+        kept.join(program),
+        said.replace("\"elsewhere/", "\"projects/"),
+    )
+    .unwrap();
+    assert_eq!(
+        logs(&mut client),
+        1,
+        "the driver that was edited was gone by"
+    );
+}
+
 /// REQ-DAEMON-036: a bundle imported elsewhere is the epic it was, and is refused where it is.
 #[test]
 fn a_bundle_is_imported_once() {
