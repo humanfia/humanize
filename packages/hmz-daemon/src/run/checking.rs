@@ -6,6 +6,9 @@ use std::sync::atomic::Ordering;
 use serde_json::{Map, Value, json};
 
 use super::admission::{Grounds, check};
+use super::doubles::Own;
+use super::drivers::Machines;
+use super::roles::Binding;
 use super::stage::bench;
 use super::starting::checks;
 use crate::epic::under;
@@ -191,6 +194,20 @@ async fn an_epic_to_pick_up_is_refused_with_what_it_is() {
     let no = checks(&home.grounds, &work, &given).await.unwrap_err();
     assert_eq!((no.code, no.data), (409, Some(json!({"unsaved": true}))));
 
+    // One whose lock for picking up cannot be held says so, and is no reason to start afresh.
+    let lock = epic.parent().unwrap().join(".picking");
+    std::fs::remove_file(&lock).unwrap();
+    std::fs::create_dir(&lock).unwrap();
+    let no = checks(&home.grounds, &work, &given).await.unwrap_err();
+    assert_eq!((no.code, no.data), (409, None));
+    let says = no.message.starts_with("one cannot be resumed: ");
+    assert!(
+        says && no.message.contains("cannot be opened"),
+        "{}",
+        no.message
+    );
+    std::fs::remove_dir(&lock).unwrap();
+
     std::fs::write(epic.join("epic.jsonl"), "{\"event\":\n").unwrap();
     for no in [
         checks(&home.grounds, &work, &given).await.unwrap_err(),
@@ -203,6 +220,63 @@ async fn an_epic_to_pick_up_is_refused_with_what_it_is() {
         std::fs::read(epic.join("epic.jsonl")).unwrap(),
         b"{\"event\":\n"
     );
+}
+
+/// Each of the agents a role of several is given is held to what the role asks, and one that has
+/// no shell may have a role whose tools need none.
+#[test]
+fn every_agent_of_a_role_is_held_to_what_it_asks() {
+    let tool = |mode: &str| json!([{"name": "t", "about": "", "mode": mode}]);
+    let of = |more: &Value| {
+        let mut spec = bench().flows[1].clone();
+        spec.agents.retain(|one| one.name == "crew");
+        let mut role = serde_json::to_value(&spec.agents[0]).unwrap();
+        let more = more.as_object().unwrap().clone();
+        role.as_object_mut().unwrap().extend(more);
+        spec.agents = vec![serde_json::from_value(role).unwrap()];
+        spec
+    };
+    let home = Home::new();
+    let given = |more: &Value, all: [&str; 2]| {
+        let binding = Binding {
+            workspace: home.work(),
+            named: "many",
+            spec: &of(more),
+            drivers: &Own,
+            book: &home.bench.book,
+            accounts: &*home.bench,
+            machines: &Machines::default(),
+        };
+        binding.agents(json!({"crew": all}).as_object().unwrap())
+    };
+    for (more, good, bad, says) in [
+        (
+            json!({"harness": "claude"}),
+            "claude/m",
+            "codex/m",
+            "requires claude",
+        ),
+        (
+            json!({"capabilities": ["ForkAgentMixin"]}),
+            "litellm/m",
+            "agy/m",
+            "needs ForkAgentMixin",
+        ),
+        (
+            json!({"tools": tool("cli")}),
+            "agy/m",
+            "litellm/m",
+            "has no shell",
+        ),
+    ] {
+        given(&more, [good, good]).unwrap();
+        for all in [[good, bad], [bad, good]] {
+            let why = given(&more, all).unwrap_err();
+            assert_eq!(why.code, Some(409));
+            assert!(why.message.contains(says), "{why}");
+        }
+    }
+    given(&json!({"tools": tool("mcp")}), ["litellm/m", "claude/m"]).unwrap();
 }
 
 /// A flow kept on another machine is left to the host to check, once it has fetched it.

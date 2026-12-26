@@ -22,6 +22,7 @@ mod people;
 mod ready;
 mod real;
 mod resume;
+mod roles;
 mod spending;
 mod spent;
 mod wire;
