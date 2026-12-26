@@ -548,7 +548,7 @@ fn what_a_dead_runner_held_is_ended_as_failed() {
     let started = started.as_secs_f64() - 5.0;
     let workspace = machine.workspace.to_str().unwrap();
     let settles = |pid: u32, started: f64| {
-        epic::settles(&machine.places, workspace, pid, started, Some(137));
+        epic::settles(&machine.places, workspace, pid, started, Some(137)).unwrap();
     };
     let theirs = other(&machine, &[&ended, own.path()]).unwrap();
     let chats = epic::chats(&machine.places, Some(&machine.workspace));

@@ -16,7 +16,7 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::net::unix::pipe::Receiver;
 use tokio::sync::oneshot;
 
-use super::{Hosted, Hosts, REDIALLING};
+use super::{Hosted, Hosts, Left, REDIALLING};
 use crate::epic::under;
 use crate::places::ensure_private_dir;
 use crate::plugins;
@@ -27,6 +27,9 @@ use crate::session::lock;
 /// while it backs its epics up.
 const PATIENCE: Duration = Duration::from_secs(10);
 const BACKING: Duration = Duration::from_secs(15);
+/// How long after it failed to settle what a runner left it is tried again, first and at most.
+const RETRYING: Duration = Duration::from_secs(1);
+const RETRIED: Duration = Duration::from_secs(60);
 /// How long a runner that let its record go is given to be gone itself.
 const EXITING: Duration = Duration::from_secs(1);
 /// How long a runner whose link closed is given to end, after which it is let be.
@@ -140,10 +143,18 @@ impl Hosts {
                     ));
                 }
                 // What the last one left, which the next writes its own record over.
-                self.settles(&record).await;
-                match self.detaches(workspace, slot, &env).await {
-                    Ok(took) => started = took,
-                    Err(why) => break Err(why),
+                match self.settles(&record).await {
+                    Ok(true) => match self.detaches(workspace, slot, &env).await {
+                        Ok(took) => started = took,
+                        Err(why) => break Err(why),
+                    },
+                    // Another is at it, or a runner has just taken it.
+                    Ok(false) => {}
+                    Err(why) => {
+                        break Err(anyhow::anyhow!(
+                            "what its last runner left could not be settled: {why:#}"
+                        ));
+                    }
                 }
             }
             if Instant::now() > until {
@@ -219,12 +230,10 @@ impl Hosts {
             .map(|one| one.path())
             .filter(|one| one.extension().is_some_and(|kind| kind == "json"))
             .partition(|one| running(one));
-        let hosts = self.clone();
-        tokio::spawn(async move {
-            for record in ended {
-                hosts.settles(&record).await;
-            }
-        });
+        for record in ended {
+            let hosts = self.clone();
+            tokio::spawn(async move { hosts.sees_settled(&record).await });
+        }
         // One an earlier build's process holds never dials here.
         let ours = |record: &PathBuf| recorded(record).get("workspace").is_some();
         let expected: Vec<PathBuf> = expected.into_iter().filter(ours).collect();
@@ -250,25 +259,53 @@ impl Hosts {
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
-        self.settles(&hosted.record).await;
+        self.sees_settled(&hosted.record).await;
         self.sweeps(&hosted.workspace);
     }
 
+    /// Settles what a runner that has ended left, tried again for as long as it fails, until
+    /// another runner holds its record or this daemon goes.
+    async fn sees_settled(&self, record: &Path) {
+        let mut pause = RETRYING;
+        let mut said = false;
+        while !lock(&self.state).releasing {
+            match self.settles(record).await {
+                Ok(true) => return,
+                Ok(false) if running(record) => return,
+                // Only looked at, for a moment.
+                Ok(false) => tokio::time::sleep(Duration::from_millis(20)).await,
+                Err(why) => {
+                    if !std::mem::replace(&mut said, true) {
+                        eprintln!(
+                            "hmz-daemon: the runs of the runner of {} could not be settled: {why:#}",
+                            recorded(record)["workspace"]
+                        );
+                    }
+                    tokio::time::sleep(pause).await;
+                    pause = (pause * 2).min(RETRIED);
+                }
+            }
+        }
+    }
+
     /// Removes the record of a runner that has ended, settling its runs first where it did not
-    /// end well: locked meanwhile, so that no runner starts on it. Where nothing settles them,
-    /// the record stays, and says still what is to be settled.
-    pub(super) async fn settles(&self, record: &Path) {
+    /// end well: locked meanwhile, so that no runner starts on it. False where it is held, by a
+    /// runner or by another settling it. Where its runs cannot be settled the record stays, and
+    /// says still what is to be.
+    pub(super) async fn settles(&self, record: &Path) -> anyhow::Result<bool> {
         let held = match File::open(beside(record)) {
             Ok(held) => held,
-            Err(why) => {
-                if why.kind() == ErrorKind::NotFound {
-                    let _ = fs::remove_file(record);
-                }
-                return;
+            Err(why) if why.kind() == ErrorKind::NotFound => {
+                let _ = fs::remove_file(record);
+                return Ok(true);
             }
+            Err(why) => return Err(why).with_context(|| beside(record).display().to_string()),
         };
-        if !matches!(locks(&held, libc::LOCK_EX), Ok(true)) || !record.exists() {
-            return;
+        if !locks(&held, libc::LOCK_EX)? {
+            return Ok(false);
+        }
+        if !record.exists() {
+            return Ok(true);
         }
         let said = recorded(record);
         let (workspace, slot) = (said["workspace"].as_str(), said["slot"].as_str());
@@ -276,20 +313,26 @@ impl Hosts {
         let well = said["state"] == "ended" && status == Some(0);
         if let (Some(workspace), Some(slot), false) = (workspace, slot, well) {
             let pid = said["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok());
-            if let Some(pid) = pid.filter(|pid| *pid > 1 && !before_boot(&said["started"])) {
+            let pid = pid.filter(|pid| *pid > 1);
+            // Once, however often the rest is tried: its number may be another's by then.
+            let first = lock(&self.state).killed.insert(record.to_owned());
+            if let Some(pid) = pid.filter(|_| first && !before_boot(&said["started"])) {
                 kills_left(pid).await;
             }
-            let Some(settling) = self.settling.get() else {
-                return eprintln!("hmz-daemon: the runner of {workspace} {slot} died");
+            let left = Left {
+                workspace: workspace.to_owned(),
+                slot: slot.to_owned(),
+                pid: pid.map(i32::unsigned_abs),
+                started: said["started"].as_f64().unwrap_or(0.0),
+                status: status.and_then(|one| i32::try_from(one).ok()),
             };
-            if let Err(why) = settling.settles(workspace, slot, status).await {
-                eprintln!(
-                    "hmz-daemon: the runs of the runner of {workspace} could not be settled: \
-                     {why:#}"
-                );
-            }
+            let settling = lock(&self.settling).clone();
+            let settling = settling.context("nothing settles them")?;
+            settling.settles(&left).await?;
         }
-        let _ = fs::remove_file(record);
+        lock(&self.state).killed.remove(record);
+        fs::remove_file(record)?;
+        Ok(true)
     }
 
     /// Removes a folderless workspace once nothing is left of it: no epic nor chat recorded, and
@@ -335,8 +378,12 @@ fn before_boot(started: &Value) -> bool {
 }
 
 /// Kills what a dead runner started, which outlives it in its process group and keeps its number
-/// from being given again. A process of that very number says that nothing of the group was left,
-/// and that the number is another's by now, unless it is the runner on its way out.
+/// from being given again. A process that runs under that very number says that nothing of the
+/// group was left, and that the number is another's by now, unless it is the runner on its way
+/// out.
+///
+/// Where the number was given again, and the program it was given to has ended too, reaped or
+/// not, nothing here tells its group from the runner's: what is left of it is killed.
 async fn kills_left(pid: i32) {
     let until = Instant::now() + EXITING;
     while exists(pid) {

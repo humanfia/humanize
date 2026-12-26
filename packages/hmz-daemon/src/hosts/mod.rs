@@ -34,7 +34,7 @@ use figures::Figures;
 use hosted::ANSWERING;
 
 pub use attempts::{Handing, checked};
-pub use following::{Conversations, Settling};
+pub use following::{Conversations, Left, Records, Settling};
 pub use hosted::{CLOSED, Hosted};
 pub use starting::{holding, recorded};
 pub use subscription::Subscription;
@@ -63,6 +63,8 @@ struct State {
     /// Every start of an epic reserved, by workspace and what it is called: whose it is, and
     /// whether it is being handed to the host.
     attempts: HashMap<Key, (Arc<Subscription>, bool)>,
+    /// The record of every runner that died whose process group was killed, until it is settled.
+    killed: HashSet<PathBuf>,
     ever: bool,
     /// Whether this daemon is going, and leaves every runner to the next one.
     releasing: bool,
@@ -74,7 +76,7 @@ pub struct Hosts {
     places: Places,
     state: Mutex<State>,
     ai: OnceLock<Arc<dyn Conversations>>,
-    settling: OnceLock<Arc<dyn Settling>>,
+    settling: Mutex<Option<Arc<dyn Settling>>>,
     prices: OnceLock<Arc<dyn Prices>>,
 }
 
@@ -89,7 +91,7 @@ impl Hosts {
             places,
             state: Mutex::default(),
             ai: OnceLock::new(),
-            settling: OnceLock::new(),
+            settling: Mutex::default(),
             prices: OnceLock::new(),
         })
     }
@@ -102,7 +104,7 @@ impl Hosts {
 
     /// Has what a dead runner left settled by this: until it is said, its record is kept.
     pub fn settled_by(&self, settling: Arc<dyn Settling>) {
-        let _ = self.settling.set(settling);
+        *lock(&self.settling) = Some(settling);
     }
 
     /// Has what epics spent priced by this in their figures: until it is said, nobody prices it.

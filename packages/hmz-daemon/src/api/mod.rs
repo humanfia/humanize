@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::coganchor::CogAnchorClient;
 use crate::desk::DeskState;
-use crate::hosts::Hosts;
+use crate::hosts::{Hosts, Records};
 use crate::places::Places;
 use crate::rpc::{RpcError, RpcResult};
 use crate::session::{Session, Sessions, lock};
@@ -164,10 +164,12 @@ pub const BEGUN: &[fn(&Arc<DaemonApp>)] = &[];
 
 impl DaemonApp {
     pub fn new(places: Places) -> Arc<Self> {
+        let hosts = Hosts::new(places.clone());
+        hosts.settled_by(Arc::new(Records(places.clone())));
         Arc::new(Self {
+            hosts,
             files: FileStore::new(&places.cache),
             sessions: Sessions::default(),
-            hosts: Hosts::new(places.clone()),
             desk: DeskState::default(),
             parts: Mutex::default(),
             coganchor: CogAnchorClient::new(places.clone()),

@@ -91,18 +91,19 @@ fn left(state: &str, status: Value) -> Value {
 /// Keeps what it is asked to settle, `held` being what must have gone by then.
 #[derive(Default)]
 struct Settled {
-    all: Mutex<Vec<(String, String, Option<i64>)>>,
+    all: Mutex<Vec<Left>>,
+    /// How many more times it fails.
+    fails: Mutex<usize>,
     held: Mutex<Option<std::process::Child>>,
 }
 
 #[async_trait]
 impl Settling for Settled {
-    async fn settles(
-        &self,
-        workspace: &str,
-        slot: &str,
-        status: Option<i64>,
-    ) -> anyhow::Result<()> {
+    async fn settles(&self, left: &Left) -> anyhow::Result<()> {
+        if *lock(&self.fails) > 0 {
+            *lock(&self.fails) -= 1;
+            anyhow::bail!("not now");
+        }
         let held = lock(&self.held).take();
         if let Some(mut held) = held {
             for _ in 0..100 {
@@ -115,8 +116,7 @@ impl Settling for Settled {
             let _ = held.kill();
             anyhow::ensure!(killed, "it goes on");
         }
-        let said = (workspace.to_owned(), slot.to_owned(), status);
-        lock(&self.all).push(said);
+        lock(&self.all).push(left.clone());
         Ok(())
     }
 }
@@ -127,13 +127,26 @@ impl Settling for Settled {
 async fn req_daemon_026_what_a_runner_left_is_settled() {
     let daemon = Daemon::new();
     let hosts = daemon.hosts();
-    // With nobody to settle them, what is to be settled is still said.
-    let (record, _) = daemon.record("", &left("running", Value::Null));
-    hosts.settles(&record).await;
-    assert!(record.exists());
-
     let settled = Arc::new(Settled::default());
     hosts.settled_by(settled.clone());
+    // Where they cannot be settled, what is to be is still said, until they are.
+    *lock(&settled.fails) = 1;
+    let mut said = left("running", Value::Null);
+    said["pid"] = json!(999_999_999);
+    let (record, _) = daemon.record("", &said);
+    assert!(hosts.settles(&record).await.is_err());
+    assert!(record.exists());
+    assert!(hosts.settles(&record).await.unwrap());
+    assert!(!record.exists());
+    let theirs = Left {
+        workspace: "/work".to_owned(),
+        slot: String::new(),
+        pid: Some(999_999_999),
+        started: said["started"].as_f64().unwrap(),
+        status: None,
+    };
+    assert_eq!(lock(&settled.all).pop(), Some(theirs));
+
     for (said, status) in [
         (left("ended", json!(0)), None),
         (json!({"pid": 0, "earlier": true}), None),
@@ -141,21 +154,46 @@ async fn req_daemon_026_what_a_runner_left_is_settled() {
         (left("running", Value::Null), Some(None)),
     ] {
         let (record, _) = daemon.record("", &said);
-        hosts.settles(&record).await;
+        assert!(hosts.settles(&record).await.unwrap());
         assert!(!record.exists(), "{said}");
         let took = lock(&settled.all).pop();
-        assert_eq!(took.map(|one| one.2), status, "{said}");
+        assert_eq!(took.map(|one| one.status), status, "{said}");
     }
 
     let (record, lock_of) = daemon.record("", &left("running", Value::Null));
     runs(&lock_of);
-    hosts.settles(&record).await;
+    assert!(!hosts.settles(&record).await.unwrap());
     assert!(record.exists(), "one that runs is let be");
     drop(lock_of);
     fs::remove_file(format!("{}.lock", record.display())).unwrap();
-    hosts.settles(&record).await;
+    hosts.settles(&record).await.unwrap();
     assert!(!record.exists());
     assert!(lock(&settled.all).is_empty());
+}
+
+/// REQ-DAEMON-026: however often what a runner left is tried to be settled, its group is killed
+/// once: its number may be another's after.
+#[tokio::test]
+async fn req_daemon_026_a_group_is_killed_once() {
+    let daemon = Daemon::new();
+    let settled = Arc::new(Settled::default());
+    daemon.hosts().settled_by(settled.clone());
+    *lock(&settled.fails) = 2;
+    let (pid, mut first) = leaderless();
+    let mut said = left("running", Value::Null);
+    said["pid"] = json!(pid);
+    let (record, _) = daemon.record("", &said);
+    assert!(daemon.hosts().settles(&record).await.is_err());
+    assert!(!first.wait().unwrap().success());
+    // The number of another group by now, as the record is made to say.
+    let (pid, mut other) = leaderless();
+    said["pid"] = json!(pid);
+    daemon.record("", &said);
+    assert!(daemon.hosts().settles(&record).await.is_err());
+    assert!(daemon.hosts().settles(&record).await.unwrap());
+    assert_eq!(other.try_wait().unwrap(), None);
+    other.kill().unwrap();
+    other.wait().unwrap();
 }
 
 /// A process group whose leader has ended, and the one program left in it.
@@ -184,8 +222,8 @@ async fn req_daemon_026_what_a_dead_runner_started_is_killed() {
     *lock(&settled.held) = Some(left_behind);
     daemon.hosts().settled_by(settled.clone());
     let (record, _) = daemon.record("", &said);
-    daemon.hosts().settles(&record).await;
-    // Which keeps nothing where what it started goes on.
+    // Which fails where what it started goes on.
+    daemon.hosts().settles(&record).await.unwrap();
     assert_eq!(lock(&settled.all).len(), 1);
 }
 
@@ -202,7 +240,7 @@ async fn req_daemon_026_a_number_given_again_is_left_alone() {
     let mut said = left("running", Value::Null);
     said["pid"] = json!(other.id());
     let (record, _) = daemon.record("", &said);
-    daemon.hosts().settles(&record).await;
+    daemon.hosts().settles(&record).await.unwrap();
     assert_eq!(other.try_wait().unwrap(), None);
     super::starting::signal(other.id() as i32, libc::SIGKILL);
     other.wait().unwrap();
@@ -213,7 +251,7 @@ async fn req_daemon_026_a_number_given_again_is_left_alone() {
         said["pid"] = json!(pid);
         said["started"] = started;
         let (record, _) = daemon.record("", &said);
-        daemon.hosts().settles(&record).await;
+        daemon.hosts().settles(&record).await.unwrap();
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert_eq!(other.try_wait().unwrap(), None);
     }
@@ -619,7 +657,7 @@ print('killed', flush=True)
     let mut said = left("running", Value::Null);
     said["pid"] = json!(pid);
     let (record, _) = daemon.record("", &said);
-    daemon.hosts().settles(&record).await;
+    daemon.hosts().settles(&record).await.unwrap();
     let killed = tokio::time::timeout(Duration::from_secs(5), lines.next_line()).await;
     // SAFETY: a plain system call; the group is this test's own while its leader is unreaped.
     unsafe { libc::killpg(pid, libc::SIGKILL) };
