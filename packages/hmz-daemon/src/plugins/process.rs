@@ -68,8 +68,8 @@ fn is_none_to_run(why: &io::Error) -> bool {
 
 impl Process {
     /// How long the process of a harness driver whose standard input ended is given to end what it
-    /// runs and go. That of an env driver that opened machines has as long as it takes: ended
-    /// before, it would leave them running.
+    /// runs and go. That of an env driver has as long as it takes: ended before, it would leave the
+    /// machines it opened running.
     pub const ENDING: Duration = Duration::from_secs(20);
 
     /// Starts the process of a driver, `serve` carrying out what it asks. Nothing is said yet.
@@ -140,7 +140,8 @@ impl Process {
         let _ = self.ended.clone().wait_for(Option::is_some).await;
     }
 
-    /// Ends it as [`Process::close`] does, and as [`Process::kill`] once `patience` is over.
+    /// Ends it as [`Process::close`] does, and as [`Process::kill`] once `patience` is over. That is
+    /// for a harness driver, and for one that never said hello.
     pub async fn close_within(&self, patience: Duration) {
         if tokio::time::timeout(patience, self.close()).await.is_err() {
             self.kill();
