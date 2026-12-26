@@ -386,7 +386,10 @@ async fn req_daemon_034_an_ignored_file_git_has_no_name_for_is_not_lost() {
             tree.puts(one, "mine\n");
         }
         let said = tree.rewinds("", "HEAD", false).await;
-        let is_refused = name.eq_ignore_ascii_case(".git");
+        let is_gits = name.eq_ignore_ascii_case(".git");
+        // On a disk that folds case it is `.git` itself, which git leaves alone wherever it is.
+        let is_same = is_gits && tree.is_there("n/.git");
+        let is_refused = is_gits && !is_same;
         assert_eq!(said.is_err(), is_refused, "{name}: {said:?}");
         if let Err(why) = said {
             assert!(why.contains(&format!("n/{name}")), "{why}");
@@ -397,6 +400,9 @@ async fn req_daemon_034_an_ignored_file_git_has_no_name_for_is_not_lost() {
         let a = if is_refused { "mine\n" } else { "one\n" };
         assert_eq!(tree.reads("a").as_deref(), Some(a), "{name}");
         assert!(tree.is_tidy());
+        if is_same {
+            continue;
+        }
 
         // One that is not ignored is in a snapshot, or there is none.
         if is_refused {
