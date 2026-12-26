@@ -1,0 +1,55 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "flows.fork",
+   "params": {
+    "flow": "links",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "at": "<root>/project/.hmz/flows/links",
+    "name": "@local/links",
+    "said": "copied links to <root>/project/.hmz/flows/links"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/flows/links/__init__.py": {
+   "mode": "0o664",
+   "text": "# never run here\n"
+  },
+  "data/hmz/flows/links/hmz.toml": {
+   "mode": "0o664",
+   "text": "format = \"0\"\ntype = \"flow\"\nid = \"links\"\nname = \"links\"\ndescription = \"all of links\"\n[entries.main]\nfunction = \"__init__:main\"\ndescription = \"\"\n"
+  },
+  "data/hmz/flows/links/linked": {
+   "link": "<root>/beside.txt"
+  }
+ },
+ "told": []
+}
