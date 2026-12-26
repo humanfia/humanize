@@ -58,18 +58,28 @@ impl Checking {
         let now = packages(places);
         let mut held = lock(&self.held);
         if held.0 != now {
-            let was = std::mem::replace(&mut *held, (now, environments(places))).1;
-            let (ending, stopping) = (self.were.hold(), self.were.stopping());
-            tokio::spawn(async move {
-                let _ending = ending;
-                while Arc::strong_count(&was) > 1 && !stopping.is_cancelled() {
-                    let a_while = tokio::time::sleep(Duration::from_secs(1));
-                    let _ = stopping.run_until_cancelled(a_while).await;
-                }
-                was.close().await;
-            });
+            self.lets_go(std::mem::replace(&mut *held, (now, environments(places))).1);
         }
         held.1.clone()
+    }
+
+    fn lets_go(&self, was: Arc<Environments>) {
+        let (ending, stopping) = (self.were.hold(), self.were.stopping());
+        tokio::spawn(async move {
+            let _ending = ending;
+            while Arc::strong_count(&was) > 1 && !stopping.is_cancelled() {
+                let a_while = tokio::time::sleep(Duration::from_secs(1));
+                let _ = stopping.run_until_cancelled(a_while).await;
+            }
+            was.close().await;
+        });
+    }
+
+    fn rests(&self, places: &Places) {
+        let mut held = lock(&self.held);
+        if !held.1.is_unused() {
+            self.lets_go(std::mem::replace(&mut held.1, environments(places)));
+        }
     }
 
     async fn closes(&self) {
@@ -77,6 +87,17 @@ impl Checking {
         self.were.stops();
         tokio::join!(now.close(), self.were.ended());
     }
+}
+
+/// Has the processes of the env drivers the daemon checks epics against end. One asked anything
+/// after is started anew.
+pub fn rests(app: &DaemonApp) {
+    app.part::<Checking>().rests(&app.places);
+}
+
+/// Whether every one that was let go of has ended.
+pub fn have_ended(app: &DaemonApp) -> bool {
+    app.part::<Checking>().were.over().is_some()
 }
 
 /// Ends the processes of the env drivers the daemon checks epics against, and waits for that.
