@@ -84,6 +84,7 @@ A second prompt lists the eligible originals and asks whether to remove them. Ea
 <state>/
 ├── history.jsonl
 ├── web-port
+├── notices.last
 ├── envs/
 ├── nofolder/<random>/
 ├── sessions/hmz.<random>/
@@ -98,6 +99,7 @@ A second prompt lists the eligible originals and asks whether to remove them. Ea
 | `<state>/migration.json` | Migration decisions, progress and cleanup status for earlier storage. | `0600` | Humanize loses the record of which copies it can resume or clean up. |
 | `<state>/history.jsonl` | Lines you submitted at the prompt of `hmz`. One JSON object a line: `at` (`YYYY-MM-DDTHH:MM:SS.ffffffZ`), `workdir`, `text`. Appended, never trimmed. | umask | Prompt history is empty. |
 | `<state>/web-port` | The port the last `hmz web` listened on, as digits. | umask | `hmz web` has no remembered port. |
+| `<state>/notices.last` | The number of the last [notification](../user/notifications.md) the daemon made, as 20 digits. Made with the first. | `0600` | Made again with the next notification. |
 | `<data>/providers/<cli>/<name>/` | One account. See [The account directory](#account-directory). | `0700` | The account no longer exists. |
 | `<data>/flowverses/<verse>/clones/<digest>/` | A shallow Git clone keyed by the complete source, including any ref and subdirectory, excluding login details. Local flowverses are read in place. | umask | The flowverse is fetched again on its next fetch; until then it lists nothing. |
 | `<data>/flowverses/<verse>/tags.json` | What the repositories its refs to flows name were tagged when it was last listed after a fetch, and the commits found to hold no flow. A fetch deletes it. | umask | The tags are asked again. |
