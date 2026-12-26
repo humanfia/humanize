@@ -25,6 +25,9 @@
 //! end of a connected socket pair, which can be connected nowhere else; and the relay holding
 //! it is not dumpable, so that the program it starts cannot take it from the relay.
 //!
+//! What the program said before it ended is carried on once it has, by either side, before
+//! that side ends too ([`part`]): the kernel would have delivered it, had nothing been between.
+//!
 //! The outside is [`outside`], kept by the wrapper that stays outside the wall; the inside is
 //! [`main`], which is what `coganchor internal fence --relay` runs as the program bubblewrap
 //! starts, before it runs the program it was given and waits for it.
@@ -40,7 +43,7 @@ use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -50,6 +53,11 @@ use crate::exit;
 /// starts listening a moment after the program's namespace is made, the program a moment after
 /// that, and a driver may dial the port it was promised as soon as it has asked for it.
 const PATIENCE: Duration = Duration::from_secs(30);
+
+/// How long the last words of a program that has ended are carried: all of them were said by
+/// then, and only a caller slow to read them takes any time, or a process the program left
+/// behind that still holds its connection.
+const PARTING: Duration = Duration::from_secs(2);
 
 /// Either kind of stream a bridge carries.
 enum Stream {
@@ -136,7 +144,7 @@ impl Far {
     /// Dials it, waiting for it to be listened at for as long as [`PATIENCE`]: a connection is
     /// taken on one side of the edge before anything need listen on the other, and is held as
     /// it would have waited to be answered.
-    fn dial(&self) -> io::Result<Stream> {
+    fn dial(&self, carried: &Carried) -> io::Result<Stream> {
         let until = Instant::now() + PATIENCE;
         loop {
             let tried = match self {
@@ -150,13 +158,71 @@ impl Far {
             match tried {
                 Err(why)
                     if matches!(why.raw_os_error(), Some(libc::ENOENT | libc::ECONNREFUSED))
-                        && Instant::now() < until =>
-                {
-                    thread::sleep(Duration::from_millis(50));
-                }
+                        && Instant::now() < until
+                        && !carried.parted(Duration::from_millis(50)) => {}
                 done => return done,
             }
         }
+    }
+}
+
+/// What a bridge has under way.
+#[derive(Default)]
+struct Carried {
+    state: Mutex<Carrying>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct Carrying {
+    /// The connections to the program whose answers may not all have been passed on.
+    answering: usize,
+    /// Whether the program has ended: nothing more is going to listen.
+    ended: bool,
+}
+
+impl Carried {
+    /// Waits `pause` out, or until the program ends; answers whether it has.
+    fn parted(&self, pause: Duration) -> bool {
+        let state = self.state.lock().unwrap();
+        let (state, _) = self
+            .changed
+            .wait_timeout_while(state, pause, |state| !state.ended)
+            .unwrap();
+        state.ended
+    }
+
+    /// Says the program has ended.
+    fn part(&self) {
+        self.state.lock().unwrap().ended = true;
+        self.changed.notify_all();
+    }
+
+    /// Waits until every answer has been passed on, or `until`.
+    fn passed(&self, until: Instant) {
+        let left = until.saturating_duration_since(Instant::now());
+        let state = self.state.lock().unwrap();
+        let _ = self
+            .changed
+            .wait_timeout_while(state, left, |state| state.answering > 0)
+            .unwrap();
+    }
+}
+
+/// One connection to the program, from before it is dialled until its answer is passed on.
+struct Answer(Arc<Carried>);
+
+impl Answer {
+    fn awaited(carried: &Arc<Carried>) -> Answer {
+        carried.state.lock().unwrap().answering += 1;
+        Answer(Arc::clone(carried))
+    }
+}
+
+impl Drop for Answer {
+    fn drop(&mut self) {
+        self.0.state.lock().unwrap().answering -= 1;
+        self.0.changed.notify_all();
     }
 }
 
@@ -164,26 +230,34 @@ impl Far {
 /// of the [`channel`], whose every connection handed over it is passed to the port it names.
 pub struct Bridge {
     taken: Arc<dyn AsRawFd + Send + Sync>,
+    carried: Arc<Carried>,
 }
 
 impl Bridge {
     fn start(listener: Listener, far: Far) -> Bridge {
         let listener = Arc::new(listener);
         let taking = Arc::clone(&listener);
+        let carried = Arc::<Carried>::default();
+        let carrying = Arc::clone(&carried);
         thread::spawn(move || {
             while let Ok(client) = taking.accept() {
                 let far = far.clone();
+                let carrying = Arc::clone(&carrying);
+                let answer = matches!(far, Far::Inside(..)).then(|| Answer::awaited(&carrying));
                 thread::spawn(move || {
-                    let dialled = far.dial();
+                    let dialled = far.dial(&carrying);
                     // Nothing of where it was passed is held beyond the connection itself.
                     drop(far);
                     if let Ok(dialled) = dialled {
-                        splice(client, dialled);
+                        splice(client, dialled, answer);
                     }
                 });
             }
         });
-        Bridge { taken: listener }
+        Bridge {
+            taken: listener,
+            carried,
+        }
     }
 
     /// The bridge inside for the relay's end of the [`channel`]: each connection handed over
@@ -191,23 +265,43 @@ impl Bridge {
     fn handed(channel: OwnedFd) -> Bridge {
         let channel = Arc::new(channel);
         let taking = Shut(Arc::clone(&channel));
+        let carried = Arc::<Carried>::default();
+        let carrying = Arc::clone(&carried);
         thread::spawn(move || {
             while let Some((client, port)) = taken(&taking.0) {
+                let carrying = Arc::clone(&carrying);
+                let answer = Answer::awaited(&carrying);
                 // A connection no thread can be had for is dropped, and the next one taken.
                 let _ = thread::Builder::new().spawn(move || {
-                    if let Ok(dialled) = Far::Tcp(port).dial() {
-                        splice(Stream::Unix(client), dialled);
+                    if let Ok(dialled) = Far::Tcp(port).dial(&carrying) {
+                        splice(Stream::Unix(client), dialled, Some(answer));
                     }
                 });
             }
         });
-        Bridge { taken: channel }
+        Bridge {
+            taken: channel,
+            carried,
+        }
     }
 
-    /// Stops taking connections; those already passed go on until either side ends.
-    pub fn stop(self) {
+    /// Stops taking connections; those already passed, which it answers, go on until either
+    /// side ends.
+    fn stop(self) -> Arc<Carried> {
+        self.carried.part();
         // SAFETY: shutting down a socket this bridge holds open, which wakes its accept.
         unsafe { libc::shutdown(self.taken.as_raw_fd(), libc::SHUT_RDWR) };
+        self.carried
+    }
+}
+
+/// Ends the bridges of a program that has ended: no connection is taken any more, and what the
+/// program had answered on those it had is passed on first, for no longer than [`PARTING`].
+pub fn part(bridges: Vec<Bridge>) {
+    let until = Instant::now() + PARTING;
+    let carried: Vec<_> = bridges.into_iter().map(Bridge::stop).collect();
+    for one in carried {
+        one.passed(until);
     }
 }
 
@@ -336,11 +430,15 @@ fn taken(channel: &OwnedFd) -> Option<(UnixStream, u16)> {
 
 /// Carries bytes both ways between two streams until both sides have done sending: a side
 /// that stops sending has the other's writing half shut, so that the far end may still answer.
-fn splice(one: Stream, other: Stream) {
+/// `answer` is let go of once all that `other` said has been passed on.
+fn splice(one: Stream, other: Stream, answer: Option<Answer>) {
     let (Ok(one_back), Ok(other_back)) = (one.try_clone(), other.try_clone()) else {
         return;
     };
-    let back = thread::spawn(move || pump(other_back, one_back));
+    let back = thread::spawn(move || {
+        pump(other_back, one_back);
+        drop(answer);
+    });
     pump(one, other);
     let _ = back.join();
 }
@@ -681,9 +779,7 @@ pub fn main(
             exit::NOT_INSTALLED
         }
     };
-    for bridge in bridges {
-        bridge.stop();
-    }
+    part(bridges);
     status
 }
 
@@ -731,7 +827,7 @@ mod tests {
         let dialled = UnixStream::connect(format!("{through}/out-{port}.sock")).unwrap();
 
         assert_eq!(echoed(Stream::Unix(dialled)), b"ping");
-        bridges.into_iter().for_each(Bridge::stop);
+        part(bridges);
     }
 
     #[cfg(target_os = "linux")]
@@ -770,12 +866,36 @@ mod tests {
 
         let dialled = TcpStream::connect(("127.0.0.1", out)).unwrap();
         assert_eq!(echoed(Stream::Tcp(dialled)), b"ping");
-        let dialled = Far::Inside(Arc::new(inward), target).dial().unwrap();
+        let dialled = Far::Inside(Arc::new(inward), target)
+            .dial(&Carried::default())
+            .unwrap();
         assert_eq!(echoed(dialled), b"ping");
-        bridges
-            .into_iter()
-            .chain([outer, handed])
-            .for_each(Bridge::stop);
+        part(bridges.into_iter().chain([outer, handed]).collect());
+    }
+
+    /// The wrapper outside ends as bubblewrap does, which is as soon as the program has.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn what_was_answered_is_passed_on_before_the_outside_ends() {
+        for _ in 0..200 {
+            let (inward, relay) = channel().unwrap();
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let bridge =
+                Bridge::start(Listener::Tcp(listener), Far::Inside(Arc::new(inward), port));
+            let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let (mut end, named) = taken(&relay).unwrap();
+            assert_eq!(named, port);
+            end.write_all(b"ping").unwrap();
+            drop((end, relay));
+
+            part(vec![bridge]);
+
+            client.set_nonblocking(true).unwrap();
+            let mut said = [0u8; 8];
+            assert_eq!(client.read(&mut said).unwrap(), 4);
+            assert_eq!(client.read(&mut said).unwrap(), 0);
+        }
     }
 
     #[test]
@@ -790,7 +910,7 @@ mod tests {
             taken.write_all(b"hi").unwrap();
         });
 
-        let mut dialled = Far::Unix(path).dial().unwrap();
+        let mut dialled = Far::Unix(path).dial(&Carried::default()).unwrap();
         let mut said = [0u8; 2];
         dialled.read_exact(&mut said).unwrap();
 
