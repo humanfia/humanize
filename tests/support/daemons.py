@@ -69,8 +69,6 @@ def path(*directories: Path | str) -> str:
     named = os.pathsep.join(map(str, directories))
     if _chosen == PYTHON:
         return f"{_PYTHON_AT}{os.pathsep}{named}"
-    # It is what `hmz-flowrt-worker` is found by too, only until unit/06d-worker is merged: the
-    # daemon is to look beside the interpreter, and this must not hide whether it does.
     environment = str(Path(sys.executable).parent)
     if environment not in map(str, directories):
         named = f"{named}{os.pathsep}{environment}"
