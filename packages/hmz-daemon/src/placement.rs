@@ -160,9 +160,9 @@ fn lacking(declared: &[String], has: &[String]) -> Option<String> {
 /// said first.
 ///
 /// `here` is this machine for a `flow_env`, which runs on it unless something else will do, and
-/// None for a role somebody is to give a machine. For a `LocalEnv` role, which is where the flow
-/// itself runs and nowhere else, it is what `flow_env` came to. No saved machine may be handed as
-/// `here` but for that one.
+/// None for a role somebody is to give a machine. For a `LocalEnv` role, which given nothing is
+/// where the flow itself runs and nowhere else, it is what `flow_env` came to. No saved machine
+/// may be handed as `here` but for that one.
 pub fn place_env<'a>(
     role: &EnvRole,
     machines: &'a [Machine],

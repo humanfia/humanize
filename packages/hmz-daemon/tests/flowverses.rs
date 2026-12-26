@@ -286,6 +286,10 @@ fn req_daemon_042_flows_change_once_no_epic_is_going() {
             let why = "An epic is running: flows change once none is.";
             refused(&said, 409, why);
         }
+        let elsewhere = json!({ "name": "theirs", "workspace": "beside" });
+        let said = home.client().call("flowverses.remove", elsewhere);
+        let why = "Say the workspace as a whole path, not beside.";
+        refused(&said, 400, why);
         let more = home.at(going);
         put(&more.join("hmz.toml"), VERSE);
         let mut other = home.client();

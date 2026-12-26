@@ -76,7 +76,7 @@ function = "__init__:tested"
 
 | Role type | Who fills it |
 | --- | --- |
-| `LocalEnv` | Humanize, with the directory the flow runs in: the workspace the run started in, or where `--flow-env` puts the flow. `-e` cannot set it. |
+| `LocalEnv` | Humanize, with the environment the flow itself runs in: the workspace the run started in, or the one `--flow-env` names. The user running the flow can put the role somewhere else with `-e`. |
 | `Env` | The user running the flow. It can be on this machine, an ssh host, a container or a Slurm job. |
 | `SshEnv`, `DockerEnv`, `SwarmEnv`, `AppleContainerEnv`, `SlurmEnv` | The user running the flow, on that driver only. See [Environments](../reference/environments.md#driver-typed-roles). |
 | A `DriverEnv` subclass setting `driver = "<id>"` | The user running the flow, on the env driver installed under that id only. |
@@ -200,7 +200,7 @@ An absolute or `~/` path is the flow's own choice: Humanize reads or writes it a
 
 ## Fill roles when running a flow
 
-The person running the flow sets the location for each `Env` role. `LocalEnv` roles are set automatically. For the user guide, see [Environments](../user/environments.md).
+The person running the flow sets the location for each `Env` role. A `LocalEnv` role is where the flow runs unless `-e` names it; the flow and its other `LocalEnv` roles then stay where they are. For the user guide, see [Environments](../user/environments.md).
 
 ### In the app
 
@@ -231,7 +231,7 @@ hmz run -f @local/tested -a coder=claude/claude-haiku-4-5 \
 
 ![hmz run refuses the run: tested needs an environment for 'reports'; specify each with -e ROLE=DRIVER[@PROVIDER]/WORKDIR](/shots/builder-environments-refused.svg)
 
-Provide the `reports` directory to run the flow:
+Provide the `reports` directory to run the flow. Add `-e workspace=…` to put the `LocalEnv` role `workspace` somewhere else, such as `-e workspace=ssh@gpu-box/srv/shop`:
 
 ```sh
 hmz run -f @local/tested -a coder=claude/claude-haiku-4-5 -e reports=local/~/reports \
@@ -252,9 +252,9 @@ Pass the same role strings to `Hmz().run(...)`: `envs={"reports": "local/~/repor
 
 Humanize connects to every environment and verifies it before calling the flow function. The first failed check stops the run.
 
-1. Every required `Env` role is filled, no `LocalEnv` role is set by the user, and every role typed as one driver's own is given that driver.
+1. Every required `Env` role is filled, and every role typed as one driver's own is given that driver.
 2. Each machine is reachable and its workdir exists. Otherwise, Humanize raises `EnvConnectionError` or `EnvUnavailable`.
-3. Each machine supports every mixin its role declares. `BashEnvMixin` requires `bash` on the machine's PATH. `GitEnvMixin` and `GitWorktreeEnvMixin` require `git`. The other mixins on this page are always supported; hardware mixins are checked against the machine too, see [Machines and moving sessions](machines.md).
+3. Each machine supports every mixin its role declares, a `LocalEnv` role's too, wherever it was put. `BashEnvMixin` requires `bash` on the machine's PATH. `GitEnvMixin` and `GitWorktreeEnvMixin` require `git`. The other mixins on this page are always supported; hardware mixins are checked against the machine too, see [Machines and moving sessions](machines.md).
 
 If a machine lacks support for a mixin, the run fails with `CapabilityMissing`. Here is the same command on a machine without `bash`:
 

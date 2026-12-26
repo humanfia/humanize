@@ -180,10 +180,12 @@ def stands(client: Session, **at: str) -> str:
     return sub
 
 
-def follows(on: Side, client: Session, slot: str, workspace: Path) -> None:
-    """Attaches to the chat she started until it waits, its agent given a name of its own.
+def follows(
+    on: Side, client: Session, slot: str, workspace: Path, called: str = "Another1"
+) -> None:
+    """Attaches to a chat until it waits, and ends it, its agent `called` by a name of its own.
 
-    It is drawn by chance from a few dozen, and may be hers.
+    It is drawn by chance from a few dozen, and may be another's.
     """
     told = len(on.kept)
     sub = stands(client, workspace=str(workspace), slot=slot)
@@ -198,10 +200,10 @@ def follows(on: Side, client: Session, slot: str, workspace: Path) -> None:
     )
     for at in range(told, len(on.kept)):
         if on.kept[at].get("sub") == sub:
-            on.kept[at] = json.loads(json.dumps(on.kept[at]).replace(name, "Another1"))
+            on.kept[at] = json.loads(json.dumps(on.kept[at]).replace(name, called))
     kept = re.sub(r"[^a-zA-Z0-9]", "-", str(workspace))
     for record in (on.data / "hmz/chats" / kept).glob("*/chat.jsonl"):
-        record.write_text(record.read_text().replace(name, "Another1"))
+        record.write_text(record.read_text().replace(name, called))
 
 
 def remembered(on: Side, client: Session, at: dict[str, Any]) -> None:

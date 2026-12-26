@@ -21,7 +21,7 @@ Pass the flow, a budget, and the task. The task is a single argument; place it a
 | --- | --- | --- |
 | `-f FLOW` | The flow: an installed name (`goal`, `@local/FLOW`), a path starting with `.`, `/` or `~`, or `git+URL#subdir`. `hmz run` never installs a flow. | [Find and install flows](flows.md) |
 | `-a ROLE=CLI[@ACCOUNT]/MODEL[:EFFORT]` | What each agent role runs. `ROLE=NAME` assigns a virtual nous. | [Start an epic](epics.md) |
-| `-e ROLE=DRIVER[@RUNTIME][/WORKDIR]` | Where each environment role the flow declares works. A required role left out refuses the run. The flow's own workspace is always the current directory and takes no `-e`. | [Environments](environments.md) |
+| `-e ROLE=DRIVER[@RUNTIME][/WORKDIR]` | Where each environment role the flow declares works. A required role left out refuses the run, unless it is a `LocalEnv` role: that one works where the flow does, in the current directory, until `-e` names it. | [Environments](environments.md) |
 | `-p KEY=VALUE` | A flow param. | [Start an epic](epics.md) |
 | `-p budget.duration=`, `-p budget.cost=`, `-p budget.output_tokens=`, `-p budget.graceful=` | What the run may spend. At least one limit is required. | [Budgets](budgets.md) |
 | `--resume` | Pick up the newest run of this flow here instead of starting over. | [Resume a run](resuming.md) |

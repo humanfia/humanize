@@ -9,8 +9,8 @@ use serde_json::{Map, Value, json};
 
 use crate::epic::{
     CHATTED, Event, JOURNAL, MANIFEST, RESUME, SESSIONS, claims, loads, note, picking, predecessor,
-    read, recorded, records, session, sessions, strerror, synced, text, unclaimed, where_kept,
-    whole,
+    read, recorded, records, session, sessions, strerror, synced, text, unclaimed, unwritten,
+    where_kept,
 };
 use crate::places::Places;
 use crate::store::artifacts::ARTIFACTS;
@@ -192,7 +192,7 @@ pub(super) fn places(
 
 /// Why what came from `source` is not here, for want of the file at `at`.
 pub(super) fn unread(source: &str, why: &io::Error, at: &Path) -> String {
-    format!("{source} could not be imported: {}", whole(why, at))
+    format!("{source} could not be imported: {}", unwritten(why, at))
 }
 
 /// The same, of a directory whose files cannot all be listed.

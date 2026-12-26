@@ -17,6 +17,7 @@ Where these are there, as when its flow is imported or once it is told to stop:
 - `lingers`: it does not go.
 - `efforts`: it keeps its agent as it is told of it in `agent.json`, asks for a turn at an effort
   first, and keeps what is answered in `effort.json`.
+- `places`: it keeps in `placed.json` what its call is given: `envs` by role, and `default_env`.
 - `keeps`: it keeps its session in `kept.json`, which the next epic carries on.
 - `deaf`: it does not say that its flow was given up, for as long as this is there.
 """
@@ -97,6 +98,9 @@ def main() -> None:
                 **given,
             },
         )
+        if (HERE / "places").exists():
+            said = {name: call[name] for name in ("envs", "default_env")}
+            (HERE / "placed.json").write_text(json.dumps(said))
         agent = call["agents"]["worker"]["agent"]
         kept = HERE / "kept.json"
         opens = {"kept": json.loads(kept.read_text())} if kept.exists() else {}

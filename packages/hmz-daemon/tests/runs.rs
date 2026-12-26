@@ -715,7 +715,7 @@ fn a_bundle_that_finds_no_room_leaves_the_last_one() {
     epic.holds("sessions/logger/projects/p/s-1.jsonl", log(ROOM * 2));
     let refused = client.call("runs.bundle", asked);
     let why = refused["error"]["message"].as_str().unwrap();
-    assert!(why.ends_with(" File too large."), "{refused}");
+    assert!(why.ends_with(": [Errno 27] File too large"), "{refused}");
     assert_eq!(beside(), before);
     let bytes = carried(&mut client, last["handle"].as_str().unwrap(), 1 << 20);
     let held = unpacked(&bytes);

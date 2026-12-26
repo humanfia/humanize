@@ -44,6 +44,8 @@ pub struct Hosted {
     pub(super) let_go: OnceLock<()>,
     /// Whether it is to close: nobody attaches to it from then on.
     closing: AtomicBool,
+    /// Whether it was told to.
+    told: AtomicBool,
     pub(super) subs: Mutex<HashMap<String, Arc<Subscription>>>,
 }
 
@@ -69,6 +71,7 @@ impl Hosted {
             last: OnceLock::new(),
             let_go: OnceLock::new(),
             closing: AtomicBool::new(false),
+            told: AtomicBool::new(false),
             subs: Mutex::default(),
         }
     }
@@ -129,7 +132,7 @@ impl Hosted {
         since: Option<&Value>,
         user: &str,
     ) -> Result<(), RpcError> {
-        if self.closing.load(Ordering::Relaxed) {
+        if self.is_closing() {
             return Err(RpcError::conflict(CLOSED));
         }
         lock(&self.subs).insert(sub.tag.clone(), sub.clone());
@@ -306,9 +309,29 @@ impl Hosted {
         self.closing.store(true, Ordering::Relaxed);
     }
 
+    pub(super) fn is_closing(&self) -> bool {
+        self.closing.load(Ordering::Relaxed)
+    }
+
+    /// Tells it to close, once.
+    pub(super) fn tells_to_close(&self) {
+        if !self.told.swap(true, Ordering::Relaxed) {
+            let _ = self.peer.notify("close", json!({}));
+        }
+    }
+
+    /// Tells it to close, and waits until it has heard.
+    pub async fn hears_to_close(&self) {
+        self.tells_to_close();
+        // It takes what it is told in order, but takes nothing more once it cannot write: an
+        // answer to this has it have taken that.
+        let _ = self.call("status", json!({})).await;
+        self.peer.close();
+    }
+
     /// Closes the host, which then goes: by force, where it has not within a while.
     pub fn stop(self: &Arc<Self>) {
-        let _ = self.peer.notify("close", json!({}));
+        self.tells_to_close();
         let hosted = self.clone();
         tokio::spawn(async move {
             let pid = hosted.said["pid"].as_i64().unwrap_or(0) as i32;

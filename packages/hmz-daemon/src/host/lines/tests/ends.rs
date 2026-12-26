@@ -19,8 +19,9 @@ async fn a_line_that_never_went_is_said_when_the_run_ends() {
     assert_eq!(empty, no("a line says something"));
     let idle = alice.asks("say", json!({"text": "hi"})).await;
     assert_eq!(idle, no("no flow is running to say it to"));
-    let unnamed = json!({"ok": false, "why": "a line id is required", "code": 400});
-    assert_eq!(alice.asks("unsay", json!({"id": ""})).await, unnamed);
+    // With no code of its own it is the 409 that `epic.unsay` states, which states no 400.
+    let unnamed = alice.asks("unsay", json!({"id": ""})).await;
+    assert_eq!(unnamed, no("a line id is required"));
     let run = held.started(&alice).await;
     said(&alice, "also tests", "A").await;
     run.ends();

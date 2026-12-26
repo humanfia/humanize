@@ -25,7 +25,8 @@ pub fn reached(socket: &Path) -> Result<Reached> {
     let through = Through::new(above)?;
     #[cfg(not(target_os = "linux"))]
     let through = {
-        let bases = [super::temporary(), super::Places::resolve()?.state];
+        let places = super::Places::resolve().map_err(std::io::Error::other)?;
+        let bases = [super::temporary(), places.state];
         Through::new(above, short_base(&bases, name, SOCKET_LONGEST)?)?
     };
     Ok(Reached {

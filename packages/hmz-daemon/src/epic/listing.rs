@@ -98,15 +98,16 @@ pub(super) fn every_record(
     all
 }
 
-/// The epic of a plain name, or the `chat`, of whichever workspace. None for none, and an error
-/// where one of that name may be there and cannot be told of.
+/// The epic of a plain name, or the `chat`, of whichever workspace. None for none, as of a name
+/// longer than any file's, and an error where one may be there and cannot be told of.
 pub fn looked_up(places: &Places, name: &str, chat: bool) -> io::Result<Option<PathBuf>> {
     let (kept, record) = if chat {
         (places.chats_dir(), CHATTED)
     } else {
         (places.epics_dir(), JOURNAL)
     };
-    let absent = |why: &io::Error| why.kind() == ErrorKind::NotFound;
+    let absent =
+        |why: &io::Error| matches!(why.kind(), ErrorKind::NotFound | ErrorKind::InvalidFilename);
     let workspaces = match within(&kept) {
         Err(why) if absent(&why) => return Ok(None),
         workspaces => workspaces?,
