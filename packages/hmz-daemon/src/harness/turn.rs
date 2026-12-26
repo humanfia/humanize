@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
+use hmz_wire::harness::ErrorKind;
 use tokio_util::sync::CancellationToken;
 
 use super::seat::{Live, Seat};
@@ -36,8 +37,12 @@ struct State {
     hosted: Vec<Hosted>,
     /// The attempts of the round going that were asked for: an agent has had its prompt.
     given: HashSet<String>,
-    /// Whether anything was heard of the attempt going, so that an agent has it.
+    /// The attempt going, or the last there was.
+    attempt: String,
+    /// Whether anything was heard of it that only an agent that has it does.
     heard: bool,
+    /// Whether its driver said anything of what it spends, were it nothing.
+    charged: bool,
     /// Whether an agent is known to have the prompt of the round going.
     told: bool,
     /// What cuts the round going off, and why.
@@ -129,18 +134,33 @@ impl Flight {
         !lock(&self.state).given.is_empty()
     }
 
-    /// Notes that an agent has the attempt going. Whether it is the first known to of the round.
-    pub fn hears(&self) -> bool {
+    /// Notes that an agent has the attempt going, which is the one named where any is: one heard
+    /// of late says nothing of it. Whether it is the first known to of the round.
+    pub fn hears(&self, turn_id: Option<&str>) -> bool {
         let mut state = lock(&self.state);
-        if state.given.is_empty() {
+        if turn_id.is_some_and(|one| one != state.attempt) {
             return false;
         }
         state.heard = true;
+        if state.given.is_empty() {
+            return false;
+        }
         !std::mem::replace(&mut state.told, true)
     }
 
-    pub fn is_heard(&self) -> bool {
-        lock(&self.state).heard
+    /// Notes that something was said of what an attempt spends, which may be nothing.
+    pub fn charges(&self, turn_id: &str) {
+        let mut state = lock(&self.state);
+        state.charged |= state.attempt == turn_id;
+    }
+
+    /// Whether the attempt going was sent nobody, as it failed with this. A CLI that has a prompt
+    /// may well be gone, or stopped, before a word of it: what it is then charged tells.
+    pub fn is_unsent(&self, why: &Failure) -> bool {
+        let state = lock(&self.state);
+        let none = [ErrorKind::SessionError, ErrorKind::HarnessNotInstalled];
+        let silent = why.kind == ErrorKind::Cancelled.as_str() && !state.charged;
+        !state.heard && (silent || none.iter().any(|one| one.as_str() == why.kind))
     }
 
     pub fn running(&self) -> Option<Running> {
@@ -159,7 +179,11 @@ impl Flight {
 
     /// Notes an attempt of it, before it is asked for.
     pub fn attempts(&self, turn_id: &str) {
-        lock(&self.state).heard = false;
+        {
+            let mut state = lock(&self.state);
+            state.attempt = turn_id.to_owned();
+            (state.heard, state.charged) = (false, false);
+        }
         lock(&self.attempts).insert(turn_id.to_owned());
     }
 
@@ -168,8 +192,7 @@ impl Flight {
         lock(&self.tried).retain(|one| !std::ptr::eq(&raw const **one, conversation));
     }
 
-    /// Takes an attempt back that its driver sent nobody, as there was no conversation to send it
-    /// in.
+    /// Takes an attempt back that its driver sent nobody.
     pub fn takes_back(&self, turn_id: &str) {
         lock(&self.attempts).remove(turn_id);
         lock(&self.state).given.remove(turn_id);

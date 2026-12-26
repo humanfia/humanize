@@ -14,7 +14,7 @@ use hmz_wire::harness::{
 use serde_json::{Map, Value, json};
 
 use super::driver::Driver;
-use super::meter::{Meter, afford};
+use super::meter::{Meter, afford, spent};
 use super::plan::Who;
 use super::seat::{CLOSING, From, Seat, session_error};
 use super::turn::Flight;
@@ -171,9 +171,10 @@ impl Talk {
         });
     }
 
-    /// Notes that an agent has the prompt of the round going, which is said once.
-    pub fn given(&self) {
-        if self.flight().is_some_and(|flight| flight.hears()) {
+    /// Notes that an agent has the prompt of the round going, by what was heard of an attempt or
+    /// of its conversation. It is said once.
+    pub fn given(&self, turn_id: Option<&str>) {
+        if self.flight().is_some_and(|flight| flight.hears(turn_id)) {
             self.opening.watch.given(&self.me());
         }
     }
@@ -307,7 +308,7 @@ impl Talk {
                 return;
             }
         } else {
-            self.given();
+            self.given(Some(&event.turn_id));
         }
         self.says(&Said {
             kind: event.kind.as_str().to_owned(),
@@ -318,7 +319,12 @@ impl Talk {
     }
 
     pub fn charged(&self, charge: Charge) {
-        self.given();
+        // Most drivers say as an attempt opens that what it spends is not known.
+        if spent(&charge) {
+            self.given(Some(&charge.turn_id));
+        } else if let Some(flight) = self.flight() {
+            flight.charges(&charge.turn_id);
+        }
         if self.meter.charged(charge).is_some()
             && let Some(flight) = self.flight()
         {

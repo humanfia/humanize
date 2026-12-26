@@ -591,6 +591,86 @@ async fn req_daemon_030_what_no_agent_was_given_is_left() {
     assert_eq!((given(&bench), left(&bench)), (0, vec!["a line".into()]));
 }
 
+/// A turn, with a line to go with it, that its driver has and its CLI was not asked yet.
+async fn readied(
+    bench: &Bench,
+    session: &Arc<dyn AgentSession>,
+) -> tokio::task::JoinHandle<Result<Answer, Failure>> {
+    let readies = bench.package("double").join("readies");
+    std::fs::write(&readies, "").unwrap();
+    lock(&bench.heard.lines).push("a line".into());
+    let taken = bench.takes(session, asks("echo on"), "begins").await;
+    waited("turn readied", || !readies.exists()).await;
+    taken
+}
+
+/// REQ-DAEMON-030: no sign that an agent has a turn is what its driver says of one its CLI was asked
+/// nothing of: that its spending is not known, that its CLI is not installed, or nothing at all
+/// where it is cut off first; nor what an earlier turn is still charged.
+#[tokio::test]
+async fn req_daemon_030_a_turn_its_cli_was_not_asked_leaves_its_line() {
+    let given = |bench: &Bench| bench.heard.given.load(std::sync::atomic::Ordering::SeqCst);
+    let left = |bench: &Bench| lock(&bench.heard.lines).clone();
+    let bench = Bench::new();
+    let session = bench.session().await;
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    std::fs::write(bench.package("double").join("uncounted"), "").unwrap();
+    lock(&bench.heard.lines).push("a line".into());
+    for kind in ["SessionError", "HarnessNotInstalled"] {
+        let failed = bench.turn(&session, &format!("fail {kind} no")).await;
+        let failed = failed.unwrap_err();
+        assert_eq!((&*failed.kind, failed.asked), (kind, false));
+        assert_eq!((given(&bench), left(&bench)), (1, vec!["a line".into()]));
+    }
+    // Its CLI may have gone without a word once it had the prompt.
+    let failed = bench.turn(&session, "fail HarnessUnrecoverable no").await;
+    assert!(failed.unwrap_err().asked);
+    assert_eq!((given(&bench), left(&bench)), (2, Vec::new()));
+    std::fs::remove_file(bench.package("double").join("uncounted")).unwrap();
+
+    let taken = readied(&bench, &session).await;
+    session.interrupt();
+    assert!(taken.await.unwrap().is_err());
+    assert_eq!((given(&bench), left(&bench)), (2, vec!["a line".into()]));
+    // Cut off for words, it goes on with all it was to be asked.
+    lock(&bench.heard.lines).clear();
+    let taken = readied(&bench, &session).await;
+    session.steer("and this", false).await.unwrap();
+    assert_eq!(taken.await.unwrap(), text("on\n\nand this\n\na line"));
+    assert_eq!((given(&bench), left(&bench)), (3, Vec::new()));
+
+    // One its CLI had is not given again, whether anything was heard of it or not.
+    lock(&bench.heard.lines).push("a line".into());
+    let had = bench.asked("double", "turn.start").len();
+    let waits = does(json!([{"wait": 1}]));
+    let taken = bench.takes(&session, asks(&waits), "begins").await;
+    waited("turn asked", || {
+        bench.asked("double", "turn.start").len() > had
+    })
+    .await;
+    session.interrupt();
+    assert!(taken.await.unwrap().is_err());
+    assert_eq!((given(&bench), left(&bench)), (4, Vec::new()));
+}
+
+/// REQ-HRNDRV-012, REQ-DAEMON-030: what an earlier turn is charged late says nothing of the one
+/// going, which its driver sent nobody.
+#[tokio::test]
+async fn req_hrndrv_012_a_late_charge_gives_no_turn() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    let first = does(json!([{"say": "one"}]));
+    assert_eq!(bench.turn(&session, &first).await, text("one"));
+    lock(&bench.heard.lines).push("a line".into());
+    let late = json!([
+        {"late": {"m": {"output": 2}}},
+        {"fail": "SessionError", "why": "It is already in use."},
+    ]);
+    let failed = bench.turn(&session, &does(late)).await.unwrap_err();
+    assert!(!failed.asked);
+    assert_eq!(*lock(&bench.heard.lines), ["a line"]);
+}
+
 /// Two turns of one session are one after the other.
 #[tokio::test]
 async fn a_session_takes_one_turn_at_a_time() {

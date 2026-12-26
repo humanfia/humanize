@@ -75,6 +75,8 @@ async fn req_hrndrv_028_a_conversation_its_cli_does_not_have_is_lost() {
     let bench = Bench::new();
     bench.installs("plain", |said| said);
     loses(&bench, "missing");
+    // Which its driver says before its CLI is asked anything.
+    loses(&bench, "uncounted");
     let agent = bench.agent("plain/m").await;
     let session = agent.open(bench.opening()).await.unwrap();
     // Of one that carries none on, it is no more than the failure it is.
@@ -126,6 +128,7 @@ async fn req_daemon_043_a_turn_says_whether_an_agent_had_it() {
         (1, "echo b", "SessionError", false),
     ] {
         let bench = bench(PLAIN, &vec![take(PLAIN); attempts], "elsewhere");
+        loses(&bench, "uncounted");
         let agent = bench.agent(PLAIN).await;
         let session = agent.open(bench.opening()).await.unwrap();
         assert_eq!(bench.turn(&session, "echo a").await, text("a"));
