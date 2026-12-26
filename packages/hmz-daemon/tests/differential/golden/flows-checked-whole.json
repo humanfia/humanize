@@ -23,113 +23,6 @@
   {
    "error": {
     "code": 400,
-    "message": "@local/one: 'repo' is the workspace the run started in and cannot be set with -e"
-   },
-   "method": "flows.check",
-   "params": {
-    "agents": {
-     "worker": "dsh/deepseek-v4-pro:max"
-    },
-    "budget": {
-     "duration": "<int>"
-    },
-    "envs": {
-     "repo": "local/srv"
-    },
-    "flow": "@local/one",
-    "flow_env": "local/srv",
-    "workspace": "<root>/project"
-   },
-   "session": "test"
-  },
-  {
-   "error": {
-    "code": 400,
-    "message": "@local/one: 'repo' is the workspace the run started in and cannot be set with -e"
-   },
-   "method": "flows.check",
-   "params": {
-    "agents": {
-     "worker": "dsh/deepseek-v4-pro:max"
-    },
-    "budget": {
-     "duration": "<int>"
-    },
-    "envs": {
-     "repo": "local"
-    },
-    "flow": "@local/one",
-    "flow_env": null,
-    "workspace": "<root>/project"
-   },
-   "session": "test"
-  },
-  {
-   "error": {
-    "code": 400,
-    "message": "@local/one: 'repo' is the workspace the run started in and cannot be set with -e"
-   },
-   "method": "flows.check",
-   "params": {
-    "agents": {
-     "worker": "dsh/deepseek-v4-pro:max"
-    },
-    "budget": {
-     "duration": "<int>"
-    },
-    "envs": {
-     "repo": "local<root>/gone"
-    },
-    "flow": "@local/one",
-    "workspace": "<root>/project"
-   },
-   "session": "test"
-  },
-  {
-   "error": {
-    "code": 400,
-    "message": "@local/one: 'repo' is the workspace the run started in and cannot be set with -e"
-   },
-   "method": "flows.check",
-   "params": {
-    "agents": {
-     "worker": "dsh/deepseek-v4-pro:max"
-    },
-    "budget": {
-     "duration": "<int>"
-    },
-    "envs": {
-     "repo": "ssh@lab/srv"
-    },
-    "flow": "@local/one",
-    "workspace": "<root>/project"
-   },
-   "session": "test"
-  },
-  {
-   "error": {
-    "code": 400,
-    "message": "@local/one: 'repo' is the workspace the run started in and cannot be set with -e"
-   },
-   "method": "flows.check",
-   "params": {
-    "agents": {
-     "worker": "dsh/deepseek-v4-pro:max"
-    },
-    "budget": {
-     "duration": "<int>"
-    },
-    "envs": {
-     "repo": "ssh@nowhere/srv"
-    },
-    "flow": "@local/one",
-    "workspace": "<root>/project"
-   },
-   "session": "test"
-  },
-  {
-   "error": {
-    "code": 400,
     "message": "-e 'flow_env=ssh@lab': expected <role>=<driver>[@<provider>][/<workdir>]; /<workdir> may be left off only for a runtime saved with one"
    },
    "method": "flows.check",
@@ -950,6 +843,113 @@
      "on": false
     },
     "unreadable": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "@local/one: 'repo' is the workspace the run started in and cannot be set with -e"
+   },
+   "method": "flows.check",
+   "params": {
+    "agents": {
+     "worker": "dsh/deepseek-v4-pro:max"
+    },
+    "budget": {
+     "duration": "<int>"
+    },
+    "envs": {
+     "repo": "local/srv"
+    },
+    "flow": "@local/one",
+    "flow_env": "local/srv",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "@local/one: 'repo' is the workspace the run started in and cannot be set with -e"
+   },
+   "method": "flows.check",
+   "params": {
+    "agents": {
+     "worker": "dsh/deepseek-v4-pro:max"
+    },
+    "budget": {
+     "duration": "<int>"
+    },
+    "envs": {
+     "repo": "local"
+    },
+    "flow": "@local/one",
+    "flow_env": null,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "@local/one: 'repo' is the workspace the run started in and cannot be set with -e"
+   },
+   "method": "flows.check",
+   "params": {
+    "agents": {
+     "worker": "dsh/deepseek-v4-pro:max"
+    },
+    "budget": {
+     "duration": "<int>"
+    },
+    "envs": {
+     "repo": "local<root>/gone"
+    },
+    "flow": "@local/one",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "@local/one: 'repo' is the workspace the run started in and cannot be set with -e"
+   },
+   "method": "flows.check",
+   "params": {
+    "agents": {
+     "worker": "dsh/deepseek-v4-pro:max"
+    },
+    "budget": {
+     "duration": "<int>"
+    },
+    "envs": {
+     "repo": "ssh@lab/srv"
+    },
+    "flow": "@local/one",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "@local/one: 'repo' is the workspace the run started in and cannot be set with -e"
+   },
+   "method": "flows.check",
+   "params": {
+    "agents": {
+     "worker": "dsh/deepseek-v4-pro:max"
+    },
+    "budget": {
+     "duration": "<int>"
+    },
+    "envs": {
+     "repo": "ssh@nowhere/srv"
+    },
+    "flow": "@local/one",
+    "workspace": "<root>/project"
    },
    "session": "test"
   }

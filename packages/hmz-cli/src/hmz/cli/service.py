@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -21,6 +22,10 @@ __all__ = ["LABEL", "service"]
 
 #: The launchd agent's label, and so its file's name.
 LABEL = "ai.humanfia.hmz.daemon"
+
+#: The last line of a systemd unit until the service that ran has been started anew by it: one
+#: that has it is not what `install` writes, and so the next one starts the service anew.
+_UNSTARTED = b"# Not started anew yet: `hmz service install` does.\n"
 
 
 def _hmz() -> Path:
@@ -195,6 +200,8 @@ def _manage(*, install: bool, as_json: bool) -> int:
             print(f"hmz service: {msg}", file=sys.stderr)
         return REFUSED
 
+    # How long the unit is without its last line, where the service is to be started anew.
+    whole: int | None = None
     if install:
         try:
             definition = render(_hmz(), _recorded())
@@ -202,6 +209,8 @@ def _manage(*, install: bool, as_json: bool) -> int:
             # was otherwise: by the unit written now, so that its runners go on.
             if there and anew and at.read_bytes() != definition:
                 steps.append(anew)
+                whole = len(definition)
+                definition += _UNSTARTED
             at.parent.mkdir(parents=True, exist_ok=True)
             at.write_bytes(definition)
         except (OSError, ValueError) as why:
@@ -228,9 +237,13 @@ def _manage(*, install: bool, as_json: bool) -> int:
                 print(f"hmz service: {msg}", file=sys.stderr)
             return REFUSED
 
+    if whole is not None:
+        # It runs: a line left there only has the next install start it once more.
+        with contextlib.suppress(OSError):
+            os.truncate(at, whole)
     if not install:
         at.unlink()
-    if not install and sys.platform.startswith("linux"):
+    if sys.platform.startswith("linux") and (not install or whole is not None):
         subprocess.run(
             ["systemctl", "--user", "daemon-reload"], check=False, capture_output=True
         )

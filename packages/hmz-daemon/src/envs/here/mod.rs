@@ -56,12 +56,8 @@ impl Here {
 
 /// The home of whoever this process runs as.
 pub fn home() -> String {
-    let home = std::env::var("HOME").ok().filter(|one| !one.is_empty());
-    home.unwrap_or_else(|| {
-        let user = nix::unistd::User::from_uid(nix::unistd::getuid());
-        let home = user.ok().flatten().map(|one| one.dir);
-        home.map_or_else(|| "/".into(), |one| one.to_string_lossy().into_owned())
-    })
+    let home = crate::places::home();
+    home.map_or_else(|| "/".into(), |one| one.to_string_lossy().into_owned())
 }
 
 /// A path with a leading `~` resolved to this user's home.

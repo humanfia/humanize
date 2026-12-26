@@ -25,9 +25,9 @@ pub fn expanded(said: &str) -> Option<PathBuf> {
     };
     let (user, rest) = from.split_once('/').unwrap_or((from, ""));
     let home = if user.is_empty() {
-        std::env::home_dir()?
+        crate::places::home()?
     } else {
-        nix::unistd::User::from_name(user).ok()??.dir
+        crate::places::rooted(nix::unistd::User::from_name(user).ok()??.dir)
     };
     Some(plain(home.join(rest.trim_start_matches('/'))))
 }
