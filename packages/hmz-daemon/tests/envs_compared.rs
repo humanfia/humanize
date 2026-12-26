@@ -210,15 +210,11 @@ async fn does(base: &Path, case: &Value) -> (Vec<Value>, Vec<Value>) {
         started: "0".to_owned(),
         run: None,
     };
-    // None of this user's own, which another program of the machine may look at.
+    // The machine's directory is none of this user's own, which another program may look at.
     let own = tempfile::tempdir().unwrap();
-    let at = |name: &str| own.path().join(name);
     let places = Places {
-        config: at("config"),
-        data: at("data"),
-        state: at("state"),
-        cache: at("cache"),
-        machine: at("run"),
+        machine: own.path().to_owned(),
+        ..Places::resolve()
     };
     let envs = Environments::new(places, owner, None);
     let mut doing = Doing {

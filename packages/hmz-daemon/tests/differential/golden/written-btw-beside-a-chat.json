@@ -84,7 +84,13 @@
       "model": "claude-haiku-4-5",
       "permission": "workspace-write",
       "slot": "",
-      "spent": null,
+      "spent": {
+       "money": "",
+       "output_tokens": 7,
+       "seconds": "<float>",
+       "tokens": "7",
+       "worked": "<lasting>"
+      },
       "state": "resting",
       "title": "one",
       "updated": "<time>",
@@ -147,7 +153,13 @@
      }
     ],
     "slot": "",
-    "spent": null,
+    "spent": {
+     "money": "",
+     "output_tokens": 7,
+     "seconds": "<float>",
+     "tokens": "7",
+     "worked": "<lasting>"
+    },
     "state": "resting",
     "task": "one",
     "title": "one",
@@ -184,7 +196,13 @@
     "model": "claude-haiku-4-5",
     "permission": "workspace-write",
     "slot": "",
-    "spent": null,
+    "spent": {
+     "money": "",
+     "output_tokens": 7,
+     "seconds": "<float>",
+     "tokens": "7",
+     "worked": "<lasting>"
+    },
     "state": "resting",
     "title": "Another title",
     "updated": "<time>",
@@ -209,7 +227,13 @@
     "model": "claude-haiku-4-5",
     "permission": "workspace-write",
     "slot": "",
-    "spent": null,
+    "spent": {
+     "money": "",
+     "output_tokens": 7,
+     "seconds": "<float>",
+     "tokens": "7",
+     "worked": "<lasting>"
+    },
     "state": "resting",
     "title": "Another title",
     "updated": "<time>",
@@ -237,7 +261,13 @@
       "model": "claude-haiku-4-5",
       "permission": "workspace-write",
       "slot": "",
-      "spent": null,
+      "spent": {
+       "money": "",
+       "output_tokens": 7,
+       "seconds": "<float>",
+       "tokens": "7",
+       "worked": "<lasting>"
+      },
       "state": "resting",
       "title": "Another title",
       "updated": "<time>",
@@ -267,7 +297,13 @@
     "model": "claude-haiku-4-5",
     "permission": "workspace-write",
     "slot": "",
-    "spent": null,
+    "spent": {
+     "money": "",
+     "output_tokens": 7,
+     "seconds": "<float>",
+     "tokens": "7",
+     "worked": "<lasting>"
+    },
     "state": "resting",
     "title": "Another title",
     "updated": "<time>",
@@ -293,7 +329,13 @@
     "model": "claude-opus-4-5",
     "permission": "workspace-write",
     "slot": "",
-    "spent": null,
+    "spent": {
+     "money": "",
+     "output_tokens": 7,
+     "seconds": "<float>",
+     "tokens": "7",
+     "worked": "<lasting>"
+    },
     "state": "resting",
     "title": "Another title",
     "updated": "<time>",
@@ -351,7 +393,13 @@
      }
     ],
     "slot": "",
-    "spent": null,
+    "spent": {
+     "money": "",
+     "output_tokens": 7,
+     "seconds": "<float>",
+     "tokens": "7",
+     "worked": "<lasting>"
+    },
     "state": "resting",
     "task": "one",
     "title": "Another title",
@@ -415,7 +463,13 @@
       "model": "claude-opus-4-5",
       "permission": "workspace-write",
       "slot": "",
-      "spent": null,
+      "spent": {
+       "money": "",
+       "output_tokens": 7,
+       "seconds": "<float>",
+       "tokens": "7",
+       "worked": "<lasting>"
+      },
       "state": "resting",
       "title": "Another title",
       "updated": "<time>",
@@ -431,7 +485,7 @@
   },
   {
    "case": "the record of <stamp 1>",
-   "found": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"one\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter1\"}]}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Otter1\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"Otter1-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"set\", \"at\": \"<time>\", \"title\": \"Another title\"}\n{\"event\": \"set\", \"at\": \"<time>\", \"archived\": true}\n{\"event\": \"set\", \"at\": \"<time>\", \"archived\": false}\n{\"event\": \"set\", \"at\": \"<time>\", \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-opus-4-5\", \"effort\": \"high\", \"provider\": \"\", \"name\": \"Otter1\"}]}\n"
+   "found": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"one\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter1\"}]}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Otter1\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"Otter1-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n{\"event\": \"set\", \"at\": \"<time>\", \"title\": \"Another title\"}\n{\"event\": \"set\", \"at\": \"<time>\", \"archived\": true}\n{\"event\": \"set\", \"at\": \"<time>\", \"archived\": false}\n{\"event\": \"set\", \"at\": \"<time>\", \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-opus-4-5\", \"effort\": \"high\", \"provider\": \"\", \"name\": \"Otter1\"}]}\n"
   },
   {
    "method": "chat.delete",

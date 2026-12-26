@@ -15,7 +15,7 @@ const INITIAL_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
 
 pub async fn run(addr_arg: &str) -> i32 {
-    let (host, port) = match parse_host_port(addr_arg, true) {
+    let (host, port) = match parse_host_port(addr_arg) {
         Ok(pair) => pair,
         Err(why) => {
             eprintln!("error: {why}");

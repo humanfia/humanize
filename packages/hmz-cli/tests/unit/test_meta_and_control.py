@@ -87,6 +87,7 @@ def test_connector_list_and_dispatch(
     from pathlib import Path
 
     from hmz.cli._internal.reach import connector as connector_bin
+    from hmz.cli._internal.reach import local
 
     monkeypatch.setattr(
         connector_bin, "found", lambda: Path("/usr/local/bin/hmz-connector")
@@ -107,8 +108,30 @@ def test_connector_list_and_dispatch(
     by_kind = {item["kind"]: item["installed"] for item in data["connectors"]}
     assert by_kind == {"p2p": True, "stdio": True, "tcp": True}
 
+    started: list[int] = []
+    monkeypatch.setattr(local, "start", lambda: started.append(len(called)))
     assert main(["connector", "stdio", "--route", "unix:"]) == 0
     assert called == [["/usr/local/bin/hmz-connector", "stdio", "--route", "unix:"]]
+    assert started == [0]  # before it is carried to
+
+    # A route elsewhere, and what is no session, start none.
+    for rest in (["--route", "ssh://box"], ["--route", "unix:/s"], ["--help"]):
+        assert main(["connector", "stdio", *rest]) == 0
+    assert (len(started), len(called)) == (1, 4)
+
+    # One of an older Humanize answers its clients itself.
+    monkeypatch.setattr(
+        local, "start", mock.Mock(side_effect=OSError(errno.EADDRINUSE, "older"))
+    )
+    assert main(["connector", "stdio"]) == 0
+    assert len(called) == 5
+
+    # What does not come up is said at once, and nothing is carried to it.
+    monkeypatch.setattr(local, "start", mock.Mock(side_effect=OSError("no room")))
+    assert main(["connector", "stdio"]) == 1
+    said = capsys.readouterr()
+    assert said.err == "hmz: the daemon cannot be reached: no room\n"
+    assert (said.out, len(called)) == ("", 5)
 
     # Missing hmz-connector binary exits 4 with actionable GitHub Release install hint.
     monkeypatch.setattr(connector_bin, "found", lambda: None)

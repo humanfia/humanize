@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import subprocess
@@ -11,12 +12,15 @@ from typing import Final
 
 from hmz.cli._internal.reach import connector as connector_bin
 
-from .tree import DONE, MISSING, UNREAD
+from .tree import DONE, MISSING, REFUSED, UNREAD
 
 __all__ = ["KNOWN_CONNECTORS", "connector", "missing_connector"]
 
 #: Transport subcommands supported by the standalone `hmz-connector` binary.
 KNOWN_CONNECTORS: Final[tuple[str, ...]] = ("stdio", "tcp", "p2p")
+
+#: What follows `stdio` where it is this machine's controller that is reached.
+_HERE: Final[tuple[list[str], ...]] = ([], ["--route", "unix:"], ["--route=unix:"])
 
 
 def missing_connector(command: str, *, as_json: bool = False) -> int:
@@ -71,6 +75,19 @@ def _list(argv: list[str]) -> int:
     return DONE
 
 
+def _unstarted() -> str | None:
+    """Has this machine's controller run, started where none is; why it does not, or None."""
+    from hmz.cli._internal.reach import local
+
+    try:
+        local.start()
+    except OSError as why:
+        # One of an older Humanize is there, and what it answers is between it and the client.
+        if why.errno != errno.EADDRINUSE:
+            return str(why)
+    return None
+
+
 def _help_text() -> str:
     return (
         "usage: hmz connector <command> [args...]\n\n"
@@ -109,6 +126,9 @@ def connector(argv: list[str]) -> int:
     env.setdefault("HMZ_PYTHON", sys.executable)
     argv_exec = [str(binary), kind, *rest]
     try:
+        if kind == "stdio" and rest in _HERE and (why := _unstarted()) is not None:
+            print(f"hmz: the daemon cannot be reached: {why}", file=sys.stderr)
+            return REFUSED
         if os.name == "posix":
             os.execve(str(binary), argv_exec, env)  # noqa: S606
             return DONE

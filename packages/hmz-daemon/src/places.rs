@@ -331,7 +331,17 @@ fn write_beside(at: &Path, bytes: &[u8], mode: u32) -> Result<()> {
 
 /// Exclusive advisory `flock(2)` guard.
 pub struct FileLock {
-    _file: File,
+    file: File,
+}
+
+/// The whole of a file, for a record lock.
+#[cfg(target_os = "linux")]
+fn whole() -> libc::flock {
+    // SAFETY: plain numbers, of which none at all is right.
+    let mut whole: libc::flock = unsafe { std::mem::zeroed() };
+    whole.l_type = libc::F_WRLCK as libc::c_short;
+    whole.l_whence = libc::SEEK_SET as libc::c_short;
+    whole
 }
 
 impl FileLock {
@@ -348,7 +358,7 @@ impl FileLock {
         let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
         let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
         if rc == 0 {
-            Ok(Some(Self { _file: file }))
+            Ok(Some(Self { file }))
         } else {
             let err = std::io::Error::last_os_error();
             if err.raw_os_error() == Some(libc::EWOULDBLOCK) {
@@ -378,7 +388,42 @@ impl FileLock {
                 std::io::Error::last_os_error()
             );
         }
-        Ok(Self { _file: file })
+        Ok(Self { file })
+    }
+
+    /// Has the lock said to be this process's, which [`FileLock::owner`] tells. The `flock` is
+    /// held by a child that is not exec'd yet too, whatever becomes of this process, and a
+    /// record lock by no child. The process loses that one as it closes any descriptor of the
+    /// file: nothing of it may open the file again.
+    #[cfg(target_os = "linux")]
+    pub fn owns(&self) {
+        let whole = whole();
+        // SAFETY: a plain system call, on a descriptor open here and a record it reads.
+        let had = unsafe { libc::fcntl(self.file.as_raw_fd(), libc::F_SETLK, &raw const whole) };
+        if had < 0 {
+            let why = std::io::Error::last_os_error();
+            crate::lifecycle::logs(format_args!("the lock is not said to be this one's: {why}"));
+        }
+    }
+
+    /// Nothing says so but on Linux, where the two kinds of lock do not exclude each other.
+    #[cfg(not(target_os = "linux"))]
+    pub fn owns(&self) {}
+
+    /// The process that has said the lock of a file to be its own, and is there. Never asked by
+    /// one that has the lock.
+    #[cfg(target_os = "linux")]
+    pub fn owner(path: &Path) -> Option<i32> {
+        let file = File::open(path).ok()?;
+        let mut held = whole();
+        // SAFETY: a plain system call, on a descriptor open here and a record that is its own.
+        let asked = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETLK, &raw mut held) };
+        (asked == 0 && held.l_type != libc::F_UNLCK as libc::c_short).then_some(held.l_pid)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn owner(_path: &Path) -> Option<i32> {
+        None
     }
 }
 

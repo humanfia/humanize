@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use hmz_connector::net::p2p::STUN;
 use hmz_connector::p2p::{ipns, mainline, mqtt, nostr, webtorrent};
-use url::Url;
+use reqwest::Url;
 
 const EFFECTS: &str = include_str!("../../../protocol/connector/effects.yaml");
 const ASYNCAPI: &str = include_str!("../../../protocol/connector/asyncapi.yaml");
