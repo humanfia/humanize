@@ -160,6 +160,7 @@ fn req_daemon_021_a_refused_client_calls_nothing_more() {
         (426, "3.0.0", json!({"name": "x", "kind": "cli"})),
         (426, "4.17.0", json!({"name": "x", "kind": "cli"})),
         (-32602, "four", json!({"name": "x", "kind": "cli"})),
+        (-32602, "4.16.0", json!({"name": 1, "kind": "cli"})),
         (403, "4.16.0", json!({"name": "x", "kind": "ai-chan"})),
     ] {
         let mut one = RpcClient::connect(&env.sock());

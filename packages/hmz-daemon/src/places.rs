@@ -208,6 +208,7 @@ fn named(machine: &Path) -> Result<String> {
     {
         return Ok(said.trim().to_owned());
     }
+    fs::create_dir_all(machine.parent().unwrap_or(machine))?;
     ensure_own_dir(machine)?;
     let made = uuid::Uuid::new_v4().simple().to_string();
     let beside = machine.join(format!(".name.{}.new", &made[..16]));
