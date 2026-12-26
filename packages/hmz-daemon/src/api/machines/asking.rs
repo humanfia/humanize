@@ -8,7 +8,7 @@ use hmz_wire::peer::Nothing;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::plugins::{DiscoveredPlugin, Process};
+use crate::plugins::{DiscoveredPlugin, Overdue, Process};
 
 /// How long a process is given to say hello.
 const HELLO: Duration = Duration::from_secs(60);
