@@ -24,6 +24,7 @@ use super::workers::Workers;
 use crate::lifecycle::logs;
 use crate::run::ending::ending;
 use crate::seam::Failure;
+use crate::seam::env::EnvDriver;
 use crate::seam::money::{Counting, Usage};
 use crate::seam::reach::Controller;
 use crate::seam::record::Ending;
@@ -93,7 +94,8 @@ impl Flowing {
         }
     }
 
-    /// Ends every call still going, and waits for what they made to be let go of.
+    /// Ends every call still going, and waits for what they made to be let go of and for their
+    /// turns, whose spending is not all known before.
     async fn settles(&self) {
         let epic = &self.epic;
         let root = epic.root.get().expect("begun");
@@ -113,7 +115,7 @@ impl Flowing {
                 let reaped = epic.reaped.notified();
                 tokio::pin!(reaped);
                 reaped.as_mut().enable();
-                if *lock(&epic.reaping) == 0 {
+                if *lock(&epic.reaping) == 0 && *lock(&epic.turning) == 0 {
                     return;
                 }
                 reaped.await;
@@ -430,6 +432,10 @@ impl Running for Flowing {
             }
         });
         all.collect()
+    }
+
+    fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)> {
+        lock(&self.epic.held).roots()
     }
 
     fn calls(&self) -> Vec<LiveCall> {

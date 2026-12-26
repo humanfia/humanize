@@ -23,7 +23,7 @@ fn home_dir() -> PathBuf {
 }
 
 /// `hmz` in the base directory a variable names, or in `otherwise` of the home directory where
-/// that is no whole path: as `hmz-daemon` finds it, for which `HUMANIZE_HOME` is but an earlier home.
+/// that is no whole path: as `hmz-daemon` finds it.
 fn based(name: &str, otherwise: &str) -> PathBuf {
     let named = env_non_empty(name).filter(|at| at.is_absolute());
     named
