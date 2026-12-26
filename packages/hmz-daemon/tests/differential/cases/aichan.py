@@ -15,7 +15,7 @@ from .chat import AGENT, ended, listens, waits, written
 if TYPE_CHECKING:
     from sides import Session, Side
 
-#: A harness of the tests' own, which holds its own sessions: no fence of this machine is asked.
+#: A harness of the tests' own, which bubblewrap holds, as it does every one that she runs on.
 NOUS = "scripted/small:high"
 OURS, THEIRS = "20260102T000000.000Z-aaaaaa", "20260103T000000.000Z-bbbbbb"
 CHAT = "20260104T000000.000Z"
@@ -55,6 +55,7 @@ def refused(on: Side) -> None:
 
 def scripted(on: Side) -> None:
     """Installs the harness that does what its prompt says, a step after another."""
+    on.fences()
     of = REPO / "tests/support/harnessdrivers/scripted"
     shutil.copytree(of, on.data / "hmz/harnessdrivers/scripted")
     # Never run, but looked for before the harness is taken for one that is here.
