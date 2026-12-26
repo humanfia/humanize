@@ -452,6 +452,16 @@ fn turn(agent: &super::specs::AgentSpec) -> Turn {
     }
 }
 
+/// The code a start is refused with, for the one a part gave: what stands in its way is a conflict
+/// with how things are, whoever found it, unless it is not there for now or went wrong here.
+pub fn conflict(code: i64) -> i64 {
+    if (400..500).contains(&code) {
+        409
+    } else {
+        code
+    }
+}
+
 /// What `flows.check` refuses an epic with, for what a start of it was refused with: what cannot
 /// be read now is said as such, and the rest as a value to correct.
 fn checked(why: Failure) -> RpcError {

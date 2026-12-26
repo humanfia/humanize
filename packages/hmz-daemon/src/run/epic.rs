@@ -9,7 +9,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 
-use super::admission::{Admission, Grounds};
+use super::admission::{Admission, Grounds, conflict};
 use crate::seam::Failure;
 use crate::seam::flow::Engine;
 use crate::seam::money::Usage;
@@ -25,6 +25,18 @@ impl Epics {
     /// Loads the flow of an epic, checks all it is given and admits it: nothing of it has run,
     /// and nothing is written down.
     pub async fn epic(
+        &self,
+        spec: EpicSpec,
+        outworlder: Arc<dyn Outworlder>,
+    ) -> Result<Arc<dyn Running>, Failure> {
+        let made = self.made(spec, outworlder).await;
+        made.map_err(|why| Failure {
+            code: why.code.map(conflict),
+            ..why
+        })
+    }
+
+    async fn made(
         &self,
         spec: EpicSpec,
         outworlder: Arc<dyn Outworlder>,

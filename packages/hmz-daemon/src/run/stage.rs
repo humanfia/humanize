@@ -103,6 +103,8 @@ pub struct Stage {
     /// How many more may be loaded.
     pub may: Semaphore,
     pub unwinds: bool,
+    /// What it refuses to load with.
+    pub refuses: Mutex<Option<Failure>>,
 }
 
 #[async_trait]
@@ -113,6 +115,9 @@ impl Engine for Stage {
         _: Arc<dyn Outworlder>,
     ) -> Result<Arc<dyn Running>, Failure> {
         self.may.acquire().await.unwrap().forget();
+        if let Some(why) = lock(&self.refuses).clone() {
+            return Err(why);
+        }
         let run = Arc::new(Acting {
             launch,
             ends: watch::Sender::new(None),
@@ -218,6 +223,7 @@ impl House {
             loaded: Mutex::default(),
             may: Semaphore::new(Semaphore::MAX_PERMITS),
             unwinds,
+            refuses: Mutex::default(),
         });
         let runs = Made(Epics {
             grounds: bench.grounds(&places),

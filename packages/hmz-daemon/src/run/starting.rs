@@ -7,7 +7,7 @@ use hmz_wire::harness::Strictness;
 use semver::Version;
 use serde_json::{Map, Value, json};
 
-use super::admission::{Grounds, check};
+use super::admission::{Grounds, check, conflict};
 use super::remembering::{Setup, remembers};
 use super::setting::Settings;
 use super::specs::parse_envs;
@@ -65,20 +65,18 @@ pub async fn checks(
     if flow.is_empty() {
         return Ok(None);
     }
-    let conflict = |mut why: RpcError| {
-        if (400..500).contains(&why.code) {
-            why.code = 409;
-        }
+    let refused = |mut why: RpcError| {
+        why.code = conflict(why.code);
         why
     };
     if !flow.starts_with("git+") {
-        check(grounds, workspace, said).await.map_err(conflict)?;
+        check(grounds, workspace, said).await.map_err(refused)?;
     }
     if said.get("remember") != Some(&Value::Bool(true)) {
         return Ok(None);
     }
     let setup = remembers(grounds, workspace, said).await;
-    setup.map(Some).map_err(conflict)
+    setup.map(Some).map_err(refused)
 }
 
 pub async fn start(ask: Ask) -> RpcResult {

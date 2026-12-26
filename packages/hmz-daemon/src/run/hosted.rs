@@ -537,3 +537,29 @@ async fn a_cap_that_cannot_be_held_is_told_of() {
     eventually("it runs", || runs(&house, 1)).await;
     assert_eq!(fetched(), [1, 1]);
 }
+
+/// What a start is refused with as it is loaded reaches a client as a conflict, as what is wrong
+/// with it before that does; what is not there for now, and what went wrong here, stay so.
+#[tokio::test]
+async fn a_start_that_will_not_load_is_a_conflict() {
+    let house = House::new("", "", true);
+    let one = house.attaches();
+    let refused = |code| Failure {
+        code,
+        ..Failure::new("EnvUnavailable", "no such box").with("env", json!("box"))
+    };
+    for (code, answered) in [
+        (Some(400), Some(409)),
+        (Some(404), Some(409)),
+        (Some(409), Some(409)),
+        (Some(503), Some(503)),
+        (Some(-32603), Some(-32603)),
+        // Which the daemon answers 409.
+        (None, None),
+    ] {
+        *lock(&house.stage.refuses) = Some(refused(code));
+        let no = one.starts(json!({})).await.unwrap_err();
+        assert_eq!((no.code, &*no.why), (answered, "no such box"), "{code:?}");
+        assert_eq!(no.data, Some(json!({"env": "box"})));
+    }
+}
