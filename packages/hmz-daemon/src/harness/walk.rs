@@ -109,6 +109,8 @@ impl Talk {
         let mut step = walk.next(None, false);
         // Whether the step after the last wait is another try of the route that failed.
         let mut tries_again = false;
+        // Whether it is the last one again, in a conversation begun anew: no step of the walk.
+        let mut begins_anew = false;
         loop {
             if cut.is_cancelled() {
                 let gone = || Failure::new(ErrorKind::Cancelled.as_str(), "The turn was cut off.");
@@ -149,6 +151,7 @@ impl Talk {
                 Step::Take(route) => route,
             };
             let tries_again = std::mem::take(&mut tries_again);
+            let begun_anew = std::mem::take(&mut begins_anew);
             let gone = lost.as_ref().map(|one| &one.1);
             let found = tokio::select! {
                 found = self.stands(&route, begins.as_deref(), ask, gone) => found,
@@ -167,6 +170,7 @@ impl Talk {
                 }
             };
             if let Some((why, fault, was)) = &last
+                && !begun_anew
                 && !(tries_again && Arc::ptr_eq(was, &at.seat))
             {
                 let rung = at.effort.clone().unwrap_or_else(|| at.seat.runs_at().1);
@@ -197,6 +201,7 @@ impl Talk {
             if let Some(gone) = &why.lost {
                 if !Arc::ptr_eq(&at.seat, &self.current()) {
                     at.seat.restarts(self, &gone.why).await;
+                    begins_anew = true;
                     step = Step::Take(route);
                     continue;
                 }
@@ -317,6 +322,7 @@ impl Talk {
             return Err(why.lost.is_some().then(|| Box::new((why, seat))));
         }
         if !self.seats().iter().any(|one| Arc::ptr_eq(one, &seat)) {
+            who.takes(&seat.plan);
             self.holds(&seat);
         }
         Ok(At { seat, effort })
