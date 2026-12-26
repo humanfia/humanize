@@ -397,8 +397,8 @@ fn cut(step: Step, ends: Ends, usual: &BTreeSet<String>) {
     // The host takes another start, which ends as one never cut short does.
     drop(client);
     let mut left = home.goes_on(&mut other);
-    // Why it failed: what its flow raised, or that its runner died. A worker killed says nothing.
-    if came_to == "failed" && ends != Ends::Worker {
+    // Why it failed.
+    if came_to == "failed" {
         let log = "data/hmz/epics/<workspace>/<epic>/host.log";
         assert!(left.remove(log), "{left:?}");
     }
