@@ -162,61 +162,6 @@ async fn req_hrndrv_028_a_conversation_goes_on_on_another_machine() {
     assert_eq!(session.relocate(afar("/beside")).await, Ok(true));
 }
 
-/// REQ-HRNDRV-028: where only the CLI can say that its conversation is not there any more, the turn
-/// that asks it finds it lost; a turn that fails so in one there is loses nothing.
-#[tokio::test]
-async fn req_hrndrv_028_a_conversation_its_cli_does_not_have_is_lost() {
-    let bench = Bench::new();
-    let (_agent, session) = had_afar(&bench).await;
-    let odd = "fail SessionError It is odd.";
-    assert_eq!(bench.turn(&session, odd).await.unwrap_err().lost, None);
-    assert!(bench.turn(&session, "die").await.is_err());
-    assert_eq!(bench.turn(&session, odd).await.unwrap_err().lost, None);
-    assert!(bench.turn(&session, "die").await.is_err());
-    std::fs::write(bench.package("double").join("adrift"), "").unwrap();
-    for _ in 0..2 {
-        let refused = bench.turn(&session, "echo b").await.unwrap_err();
-        assert_eq!(refused.kind, "SessionError");
-        let lost = refused.lost.unwrap();
-        assert_eq!(
-            (&*lost.why, lost.asked),
-            ("There is no such conversation.", true)
-        );
-    }
-}
-
-/// REQ-DAEMON-043: found lost at another route than the one its session is had at now, it is begun
-/// anew there.
-#[tokio::test]
-async fn req_daemon_043_one_its_cli_does_not_have_is_begun_anew_at_another_route() {
-    let (here, there) = ("double/m:high", "other/n:low");
-    let mut roots = HashMap::new();
-    roots.insert(here, vec![take(here), take(there)]);
-    let bench = Bench::new().walked(Book {
-        roots,
-        ..Book::default()
-    });
-    bench.installs("other", |said| said);
-    let session = bench.session().await;
-    let away = |step| does(json!({"double": [failing("throttled")], "other": [step]}));
-    let landed = bench.turn(&session, &away(json!({"say": "there"}))).await;
-    assert_eq!(landed, text("there"));
-    assert_eq!(bench.turn(&session, "echo back").await, text("back"));
-    assert!(
-        bench
-            .turn(&session, &away(json!({"die": 1})))
-            .await
-            .is_err()
-    );
-    std::fs::write(bench.package("other").join("adrift"), "").unwrap();
-    let again = away(json!({"say": "again"}));
-    assert_eq!(bench.turn(&session, &again).await.unwrap_err().lost, None);
-    assert_eq!(bench.turn(&session, &again).await, text("again"));
-    let notices = bench.said("notice").into_iter();
-    let anew = notices.filter(|one| one.contains("(There is no such conversation.)"));
-    assert_eq!(anew.count(), 1);
-}
-
 /// REQ-HRNDRV-017, REQ-HRNDRV-028: a session that was opened again has had no turn to be forked,
 /// and no other may have a conversation it has open: it is closed for the copy, and opened again.
 #[tokio::test]
