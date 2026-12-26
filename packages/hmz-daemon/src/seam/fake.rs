@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use async_trait::async_trait;
+use hmz_wire::flow::Moment;
 use hmz_wire::harness::{self, Kept, NativeCommand};
 use serde_json::{Map, Value};
 use tokio::sync::Notify;
@@ -20,7 +21,7 @@ use super::failure::Failure;
 use super::money::{Usage, UsageSink};
 use super::reach::{Agents, Clock, Driving};
 use super::record::{ChatBegins, Ending, EpicBegins, Record, Records, SessionLine};
-use super::run::{Ask, Face, Outworlder, Person, Told};
+use super::run::{Ask, Checks, Face, Outworlder, Person, Told};
 use crate::session::lock;
 
 /// A directory of this machine, as an agent is placed in it.
@@ -50,6 +51,8 @@ pub enum Takes {
     /// Answers a value.
     Values(Value),
     Fails(Failure),
+    /// Reaches a moment, and fails with what the hook hung there does.
+    Fires(Moment),
     /// Works until it is steered, whose word it answers, or interrupted.
     Waits,
 }
@@ -155,6 +158,7 @@ impl AgentDriver for FakeAgent {
             model: self.model().to_owned(),
             forks: self.capabilities.contains("fork"),
             placement: Some(opening.placement.clone()),
+            permission: Some(opening.permission.clone()),
             ..Opened::default()
         };
         let session = Arc::new_cyclic(|me| FakeSession {
@@ -276,6 +280,13 @@ impl AgentSession for FakeSession {
             }
             Takes::Values(value) => Ok(Answer::Value(value)),
             Takes::Fails(why) => Err(why),
+            Takes::Fires(moment) => match self.opening.hooks.get(moment.hook()) {
+                Some(hook) => {
+                    let fired = hook.fire(me, moment).await;
+                    fired.map(|_| Answer::Text(String::new()))
+                }
+                None => Ok(Answer::Text(String::new())),
+            },
             Takes::Waits => self.waits().await,
         };
         match &answered {
@@ -592,6 +603,8 @@ pub struct FakeOutworlder {
     pub answers: Mutex<VecDeque<Value>>,
     /// Every question asked, with its role.
     pub asked: Mutex<Vec<(String, Ask)>>,
+    /// What was wrong with each answer that was refused.
+    pub refused: Mutex<Vec<Vec<Value>>>,
     pub shown: Mutex<Vec<Value>>,
     pub faces: Mutex<Vec<Face>>,
 }
@@ -605,6 +618,23 @@ impl Outworlder for FakeOutworlder {
         lock(&self.asked).push((role.to_owned(), ask));
         let answer = lock(&self.answers).pop_front();
         answer.ok_or_else(|| Failure::new("OutworlderAway", format!("Nobody is there as {role}.")))
+    }
+    async fn checked(
+        &self,
+        ask: Ask,
+        role: &str,
+        checks: Arc<dyn Checks>,
+    ) -> Result<Value, Failure> {
+        let mut answer = self.run(ask, role).await?;
+        loop {
+            let wrong = checks.check(&answer).await?;
+            if wrong.is_empty() {
+                return Ok(answer);
+            }
+            lock(&self.refused).push(wrong);
+            let next = lock(&self.answers).pop_front();
+            answer = next.ok_or_else(|| Failure::new("OutworlderAway", "Nobody is there."))?;
+        }
     }
     fn show(&self, context: Vec<Value>, _session: &str, _role: &str) {
         lock(&self.shown).extend(context);

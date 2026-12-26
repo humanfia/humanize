@@ -141,7 +141,8 @@ impl Shared {
             {
                 self.forgets(&link, handle);
             }
-            // Nothing more is told of a worker stopped, nor of one that was not there to stop.
+            // Its exit was told of before this is answered, but by a controller of an earlier
+            // Humanize, which says nothing of it.
             let stopping = params["flow"].as_str().filter(|_| method == "flows.stop");
             let stopping = stopping.map(str::to_owned);
             let ends = || stopping.iter().for_each(|handle| link.ends(handle));

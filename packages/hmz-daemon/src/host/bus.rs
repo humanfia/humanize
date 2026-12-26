@@ -166,6 +166,7 @@ impl State {
             return;
         };
         (gone.heard)(json!({"type": "gone", "why": why}));
+        self.asides.lets_go(Some(&gone.client));
         self.claims.retain(|_, owner| *owner != *gone.client);
         self.snap_clients(None);
         self.snap_claims();

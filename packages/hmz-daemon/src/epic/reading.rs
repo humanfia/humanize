@@ -206,7 +206,7 @@ pub fn read_chat(at: &Path) -> io::Result<Option<Had>> {
 }
 
 /// As [`read_chat`], as far as the record can be read.
-pub(super) fn read_chat_some(at: &Path) -> Option<Had> {
+pub fn read_chat_some(at: &Path) -> Option<Had> {
     told_by(at, &events(&at.join(CHATTED)), &str::to_owned)
 }
 

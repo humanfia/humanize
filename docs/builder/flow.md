@@ -110,7 +110,7 @@ Any other parameter must have a default value. The function's return value becom
 | `agents`, `envs`, `params`, `pools` | Optional. The collections and params model, as described above. |
 | `name` | The name the flow is shown under when its entry point in `hmz.toml` gives none. Defaults to the function name. Allows letters, digits, `_`, `.`, and `-`, and cannot start with `.` or `-`. |
 | `description` | The summary shown in flow pickers when the entry point in `hmz.toml` gives none. Defaults to the first line of the function docstring. |
-| `hidden` | `True` marks a helper flow: a module you import yourself, outside any flow's directory, never stands for it (see [Test a flow](testing.md#what-run-fake-takes)). Pickers list only the entry points `hmz.toml` declares, whatever this says. Defaults to `False`. |
+| `hidden` | `True` marks a helper flow: a module you import yourself, outside any flow's directory, never stands for it. Pickers list only the entry points `hmz.toml` declares, whatever this says. Defaults to `False`. |
 | `resumable` | `True` allows resuming a stopped run and gives the flow persistent state. Defaults to `False`. See [Resumable flows](resumable.md). |
 
 The decorator returns a `Flow` object exposing `description`, `expected_agents`, `expected_envs`, `expected_params`, `expected_pools`, and `resumable`. Other flows can call this object directly; see [Call another flow](calling-flows.md).
@@ -146,7 +146,7 @@ A flow can declare any number of entry points, in any of its modules. Append `:<
 
 ## Reference a flow by name
 
-Use `@local/<id>` or a path for flows under `.hmz/flows/`. After upgrading, update commands, SDK calls, `run_fake` tests and CI scripts that used the bare id. A bare name skips the project even if it contains the only match. A project flow can still call a sibling by bare name with `load`.
+Use `@local/<id>` or a path for flows under `.hmz/flows/`. After upgrading, update commands, SDK calls, tests and CI scripts that used the bare id. A bare name skips the project even if it contains the only match. A project flow can still call a sibling by bare name with `load`.
 
 ![A bare name searches user flows, official installs and other installs. A project flow needs @local/ or a path.](/diagrams/builder-flow-2.svg)
 
@@ -198,22 +198,21 @@ Pass `-a` for each agent role, `-e` for each environment role, and `-p` for para
 
 ### From Python
 
-Test your flow against scripted responses without running a real agent or spending tokens. Run the test from the project folder:
+Start the flow from a program with `hmz.sdk`. Run it from the project folder:
 
 ```python
-from hmz.sdk import fakes
+from hmz.sdk import Hmz
 
-
-async def test_tidy_reads_it_over() -> None:
-    coder = fakes.FakeAgentDriver(reply=["did it", "fixed one thing"])
-    said = await fakes.run_fake(
-        "./.hmz/flows/tidy:main", "add a coupon", agents={"coder": coder}
-    )
-    assert said == "fixed one thing"
-    assert len(coder.prompts) == 2
+run = Hmz().run(
+    "@local/tidy:main",
+    "Add a discount code to checkout",
+    agents={"coder": "claude/claude-haiku-4-5"},
+    budget={"duration": 600},
+)
+print(run.run())
 ```
 
-See [Test a flow](testing.md) for testing details, or [The Python SDK](sdk.md) to start real runs from Python.
+`run.run()` returns what the flow returned. See [The Python SDK](sdk.md) for the rest, and [Test a flow](testing.md) to test one from pytest.
 
 ## Write a flow in another language
 

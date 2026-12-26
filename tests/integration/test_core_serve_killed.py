@@ -73,6 +73,19 @@ class Machine:
         self.started.append(started)
         return started
 
+    def controls(self) -> subprocess.Popen[bytes]:
+        """A daemon of this machine that a client of it might have started."""
+        started = subprocess.Popen(
+            [str(daemon_bin.found()), "run"],
+            env=self.env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        self.started.append(started)
+        return started
+
     def daemon(self, but: int = 0) -> int:
         """The pid of the daemon running, once one other than `but` does."""
 
@@ -140,6 +153,21 @@ def test_the_next_one_starts_a_daemon_where_the_one_left_behind_ends(
     second.terminate()
     assert second.wait(_PATIENCE) == 0
     _until(lambda: None if _runs(theirs) else True, "its daemon to end")
+
+
+def test_two_that_see_one_daemon_end_go_on_beside_one_other(machine: Machine) -> None:
+    # Ended by force, and reaped by nobody while this waits, as where process 1 reaps none.
+    left = machine.controls()
+    assert machine.daemon() == left.pid
+    both = [machine.starts("serve") for _ in range(2)]
+    time.sleep(2.0)
+    os.kill(left.pid, signal.SIGKILL)
+
+    theirs = machine.daemon(but=left.pid)
+    # One whose daemon was refused looks for the other's for 5 seconds before it gives up.
+    time.sleep(7.0)
+    assert [one.poll() for one in both] == [None, None]
+    assert machine.daemon() == theirs
 
 
 @pytest.mark.skipif(

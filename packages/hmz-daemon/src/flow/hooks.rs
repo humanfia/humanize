@@ -128,9 +128,9 @@ impl Hook for Hung {
             },
             Err(why) => answered(why),
         };
-        // The flow's to raise, not the driver's: the turn it came in stops, and fails with it.
-        session.fails(failed);
-        Ok(unhooked(kind))
+        // Whoever takes the turn it came in stops that turn, which fails with it.
+        session.notes(failed.clone());
+        Err(failed)
     }
 }
 

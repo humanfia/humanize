@@ -129,8 +129,10 @@ run.run()
 | was stopped | raises `asyncio.CancelledError` |
 | ran out of budget | raises the limit's `BudgetExceeded`: `DurationExceeded`, `CostExceeded` or `OutputTokensExceeded` |
 | was refused, at the start or as it ran | raises `Refused` with code 409; under strict cost caps, its `__cause__` is `CostUnknown` where a turn spent what could not be counted |
-| failed with an exception of `hmz.flows` | raises that class, such as `HarnessThrottled` |
+| failed with an exception of `hmz.flows` | raises one of the same name, such as `HarnessThrottled` |
 | failed otherwise, crashed, or its daemon went away | raises `RuntimeError` |
+
+The exceptions named after those of `hmz.flows` are classes of the SDK's own: `except hmz.flows.HarnessThrottled` does not catch one. Read `type(error).__name__`, or catch the built-in class it is too, such as `TimeoutError` for `DurationExceeded`.
 
 Because the daemon holds the epic, the epic appears in the app and continues even if your program exits.
 

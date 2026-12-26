@@ -133,6 +133,20 @@ impl State {
 }
 
 impl Host {
+    /// Says of each question that waits when it was asked, in epoch seconds, as `at`.
+    pub fn when_asked(&self, pending: &mut Value) {
+        let state = lock(&self.state);
+        for said in pending.as_array_mut().into_iter().flatten() {
+            let one = state
+                .questions
+                .iter()
+                .find(|one| said["question"] == one.id);
+            if let Some(one) = one {
+                said["at"] = json!(one.at);
+            }
+        }
+    }
+
     /// What there is to say about the runs here, for somebody asking from outside them.
     pub fn status(&self) -> Map<String, Value> {
         let state = lock(&self.state);
