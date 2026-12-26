@@ -392,7 +392,7 @@
   },
   "data/hmz/chats/<root>-project/<stamp 4>/chat.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"hello\\nthere\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"scripted\", \"model\": \"small\", \"effort\": \"high\", \"provider\": \"\", \"name\": \"<agent 1>\"}]}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"scripted\", \"provider\": \"local\", \"session\": \"talk-<uuid 1>\", \"name\": \"<agent 1>-scripted@local-talk-<uuid 1>\", \"where\": \"sessions/scripted\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"hello\\nthere\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"scripted\", \"model\": \"small\", \"effort\": \"high\", \"provider\": \"\", \"name\": \"<agent 1>\"}]}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"scripted\", \"provider\": \"local\", \"session\": \"talk-<uuid 1>\", \"name\": \"<agent 1>-scripted@local-talk-<uuid 1>\", \"where\": \"<root>/home/.scripted\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
   },
   "data/hmz/epics/<root>-other/<stamp 2>/epic.jsonl": {
    "mode": "0o644",
@@ -466,7 +466,7 @@
      },
      "forks": true,
      "harness": "",
-     "kept": "<root>/data/hmz/chats/<root>-project/<stamp 4>/sessions/scripted",
+     "kept": "<root>/home/.scripted",
      "key": "<agent 1>/1",
      "model": "small",
      "mono": "<float>",
