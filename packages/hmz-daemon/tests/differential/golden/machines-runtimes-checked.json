@@ -1421,7 +1421,7 @@
       "-o",
       "ControlPersist=120",
       "-o",
-      "ControlPath=/tmp/hmz-ssh-1001/%C",
+      "ControlPath=/tmp/hmz-ssh-<uid>/%C",
       "lab.example",
       "exec /bin/sh -c 'eval \"$(printf %b \"$0\")\"' 'exec /bin/sh -c '\"'\"'\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'home=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$HOME\"\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'cpus=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null \\\\\\n  || sysctl -n hw.ncpu 2>/dev/null)\"\\nif [ -r /proc/meminfo ]; then\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memkb=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sed -n '\"'\"'\"'\"'\"'\"'\"'\"'s/^MemTotal: *\\\\([0-9]*\\\\) kB$/\\\\1/p'\"'\"'\"'\"'\"'\"'\"'\"' /proc/meminfo)\"\\nelse\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memory=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sysctl -n hw.memsize 2>/dev/null)\"\\nfi\\n[ -z \"${CUDA_VISIBLE_DEVICES+set}\" ] || printf '\"'\"'\"'\"'\"'\"'\"'\"'cuda=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$CUDA_VISIBLE_DEVICES\"\\nif command -v nvidia-smi >/dev/null 2>&1; then\\n  nvidia-smi --query-gpu=index,uuid,memory.total --format=csv,noheader,nounits \\\\\\n    2>/dev/null | sed '\"'\"'\"'\"'\"'\"'\"'\"'s/^/gpu=/'\"'\"'\"'\"'\"'\"'\"'\"'\\nfi\\nexit 0\\n'\"'\"''"
      ],
@@ -1452,7 +1452,7 @@
       "-o",
       "ControlPersist=120",
       "-o",
-      "ControlPath=/tmp/hmz-ssh-1001/%C",
+      "ControlPath=/tmp/hmz-ssh-<uid>/%C",
       "lab.example",
       "exec /bin/sh -c 'eval \"$(printf %b \"$0\")\"' 'exec /bin/sh -c '\"'\"'\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'home=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$HOME\"\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'cpus=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null \\\\\\n  || sysctl -n hw.ncpu 2>/dev/null)\"\\nif [ -r /proc/meminfo ]; then\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memkb=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sed -n '\"'\"'\"'\"'\"'\"'\"'\"'s/^MemTotal: *\\\\([0-9]*\\\\) kB$/\\\\1/p'\"'\"'\"'\"'\"'\"'\"'\"' /proc/meminfo)\"\\nelse\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memory=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sysctl -n hw.memsize 2>/dev/null)\"\\nfi\\n[ -z \"${CUDA_VISIBLE_DEVICES+set}\" ] || printf '\"'\"'\"'\"'\"'\"'\"'\"'cuda=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$CUDA_VISIBLE_DEVICES\"\\nif command -v nvidia-smi >/dev/null 2>&1; then\\n  nvidia-smi --query-gpu=index,uuid,memory.total --format=csv,noheader,nounits \\\\\\n    2>/dev/null | sed '\"'\"'\"'\"'\"'\"'\"'\"'s/^/gpu=/'\"'\"'\"'\"'\"'\"'\"'\"'\\nfi\\nexit 0\\n'\"'\"''"
      ],
@@ -1485,7 +1485,7 @@
       "-o",
       "ControlPersist=120",
       "-o",
-      "ControlPath=/tmp/hmz-ssh-1001/%C",
+      "ControlPath=/tmp/hmz-ssh-<uid>/%C",
       "-p",
       "2222",
       "far.example",
@@ -1518,7 +1518,7 @@
       "-o",
       "ControlPersist=120",
       "-o",
-      "ControlPath=/tmp/hmz-ssh-1001/%C",
+      "ControlPath=/tmp/hmz-ssh-<uid>/%C",
       "x",
       "exec /bin/sh -c 'eval \"$(printf %b \"$0\")\"' 'exec /bin/sh -c '\"'\"'\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'home=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$HOME\"\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'cpus=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null \\\\\\n  || sysctl -n hw.ncpu 2>/dev/null)\"\\nif [ -r /proc/meminfo ]; then\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memkb=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sed -n '\"'\"'\"'\"'\"'\"'\"'\"'s/^MemTotal: *\\\\([0-9]*\\\\) kB$/\\\\1/p'\"'\"'\"'\"'\"'\"'\"'\"' /proc/meminfo)\"\\nelse\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memory=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sysctl -n hw.memsize 2>/dev/null)\"\\nfi\\n[ -z \"${CUDA_VISIBLE_DEVICES+set}\" ] || printf '\"'\"'\"'\"'\"'\"'\"'\"'cuda=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$CUDA_VISIBLE_DEVICES\"\\nif command -v nvidia-smi >/dev/null 2>&1; then\\n  nvidia-smi --query-gpu=index,uuid,memory.total --format=csv,noheader,nounits \\\\\\n    2>/dev/null | sed '\"'\"'\"'\"'\"'\"'\"'\"'s/^/gpu=/'\"'\"'\"'\"'\"'\"'\"'\"'\\nfi\\nexit 0\\n'\"'\"''"
      ],
@@ -1553,7 +1553,7 @@
       "-o",
       "ControlPersist=120",
       "-o",
-      "ControlPath=/tmp/hmz-ssh-1001/%C-<hex 2>",
+      "ControlPath=/tmp/hmz-ssh-<uid>/%C-<hex 2>",
       "ada@odd",
       "exec /bin/sh -c 'eval \"$(printf %b \"$0\")\"' 'exec /bin/sh -c '\"'\"'\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'home=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$HOME\"\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'cpus=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null \\\\\\n  || sysctl -n hw.ncpu 2>/dev/null)\"\\nif [ -r /proc/meminfo ]; then\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memkb=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sed -n '\"'\"'\"'\"'\"'\"'\"'\"'s/^MemTotal: *\\\\([0-9]*\\\\) kB$/\\\\1/p'\"'\"'\"'\"'\"'\"'\"'\"' /proc/meminfo)\"\\nelse\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memory=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sysctl -n hw.memsize 2>/dev/null)\"\\nfi\\n[ -z \"${CUDA_VISIBLE_DEVICES+set}\" ] || printf '\"'\"'\"'\"'\"'\"'\"'\"'cuda=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$CUDA_VISIBLE_DEVICES\"\\nif command -v nvidia-smi >/dev/null 2>&1; then\\n  nvidia-smi --query-gpu=index,uuid,memory.total --format=csv,noheader,nounits \\\\\\n    2>/dev/null | sed '\"'\"'\"'\"'\"'\"'\"'\"'s/^/gpu=/'\"'\"'\"'\"'\"'\"'\"'\"'\\nfi\\nexit 0\\n'\"'\"''"
      ],
@@ -1584,7 +1584,7 @@
       "-o",
       "ControlPersist=120",
       "-o",
-      "ControlPath=/tmp/hmz-ssh-1001/%C",
+      "ControlPath=/tmp/hmz-ssh-<uid>/%C",
       "x",
       "exec /bin/sh -c 'eval \"$(printf %b \"$0\")\"' 'exec /bin/sh -c '\"'\"'\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'home=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$HOME\"\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'cpus=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null \\\\\\n  || sysctl -n hw.ncpu 2>/dev/null)\"\\nif [ -r /proc/meminfo ]; then\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memkb=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sed -n '\"'\"'\"'\"'\"'\"'\"'\"'s/^MemTotal: *\\\\([0-9]*\\\\) kB$/\\\\1/p'\"'\"'\"'\"'\"'\"'\"'\"' /proc/meminfo)\"\\nelse\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memory=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sysctl -n hw.memsize 2>/dev/null)\"\\nfi\\n[ -z \"${CUDA_VISIBLE_DEVICES+set}\" ] || printf '\"'\"'\"'\"'\"'\"'\"'\"'cuda=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$CUDA_VISIBLE_DEVICES\"\\nif command -v nvidia-smi >/dev/null 2>&1; then\\n  nvidia-smi --query-gpu=index,uuid,memory.total --format=csv,noheader,nounits \\\\\\n    2>/dev/null | sed '\"'\"'\"'\"'\"'\"'\"'\"'s/^/gpu=/'\"'\"'\"'\"'\"'\"'\"'\"'\\nfi\\nexit 0\\n'\"'\"''"
      ],
@@ -1615,7 +1615,7 @@
       "-o",
       "ControlPersist=120",
       "-o",
-      "ControlPath=/tmp/hmz-ssh-1001/%C",
+      "ControlPath=/tmp/hmz-ssh-<uid>/%C",
       "x",
       "exec /bin/sh -c 'eval \"$(printf %b \"$0\")\"' 'exec /bin/sh -c '\"'\"'\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'home=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$HOME\"\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'cpus=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null \\\\\\n  || sysctl -n hw.ncpu 2>/dev/null)\"\\nif [ -r /proc/meminfo ]; then\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memkb=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sed -n '\"'\"'\"'\"'\"'\"'\"'\"'s/^MemTotal: *\\\\([0-9]*\\\\) kB$/\\\\1/p'\"'\"'\"'\"'\"'\"'\"'\"' /proc/meminfo)\"\\nelse\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memory=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sysctl -n hw.memsize 2>/dev/null)\"\\nfi\\n[ -z \"${CUDA_VISIBLE_DEVICES+set}\" ] || printf '\"'\"'\"'\"'\"'\"'\"'\"'cuda=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$CUDA_VISIBLE_DEVICES\"\\nif command -v nvidia-smi >/dev/null 2>&1; then\\n  nvidia-smi --query-gpu=index,uuid,memory.total --format=csv,noheader,nounits \\\\\\n    2>/dev/null | sed '\"'\"'\"'\"'\"'\"'\"'\"'s/^/gpu=/'\"'\"'\"'\"'\"'\"'\"'\"'\\nfi\\nexit 0\\n'\"'\"''"
      ],
@@ -1650,7 +1650,7 @@
       "-o",
       "ControlPersist=120",
       "-o",
-      "ControlPath=/tmp/hmz-ssh-1001/%C-<hex 2>",
+      "ControlPath=/tmp/hmz-ssh-<uid>/%C-<hex 2>",
       "ada@odd",
       "exec /bin/sh -c 'eval \"$(printf %b \"$0\")\"' 'exec /bin/sh -c '\"'\"'\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'home=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$HOME\"\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'cpus=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null \\\\\\n  || sysctl -n hw.ncpu 2>/dev/null)\"\\nif [ -r /proc/meminfo ]; then\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memkb=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sed -n '\"'\"'\"'\"'\"'\"'\"'\"'s/^MemTotal: *\\\\([0-9]*\\\\) kB$/\\\\1/p'\"'\"'\"'\"'\"'\"'\"'\"' /proc/meminfo)\"\\nelse\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memory=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sysctl -n hw.memsize 2>/dev/null)\"\\nfi\\n[ -z \"${CUDA_VISIBLE_DEVICES+set}\" ] || printf '\"'\"'\"'\"'\"'\"'\"'\"'cuda=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$CUDA_VISIBLE_DEVICES\"\\nif command -v nvidia-smi >/dev/null 2>&1; then\\n  nvidia-smi --query-gpu=index,uuid,memory.total --format=csv,noheader,nounits \\\\\\n    2>/dev/null | sed '\"'\"'\"'\"'\"'\"'\"'\"'s/^/gpu=/'\"'\"'\"'\"'\"'\"'\"'\"'\\nfi\\nexit 0\\n'\"'\"''"
      ],
