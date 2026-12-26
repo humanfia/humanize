@@ -44,21 +44,28 @@ pub async fn takes(app: Arc<DaemonApp>, listener: UnixListener) {
         };
         let (app, log) = (app.clone(), log.clone());
         tokio::spawn(async move {
-            if let Err(why) = admitted(&app, stream.into_split()).await {
+            let mut pipe = Some(stream.into_split());
+            if let Err(why) = admitted(&app, &mut pipe).await {
+                // Before it is closed, so that the refusals are logged in the order seen.
                 log.refuses(why);
             }
+            drop(pipe);
             drop(place);
         });
     }
 }
 
-/// Takes a client on as the device its carrier vouched for, or says why not.
-async fn admitted<R, W>(app: &Arc<DaemonApp>, (mut from, to): (R, W)) -> Result<(), String>
+/// Takes a client on as the device its carrier vouched for, and its pipe with it, or says why
+/// not.
+async fn admitted<R, W>(app: &Arc<DaemonApp>, pipe: &mut Option<(R, W)>) -> Result<(), String>
 where
     R: AsyncRead + Send + Unpin + 'static,
     W: AsyncWrite + Send + Unpin + 'static,
 {
-    let device = tokio::time::timeout(PATIENCE, preamble(&mut from))
+    let Some((from, _)) = pipe else {
+        return Ok(());
+    };
+    let device = tokio::time::timeout(PATIENCE, preamble(from))
         .await
         .map_err(|_| format!("not admitted within {} seconds", PATIENCE.as_secs()))?
         .map_err(|why| format!("{why} (ingress.sock)"))?;
@@ -75,12 +82,13 @@ where
         identity: identity.clone(),
         reach: None,
     };
+    let Some(taken) = pipe.take() else {
+        return Ok(());
+    };
     // Looked at again once the session is held: a secret changed before that is seen here, and
     // one changed after it finds the session to close.
-    Sessions::admit(app, (from, to), carried, || {
-        asks().as_ref() == Some(&identity)
-    })
-    .ok_or_else(unknown)?;
+    Sessions::admit(app, taken, carried, || asks().as_ref() == Some(&identity))
+        .ok_or_else(unknown)?;
     app.part::<Log>()
         .says(format!("{device} was admitted over ingress.sock"));
     let used = move || secrets.used(&identity, OffsetDateTime::now_utc());
@@ -150,7 +158,7 @@ mod tests {
                 }
                 std::future::pending::<()>().await;
             });
-            let said = admitted(&app, tokio::io::split(theirs)).await;
+            let said = admitted(&app, &mut Some(tokio::io::split(theirs))).await;
             let late = Err("not admitted within 30 seconds".to_owned());
             assert_eq!(said, if admits { Ok(()) } else { late });
             writes.abort();
@@ -174,7 +182,8 @@ mod tests {
                 });
                 changed.await.unwrap()
             };
-            let admits = admitted(&app, tokio::io::split(theirs));
+            let mut pipe = Some(tokio::io::split(theirs));
+            let admits = admitted(&app, &mut pipe);
             let (_, now) = tokio::join!(admits, changes);
             for one in app.sessions.listed() {
                 assert_eq!(one.identity, now);
