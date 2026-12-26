@@ -143,9 +143,7 @@ fn alike(one: &Value, other: &Value) -> bool {
 /// What the Python daemon told of the same messages and logs, at the same moments.
 #[tokio::test]
 async fn figures_are_as_they_were() {
-    let golden = std::env::var_os("HMZ_GOLDEN").map(std::path::PathBuf::from);
-    let golden =
-        golden.unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden"));
+    let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
     let said = std::fs::read_to_string(golden.join("figures.jsonl")).unwrap();
     for (case, line) in said.lines().enumerate() {
         let kept = tempfile::tempdir().unwrap();

@@ -90,10 +90,9 @@ fn epic(said: &Value) -> Had {
     }
 }
 
-/// Every case of a kind, out of the directory `HMZ_GOLDEN` names where more were made.
+/// Every case of a kind.
 fn cases(name: &str) -> Vec<Value> {
-    let kept = || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
-    let at = std::env::var_os("HMZ_GOLDEN").map_or_else(kept, PathBuf::from);
+    let at = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
     let held = std::fs::read_to_string(at.join(name)).unwrap();
     let read = |line| serde_json::from_str(line).unwrap();
     let held: Vec<Value> = held.lines().map(read).collect();
