@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use tokio::task::JoinSet;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::p2p::dialing::dialed;
+use crate::p2p::dialing::{dialed, dialed_at_last};
 use crate::p2p::media::{AnswerFn, Medium, OpensFn, SeedFn};
 
 pub const RELAYS: &[&str] = &[
@@ -115,10 +115,7 @@ async fn serve_relay(url: String, room: [u8; 20], answer: AnswerFn, seed: SeedFn
     let pubkey = hex::encode(key.verifying_key().to_bytes());
     let tag = hex::encode(room);
     loop {
-        let Ok(ws) = dialed(&url).await else {
-            tokio::time::sleep(Duration::from_secs(5)).await;
-            continue;
-        };
+        let ws = dialed_at_last(&url).await;
         let (mut tx, mut rx) = ws.split();
         let sub_id = hex::encode(rand::random::<[u8; 8]>());
         let req = json!(["REQ", sub_id, {"kinds": [KIND], "#t": [tag]}]);
@@ -249,7 +246,7 @@ impl Medium for Nostr {
                     set.abort_all();
                     return Ok(blob);
                 }
-                Ok(Err(e)) => errors.push(e.to_string()),
+                Ok(Err(e)) => errors.push(format!("{e:#}")),
                 Err(e) => errors.push(e.to_string()),
             }
         }

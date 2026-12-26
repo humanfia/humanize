@@ -1,18 +1,25 @@
 //! Reaching the server of a WebSocket medium: straight, or by the HTTP proxy the environment names.
 
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context as _, anyhow, bail};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use reqwest::Url;
-use rumqttc::TlsConfiguration;
 use rumqttc::tokio_rustls::TlsConnector;
 use rumqttc::tokio_rustls::rustls::pki_types::ServerName;
+use rumqttc::tokio_rustls::rustls::{ClientConfig, RootCertStore};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::time::{Instant, timeout_at};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
+/// How long a server that was not reached is left alone.
+const AGAIN_AFTER: Duration = Duration::from_secs(5);
+/// The most reasons that are said, should a proxy have ever another one.
+const MOST_SAID: usize = 32;
 /// How long a server and its proxy together have to be reached.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The most of an answer a proxy is let send ahead of the tunnel.
@@ -23,22 +30,58 @@ impl<T: AsyncRead + AsyncWrite + Send + Unpin> Io for T {}
 
 pub type Socket = WebSocketStream<MaybeTlsStream<Box<dyn Io>>>;
 
+/// That it was the proxy, and not the server, that could not be reached or would not serve.
+#[derive(Debug)]
+struct Unproxied;
+
+impl std::fmt::Display for Unproxied {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the proxy of the environment cannot be used")
+    }
+}
+
 /// A WebSocket to `url`, through the proxy the environment names for it if it names one. A proxy
 /// that cannot be used is an error: what was to go through it never goes around it.
 pub async fn dialed(url: &str) -> anyhow::Result<Socket> {
-    let reached = async {
-        let to = Url::parse(url)?;
-        let (host, port) = place(&to)?;
-        let stream: Box<dyn Io> = match proxy_for(to.scheme(), &host)? {
-            Some(proxy) => tunneled(&proxy, &host, port).await?,
-            None => Box::new(TcpStream::connect((bare(&host), port)).await?),
-        };
-        let (socket, _) = tokio_tungstenite::client_async_tls(url, stream).await?;
-        Ok(socket)
+    let until = Instant::now() + CONNECT_TIMEOUT;
+    let to = Url::parse(url)?;
+    let (host, port) = place(&to)?;
+    let stream: Box<dyn Io> = match proxy_for(to.scheme(), &host).context(Unproxied)? {
+        Some(proxy) => timeout_at(until, tunneled(&proxy, &host, port))
+            .await
+            .unwrap_or_else(|_| Err(anyhow!("{} did not answer in time", told_as(&proxy))))
+            .context(Unproxied)?,
+        None => {
+            let reached = timeout_at(until, TcpStream::connect((bare(&host), port))).await;
+            Box::new(reached.with_context(|| format!("{url}: timed out connecting"))??)
+        }
     };
-    tokio::time::timeout(CONNECT_TIMEOUT, reached)
-        .await
-        .map_err(|_| anyhow!("{url}: timed out connecting"))?
+    let greeted = timeout_at(until, tokio_tungstenite::client_async_tls(url, stream)).await;
+    let (socket, _) = greeted.with_context(|| format!("{url}: timed out connecting"))??;
+    Ok(socket)
+}
+
+/// A WebSocket to `url`, tried for until there is one. What is wrong with the proxy is said, since
+/// it takes every server away at once, but only once: they all have the same to say of it.
+pub async fn dialed_at_last(url: &str) -> Socket {
+    static SAID: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    loop {
+        let why = match dialed(url).await {
+            Ok(socket) => return socket,
+            Err(why) => why,
+        };
+        let reason = format!("{why:#}");
+        let new = why.is::<Unproxied>() && {
+            let mut said = SAID.lock().unwrap();
+            said.len() < MOST_SAID && said.insert(reason.clone())
+        };
+        if new {
+            tracing::warn!("p2p: {url} is not reached, nor may others be: {reason}");
+        } else {
+            tracing::debug!("p2p: {url} is not reached: {reason}");
+        }
+        tokio::time::sleep(AGAIN_AFTER).await;
+    }
 }
 
 /// The host of a URL, an IPv6 address in its brackets, and its port.
@@ -57,33 +100,54 @@ fn bare(host: &str) -> &str {
 
 /// The proxy the environment names for a host, unless `NO_PROXY` has it reached straight.
 fn proxy_for(scheme: &str, host: &str) -> anyhow::Result<Option<Url>> {
-    let set = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
+    let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
     let own = if scheme == "wss" {
         "HTTPS_PROXY"
     } else {
         "HTTP_PROXY"
     };
-    let Some((name, value)) = [own, "ALL_PROXY"]
+    let named = [own, "ALL_PROXY"]
         .into_iter()
-        .find_map(|name| Some((name, set(name)?)))
-    else {
+        .find_map(|name| Some((name, set(name)?)));
+    let Some((name, value)) = named else {
         return Ok(None);
     };
-    if set("NO_PROXY").is_some_and(|named| goes_straight(&named, host)) {
-        return Ok(None);
+    if let Some(straight) = set("NO_PROXY") {
+        let straight = straight.to_str().context("NO_PROXY is not text")?;
+        if goes_straight(straight, host) {
+            return Ok(None);
+        }
     }
-    let value = if value.contains("://") {
-        value
+    // The value may hold a password, and one with a `/`, `?` or `#` in it ends up in any part of
+    // the URL: so the value is not told, nor any part of what is not a whole proxy.
+    let unread = || anyhow!("{name} is not the URL of a proxy");
+    let value = value.to_str().ok_or_else(unread)?;
+    let proxy = if value.contains("://") {
+        Url::parse(value)
     } else {
-        format!("http://{value}")
+        Url::parse(&format!("http://{value}"))
     };
-    // The value may hold a password, so neither it nor what is wrong with it is told.
-    let proxy = Url::parse(&value).map_err(|_| anyhow!("{name} is not a URL"))?;
-    if !matches!(proxy.scheme(), "http" | "https") {
-        let scheme = proxy.scheme();
-        bail!("{name} names a {scheme} proxy, and only http and https proxies are supported");
+    let proxy = proxy.map_err(|_| unread())?;
+    match proxy.scheme() {
+        "http" | "https" => {}
+        other => {
+            let kind = ["socks4", "socks4a", "socks5", "socks5h"]
+                .into_iter()
+                .find(|kind| *kind == other)
+                .unwrap_or("different");
+            bail!("{name} names a {kind} proxy, and only http and https proxies are supported");
+        }
+    }
+    if !matches!(proxy.path(), "" | "/") || proxy.query().is_some() || proxy.fragment().is_some() {
+        return Err(unread());
     }
     Ok(Some(proxy))
+}
+
+/// A proxy as an error names it: by its host and port, without who asks.
+fn told_as(proxy: &Url) -> String {
+    let port = proxy.port_or_known_default().unwrap_or_default();
+    format!("proxy {}:{port}", proxy.host_str().unwrap_or_default())
 }
 
 /// Whether a `NO_PROXY` names a host, or a domain it is in.
@@ -105,7 +169,7 @@ fn goes_straight(named: &str, host: &str) -> bool {
 /// A connection to a host that a proxy makes (RFC 9110, section 9.3.6).
 async fn tunneled(proxy: &Url, host: &str, port: u16) -> anyhow::Result<Box<dyn Io>> {
     let (through, at) = place(proxy)?;
-    let named = format!("proxy {through}:{at}");
+    let named = told_as(proxy);
     let stream = TcpStream::connect((bare(&through), at))
         .await
         .with_context(|| named.clone())?;
@@ -142,20 +206,29 @@ async fn tunneled(proxy: &Url, host: &str, port: u16) -> anyhow::Result<Box<dyn 
     let status = head.lines().next().unwrap_or_default();
     let code = status.split(' ').nth(1).unwrap_or_default();
     if !status.starts_with("HTTP/1.") || code.len() != 3 || !code.starts_with('2') {
-        bail!("{named} refused {host}:{port}: {status}");
+        bail!("{named} refused: {status}");
     }
     Ok(stream)
 }
 
 /// The stream secured to a proxy that is an `https` one, by the authorities the system trusts.
 async fn secured(stream: TcpStream, host: &str) -> anyhow::Result<impl Io + 'static> {
-    // It reads files, and panics over those it cannot read.
-    let trusted = tokio::task::spawn_blocking(TlsConfiguration::default).await;
-    let Ok(TlsConfiguration::Rustls(trusted)) = trusted else {
-        bail!("the certificates of this system could not be read");
-    };
     let name = ServerName::try_from(host.to_owned())?;
-    Ok(TlsConnector::from(trusted).connect(name, stream).await?)
+    let connector = TlsConnector::from(trusting());
+    Ok(connector.connect(name, stream).await?)
+}
+
+/// A TLS client that trusts the authorities the system does. One it cannot make out is passed
+/// over: `TlsConfiguration::default` panics over it.
+pub fn trusting() -> Arc<ClientConfig> {
+    let found = rustls_native_certs::load_native_certs();
+    for why in &found.errors {
+        tracing::debug!("certificates of the system: {why}");
+    }
+    let mut trusted = RootCertStore::empty();
+    trusted.add_parsable_certificates(found.certs);
+    let config = ClientConfig::builder().with_root_certificates(trusted);
+    Arc::new(config.with_no_client_auth())
 }
 
 /// What a part of a URL says, its percent signs undone.

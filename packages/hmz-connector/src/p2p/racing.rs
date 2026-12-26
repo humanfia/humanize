@@ -1,6 +1,7 @@
 //! Racing signaling across all 5 media for P2P client dialing and server answering.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -75,7 +76,9 @@ pub async fn dial(
     let seed = secret_seed(secret);
     let opens: OpensFn = Arc::new(move |reply: &[u8]| signal(&key, reply, "answer", &id).is_some());
 
-    let answer_blob = tokio::time::timeout(timeout, async {
+    // Kept outside, since a medium that goes on asking hides what became of the others.
+    let mut errors = Vec::new();
+    let answered = tokio::time::timeout(timeout, async {
         let mut set = JoinSet::new();
         for medium in media {
             let blob_c = blob.clone();
@@ -87,29 +90,33 @@ pub async fn dial(
                 (name, res)
             });
         }
-        let mut errors = Vec::new();
         while let Some(joined) = set.join_next().await {
             match joined {
                 Ok((_, Ok(reply))) => {
                     set.abort_all();
-                    return Ok(reply);
+                    return Some(reply);
                 }
-                Ok((name, Err(e))) => errors.push(format!("{name}: {e}")),
+                Ok((name, Err(e))) => errors.push(format!("{name}: {e:#}")),
                 Err(e) => errors.push(e.to_string()),
             }
         }
-        Err(anyhow!(
-            "No signaling medium answered ({})",
-            errors.join("; ")
-        ))
+        None
     })
-    .await
-    .map_err(|_| {
-        anyhow!(
-            "Timed out waiting for a P2P answer after {}s",
-            timeout.as_secs()
-        )
-    })??;
+    .await;
+    let why = errors.join("; ");
+    let answer_blob = match answered {
+        Ok(Some(reply)) => reply,
+        Ok(None) => bail!("No signaling medium answered ({why})"),
+        Err(_) => {
+            let after = timeout.as_secs();
+            let why = if why.is_empty() {
+                why
+            } else {
+                format!(" ({why})")
+            };
+            bail!("Timed out waiting for a P2P answer after {after}s{why}");
+        }
+    };
 
     let answer_sdp = signal(&key, &answer_blob, "answer", &id)
         .ok_or_else(|| anyhow!("unsealed P2P answer was invalid"))?;
@@ -151,7 +158,11 @@ impl SeenSet {
     }
 }
 
-pub type ChannelHandler = Arc<dyn Fn(P2pStream) + Send + Sync>;
+/// A peer that was answered: its carrier once it is open, or none if it did not open.
+pub type Opening = Pin<Box<dyn Future<Output = Option<P2pStream>> + Send>>;
+
+/// Takes each peer as it is answered. It has to be driven for the peer to be answered at all.
+pub type ChannelHandler = Arc<dyn Fn(Opening) + Send + Sync>;
 
 /// Watches `hour-1`, `hour`, `hour+1` across all media for each active secret.
 pub struct Serving {
@@ -226,8 +237,7 @@ impl Serving {
                     }
                     let (ans_tx, ans_rx) = oneshot::channel::<Signal>();
                     let mut ans_tx = Some(ans_tx);
-                    let on_ch = Arc::clone(&on_channel);
-                    tokio::spawn(async move {
+                    on_channel(Box::pin(async move {
                         let recv = stream::iter([Signal::offer(sdp)]);
                         match tokio::time::timeout(
                             CHANNEL_OPEN_TIMEOUT,
@@ -243,11 +253,12 @@ impl Serving {
                         )
                         .await
                         {
-                            Ok(Ok(stream)) => on_ch(stream),
+                            Ok(Ok(stream)) => return Some(stream),
                             Ok(Err(why)) => tracing::debug!("p2p: data channel failed: {why}"),
                             Err(_) => tracing::debug!("p2p: data channel timed out"),
                         }
-                    });
+                        None
+                    }));
                     let ans_sig = tokio::time::timeout(CHANNEL_OPEN_TIMEOUT, ans_rx)
                         .await
                         .ok()?

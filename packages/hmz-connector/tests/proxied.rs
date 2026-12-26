@@ -2,11 +2,16 @@
 //! ENVIRONMENT; `protocol/connector/effects.yaml`: `{proxy:url}` and `HTTP_PROXY`, `HTTPS_PROXY`,
 //! `ALL_PROXY`, `NO_PROXY`). Relay, tracker and proxy are this test's own, on this machine.
 
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use futures_util::{SinkExt, StreamExt};
 use hmz_connector::p2p::media::{AnswerFn, Medium, OpensFn, SeedFn};
+use hmz_connector::p2p::mqtt::Mqtt;
 use hmz_connector::p2p::nostr::Nostr;
 use hmz_connector::p2p::webtorrent::WebTorrent;
 use openssl::asn1::Asn1Time;
@@ -43,47 +48,52 @@ fn set(given: &[(&str, &str)]) {
     }
 }
 
-/// An authority of this test's own, and an acceptor of what it signed for `localhost`.
-fn certified() -> (Vec<u8>, SslAcceptor) {
-    let key = || PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
-    let signed = |name: &str, of: &PKey<Private>, by: Option<(&X509, &PKey<Private>)>| {
-        let mut called = X509Name::builder().unwrap();
-        called.append_entry_by_nid(Nid::COMMONNAME, name).unwrap();
-        let called = called.build();
-        let mut made = X509::builder().unwrap();
-        made.set_version(2).unwrap();
-        let number = BigNum::from_u32(1 + u32::from(by.is_some())).unwrap();
-        made.set_serial_number(&number.to_asn1_integer().unwrap())
-            .unwrap();
-        made.set_subject_name(&called).unwrap();
-        made.set_issuer_name(by.map_or(&called, |(one, _)| one.subject_name()))
-            .unwrap();
-        made.set_not_before(&Asn1Time::days_from_now(0).unwrap())
-            .unwrap();
-        made.set_not_after(&Asn1Time::days_from_now(2).unwrap())
-            .unwrap();
-        made.set_pubkey(of).unwrap();
-        if let Some((one, _)) = by {
-            let named = SubjectAlternativeName::new()
-                .dns(name)
-                .build(&made.x509v3_context(Some(one), None))
-                .unwrap();
-            made.append_extension(named).unwrap();
-        } else {
-            made.append_extension(BasicConstraints::new().critical().ca().build().unwrap())
-                .unwrap();
-        }
-        made.sign(by.map_or(of, |(_, key)| key), MessageDigest::sha256())
-            .unwrap();
-        made.build()
+/// A certificate for a name, signed by another or, as an authority, by itself.
+fn signed(name: &str, by: Option<&(X509, PKey<Private>)>) -> (X509, PKey<Private>) {
+    let key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
+    let mut called = X509Name::builder().unwrap();
+    called.append_entry_by_nid(Nid::COMMONNAME, name).unwrap();
+    let called = called.build();
+    let mut made = X509::builder().unwrap();
+    made.set_version(2).unwrap();
+    let number = BigNum::from_u32(1 + u32::from(by.is_some())).unwrap();
+    made.set_serial_number(&number.to_asn1_integer().unwrap())
+        .unwrap();
+    made.set_subject_name(&called).unwrap();
+    made.set_issuer_name(by.map_or(&called, |(one, _)| one.subject_name()))
+        .unwrap();
+    made.set_not_before(&Asn1Time::days_from_now(0).unwrap())
+        .unwrap();
+    made.set_not_after(&Asn1Time::days_from_now(2).unwrap())
+        .unwrap();
+    made.set_pubkey(&key).unwrap();
+    let kind = match by {
+        Some((one, _)) => SubjectAlternativeName::new()
+            .dns(name)
+            .build(&made.x509v3_context(Some(one), None)),
+        None => BasicConstraints::new().critical().ca().build(),
     };
-    let (root_key, own_key) = (key(), key());
-    let root = signed("a test", &root_key, None);
-    let own = signed("localhost", &own_key, Some((&root, &root_key)));
+    made.append_extension(kind.unwrap()).unwrap();
+    made.sign(by.map_or(&key, |(_, key)| key), MessageDigest::sha256())
+        .unwrap();
+    (made.build(), key)
+}
+
+/// What answers as a name, with a certificate that an authority signed.
+fn answering(name: &str, by: &(X509, PKey<Private>)) -> SslAcceptor {
+    let (own, key) = signed(name, Some(by));
     let mut acceptor = SslAcceptor::mozilla_intermediate(SslMethod::tls()).unwrap();
-    acceptor.set_private_key(&own_key).unwrap();
+    acceptor.set_private_key(&key).unwrap();
     acceptor.set_certificate(&own).unwrap();
-    (root.to_pem().unwrap(), acceptor.build())
+    acceptor.build()
+}
+
+/// A certificate no TLS client can make out, as the store of a system may well hold one.
+fn odd(like: &X509) -> String {
+    let mut der = like.to_der().unwrap();
+    der.extend(b"more than it says it is");
+    let text = BASE64.encode(der);
+    format!("-----BEGIN CERTIFICATE-----\n{text}\n-----END CERTIFICATE-----\n")
 }
 
 async fn secured(stream: TcpStream, by: Option<&SslAcceptor>) -> Option<Box<dyn Io>> {
@@ -235,11 +245,19 @@ fn runs(does: impl Future<Output = ()>) {
 /// One test, since the variables are the whole program's.
 #[test]
 fn the_web_socket_media_go_by_the_proxy_the_environment_names() {
-    let (authority, acceptor) = certified();
+    let (authority, unknown) = (signed("a test", None), signed("nobody", None));
     let kept = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(kept.path(), authority).unwrap();
+    let trusted = String::from_utf8(authority.0.to_pem().unwrap()).unwrap();
+    std::fs::write(kept.path(), odd(&authority.0) + &trusted).unwrap();
     // SAFETY: as in `set`.
     unsafe { std::env::set_var("SSL_CERT_FILE", kept.path()) };
+    let log = tempfile::NamedTempFile::new().unwrap();
+    // As the program itself has it, but for where it goes.
+    tracing_subscriber::fmt()
+        .with_writer(Mutex::new(log.reopen().unwrap()))
+        .with_max_level(tracing::Level::WARN)
+        .init();
+    let logged = || std::fs::read_to_string(log.path()).unwrap();
 
     // Plain, by HTTP_PROXY, which goes before ALL_PROXY; who asks is said, decoded.
     runs(async {
@@ -271,9 +289,11 @@ fn the_web_socket_media_go_by_the_proxy_the_environment_names() {
     });
 
     // Secured, by HTTPS_PROXY: secured to the relay itself, by a proxy that is secured too or not.
-    for over in [None, Some(acceptor.clone())] {
+    let relay = answering(NOWHERE, &authority);
+    let near = answering("localhost", &authority);
+    for over in [None, Some(near.clone())] {
         runs(async {
-            let (to, waiting) = meets(Some(acceptor.clone())).await;
+            let (to, waiting) = meets(Some(relay.clone())).await;
             let scheme = if over.is_some() { "https" } else { "http" };
             let (port, heads) = proxy(to, None, over).await;
             let given = format!("{scheme}://localhost:{port}");
@@ -281,19 +301,56 @@ fn the_web_socket_media_go_by_the_proxy_the_environment_names() {
                 ("HTTPS_PROXY", &given),
                 ("HTTP_PROXY", "http://localhost:1"),
             ]);
-            for medium in both("wss://localhost") {
+            for medium in both(&format!("wss://{NOWHERE}")) {
                 let came = met(Arc::clone(&medium), &waiting).await.unwrap();
                 assert_eq!(came, b"to an offer", "{} by {scheme}", medium.name());
             }
             let heads = heads.lock().unwrap();
             assert_eq!(heads.len(), 4);
             assert!(
-                heads[0].starts_with("CONNECT localhost:443 HTTP/1.1\r\n"),
+                heads[0].starts_with(&format!("CONNECT {NOWHERE}:443 HTTP/1.1\r\n")),
                 "{heads:?}"
             );
             assert!(!heads[0].contains("Authorization"), "{heads:?}");
         });
     }
+
+    // Each end is who it is asked for as, and known to somebody trusted: a relay that answers as
+    // the proxy, one nobody knows, and a proxy nobody knows.
+    for (relay, over) in [
+        (near.clone(), None),
+        (answering(NOWHERE, &unknown), None),
+        (relay, Some(answering("localhost", &unknown))),
+    ] {
+        runs(async {
+            let (to, waiting) = meets(Some(relay)).await;
+            let scheme = if over.is_some() { "https" } else { "http" };
+            let (port, _) = proxy(to, None, over).await;
+            set(&[("HTTPS_PROXY", &format!("{scheme}://localhost:{port}"))]);
+            for medium in both(&format!("wss://{NOWHERE}")) {
+                let said = fails(&medium).await;
+                assert!(said.contains("certificate"), "{said}");
+            }
+            assert_eq!(*waiting.lock().unwrap(), 0);
+        });
+    }
+
+    // The certificate nothing can be made of does not take the brokers of mqtt away either.
+    runs(async {
+        let listener = TcpListener::bind(("localhost", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let broker = Mqtt::new(vec![("localhost".to_owned(), port)], true);
+        let asks = tokio::spawn(async move {
+            let seed: SeedFn = Arc::new(|_| [7; 32]);
+            broker
+                .ask([3; 20], b"x".to_vec(), seed, Arc::new(|_| true))
+                .await
+        });
+        let came = tokio::time::timeout(Duration::from_secs(5), listener.accept());
+        let (stream, _) = came.await.expect("a client in time").unwrap();
+        assert!(secured(stream, Some(&near)).await.is_some());
+        asks.abort();
+    });
 
     // ALL_PROXY where the scheme has none of its own, and an empty one is none; no scheme is http.
     runs(async {
@@ -336,30 +393,78 @@ fn the_web_socket_media_go_by_the_proxy_the_environment_names() {
         });
     }
 
-    // One that refuses, is none, or is of a kind not spoken: never gone around, and told of
-    // without what it is asked with.
+    // One that refuses, is none, is of a kind not spoken, or is no URL, be it for a password that
+    // was not escaped: never gone around, and told of without what it is asked with.
+    let refused = "407 Proxy Authentication Required";
     runs(async {
         let (to, waiting) = meets(None).await;
-        let (port, _) = proxy(to, Some("407 Proxy Authentication Required"), None).await;
-        for (given, why) in [
+        let (port, _) = proxy(to, Some(refused), None).await;
+        for (given, whys) in [
             (
-                format!("http://ada:secret@localhost:{port}"),
-                "407 Proxy Authentication Required",
+                &format!("http://ada:secret@localhost:{port}")[..],
+                &[refused][..],
             ),
-            ("http://ada:secret@localhost:1".to_owned(), "localhost:1"),
-            (format!("socks5://ada:secret@localhost:{port}"), "socks5"),
+            ("http://ada:secret@localhost:1", &["localhost:1", "refused"]),
+            ("socks5://ada:secret@localhost:1", &["HTTP_PROXY", "socks5"]),
+            ("http://ada:1#secret@localhost:1", &["HTTP_PROXY"]),
+            ("http://ada:1?secret@localhost:1", &["HTTP_PROXY"]),
+            ("http://ada:1/secret@localhost:1", &["HTTP_PROXY"]),
+            ("ada:1/secret@localhost:1", &["HTTP_PROXY"]),
+            ("ada:x://secret@localhost:1", &["HTTP_PROXY"]),
+            ("http://ada:secret@local host:1", &["HTTP_PROXY"]),
         ] {
-            set(&[("HTTP_PROXY", &given)]);
+            set(&[("HTTP_PROXY", given)]);
             for medium in both(&format!("ws://localhost:{to}")) {
                 let said = fails(&medium).await;
-                assert!(said.contains(why), "{said}");
-                assert!(!said.contains("secret"), "{said}");
+                assert!(whys.iter().all(|why| said.contains(why)), "{given}: {said}");
+                assert!(!said.contains("secret") && !said.contains("ada"), "{said}");
             }
         }
-        assert_eq!(
-            *waiting.lock().unwrap(),
-            0,
-            "none was met going around the proxy"
-        );
+        for name in ["HTTP_PROXY", "NO_PROXY"] {
+            set(&[("HTTP_PROXY", "http://localhost:1")]);
+            let no_text = OsStr::from_bytes(b"http://ada:\xffsecret@localhost:1");
+            // SAFETY: as in `set`: nothing else runs.
+            unsafe { std::env::set_var(name, no_text) };
+            for medium in both(&format!("ws://localhost:{to}")) {
+                let said = fails(&medium).await;
+                assert!(said.contains(name) && !said.contains("secret"), "{said}");
+            }
+        }
+        let met = *waiting.lock().unwrap();
+        assert_eq!(met, 0, "none was met going around the proxy");
+    });
+
+    // Who waits for peers says so, once for all the servers it takes away. A server that is gone
+    // is not worth a word: there are others.
+    assert_eq!(logged(), "", "nothing is said until then");
+    runs(async {
+        let (port, _) = proxy(1, Some(refused), None).await;
+        let waits = async |given: &[(&str, &str)]| {
+            set(given);
+            let before = logged();
+            let mut serving = tokio::task::JoinSet::new();
+            for at in 1..4 {
+                for medium in both(&format!("ws://localhost:{at}")) {
+                    let (answer, seed): (AnswerFn, SeedFn) = (
+                        Arc::new(|_| Box::pin(async { None })),
+                        Arc::new(|_| [7; 32]),
+                    );
+                    serving.spawn(async move { medium.serve([3; 20], answer, seed).await });
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            logged().strip_prefix(&before).unwrap().to_owned()
+        };
+        assert_eq!(waits(&[]).await, "");
+        for (given, why) in [
+            (format!("http://ada:secret@localhost:{port}"), refused),
+            ("http://ada:secret@localhost:1".to_owned(), "refused"),
+            ("socks5://ada:secret@localhost:1".to_owned(), "socks5"),
+        ] {
+            let said = waits(&[("HTTP_PROXY", &given)]).await;
+            assert_eq!(said.lines().count(), 1, "{said}");
+            assert!(said.contains(why) && !said.contains("secret"), "{said}");
+            assert_eq!(waits(&[("HTTP_PROXY", &given)]).await, "", "said once");
+        }
     });
 }

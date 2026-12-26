@@ -21,8 +21,9 @@ use tokio::runtime::Runtime;
 /// Where the listener meets its peers: set for this program alone when it is one.
 const MEETS_IN: &str = "MEETS_IN";
 
-/// A medium of files: an offer lies under the name of its room, and its answer beside it.
-struct Files(PathBuf);
+/// A medium of files: an offer lies under the name of its room, and its answer beside it. It may
+/// have a program told to end once that has answered, before the answer is passed on.
+struct Files(PathBuf, Option<Pid>);
 
 impl Files {
     fn put(&self, name: &str, said: &[u8]) {
@@ -67,6 +68,9 @@ impl Medium for Files {
             if let Ok(said) = std::fs::read(self.0.join(format!("{name}.answer")))
                 && opens(&said)
             {
+                if let Some(program) = self.1 {
+                    kill(program, Signal::SIGTERM).unwrap();
+                }
                 return Ok(said);
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -80,7 +84,7 @@ fn listens() {
     let Some(at) = std::env::var_os(MEETS_IN) else {
         return;
     };
-    let media: Vec<Arc<dyn Medium>> = vec![Arc::new(Files(at.into()))];
+    let media: Vec<Arc<dyn Medium>> = vec![Arc::new(Files(at.into(), None))];
     let ended = Runtime::new()
         .unwrap()
         .block_on(hmz_connector::p2p::listen(media, IceServers::none));
@@ -146,8 +150,12 @@ impl Listener {
         self.at.path().join("meet")
     }
 
+    fn pid(&self) -> Pid {
+        Pid::from_raw(self.child.id().cast_signed())
+    }
+
     fn told(&self, signal: Signal) -> Instant {
-        kill(Pid::from_raw(self.child.id().cast_signed()), signal).unwrap();
+        kill(self.pid(), signal).unwrap();
         Instant::now()
     }
 
@@ -167,7 +175,7 @@ type Peer = BufReader<psk::Secured<hmz_connector::net::p2p::P2pStream>>;
 
 /// A peer whose carrier reaches the daemon and back.
 async fn attached(at: PathBuf, secret: Secret) -> Peer {
-    let media: Vec<Arc<dyn Medium>> = vec![Arc::new(Files(at))];
+    let media: Vec<Arc<dyn Medium>> = vec![Arc::new(Files(at, None))];
     let within = Duration::from_secs(20);
     let channel = dial(secret.clone(), IceServers::none(), Some(media), within)
         .await
@@ -224,4 +232,26 @@ async fn a_peer_that_is_gone_does_not_hold_it() {
     drop(peer);
     assert_eq!(status.code(), Some(0));
     assert!(after < Duration::from_secs(8), "ended after {after:?}");
+}
+
+/// A peer it has answered already is told as well, though its carrier is yet to open.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_peer_just_answered_is_told_too() {
+    let mut listener = Listener::begun();
+    let files = Files(listener.meet(), Some(listener.pid()));
+    let (none, within) = (IceServers::none(), Duration::from_secs(20));
+    let since = Instant::now();
+    let dialed = dial(
+        listener.secret.clone(),
+        none,
+        Some(vec![Arc::new(files)]),
+        within,
+    );
+    let mut channel = dialed.await.unwrap();
+    let mut rest = Vec::new();
+    let read = tokio::time::timeout(Duration::from_secs(5), channel.read_to_end(&mut rest));
+    read.await.expect("the peer is told").unwrap();
+    assert!(rest.is_empty(), "{rest:?}");
+    let (status, _) = listener.ended(since).await;
+    assert_eq!(status.code(), Some(0));
 }

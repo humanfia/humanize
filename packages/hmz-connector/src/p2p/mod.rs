@@ -19,9 +19,9 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 
 use crate::ingress::carry_to_ingress;
-use crate::net::p2p::{IceServers, P2pStream};
+use crate::net::p2p::IceServers;
 use crate::p2p::media::{Medium, default_media};
-use crate::p2p::racing::{ChannelHandler, Serving, refresh_interval};
+use crate::p2p::racing::{ChannelHandler, Opening, Serving, refresh_interval};
 use crate::secrets::SecretsStore;
 use crate::settings;
 
@@ -64,7 +64,7 @@ pub async fn listen(media: Vec<Arc<dyn Medium>>, servers: impl Fn() -> IceServer
     let carriers = Arc::new(Carriers::new(secrets.clone()));
     let handler: ChannelHandler = {
         let carriers = Arc::clone(&carriers);
-        Arc::new(move |stream| carriers.carry(stream))
+        Arc::new(move |opening| carriers.carry(opening))
     };
 
     let mut serving = Serving::new(ice.clone(), Arc::clone(&handler), media.clone());
@@ -104,7 +104,7 @@ pub async fn listen(media: Vec<Arc<dyn Medium>>, servers: impl Fn() -> IceServer
     0
 }
 
-/// The carriers that are open, whichever settings they were opened under.
+/// The carriers that are open or about to be, whichever settings they were opened under.
 struct Carriers {
     secrets: SecretsStore,
     tasks: Mutex<JoinSet<()>>,
@@ -121,12 +121,15 @@ impl Carriers {
     }
 
     /// Carries a peer to the daemon until either ends or `close` is called.
-    fn carry(&self, stream: P2pStream) {
+    fn carry(&self, opening: Opening) {
         let secrets = self.secrets.clone();
         let mut closing = self.closing.subscribe();
         let mut tasks = self.tasks.lock().unwrap();
         while tasks.try_join_next().is_some() {}
         tasks.spawn(async move {
+            // Waited for though it is to be closed at once: before it is open, there is no way
+            // to tell the peer.
+            let Some(stream) = opening.await else { return };
             let closed = stream.closed();
             tokio::select! {
                 biased;
@@ -142,7 +145,7 @@ impl Carriers {
         self.closing.send_replace(true);
         let all = async {
             loop {
-                // Taken out, since one that was just opening may still come.
+                // Taken out, since a peer that was just answered may still come.
                 let mut tasks = std::mem::take(&mut *self.tasks.lock().unwrap());
                 if tasks.is_empty() {
                     return;

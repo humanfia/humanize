@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use tokio::task::JoinSet;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::p2p::dialing::dialed;
+use crate::p2p::dialing::{dialed, dialed_at_last};
 use crate::p2p::media::{AnswerFn, Medium, OpensFn, SeedFn};
 
 pub const TRACKERS: &[&str] = &[
@@ -47,10 +47,7 @@ async fn serve_tracker(url: String, room: [u8; 20], answer: AnswerFn) {
     let info_hash = latin1_20(&room);
     loop {
         let peer_id = latin1_20(&rand::random::<[u8; 20]>());
-        let Ok(ws) = dialed(&url).await else {
-            tokio::time::sleep(Duration::from_secs(5)).await;
-            continue;
-        };
+        let ws = dialed_at_last(&url).await;
         let (mut tx, mut rx) = ws.split();
         let announce = json!({
             "action": "announce",
@@ -220,7 +217,7 @@ impl Medium for WebTorrent {
                     set.abort_all();
                     return Ok(blob);
                 }
-                Ok(Err(e)) => errors.push(e.to_string()),
+                Ok(Err(e)) => errors.push(format!("{e:#}")),
                 Err(e) => errors.push(e.to_string()),
             }
         }

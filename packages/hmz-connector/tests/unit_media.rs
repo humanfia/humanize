@@ -189,10 +189,11 @@ async fn p2p_racing_dial_and_serving_end_to_end_tls_psk() {
     let server_secret = secret.clone();
     let mut serving = Serving::new(
         IceServers::none(),
-        Arc::new(move |stream| {
+        Arc::new(move |opening| {
             let s = server_secret.clone();
             let tx = tx.clone();
             tokio::spawn(async move {
+                let stream = opening.await.unwrap();
                 let (mut tls, dev) = psk::answer(stream, move |id| {
                     s.is(id).then(|| ("peer-1".to_owned(), s.clone()))
                 })
@@ -227,4 +228,40 @@ async fn p2p_racing_dial_and_serving_end_to_end_tls_psk() {
     assert_eq!(&reply, b"world");
     rx.recv().await.unwrap();
     serving.stop_all();
+}
+
+/// Reaches nobody, as by a proxy that refuses, or asks for ever.
+struct Deaf(Option<&'static str>);
+
+#[async_trait]
+impl Medium for Deaf {
+    fn name(&self) -> &'static str {
+        "deaf"
+    }
+
+    async fn serve(&self, _room: [u8; 20], _answer: AnswerFn, _seed: SeedFn) {}
+
+    async fn ask(
+        &self,
+        _room: [u8; 20],
+        _offer: Vec<u8>,
+        _seed: SeedFn,
+        _opens: OpensFn,
+    ) -> anyhow::Result<Vec<u8>> {
+        match self.0 {
+            Some(why) => Err(anyhow::anyhow!(why).context("no way")),
+            None => std::future::pending().await,
+        }
+    }
+}
+
+/// One medium that goes on asking does not hide what is wrong with another.
+#[tokio::test]
+async fn a_dial_that_times_out_says_what_became_of_each_medium() {
+    let media: Vec<Arc<dyn Medium>> = vec![Arc::new(Deaf(Some("refused"))), Arc::new(Deaf(None))];
+    let within = Duration::from_secs(2);
+    let dialed = dial(Secret::generate(), IceServers::none(), Some(media), within).await;
+    let said = dialed.err().unwrap().to_string();
+    assert!(said.contains("Timed out"), "{said}");
+    assert!(said.contains("deaf: no way: refused"), "{said}");
 }
