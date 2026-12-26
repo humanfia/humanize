@@ -365,7 +365,7 @@ fn req_daemon_001_the_sessions_of_every_harness_are_one_list() {
     ] {
         let package = tmp.join(id);
         std::fs::create_dir(&package).unwrap();
-        for file in ["base.py", "harness_driver.py", "hmz.toml"] {
+        for file in ["base.py", "harness_driver.py", "hmz.toml", "host.py"] {
             let said = std::fs::read_to_string(tmp.join("talker").join(file)).unwrap();
             let mut said = said
                 .replace("\"tlk\"", &format!("\"{id}-alias\""))
