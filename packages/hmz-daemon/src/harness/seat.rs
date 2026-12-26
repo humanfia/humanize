@@ -154,10 +154,12 @@ pub(super) fn session_error(why: impl Into<String>) -> Failure {
     Failure::new(ErrorKind::SessionError.as_str(), why)
 }
 
-/// Whether a driver turned down a conversation it was to carry on, rather than failed at it.
-fn refuses(why: &Failure) -> bool {
-    let kinds = [ErrorKind::SessionError, ErrorKind::UnsupportedOperation];
-    kinds.iter().any(|one| one.as_str() == why.kind)
+/// Whether a driver turned down a conversation it was to carry on, rather than failed at it. One it
+/// `regains` is there all the same where its harness cannot be used so, as with a hook hung since
+/// that would gate its tools on another machine.
+fn refuses(why: &Failure, regains: bool) -> bool {
+    why.kind == ErrorKind::SessionError.as_str()
+        || !regains && why.kind == ErrorKind::UnsupportedOperation.as_str()
 }
 
 /// What a turn its driver sent nobody failed with, where that is for the conversation its session
@@ -564,7 +566,7 @@ impl Seat {
         if let Err(why) = opened {
             driving.unroutes(&live.id);
             let mut why = by_role(talk, why);
-            if asked.carry_on.is_some() && refuses(&why) {
+            if asked.carry_on.is_some() && refuses(&why, live.regains) {
                 why.lost = Some(Box::new(Lost {
                     why: why.message.clone(),
                     ..Lost::default()
