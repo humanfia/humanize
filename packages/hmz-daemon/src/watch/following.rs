@@ -9,8 +9,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::bill::{Bill, Kinds, Pricing};
 use super::graph::Graph;
-use super::said::{lasting, money, tallied, tenths};
+use super::said::{lasting, tallied, tenths};
 use super::tally::{Seen, Tally};
+use crate::seam::money::spelled;
 use crate::seam::run::mono;
 use crate::session::lock;
 use crate::trace::drivers::Logs;
@@ -123,6 +124,9 @@ impl Following {
             loop {
                 let over = tokio::time::timeout(EVERY, counting.over.cancelled()).await;
                 // Once more as it ends, for what the last turn wrote on its way out.
+                if over.is_ok() {
+                    tally.asks_again();
+                }
                 tally.reads(&*logs, &counting.bill, mono).await;
                 if over.is_ok() {
                     return;
@@ -223,7 +227,7 @@ impl Following {
         let spent = spending.iter().map(|one| {
             json!({
                 "model": one.model, "tokens": one.tokens, "rate": tenths(one.rate),
-                "dollars": one.dollars, "money": one.dollars.map_or(String::new(), money),
+                "dollars": one.dollars.map(finite), "money": one.dollars.map_or(String::new(), |one| spelled(one, true)),
                 "kinds": one.kinds,
             })
         });
@@ -240,16 +244,19 @@ impl Following {
         }))
     }
 
-    /// Hands on the figures as they change, at most once a second, until `sends` answers false.
-    pub async fn tells(&self, sends: impl Fn(Value) -> bool) {
+    /// Hands `sends` the figures where they have changed, once a second, until it answers that
+    /// nobody is told them any more.
+    pub async fn tells(&self, sends: impl Fn(Option<Value>) -> bool) {
         let mut last = None;
         loop {
-            let figures = self.figures(mono());
-            if figures.is_some() && figures != last {
+            let figures = self
+                .figures(mono())
+                .filter(|one| last.as_ref() != Some(one));
+            if figures.is_some() {
                 last.clone_from(&figures);
-                if !figures.is_some_and(&sends) {
-                    return;
-                }
+            }
+            if !sends(figures) {
+                return;
             }
             tokio::time::sleep(EVERY).await;
         }
@@ -261,6 +268,15 @@ impl Drop for Following {
         for (_, one) in lock(&self.state).going.drain() {
             one.over.cancel();
         }
+    }
+}
+
+/// A sum of money as every message says one.
+fn finite(dollars: f64) -> Value {
+    if dollars.is_finite() {
+        json!(dollars)
+    } else {
+        json!("Infinity")
     }
 }
 

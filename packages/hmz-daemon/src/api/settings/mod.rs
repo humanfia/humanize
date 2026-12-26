@@ -14,6 +14,7 @@ use super::{Ask, DaemonApp};
 use crate::rpc::{RpcError, RpcResult};
 use crate::store::backups;
 use crate::store::settings::{self, table, update_settings};
+use crate::watch::notices::preferences;
 
 methods! {
     "settings.get" => get,
@@ -21,8 +22,6 @@ methods! {
     "settings.forget" => forget,
 }
 
-/// Every kind of notice there is.
-const KINDS: [&str; 5] = ["done", "failed", "stopped", "asked", "listening"];
 /// Which side of its theme the terminal interface draws, and the languages it speaks.
 const APPEARANCES: [&str; 4] = ["auto", "light", "dark", "terminal"];
 const LANGUAGES: [&str; 3] = ["en", "zh-Hans", "zh-Hant"];
@@ -247,16 +246,6 @@ fn listening(held: &Value) -> Vec<&str> {
 fn ice_servers(held: &Value) -> Vec<Map<String, Value>> {
     let all = held["ice_servers"].as_array().into_iter().flatten();
     all.filter_map(|one| one.as_object().cloned()).collect()
-}
-
-/// Which notifications are wanted: every one, where the settings are silent.
-fn preferences(held: &Value) -> Value {
-    let wanted = &held["notifications"];
-    let on = |one: &Value| *one != Value::Bool(false);
-    let kinds = KINDS
-        .iter()
-        .map(|kind| ((*kind).to_owned(), json!(on(&wanted["kinds"][kind]))));
-    json!({ "kinds": kinds.collect::<Map<_, _>>(), "system": on(&wanted["system"]) })
 }
 
 /// How the terminal interface looks, each as it is where nothing there is kept of it.
