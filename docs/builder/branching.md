@@ -156,24 +156,28 @@ with tree:
 
 ## Test a branching flow
 
-A fake agent records the parent of each forked session. `FakeAgentDriver` forks like its target harness; pass `forks=False` to simulate a harness that cannot fork. See [Test a flow](testing.md).
+Run the flow under a tight budget, and count the sessions that opened: the reading, and one for each way.
 
 ```python
 # tests/test_two_ways.py
-import asyncio
-
-from hmz.sdk import fakes
+from hmz.sdk import Hmz
 
 
-def test_both_ways_carry_the_reading() -> None:
-    coder = fakes.FakeAgentDriver()
-    asyncio.run(fakes.run_fake("@local/two_ways", "Add a discount", agents={"coder": coder}))
+def test_both_ways_are_forks_of_one_reading() -> None:
+    run = Hmz().run(
+        "@local/two_ways",
+        "Add a discount code to checkout",
+        agents={"coder": "claude/claude-haiku-4-5"},
+        budget={"output_tokens": 20000, "duration": 600},
+    )
+    opened: list[str] = []
+    run.opened(lambda role, session: opened.append(role))
 
-    reading, *branches = coder.sessions
-    assert [branch.forked_from for branch in branches] == [reading, reading]
-    assert len(reading.prompts) == 1  # the parent took no further turn
-    assert all(branch.prompts[0] == reading.prompts[0] for branch in branches)
+    assert len(run.run()) == 2
+    assert opened == ["coder"] * 3
 ```
+
+This starts a real agent. To test what a flow does where `fork` is refused, put that part in a function of its own, and call it with a stand-in whose turn raises `UnsupportedOperation`. See [Test a flow](testing.md).
 
 ## Good to know
 
