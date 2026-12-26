@@ -14,6 +14,7 @@ import contextlib
 import contextvars
 import itertools
 import json
+import select
 import socket
 import threading
 from dataclasses import dataclass
@@ -79,6 +80,16 @@ class _Connection:
         except OSError:
             return False
         return False
+
+    def left(self) -> None:
+        """Waits, on any thread, until the other side has ended it."""
+        with (
+            self._socket.dup() as held
+        ):  # Its number is not another's once this is closed.
+            watch = select.poll()
+            # A hang-up is told of without being asked for, and is all some systems tell of.
+            watch.register(held, getattr(select, "POLLRDHUP", 0))
+            watch.poll()
 
     def asks(self, ask: _Ask) -> dict[str, Any]:
         try:
@@ -156,11 +167,13 @@ class _Holding(Shape):
 class Daemon:
     """The daemon, as the process of a flow reaches it."""
 
-    def __init__(self, callback: str) -> None:
+    def __init__(self, callback: str, gone: Callable[[], None] | None = None) -> None:
         """Holds where it is.
 
         Args:
           callback: `<token>:<socket>`, as `HMZ_FLOW_CALLBACK` has it.
+          gone: Called on a thread of its own once the daemon has ended the connection its calls
+            come over, whatever the other threads are at.
 
         Raises:
           ValueError: It is not written so.
@@ -174,6 +187,7 @@ class Daemon:
         self._idle: list[_Connection] = []
         self._closed = False
         self._taking: _Connection | None = None
+        self._gone = gone
         self._loosening: set[asyncio.Task[None]] = set()
 
     # ------------------------------------------------------------------ the calls of a flow
@@ -278,7 +292,15 @@ class Daemon:
           LostError: The connection ended, and the daemon with it.
         """
         if self._taking is None:
-            self._taking = self._connected()
+            taking = self._taking = self._connected()
+            if (gone := self._gone) is not None:
+
+                def watches() -> None:
+                    with contextlib.suppress(OSError):  # Closed here first.
+                        taking.left()
+                    gone()
+
+                threading.Thread(target=watches, name="hmz-daemon", daemon=True).start()
         id_ = next(self._ids)
         params = {"protocol": "1", "wait": wait}
         line = _line({"id": id_, "method": "worker.take", "params": params})
