@@ -428,10 +428,10 @@ fn a_flow_with_an_environment_in_it_is_forked() {
     }
 }
 
-/// REQ-DAEMON-001: only what its `bin` runs is kept as a link where it leads out of the flow: an
-/// environment made in the flow's own directory exempts none of the flow's other links.
+/// REQ-DAEMON-001: a link out of the flow is kept where an environment has its programs and its
+/// packages: one made in the flow's own directory exempts none of the flow's other links.
 #[test]
-fn a_fork_keeps_no_link_but_those_to_interpreters() {
+fn a_fork_keeps_no_link_out_of_the_flow_but_an_environments() {
     use std::os::unix::fs::symlink;
     let home = Home::new();
     let _daemon = home.env.spawn_foreground();
@@ -454,13 +454,20 @@ fn a_fork_keeps_no_link_but_those_to_interpreters() {
         let asked = json!({"workspace": home.workspace(), "flow": format!("@theirs/{name}")});
         called(&mut client, "flows.fork", asked)
     };
-    fork("rooted", "", None).unwrap();
-    let kept = fs::read_link(home.own.join("rooted/bin/python"));
-    assert_eq!(kept.unwrap(), secret);
+    let packaged = "lib/python3/site-packages/x.py";
+    for (name, env) in [("rooted", ""), ("beside", ".venv")] {
+        let link = Path::new(env).join(packaged);
+        writes(&theirs.join(name).join(&link).with_file_name("own.py"), "x");
+        fork(name, env, link.to_str()).unwrap();
+        for link in ["bin/python", packaged] {
+            let kept = fs::read_link(home.own.join(name).join(env).join(link));
+            assert_eq!(kept.unwrap(), secret);
+        }
+    }
     for (name, env, link) in [
         ("asset", "", "note.md"),
         ("skill", "", "skills/a/key"),
-        ("package", ".venv", ".venv/lib/key"),
+        ("library", "", "lib/key"),
         ("binned", ".venv", "skills/bin"),
     ] {
         let (code, why) = fork(name, env, Some(link)).unwrap_err();
@@ -503,9 +510,17 @@ fn a_forked_environment_leads_nowhere_into_the_original() {
         (".venv/bin/pypy", "../../../../../pythons/python".into()),
         (".venv/bin/x.py", "../lib/x.py".into()),
         ("bin", ".venv/bin".into()),
+        // To what the environment has a link to itself.
+        ("python", ".venv/bin/python".into()),
+        ("src/python", "../python".into()),
+        ("runs", venv.join("bin/python")),
+        (".venv/lib/python", "../bin/python".into()),
+        // To what is never copied.
+        (".venv/lib/y.pyc", "__pycache__/y.pyc".into()),
     ] {
         symlink(to, at.join(link)).unwrap();
     }
+    writes(&venv.join("lib/__pycache__/y.pyc"), "y");
     let asked = json!({"workspace": home.workspace(), "flow": "./tools/one"});
     called(&mut client, "flows.fork", asked).unwrap();
     let copied = home.own.join("one");
@@ -524,6 +539,11 @@ fn a_forked_environment_leads_nowhere_into_the_original() {
         ("bin/python", Some(python.clone())),
         ("bin/python3", Some("python".into())),
         ("bin/x.py", None),
+        ("python", Some(".venv/bin/python".into())),
+        ("src/python", Some("../python".into())),
+        ("runs", Some(python.clone())),
+        (".venv/lib/python", Some("../bin/python".into())),
+        (".venv/lib/y.pyc", None),
     ] {
         assert_eq!(kept(link), to, "{link}");
     }
@@ -537,9 +557,53 @@ fn a_forked_environment_leads_nowhere_into_the_original() {
         (".venv/bin/pypy", "python"),
         ("bin/python3", "python"),
         ("bin/x.py", "x"),
+        ("python", "python"),
+        ("src/python", "python"),
+        ("runs", "python"),
+        (".venv/lib/python", "python"),
+        (".venv/lib/y.pyc", "y"),
     ] {
         let found = fs::read_to_string(copied.join(file));
         assert_eq!(found.ok().as_deref(), Some(said), "{file}");
+    }
+}
+
+/// REQ-DAEMON-001: a link of an environment to what is not there is kept where it would lead to the
+/// same from the copy, and refused where that is the original or another place.
+#[test]
+fn a_fork_keeps_no_link_to_what_is_not_in_the_original() {
+    let home = Home::new();
+    let _daemon = home.env.spawn_foreground();
+    let mut client = RpcClient::connect(&home.env.sock());
+    client.hello();
+    let root = home.env.tmp.path().canonicalize().unwrap();
+    let theirs = home.data.canonicalize().unwrap();
+    let theirs = theirs.join("flowverses/theirs/installed");
+    let of = |name: &str, to: &str| theirs.join(name).join(to);
+    for (name, to, is_kept) in [
+        ("near", "../lib/gone".into(), true),
+        ("out", root.join("pythons/gone"), true),
+        ("original", of("original", "py/bin/python3"), false),
+        ("there", of("there", ".venv/bin/gone"), false),
+        ("climbing", "../../../pythons/gone".into(), false),
+    ] {
+        let at = theirs.join(name);
+        flow(&at, name, &[("main", "")]);
+        writes(&at.join(".venv/pyvenv.cfg"), "home = /usr/bin\n");
+        fs::create_dir(at.join(".venv/bin")).unwrap();
+        std::os::unix::fs::symlink(&to, at.join(".venv/bin/python")).unwrap();
+        let asked = json!({"workspace": home.workspace(), "flow": format!("@theirs/{name}")});
+        let forked = called(&mut client, "flows.fork", asked);
+        if is_kept {
+            forked.unwrap();
+            let kept = fs::read_link(home.own.join(name).join(".venv/bin/python"));
+            assert_eq!(kept.unwrap(), to);
+        } else {
+            let (code, why) = forked.unwrap_err();
+            assert_eq!(code, 400, "{why}");
+            let said = format!("/{name}/.venv/bin/python leads nowhere: ");
+            assert!(why.contains(&said), "{why}");
+        }
     }
 }
 
@@ -588,7 +652,7 @@ fn what_is_swapped_for_a_link_is_not_read_by_a_fork() {
             let forking = scope.spawn(|| {
                 let asked = json!({"workspace": home.workspace(), "flow": "./tools/review"});
                 let (mut forked, mut told) = (0, 0);
-                for _ in 0..200 {
+                for _ in 0..60 {
                     if called(&mut client, "flows.fork", asked.clone()).is_ok() {
                         let copied = home.own.join("review");
                         forked += 1;

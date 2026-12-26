@@ -9,6 +9,7 @@ use std::os::unix::fs::symlink;
 use std::path::{Component, Path, PathBuf};
 
 use nix::dir::Dir;
+use nix::errno::Errno;
 use nix::fcntl::{AtFlags, OFlag, openat, readlinkat};
 use nix::sys::stat::{FileStat, Mode, SFlag, fstat, fstatat};
 
@@ -132,7 +133,7 @@ impl From {
             let Some(above) = above else { return false };
             at = above;
         }
-        names.all(|one| matches!(one, Component::Normal(_) | Component::CurDir))
+        !is_left(text) && names.all(|one| matches!(one, Component::Normal(_) | Component::CurDir))
     }
 }
 
@@ -141,6 +142,9 @@ const OPENED: OFlag = OFlag::O_RDONLY
     .union(OFlag::O_NOFOLLOW)
     .union(OFlag::O_NONBLOCK)
     .union(OFlag::O_CLOEXEC);
+
+/// What a flow may hold.
+const HELD: [SFlag; 3] = [SFlag::S_IFLNK, SFlag::S_IFDIR, SFlag::S_IFREG];
 
 const OTHER: &str = "is neither a file nor a directory";
 
@@ -156,8 +160,8 @@ impl Copying<'_> {
     }
 
     /// Copies files and directories, each link within the flow as what it leads to. One that
-    /// leads out of the flow is refused: what is there is not the flow's to hand on. Those a
-    /// virtual environment needs are links in the copy too, as [`Copying::kept`] has them.
+    /// leads out of the flow is refused: what is there is not the flow's to hand on. Those of a
+    /// virtual environment stay links in the copy where [`Copying::kept`] says so.
     fn directory(
         &self,
         at: OwnedFd,
@@ -187,9 +191,14 @@ impl Copying<'_> {
             let refused = |why: &str| io::Error::other(format!("{} {why}", shown.display()));
             let mut real = from.real.join(name);
             let (mut whole, mut venv) = (from.whole.clone(), from.venv.clone());
-            let opened = match kind(&listed, name)? {
-                SFlag::S_IFLNK => {
-                    let text = PathBuf::from(readlinkat(&listed, name)?);
+            let unread = |why: Errno| refused(&format!("could not be read: {why}"));
+            if !HELD.contains(&kind(&listed, name).map_err(unread)?) {
+                return Err(refused(OTHER));
+            }
+            // What is a link is told by opening it, so that nothing comes between the two.
+            let opened = match openat(&listed, name, OPENED, Mode::empty()) {
+                Err(Errno::ELOOP) => {
+                    let text = PathBuf::from(readlinkat(&listed, name).map_err(unread)?);
                     let led = fs::canonicalize(&real);
                     if let Some(text) = self.kept(&from, &text, led.as_deref().ok()) {
                         symlink(text, target)?;
@@ -204,14 +213,13 @@ impl Copying<'_> {
                         at
                     })
                 }
-                SFlag::S_IFDIR | SFlag::S_IFREG => openat(&listed, name, OPENED, Mode::empty()),
-                _ => return Err(refused(OTHER)),
+                opened => opened,
             };
             // A flow whose directory is what the copy is made in does not hold the copy.
             if real == self.held {
                 continue;
             }
-            let at = opened.map_err(|why| refused(&format!("could not be read: {why}")))?;
+            let at = opened.map_err(unread)?;
             match kind_of(&fstat(&at)?) {
                 SFlag::S_IFDIR => {
                     let from = From {
@@ -230,40 +238,90 @@ impl Copying<'_> {
         fs::set_permissions(to, allowed)
     }
 
-    /// What a link of `text`, which leads to `led`, says in the copy where it stays a link. In a
-    /// virtual environment that is one that leads to the same in the copy; and in its `bin`, one
-    /// to an interpreter out of the flow, or to nothing.
+    /// What a link of `text`, which leads to `led`, says in the copy where it stays a link: in an
+    /// environment one that leads to the same in the copy, and one out of the flow where
+    /// [`Copying::is_linked`] or where it leads to such a one. Nothing out of the flow is read.
     fn kept(&self, from: &From, text: &Path, led: Option<&Path>) -> Option<PathBuf> {
-        let venv = from.venv.as_ref()?;
-        let is_within = |at: &Path| at.starts_with(self.root);
         let alike = from.alike(text);
-        if led.is_some_and(is_within) {
-            return alike.then(|| text.to_owned());
+        if let Some(within) = led.and_then(|at| at.strip_prefix(self.root).ok()) {
+            let same = from.venv.is_some() && alike && !is_left(within);
+            return same.then(|| text.to_owned());
         }
-        if from.real != venv.join("bin") {
+        let linked = self.is_linked(&from.real, from.venv.as_deref());
+        if !linked && (led.is_none() || !self.is_led_out(from, text)) {
             return None;
         }
         // One that leads out by way of the flow would go by way of the original.
-        let above = text.parent().and_then(|at| fs::canonicalize(at).ok());
-        let is_out = text.is_absolute() && !above.is_some_and(|at| is_within(&at));
-        let led = led.filter(|_| !alike && !is_out);
-        Some(led.unwrap_or(text).to_owned())
+        let mut ways = text.ancestors().skip(1);
+        let by_way = |at: &Path| fs::canonicalize(at).is_ok_and(|at| at.starts_with(self.root));
+        if alike || text.is_absolute() && !ways.any(by_way) {
+            return Some(text.to_owned());
+        }
+        led.map(ToOwned::to_owned)
+    }
+
+    /// Whether links out of the flow are an environment's own in a directory: anywhere in one,
+    /// but among its programs and packages alone where it is the flow's directory too.
+    fn is_linked(&self, at: &Path, venv: Option<&Path>) -> bool {
+        let Some(venv) = venv else { return false };
+        let Ok(within) = at.strip_prefix(venv) else {
+            return false;
+        };
+        let packages = || within.iter().any(|name| name == "site-packages");
+        venv != self.root
+            || within.starts_with("bin")
+            || (within.starts_with("lib") || within.starts_with("lib64")) && packages()
+    }
+
+    /// Whether a link leads, through others of the flow's, to one out of it that is an
+    /// environment's own.
+    fn is_led_out(&self, from: &From, text: &Path) -> bool {
+        let mut at = from.real.join(text);
+        // As many as the system follows.
+        for _ in 0..40 {
+            let (Some(above), Some(name)) = (at.parent(), at.file_name()) else {
+                return false;
+            };
+            let Ok(above) = fs::canonicalize(above) else {
+                return false;
+            };
+            let Ok(within) = above.strip_prefix(self.root) else {
+                return false;
+            };
+            let venv = self.opened(within).ok().and_then(|(_, venv)| venv);
+            if self.is_linked(&above, venv.as_deref()) {
+                return true;
+            }
+            let Ok(text) = fs::read_link(above.join(name)) else {
+                return false;
+            };
+            at = above.join(text);
+        }
+        false
     }
 
     /// Opens what is at a path within the flow, none of its names a link by now, and says which
-    /// virtual environment it is in.
+    /// virtual environment it is, or is in.
     fn opened(&self, within: &Path) -> nix::Result<(OwnedFd, Option<PathBuf>)> {
         let mut at = openat(&self.top, ".", OPENED, Mode::empty())?;
-        let (mut real, mut venv) = (self.root.to_owned(), None);
+        let mut real = self.root.to_owned();
+        let mut venv = is_venv(&at).then(|| real.clone());
         for name in within {
+            at = openat(&at, name, OPENED, Mode::empty())?;
+            real.push(name);
             if is_venv(&at) {
                 venv = Some(real.clone());
             }
-            at = openat(&at, name, OPENED, Mode::empty())?;
-            real.push(name);
         }
         Ok((at, venv))
     }
+}
+
+/// Whether a path in a flow is of what no copy of it has.
+fn is_left(within: &Path) -> bool {
+    within
+        .iter()
+        .any(|name| LEFT.iter().any(|left| name == *left))
 }
 
 /// Whether a directory is a virtual environment: it has a file of its own that says so.
@@ -297,4 +355,63 @@ fn is_earlier_home(project: &Path) -> bool {
             || HOME
                 .iter()
                 .any(|one| fs::symlink_metadata(default.join(one)).is_ok()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A flow with a file at `deep/er/note`, one beside it that says something else, and a
+    /// directory to copy to.
+    fn flow() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let kept = tempfile::tempdir().unwrap();
+        let root = kept.path().canonicalize().unwrap();
+        for (at, said) in [("flow/deep/er", "how"), ("secrets/er", "secret")] {
+            fs::create_dir_all(root.join(at)).unwrap();
+            fs::write(root.join(at).join("note"), said).unwrap();
+        }
+        fs::create_dir(root.join("mine")).unwrap();
+        (kept, root.join("flow"), root.join("secrets"))
+    }
+
+    fn swapped(at: &Path, to: &Path) {
+        fs::rename(at, at.with_extension("away")).unwrap();
+        symlink(to, at).unwrap();
+    }
+
+    /// REQ-DAEMON-001: whichever name on the way to where a link of a flow leads is a link by the
+    /// time it is opened, it is not read through.
+    #[test]
+    fn a_way_that_turned_into_a_link_is_not_taken() {
+        for name in ["deep", "deep/er", "deep/er/note"] {
+            let (_kept, root, secrets) = flow();
+            let top = entered(&root).unwrap();
+            let copying = Copying {
+                root: &root,
+                top,
+                held: root.join("held"),
+            };
+            let note = Path::new("deep/er/note");
+            assert!(copying.opened(note).is_ok());
+            let to = secrets.join(Path::new(name).strip_prefix("deep").unwrap());
+            swapped(&root.join(name), &to);
+            assert_eq!(fs::read_to_string(root.join(note)).unwrap(), "secret");
+            assert!(copying.opened(note).is_err(), "{name}");
+        }
+    }
+
+    /// REQ-DAEMON-001: a flow is copied from the directory it was found at, whatever is in its
+    /// place by then, and none is entered through a link.
+    #[test]
+    fn a_flow_that_turned_into_a_link_is_not_followed() {
+        let (_kept, root, secrets) = flow();
+        let top = entered(&root).unwrap();
+        swapped(&root, &secrets);
+        let mine = root.with_file_name("mine");
+        let at = mine.join("one");
+        copied((&root, top), &mine, "one", &at).unwrap();
+        assert_eq!(fs::read_to_string(at.join("deep/er/note")).unwrap(), "how");
+        assert!(!at.join("er").exists());
+        assert!(entered(&root).is_err() && entered(&root.join("er")).is_err());
+    }
 }
