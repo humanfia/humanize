@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::sync::Notify;
 
-use super::bench::{Bench, Wire, agent};
+use super::bench::{Bench, Wire, agent, runs_out};
 use super::calls::begins;
 use crate::seam::fake::{FakeAgent, Takes};
 use crate::session::lock;
@@ -64,7 +64,7 @@ async fn a_graceful_deadline_is_told_after_the_answer_it_waited_for() {
             while agents.asked().len() <= round {
                 tokio::time::sleep(Duration::from_millis(1)).await;
             }
-            clock.passes(Duration::from_secs(61));
+            runs_out(&clock, 60).await;
             let word = json!({
                 "agent": agent, "session": session, "prompt": "enough", "queued": false,
             });
@@ -151,7 +151,7 @@ async fn a_long_answer_is_read_before_its_deadline_cancels_the_call() {
                 while agents.asked().len() <= round {
                     tokio::time::sleep(Duration::from_millis(1)).await;
                 }
-                clock.passes(Duration::from_secs(61));
+                runs_out(&clock, 60).await;
                 wire.call("agent.steer", word).await.unwrap();
             };
             let read = tokio::select! {

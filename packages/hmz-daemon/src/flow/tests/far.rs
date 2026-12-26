@@ -198,9 +198,9 @@ async fn a_worker_whose_machine_hangs_is_given_up() {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     running.stop();
-    for seconds in [21, 31, 31] {
+    for seconds in [20, 30, 30] {
         assert!(!ran.is_finished());
-        bench.passes(seconds).await;
+        bench.runs_out(seconds).await;
     }
     let how = tokio::time::timeout(Duration::from_secs(20), ran).await;
     let how = how.unwrap().unwrap().unwrap();
