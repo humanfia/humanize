@@ -261,6 +261,23 @@ return [box.cpu_count, plain.gpu_count, unknown]
         assert "provider" in unknown[4]
 
 
+def test_a_driver_a_role_does_not_name_is_not_said_to_be_none(tmp_path: Path) -> None:
+    """REQ-FLOW-013: what fills it is another matter, and not one the worker is told."""
+    at = package(
+        tmp_path / "demo",
+        """
+class Envs(EnvCollection):
+    box: SshEnv
+    plain: Env
+@flow
+async def main(task, *, agents: AgentCollection, envs: Envs, params: FlowParams):
+    return [str(envs["box"].driver), hasattr(envs["plain"], "driver")]
+""",
+    )
+    envs = {one: GIVEN["envs"][one] for one in ("box", "plain")}
+    assert value(at, tmp_path / "home", envs=envs) == ["ssh", False]
+
+
 def test_an_amount_a_role_asks_none_of_is_none(tmp_path: Path) -> None:
     """REQ-FLOW-013: a mixin declared as it is has the attribute, whatever its amount."""
     at = package(

@@ -812,6 +812,18 @@ def test_a_pool_for_one_driver_cannot_hold_anothers_environments() -> None:
         pool_roles(BadPools, HERE, {})
 
 
+class Unpooled(EnvPoolCollection):
+    one: Boxed
+
+
+def test_a_pool_role_that_is_an_environment_is_no_pool() -> None:
+    """REQ-FLOW-013."""
+    with pytest.raises(
+        FlowDefinitionError, match=r"Unpooled\.one: .*Boxed.* is not an EnvPool"
+    ):
+        pool_roles(Unpooled, HERE, {})
+
+
 class SeqCoder(Agent, GoalCommandAgentMixin): ...
 
 
