@@ -4,7 +4,6 @@
 mod common;
 
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -397,8 +396,8 @@ fn req_daemon_020_a_client_that_stops_reading() {
     let home = Home::new();
     let tag: Arc<Mutex<Vec<Value>>> = Arc::default();
     let tags = tag.clone();
-    let _runner = Played::dials(
-        &home,
+    let runner = Played::dials(
+        &home.env,
         "runner",
         hello(&home.env, "", json!({})),
         Box::new(move |played, method, params| {
@@ -408,7 +407,7 @@ fn req_daemon_020_a_client_that_stops_reading() {
                     &params["tag"],
                     json!({"type": "live", "seq": 0, "elided": 0}),
                 );
-                return Some(json!({"client": params["name"]}));
+                return Some(json!({"client": params["tag"]}));
             }
             Some(json!({}))
         }),
@@ -423,7 +422,7 @@ fn req_daemon_020_a_client_that_stops_reading() {
     for seq in 1..=80 {
         for tag in &tags {
             let said = json!({"type": "printed", "seq": seq, "text": text});
-            _runner.tells(tag, said);
+            runner.tells(tag, said);
         }
         // As fast as it is read by the one that does.
         let said = until(&mut reads, &sub, is("printed"));
@@ -433,6 +432,12 @@ fn req_daemon_020_a_client_that_stops_reading() {
     let gone = said.last().unwrap();
     assert_eq!(gone["why"], json!("too far behind; attach again"));
     assert!(said.len() < 80, "{}", said.len());
+    // Its host lets go of it, and of it alone, once.
+    waits("its being let go of", || {
+        runner.was_asked("detach").is_some()
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(runner.every("detach"), [json!({"client": tags[0]})]);
     // Its answers still arrive, and it attaches again.
     idles.does("epic.attach", at);
     refused(
@@ -929,7 +934,7 @@ fn req_daemon_019_figures_are_told_who_asked() {
     let tags: Arc<Mutex<Vec<Value>>> = Arc::default();
     let kept = tags.clone();
     let runner = Played::dials(
-        &home,
+        &home.env,
         "runner",
         hello(&home.env, "", json!({})),
         Box::new(move |played, method, params| {
@@ -939,7 +944,7 @@ fn req_daemon_019_figures_are_told_who_asked() {
                     &params["tag"],
                     json!({"type": "live", "seq": 0, "elided": 0}),
                 );
-                return Some(json!({"client": params["name"]}));
+                return Some(json!({"client": params["tag"]}));
             }
             Some(json!({}))
         }),
@@ -1024,7 +1029,7 @@ fn figured(prices: Value, rows: &[Value], models: usize) -> Value {
     let tags: Arc<Mutex<Vec<Value>>> = Arc::default();
     let tagged = tags.clone();
     let runner = Played::dials(
-        &home,
+        &home.env,
         "runner",
         hello(&home.env, "", json!({})),
         Box::new(move |played, method, params| {
@@ -1032,7 +1037,7 @@ fn figured(prices: Value, rows: &[Value], models: usize) -> Value {
                 tagged.lock().unwrap().push(params["tag"].clone());
                 let live = json!({"type": "live", "seq": 0, "elided": 0});
                 played.tells(&params["tag"], live);
-                return Some(json!({"client": params["name"]}));
+                return Some(json!({"client": params["tag"]}));
             }
             Some(json!({}))
         }),
