@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use written::{Home, Written};
 
 const ONE: &str = "20260102T000000.000Z-aaaaaa";
+const TWO: &str = "20260103T000000.000Z-bbbbbb";
 const SECRET: &str = "correct horse battery";
 
 fn git(at: &Path, asked: &[&str]) -> String {
@@ -63,14 +64,37 @@ fn backed(epic: &Written, many: usize) -> Vec<Value> {
 fn a_backup_needs_a_target() {
     let home = Home::new();
     home.epic(ONE);
+    // Started with a target that has been removed since.
+    home.epic_of(TWO, json!({"backup": ["own"]}));
     let home = home.started();
     let mut client = home.client();
-    let refused = client.call("runs.backup", json!({"name": ONE}));
-    assert_eq!(refused["error"]["code"], 409);
-    let refused = client.call("runs.backup", json!({"name": ONE, "to": ["nowhere"]}));
-    assert_eq!(refused["error"]["code"], 400);
+    let why = "There is no backup target: add one in Settings.";
+    for asked in [
+        json!({"name": ONE}),
+        json!({"name": TWO}),
+        json!({"name": ONE, "to": ["nowhere"]}),
+    ] {
+        let refused = client.call("runs.backup", asked.clone());
+        let refused = &refused["error"];
+        assert_eq!(
+            (&refused["code"], &refused["message"]),
+            (&json!(409), &json!(why)),
+            "{asked}"
+        );
+    }
     let refused = client.call("backups.epics", json!({"target": "nowhere"}));
     assert_eq!(refused["error"]["code"], 400);
+
+    home.settings(&target("other", &repository(&home, "other.git")));
+    for (asked, unknown) in [
+        (json!({"name": TWO}), "own"),
+        (json!({"name": ONE, "to": ["nowhere"]}), "nowhere"),
+    ] {
+        let refused = client.call("runs.backup", asked);
+        assert_eq!(refused["error"]["code"], 400, "{refused}");
+        let why = refused["error"]["message"].as_str().unwrap();
+        assert!(why.contains(unknown), "{why}");
+    }
 }
 
 /// REQ-DAEMON-037: an epic is pushed as its bundle holds it, struck, without its artifacts, and
