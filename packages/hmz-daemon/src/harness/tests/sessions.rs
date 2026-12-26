@@ -61,7 +61,7 @@ async fn req_hrndrv_027_an_attempt_dropped_is_made_again() {
 }
 
 /// INV-DAEMON-002: a session named again is a fork of what its driver was given to carry on in a
-/// copy, and of nothing where its harness only began anew.
+/// copy, and of nothing where its harness only began anew, though it went on in its place before.
 #[tokio::test]
 async fn a_session_named_again_is_a_fork_only_of_what_it_carries_on() {
     let bench = Bench::new();
@@ -70,11 +70,18 @@ async fn a_session_named_again_is_a_fork_only_of_what_it_carries_on() {
     assert_eq!(bench.turn(&session, &first).await, text("a"));
     assert_eq!(bench.turn(&session, "echo b").await, text("b"));
     bench.turn(&session, "die").await.unwrap_err();
-    assert_eq!(bench.turn(&session, "echo c").await, text("c"));
+    let on = does(json!([{"say": "c"}, {"forgets": 1}]));
+    assert_eq!(bench.turn(&session, &on).await, text("c"));
+    assert_eq!(bench.record.sessions().len(), 2);
+    assert_eq!(bench.turn(&session, "echo d").await, text("d"));
+    bench.turn(&session, "die").await.unwrap_err();
+    assert_eq!(session.relocate(placed("/beside")).await, Ok(true));
+    assert_eq!(bench.turn(&session, "echo e").await, text("e"));
     let kept = bench.record.sessions();
     let parents: Vec<_> = kept.iter().map(|one| one.parent.as_str()).collect();
-    assert_eq!(parents, ["", "", &kept[1].ident]);
-    assert_ne!(kept[0].ident, kept[1].ident);
+    assert_eq!(parents, ["", "", "", &kept[2].ident]);
+    let named: std::collections::BTreeSet<_> = kept.iter().map(|one| &one.ident).collect();
+    assert_eq!(named.len(), 4);
 }
 
 /// REQ-HRNDRV-017: a fork goes on from the conversation as it stands, and only of its own agent.
