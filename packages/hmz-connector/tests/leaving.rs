@@ -458,6 +458,27 @@ async fn what_a_client_says_last_arrives_and_that_it_left() {
     listener.child.kill().unwrap();
 }
 
+/// A client that leaves is gone as soon as the listener has closed, and not some seconds later: as
+/// that was so for one in a few alone, and only while the daemon still talked to it, many leave.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_client_that_leaves_waits_no_longer_than_it_must() {
+    let mut listener = Listener::begun();
+    for _ in 0..20 {
+        let mut client = dialing(&listener);
+        let mut stdin = client.stdin.take().unwrap();
+        for at in 0..2000 {
+            writeln!(stdin, "{at:0100}").unwrap();
+        }
+        let since = Instant::now();
+        drop(stdin);
+        let ended = tokio::task::spawn_blocking(move || client.wait());
+        assert_eq!(ended.await.unwrap().unwrap().code(), Some(0));
+        let after = since.elapsed();
+        assert!(after < Duration::from_secs(1), "ended after {after:?}");
+    }
+    listener.child.kill().unwrap();
+}
+
 /// The same of a client that closes both ends at once, whatever the daemon still says to it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn what_a_client_says_last_arrives_though_it_reads_no_more() {

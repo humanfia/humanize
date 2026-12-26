@@ -161,7 +161,7 @@ impl Doing {
                 return env.rename(named, &to).await.map(|()| Value::Null);
             }
             "remove" => return env.remove(named).await.map(|()| Value::Null),
-            "rewind" => return env.rewind(named).await.map(|()| Value::Null),
+            "rewind" => return env.rewind(named, true).await.map(|()| Value::Null),
             "destroy_temp_clone" => {
                 return env.destroy_temp_clone(named).await.map(|()| Value::Null);
             }

@@ -471,7 +471,7 @@ async fn what_is_derived_there_is_worked_in_and_removed() {
     assert!(gone(&copy) && gone(&scratch) && !gone(&tree));
     let kept = env.snapshot(Some("one")).await.unwrap();
     env.write("file", b"three").await.unwrap();
-    env.rewind(&kept).await.unwrap();
+    env.rewind(&kept, true).await.unwrap();
     assert_eq!(env.read("file").await.unwrap(), b"one");
 }
 
