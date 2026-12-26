@@ -759,9 +759,10 @@ fn a_start_after_its_check_starts_the_worker_it_runs_in_alone() {
         assert_eq!(said["error"]["code"], 409, "{in_the_flow}: {said}");
         let why = said["error"]["message"].as_str().unwrap();
         assert!(why.contains("worker"), "{in_the_flow}: {said}");
-        // Where the daemon can see it, it asks the flow again, and else the run's own worker tells.
+        // Where the daemon can see it, it asks the flow again, and else the run's own worker tells:
+        // the one it was admitted in ahead, and as what that refused may be over, another.
         if !in_the_flow {
-            assert_eq!(started(), before + 1);
+            assert_eq!(started(), before + 2);
         }
         assert_eq!(recorded(&env), 1);
     }
