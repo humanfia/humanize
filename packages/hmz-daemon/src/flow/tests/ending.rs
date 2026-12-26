@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::bench::{Bench, Wire, agent, env};
 use super::keeping::said;
 use crate::epic::{Making, events, journal};
+use crate::flow::calls::away;
 use crate::seam::Failure;
 use crate::seam::fake::{FakeAgent, Takes};
 use crate::seam::record::Ending;
@@ -525,4 +526,24 @@ async fn a_failure_is_told_by_what_it_is() {
     why.own = Some(true);
     let ran = bench.runs(|_| async move { Err(why.fault("late")) });
     assert_eq!(ran.await.unwrap_err().fields["own"], Value::Bool(true));
+}
+
+/// A panic of the engine is one to whoever drives the run, which is not to take it for a failure
+/// that has yet to be told of.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_panic_of_the_engine_ends_the_run_as_a_panic() {
+    let mut bench = Bench::new(json!({"envs": [env("one", &[], json!({}))]}));
+    bench.launch.envs[0].1 = "panics".to_owned();
+    let running = bench.loads().await.unwrap();
+    let ran = tokio::spawn(running.run(bench.told.clone())).await;
+    assert!(ran.unwrap_err().is_panic());
+}
+
+/// What a panic says may be anything of the user's, and what a flow fails with may be reported.
+#[tokio::test]
+async fn a_panic_on_the_way_says_nothing_of_what_it_was_over() {
+    let why = away(|| -> () { panic!("over {}", "a secret") }).await;
+    let why = why.unwrap_err();
+    assert_eq!(why.kind, "InternalError");
+    assert!(!why.message.contains("a secret"), "{why}");
 }

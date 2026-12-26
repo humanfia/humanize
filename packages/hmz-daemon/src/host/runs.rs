@@ -309,7 +309,7 @@ impl Host {
         });
         // On a task of its own, so that one that panics has ended too.
         let said = tokio::spawn(run.clone().run(telling)).await;
-        // The hook of a panic has reported it already.
+        // The hook of a panic has reported it already, and what watches an epic its crash.
         let panicked = said.is_err();
         let said = said.unwrap_or_else(|why| Err(Failure::new("InternalError", why.to_string())));
         let failed = said.as_ref().err().cloned();

@@ -119,12 +119,17 @@ impl Agents for Unopened {
     }
 }
 
+/// A chat whose record cannot be made: why its start was refused, and how it ended.
+pub(crate) async fn crashes() -> ((Option<i64>, String), Value) {
+    let agents = Arc::new(FakeAgents(FakeAgent::new("ada", [])));
+    Machine::new().chats(agents).await
+}
+
 /// REQ-DAEMON-016: a chat whose record cannot be made crashed: nobody refused it anything. Its
 /// start is answered with why.
 #[tokio::test]
 async fn a_chat_whose_record_cannot_be_made_crashed() {
-    let agents = Arc::new(FakeAgents(FakeAgent::new("ada", [])));
-    let ((code, why), ended) = Machine::new().chats(agents).await;
+    let ((code, why), ended) = crashes().await;
     assert_eq!(ended["how"], json!("crashed"), "{ended}");
     assert!(why.starts_with("The record cannot be made: "), "{why}");
     assert_eq!((code, &ended["why"]), (Some(400), &json!(why)));

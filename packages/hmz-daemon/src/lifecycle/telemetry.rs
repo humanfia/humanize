@@ -144,19 +144,22 @@ impl Reports {
     }
 
     fn crash(&self, why: &Crash, tags: &[(&str, &str)]) {
+        self.crash_of(why, tags, None);
+    }
+
+    /// The same, `of` being said in the place of what is asked for by its name.
+    fn crash_of(&self, why: &Crash, tags: &[(&str, &str)], of: Option<(&str, Value)>) {
         if !lock(&self.crashed).insert(why.place()) {
             return;
         }
-        self.sends(
-            json!({"level": "error", "exception": {"values": [why.to_json()]}}),
-            tags,
-        );
+        let crash = json!({"level": "error", "exception": {"values": [why.to_json()]}});
+        self.sends(crash, tags, of);
     }
 
     fn halted(&self, doing: &str, still: Duration) {
         let still = format!("{:.0}", still.as_secs_f64());
         let said = json!({"level": "error", "message": "halt: no progress"});
-        self.sends(said, &[("doing", doing), ("still", &still)]);
+        self.sends(said, &[("doing", doing), ("still", &still)], None);
     }
 
     fn still(self: &Arc<Self>, doing: &str) -> Still {
@@ -177,9 +180,13 @@ impl Reports {
     /// Sends one report, whole and scrubbed, in the background. A panic says so from its hook,
     /// where another would abort the process and what it held is held still: nothing of a run is
     /// asked here.
-    fn sends(&self, event: Value, tags: &[(&str, &str)]) {
+    fn sends(&self, event: Value, tags: &[(&str, &str)], of: Option<(&str, Value)>) {
         let event = self.event(event, tags);
-        let about = lock(&self.about).clone();
+        let mut about = lock(&self.about).clone();
+        if let Some((name, said)) = of {
+            about.retain(|one| one.0 != name);
+            about.push((name.to_owned(), Arc::new(move || Some(said.clone()))));
+        }
         let endpoint = self.endpoint.clone();
         let sent = self.runtime.spawn(async move {
             let envelope = envelope(&event, &described(about).await);

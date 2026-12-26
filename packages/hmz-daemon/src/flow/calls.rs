@@ -12,7 +12,7 @@ use hmz_wire::flow::{
 use serde_json::{Map, json};
 
 use super::epic::Epic;
-use super::failing::failure;
+use super::failing::{failure, unanswered};
 use super::scan;
 use super::tree::{Call, Writes};
 use crate::seam::Failure;
@@ -33,7 +33,7 @@ pub async fn away<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, Failure> {
     let done = tokio::task::spawn_blocking(work).await;
-    done.map_err(|why| failure(ErrorKind::InternalError, why.to_string()))
+    done.map_err(|why| unanswered(&why))
 }
 
 /// How deep a value kept may be nested: within the line that holds it, no deeper than whoever

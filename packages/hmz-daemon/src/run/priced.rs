@@ -10,6 +10,7 @@ use super::admission::{Admission, Grounds};
 use super::parts::Shelf;
 use super::stage::bench;
 use crate::places::Places;
+use crate::seam::flow::Admitted;
 use crate::seam::reach::{Picked, Step};
 
 /// A list of the models `m` and `n`, which cost that much a million tokens in and out.
@@ -55,18 +56,22 @@ async fn machine(root: &Path) -> Places {
         });
         std::fs::write(at.join("info.json"), info.to_string()).unwrap();
     }
-    let source = root.join("source.json");
+    reads_from(&places, &root.join("source.json"));
+    places
+}
+
+/// Has the prices read from a file.
+fn reads_from(places: &Places, source: &Path) {
     let settings = format!(
         "prices = {}\n[nous.v.graph.nodes.a]\nbalance = \"cost\"\n\
          among = {{ \"claude/m\" = 1, \"codex/n\" = 1 }}\n",
         toml::Value::from(source.to_str().unwrap())
     );
     std::fs::write(places.settings_toml(), settings).unwrap();
-    places
 }
 
-/// Where the first turn of an epic of an agent at `v` is taken, with that budget.
-async fn first(shelf: &Arc<Shelf>, root: &Path, budget: Value) -> String {
+/// An epic of an agent at `v` as it starts, with that budget.
+async fn admits(shelf: &Arc<Shelf>, root: &Path, budget: Value) -> Admitted {
     let grounds = Grounds {
         books: shelf.nous.clone(),
         listings: shelf.clone(),
@@ -76,20 +81,22 @@ async fn first(shelf: &Arc<Shelf>, root: &Path, budget: Value) -> String {
     let said = said.as_object().unwrap().clone();
     let admission = Admission::new(grounds, root, said).await.unwrap();
     admission.unreadable(true).await.unwrap();
-    let admitted = admission.launch("", "", false).admitted;
-    let prices = admitted.prices.get().cloned();
-    let walk = admitted
-        .nous
-        .unwrap()
-        .carries("v", &Picked::default(), prices);
+    admission.launch("", "", false).admitted
+}
+
+/// Where a turn of it that begins now is taken.
+fn takes(epic: &Admitted) -> String {
+    let nous = epic.nous.as_ref().unwrap();
+    let prices = epic.prices.get().cloned();
+    let walk = nous.carries("v", &Picked::default(), prices);
     match walk.unwrap().next(None, false) {
         Step::Take(route) => route.nous,
         _ => panic!("nothing is taken"),
     }
 }
 
-/// An epic held to a cost waits for a fresh list, and its nous goes by that one; another's goes
-/// by the list as it is kept, whatever is fetched while it runs.
+/// An epic's nous goes by the list the epic read as it started, whatever is fetched while it
+/// runs; one held to a cost waits for a fresh list first.
 #[tokio::test]
 async fn a_nous_goes_by_the_list_its_epic_read() {
     let root = tempfile::tempdir().unwrap();
@@ -99,7 +106,15 @@ async fn a_nous_goes_by_the_list_its_epic_read() {
     let shelf = Arc::new(Shelf::new(&places));
     assert!(shelf.prices.fetched().await);
     let duration = json!({"duration": 60});
-    assert_eq!(first(&shelf, &root, duration).await, "claude/m");
+    let first = admits(&shelf, &root, duration.clone()).await;
+    assert_eq!(takes(&first), "claude/m");
+    // Another file, for each is read once an hour at most.
+    std::fs::write(root.join("newer.json"), list(9, 1)).unwrap();
+    reads_from(&places, &root.join("newer.json"));
+    assert!(shelf.prices.fetched().await);
+    assert_eq!(takes(&first), "claude/m");
+    let next = admits(&shelf, &root, duration).await;
+    assert_eq!(takes(&next), "codex/n");
 
     // Kept long ago, and what the source says now is another matter.
     let kept = std::fs::File::options()
@@ -107,7 +122,8 @@ async fn a_nous_goes_by_the_list_its_epic_read() {
         .open(places.prices_json());
     let long_ago = SystemTime::now() - Duration::from_secs(3 * 24 * 3600);
     kept.unwrap().set_modified(long_ago).unwrap();
-    std::fs::write(root.join("source.json"), list(9, 1)).unwrap();
+    std::fs::write(root.join("newer.json"), list(1, 9)).unwrap();
     let shelf = Arc::new(Shelf::new(&places));
-    assert_eq!(first(&shelf, &root, json!({"cost": 5.0})).await, "codex/n");
+    let held = admits(&shelf, &root, json!({"cost": 5.0})).await;
+    assert_eq!(takes(&held), "claude/m");
 }

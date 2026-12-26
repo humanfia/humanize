@@ -46,18 +46,22 @@ impl Engine for Asks {
     }
 }
 
-/// An epic of the flow `one`, run by an engine these reports watch.
+/// Epics of the flow `one`, run by an engine these reports watch.
 struct Going {
     on: On,
+    epics: crate::run::epic::Epics,
     engine: Arc<Asks>,
     slow: Arc<Slow>,
     run: Arc<Acting>,
-    ended: tokio::task::JoinHandle<Result<Outcome, Failure>>,
-    _root: tempfile::TempDir,
+    ended: Ended,
+    root: tempfile::TempDir,
 }
 
+type Ended = tokio::task::JoinHandle<Result<Outcome, Failure>>;
+
 impl Going {
-    async fn new() -> Self {
+    /// One epic, by the agent spelled so, which has just begun.
+    async fn new(agent: &str) -> Self {
         let on = On::new().await;
         let root = tempfile::tempdir().unwrap();
         let places = Places::under(&root.path().canonicalize().unwrap());
@@ -72,34 +76,31 @@ impl Going {
             grounds: bench().grounds(&places),
             engine: on.reports.watches(engine.clone()),
         };
-        let said = json!({
-            "flow": "one", "task": "a secret task", "budget": {"duration": 6000},
-            "agents": {"coder": "claude@work/opus:high"},
-        });
-        let spec = EpicSpec {
-            workspace: root.path().to_owned(),
-            said: said.as_object().unwrap().clone(),
-            ai: false,
-        };
         let slow = Arc::new(Slow::default());
-        let running = epics.epic(spec, slow.clone()).await.unwrap();
-        // Loaded and not run yet, it cannot stand still.
-        settles().await;
+        let (run, ended) = begins(&epics, &engine, &slow, agent, &root).await;
+        // What brings up its environments takes its time, which is none it stands still for.
         on.clock.passes(2 * HALT);
-        let ended = tokio::spawn(running.run(Arc::new(Hush)));
-        let run = lock(&engine.0.loaded)[0].clone();
-        while lock(&run.told).is_none() {
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
+        settles().await;
+        assert!(on.sent().await.is_empty(), "it has not begun");
+        run.settles("epic");
         settles().await;
         Self {
             on,
+            epics,
             engine,
             slow,
             run,
             ended,
-            _root: root,
+            root,
         }
+    }
+
+    /// Another epic beside the first.
+    async fn also(&self, agent: &str) -> (Arc<Acting>, Ended) {
+        let (run, ended) = begins(&self.epics, &self.engine, &self.slow, agent, &self.root).await;
+        run.settles("epic");
+        settles().await;
+        (run, ended)
     }
 
     async fn passes(&self, lasting: Duration) {
@@ -133,6 +134,40 @@ impl Going {
     }
 }
 
+/// An epic that runs, and has yet to be told of as begun.
+async fn begins(
+    epics: &crate::run::epic::Epics,
+    engine: &Asks,
+    slow: &Arc<Slow>,
+    agent: &str,
+    root: &tempfile::TempDir,
+) -> (Arc<Acting>, Ended) {
+    let said = json!({
+        "flow": "one", "task": "a secret task", "budget": {"duration": 6000},
+        "agents": {"coder": agent},
+    });
+    let spec = EpicSpec {
+        workspace: root.path().to_owned(),
+        said: said.as_object().unwrap().clone(),
+        ai: false,
+    };
+    let running = epics.epic(spec, slow.clone()).await.unwrap();
+    let ended = tokio::spawn(running.run(Arc::new(Hush)));
+    let run = lock(&engine.0.loaded).last().unwrap().clone();
+    while lock(&run.told).is_none() {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    settles().await;
+    (run, ended)
+}
+
+/// What the last report says of the epics there are.
+fn flow(sent: &[Vec<Value>]) -> Value {
+    let said = sent.last().unwrap();
+    assert_eq!(said[3]["filename"], "flow.yaml");
+    serde_yaml_ng::from_str(said[4].as_str().unwrap()).unwrap()
+}
+
 /// Whoever is told of a run and does nothing with it.
 struct Hush;
 
@@ -158,7 +193,7 @@ impl crate::seam::run::Told for Hush {
 /// name.
 #[tokio::test]
 async fn an_epic_that_stands_still_is_reported() {
-    let going = Going::new().await;
+    let going = Going::new("claude@work/opus:high").await;
     going.passes(HALT - Duration::from_secs(1)).await;
     going.says().await;
     going.passes(HALT - Duration::from_secs(1)).await;
@@ -169,10 +204,8 @@ async fn an_epic_that_stands_still_is_reported() {
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0][2]["message"], "halt: no progress");
     assert_eq!(sent[0][2]["tags"]["doing"], "a flow");
-    assert_eq!(sent[0][3]["filename"], "flow.yaml");
-    let about: Value = serde_yaml_ng::from_str(sent[0][4].as_str().unwrap()).unwrap();
     assert_eq!(
-        about,
+        flow(&sent),
         json!({
             "flow": "team/one:F", "calls": 0, "running": [],
             "agents": [{
@@ -200,7 +233,7 @@ impl Checks for Fits {
 /// be.
 #[tokio::test]
 async fn an_epic_that_waits_for_a_person_is_not_reported() {
-    let going = Going::new().await;
+    let going = Going::new("claude@work/opus:high").await;
     let asked = lock(&going.engine.1).clone().unwrap();
     for is_checked in [false, true] {
         let asked = asked.clone();
@@ -226,32 +259,55 @@ async fn an_epic_that_waits_for_a_person_is_not_reported() {
     assert_eq!(going.on.sent().await.len(), 1);
 }
 
-/// One that ended moves no more, whoever still holds what it was told by, and is what a crash
-/// that ended it is reported with.
+/// One that ended moves no more, whoever still holds what it was told by, and is no part of what
+/// is reported after it.
 #[tokio::test]
-async fn an_epic_that_ended_is_not_reported_as_standing_still() {
-    let going = Going::new().await;
+async fn an_epic_that_ended_is_not_reported_any_more() {
+    let going = Going::new("claude/opus").await;
     going.run.ends(Ok(Outcome::Done(json!(1))));
-    let On { reports, .. } = &going.on;
-    let Going { ended, .. } = going;
-    assert_eq!(ended.await.unwrap().unwrap(), Outcome::Done(json!(1)));
+    assert_eq!(going.ended.await.unwrap().unwrap(), Outcome::Done(json!(1)));
     settles().await;
     going.on.clock.passes(3 * HALT);
     settles().await;
     assert!(going.on.sent().await.is_empty());
-    reports.crash(&Crash::from(&failed("x", "")), &[]);
-    let sent = going.on.sent().await;
-    let about: Value = serde_yaml_ng::from_str(sent[0][4].as_str().unwrap()).unwrap();
-    assert_eq!(about["flow"], "team/one:F");
+    going.on.reports.crash(&Crash::from(&failed("x", "")), &[]);
+    let nothing = json!({"flow": "", "calls": 0, "running": [], "agents": []});
+    assert_eq!(flow(&going.on.sent().await), nothing);
 }
 
-/// What a process does that holds three epics: one that fails as flows may, one whose flow raises
-/// an exception of its own, and one that panics.
+/// An epic whose flow crashed is reported with what it was made of itself, whatever else runs
+/// beside it; an agent at the effort its harness has of itself is said to have none.
+#[tokio::test]
+async fn an_epic_that_crashes_is_reported_with_what_it_was_made_of() {
+    let going = Going::new("claude/opus").await;
+    let (_beside, _) = going.also("codex/gpt:high").await;
+    let made_of = |about: &Value| {
+        let agents = about["agents"].as_array().unwrap().iter();
+        let agents: Vec<_> = agents
+            .map(|one| format!("{}/{}:{}", one["cli"], one["model"], one["effort"]))
+            .collect();
+        agents.join(" ").replace('"', "")
+    };
+    going.run.ends(Err(failed("no such thing", "")));
+    going.ended.await.unwrap().unwrap_err();
+    let sent = going.on.sent().await;
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0][2]["tags"], json!({"doing": "a flow"}));
+    assert_eq!(made_of(&flow(&sent)), "claude/opus:");
+    going.on.clock.passes(HALT);
+    settles().await;
+    let sent = going.on.sent().await;
+    assert_eq!(sent.len(), 2);
+    assert_eq!(made_of(&flow(&sent)), "codex/gpt:high");
+}
+
+/// What a process does that holds three epics, one that fails as flows may, one whose flow raises
+/// an exception of its own and one that panics, and a chat that goes wrong.
 pub(super) async fn crashes() {
     let house = House::new("", "", true);
     let mut client = house.attaches();
     let raised = failed("no such thing", "");
-    let panics = Failure::new("Panicked", "");
+    let panics = Failure::new("Panicked", "a secret");
     for (at, why) in [Failure::new("HarnessThrottled", "wait"), raised, panics]
         .into_iter()
         .enumerate()
@@ -263,25 +319,37 @@ pub(super) async fn crashes() {
         house.run(at).ends(Err(why));
         client.hears("ended").await;
     }
+    crate::run::unrecorded::crashes().await;
     panic!("the end");
 }
 
-/// `effects.yaml`, `observability.endpoints`: an epic whose flow crashed is reported, once it has
-/// ended, with what was being done and of what; and one that failed as a flow may is not.
+/// `effects.yaml`, `observability.endpoints`: an epic whose flow crashed is reported once it has
+/// ended, with what was being done and of what, and so is a chat that did; one that failed as a
+/// flow may is not. One that panicked is reported by its panic alone, and what that was put
+/// together from by nothing.
 #[tokio::test]
 async fn an_epic_that_crashes_is_reported() {
     let sent = process("enable_sentry = true\n", "crashes").await;
     let all = said(&sent);
     let names: Vec<_> = all.keys().map(String::as_str).collect();
-    // One that panicked is reported by its panic alone.
-    assert_eq!(names, ["no such thing", "the end", "the run panicked"]);
-    assert_eq!(sent.len(), 3);
-    let crash = |one: &&Vec<Value>| one[2]["exception"]["values"][0]["value"] == "no such thing";
-    let crash = sent.iter().find(crash).unwrap();
-    assert_eq!(crash[2]["exception"]["values"][0]["type"], "RuntimeError");
-    assert_eq!(crash[2]["tags"], json!({"doing": "a flow"}));
-    let about = &all["no such thing"];
-    assert_eq!(about[1].0, "flow.yaml");
-    assert!(about[1].1.contains("flow: team/one:F"), "{}", about[1].1);
+    let ["", chat, "no such thing", "the end"] = names[..] else {
+        panic!("{names:?}");
+    };
+    assert!(chat.starts_with("The record cannot be made"), "{chat}");
+    assert_eq!(sent.len(), 4);
+    let crash = |name: &str| {
+        let is = |one: &&Vec<Value>| one[2]["exception"]["values"][0]["value"] == name;
+        sent.iter().find(is).unwrap()[2].clone()
+    };
+    let flow = crash("no such thing");
+    assert_eq!(flow["exception"]["values"][0]["type"], "RuntimeError");
+    assert_eq!(flow["tags"], json!({"doing": "a flow"}));
+    assert_eq!(crash(chat)["tags"], json!({"doing": "a chat"}));
+    let about = |name: &str| {
+        let about = all[name].iter().find(|one| one.0 == "flow.yaml");
+        about.unwrap().1.clone()
+    };
+    assert!(about("no such thing").contains("flow: team/one:F"));
+    assert!(!about("the end").contains("team/one:F"));
     assert!(process("", "crashes").await.is_empty());
 }

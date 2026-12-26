@@ -45,4 +45,4 @@ pub(crate) mod stage;
 #[cfg(test)]
 mod stopping;
 #[cfg(test)]
-mod unrecorded;
+pub(crate) mod unrecorded;

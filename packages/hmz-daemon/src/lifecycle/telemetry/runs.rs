@@ -7,9 +7,11 @@ use std::sync::{Arc, Mutex, Weak};
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 
-use super::{REPORTS, Reports, Still};
+use super::{Crash, REPORTS, Reports, Still};
+use crate::harness::spec::AUTO;
 use crate::host::Board;
 use crate::nous::names::parts;
+use crate::run::ending::ending;
 use crate::run::epic::Epics;
 use crate::seam::Failure;
 use crate::seam::agent::{AgentSession, Opened, Said, Watch};
@@ -36,8 +38,8 @@ impl Reports {
     /// Has every report say as `flow` what the engine runs.
     pub(super) fn watches(self: &Arc<Self>, engine: Arc<dyn Engine>) -> Arc<dyn Engine> {
         let runs = Arc::new(Runs::default());
-        let said = runs.clone();
-        self.about("flow", move || Some(said.said()));
+        let going = runs.clone();
+        self.about("flow", move || Some(said(&lock(&going.0).clone())));
         Arc::new(Watched {
             engine,
             reports: self.clone(),
@@ -46,8 +48,7 @@ impl Reports {
     }
 }
 
-/// The epics going, and those that ended since the last one began: what a crash is reported with
-/// is said once it has ended its epic.
+/// The epics that have begun and not ended, the oldest first.
 #[derive(Default)]
 struct Runs(Mutex<Vec<Arc<Run>>>);
 
@@ -56,46 +57,40 @@ struct Run {
     flow: String,
     agents: Vec<Value>,
     running: Mutex<Option<Weak<dyn Running>>>,
-    /// Held by the run alone, so that nothing that outlives it has it stand still.
-    still: Mutex<Weak<Still>>,
+    /// Whether it stands still: from when it has begun to when it is over.
+    still: Mutex<Option<Arc<Still>>>,
     is_over: AtomicBool,
+    reports: Arc<Reports>,
+    going: Arc<Runs>,
 }
 
-impl Runs {
-    fn begins(&self, run: &Arc<Run>) {
-        let mut all = lock(&self.0);
-        all.retain(|one| !one.is_over.load(Ordering::SeqCst));
-        all.push(run.clone());
-    }
-
-    fn said(&self) -> Value {
-        let all = lock(&self.0).clone();
-        let calls: Vec<Vec<LiveCall>> = all.iter().map(|one| one.calls()).collect();
-        let now = mono();
-        let running = calls.iter().flat_map(|calls| {
-            calls.iter().map(move |one| {
-                let above = calls
-                    .iter()
-                    .find(|other| one.parent.as_ref() == Some(&other.id));
-                json!({
-                    "flow": one.canonical, "deep": one.depth,
-                    "under": above.map_or("", |above| &above.canonical),
-                    "for": (now - one.since).round() as i64,
-                })
+/// What a report says of some epics.
+fn said(all: &[Arc<Run>]) -> Value {
+    let calls: Vec<Vec<LiveCall>> = all.iter().map(|one| one.calls()).collect();
+    let now = mono();
+    let running = calls.iter().flat_map(|calls| {
+        calls.iter().map(move |one| {
+            let above = calls
+                .iter()
+                .find(|other| one.parent.as_ref() == Some(&other.id));
+            json!({
+                "flow": one.canonical, "deep": one.depth,
+                "under": above.map_or("", |above| &above.canonical),
+                "for": (now - one.since).round() as i64,
             })
-        });
-        let agents = all.iter().flat_map(|one| one.agents.clone());
-        json!({
-            "flow": all.last().map_or("", |one| &one.flow),
-            "calls": calls.iter().map(Vec::len).sum::<usize>(),
-            "running": running.take(LISTED).collect::<Vec<_>>(),
-            "agents": agents.collect::<Vec<_>>(),
         })
-    }
+    });
+    let agents = all.iter().flat_map(|one| one.agents.clone());
+    json!({
+        "flow": all.first().map_or("", |one| &one.flow),
+        "calls": calls.iter().map(Vec::len).sum::<usize>(),
+        "running": running.take(LISTED).collect::<Vec<_>>(),
+        "agents": agents.collect::<Vec<_>>(),
+    })
 }
 
 impl Run {
-    fn new(launch: &Launch) -> Self {
+    fn new(launch: &Launch, reports: Arc<Reports>, going: Arc<Runs>) -> Self {
         let flow = launch.spec.r#ref.clone();
         let mut agents = Vec::new();
         for (role, spelled) in &launch.admitted.concrete {
@@ -114,10 +109,12 @@ impl Run {
             );
             for (at, spelled) in spelled.iter().enumerate() {
                 let of = parts(spelled);
+                // The harness's own is spelled out, and is none that was asked for.
+                let effort = Some(of.effort).filter(|one| *one != AUTO).unwrap_or("");
                 agents.push(json!({
                     "flow": flow,
                     "called": if declared.multiple { format!("{role}[{at}]") } else { role.clone() },
-                    "cli": of.harness, "model": of.model, "effort": of.effort,
+                    "cli": of.harness, "model": of.model, "effort": effort,
                     "account": match of.account {
                         "" => "as this machine is signed in",
                         name => name,
@@ -132,6 +129,18 @@ impl Run {
             running: Mutex::default(),
             still: Mutex::default(),
             is_over: AtomicBool::new(false),
+            reports,
+            going,
+        }
+    }
+
+    /// Counts it among the epics going, and starts its clock: not before, for bringing up what it
+    /// works in may be waiting on a queue.
+    fn begins(self: &Arc<Self>) {
+        let mut still = lock(&self.still);
+        if still.is_none() && !self.is_over.load(Ordering::SeqCst) {
+            *still = Some(Arc::new(self.reports.still("a flow")));
+            lock(&self.going.0).push(self.clone());
         }
     }
 
@@ -141,7 +150,7 @@ impl Run {
     }
 
     fn still(&self) -> Option<Arc<Still>> {
-        lock(&self.still).upgrade()
+        lock(&self.still).clone()
     }
 }
 
@@ -159,16 +168,11 @@ impl Engine for Watched {
         launch: Launch,
         outworlder: Arc<dyn Outworlder>,
     ) -> Result<Arc<dyn Running>, Failure> {
-        let run = Arc::new(Run::new(&launch));
+        let run = Arc::new(Run::new(&launch, self.reports.clone(), self.runs.clone()));
         let asked = Arc::new(Asked(outworlder, run.clone()));
         let running = self.engine.load(launch, asked).await?;
         *lock(&run.running) = Some(Arc::downgrade(&running));
-        Ok(Arc::new(Reported {
-            running,
-            run,
-            reports: self.reports.clone(),
-            runs: self.runs.clone(),
-        }))
+        Ok(Arc::new(Reported { running, run }))
     }
 }
 
@@ -201,7 +205,8 @@ impl Outworlder for Asked {
     }
 }
 
-/// Whoever is told what an epic does, each word of an agent's moving its clock.
+/// Whoever is told what an epic does: that it has begun starts its clock, and each word of an
+/// agent's moves it.
 struct Heard(Arc<dyn Told>, Arc<Run>);
 
 #[async_trait]
@@ -225,6 +230,7 @@ impl Watch for Heard {
 
 impl Told for Heard {
     fn began(&self, at: &Path) {
+        self.1.begins();
         self.0.began(at);
     }
     fn noticed(&self, text: &str) {
@@ -243,16 +249,17 @@ impl Told for Heard {
 struct Reported {
     running: Arc<dyn Running>,
     run: Arc<Run>,
-    reports: Arc<Reports>,
-    runs: Arc<Runs>,
 }
 
-/// Says that an epic is over, however its run ends.
+/// Has an epic be over, however its run ends.
 struct Over(Arc<Run>);
 
 impl Drop for Over {
     fn drop(&mut self) {
+        let mut still = lock(&self.0.still);
         self.0.is_over.store(true, Ordering::SeqCst);
+        *still = None;
+        lock(&self.0.going.0).retain(|one| !Arc::ptr_eq(one, &self.0));
     }
 }
 
@@ -290,12 +297,21 @@ impl Running for Reported {
     }
 
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
-        let still = Arc::new(self.reports.still("a flow"));
-        *lock(&self.run.still) = Arc::downgrade(&still);
-        self.runs.begins(&self.run);
-        let _over = Over(self.run.clone());
+        let over = Over(self.run.clone());
         let heard = Arc::new(Heard(told, self.run.clone()));
-        self.running.clone().run(heard).await
+        let ran = self.running.clone().run(heard).await;
+        let of = said(std::slice::from_ref(&self.run));
+        drop(over);
+        // With what it was made of itself, whatever else is going. The host reports it once more,
+        // which is not sent: a chat's crash is told of by nobody else.
+        if let Err(why) = &ran
+            && ending(Err(why.clone())).how == "crashed"
+        {
+            let doing = [("doing", "a flow")];
+            let of = Some(("flow", of));
+            self.run.reports.crash_of(&Crash::from(why), &doing, of);
+        }
+        ran
     }
 
     fn stop(&self) {

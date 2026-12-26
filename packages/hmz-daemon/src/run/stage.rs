@@ -19,7 +19,7 @@ use crate::seam::flow::{Engine, Launch};
 use crate::seam::money::Usage;
 use crate::seam::run::{
     ChatSpec, Chatting, Derived, EpicSpec, HeldEnv, Outcome, Outworlder, Person, Running, Runs,
-    Told,
+    Told, apart,
 };
 use crate::session::lock;
 
@@ -95,11 +95,15 @@ impl Running for Acting {
         lock(&self.asked).push("run");
         *lock(&self.told) = Some(told);
         let mut ends = self.ends.subscribe();
-        let said = ends.wait_for(Option::is_some).await.unwrap();
-        let said = said.clone().unwrap();
-        let panics = said.as_ref().is_err_and(|why| why.kind == "Panicked");
-        assert!(!panics, "the run panicked");
-        said
+        apart(async move {
+            let said = ends.wait_for(Option::is_some).await.unwrap();
+            let said = said.clone().unwrap();
+            if let Err(why) = &said {
+                assert_ne!(why.kind, "Panicked", "{}", why.message);
+            }
+            said
+        })
+        .await
     }
     fn stop(&self) {
         self.stops("stop");

@@ -3,12 +3,24 @@
 use hmz_wire::Fault;
 use hmz_wire::flow::{ErrorData, ErrorKind};
 use serde_json::Value;
+use tokio::task::JoinError;
 
 use crate::seam::Failure;
 
 /// A failure of one kind of the flow API.
 pub fn failure(kind: ErrorKind, why: impl Into<String>) -> Failure {
     Failure::new(kind.as_str(), why)
+}
+
+/// What a task that gave no answer fails with. One that panicked has been told of, and is not
+/// quoted: what a panic says may be anything, and a failure may be reported.
+pub fn unanswered(why: &JoinError) -> Failure {
+    let why = if why.is_panic() {
+        "The daemon went wrong on the way.".to_owned()
+    } else {
+        why.to_string()
+    };
+    failure(ErrorKind::InternalError, why)
 }
 
 /// A failure as the error its call is answered with. One of no kind the contract has is this
