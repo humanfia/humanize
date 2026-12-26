@@ -24,6 +24,7 @@ mod moments;
 mod moving;
 mod opening;
 mod people;
+mod profiled;
 mod ready;
 mod real;
 mod resume;

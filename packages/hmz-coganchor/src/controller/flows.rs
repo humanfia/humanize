@@ -184,6 +184,12 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         overdue: Notify::new(),
     });
     locked(&session.flows).insert(flow_handle.clone(), Arc::clone(&running));
+    if session.is_closed()
+        && let Some(flow) = locked(&session.flows).remove(&flow_handle)
+    {
+        // The session ended while the flow was being started: so does the flow.
+        flow.stop();
+    }
 
     // Forward node flow notifications to the daemon session.
     let session_weak = Arc::downgrade(session);

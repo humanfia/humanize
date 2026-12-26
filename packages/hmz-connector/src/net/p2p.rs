@@ -469,13 +469,25 @@ async fn opened(channel: &Arc<dyn DataChannel>, waits: &mut Waits) -> anyhow::Re
 /// makes further writes fail.
 pub struct P2pStream {
     inner: DuplexStream,
+    closed: watch::Receiver<()>,
 }
 
 impl P2pStream {
     fn new(peer: Arc<dyn PeerConnection>, channel: Arc<dyn DataChannel>) -> Self {
         let (inner, pump) = tokio::io::duplex(BUFFER);
-        tokio::spawn(carry(peer, channel, pump));
-        Self { inner }
+        let (carried, closed) = watch::channel(());
+        tokio::spawn(async move {
+            carry(peer, channel, pump).await;
+            drop(carried);
+        });
+        Self { inner, closed }
+    }
+
+    /// Ends once the carrier is closed and the other side was told, or was waited for in vain:
+    /// some time after the stream is dropped. A program that ends sooner tells it nothing.
+    pub fn closed(&self) -> impl Future<Output = ()> + Send + use<> {
+        let mut closed = self.closed.clone();
+        async move { while closed.changed().await.is_ok() {} }
     }
 }
 
