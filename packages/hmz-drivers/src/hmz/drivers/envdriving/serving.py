@@ -150,15 +150,18 @@ class Env:
     async def _ending(self) -> None:
         if self._running:
             await asyncio.wait(self._running, timeout=_SOON)
-        await self._host.closes_all()
-        if not self._running and not self._host.is_keeping:
-            return
-        # An open under way may bring one up yet, or hold the name of one that did not go.
+        may_leave = bool(self._moving)
+        await asyncio.gather(self._host.closes_all(), self._stopping())
+        # An open under way may have brought one up since, or held the name of another.
+        if may_leave and self._host.is_keeping:
+            await self._host.closes_all()
+
+    async def _stopping(self) -> None:
+        """Waits for what did not stop at once, for good where it may leave a sandbox up."""
         if self._moving:
             await asyncio.wait(self._moving)
         if self._running:
             await asyncio.wait(self._running, timeout=_LATE)
-        await self._host.closes_all()
 
     async def _carries(self, call: Call, does: Awaitable[Answer]) -> None:
         """Carries out one call and answers it, given up or not, once it is over."""

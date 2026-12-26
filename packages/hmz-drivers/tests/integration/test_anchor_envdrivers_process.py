@@ -929,12 +929,42 @@ def test_a_sandbox_whose_name_an_open_held_at_the_end_of_input_is_closed_after_i
     ]
 
 
+#: Has a driver's process wait next to nothing from one try to take a sandbox down to the next.
+HASTY = """
+from hmz.drivers.envdriving import keeping
+
+keeping._LATER = (0.01, 0.02, 0.03, 0.04)
+"""
+
+
+def test_a_sandbox_that_is_refused_for_long_is_closed_at_the_end_of_input(
+    toy: Toy,
+) -> None:
+    """REQ-ENVDRV-020: it is tried again after each of the pauses there are."""
+    toy.package(
+        HASTY
+        + MODULE.replace(
+            "        self.closing += 1\n",
+            """        self.closing += 1
+        if self.closing < 7:
+            raise GoneError("the wire is cut")
+""",
+        )
+    )
+    with toy.owner() as owner:
+        owner.call("env.open", config=HERE, request=request())
+    assert toy.did("closed") == [["closed", "box-run-1-box"]]
+    assert "the sandbox box-run-1-box is still up" in owner.log()
+    assert "is not closed" not in owner.log()
+
+
 @pytest.mark.parametrize("raised", ["SystemExit(1)", "asyncio.CancelledError()"])
 def test_a_sandbox_that_will_not_close_keeps_no_other_up(toy: Toy, raised: str) -> None:
     """REQ-ENVDRV-020, REQ-ENVDRV-012."""
     closing = '        log("close", sandbox.handle)\n'
     toy.package(
-        MODULE.replace(
+        HASTY
+        + MODULE.replace(
             closing,
             f'{closing}        if sandbox.handle == "box-bad":\n'
             f"            raise {raised}\n",
@@ -951,6 +981,7 @@ def test_a_sandbox_that_will_not_close_keeps_no_other_up(toy: Toy, raised: str) 
         assert owner.call("env.check", config=HERE)["ok"] is True
 
     assert ["closed", "box-good"] in toy.did("closed")
+    assert "the sandbox box-bad is not closed" in owner.log()
 
 
 #: A driver served by a process that waits next to nothing for calls that do not stop. Its
