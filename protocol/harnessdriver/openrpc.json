@@ -863,7 +863,7 @@
     {
       "name": "session.open",
       "summary": "Open a session: fresh, forked from an open one, or carrying a kept conversation on.",
-      "description": "Starts the CLI, or leaves that to the first turn, as the harness needs. The conversation of a fork or a carried one is the CLI's own copy: what it goes on to say never reaches the original. Failed or cancelled, it leaves no process and no session.",
+      "description": "Starts the CLI, or leaves that to the first turn, as the harness needs. The conversation of a fork, or of one carried on without `regain`, is the CLI's own copy: what it goes on to say never reaches the original. Failed or cancelled, it leaves no process and no session.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -886,7 +886,7 @@
           "schema": {
             "$ref": "#/components/schemas/Placement"
           },
-          "description": "A fork or a kept conversation is refused UnsupportedOperation where its CLI would run on another machine than its conversation is on, and a fork in another directory where the driver's mixins do not name `fork`."
+          "description": "A fork, or a kept conversation without `regain`, is refused UnsupportedOperation where its CLI would run on another machine than its conversation is on, and a fork in another directory where the driver's mixins do not name `fork`."
         },
         {
           "name": "permission",
@@ -1005,7 +1005,7 @@
           "schema": {
             "$ref": "#/components/schemas/Id"
           },
-          "description": "An open session of this process that has landed a turn, else SessionError; it may be closed afterwards. Never with carry_on. `agent` names the same harness and account and `sessions` is the same, else InvalidParams; its model and effort, and the permission and skills, may differ. The copy is made by the fork's first turn, which is refused SessionError where the original has taken a turn since this call."
+          "description": "An open session of this process that has landed a turn or was opened with `regain`, else SessionError; it may be closed afterwards. Never with carry_on. `agent` names the same harness and account and `sessions` is the same, else InvalidParams; its model and effort, and the permission and skills, may differ. The copy is made by the fork's first turn, which is refused SessionError where the original has taken a turn since this call."
         },
         {
           "name": "carry_on",
@@ -1013,7 +1013,7 @@
           "schema": {
             "$ref": "#/components/schemas/Kept"
           },
-          "description": "A conversation session.keep or an adoption copied, or one session.record named and no process has open any more -- an ended chat's, or that of a driver process that is gone. Without `regain` it is carried on in a copy its first turn makes; the kept one stays as it is. Another harness's is refused UnsupportedOperation, as is one a harness that forks only in place would carry on in a mirror of another machine's work, and one not at its place SessionError."
+          "description": "A conversation session.keep or an adoption copied, or one session.record named and no process has open any more -- an ended chat's, or that of a driver process that is gone. Without `regain` it is carried on in a copy its first turn makes; the kept one stays as it is. Another harness's is refused UnsupportedOperation, as is, without `regain`, one of a harness that makes no copies, and one a harness that forks only in place would carry on in a mirror of another machine's work, and one not at its place SessionError."
         },
         {
           "name": "regain",
@@ -1098,7 +1098,7 @@
     {
       "name": "session.move",
       "summary": "Have the session's next turns work somewhere else.",
-      "description": "Between turns. Refused, leaving the session where it was, as a fork there would be: onto another machine, into another directory a harness that forks only in place, or where its CLI, once it took a turn, would run somewhere else than it did. Answers whether the conversation there is a new one, whose history the CLI takes along as a fork of itself; the session then has no id until the CLI names it again. One that has taken no turn starts afresh there.",
+      "description": "Between turns. Refused, leaving the session where it was, as a fork there would be: onto another machine, into another directory a harness that forks only in place, or where its CLI, once it took a turn, would run somewhere else than it did. Answers whether the conversation there is a new one, whose history the CLI takes along as a fork of itself; the session then has no id until the CLI names it again. One that has taken no turn starts afresh there, unless it was opened with `regain`: its conversation goes along as that of one that has.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1412,7 +1412,7 @@
     {
       "name": "turn.start",
       "summary": "Take one attempt of a turn, and answer once it is over.",
-      "description": "One attempt at the session's own route: the driver neither retries nor goes elsewhere, and a failed one leaves the conversation open to the next turn.start. After a failure of fault `dropped` or `killed` it has let go of the CLI's process, and the next attempt resumes the conversation in a new one. rpc.cancel of this call is the interrupt: the CLI is stopped, every hook.invoke and tool.invoke of the turn still unanswered is cancelled and its tool refused, the call is answered Cancelled, and what the agent did stays in the conversation. One turn of a session is in flight at a time, else Conflict.",
+      "description": "One attempt at the session's own route: the driver neither retries nor goes elsewhere, and a failed one leaves the conversation open to the next turn.start. After a failure of fault `dropped` or `killed` it has let go of the CLI's process, and the next attempt resumes the conversation in a new one. rpc.cancel of this call is the interrupt: the CLI is stopped, every hook.invoke and tool.invoke of the turn still unanswered is cancelled and its tool refused, the call is answered Cancelled, and what the agent did stays in the conversation. One turn of a session is in flight at a time, else Conflict. Where the conversation its session goes on with is not there, which on another machine only the CLI can say, it is refused SessionError with `lost` true, and nothing was sent.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1878,6 +1878,17 @@
             ]
           },
           "description": "Null while it cannot be said."
+        },
+        {
+          "name": "harness",
+          "required": false,
+          "schema": {
+            "enum": [
+              "env",
+              "local"
+            ]
+          },
+          "description": "Where the CLI runs, where `placement.harness.kind` is `auto` and the work is on another machine: env, on that machine; local, on this one. Absent where the placement says it, and until it is known."
         }
       ],
       "result": {
@@ -2263,6 +2274,35 @@
           }
         }
       ]
+    },
+    {
+      "name": "turn.process",
+      "summary": "Driver to owner: the process of this machine that a turn's CLI runs in, where another program started it.",
+      "description": "Sent as soon as the driver knows it, for a CLI that is no child of the driver process, as one the coganchor controller started here is. It is the turn's until the turn is answered. None is sent for a CLI that runs on another machine.",
+      "params": [
+        {
+          "name": "session_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "turn_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "pid",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      ]
     }
   ],
   "components": {
@@ -2346,6 +2386,10 @@
               "refused"
             ],
             "description": "SessionError of turn.steer alone. no-turn: turn_id is not in flight. between-turns: it is, but the CLI has none open to take a word. Nothing was sent in either case. refused: the CLI, or a strict cost cap, would not have it, the message saying why; where the turn ended meanwhile, the word may have reached the conversation all the same."
+          },
+          "lost": {
+            "type": "boolean",
+            "description": "Of SessionError answering turn.start in a session opened with `carry_on`: its CLI has no such conversation, so that no later turn of the session can land either. Absent, not known to be so; a conversation another process has open is not lost."
           }
         }
       },

@@ -200,7 +200,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"<root>/flows/worked:worked\", \"task\": \"it\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 1>\", \"ref\": \"worked:worked\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"writer\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [\"beside=local/~/beside\"], \"params\": {\"does\": \"derives\"}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"129:<hex 8>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"<root>/flows/worked:worked\", \"task\": \"it\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 1>\", \"ref\": \"worked:worked\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"writer\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [\"beside=local/~/beside\"], \"params\": {\"does\": \"derives\"}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 8>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
   }
  },
  "told": [
@@ -638,7 +638,7 @@
     "envs": {
      "envs": [
       {
-       "available": true,
+       "available": false,
        "caps": [
         "files",
         "shell",
@@ -663,7 +663,7 @@
         "memory": "<int>"
        },
        "id": "1:local@<root>/home/beside",
-       "open": true,
+       "open": false,
        "parent": null,
        "provider": "",
        "role": "beside",
@@ -671,7 +671,7 @@
        "workdir": "<root>/home/beside"
       },
       {
-       "available": true,
+       "available": false,
        "caps": [
         "files",
         "shell",
@@ -701,7 +701,7 @@
         "memory": "<int>"
        },
        "id": "1:local@<root>/project",
-       "open": true,
+       "open": false,
        "parent": null,
        "provider": "",
        "role": "workspace",
@@ -709,7 +709,7 @@
        "workdir": "<root>/project"
       },
       {
-       "available": true,
+       "available": false,
        "caps": [
         "files",
         "shell",
@@ -739,7 +739,7 @@
         "memory": "<int>"
        },
        "id": "1:local@<root>/project#worktree(main,../named)",
-       "open": true,
+       "open": false,
        "parent": "1:local@<root>/project",
        "provider": "",
        "role": "workspace",
@@ -800,7 +800,7 @@
      ],
      "run": 1,
      "slot": "",
-     "state": "running",
+     "state": "idle",
      "stopping": null,
      "task": "it",
      "type": "run"

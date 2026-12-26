@@ -432,4 +432,25 @@ mod tests {
         let marks = kinds(&[("input>fast", 5.0), ("cache_write_1h>272000", 10.0)]);
         assert_eq!(asked[0].tiered, Some(marks));
     }
+
+    /// A harness that says more tokens says nothing of the hour or the tier: what the logs say of
+    /// them stands, and is priced so.
+    #[test]
+    fn what_one_source_says_of_the_hour_and_the_tier_is_priced_whichever_says_more() {
+        let mut bill = Bill::new(0.0);
+        let mut read = said(1000, &[("cache_write", 1000.0)]);
+        read.hour = 400.0;
+        read.tiered = kinds(&[("cache_write>9", 60.0)]);
+        bill.counts(Source::Read, "m", read, 1.0);
+        let told = kinds(&[("cache_write", 1000.0), ("output", 10.0)]);
+        bill.told("m", 1010, Some(&told), 2.0);
+        let asked = Asked::default();
+        bill.spending(2.0, &asked);
+        let priced = Usage {
+            kinds: told,
+            hour: Some(400.0),
+            tiered: Some(kinds(&[("cache_write>9", 60.0)])),
+        };
+        assert_eq!(*lock(&asked.0), [priced]);
+    }
 }

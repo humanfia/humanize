@@ -10,6 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::catalog::git::git_told;
+use crate::flow::descent;
 use crate::session::lock;
 
 /// How often a program is asked whether it ended.
@@ -18,17 +20,6 @@ const ASKED: Duration = Duration::from_millis(5);
 /// How long what a program that ended wrote is waited for: something it left running may hold
 /// its output open for good.
 const TRAILING: Duration = Duration::from_secs(1);
-
-/// What has git look elsewhere than in the directory it is run in, set where this process was
-/// started in a hook.
-const ELSEWHERE: [&str; 6] = [
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_COMMON_DIR",
-    "GIT_NAMESPACE",
-];
 
 /// One program to run, told nothing on its input.
 pub struct Program {
@@ -46,7 +37,10 @@ pub enum Ended {
 
 impl Program {
     pub fn new(program: impl AsRef<OsStr>) -> Self {
-        let mut command = Command::new(program);
+        Self::of(Command::new(program))
+    }
+
+    fn of(mut command: Command) -> Self {
         // A group of its own, so that what it started goes with it.
         command.process_group(0).stdin(Stdio::null());
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -57,7 +51,7 @@ impl Program {
     }
 
     /// Runs it in the group of this process, which it is killed with, and only until `left` is
-    /// set. What it started is let be where it alone is killed.
+    /// set.
     pub fn within(mut self, left: &Arc<AtomicBool>) -> Self {
         // SAFETY: a plain system call, which cannot fail.
         self.command.process_group(unsafe { libc::getpgrp() });
@@ -65,10 +59,10 @@ impl Program {
         self
     }
 
-    /// Git, run in a directory.
+    /// Git, run in a directory, told no more of this process's environment than any other is:
+    /// not of the repository a hook this process was started in is of, among the rest.
     pub fn git(at: &Path) -> Self {
-        let git = Self::new("git").args([Path::new("-C"), at]);
-        git.without(&ELSEWHERE)
+        Self::of(git_told()).args([Path::new("-C"), at])
     }
 
     pub fn args(mut self, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Self {
@@ -81,15 +75,7 @@ impl Program {
         self
     }
 
-    /// Runs it without some of the variables this process has.
-    fn without(mut self, names: &[&str]) -> Self {
-        for name in names {
-            self.command.env_remove(name);
-        }
-        self
-    }
-
-    /// Runs it, and kills it, with all it started in a group of its own, once `most` has passed.
+    /// Runs it, and kills it with all it started once `most` has passed.
     pub fn runs(mut self, most: Duration) -> io::Result<Ended> {
         let until = Instant::now() + most;
         let mut child = self.command.spawn()?;
@@ -104,7 +90,7 @@ impl Program {
         }
         let Some(ended) = ended else {
             if left.is_some() {
-                let _ = child.kill();
+                descent::kills(group.as_raw(), None);
             } else {
                 let _ = nix::sys::signal::killpg(group, nix::sys::signal::Signal::SIGKILL);
             }
@@ -165,6 +151,16 @@ mod tests {
         // What it started holds its output open, and goes with it.
         let late = sh("sleep 60 & sleep 60").runs(Duration::from_millis(100));
         assert_eq!(late.unwrap_err().kind(), ErrorKind::TimedOut);
+        // Nor does one in the group of this process leave anything there.
+        let left = Arc::new(AtomicBool::new(false));
+        let within = |said: &str| sh(said).within(&left);
+        let own = tempfile::tempdir().unwrap();
+        let late = own.path().join("late");
+        let told = format!("(sleep 2; touch {}) & wait", late.display());
+        let ran = within(&told).runs(Duration::from_millis(300));
+        assert_eq!(ran.unwrap_err().kind(), ErrorKind::TimedOut);
+        std::thread::sleep(Duration::from_secs(3));
+        assert!(!late.exists(), "it went on");
         // One that ended is not waited for by what it left running.
         let left = sh("echo yes; sleep 60 &").runs(long);
         assert_eq!(left.unwrap(), Ended::Done(b"yes\n".to_vec(), Vec::new()));

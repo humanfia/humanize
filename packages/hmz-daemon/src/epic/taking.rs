@@ -10,7 +10,7 @@ use std::fs::OpenOptions;
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -24,6 +24,7 @@ use super::replay::{LOST, framed, replayable};
 use super::spend::Spent;
 use super::{Liveness, MIGRATED, RESUME, journal, liveness, name_of, under};
 use crate::api::workspace::resolved;
+use crate::catalog::git::git_told;
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::session::lock;
@@ -256,7 +257,7 @@ fn holds(at: &Path, head: &str) -> bool {
 /// Whether git says yes, run so that it reaches no other machine: with no transport allowed, and
 /// no lazy fetch of what a partial clone left out. True where it cannot be asked.
 fn looks(at: &Path, said: &[&str]) -> bool {
-    let ran = Command::new("git")
+    let ran = git_told()
         .arg("-C")
         .arg(at)
         .args(said)

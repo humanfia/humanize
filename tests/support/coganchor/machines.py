@@ -30,6 +30,27 @@ def holds(argv: Sequence[str], words: Sequence[str]) -> bool:
     )
 
 
+#: The options of what is started here that take no value.
+_BARE = frozenset({"--detach", "--privileged", "--quiet", "--rm", "--ssh"})
+
+
+def operands(argv: Sequence[str], *command: str) -> list[str]:
+    """What `docker` or `container` reads as no option of `command`: an image and what follows.
+
+    Read as they read it, an option that takes a value taking the word after it: what starts
+    with `-` is an option until the first word that is none, or until `--`.
+    """
+    at = next(n for n in range(len(argv)) if tuple(argv[n:])[: len(command)] == command)
+    words = list(argv[at + len(command) :])
+    while words and words[0].startswith("-") and words[0] != "-":
+        option = words.pop(0)
+        if option == "--":
+            break
+        if "=" not in option and option not in _BARE:
+            words.pop(0)
+    return words
+
+
 @dataclass
 class Runs:
     """Stands in for `subprocess.run`: records every argv, answers by rules."""

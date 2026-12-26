@@ -139,6 +139,7 @@ def test_an_account_nobody_made_is_refused() -> None:
     shots.cli(
         ["hmz", "chat", "start", "-a", f"claude@staging/{MODEL}", _ASK],
         f"{_PAGE}-cli",
+        status=1,
         columns=96,
     )
 

@@ -122,6 +122,7 @@ def test_a_run_names_a_cli_that_is_not_installed(world: World) -> None:
             _TASK,
         ],
         f"{_PAGE}-refused",
+        status=1,
     )
 
 

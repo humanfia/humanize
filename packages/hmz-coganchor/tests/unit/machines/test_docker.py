@@ -24,6 +24,7 @@ from hmz.coganchor.machines import (
 from hmz.coganchor.machines.docker import CPUS, GPUS, MEMORY, bound, whose
 from hmz.coganchor.places import ISOLATED, MANAGED, REMOTE, SUPERVISED
 from hmz.coganchor.transport import Endpoint
+from tests.support.coganchor.machines import operands
 
 if TYPE_CHECKING:
     from tests.support.coganchor.machines import Handshake, Runs
@@ -590,6 +591,24 @@ def test_a_container_is_started_holding_the_workspace(
     assert anchor.workspace == str(tmp_path)
     assert handshake.asked == [anchor]
     assert "linux" in machine.capabilities
+
+
+@pytest.mark.parametrize("image", ["--privileged", "--cidfile=/w/made", "--gpus"])
+def test_an_image_is_never_read_as_an_option(
+    runs: Runs, handshake: Handshake, tmp_path: Path, image: str
+) -> None:
+    runs.on("run", out="1000 1001\n")
+
+    whose(Endpoint.parse("ssh://box"), image, "/w", dict)
+    gpus_usable(endpoint_of(tmp_path), image, CDI, fresh=True)
+    config = DockerConfig(
+        image=image, workspace=str(tmp_path), run_args=("--privileged",)
+    )
+    config.create().start()
+
+    started = runs.called("run")
+    assert len(started) == 2 + len(CDI)
+    assert {operands(one, "run")[0] for one in started} == {image}
 
 
 def test_a_container_is_given_what_its_setting_says_of_the_host(

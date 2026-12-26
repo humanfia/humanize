@@ -126,7 +126,7 @@ impl Steps {
             ..Usage::default()
         };
         let most = limits.cost.filter(|_| !limits.cost_graceful);
-        let over = most.filter(|most| spent.cost > *most);
+        let over = most.filter(|most| spent.cost >= *most);
         if let Some(most) = over {
             spent.cost = most;
         }

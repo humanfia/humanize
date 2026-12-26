@@ -11,6 +11,7 @@ line, the same updates flattened onto `type`, ending on an `end` naming the sess
 from __future__ import annotations
 
 import contextlib
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import psutil
@@ -313,6 +314,23 @@ def test_a_flow_s_callback_is_a_tool_grok_reaches_over_mcp(grok: Standins) -> No
     # Told of another list, grok was started again and the conversation loaded onto it.
     assert again == "define: found fig"
     assert "load ses-grok" in grok.said()
+
+
+def test_a_fence_pinned_for_a_conversation_is_no_flag_of_grok_s(grok: Standins) -> None:
+    """Which way its fence is put up is Humanize's own, with a flow's tools offered too."""
+    session = GrokBuildAgent(replace(CONFIG, fence_backend="bwrap")).new()
+    try:
+        session.offers(
+            [ReflectiveTool(name="note", about="Notes.", call=lambda: "noted")]
+        )
+        answered = session("hello")
+    finally:
+        session.close()
+
+    assert answered == "hello"
+    # Held open on the protocol, as a turn with tools offered must be.
+    assert {call.argv[0] for call in grok.calls()} == {"agent"}
+    assert not [one for call in grok.calls() for one in call.argv if "bwrap" in one]
 
 
 def test_a_shaped_turn_reaches_the_flow_s_callback_over_acp(grok: Standins) -> None:

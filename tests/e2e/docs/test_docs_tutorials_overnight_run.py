@@ -184,8 +184,8 @@ async def test_an_epic_is_budgeted_left_and_found_again(world: World) -> None:
 
     # -- and coming back to it ------------------------------------------------------
     async with world.tui() as (app, pilot):
-        await shows(pilot, "WELCOME10")
-        await shows(pilot, "ctrl+c Exit")
+        # The night is over: what the page reads is how the budget ended it.
+        await shows(pilot, "its budget's cost is spent", "ctrl+c Exit")
         await _settled(pilot, 1.0)
         shots.tui(app, f"{_PAGE}-back")
 
