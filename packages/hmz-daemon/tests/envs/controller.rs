@@ -19,6 +19,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use hmz_daemon::seam::Failure;
 use hmz_daemon::seam::reach::{Controller, ControllerSession};
 use nix::errno::Errno;
+use nix::fcntl::{FcntlArg, FdFlag, fcntl};
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::{ChildStdin, Command};
@@ -36,7 +37,8 @@ pub struct Double {
     sessions: Mutex<Vec<Arc<Session>>>,
     /// The PATH of every command, where it is not this process's.
     pub path: Mutex<Option<String>>,
-    /// The state directory of every user there, where it is not this process's.
+    /// The state directory of every user there, beside which they are at home, where neither is this
+    /// process's.
     pub state: Mutex<Option<PathBuf>>,
     /// More variables of every user there.
     pub says: Mutex<HashMap<&'static str, String>>,
@@ -99,6 +101,19 @@ impl Double {
         let asked = self.asked.lock().unwrap();
         let asked = asked.iter().filter(|one| one.0 == method);
         asked.map(|one| one.1.clone()).collect()
+    }
+
+    /// Waits until everything that was started has ended.
+    pub async fn is_quiet(&self) {
+        let runs = |one: &Arc<Session>| {
+            let running = one.running.lock().unwrap();
+            running
+                .values()
+                .any(|one| !one.ended.load(Ordering::SeqCst))
+        };
+        while self.sessions.lock().unwrap().iter().any(runs) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
     }
 
     pub fn is_late(&self, method: &'static str, by: Duration) {
@@ -339,7 +354,8 @@ impl Session {
             command.env("PATH", path);
         }
         if let Some(state) = &*self.double.state.lock().unwrap() {
-            command.env("XDG_STATE_HOME", state);
+            let home = state.parent().unwrap();
+            command.env("XDG_STATE_HOME", state).env("HOME", home);
         }
         command.envs(&*self.double.says.lock().unwrap());
         let is_tty = params["tty"] == true;
@@ -353,6 +369,11 @@ impl Session {
                 ws_ypixel: 0,
             };
             let pty = nix::pty::openpty(Some(&size), None).unwrap();
+            // Any other program that had them would hold the terminal open once this process, which
+            // may be killed, has gone, and the one on it would never be hung up on.
+            for end in [&pty.master, &pty.slave] {
+                fcntl(end, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC)).unwrap();
+            }
             let at = || Stdio::from(pty.slave.try_clone().unwrap());
             command.stdin(at()).stdout(at()).stderr(at());
             // SAFETY: both are system calls alone.

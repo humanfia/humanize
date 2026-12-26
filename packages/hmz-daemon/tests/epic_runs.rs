@@ -1100,7 +1100,7 @@ fn req_daemon_014_a_runner_that_refuses_a_start_keeps_no_driver() {
     let ready = env.tmp.path().join("ready");
     // Refused once the driver has said hello, and what it is.
     let refuses = format!(
-        "{}\n[ $PPID = {} ] || {{ until [ -e '{}' ]; do sleep 0.05; done; exit 3; }}",
+        "{}\n[ $PPID = {} ] || {{ until [ -e '{}' ] || [ ! -d \"$PWD\" ]; do sleep 0.05; done; exit 3; }}",
         notes("worker", &pids),
         daemon.0.id(),
         ready.display()
@@ -1199,7 +1199,7 @@ fn a_start_the_daemon_refuses_leaves_its_runner_nothing() {
     start["remember"] = json!(true);
     let (pids, goes_on) = (env.tmp.path().join("pids"), env.tmp.path().join("go"));
     let waits = format!(
-        "{}\n[ $PPID != {} ] || until [ -e '{}' ]; do sleep 0.05; done",
+        "{}\n[ $PPID != {} ] || until [ -e '{}' ] || [ ! -d \"$PWD\" ]; do sleep 0.05; done",
         notes("worker", &pids),
         daemon.0.id(),
         goes_on.display()
@@ -1239,7 +1239,7 @@ fn a_start_runs_its_flow_as_it_was_checked() {
     let start = tasked(&env, &sub, "return");
     let (pids, goes_on) = (env.tmp.path().join("pids"), env.tmp.path().join("go"));
     let waits = format!(
-        "{}\n[ $PPID != {} ] || until [ -e '{}' ]; do sleep 0.05; done",
+        "{}\n[ $PPID != {} ] || until [ -e '{}' ] || [ ! -d \"$PWD\" ]; do sleep 0.05; done",
         notes("worker", &pids),
         daemon.0.id(),
         goes_on.display()
