@@ -93,6 +93,13 @@ def attempts(on: Side) -> None:
     client.call("epic.attach", workspace=where, slot="chat:", attempt="attempt-1")
     client.call("epic.attach", workspace=where, slot="ai:0a", attempt="attempt-1")
     client.call("epic.attach", workspace=where, attempt="0123456789ab_attempt")
+    # Wrong in two ways, of which one is said.
+    none = str(on.root / "gone")
+    for slot, attempt in (("", "short"), ("chat:", "attempt-1"), ("odd", "short")):
+        client.call("epic.attach", workspace=none, slot=slot, attempt=attempt)
+        client.call("epic.attach", workspace="some/where", slot=slot, attempt=attempt)
+    client.call("epic.attach", workspace=where, slot="odd", attempt="short")
+    client.call("epic.attach", scratch=True, slot="odd", attempt="short")
     client.call("hosts.list")
     # Another, which stays, so that the host does.
     other = on.session("other")
