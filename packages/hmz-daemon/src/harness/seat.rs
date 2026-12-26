@@ -367,7 +367,7 @@ impl Seat {
         opens.0 = None;
         if let Err(why) = opened {
             driving.unroutes(&live.id);
-            let mut why = by_role(&talk, why);
+            let mut why = by_role(talk, why);
             if asked.carry_on.is_some() && refuses(&why) {
                 why.lost = Some(Lost {
                     why: why.message.clone(),
