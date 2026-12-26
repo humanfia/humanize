@@ -24,6 +24,7 @@ use tokio_util::sync::CancellationToken;
 use super::failure;
 use super::fake_files::{Files, bad};
 use super::link::{Told, closed};
+use super::running::ends;
 use crate::seam::Failure;
 use crate::seam::reach::{Answers, Asked, Controller, ControllerSession};
 use crate::session::lock;
@@ -321,7 +322,12 @@ impl FakeSession {
                 let eof = params["eof"] == true;
                 going.tells("data", json!({ "data": text(params, "data"), "eof": eof }));
             }
-            "signal" => going.tells("exited", json!({ "signal": params["sig"] })),
+            "signal" => {
+                let sent = params["sig"].as_i64().unwrap_or_default() as i32;
+                if ends(sent) {
+                    going.tells("exited", json!({ "signal": sent }));
+                }
+            }
             "stop" => {
                 // As the controller does, which says nothing of one it stopped.
                 going.ended = true;

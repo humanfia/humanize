@@ -17,8 +17,8 @@ use crate::session::lock;
 /// How much of what a command wrote may be unread before it is held, and is let go on once half
 /// of that is read.
 const UNREAD: usize = 1 << 20;
-/// How much is kept of one killed, which is never held: the newest.
-const KILLED: usize = 8 << 20;
+/// How much is kept of one let go of to end, which is not held: the newest.
+const ENDING: usize = 8 << 20;
 
 /// What a program is to the controller, which names the methods it is reached by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,6 +126,10 @@ struct State {
     unread: VecDeque<(Stream, Vec<u8>)>,
     size: usize,
     killed: bool,
+    /// It was sent a signal that ends whatever does not see to it.
+    ending: bool,
+    /// How many wait for it to end.
+    waiting: usize,
     /// How it will have ended where nothing says so.
     ends: Option<Status>,
     fenced: Vec<Fenced>,
@@ -201,7 +205,16 @@ impl Running {
         self.asks("stdin", json!({ "data": "", "eof": true })).await
     }
 
+    /// Sends it a signal, `SIGKILL` being [`Self::kill`]. One held ends only once it is let go
+    /// of: after a signal that would end it, that is while it is read, or waited for.
     pub async fn signal(&self, signal: i32) -> Result<(), Failure> {
+        if signal == libc::SIGKILL {
+            return self.kill().await;
+        }
+        if ends(signal) {
+            lock(&self.heard.state).ending = true;
+            self.heard.drained.notify_one();
+        }
         self.asks("signal", json!({ "sig": signal })).await
     }
 
@@ -236,9 +249,15 @@ impl Running {
         lock(&self.heard.state).status
     }
 
-    /// Waits for it to end. A command that writes more than is kept unread waits to be read.
+    /// Waits for it to end. A command that writes more than is kept unread waits to be read;
+    /// one that was sent a signal to end does not, and only the newest 8 MiB of what it wrote
+    /// are then kept.
     pub async fn wait(&self) -> Status {
         let mut moved = self.heard.moved.subscribe();
+        if let Some(status) = self.status() {
+            return status;
+        }
+        let _waits = Waits::of(&self.heard);
         loop {
             if let Some(status) = self.status() {
                 return status;
@@ -327,6 +346,43 @@ async fn follows(
     }
 }
 
+/// Whether a signal ends whatever does not see to it, rather than stopping it or nothing.
+pub(super) fn ends(signal: i32) -> bool {
+    let not = [
+        0,
+        libc::SIGCHLD,
+        libc::SIGCONT,
+        libc::SIGSTOP,
+        libc::SIGTSTP,
+        libc::SIGTTIN,
+        libc::SIGTTOU,
+        libc::SIGURG,
+        libc::SIGWINCH,
+    ];
+    !not.contains(&signal)
+}
+
+/// Somebody who waits for a program to end, until dropped.
+struct Waits<'a>(&'a Heard);
+
+impl<'a> Waits<'a> {
+    fn of(heard: &'a Heard) -> Self {
+        let mut state = lock(&heard.state);
+        state.waiting += 1;
+        state.bounds();
+        drop(state);
+        heard.drained.notify_one();
+        Self(heard)
+    }
+}
+
+impl Drop for Waits<'_> {
+    fn drop(&mut self) {
+        lock(&self.0.state).waiting -= 1;
+        self.0.drained.notify_one();
+    }
+}
+
 impl Heard {
     /// Takes in one thing said, and answers whether it was the last.
     fn hears(&self, one: Option<Told>) -> bool {
@@ -362,7 +418,7 @@ impl Heard {
 
     fn holds(&self, held: bool) -> bool {
         let state = lock(&self.state);
-        !state.killed && state.size > if held { UNREAD / 2 } else { UNREAD }
+        !state.let_go() && state.size > if held { UNREAD / 2 } else { UNREAD }
     }
 
     fn kills(&self, of: Of) {
@@ -376,9 +432,14 @@ impl Heard {
 }
 
 impl State {
-    /// Lets go of the oldest of what one killed wrote.
+    /// Whether it is let run to its end whatever it wrote.
+    fn let_go(&self) -> bool {
+        self.killed || (self.ending && self.waiting > 0)
+    }
+
+    /// Drops the oldest of what one let go of wrote.
     fn bounds(&mut self) {
-        while self.killed && self.size > KILLED {
+        while self.let_go() && self.size > ENDING {
             let Some((_, data)) = self.unread.pop_front() else {
                 return;
             };

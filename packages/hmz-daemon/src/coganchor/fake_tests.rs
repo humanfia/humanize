@@ -1,6 +1,7 @@
 //! The double does what the controller does, and what is written over it does too.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use super::anchor::{Anchor, Start};
 use super::failure::{errno, is_gone};
@@ -175,6 +176,61 @@ async fn a_command_is_held_while_what_it_wrote_waits() {
     running.kill().await.unwrap();
     settles().await;
     assert_eq!(held().last(), Some(&false));
+}
+
+// One signaled to end is let go of only while somebody waits for it, and what it wrote is then
+// kept to a bound; one signaled otherwise is held as before.
+#[tokio::test]
+async fn a_held_command_is_let_go_of_for_whoever_waits_for_its_end() {
+    let far = echoes();
+    let (_session, anchor) = opened(&far).await;
+    let running = anchor.start(Start::new(["cat"], "/")).await.unwrap();
+    let held = || {
+        let calls = far.calls().into_iter().filter(|one| one.0 == "exec.hold");
+        calls.last().map(|one| one.1["held"] == true)
+    };
+    let waits = async |lasting: Duration| {
+        let waited = tokio::time::timeout(lasting, running.wait()).await;
+        assert!(waited.is_err());
+        held()
+    };
+    let moment = Duration::from_millis(50);
+    let some = vec![0; CHUNK];
+    for _ in 0..2 {
+        running.write(&some).await.unwrap();
+    }
+    settles().await;
+    assert_eq!(held(), Some(true));
+    running.signal(libc::SIGWINCH).await.unwrap();
+    assert_eq!(waits(moment).await, Some(true));
+    // The double's commands take what they are sent, as one does that sees a signal through.
+    far.fails(
+        "exec.signal",
+        Failure::new("EnvError", "taken, and lived through"),
+    );
+    running.signal(libc::SIGTERM).await.unwrap_err();
+    settles().await;
+    assert_eq!(held(), Some(true));
+    assert_eq!(waits(moment).await, Some(false));
+    settles().await;
+    assert_eq!(held(), Some(true));
+
+    let writes = async {
+        settles().await;
+        for _ in 0..12 {
+            running.write(&some).await.unwrap();
+        }
+        settles().await;
+    };
+    tokio::select! {
+        _ = running.wait() => panic!("it has not ended"),
+        () = writes => {}
+    }
+    let mut kept = 0;
+    while let Ok(Some((_, data))) = tokio::time::timeout(moment, running.read()).await {
+        kept += data.len();
+    }
+    assert_eq!(kept, 8 << 20);
 }
 
 #[tokio::test]

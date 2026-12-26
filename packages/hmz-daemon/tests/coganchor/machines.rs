@@ -228,14 +228,17 @@ async fn a_command_nobody_reads_is_held() {
     assert!(done.exists());
     assert_eq!(running.wait().await, Status::Exited(0));
 
-    // Killed while it is held, it ends all the same, though nobody reads the rest.
-    let running = anchor.start(shell("exec cat /dev/zero")).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    running.kill().await.unwrap();
-    assert_eq!(
-        within(running.wait()).await,
-        Status::Signaled(libc::SIGKILL)
-    );
+    // Ended while it is held, it ends all the same, though nobody reads the rest.
+    for signal in [None, Some(libc::SIGKILL), Some(libc::SIGTERM)] {
+        let running = anchor.start(shell("exec cat /dev/zero")).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        match signal {
+            Some(signal) => running.signal(signal).await.unwrap(),
+            None => running.kill().await.unwrap(),
+        }
+        let status = Status::Signaled(signal.unwrap_or(libc::SIGKILL));
+        assert_eq!(within(running.wait()).await, status);
+    }
 }
 
 #[tokio::test]
