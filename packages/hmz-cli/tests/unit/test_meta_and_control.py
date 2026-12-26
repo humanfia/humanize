@@ -38,50 +38,219 @@ def test_version_text_and_json(capsys: pytest.CaptureFixture[str]) -> None:
     assert isinstance(data["packages"], dict)
 
 
-def test_doctor_json_reports_checks(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Any
-) -> None:
-    fake_client = mock.MagicMock()
-    fake_client.__enter__.return_value = fake_client
-    fake_client.__exit__.return_value = None
-    monkeypatch.setattr(
-        "hmz.sdk.client.Client.local", mock.Mock(return_value=fake_client)
+@pytest.fixture
+def controller(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> mock.MagicMock:
+    """A controller that is reached, with one harness installed, and directories of its own."""
+    for name in ("CONFIG", "DATA", "STATE", "CACHE"):
+        monkeypatch.setenv(f"XDG_{name}_HOME", str(tmp_path / name.lower()))
+    run = tmp_path / "run"
+    run.mkdir(mode=0o700)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(run))
+    client = mock.MagicMock()
+    client.__enter__.return_value = client
+    client.__exit__.return_value = None
+    client.harnesses.skills.return_value = [
+        types.SimpleNamespace(name="claude", installed=True),
+        types.SimpleNamespace(name="codex", installed=False),
+    ]
+    client.envdrivers.list.return_value = types.SimpleNamespace(
+        drivers=(types.SimpleNamespace(id="local"), types.SimpleNamespace(id="ssh")),
+        skipped=(),
     )
-    monkeypatch.setattr(_hmz_where, "at", lambda: tmp_path / "daemon.sock")
+    for way in ("local", "named"):
+        monkeypatch.setattr(
+            f"hmz.sdk.client.Client.{way}", mock.Mock(return_value=client)
+        )
+    return client
 
-    assert main(["doctor", "--json"]) == 0
-    data = json.loads(capsys.readouterr().out)
-    assert data["ok"] is True
-    names = {c["name"] for c in data["checks"]}
+
+def _checks(
+    capsys: pytest.CaptureFixture[str], *argv: str, status: int = 0
+) -> dict[str, dict[str, str]]:
+    """What `hmz doctor --json` says of each check, by its name."""
+    assert main(["doctor", "--json", *argv]) == status
+    said = json.loads(capsys.readouterr().out)
+    assert set(said) == {"ok", "checks"}
+    assert said["ok"] is (status == 0)
+    return {one["name"]: one for one in said["checks"]}
+
+
+@pytest.mark.usefixtures("controller")
+def test_doctor_json_reports_checks(capsys: pytest.CaptureFixture[str]) -> None:
+    said = _checks(capsys)
     assert {
         "packages",
         "connectors",
+        "storage",
+        "settings",
         "sockets",
         "coganchor",
         "service",
         "controller",
-    } <= names
+        "harnesses",
+        "env-drivers",
+    } == set(said)
     # hmz-doctor(1): what each check has. A script reads these names.
-    for one in data["checks"]:
+    for one in said.values():
+        assert set(one) - {"hint"} == {"name", "status", "summary"}, one
         assert one["status"] in ("ok", "warn", "fail"), one
-        assert isinstance(one["summary"], str), one
-        assert one["summary"], one
-        assert isinstance(one.get("hint", ""), str), one
-        assert "detail" not in one, one
+        assert all(isinstance(each, str) and each for each in one.values()), one
+
+
+def test_doctor_modifies_no_files(
+    controller: mock.MagicMock, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    said = _checks(capsys)
+    controller.harnesses.skills.assert_called_once()
+    assert [one.name for one in tmp_path.rglob("*")] == ["run"]
+    assert said["storage"]["status"] == "ok"
+
+
+@pytest.mark.usefixtures("controller")
+@pytest.mark.skipif(os.getuid() == 0, reason="root may write anywhere")
+@pytest.mark.parametrize("kind", ["config", "data", "state"])
+def test_doctor_fails_a_storage_directory_that_cannot_be_written(
+    kind: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    at = tmp_path / kind / "hmz"
+    at.mkdir(parents=True)
+    at.chmod(0o500)
+    try:
+        storage = _checks(capsys, status=1)["storage"]
+    finally:
+        at.chmod(0o700)
+    assert storage["status"] == "fail"
+    assert str(at) in storage["summary"]
+
+
+@pytest.mark.usefixtures("controller")
+def test_doctor_warns_of_a_storage_directory_others_can_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    at = tmp_path / "data" / "hmz"
+    at.mkdir(parents=True)
+    at.chmod(0o777)
+    storage = _checks(capsys)["storage"]
+    assert storage["status"] == "warn"
+    assert str(at) in storage["summary"]
+
+
+@pytest.mark.usefixtures("controller")
+@pytest.mark.parametrize(
+    ("held", "status", "code"),
+    [
+        ("name = ", "fail", 1),
+        ('daemons = [{name = "gpu", routes = ["nowhere"]}]', "warn", 0),
+        ('daemons = [{name = "gpu", routes = ["ssh://box"]}]', "ok", 0),
+    ],
+)
+def test_doctor_reads_the_settings_and_the_registry_in_them(
+    held: str,
+    status: str,
+    code: int,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    at = tmp_path / "config" / "hmz" / "settings.toml"
+    at.parent.mkdir(parents=True)
+    at.write_text(held)
+    assert _checks(capsys, status=code)["settings"]["status"] == status
+    assert at.read_text() == held
+
+
+def test_doctor_reports_the_harnesses_and_env_drivers_of_the_controller(
+    controller: mock.MagicMock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    said = _checks(capsys)
+    assert said["harnesses"]["status"] == said["env-drivers"]["status"] == "ok"
+    assert "claude" in said["harnesses"]["summary"]
+    assert "codex" not in said["harnesses"]["summary"]
+    assert "local, ssh" in said["env-drivers"]["summary"]
+
+    controller.harnesses.skills.return_value = []
+    controller.envdrivers.list.return_value.skipped = (
+        types.SimpleNamespace(at="/drivers/bad", why="its hmz.toml cannot be read"),
+    )
+    said = _checks(capsys)
+    assert said["harnesses"]["status"] == said["env-drivers"]["status"] == "warn"
+    assert "/drivers/bad" in said["env-drivers"]["summary"]
+    assert "its hmz.toml cannot be read" in said["env-drivers"]["summary"]
+
+
+def test_doctor_says_that_a_controller_did_not_answer_of_its_harnesses(
+    controller: mock.MagicMock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    controller.harnesses.skills.side_effect = TimeoutError("no answer in 30s")
+    said = _checks(capsys)
+    assert said["harnesses"]["status"] == "warn"
+    assert "no answer in 30s" in said["harnesses"]["summary"]
+    assert said["env-drivers"]["status"] == "ok"
+
+
+@pytest.mark.usefixtures("controller")
+def test_doctor_fails_packages_of_more_than_one_version(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    held = {"hmz": "1.0.0", "hmz-tui": "0.9.0", "hmz-of-somebody": "7"}
+    monkeypatch.setattr("hmz.cli.doctor.installed_packages", lambda: held)
+    packages = _checks(capsys, status=1)["packages"]
+    assert packages["status"] == "fail"
+    assert "hmz-tui 0.9.0" in packages["summary"]
+    assert "somebody" not in packages["summary"]
+
+
+@pytest.mark.usefixtures("controller")
+def test_doctor_looks_at_the_login_service_of_this_machine_alone(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert "service" in _checks(capsys, "-t", "local")
+    assert "service" not in _checks(capsys, "-t", "gpu")
+
+
+@pytest.mark.usefixtures("controller")
+def test_doctor_quiet_shows_only_what_fails_or_warns(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    every = _checks(capsys)
+    quiet = _checks(capsys, "--quiet")
+    assert quiet == {name: one for name, one in every.items() if one["status"] != "ok"}
+    assert "controller" not in quiet
+
+    at = tmp_path / "data" / "hmz"
+    at.mkdir(parents=True)
+    at.chmod(0o777)
+    assert main(["doctor", "-q"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert any(line.startswith("[WARN] storage: ") for line in lines)
+    assert not [line for line in lines if line.startswith("[OK")]
+
+
+@pytest.mark.usefixtures("controller")
+def test_doctor_verbose_has_full_paths_and_versions(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert str(tmp_path) not in _checks(capsys)["storage"]["summary"]
+    said = _checks(capsys, "--verbose")
+    for kind in ("config", "data", "state", "run"):
+        assert str(tmp_path / kind / "hmz") in said["storage"]["summary"]
+    assert str(tmp_path / "run/hmz/daemon.sock") in said["sockets"]["summary"]
+    assert (
+        f"hmz-cli {importlib.metadata.version('hmz-cli')}"
+        in (said["packages"]["summary"])
+    )
 
 
 def test_doctor_unreachable_target_exits_3(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Any
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(
         "hmz.sdk.client.Client.named",
         mock.Mock(side_effect=OSError("connection refused")),
     )
-    monkeypatch.setattr(_hmz_where, "at", lambda: tmp_path / "daemon.sock")
 
-    assert main(["doctor", "-t", "gpu", "--json"]) == 3
-    data = json.loads(capsys.readouterr().out)
-    assert data["ok"] is False
+    said = _checks(capsys, "-t", "gpu", status=3)
+    assert said["controller"]["status"] == "fail"
+    assert said["harnesses"]["status"] == said["env-drivers"]["status"] == "warn"
 
 
 def test_connector_list_and_dispatch(
