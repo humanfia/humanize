@@ -6,6 +6,7 @@ import contextlib
 import json
 import os
 import re
+import time
 from typing import TYPE_CHECKING
 
 from sides import Elsewhere
@@ -20,7 +21,9 @@ if TYPE_CHECKING:
 _SMALL = 1 << 30
 #: What the disk is given by in pieces, the last of a file among them.
 _PAGE = 4096
-_TRIES = 100
+_TRIES = 200
+#: How many looks in a row, a tenth of a second apart, find a disk full that stays so.
+_STAYS = 10
 
 
 class Shut:
@@ -59,15 +62,21 @@ class Shut:
             with one.open("a") as record:
                 record.write(line.replace('""', f'"{"-" * (left - len(line))}"'))
         with filler.open("wb") as file:
-            # Again where something else took of it meanwhile, or gave back.
+            stayed = 0
+            # Again where something else took of it meanwhile, or a process that goes gave back.
             for _ in range(_TRIES):
                 left = os.statvfs(self.on.root)
-                if not left.f_bavail:
+                if left.f_bavail:
+                    stayed = 0
+                    with contextlib.suppress(OSError):
+                        more = left.f_bavail * left.f_frsize
+                        os.posix_fallocate(file.fileno(), file.tell(), more)
+                    file.seek(0, os.SEEK_END)
+                    continue
+                stayed += 1
+                if stayed == _STAYS:
                     break
-                with contextlib.suppress(OSError):
-                    more = left.f_bavail * left.f_frsize
-                    os.posix_fallocate(file.fileno(), file.tell(), more)
-                file.seek(0, os.SEEK_END)
+                time.sleep(0.1)
             else:
                 raise AssertionError("the disk is not to be filled")
         try:
