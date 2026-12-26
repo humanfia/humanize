@@ -71,6 +71,7 @@ def test_who_made_it_is_told(tmp_path: Path) -> None:
             if one is not None:
                 one.kill()
                 one.wait()
+    assert shared_by is not None
     said = log.read_text()
     assert f"{shared} was made" in said
     line = next(one for one in said.splitlines() if f"pid {shared_by.pid} " in one)
