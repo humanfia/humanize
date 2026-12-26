@@ -26,6 +26,7 @@ import concurrent.futures
 import json
 import os
 import random
+import re
 import secrets
 import sys
 import time
@@ -120,6 +121,30 @@ def _is_settled(one: Asked) -> bool:
     )
 
 
+#: How the daemon before this one failed at an odd request that this one answers, and what this one
+#: answers: its method, and both answers, by their codes and words.
+MEANT = [
+    re.compile(one, re.DOTALL)
+    for one in (
+        # A failure of its own is no refusal the contract has.
+        (
+            r"[\w.]+: -32603 Something went wrong here: "
+            r"(\[Errno 36\] File name too long: .*|\w+: embedded null character in path)"
+            r" \| (ok|400|404) .*"
+        ),
+        # `openrpc.json` lists NotFound for it, and Refused for a workspace alone.
+        r"paths\.list: 400 -e 'workspace=.* \| 404 .*",
+        # It never answered one wider or higher than a terminal can say it is.
+        r"env\.term\.(open|resize): unasked  \| ok ",
+    )
+]
+
+
+def _is_meant(method: str, python: Went, rust: Went, at: int) -> bool:
+    said = " | ".join(f"{one.answers[at]} {one.said[at]}" for one in (python, rust))
+    return any(one.fullmatch(f"{method}: {said}") for one in MEANT)
+
+
 def fewest(one: Drawn, still: Callable[[Drawn], bool], tries: int = 60) -> Drawn:
     """The fewest requests of a sequence of which something still holds."""
     size = max(1, len(one.asked) // 2)
@@ -162,8 +187,13 @@ def _differs(one: Drawn) -> tuple[int, str, str, Went, Went] | None:
     python = plays("python", one.prologue, one.asked)
     rust = plays("rust", one.prologue, one.asked)
     for at, (left, right) in enumerate(zip(python.answers, rust.answers, strict=True)):
-        if left != right:
+        if left == right:
+            continue
+        if not _is_meant(one.asked[at].method, python, rust, at):
             return at, left, right, python, rust
+        if left == "unasked":
+            # Nor was the other asked anything after it.
+            break
     return None
 
 
