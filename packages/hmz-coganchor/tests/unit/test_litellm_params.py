@@ -1,0 +1,177 @@
+"""What a litellm account comes to as the parameters of a call: its key, and where that goes."""
+
+from __future__ import annotations
+
+import pytest
+
+from hmz.coganchor import litellm_params
+from hmz.coganchor._internal.model.accounts import Provider
+from hmz.coganchor.backends import LITELLM_WAYS
+
+
+def _account(way: str, **env: str) -> Provider:
+    """An account made by `way`, whose every question is answered: with `env`, or a word."""
+    held = next(one for one in LITELLM_WAYS if one.name == way)
+    answers = {one.env: one.fixed or f"the-{one.env.lower()}" for one in held.asks}
+    return Provider(
+        cli="litellm", name="mine", way=way, env={**answers, **dict(held.sets), **env}
+    )
+
+
+def _sent(way: str, model: str, **env: str) -> dict[str, str]:
+    account = _account(way, **env)
+    return litellm_params.credentials(
+        account, litellm_params.spelled(model, account), ()
+    )
+
+
+@pytest.mark.parametrize("way", [one.name for one in LITELLM_WAYS])
+def test_every_way_says_where_a_turn_goes(way: str) -> None:
+    sent = _sent(way, "some-model")
+
+    assert sent.get("api_base") or sent.get("aws_bedrock_runtime_endpoint")
+
+
+@pytest.mark.parametrize(
+    ("way", "model", "address"),
+    [
+        ("openai-key", "gpt-5", "https://api.openai.com/v1"),
+        ("anthropic-key", "claude-x", "https://api.anthropic.com/v1/messages"),
+        ("xai-key", "grok-4", "https://api.x.ai/v1"),
+        ("openrouter-key", "openrouter/auto", "https://openrouter.ai/api/v1"),
+        ("deepseek-key", "deepseek-chat", "https://api.deepseek.com/beta"),
+        ("groq-key", "llama-x", "https://api.groq.com/openai/v1"),
+        ("mistral-key", "mistral-x", "https://api.mistral.ai/v1"),
+        # Google's API has two versions, and litellm calls a model by the one it knows for it.
+        *(
+            (
+                "gemini-key",
+                model,
+                f"https://generativelanguage.googleapis.com/{version}",
+            )
+            for model, version in (
+                ("gemini-2.5-flash", "v1beta"),
+                ("gemini-exp-1206", "v1beta"),
+                ("gemma-3-27b-it", "v1beta"),
+                ("12345", "v1beta"),
+                ("gemini-3-pro-preview", "v1alpha"),
+                ("gemini-flash-latest", "v1alpha"),
+            )
+        ),
+    ],
+)
+def test_a_vendors_key_goes_to_that_vendor(way: str, model: str, address: str) -> None:
+    sent = _sent(way, model)
+
+    assert sent["api_base"] == address
+    assert sent["api_key"].startswith("the-")
+
+
+@pytest.mark.parametrize("way", ["openai-gateway", "anthropic-gateway"])
+def test_a_gateways_key_goes_to_that_gateway(way: str) -> None:
+    assert _sent(
+        way, "m", LITELLM_GATEWAY_URL="http://gateway", LITELLM_GATEWAY_KEY="key"
+    ) == {"api_base": "http://gateway", "api_key": "key"}
+
+
+def test_azures_key_goes_to_the_resource_of_the_account() -> None:
+    assert _sent(
+        "azure", "gpt", AZURE_API_BASE="https://mine.example", AZURE_API_KEY="key"
+    ) == {
+        "api_base": "https://mine.example",
+        "api_key": "key",
+        "api_version": "2024-10-21",
+    }
+
+
+@pytest.mark.parametrize(
+    ("model", "region", "said"),
+    [
+        (
+            "anthropic.claude-x",
+            "eu-west-1",
+            {
+                "aws_bedrock_runtime_endpoint": (
+                    "https://bedrock-runtime.eu-west-1.amazonaws.com"
+                )
+            },
+        ),
+        (
+            "converse/m",
+            "cn-north-1",
+            {
+                "aws_bedrock_runtime_endpoint": (
+                    "https://bedrock-runtime.cn-north-1.amazonaws.com.cn"
+                )
+            },
+        ),
+        (
+            "agent/one/alias",
+            "us-east-1",
+            {"api_base": "https://bedrock-agent-runtime.us-east-1.amazonaws.com"},
+        ),
+        (
+            "mantle/anthropic.claude-x",
+            "us-east-1",
+            {"api_base": "https://bedrock-mantle.us-east-1.api.aws"},
+        ),
+        (
+            "claude_platform/claude-x",
+            "us-east-1",
+            {"api_base": "https://aws-external-anthropic.us-east-1.api.aws"},
+        ),
+        # litellm goes to the region the ARN names, and by no variable.
+        ("agentcore/arn:aws:bedrock-agentcore:us-west-2:1:runtime/x", "eu-west-1", {}),
+    ],
+)
+def test_a_model_of_bedrock_is_called_in_the_region_of_the_account(
+    model: str, region: str, said: dict[str, str]
+) -> None:
+    assert _sent("bedrock", model, AWS_PROFILE="p", AWS_REGION_NAME=region) == {
+        "aws_profile_name": "p",
+        "aws_region_name": region,
+        **said,
+    }
+
+
+@pytest.mark.parametrize(
+    ("location", "regions", "host"),
+    [
+        ("europe-west4", (), "europe-west4-aiplatform.googleapis.com"),
+        ("global", (), "aiplatform.googleapis.com"),
+        ("eu", (), "aiplatform.eu.rep.googleapis.com"),
+        ("europe-west4", ("global",), "aiplatform.googleapis.com"),
+        ("us-east5", ("global", "us-east5"), "us-east5-aiplatform.googleapis.com"),
+    ],
+)
+def test_a_model_of_vertex_is_called_where_its_location_is_served(
+    location: str, regions: tuple[str, ...], host: str
+) -> None:
+    account = _account("vertex", VERTEXAI_PROJECT="p", VERTEXAI_LOCATION=location)
+
+    assert litellm_params.credentials(account, "vertex_ai/m", regions) == {
+        "vertex_project": "p",
+        "vertex_location": location,
+        "api_base": f"https://{host}",
+    }
+
+
+@pytest.mark.parametrize(
+    ("way", "variable"),
+    [(way.name, one.env) for way in LITELLM_WAYS for one in way.asks if not one.fixed],
+)
+def test_an_account_lacking_an_answer_is_refused_and_not_filled_from_elsewhere(
+    way: str, variable: str
+) -> None:
+    with pytest.raises(ValueError, match=variable):
+        _sent(way, "m", **{variable: ""})
+
+
+def test_an_answer_nobody_was_asked_for_is_the_one_its_way_fixes() -> None:
+    sent = _sent("bedrock", "m", AWS_REGION_NAME="")
+
+    assert sent["aws_region_name"] == "us-east-1"
+
+
+def test_no_account_says_nothing_of_where_a_turn_goes() -> None:
+    assert litellm_params.credentials(None, "openai/gpt-5") == {}
