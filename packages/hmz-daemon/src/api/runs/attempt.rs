@@ -136,7 +136,8 @@ async fn starts(
     });
     let mut found = false;
     for (slot, status) in futures_util::future::join_all(asked).await {
-        if status.get("state").is_none() {
+        // Null where the host is not held, and where it is and says nothing in time.
+        if status["state"].is_null() {
             unseen.push(format!("the host of {} does not answer", called(slot)));
         }
         let starting = status["starting"].as_array().into_iter().flatten();
