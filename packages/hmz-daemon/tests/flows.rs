@@ -1300,7 +1300,8 @@ async fn a_flow_is_set_up_and_remembered() {
     writes(
         &at,
         "# mine\n[backup]\ntargets = [{name = \"far\", url = \"u\"}, {name = \"-\", url = \"u\"}]\n\
-         [nous.smart]\nstart = \"double/m\"\n\
+         [nous.smart]\ngraph = [\"double/m\"]\n[nous.fast]\ntries = 2\n[nous.odd]\ngraph = 3\n\
+         [nous.one]\ngraph = \"other\"\n[nous.other]\ngraph = \"one\"\n\
          [workspaces.\"/before\".flows.goal.envs]\nwork = \"local@/srv\"\n",
     );
     let good = |more: Value| {
@@ -1333,6 +1334,22 @@ async fn a_flow_is_set_up_and_remembered() {
             json!({"agents": {"coder": "nobody"}}),
             400,
             "coder is not given an agent as -a spells one: nobody.",
+        ),
+        // Nor is a virtual nous that starts nowhere: with no graph, a broken one, one come round.
+        (
+            json!({"agents": {"coder": "fast"}}),
+            400,
+            "coder is not given an agent as -a spells one: fast.",
+        ),
+        (
+            json!({"agents": {"coder": "odd"}}),
+            400,
+            "coder is not given an agent as -a spells one: odd.",
+        ),
+        (
+            json!({"agents": {"coder": "one"}}),
+            400,
+            "coder is not given an agent as -a spells one: one.",
         ),
         (
             json!({"agents": {"coder": ["double/m"]}}),
@@ -1518,6 +1535,51 @@ async fn a_check_is_admitted_and_answered() {
     }
 }
 
+/// Goes on once what is asked beside it was asked too.
+struct Beside(tokio::sync::Barrier);
+
+impl Beside {
+    async fn meets(&self) {
+        let met = tokio::time::timeout(std::time::Duration::from_secs(10), self.0.wait()).await;
+        met.expect("the other is asked meanwhile");
+    }
+}
+
+#[async_trait]
+impl Installed for Beside {
+    async fn clis(&self, workspace: &Path) -> Vec<(String, Nous)> {
+        self.meets().await;
+        Clis.clis(workspace).await
+    }
+
+    async fn backends(&self, workspace: &Path) -> Map<String, Value> {
+        Clis.backends(workspace).await
+    }
+}
+
+#[async_trait]
+impl Admission for Beside {
+    async fn check(&self, start: Start) -> Result<Map<String, Value>, RpcError> {
+        self.meets().await;
+        Admits(Mutex::default()).check(start).await
+    }
+}
+
+/// The drivers a check asks and those that say what may be given are asked at the same time.
+#[tokio::test]
+async fn a_check_asks_for_what_may_be_given_meanwhile() {
+    let mut served = Served::new();
+    let beside = Arc::new(Beside(tokio::sync::Barrier::new(2)));
+    served.serving.installed = beside.clone();
+    let workspace = &served.home.env.workspace;
+    let said = json!({"flow": "goal", "agents": {"coder": "double/m"}});
+    let checked = served.serving;
+    let checked = checked.checked(workspace, said.as_object().unwrap(), &*beside);
+    let checked = answers("flows.check", checked.await).unwrap();
+    assert_eq!(checked["names"], json!({"coder": "x"}));
+    assert_eq!(checked["declared"]["name"], "goal");
+}
+
 /// REQ-DAEMON-011: a `flow_env` on another driver than the flow is typed as is refused.
 #[tokio::test]
 async fn a_flow_env_on_another_driver_is_refused() {
@@ -1631,6 +1693,8 @@ fn coding_agents_are_told_of_with_their_accounts() {
     install("no-such-program", 3, gone);
     let bare = json!({"install": null});
     install("sh", 4, bare);
+    // One whose driver cannot be used is no coding agent of this machine.
+    install("broken", 5, json!({"profile": {"name": "another"}}));
     let _daemon = drivers::daemon(&home.env);
     let mut client = RpcClient::connect(&home.env.sock());
     client.hello();
@@ -1723,6 +1787,170 @@ fn a_flow_is_loaded_by_the_worker_it_brings() {
     let (code, why) = called(&mut client, "flows.params", asked(json!({}))).unwrap_err();
     assert_eq!(code, 404);
     assert!(why.starts_with("@local/worked cannot be set up: "), "{why}");
+}
+
+/// The processes a worker of `doubles/flow` kept the pids of.
+fn kept(at: &Path, name: &str) -> Vec<i32> {
+    let said = fs::read_to_string(at.join(name)).unwrap_or_default();
+    said.lines().map(|one| one.parse().unwrap()).collect()
+}
+
+/// Waits until this many were kept, and then until none of them runs any more.
+fn all_go(at: &Path, name: &str, many: usize) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(40);
+    // SAFETY: nothing is sent to it.
+    let runs = |pid: &i32| unsafe { libc::kill(*pid, 0) == 0 };
+    while kept(at, name).len() != many || kept(at, name).iter().any(runs) {
+        let there = kept(at, name);
+        assert!(std::time::Instant::now() < until, "{name}: {there:?}");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// A flow whose worker is that of `doubles/flow`, which finds these files beside it.
+fn worked(home: &Home, marks: &[&str]) -> PathBuf {
+    drivers::settings(&home.env, "");
+    Driver::install(&home.env, "one", 1, &[], json!({}));
+    let at = home.own.join("worked");
+    let mut spec = json!(spec());
+    spec["ref"] = json!("worked:main");
+    spec["agents"] = json!([spec["agents"][0]]);
+    (spec["envs"], spec["pools"]) = (json!([]), json!([]));
+    works(&at, &spec);
+    writes(&at.join("params.json"), "{\"rounds\": 3}");
+    for mark in marks {
+        writes(&at.join(mark), "");
+    }
+    at
+}
+
+/// REQ-DAEMON-014: as the daemon stops, the worker of a question is told to stop, and ended with
+/// all it started where it is still there 20 s after.
+#[test]
+fn a_question_that_hangs_ends_with_the_daemon() {
+    let home = Home::new();
+    let at = worked(&home, &["starts", "hangs"]);
+    let mut daemon = drivers::daemon(&home.env);
+    let mut client = RpcClient::connect(&home.env.sock());
+    client.hello();
+    let asked = json!({"workspace": home.workspace(), "name": "@local/worked"});
+    let asked = json!({"jsonrpc": "2.0", "id": 9, "method": "flows.get", "params": asked});
+    client.send_raw(&asked.to_string());
+    while kept(&at, "workers").is_empty() {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let began = std::time::Instant::now();
+    stops(&mut daemon);
+    assert!(began.elapsed().as_secs() >= 19, "it was not given its time");
+    assert_eq!(
+        (kept(&at, "workers").len(), kept(&at, "children").len()),
+        (1, 1)
+    );
+    all_go(&at, "workers", 1);
+    all_go(&at, "children", 1);
+}
+
+/// Has a daemon stop, and waits until it did.
+fn stops(daemon: &mut common::DaemonGuard) {
+    // SAFETY: the daemon is this test's own, and was not waited for.
+    unsafe { libc::kill(daemon.0.id() as i32, libc::SIGTERM) };
+    assert!(daemon.0.wait().unwrap().success());
+}
+
+/// REQ-DAEMON-014: a question is answered once its worker said, though that is slow to go, and
+/// the daemon stops at once where no worker is left. What one that went by itself left running is
+/// let be.
+#[test]
+fn a_question_is_answered_before_its_worker_goes() {
+    let home = Home::new();
+    let at = worked(&home, &["starts"]);
+    let asked = json!({"workspace": home.workspace(), "name": "@local/worked"});
+    let gets = || {
+        let daemon = drivers::daemon(&home.env);
+        let mut client = RpcClient::connect(&home.env.sock());
+        client.hello();
+        called(&mut client, "flows.get", asked.clone()).unwrap();
+        daemon
+    };
+    let mut daemon = gets();
+    all_go(&at, "workers", 1);
+    let began = std::time::Instant::now();
+    stops(&mut daemon);
+    assert!(began.elapsed().as_secs() < 15);
+    writes(&at.join("lingers"), "");
+    // The client waits for five seconds.
+    let mut daemon = gets();
+    stops(&mut daemon);
+    all_go(&at, "workers", 2);
+    let [left, ended] = kept(&at, "children")[..] else {
+        panic!("each worker started one");
+    };
+    // SAFETY: nothing is sent to the second, and the first is this test's own to end.
+    let runs = unsafe { [libc::kill(left, libc::SIGKILL), libc::kill(ended, 0)] };
+    assert_eq!(runs, [0, -1]);
+}
+
+/// REQ-DAEMON-027: a worker slow to go keeps the daemon there, which serves whoever comes
+/// meanwhile, and goes once the worker did.
+#[test]
+fn a_worker_slow_to_go_keeps_the_daemon_serving() {
+    let home = Home::new();
+    let at = worked(&home, &["lingers"]);
+    drivers::settings(&home.env, "prices = \"\"\nreleases = \"\"\n");
+    let mut command = home.env.cmd();
+    command
+        .arg("daemon")
+        .env("HMZ_PYTHON", "/nonexistent/python3");
+    assert!(command.status().unwrap().success());
+    let client = || {
+        let mut client = RpcClient::connect(&home.env.sock());
+        client.hello();
+        client
+    };
+    let pid = || {
+        let record = fs::read_to_string(home.env.daemon_json()).unwrap();
+        serde_json::from_str::<Value>(&record).unwrap()["pid"].clone()
+    };
+    let first = pid();
+    let asked = json!({"workspace": home.workspace(), "name": "@local/worked"});
+    called(&mut client(), "flows.get", asked).unwrap();
+    // The client left, longer ago than a daemon stays for nobody.
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    called(&mut client(), "hosts.list", json!({})).unwrap();
+    assert_eq!(pid(), first);
+    all_go(&at, "workers", 1);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while home.env.daemon_json().exists() {
+        assert!(std::time::Instant::now() < until, "the daemon stayed");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// REQ-DAEMON-014: the code of a flow is run once for a call, whatever is asked of it.
+#[test]
+fn a_call_starts_one_worker() {
+    let home = Home::new();
+    let at = worked(&home, &[]);
+    let _daemon = drivers::daemon(&home.env);
+    let mut client = RpcClient::connect(&home.env.sock());
+    client.hello();
+    let there = json!({"workspace": home.workspace(), "flow": "@local/worked",
+        "agents": {"coder": "one/m"}, "budget": {"duration": 60}, "params": {}});
+    let params = json!({"workspace": home.workspace(), "flow": "@local/worked", "params": {}});
+    called(&mut client, "flows.params", params).unwrap();
+    assert_eq!(kept(&at, "workers").len(), 1);
+    called(&mut client, "flows.check", there.clone()).unwrap();
+    assert_eq!(kept(&at, "workers").len(), 2);
+    let refused = "{\"refused\": [{\"path\": [\"rounds\"], \"message\": \"is to be less\"}]}";
+    writes(&at.join("params.json"), refused);
+    // What the params are refused for is said after what is wrong with the agents.
+    let mut wrong = there.clone();
+    wrong["agents"] = json!({"nobody": "one/m"});
+    let (code, why) = called(&mut client, "flows.check", wrong).unwrap_err();
+    assert!(code == 400 && why.contains("nobody"), "{why}");
+    let refused = called(&mut client, "flows.check", there).unwrap_err();
+    assert_eq!(refused, (400, "The params are refused.".to_owned()));
+    assert_eq!(kept(&at, "workers").len(), 4);
 }
 
 /// Runs git in a repository of the test's own.

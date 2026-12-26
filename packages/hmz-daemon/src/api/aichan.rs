@@ -12,6 +12,7 @@ use crate::chat::rows::cut;
 use crate::chat::shelf::{Shelf, ran_in};
 use crate::epic::first_line;
 use crate::hosts::Hosted;
+use crate::lifecycle::logs;
 use crate::places::ensure_private_dir;
 use crate::rpc::{RpcError, RpcResult};
 use crate::session::lock;
@@ -115,7 +116,9 @@ async fn create(ask: Ask) -> RpcResult {
         Ok(())
     });
     if let Err(why) = noted {
-        eprintln!("hmz-daemon: Ai-chan's nous cannot be kept for the next conversation: {why}");
+        logs(format_args!(
+            "Ai-chan's nous cannot be kept for the next conversation: {why}"
+        ));
     }
     Ok(json!({"id": made, "workspace": of, "slot": slot}))
 }

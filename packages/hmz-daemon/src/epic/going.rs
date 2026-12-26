@@ -192,12 +192,20 @@ fn left_by(at: &Path, pid: u32, workspace: &str) -> io::Result<bool> {
             .any(|one| is(one, "ended") || is(one, "imported")))
 }
 
+/// Whether an error stays as long as nobody changes a file's mode, owner or kind. Any other, as
+/// that of a full disk, may pass by itself.
+pub fn lasting(why: &io::Error) -> bool {
+    use ErrorKind::{IsADirectory, NotADirectory, PermissionDenied};
+    matches!(why.kind(), PermissionDenied | IsADirectory | NotADirectory)
+}
+
 /// Ends as failed every epic and chat of a workspace that a runner which died left without an
 /// end, each with a line saying so in its `host.log`.
 ///
 /// `started` is when the runner did, in seconds since 1970: a record not written since is none
-/// of its. `status` is what it exited with, or None where nobody saw it end. Fails with why the
-/// first of them could not be ended, or not told of, once the others are.
+/// of its. `status` is what it exited with, or None where nobody saw it end. Fails with why one
+/// of them could not be ended, or not told of, once the others are: with what may pass where
+/// anything may (see [`lasting`]).
 pub fn settles(
     places: &Places,
     workspace: &str,
@@ -219,7 +227,10 @@ pub fn settles(
             Ok(Some(one)) => one,
             Ok(None) => continue,
             Err(why) => {
-                failed = failed.and(Err(why));
+                // What will pass is worth another try, whatever else will not.
+                if failed.as_ref().err().is_none_or(lasting) {
+                    failed = Err(why);
+                }
                 continue;
             }
         };

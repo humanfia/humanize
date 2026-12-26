@@ -7,6 +7,7 @@ to be. Nothing is dropped: a number that is a time stays a number of its type.
 from __future__ import annotations
 
 import functools
+import itertools
 import re
 import socket
 import subprocess
@@ -52,6 +53,9 @@ _LOOPLESS = re.compile(
     rf"RuntimeError: no running event loop{_END}{{2}}"
     rf"During handling of the above exception, another exception occurred:{_END}{{2}}"
 )
+#: What a journal knows the top call by, which a resumed epic always picks up: `flow/openrpc.json`
+#: has it left out, and it is matched by nothing.
+_TOP = re.compile(r'("parent":0,"digest":")[0-9a-f]*(")')
 
 
 @functools.cache
@@ -113,6 +117,7 @@ class _Settles:
                 rf"(?<![\w.]){re.escape(self._version)}(?![\w.])", "<version>", said
             )
         said = _LOOPLESS.sub("", _FRAMES.sub(_framed, said))
+        said = _TOP.sub(r"\1<top>\2", said)
         for kind, name in self._named:
             if name in said:
                 said = said.replace(name, self._label(kind, name))
@@ -177,6 +182,14 @@ def settled(said: dict[str, Any], on: Side) -> Any:
             attempts.append(result["attempt"])
         if isinstance(result, dict) and result.get("handle"):
             handles.append(result["handle"])
+        if isinstance(result, dict) and isinstance(result.get("names"), dict):
+            given = (
+                one if isinstance(one, list) else [one]
+                for one in result["names"].values()
+            )
+            for name in itertools.chain.from_iterable(given):
+                if name and name not in names:
+                    names.append(name)
     for sub in said["told"]:
         for one in sub["records"]:
             if one.get("type") == "opened" and one["agent"] not in names:

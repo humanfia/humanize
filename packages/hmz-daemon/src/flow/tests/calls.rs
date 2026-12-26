@@ -44,10 +44,12 @@ async fn a_subflow_is_a_call_of_its_own_until_it_ends() {
         let calls = live.calls();
         assert_eq!(calls.len(), 2);
         assert_eq!((calls[0].name.as_str(), calls[0].depth), ("top", 1));
-        assert_eq!((calls[0].parent.as_ref(), calls[0].done), (None, None));
+        assert_eq!((calls[0].parent, calls[0].done), (None, None));
         assert_eq!((calls[1].name.as_str(), calls[1].depth), ("part", 2));
         assert_eq!(calls[1].canonical, "local/part:SUB");
-        assert_eq!(calls[1].parent.as_deref(), top["call"].as_str());
+        assert_eq!(calls[1].parent, Some(calls[0].number));
+        // Of a flow that keeps no journal.
+        assert_eq!((calls[0].id, calls[1].id), (0, 0));
         assert_eq!((calls[1].done, calls[1].total), (Some(4.0), Some(8.0)));
         wire.ends(&sub, false).await?;
         assert_eq!(live.calls().len(), 1);
@@ -65,6 +67,28 @@ async fn a_subflow_is_a_call_of_its_own_until_it_ends() {
     let called = bench.record().calls();
     assert_eq!(called.len(), 1);
     assert_eq!(called[0].ended(), Some(Ending::Failed(String::new())));
+}
+
+/// REQ-DAEMON-019: a call going is told by what the journal knows it by.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_is_told_by_its_number_in_the_journal() {
+    let bench = Bench::new(json!({"resumable": true}));
+    let spec = bench.launch.spec.clone();
+    let running = bench.loads().await.unwrap();
+    let live = running.clone();
+    let ran = bench.drives(running, Wire::default(), |wire: Wire| async move {
+        let top = wire.begins(&spec).await?;
+        let sub = json!({"ref": "local/part:SUB", "name": "part"});
+        let sub = begins(&top, sub, json!({}));
+        let sub = wire.call("call.begin", sub).await?;
+        let calls = live.calls();
+        assert_eq!((calls[0].id, calls[1].id), (1, 2));
+        assert_eq!(calls[1].parent, Some(calls[0].number));
+        wire.ends(&sub, true).await?;
+        wire.ends(&top, true).await?;
+        Ok(json!({"value": 1}))
+    });
+    ran.await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]

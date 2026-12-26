@@ -22,6 +22,8 @@ mod opening;
 mod outworlders;
 mod permission;
 mod pools;
+
+mod ready;
 mod remote;
 mod resolving;
 mod roles;
@@ -40,9 +42,12 @@ mod tools;
 mod tree;
 mod turns;
 mod worker;
+mod workers;
 
 pub use declares::Declaring;
 pub use loading::Epics;
+pub use ready::Ready;
+pub use workers::Workers;
 
 #[cfg(test)]
 mod tests;
