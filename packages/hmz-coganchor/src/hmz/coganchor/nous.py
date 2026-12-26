@@ -217,7 +217,7 @@ ANSWERS: tuple[Answer, ...] = (
         "could not keep its copy of the work here",
         held=True,
         fix="that path cannot be made here; use a workdir whose path you can create here, "
-        'or pass harness_runtime="env"',
+        "or pass the turn's own env as harness_env",
     ),
     Answer(
         "fenced",
