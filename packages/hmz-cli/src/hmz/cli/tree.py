@@ -39,7 +39,8 @@ from typing import TYPE_CHECKING, Any, Final, NoReturn, TextIO, cast
 
 from hmz.cli._internal.words import t
 
-from .parsing import Parser
+from .parsing import Parser, leading
+from .parsing import targets as named_in
 
 if TYPE_CHECKING:
     import argparse
@@ -930,44 +931,56 @@ def named(words: Sequence[str]) -> tuple[tuple[str, ...], Command, list[str]]:
     return path, command, rest
 
 
-def runs(argv: Sequence[str]) -> int:
+def runs(argv: Sequence[str], before: Sequence[str] = ()) -> int:
     """Runs the command a line names, which begins with the name of one of :func:`commands`.
 
     Args:
-      argv: The words after `hmz`.
+      argv: The words after `hmz`, from that name on.
+      before: The options given before it, which mean what they mean after it.
 
     Returns:
       Its exit status.
     """
     passes = commands()[argv[0]].passes
     if passes is not None:
-        return passes(list(argv[1:]))
+        return passes([*before, *argv[1:]])
     try:
-        return _runs(argv)
+        return _runs(argv, before)
     except KeyboardInterrupt:
         # Whatever it was waiting on, letting go of its session included: nothing more is
         # said, and what a daemon holds goes on.
         return INTERRUPTED
 
 
-def _runs(argv: Sequence[str]) -> int:
+def _only_common(words: Sequence[str]) -> bool:
+    """Whether a line says nothing but options every command takes."""
+    try:
+        return not leading(words)[1]
+    except ValueError:
+        return False
+
+
+def _runs(argv: Sequence[str], before: Sequence[str]) -> int:
     """Runs a declared command, and says why where it was not done."""
     path, command, rest = named(argv)
-    plain = "--no-color" in rest
+    plain = "--no-color" in (*before, *rest)
     reads = _parser(path, command, plain=plain)
     if command.commands:
         # A group named with nothing under it is asking what there is.
-        if not rest:
+        if _only_common(rest):
             print(helps(path, command, colour=False if plain else None), end="")
             return DONE
         if not rest[0].startswith("-"):
             reads.error(t("no command named {name}", name=rest[0]))
         reads.parse_args(rest)
         reads.error(t("needs a command name"))
-    given = reads.parse_args(rest)
+    given = reads.parse_args([*before, *rest])
     if command.run is None:
         raise RuntimeError(f"{' '.join(path)} does nothing")
     targets: list[str] = getattr(given, "target", None) or []
+    if not command.several:
+        # One named after the command is in place of any before it.
+        targets = targets[named_in(before) :] or targets
     if command.several and len(targets) > 1:
         return _several(path, command, given, targets)
     call = Call(

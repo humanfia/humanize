@@ -30,11 +30,11 @@ import contextlib
 import os
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 if TYPE_CHECKING:
     from argparse import ArgumentParser
-    from collections.abc import Callable, Generator, MutableMapping
+    from collections.abc import Callable, Generator, MutableMapping, Sequence
 
     from hmz.sdk import Run
 
@@ -145,8 +145,8 @@ def _runs(argv: list[str]) -> int:
             from hmz.sdk.lines import read
 
             # The SDK's line has no such option: how a line is written is this command's.
-            argv = list(argv)
-            argv.remove("--no-color")
+            end = argv.index("--") if "--" in argv else len(argv)
+            argv = [one for one in argv[:end] if one != "--no-color"] + argv[end:]
             line = read(argv, None, colour=False)
         else:
             line = hmz.read(argv)
@@ -517,15 +517,23 @@ def _connector(argv: list[str]) -> int:
     return connector(argv)
 
 
-def _run_dispatch(argv: list[str]) -> int:
-    """Dispatches `hmz run`: subcommands go through the command tree, flow args stream."""
+def _run_dispatch(argv: list[str], before: Sequence[str] = ()) -> int:
+    """Dispatches `hmz run`: subcommands go through the command tree, flow args stream.
+
+    Args:
+      argv: What followed the command name.
+      before: The options given before it.
+
+    Returns:
+      What it exits with.
+    """
     from . import tree
 
     run_cmd = tree.commands().get("run")
     subcommands: set[str] = {sub.name for sub in run_cmd.commands} if run_cmd else set()
     if argv and argv[0] in subcommands:
-        return tree.runs(["run", *argv])
-    return _run(argv)
+        return tree.runs(["run", *argv], before)
+    return _run([*before, *argv])
 
 
 def discovered_commands() -> dict[str, Any]:
@@ -535,15 +543,24 @@ def discovered_commands() -> dict[str, Any]:
     return {ep.name: ep for ep in importlib.metadata.entry_points(group="hmz.commands")}
 
 
-def _line(*, plain: bool = False) -> ArgumentParser:
-    """The line `hmz` itself takes."""
+def _line(*, plain: bool = False, as_json: bool = False) -> ArgumentParser:
+    """The line `hmz` itself takes, which says in a document why it refuses, where asked to."""
     from .parsing import Parser
+    from .tree import UNREAD
 
     class Line(Parser):
         def format_help(self) -> str:
             from .commands.help import top
 
             return top(colour=False if plain else None)
+
+        def error(self, message: str) -> NoReturn:
+            if as_json:
+                import json
+
+                print(json.dumps({"error": {"code": 400, "message": message}}))
+                raise SystemExit(UNREAD)
+            super().error(message)
 
     return Line(prog="hmz", allow_abbrev=False)
 
@@ -737,6 +754,28 @@ def _until_interrupted(command: Callable[[list[str]], int], argv: list[str]) -> 
         return INTERRUPTED
 
 
+#: The commands reading their own line whose first word names one under them.
+_GROUPS = ("ctl", "service", "connector")
+
+
+def _placed(head: str, before: list[str], rest: list[str]) -> list[str]:
+    """The line of a command that reads its own, with what was given before the command in it.
+
+    Before all of its own options, so that the later of two is the one given after it, and
+    after the word that names one under it.
+    """
+    from .parsing import leading
+
+    if head not in _GROUPS:
+        return [*before, *rest]
+    with contextlib.suppress(ValueError):
+        if not leading(rest)[1]:
+            # Named with nothing under it, it says what there is, whatever else is asked.
+            return []
+    under = 0 if rest[0].startswith("-") else 1
+    return [*rest[:under], *before, *rest[under:]]
+
+
 def main(argv: list[str] | None = None) -> int:
     """Runs the command named on the command line, or prints help if none is given.
 
@@ -755,17 +794,26 @@ def main(argv: list[str] | None = None) -> int:
 
     arguments = sys.argv[1:] if argv is None else argv
     plain = output.plainly(arguments)
-    if not arguments:
+    from .parsing import leading
+
+    try:
+        before, words = leading(arguments)
+    except ValueError as why:
+        _line(plain=plain).error(str(why))
+    if not words:
         return _overview()
-    if arguments in (["--version"], ["-V"]):
-        return _version([])
-    if arguments[0] in ("-h", "--help"):
+    head, rest = words[0], words[1:]
+    if head in ("--version", "-V") and not rest:
+        return _version(before)
+    if head in ("-h", "--help"):
         from .commands.help import top
 
         print(top(colour=False if plain else None), end="")
         return 0
-
-    head, rest = arguments[0], arguments[1:]
+    if head.startswith("-"):
+        _line(plain=plain).error(f"unrecognized arguments: {' '.join(words)}")
+    said = [*before, *(rest[: rest.index("--")] if "--" in rest else rest)]
+    as_json = "--json" in said
 
     # 1. Entry-point commands registered under `hmz.commands`.
     ep = discovered_commands().get(head)
@@ -777,29 +825,33 @@ def main(argv: list[str] | None = None) -> int:
                 from .tree import missing_plugin
 
                 pkg, extra = OPTIONAL_COMMANDS[head]
-                return missing_plugin(head, pkg, extra, as_json="--json" in rest)
+                return missing_plugin(head, pkg, extra, as_json=as_json)
             raise
-        return _until_interrupted(handler, rest)
+        return _until_interrupted(handler, _placed(head, before, rest))
 
     # 2. Built-in commands that read their own line.
     if head in COMMANDS:
-        return _until_interrupted(COMMANDS[head][0], rest)
+        command = COMMANDS[head][0]
+        if head == "run":
+            # One under it is told apart from what was given before the command.
+            return _until_interrupted(lambda line: _run_dispatch(line, before), rest)
+        return _until_interrupted(command, _placed(head, before, rest))
 
     # 3. Declared domain resource commands (`hmz.cli.commands`).
     from . import tree
 
     if head in tree.commands():
-        return tree.runs(arguments)
+        return tree.runs(words, before)
 
     # 4. Known optional command whose plugin is absent.
     if head in OPTIONAL_COMMANDS:
         pkg, extra = OPTIONAL_COMMANDS[head]
-        return tree.missing_plugin(head, pkg, extra, as_json="--json" in rest)
+        return tree.missing_plugin(head, pkg, extra, as_json=as_json)
 
     # 5. Anything else: argparse reports the usage error and exits with status 2.
-    parser = _line(plain=plain)
+    parser = _line(plain=plain, as_json=as_json)
     commands = parser.add_subparsers(metavar="COMMAND", required=True)
     for name in summaries():
         commands.add_parser(name, add_help=False)
-    parser.parse_args(arguments)
+    parser.parse_args([head])
     return 0
