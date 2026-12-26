@@ -60,6 +60,8 @@ pub struct Admission {
     flow_env: Option<EnvSpec>,
     agents: Agents,
     envs: Vec<EnvSpec>,
+    /// Where else what was given no environment may go.
+    others: Vec<EnvSpec>,
     asked: Asked,
     left: Budget,
     strict: Strict,
@@ -121,6 +123,7 @@ impl Admission {
         // Read once: a nous written meanwhile is the next run's.
         let book = grounds.books.read(&roots(said.get("agents"))).await?;
         let binding = Binding {
+            workspace,
             named: &named,
             spec: &spec,
             drivers: &*grounds.drivers,
@@ -128,9 +131,10 @@ impl Admission {
             accounts: &*grounds.accounts,
             machines: &machines,
         };
-        let flow_env = binding.flow_env(said.get("flow_env"))?;
+        let (flow_env, mut others) = binding.flow_env(said.get("flow_env"))?;
         let agents = binding.agents(&object(said.get("agents")))?;
-        let envs = binding.envs(&object(said.get("envs")))?;
+        let (envs, more) = binding.envs(&object(said.get("envs")))?;
+        others.extend(more);
         let params = object(said.get("params"));
         grounds
             .declares
@@ -205,6 +209,7 @@ impl Admission {
             flow_env,
             agents,
             envs,
+            others,
             asked,
             left,
             strict,
@@ -408,6 +413,13 @@ impl Admission {
             let read = all.map(|(name, all)| (name.clone(), all.iter().map(one).collect()));
             read.collect::<Vec<(String, Vec<String>)>>()
         };
+        let mut others: Vec<(String, Vec<String>)> = Vec::new();
+        for one in &self.others {
+            match others.last_mut().filter(|held| held.0 == one.role) {
+                Some(held) => held.1.push(one.place()),
+                None => others.push((one.role.clone(), vec![one.place()])),
+            }
+        }
         Launch {
             workspace: self.workspace.clone(),
             flow: self.found.clone(),
@@ -433,6 +445,7 @@ impl Admission {
                 budgets: [self.asked.to_json(), self.said_budget()],
                 ai,
                 concrete: spelled(&super::specs::AgentSpec::concrete),
+                others,
                 about: object(Some(&about)),
                 nous: Some(self.book.clone()),
                 prices: self.prices.clone(),

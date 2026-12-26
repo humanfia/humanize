@@ -11,9 +11,9 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use common::{IsolatedEnv, RpcClient, contract, double};
+use hmz_daemon::catalog::Catalog;
 use hmz_daemon::flow_names::known::Here;
 use hmz_daemon::flow_names::serving::{Admission, Installed, Resumable, Serving, Start, Whose};
-use hmz_daemon::flow_names::shelves::{Held, Manifest, OnDisk, Shelves, Verse};
 use hmz_daemon::placement::{Nous, read_flow_env};
 use hmz_daemon::places::Places;
 use hmz_daemon::rpc::{RpcError, RpcResult};
@@ -372,6 +372,99 @@ fn a_fork_reads_nothing_out_of_the_flow() {
     }
 }
 
+/// REQ-DAEMON-001: the links of a virtual environment are kept as they are, wherever they lead,
+/// and nothing they lead to is read. A flow that holds one is held to its own links as any is.
+#[test]
+fn a_flow_with_an_environment_in_it_is_forked() {
+    use std::os::unix::fs::symlink;
+    let home = Home::new();
+    let _daemon = home.env.spawn_foreground();
+    let mut client = RpcClient::connect(&home.env.sock());
+    client.hello();
+    let secret = home.env.tmp.path().join("secrets/key");
+    writes(&secret, "secret");
+    let theirs = home.data.join("flowverses/theirs/installed");
+    let mut fork = |name: &str, link: Option<&str>| {
+        let at = theirs.join(name);
+        flow(&at, name, &[("main", "")]);
+        writes(&at.join(".venv/lib/python/x.py"), "x");
+        fs::create_dir(at.join(".venv/bin")).unwrap();
+        symlink(&secret, at.join(".venv/bin/python")).unwrap();
+        symlink("python", at.join(".venv/bin/python3")).unwrap();
+        symlink("nowhere", at.join(".venv/bin/gone")).unwrap();
+        symlink("lib", at.join(".venv/lib64")).unwrap();
+        if name == "feigned" {
+            symlink(at.join("hmz.toml"), at.join(".venv/pyvenv.cfg")).unwrap();
+        } else {
+            writes(&at.join(".venv/pyvenv.cfg"), "home = /usr/bin\n");
+        }
+        if let Some(link) = link {
+            symlink(&secret, at.join(link)).unwrap();
+        }
+        let asked = json!({"workspace": home.workspace(), "flow": format!("@theirs/{name}")});
+        called(&mut client, "flows.fork", asked)
+    };
+    fork("whole", None).unwrap();
+    let copied = home.own.join("whole/.venv");
+    for (link, to) in [
+        ("bin/python", secret.as_path()),
+        ("bin/python3", Path::new("python")),
+        ("bin/gone", Path::new("nowhere")),
+        ("lib64", Path::new("lib")),
+    ] {
+        assert_eq!(fs::read_link(copied.join(link)).unwrap(), to);
+    }
+    let kept = fs::read_to_string(copied.join("lib/python/x.py")).unwrap();
+    assert_eq!(kept, "x");
+    for (name, link, refused) in [
+        ("beside", Some("note.md"), "note.md"),
+        // What makes an environment of a directory is a file of its own.
+        ("feigned", None, ".venv/bin/"),
+    ] {
+        let (code, why) = fork(name, link).unwrap_err();
+        assert_eq!(code, 400);
+        assert!(why.contains(&format!("/{name}/{refused}")), "{why}");
+        assert!(!home.own.join(name).exists());
+    }
+}
+
+/// REQ-DAEMON-001: a file that turns into a link while it is copied is not read through.
+#[test]
+fn a_file_swapped_for_a_link_is_not_read_by_a_fork() {
+    let home = Home::new();
+    let _daemon = home.env.spawn_foreground();
+    let mut client = RpcClient::connect(&home.env.sock());
+    client.hello();
+    let root = home.env.tmp.path();
+    let secret = root.join("secrets/key");
+    writes(&secret, "secret");
+    let note = home.data.join("flowverses/theirs/installed/review/note.md");
+    writes(&note, "how");
+    let (link, file) = (root.join("link"), root.join("file"));
+    let forked = std::thread::scope(|scope| {
+        let forking = scope.spawn(|| {
+            let asked = json!({"workspace": home.workspace(), "flow": "@theirs/review"});
+            let forked = (0..400).filter_map(|_| {
+                called(&mut client, "flows.fork", asked.clone()).ok()?;
+                let copied = home.own.join("review");
+                let said = fs::read_to_string(copied.join("note.md")).unwrap();
+                fs::remove_dir_all(copied).unwrap();
+                Some(said)
+            });
+            forked.collect::<Vec<String>>()
+        });
+        while !forking.is_finished() {
+            std::os::unix::fs::symlink(&secret, &link).unwrap();
+            fs::rename(&link, &note).unwrap();
+            fs::write(&file, "how").unwrap();
+            fs::rename(&file, &note).unwrap();
+        }
+        forking.join().unwrap()
+    });
+    assert!(!forked.is_empty());
+    assert!(forked.iter().all(|said| said == "how"), "{forked:?}");
+}
+
 /// REQ-DAEMON-001: a flow whose directory holds the workspace's own flows is copied without the
 /// copy being made of it.
 #[test]
@@ -456,6 +549,24 @@ fn manifests_are_held_to_their_schemas() {
             "j",
             format!("format = \"0\"\n{pointed}url = \"https://h/verse\"\n"),
             "ref.url: 'https://h/verse' is not an archive: .zip, .tar, .tar.gz, .tgz, .tar.xz"
+                .into(),
+        ),
+        (
+            "k",
+            format!("url = \"http://example.com\"\n{base}{python}"),
+            format!("url: 'http://example.com' {odd}"),
+        ),
+        (
+            "l",
+            format!("url = \"git+https://me:TOKEN@h\u{2100}.example/o/r\"\n{base}{python}"),
+            "url: netloc '***@h\u{2100}.example' contains invalid characters under NFKC normalization"
+                .into(),
+        ),
+        // Signed in by a key with a `?` that was not escaped, which ends a host.
+        (
+            "m",
+            format!("url = \"git+https://me\u{2100}:TO?KEN@h\u{2100}.example/o\"\n{base}{python}"),
+            "url: netloc '***@h\u{2100}.example' contains invalid characters under NFKC normalization"
                 .into(),
         ),
         (
@@ -1008,42 +1119,17 @@ async fn a_flow_is_set_up_and_remembered() {
     assert_eq!(said["remembered"]["agents"], json!({"coder": "smart"}));
 }
 
-/// The places on disk, where one flowverse is known to list more than is installed out of it.
-struct Listing(OnDisk);
-
-impl Shelves for Listing {
-    fn verses(&self, workspace: &Path) -> Vec<Verse> {
-        self.0.verses(workspace)
-    }
-
-    fn held(&self, under: &Path, mine: bool) -> Held {
-        self.0.held(under, mine)
-    }
-
-    fn opened(&self, at: &Path) -> Result<PathBuf, String> {
-        self.0.opened(at)
-    }
-
-    fn read(&self, at: &Path) -> Result<Manifest, String> {
-        self.0.read(at)
-    }
-
-    fn lists(&self, verse: &Verse, flow: &str) -> bool {
-        verse.name == "team" && flow == "sized"
-    }
-}
-
 /// REQ-DAEMON-001: a flow a flowverse lists and nobody installed is told of before the
 /// workspace's own of that name, as Python tells it (`flows-not-installed` of the goldens).
 #[tokio::test]
 async fn a_missing_install_is_told_of_first() {
-    let mut served = Served::new();
-    served.serving.shelves = Arc::new(Listing(OnDisk::new(&served.serving.places)));
+    let served = Served::new();
     let catalog = served.home.env.tmp.path().join("catalog");
     writes(
         &catalog.join("hmz.toml"),
         "format = \"0\"\ntype = \"flowverse\"\nname = \"Team\"\nflows = \".\"\n",
     );
+    flow(&catalog.join("sized"), "sized", &[("main", "")]);
     let team = "format = \"0\"\ntype = \"ref\"\n[ref]\nof = \"flowverse\"\nurl = ";
     let team = format!("{team}\"{}\"\n", catalog.display());
     writes(&served.home.own.join("team/hmz.toml"), &team);
@@ -1062,6 +1148,43 @@ async fn a_missing_install_is_told_of_first() {
         let said = json!({"flow": name, "budget": {"cost": 1}});
         assert_eq!(why(served.sets(said).await), (404, expected));
     }
+}
+
+/// REQ-DAEMON-001: a clone of the URL a flowverse had before is none of the one it has now, and
+/// lists nothing for it.
+#[tokio::test]
+async fn a_clone_of_another_url_is_not_the_flowverses() {
+    let served = Served::new();
+    let upstream = |name: &str| {
+        let at = served.home.env.tmp.path().join(name);
+        let text = "format = \"0\"\ntype = \"flowverse\"\nname = \"Team\"\nflows = \".\"\n";
+        writes(&at.join("hmz.toml"), text);
+        flow(&at.join("sized"), "sized", &[("main", "")]);
+        git(&at, &["init", "--quiet"]);
+        git(&at, &["add", "--all"]);
+        git(&at, &["commit", "--quiet", "--message", "x"]);
+        format!("git+file://{}", at.display())
+    };
+    let (was, now) = (upstream("was"), upstream("now"));
+    let points = |url: &str| {
+        let text = "format = \"0\"\ntype = \"ref\"\n[ref]\nof = \"flowverse\"\nurl = ";
+        writes(
+            &served.home.own.join("team/hmz.toml"),
+            &format!("{text}\"{url}\"\n"),
+        );
+    };
+    let asked = async || why(served.serving.got(served.whose(), "@team/sized").await).1;
+    let unfetched = "@team/sized is not a flow on offer here -- the team flowverse has not been \
+                     fetched yet -- fetch it from /flow";
+    points(&was);
+    assert_eq!(asked().await, unfetched);
+    let catalog = Catalog::new(&served.serving.places, Some(served.whose().workspace));
+    catalog.fetch("team").unwrap();
+    let listed = "@team/sized is not a flow on offer here -- not installed -- install it from \
+                  /flow (flowverse team)";
+    assert_eq!(asked().await, listed);
+    points(&now);
+    assert_eq!(asked().await, unfetched);
 }
 
 /// REQ-DAEMON-024: settings that cannot be read are neither written over nor taken for written.
@@ -1310,7 +1433,7 @@ async fn a_ref_comes_to_a_flow() {
     let own = own.to_str().unwrap();
     writes(
         &served.home.own.join("off/hmz.toml"),
-        "type = \"flowverse\"\n",
+        "format = \"0\"\ntype = \"flowverse\"\nname = \"x\"\nflows = \".\"\n",
     );
     for (named, kind, message) in [
         ("", "FlowRefError", "'' is not a flow ref".to_owned()),

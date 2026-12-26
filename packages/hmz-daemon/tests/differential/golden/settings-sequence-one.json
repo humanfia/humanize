@@ -1,0 +1,584 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.forget",
+   "params": {
+    "workspace": "<root>/project/d e"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [],
+     "targets": []
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "forgot": false,
+    "harness_sessions": false,
+    "ice_servers": [],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": ""
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": true,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "reports": false,
+    "workspace": "<root>/project/d e"
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n"
+  },
+  {
+   "method": "settings.forget",
+   "params": {
+    "workspace": "<root>/project/b.c"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [],
+     "targets": []
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "forgot": false,
+    "harness_sessions": false,
+    "ice_servers": [],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": ""
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": true,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "reports": false,
+    "workspace": "<root>/project/b.c"
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n"
+  },
+  {
+   "method": "settings.set",
+   "params": {
+    "flow": "~/g:main",
+    "remembered": {
+     "agents": {
+      "b": "claude/opus",
+      "c": "claude@work/x:high"
+     },
+     "envs": {
+      "box": "local/y"
+     },
+     "params": {}
+    },
+    "workspace": "<root>/project/b.c"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [],
+     "targets": []
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "~/g:main",
+    "flows": [
+     "~/g:main"
+    ],
+    "harness_sessions": false,
+    "ice_servers": [],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": ""
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": true,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {
+      "b": "claude/opus:auto",
+      "c": "claude@work/x:high"
+     },
+     "backup": null,
+     "budget": {},
+     "envs": {
+      "box": "local/y"
+     },
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project/b.c"
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[workspaces.\"<root>/project/b.c\"]\nflow = \"~/g:main\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"~/g:main\".agents]\nc = \"claude@work/x:high\"\nb = \"claude/opus:auto\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"~/g:main\".envs]\nbox = \"local/y\"\n"
+  },
+  {
+   "method": "workspaces.add",
+   "params": {
+    "workspace": "<root>/project/d e"
+   },
+   "result": {
+    "here": "",
+    "kept": "<root>/project/d e",
+    "workspaces": [
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "b.c",
+      "path": "<root>/project/b.c",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "d e",
+      "path": "<root>/project/d e",
+      "running": false,
+      "there": true
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[workspaces.\"<root>/project/b.c\"]\nflow = \"~/g:main\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"~/g:main\".agents]\nc = \"claude@work/x:high\"\nb = \"claude/opus:auto\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"~/g:main\".envs]\nbox = \"local/y\"\n\n[workspaces.\"<root>/project/d e\"]\n"
+  },
+  {
+   "method": "settings.forget",
+   "params": {
+    "workspace": "<root>/project/d e"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [],
+     "targets": []
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "forgot": true,
+    "harness_sessions": false,
+    "ice_servers": [],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": ""
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": true,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "reports": false,
+    "workspace": "<root>/project/d e"
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[workspaces.\"<root>/project/b.c\"]\nflow = \"~/g:main\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"~/g:main\".agents]\nc = \"claude@work/x:high\"\nb = \"claude/opus:auto\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"~/g:main\".envs]\nbox = \"local/y\"\n\n"
+  },
+  {
+   "method": "settings.forget",
+   "params": {
+    "workspace": "<root>/project/b.c"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [],
+     "targets": []
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "forgot": true,
+    "harness_sessions": false,
+    "ice_servers": [],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": ""
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": true,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "reports": false,
+    "workspace": "<root>/project/b.c"
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n"
+  },
+  {
+   "method": "settings.forget",
+   "params": {
+    "workspace": "<root>/project/a"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [],
+     "targets": []
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "forgot": false,
+    "harness_sessions": false,
+    "ice_servers": [],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": ""
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": true,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "reports": false,
+    "workspace": "<root>/project/a"
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n"
+  },
+  {
+   "method": "settings.set",
+   "params": {
+    "ice_servers": [],
+    "workspace": "<root>/project/d e"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [],
+     "targets": []
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": ""
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": true,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "reports": false,
+    "workspace": "<root>/project/d e"
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nice_servers = []\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n"
+  },
+  {
+   "method": "settings.set",
+   "params": {
+    "chat": "claude@work/x:high",
+    "harness_sessions": true,
+    "look": {
+     "theme": "a \"b\""
+    },
+    "workspace": "<root>/project/d e"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [],
+     "targets": []
+    },
+    "chat": "claude@work/x:high",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": true,
+    "ice_servers": [],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "a \"b\""
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": true,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "reports": false,
+    "workspace": "<root>/project/d e"
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nice_servers = []\nharness_sessions = true\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n\n[workspaces.\"<root>/project/d e\".chat]\nagent = \"claude@work/x:high\"\n"
+  },
+  {
+   "method": "settings.set",
+   "params": {
+    "ai_chan": "claude/opus:max",
+    "details": false,
+    "reports": true,
+    "workspace": "<root>/project/d e"
+   },
+   "result": {
+    "ai_chan": "claude/opus:max",
+    "backup": {
+     "defaults": [],
+     "targets": []
+    },
+    "chat": "claude@work/x:high",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": true,
+    "ice_servers": [],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "a \"b\""
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": true,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "reports": true,
+    "workspace": "<root>/project/d e"
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nice_servers = []\nharness_sessions = true\ndetails = false\nai_chan = \"claude/opus:max\"\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n\n[workspaces.\"<root>/project/d e\".chat]\nagent = \"claude@work/x:high\"\n"
+  },
+  {
+   "method": "settings.set",
+   "params": {
+    "harness_sessions": false,
+    "notifications": {
+     "system": false
+    },
+    "workspace": "<root>/project/d e"
+   },
+   "result": {
+    "ai_chan": "claude/opus:max",
+    "backup": {
+     "defaults": [],
+     "targets": []
+    },
+    "chat": "claude@work/x:high",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "a \"b\""
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": true,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": false
+    },
+    "prefer": "native",
+    "reports": true,
+    "workspace": "<root>/project/d e"
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nice_servers = []\nharness_sessions = false\ndetails = false\nai_chan = \"claude/opus:max\"\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n\n[workspaces.\"<root>/project/d e\".chat]\nagent = \"claude@work/x:high\"\n\n[notifications]\nsystem = false\n\n[notifications.kinds]\ndone = true\nfailed = true\nstopped = true\nasked = true\nlistening = true\n"
+  },
+  {
+   "method": "workspaces.add",
+   "params": {
+    "workspace": "<root>/project/d e"
+   },
+   "result": {
+    "here": "",
+    "kept": "<root>/project/d e",
+    "workspaces": [
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "d e",
+      "path": "<root>/project/d e",
+      "running": false,
+      "there": true
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nice_servers = []\nharness_sessions = false\ndetails = false\nai_chan = \"claude/opus:max\"\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n\n[workspaces.\"<root>/project/d e\".chat]\nagent = \"claude@work/x:high\"\n\n[notifications]\nsystem = false\n\n[notifications.kinds]\ndone = true\nfailed = true\nstopped = true\nasked = true\nlistening = true\n"
+  }
+ ],
+ "files": {
+  "config/hmz/.settings.toml.lock": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "config/hmz/settings.toml": {
+   "mode": "0o664",
+   "text": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nice_servers = []\nharness_sessions = false\ndetails = false\nai_chan = \"claude/opus:max\"\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n\n[workspaces.\"<root>/project/d e\".chat]\nagent = \"claude@work/x:high\"\n\n[notifications]\nsystem = false\n\n[notifications.kinds]\ndone = true\nfailed = true\nstopped = true\nasked = true\nlistening = true\n"
+  }
+ },
+ "told": []
+}

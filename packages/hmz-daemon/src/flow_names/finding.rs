@@ -3,16 +3,21 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use async_trait::async_trait;
 use hmz_wire::pyjson::quoted;
 use tokio::task::spawn_blocking;
 
 use super::fetching::Pins;
-use super::naming::{AT, LOCAL, USER, called, is_mine, is_path, keyed, plain, renamed, split};
+use super::naming::{AT, LOCAL, called, is_path, keyed, plain, renamed, split};
+use super::package::{Kind, Package, read};
 use super::refs::Ref;
-use super::shelves::{Manifest, Package, Shelves, Skipped, Verse, expanded, is_archive};
+use crate::catalog::Catalog;
+use crate::catalog::archive::opened;
+use crate::catalog::scan::Skipped;
+use crate::catalog::source::{archived, expanded, is_within, name_of};
+use crate::catalog::verses::Flowverse;
+use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::flow::{Flows, Found};
 
@@ -28,84 +33,61 @@ pub struct Offer {
 /// The flows there are, asked of from one workspace.
 #[derive(Clone, Copy)]
 pub struct Place<'a> {
-    pub shelves: &'a dyn Shelves,
-    pub workspace: &'a Path,
+    pub catalog: &'a Catalog,
 }
 
 impl Place<'_> {
-    pub fn verses(&self) -> Vec<Verse> {
-        self.shelves.verses(self.workspace)
-    }
-
-    fn flows(&self, verse: &Verse) -> Vec<(PathBuf, Package)> {
-        self.shelves.held(&verse.holds, is_mine(&verse.name)).flows
+    /// Every place flows come from whose flows are on offer: `own` where the workspace's are.
+    fn verses(&self, own: bool) -> Vec<Flowverse> {
+        let mut verses = self.catalog.flowverses();
+        verses.retain(|one| own || one.name != LOCAL);
+        verses
     }
 
     /// Every entry point on offer. `own` where the workspace's own flows are among them.
     pub fn offers(&self, own: bool) -> Vec<Offer> {
-        let verses = self.verses();
-        let asked = verses.iter().filter(|one| own || one.name != LOCAL);
-        let each = asked.flat_map(|verse| {
-            let flows = self.flows(verse);
-            let mut all: Vec<Offer> = flows
-                .iter()
-                .flat_map(|one| offered(verse, &one.1))
-                .collect();
-            all.sort_by(|one, other| one.name.cmp(&other.name));
-            all
+        let verses = self.verses(own).into_iter();
+        let each = verses.flat_map(|verse| {
+            let offers = self.catalog.offers(&verse).into_iter();
+            offers.map(move |one| Offer {
+                whose: verse.name.clone(),
+                name: one.name,
+                about: one.about,
+            })
         });
         each.collect()
     }
 
     /// Everything that looks like a flow where flows are kept and is not taken.
     pub fn skipped(&self, own: bool) -> Vec<(String, Skipped)> {
-        let verses = self.verses().into_iter();
-        let asked = verses.filter(|one| own || one.name != LOCAL);
-        asked
-            .flat_map(|verse| {
-                let held = self.shelves.held(&verse.holds, is_mine(&verse.name));
-                let name = verse.name;
-                held.skipped.into_iter().map(move |one| (name.clone(), one))
-            })
-            .collect()
-    }
-
-    /// The places a bare name is looked for in: the user's own flows, then every flowverse.
-    fn nearest(&self) -> Vec<Verse> {
-        let mut verses = self.verses();
-        let user = verses.iter().position(|one| one.name == USER);
-        let user = user.map(|at| verses.remove(at));
-        verses.retain(|one| one.name != LOCAL);
-        user.into_iter().chain(verses).collect()
-    }
-
-    /// The flow of an id in a place, each archive of it opened.
-    fn within(&self, verse: &Verse, id: &str) -> Option<(PathBuf, Package)> {
-        let (at, flow) = self.flows(verse).into_iter().find(|one| one.1.id == id)?;
-        Some((self.shelves.opened(&at).ok()?, flow))
+        let verses = self.verses(own).into_iter();
+        let each = verses.flat_map(|verse| {
+            let skipped = self.catalog.flows_of(&verse).skipped.into_iter();
+            skipped.map(move |one| (verse.name.clone(), one))
+        });
+        each.collect()
     }
 
     /// The flow of a name without its key, with what it is offered as.
-    fn named(&self, name: &str) -> Option<(Verse, PathBuf, Package)> {
+    fn named(&self, name: &str) -> Option<(Flowverse, PathBuf)> {
         let (whose, id) = split(name).ok()?;
         let places = if name.starts_with(AT) {
-            let verses = self.verses().into_iter();
-            verses.filter(|one| one.name == whose).collect()
+            self.catalog.flowverse(whose).into_iter().collect()
         } else {
-            self.nearest()
+            self.catalog.nearest()
         };
         let mut found = places.into_iter().filter_map(|verse| {
-            let (at, flow) = self.within(&verse, id)?;
-            Some((verse, at, flow))
+            let at = self.catalog.within(&verse, id)?;
+            Some((verse, at))
         });
         found.next()
     }
 
     /// The directory a path names a flow by, one relative read from the workspace.
     fn placed(&self, said: &Path) -> Option<PathBuf> {
-        let at = self.workspace.join(said);
+        let at = self.catalog.workspace.join(said);
         let at = if at.is_file() {
-            self.shelves.opened(&at).ok()?
+            opened(&self.catalog.places, &at).ok()?
         } else {
             at
         };
@@ -118,7 +100,7 @@ impl Place<'_> {
         if is_path(name) {
             return self.placed(&expanded(name));
         }
-        let (_, at, _) = self.named(name)?;
+        let (_, at) = self.named(name)?;
         fs::canonicalize(&at).ok()
     }
 
@@ -129,19 +111,22 @@ impl Place<'_> {
             return String::new();
         };
         let is_outright = asked.starts_with(AT);
-        let verses = self.verses();
-        let could = |one: &&Verse| !one.url.is_empty() && (!is_outright || one.name == whose);
-        let places: Vec<&Verse> = verses.iter().filter(could).collect();
+        let verses = self.catalog.flowverses();
+        let could = |one: &&Flowverse| !one.url.is_empty() && (!is_outright || one.name == whose);
+        let places: Vec<&Flowverse> = verses.iter().filter(could).collect();
         let mut hint = String::new();
         if own && !is_outright {
             let mut local = verses.iter().filter(|one| one.name == LOCAL);
-            let is_own = local.any(|one| self.flows(one).iter().any(|held| held.1.id == flow));
+            let is_own = local.any(|one| {
+                let flows = self.catalog.flows_of(one).flows;
+                flows.iter().any(|held| held.1.id == flow)
+            });
             if is_own {
                 let name = called(LOCAL, named);
                 hint = format!("The separate workspace flow is {name}.");
             }
         }
-        if let Some(one) = places.iter().find(|one| self.shelves.lists(one, flow)) {
+        if let Some(one) = places.iter().find(|one| self.catalog.lists(one, flow)) {
             let install = format!(
                 "not installed -- install it from /flow (flowverse {})",
                 one.name
@@ -160,7 +145,7 @@ impl Place<'_> {
         }
         let waiting: Vec<&str> = places
             .iter()
-            .filter(|one| !one.is_fetched)
+            .filter(|one| !one.fetched)
             .map(|one| one.name.as_str())
             .collect();
         let which = match waiting.len() {
@@ -179,7 +164,7 @@ impl Place<'_> {
             return name.to_owned();
         }
         let id = name.split(':').next().unwrap_or(name);
-        for verse in self.nearest() {
+        for verse in self.catalog.nearest() {
             let whole = called(&verse.name, id);
             let keyed = format!("{whole}:");
             if names
@@ -247,7 +232,7 @@ impl Place<'_> {
         {
             return self.picked(&at, verse.as_deref(), &said.key, written);
         }
-        if let Some((verse, at, _)) = self.named(&said.place) {
+        if let Some((verse, at)) = self.named(&said.place) {
             let at = fs::canonicalize(&at).unwrap_or(at);
             return self.picked(&at, Some(&verse.name), &said.key, written);
         }
@@ -264,36 +249,20 @@ impl Place<'_> {
     fn asking(&self, from: &Path) -> Option<PathBuf> {
         let from = fs::canonicalize(from).ok()?;
         let mut above = from.ancestors();
-        let at = above.find(|at| matches!(self.shelves.read(at), Ok(Manifest::Flow(_))));
+        let at = above.find(|at| matches!(read(at), Ok(Kind::Flow(_))));
         at.map(Path::to_owned)
     }
 
     /// The flow of an id in the place the flow asking is of, or in the directory beside one that
     /// is of none; None where that is where archives are unpacked, which nothing is beside.
     fn beside(&self, asking: &Path, id: &str) -> Option<(Option<String>, PathBuf)> {
-        for verse in self.verses() {
-            let root = fs::canonicalize(&verse.holds).unwrap_or(verse.holds.clone());
-            if asking.starts_with(&root) {
-                let (at, _) = self.within(&verse, id)?;
+        for verse in self.catalog.flowverses() {
+            if is_within(asking, &self.catalog.holds(&verse)) {
+                let at = self.catalog.within(&verse, id)?;
                 return Some((Some(verse.name), fs::canonicalize(&at).ok()?));
             }
         }
-        let above = asking.parent()?;
-        if above.ends_with("hmz/archives") {
-            return None;
-        }
-        let mut all: Vec<PathBuf> = fs::read_dir(above)
-            .ok()?
-            .flatten()
-            .map(|one| one.path())
-            .collect();
-        all.sort();
-        let is_it = |at: &PathBuf| {
-            let name = at.file_name().unwrap_or_default().to_string_lossy();
-            !name.starts_with(['.', '_'])
-                && matches!(self.shelves.read(at), Ok(Manifest::Flow(flow)) if flow.id == id)
-        };
-        Some((None, all.into_iter().find(is_it)?))
+        Some((None, self.catalog.beside(asking, id)?))
     }
 
     /// The entry point a key names, or the one there is where none is named.
@@ -304,10 +273,9 @@ impl Place<'_> {
         key: &str,
         written: &str,
     ) -> Result<Found, Failure> {
-        let flow = match self.shelves.read(at) {
-            Ok(Manifest::Flow(flow)) => flow,
-            Ok(Manifest::Ref { .. }) => return Err(not_a_flow(at, "ref")),
-            Ok(Manifest::Other(kind)) => return Err(not_a_flow(at, &kind)),
+        let flow = match read(at) {
+            Ok(Kind::Flow(flow)) => flow,
+            Ok(Kind::Other(kind)) => return Err(not_a_flow(at, &kind)),
             Err(why) => return Err(Failure::new("FlowDefinitionError", why)),
         };
         let (id, keys) = (&flow.id, flow.entries.keys());
@@ -355,72 +323,39 @@ fn is_now(asked: &str, now: &str) -> String {
     format!("a flow of {whose} is called {now} now")
 }
 
-/// What each entry point of a flow is offered as, and the line it says of itself.
-fn offered(verse: &Verse, flow: &Package) -> Vec<Offer> {
-    let offer = |name: &str, about: &str| Offer {
-        whose: verse.name.clone(),
-        name: called(&verse.name, name),
-        about: about.to_owned(),
-    };
-    let only = flow.entries.len() == 1;
-    let each = flow.entries.iter().map(|(key, about)| {
-        if only {
-            offer(&flow.id, line(flow, about))
-        } else {
-            offer(&format!("{}:{key}", flow.id), about)
-        }
-    });
-    each.collect()
-}
-
-/// The line the one entry point of a flow says of itself, or else the flow's own.
-fn line<'a>(flow: &'a Package, about: &'a str) -> &'a str {
-    if about.is_empty() {
-        &flow.description
-    } else {
-        about
-    }
-}
-
-/// The line an entry point is shown with, or "" where its `hmz.toml` gives it none.
+/// The line an entry point is shown with, or "" where its `hmz.toml` gives it none: that of the
+/// one there is may be the flow's own.
 pub fn about<'a>(flow: &'a Package, entry: &str) -> &'a str {
-    let own = flow.entries.get(entry).map_or("", String::as_str);
-    if flow.entries.len() == 1 {
-        line(flow, own)
-    } else {
-        own
+    match flow.entries.get(entry) {
+        Some(own) if !own.is_empty() => own,
+        Some(_) if flow.entries.len() == 1 => &flow.description,
+        _ => "",
     }
 }
 
 /// Finds flows by name: those kept here, and those of a repository once it is fetched.
 pub struct Finding {
-    pub shelves: Arc<dyn Shelves>,
+    pub places: Places,
     pub pins: Pins,
 }
 
 impl Finding {
+    pub fn new(places: &Places) -> Self {
+        Self {
+            places: places.clone(),
+            pins: Pins::new(places),
+        }
+    }
+
     /// Asks of the places flows are kept in, away from whatever waits on nothing.
     async fn asks<T: Send + 'static>(
         &self,
         workspace: &Path,
         what: impl FnOnce(Place<'_>) -> T + Send + 'static,
     ) -> T {
-        let (shelves, workspace) = (self.shelves.clone(), workspace.to_owned());
-        let asked = spawn_blocking(move || {
-            what(Place {
-                shelves: &*shelves,
-                workspace: &workspace,
-            })
-        });
+        let catalog = Catalog::new(&self.places, Some(workspace.to_owned()));
+        let asked = spawn_blocking(move || what(Place { catalog: &catalog }));
         asked.await.expect("looking for a flow does not panic")
-    }
-}
-
-/// Whether something is still in a directory once every link to it is followed.
-fn is_within(root: &Path, at: &Path) -> bool {
-    match (fs::canonicalize(root), fs::canonicalize(at)) {
-        (Ok(root), Ok(at)) => at.starts_with(root),
-        _ => false,
     }
 }
 
@@ -441,7 +376,7 @@ impl Flows for Finding {
                 let (asked, now) = self
                     .asks(workspace, move |place| {
                         let (asked, _) = keyed(&written);
-                        let verses = place.verses();
+                        let verses = place.catalog.flowverses();
                         let now = renamed(asked, verses.iter().map(|one| one.name.as_str()));
                         (asked.to_owned(), now)
                     })
@@ -468,9 +403,9 @@ impl Flows for Finding {
             let at = checkout.join(&said.place);
             let manifest = at.join("hmz.toml");
             // A commit says what is there, which it cannot of anything a link of it leads out to.
-            let is_there = manifest.is_file() && is_within(&checkout, &manifest)
-                || at.is_file() && is_archive(&at);
-            let is_there = is_there && is_within(&checkout, &at);
+            let is_there = manifest.is_file() && is_within(&manifest, &checkout)
+                || at.is_file() && archived(&name_of(&at));
+            let is_there = is_there && is_within(&at, &checkout);
             if !is_there {
                 let within = if said.place.is_empty() {
                     "its root"
@@ -483,7 +418,7 @@ impl Flows for Finding {
                 );
                 return Err(Failure::new("FlowNotFound", why));
             }
-            let at = place.shelves.opened(&at);
+            let at = opened(&place.catalog.places, &at);
             let at = at.map_err(|why| Failure::new("FlowDefinitionError", why))?;
             let found = place.picked(&at, None, &said.key, &written)?;
             Ok(Found { named, ..found })

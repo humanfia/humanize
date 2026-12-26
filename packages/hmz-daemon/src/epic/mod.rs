@@ -27,7 +27,7 @@
 //! - [`state`], [`replayable`]: what a resumable flow kept.
 
 mod capping;
-mod copying;
+pub(crate) mod copying;
 mod files;
 mod going;
 mod json;

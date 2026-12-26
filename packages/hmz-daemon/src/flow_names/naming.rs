@@ -5,25 +5,10 @@ use std::sync::LazyLock;
 use hmz_wire::pyjson::quoted;
 use regex::Regex;
 
-/// Humanize's own flowverse, whose flows are said bare.
-pub const OFFICIAL: &str = "official";
-/// The flows of a workspace, and those of whoever runs Humanize.
-pub const LOCAL: &str = "local";
-pub const USER: &str = "user";
+pub use crate::catalog::names::{LOCAL, OFFICIAL, USER, called, is_name as is_verse, plain};
+
 /// What a name of a flowverse other than Humanize's own starts with.
 pub const AT: char = '@';
-
-/// Whether flows of a place are somebody's own, rather than installed out of a flowverse.
-pub fn is_mine(verse: &str) -> bool {
-    [LOCAL, USER].contains(&verse)
-}
-
-/// Whether a flowverse may be called that: one directory name, hidden or not climbing out.
-pub fn is_verse(name: &str) -> bool {
-    static NAMED: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new("^[A-Za-z0-9][A-Za-z0-9._-]*$").expect("a pattern"));
-    NAMED.is_match(name)
-}
 
 /// Whether an entry point may be called that.
 pub fn is_key(name: &str) -> bool {
@@ -60,15 +45,6 @@ pub fn is_placed(flow: &str) -> bool {
     is_path(said) || said.starts_with("git+") || said.contains('#')
 }
 
-/// What a flow is called, given its flowverse and what that flowverse calls it.
-pub fn called(verse: &str, flow: &str) -> String {
-    if verse == OFFICIAL {
-        flow.to_owned()
-    } else {
-        format!("{AT}{verse}/{flow}")
-    }
-}
-
 /// A flow's name without its `:<key>`, as its flowverse and what that one calls it.
 pub fn split(name: &str) -> Result<(&str, &str), String> {
     let (verse, flow) = match name.strip_prefix(AT) {
@@ -76,7 +52,7 @@ pub fn split(name: &str) -> Result<(&str, &str), String> {
         None => (OFFICIAL, name),
     };
     if !is_verse(verse) || flow.is_empty() || flow.starts_with('.') || flow.contains('/') {
-        let name = quoted(name);
+        let name = shown(name);
         return Err(format!(
             "{name} is not a flow's name, [@<flowverse>/]<flow>"
         ));
@@ -110,11 +86,10 @@ pub fn renamed<'a>(name: &str, mut verses: impl Iterator<Item = &'a str>) -> Str
     }
 }
 
-/// Text without the user and password signed into a URL of it, up to the last `@` before its
-/// path: a password may hold one.
-pub fn plain(url: &str) -> String {
-    static SIGNED: LazyLock<Regex> = LazyLock::new(|| Regex::new("//[^/]+@").expect("a pattern"));
-    SIGNED.replace_all(url, "//***@").into_owned()
+/// What somebody wrote, as a message quotes it: as Python does, and as [`plain`] text. A message
+/// is never struck whole, for its own words hold an `@` too.
+pub fn shown(written: &str) -> String {
+    plain(&quoted(written))
 }
 
 #[cfg(test)]

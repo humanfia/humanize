@@ -6,10 +6,12 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::LazyLock;
 
+use hmz_daemon::catalog::source::Source;
 use hmz_daemon::flow_names::given;
 use hmz_daemon::flow_names::known::{Cli, Driver, Known, whole, words};
 use hmz_daemon::flow_names::{naming, refs, setups};
 use hmz_daemon::plugins::Kind;
+use regex::Regex;
 use serde_json::{Value, json};
 
 static TABLE: LazyLock<Value> = LazyLock::new(|| {
@@ -89,24 +91,38 @@ fn answered(read: Result<Value, String>) -> Value {
     read.map_or_else(|why| json!({ "why": why }), |is| json!({ "is": is }))
 }
 
-/// An answer without what is signed into a URL, which a refusal here never says.
-fn struck(said: &Value) -> Value {
+/// What is to be answered of `asked`: what Python said, word for word, unless something is signed
+/// into a URL of it. A refusal here never says that, and says all the rest.
+fn struck(asked: &Value, said: &Value) -> Value {
+    static SIGNED: LazyLock<Regex> = LazyLock::new(|| Regex::new("//[^/]+@").unwrap());
     let mut said = said.clone();
-    if let Some(why) = said.get_mut("why") {
-        *why = json!(naming::plain(why.as_str().unwrap()));
+    if let Some(why) = said.get_mut("why")
+        && SIGNED.is_match(asked.as_str().unwrap())
+    {
+        // The `@` of a spelling is Humanize's own, and each piece it quotes is by itself.
+        let mut one = why.as_str().unwrap().to_owned();
+        let apart = [("[@<", "[\0<"), ("': ", "'/\0: "), ("\": ", "\"/\0: ")];
+        for (said, kept) in apart {
+            one = one.replace(said, kept);
+        }
+        one = naming::plain(&one);
+        for (said, kept) in apart {
+            one = one.replace(kept, said);
+        }
+        *why = json!(one);
     }
     said
 }
 
 /// Holds every row of one table to what is made of its first column.
 fn holds(table: &str, read: impl Fn(&[Value]) -> Vec<Value>) {
-    holds_to(table, Value::clone, read);
+    holds_to(table, |_, said| said.clone(), read);
 }
 
-/// Holds every row of one table to what an answer of it is to be here.
+/// Holds every row of one table to what its first column and an answer of it are to come to here.
 fn holds_to(
     table: &str,
-    expected: impl Fn(&Value) -> Value,
+    expected: impl Fn(&Value, &Value) -> Value,
     read: impl Fn(&[Value]) -> Vec<Value>,
 ) {
     let rows = TABLE[table].as_array().unwrap();
@@ -115,8 +131,8 @@ fn holds_to(
     for row in rows {
         let row = row.as_array().unwrap();
         let ours = read(row);
-        let theirs = row[row.len() - ours.len()..].iter().map(&expected);
-        let theirs: Vec<Value> = theirs.collect();
+        let theirs = row[row.len() - ours.len()..].iter();
+        let theirs: Vec<Value> = theirs.map(|one| expected(&row[0], one)).collect();
         if ours != theirs {
             wrong.push(format!(
                 "{}\n  theirs {theirs:?}\n  ours   {ours:?}",
@@ -146,7 +162,7 @@ fn refs_are_read_alike() {
 #[test]
 fn names_are_read_alike() {
     // The last column is for the test after this one.
-    holds("names", |row| {
+    holds_to("names", struck, |row| {
         let said = row[0].as_str().unwrap();
         let there = ["official", "theirs", "local", "user", "a"];
         vec![
@@ -164,14 +180,22 @@ fn names_are_read_alike() {
 #[test]
 fn what_is_signed_in_is_struck_and_nothing_else() {
     let strikes = |said: &Value| json!(naming::plain(said.as_str().unwrap()));
-    holds_to("names", strikes, |row| vec![strikes(&row[0])]);
+    holds_to(
+        "names",
+        |_, said| strikes(said),
+        |row| vec![strikes(&row[0])],
+    );
 }
 
 #[test]
 fn urls_are_refused_alike() {
     holds_to("urls", struck, |row| {
-        let read = refs::sourced(row[0].as_str().unwrap(), row[1] == true);
-        vec![answered(read.map(|()| Value::Null))]
+        let url = row[0].as_str().unwrap();
+        let read = match row[1] == true {
+            true => Source::reached(url),
+            false => Source::published(url),
+        };
+        vec![answered(read.map(|_| Value::Null))]
     });
 }
 

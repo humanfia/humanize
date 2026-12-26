@@ -1,0 +1,2484 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "A flow is set up in a workspace: say which."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Say the workspace as a whole path, not x."
+   },
+   "method": "settings.set",
+   "params": {
+    "workspace": "x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no directory /no/such."
+   },
+   "method": "settings.set",
+   "params": {
+    "workspace": "/no/such/"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "chat is an agent as -a spells one: -a 'assistant=': expected [NAME=]CLI[@PROVIDER]/MODEL[:EFFORT]"
+   },
+   "method": "settings.set",
+   "params": {
+    "chat": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "chat is an agent as -a spells one: -a 'assistant=nope': 'nope' is no nous written down"
+   },
+   "method": "settings.set",
+   "params": {
+    "chat": "nope"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "chat is an agent as -a spells one: -a 'assistant=claude': missing model; expected [NAME=]CLI[@PROVIDER]/MODEL[:EFFORT]"
+   },
+   "method": "settings.set",
+   "params": {
+    "chat": "claude"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "chat is an agent as -a spells one: -a 'assistant=claude/a,b': expected one agent: a `,` separates several, each read on its own"
+   },
+   "method": "settings.set",
+   "params": {
+    "chat": "claude/a,b"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "prefer is native or flow."
+   },
+   "method": "settings.set",
+   "params": {
+    "prefer": "both"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "nope is not a nous or an agent spec."
+   },
+   "method": "settings.set",
+   "params": {
+    "ai_chan": "nope"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "nope/x is not a nous or an agent spec."
+   },
+   "method": "settings.set",
+   "params": {
+    "ai_chan": "nope/x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "tcp://x:65536 is not a listener."
+   },
+   "method": "settings.set",
+   "params": {
+    "listen": [
+     "tcp://x:65536"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "tcp://[1.2.3.4:5 is not a listener."
+   },
+   "method": "settings.set",
+   "params": {
+    "listen": [
+     "tcp://[1.2.3.4:5"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "5 is not a listener."
+   },
+   "method": "settings.set",
+   "params": {
+    "listen": [
+     "p2p",
+     5
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "None is not a listener."
+   },
+   "method": "settings.set",
+   "params": {
+    "listen": [
+     null
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "True is not a listener."
+   },
+   "method": "settings.set",
+   "params": {
+    "listen": [
+     true
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "notifications is {kinds: {<kind>: boolean}, system: boolean}."
+   },
+   "method": "settings.set",
+   "params": {
+    "notifications": {
+     "other": 1
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "notifications is {kinds: {<kind>: boolean}, system: boolean}."
+   },
+   "method": "settings.set",
+   "params": {
+    "notifications": {
+     "kinds": {
+      "none": true
+     }
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "notifications is {kinds: {<kind>: boolean}, system: boolean}."
+   },
+   "method": "settings.set",
+   "params": {
+    "notifications": {
+     "kinds": {
+      "done": 1
+     }
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "look is {theme, appearance, language}, each text."
+   },
+   "method": "settings.set",
+   "params": {
+    "look": {
+     "theme": 1
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "look is {theme, appearance, language}, each text."
+   },
+   "method": "settings.set",
+   "params": {
+    "look": {
+     "side": "x"
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "appearance is one of auto, light, dark, terminal."
+   },
+   "method": "settings.set",
+   "params": {
+    "look": {
+     "appearance": "x",
+     "language": "y"
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "language is one of en, zh-Hans, zh-Hant, or `` for the system's."
+   },
+   "method": "settings.set",
+   "params": {
+    "look": {
+     "language": "fr"
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "ice_servers is a list of {urls, username, credential}."
+   },
+   "method": "settings.set",
+   "params": {
+    "ice_servers": [
+     {}
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "ice_servers is a list of {urls, username, credential}."
+   },
+   "method": "settings.set",
+   "params": {
+    "ice_servers": [
+     5
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "ice_servers is a list of {urls, username, credential}."
+   },
+   "method": "settings.set",
+   "params": {
+    "ice_servers": [
+     {
+      "urls": []
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "ice_servers is a list of {urls, username, credential}."
+   },
+   "method": "settings.set",
+   "params": {
+    "ice_servers": [
+     {
+      "urls": [
+       "http:x"
+      ]
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "ice_servers is a list of {urls, username, credential}."
+   },
+   "method": "settings.set",
+   "params": {
+    "ice_servers": [
+     {
+      "credential": false,
+      "urls": "turn:a"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Type the credential of turn:a whole."
+   },
+   "method": "settings.set",
+   "params": {
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": "turn:a"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Type the credential of ['turn:a', 'stun:b'] whole."
+   },
+   "method": "settings.set",
+   "params": {
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ]
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "ice_servers is a list of {urls, username, credential}."
+   },
+   "method": "settings.set",
+   "params": {
+    "ice_servers": [
+     {
+      "other": 1,
+      "urls": "turn:a"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "backup's targets are a list of objects."
+   },
+   "method": "settings.set",
+   "params": {
+    "backup": {
+     "targets": 5
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "backup's targets are a list of objects."
+   },
+   "method": "settings.set",
+   "params": {
+    "backup": {
+     "targets": [
+      5
+     ]
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "backup's defaults are a list of target names."
+   },
+   "method": "settings.set",
+   "params": {
+    "backup": {
+     "defaults": 5
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "No backup target is named x, 5."
+   },
+   "method": "settings.set",
+   "params": {
+    "backup": {
+     "defaults": [
+      "x",
+      5,
+      "x"
+     ]
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "A backup target is named by one short word, not ''."
+   },
+   "method": "settings.set",
+   "params": {
+    "backup": {
+     "targets": [
+      {}
+     ]
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Two backup targets are named 5."
+   },
+   "method": "settings.set",
+   "params": {
+    "backup": {
+     "targets": [
+      {
+       "name": 5,
+       "url": "u"
+      },
+      {
+       "name": "5",
+       "url": "u"
+      }
+     ]
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "A backup target is named by one short word, not 'a b'."
+   },
+   "method": "settings.set",
+   "params": {
+    "backup": {
+     "targets": [
+      {
+       "name": "a b",
+       "url": "u"
+      }
+     ]
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Backup target one has no URL."
+   },
+   "method": "settings.set",
+   "params": {
+    "backup": {
+     "targets": [
+      {
+       "name": "one"
+      }
+     ]
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Two backup targets are named one."
+   },
+   "method": "settings.set",
+   "params": {
+    "backup": {
+     "targets": [
+      {
+       "name": "one",
+       "url": "u"
+      },
+      {
+       "name": "one",
+       "url": "u"
+      }
+     ]
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Backup target one has no policy never, 1: there are session, interval, end."
+   },
+   "method": "settings.set",
+   "params": {
+    "backup": {
+     "targets": [
+      {
+       "name": "one",
+       "policies": [
+        "never",
+        "end",
+        1
+       ],
+       "url": "u"
+      }
+     ]
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Backup target one: every is a whole number of minutes."
+   },
+   "method": "settings.set",
+   "params": {
+    "backup": {
+     "targets": [
+      {
+       "every": 0,
+       "name": "one",
+       "url": "u"
+      }
+     ]
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Backup target one: every is a whole number of minutes."
+   },
+   "method": "settings.set",
+   "params": {
+    "backup": {
+     "targets": [
+      {
+       "every": 1.0,
+       "name": "one",
+       "url": "u"
+      }
+     ]
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Backup target one: every is a whole number of minutes."
+   },
+   "method": "settings.set",
+   "params": {
+    "backup": {
+     "targets": [
+      {
+       "every": true,
+       "name": "one",
+       "url": "u"
+      }
+     ]
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Backup target one: every is a whole number of minutes."
+   },
+   "method": "settings.set",
+   "params": {
+    "backup": {
+     "targets": [
+      {
+       "every": "1",
+       "name": "one",
+       "url": "u"
+      }
+     ]
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Type one's URL whole, signed in again."
+   },
+   "method": "settings.set",
+   "params": {
+    "backup": {
+     "targets": [
+      {
+       "name": "one",
+       "url": "https://***@git.example/a"
+      }
+     ]
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Type box's URL whole, signed in again."
+   },
+   "method": "settings.set",
+   "params": {
+    "backup": {
+     "targets": [
+      {
+       "name": "box",
+       "url": "https://***@git.example/b"
+      }
+     ]
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "prefer is native or flow."
+   },
+   "method": "settings.set",
+   "params": {
+    "details": true,
+    "prefer": "both"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "A flow is set up in a workspace: say which."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "./f.py"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "flow and remembered are sent together."
+   },
+   "method": "settings.set",
+   "params": {
+    "remembered": {
+     "agents": {}
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "flow names a flow."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": " ",
+    "remembered": {
+     "agents": {}
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "flow names a flow."
+   },
+   "method": "settings.get",
+   "params": {
+    "flow": " ",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "goal is set up with flows.setup, which knows what it declares."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "goal",
+    "remembered": {
+     "agents": {}
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "flow": "goal",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "@local/review:main is set up with flows.setup, which knows what it declares."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "@local/review:main",
+    "remembered": {
+     "agents": {}
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "flow": "@local/review:main",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'a/b' is not a flow's name, [@<flowverse>/]<flow>; a path starts with ./, / or ~."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "a/b",
+    "remembered": {
+     "agents": {}
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "flow": "a/b",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'@x' is not a flow's name, [@<flowverse>/]<flow>; a path starts with ./, / or ~."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "@x",
+    "remembered": {
+     "agents": {}
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "flow": "@x",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'x:' is not <flow>:<key>."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "x:",
+    "remembered": {
+     "agents": {}
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "flow": "x:",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": ":x is set up with flows.setup, which knows what it declares."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": ":x",
+    "remembered": {
+     "agents": {}
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "flow": ":x",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "':?': '?' is not an entry point's key."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": ":?",
+    "remembered": {
+     "agents": {}
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "flow": ":?",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'./f:?' is not <flow>:<key>."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "./f:?",
+    "remembered": {
+     "agents": {}
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "flow": "./f:?",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'#x': a ref naming a repository is git+<url>[@<rev>][#<subdir>][:<key>]."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "#x",
+    "remembered": {
+     "agents": {}
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "flow": "#x",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'git+x': 'x' is not a URL git can fetch."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "git+x",
+    "remembered": {
+     "agents": {}
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "flow": "git+x",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'git+https://h': 'https://h' names no repository."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "git+https://h",
+    "remembered": {
+     "agents": {}
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "flow": "git+https://h",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'git+https://h/': 'https://h/' names no repository."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "git+https://h/",
+    "remembered": {
+     "agents": {}
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "flow": "git+https://h/",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'git+https://h/x@v#a/.b': #a/.b is not <subdir>[:<key>]."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "git+https://h/x@v#a/.b",
+    "remembered": {
+     "agents": {}
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "flow": "git+https://h/x@v#a/.b",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'git+file:/x#a:?': #a:? is not <subdir>[:<key>]."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "git+file:/x#a:?",
+    "remembered": {
+     "agents": {}
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "flow": "git+file:/x#a:?",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'https://h/x#a': a ref naming a repository is git+<url>[@<rev>][#<subdir>][:<key>]."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "https://h/x#a",
+    "remembered": {
+     "agents": {}
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "flow": "https://h/x#a",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "remembered needs agents, an agent as -a spells one by role."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "./f",
+    "remembered": {},
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "remembered needs agents, an agent as -a spells one by role."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "./f",
+    "remembered": {
+     "agents": 5
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "remembered holds no a, z."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "./f",
+    "remembered": {
+     "a": 1,
+     "agents": {},
+     "z": 1
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "a is not given an agent as -a spells one: claude."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "./f",
+    "remembered": {
+     "agents": {
+      "a": "claude"
+     }
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "a is not given an agent as -a spells one: claude/."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "./f",
+    "remembered": {
+     "agents": {
+      "a": "claude/"
+     }
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "a is not given an agent as -a spells one: 5."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "./f",
+    "remembered": {
+     "agents": {
+      "a": 5
+     }
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "a is not given an agent as -a spells one: a b/c."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "./f",
+    "remembered": {
+     "agents": {
+      "a": "a b/c"
+     }
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "a is not given an agent as -a spells one: a@/c."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "./f",
+    "remembered": {
+     "agents": {
+      "a": "a@/c"
+     }
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "remembered's envs is an object of envs by name."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "./f",
+    "remembered": {
+     "agents": {},
+     "envs": {
+      "a": 1
+     }
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "remembered's params is an object of params by name."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "./f",
+    "remembered": {
+     "agents": {},
+     "params": 1
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "remembered's budget is an object."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "./f",
+    "remembered": {
+     "agents": {},
+     "budget": 1
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "remembered's budget's duration is in ISO 8601, as PT1H is."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "./f",
+    "remembered": {
+     "agents": {},
+     "budget": {
+      "duration": "1h"
+     }
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "remembered's budget's duration is in ISO 8601, as PT1H is."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "./f",
+    "remembered": {
+     "agents": {},
+     "budget": {
+      "duration": "<int>"
+     }
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "remembered's profile_flow is true or false."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "./f",
+    "remembered": {
+     "agents": {},
+     "profile_flow": 1
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "remembered's backup is a list of backup target names."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "./f",
+    "remembered": {
+     "agents": {},
+     "backup": "x"
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "remembered's backup is a list of backup target names."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "./f",
+    "remembered": {
+     "agents": {},
+     "backup": [
+      "a b"
+     ]
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o664",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n[workspaces.\"/other\"]  # somebody else's\nflow = \"x\"\n\n[backup]\ndefaults = [\"box\", \"none\", \"box\"]\n[[backup.targets]]\nname = \"box\"\nurl = \"https://me:pass@git.example/a\"   # mine\npolicies = [\"end\", \"end\"]\n[[backup.targets]]\nname = \"not one word\"\nurl = \"u\"\n[[backup.targets]]\nname = \"often\"\nurl = \" git@host:x \"\nevery = 5\n\n[[ice_servers]]\nurls = [\"turn:a\", \"stun:b\"]\nusername = \"u\"\ncredential = \"secret\"\n[[ice_servers]]\nurls = \"stun:c\"\n\n[notifications]\nkinds.done = false\nsystem = \"no\"\n\n[tui]\ntheme = \"nord\"\nappearance = \"sideways\"\nextra = 1\n"
+  }
+ },
+ "told": []
+}
