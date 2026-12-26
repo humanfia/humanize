@@ -239,11 +239,13 @@ fn req_daemon_032_a_command_is_run_though_the_conversation_is_lost() {
 fn req_daemon_032_a_message_said_again_takes_no_other_with_it() {
     let home = Home::new();
     home.told("sole");
+    // One held by a turn that ends without it would be said to be, and be no turn of its own.
+    home.told("deaf");
     let busy = home.told("busy");
     let mut chat = Chat::start(&home, "leave");
-    let deaf = busy.with_file_name("pid");
+    let going = busy.with_file_name("pid");
     eventually("the turn that takes no word", || {
-        deaf.exists().then_some(())
+        going.exists().then_some(())
     });
     chat.say("echo first");
     chat.say("echo second");

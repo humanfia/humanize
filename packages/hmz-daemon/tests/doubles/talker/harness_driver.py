@@ -19,14 +19,14 @@ stopped before it is moved to the model `slow`; refuses to be opened at the
 model `none`, or while there is a file `~/.talker/shut`; at the model `loose` holds nothing to
 `read-only`; and at the model `gone` takes no turn, as one that was retired. While there is a file
 `~/.talker/slow` it opens no conversation, and while there is one `~/.talker/mute` it lists no
-commands, until that is gone. While there is one `~/.talker/sole` it makes no copy of a
-conversation, and so carries none on, as a harness of Humanize's own that cannot is refused; nor is
-one of a process that is gone at its place. While there is one `~/.talker/cli` it is a CLI, whose
-program is `talker`, or whose package is, where there is one `~/.talker/packaged`; and one
-`~/.talker/missing` has something it needs be missing. While there is one `~/.talker/plain` it lists
-neither `/model` nor `/effort`, and while there is one `~/.talker/unread` it cannot say what
-sessions it had. While there is one `~/.talker/down` every turn fails before its conversation is
-named.
+commands, until that is gone. While there is one `~/.talker/deaf` no turn takes a word. While there
+is one `~/.talker/sole` it makes no copy of a conversation, and so carries none on, as a harness of
+Humanize's own that cannot is refused; nor is one of a process that is gone at its place. While
+there is one `~/.talker/cli` it is a CLI, whose program is `talker`, or whose package is, where
+there is one `~/.talker/packaged`; and one `~/.talker/missing` has something it needs be missing.
+While there is one `~/.talker/plain` it lists neither `/model` nor `/effort`, and while there is one
+`~/.talker/unread` it cannot say what sessions it had. While there is one `~/.talker/down` every
+turn fails before its conversation is named.
 
 A copy of it under another id keeps its home and what it is told by that id.
 """
@@ -214,6 +214,10 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
         case "session.natives":
             waits("mute")
             return natives()
+        case "turn.steer" if (HOME / "deaf").exists():
+            raise base.RefusedError(
+                "SessionError", "It has none open.", refusal="between-turns"
+            )
         case "session.fence":
             return {"fence": None}
     return served(number, method, params)
