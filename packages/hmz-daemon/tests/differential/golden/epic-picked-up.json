@@ -106,6 +106,174 @@
    "session": "test"
   },
   {
+   "case": "while run 2 goes",
+   "found": {
+    "calls": {
+     "calls": [
+      {
+       "depth": 1,
+       "done": null,
+       "id": 1,
+       "name": "carries",
+       "parent": null,
+       "ref": "works:carries",
+       "since": "<float>",
+       "total": null
+      }
+     ],
+     "type": "calls"
+    },
+    "envs": {
+     "envs": [
+      {
+       "available": true,
+       "caps": [
+        "files",
+        "shell",
+        "bash",
+        "git",
+        "git_worktree",
+        "rewind",
+        "scratch",
+        "temp_clone"
+       ],
+       "chain": "workspace",
+       "declared": [
+        "files",
+        "shell",
+        "scratch",
+        "temp_clone"
+       ],
+       "driver": "local",
+       "facts": {
+        "cpu": "<int>",
+        "gpu_count": "<int>",
+        "gpu_memory": "<int>",
+        "memory": "<int>"
+       },
+       "id": "2:local@<root>/project",
+       "open": true,
+       "parent": null,
+       "provider": "",
+       "role": "workspace",
+       "run": 2,
+       "workdir": "<root>/project"
+      }
+     ],
+     "type": "envs"
+    },
+    "run": {
+     "agents": {
+      "worker": "claude/claude-haiku-4-5"
+     },
+     "at": "<float>",
+     "attempt": "<attempt 2>",
+     "backup": [],
+     "began": "<float>",
+     "budget": {
+      "cost": 5.0,
+      "duration": null,
+      "graceful": true,
+      "output_tokens": null
+     },
+     "by": "test",
+     "chat": "",
+     "client": "c1",
+     "envs": {},
+     "epic": "<stamp 2>",
+     "flow": "./works:carries",
+     "kind": "flow",
+     "names": {
+      "worker": "<agent 1>"
+     },
+     "outworlders": [],
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "works:carries",
+     "resume": "True",
+     "roles": [
+      "worker"
+     ],
+     "run": 2,
+     "slot": "",
+     "state": "running",
+     "stopping": null,
+     "task": "two",
+     "type": "run"
+    }
+   }
+  },
+  {
+   "method": "epic.status",
+   "params": {
+    "sub": "s1"
+   },
+   "result": {
+    "api_equivalent": 0.0,
+    "attached": 1,
+    "budget": {
+     "cost": 5.0,
+     "duration": null,
+     "graceful": true,
+     "output_tokens": null
+    },
+    "calls": [
+     {
+      "depth": 1,
+      "done": null,
+      "id": 1,
+      "name": "carries",
+      "parent": null,
+      "ref": "works:carries",
+      "seconds": "<float>",
+      "total": null
+     }
+    ],
+    "chat": "",
+    "clients": [
+     {
+      "client": "c1",
+      "kind": "cli",
+      "name": "test"
+     }
+    ],
+    "cost_accounted": true,
+    "cost_complete": true,
+    "ended": {
+     "at": "<float>",
+     "chat": "",
+     "epic": "<stamp 1>",
+     "error": "",
+     "fields": {},
+     "flow": "./works:carries",
+     "how": "stopped",
+     "kind": "flow",
+     "run": 1,
+     "task": "one",
+     "why": ""
+    },
+    "epic": "<stamp 2>",
+    "epic_kind": "flow",
+    "flow": "./works:carries",
+    "flows": [
+     "works:carries"
+    ],
+    "pending": [],
+    "run": 2,
+    "slot": "",
+    "starting": [],
+    "state": "running",
+    "task": "two",
+    "usage": {
+     "cost": 0.0,
+     "duration": "<lasting>",
+     "output_tokens": 0
+    }
+   },
+   "session": "test"
+  },
+  {
    "method": "epic.status",
    "params": {
     "sub": "s1"
@@ -487,9 +655,9 @@
        ],
        "driver": "local",
        "facts": {
-        "cpu": 16,
-        "gpu_count": 0,
-        "gpu_memory": 0,
+        "cpu": "<int>",
+        "gpu_count": "<int>",
+        "gpu_memory": "<int>",
         "memory": "<int>"
        },
        "id": "2:local@<root>/project",

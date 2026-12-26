@@ -52,6 +52,9 @@ _LOOPLESS = re.compile(
     rf"RuntimeError: no running event loop{_END}{{2}}"
     rf"During handling of the above exception, another exception occurred:{_END}{{2}}"
 )
+#: What a journal knows the top call by, which a resumed epic always picks up: `flow/openrpc.json`
+#: has it left out, and it is matched by nothing.
+_TOP = re.compile(r'("parent":0,"digest":")[0-9a-f]*(")')
 
 
 @functools.cache
@@ -113,6 +116,7 @@ class _Settles:
                 rf"(?<![\w.]){re.escape(self._version)}(?![\w.])", "<version>", said
             )
         said = _LOOPLESS.sub("", _FRAMES.sub(_framed, said))
+        said = _TOP.sub(r"\1<top>\2", said)
         for kind, name in self._named:
             if name in said:
                 said = said.replace(name, self._label(kind, name))

@@ -134,17 +134,30 @@ def saves(on: Side) -> None:
         time.sleep(0.02)
 
 
-def holds(client: Session, run: int) -> None:
-    """Waits until it is told what a run holds, with what its flow was handed of it.
+def going(on: Side, client: Session, sub: str, run: int) -> None:
+    """Keeps what is told of a run while its flow goes on, once all of it has been told.
 
     A host looks at that twice a second. Of a run over before it did, nothing is ever told.
     """
-    client.until(
-        lambda told: (
-            told["type"] == "envs"
-            and any(one["run"] == run and one["declared"] for one in told["envs"])
+    stands: dict[str, Any] = {}
+
+    def told(one: dict[str, Any]) -> bool:
+        if one["type"] in ("run", "calls", "envs"):
+            stands[one["type"]] = one
+        return (
+            len(stands) == 3
+            and stands["run"]["run"] == run
+            and bool(stands["run"]["epic"])
+            and bool(stands["calls"]["calls"])
+            # With what its flow was handed of it.
+            and any(
+                one["run"] == run and one["declared"] for one in stands["envs"]["envs"]
+            )
         )
-    )
+
+    client.until(told)
+    on.says(f"while run {run} goes", stands)
+    client.call("epic.status", sub=sub)
 
 
 def rests(client: Session, sub: str) -> None:
@@ -184,7 +197,7 @@ def of_a_chat(on: Side) -> None:
     client.call("epic.start", sub=sub, flow_env="://invalid")
 
 
-@case(due=UNWRITTEN)
+@case(due="the values a flow's params refuse, which its worker leaves out")
 def refused(on: Side) -> None:
     client = on.start()
     where, one = str(on.project), flows(on)
@@ -212,7 +225,7 @@ def refused(on: Side) -> None:
         )
 
 
-@case(due=UNWRITTEN)
+@case(due="what the worker says of a call ended for it, told as printed")
 def ends(on: Side) -> None:
     on.program("claude", standin())
     client = on.start()
@@ -242,7 +255,7 @@ def ends(on: Side) -> None:
     rests(client, sub)
 
 
-@case(due=UNWRITTEN)
+@case()
 def remembered(on: Side) -> None:
     on.program("claude", standin())
     client = on.start()
@@ -259,13 +272,13 @@ def remembered(on: Side) -> None:
     }  # fmt: skip
     client.call("epic.start", sub=sub, task="hi", **{**good, "budget": {}})
     started = client.call("epic.start", sub=sub, task="hi", **good)
-    holds(client, started["run"])
+    going(on, client, sub, started["run"])
     client.call("epic.stop", sub=sub)
     client.until(lambda one: one["type"] == "ended")
     rests(client, sub)
 
 
-@case(due=UNWRITTEN)
+@case(due="the mode of `resume.jsonl`")
 def picked_up(on: Side) -> None:
     on.program("claude", standin())
     client = on.start()
@@ -282,7 +295,7 @@ def picked_up(on: Side) -> None:
     client.call("epic.stop", sub=sub)
     client.until(lambda one: one["type"] == "ended")
     started = client.call("epic.start", sub=sub, task="two", resume=True, **good)
-    holds(client, started["run"])
+    going(on, client, sub, started["run"])
     (on.project / "go").touch()
     first = client.until(lambda one: one["type"] == "ended")
     rests(client, sub)
@@ -291,7 +304,7 @@ def picked_up(on: Side) -> None:
     on.says("how it ended", first["how"])
 
 
-@case(due=UNWRITTEN)
+@case()
 def unimportable(on: Side) -> None:
     client = on.start()
     where, one = str(on.project), flows(on)
