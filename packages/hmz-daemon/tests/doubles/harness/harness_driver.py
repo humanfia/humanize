@@ -88,6 +88,8 @@ given_up: set[str] = set()
 deaf: set[tuple[str, str]] = set()
 #: The turns its CLI has that nothing was said yet of what they spend, by their id.
 silent: dict[str, dict] = {}
+#: The question each turn waits for the answer of, by the id of its call.
+questions: dict[tuple[str, str], str] = {}
 #: Which turn each turn.start still unanswered is of, by the id of the call.
 turns: dict[object, tuple[str, str]] = {}
 
@@ -101,16 +103,23 @@ def tell(message: dict) -> None:
         out.flush()
 
 
-def ask(method: str, **params: object) -> dict:
-    """Calls the owner, and waits for what it answers."""
+def ask(method: str, stops: tuple[str, str] | None = None, **params: object) -> dict:
+    """Calls the owner, and waits for what it answers, or for the turn that it `stops` with."""
     if method == "session.record":
         host.named(str(params["session_id"]))
     number = f"d{next(numbers)}"
     asked[number] = queue.Queue()
+    if stops:
+        questions[stops] = number
     tell({"id": number, "method": method, "params": params})
     answer = asked[number].get()
     del asked[number]
+    if stops:
+        del questions[stops]
     if "error" in answer:
+        kind = answer["error"].get("data", {}).get("kind")
+        if stops and kind == "Cancelled":
+            raise RefusedError("Cancelled", "The turn was interrupted.")
         raise RefusedError("InternalError", answer["error"]["message"])
     return answer["result"]
 
@@ -251,7 +260,8 @@ def turned(session_id: str, turn_id: str, prompt: str, words: queue.Queue) -> ob
         question, *options = rest.split("|")
         says("asks", question)
         moment = {"hook": "ask_user", "question": question, "options": options}
-        answer = ask("hook.invoke", **whose, moment=moment)["answer"]
+        given = ask("hook.invoke", (session_id, turn_id), **whose, moment=moment)
+        answer = given["answer"]
         text = f"answered {answer}"
     elif does == "wait":
         says("text", "waiting")
@@ -592,6 +602,8 @@ def main() -> None:
             if message["method"] == "rpc.cancel":
                 if whose := turns.get(params["id"]):
                     going[whose].put(None)
+                    if question := questions.get(whose):
+                        tell({"method": "rpc.cancel", "params": {"id": question}})
                 continue
             number = message["id"]
             try:
