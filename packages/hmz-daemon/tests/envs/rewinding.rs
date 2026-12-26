@@ -429,6 +429,68 @@ async fn req_daemon_034_a_hmz_spelled_otherwise_is_left_where_that_is_the_same()
     }
 }
 
+/// On a disk that takes every spelling of a name for one: a directory renamed to another case since
+/// git took it, and opened by either, has its `.hmz` and that at the top left by a snapshot and by a
+/// rewind, to a commit that has them and to one that has not.
+#[tokio::test]
+async fn req_daemon_034_the_hmz_of_a_renamed_workspace_is_left_on_a_disk_that_folds_case() {
+    for from in ["sub", "SUB"] {
+        let tree = Tree::new();
+        tree.puts("a", "one\n");
+        tree.puts("sub/a", "one\n");
+        tree.commits();
+        if !tree.at.join("SUB").exists() {
+            eprintln!("skipped: the names of this disk differ by case");
+            return;
+        }
+        // As git itself finds a disk to be as it makes a repository there.
+        assert_eq!(tree.git(&["config", "core.ignorecase"]), "true\n");
+        let told = [".HMZ/told", "sub/.HMZ/told"];
+        for name in told {
+            tree.puts(name, "one\n");
+        }
+        tree.commits();
+        fs::rename(tree.at.join("sub"), tree.at.join("SUB")).unwrap();
+        for name in ["a", "sub/a"] {
+            tree.puts(name, "two\n");
+        }
+        let held = [".hmz/told", ".hmz/new", "sub/.hmz/told", "sub/.hmz/new"];
+        for name in held {
+            tree.puts(name, "mine\n");
+        }
+
+        let env = tree.home.envs.local(&tree.at.join(from)).await.unwrap();
+        let kept = env.snapshot(Some("kept")).await.unwrap();
+        let has = |name: &str| {
+            let said = tree.git(&["ls-tree", "-r", "--name-only", &kept]);
+            let mut said = said.lines().filter(|one| one.to_lowercase() == name);
+            let one = said.next().map(ToOwned::to_owned);
+            assert_eq!(said.next(), None, "{name} is there twice");
+            tree.has(&kept, Path::new(&one?))
+        };
+        for name in ["a", "sub/a"] {
+            assert_eq!(has(name), Some("two\n".into()), "{name}, {from}");
+        }
+        for name in held {
+            let was = name.ends_with("told").then(|| "one\n".into());
+            assert_eq!(has(name), was, "{name}, {from}");
+        }
+        for (to, a) in [("HEAD~1", "one\n"), (&*kept, "two\n"), ("HEAD", "one\n")] {
+            let to = tree.git(&["rev-parse", to]);
+            env.rewind(to.trim(), false).await.unwrap();
+            for name in ["a", "sub/a"] {
+                assert_eq!(tree.reads(name).as_deref(), Some(a), "{name}, {to}, {from}");
+            }
+            for name in held {
+                let said = tree.reads(name);
+                assert_eq!(said.as_deref(), Some("mine\n"), "{name}, {to}, {from}");
+            }
+        }
+        assert!(tree.is_tidy());
+        env.close().await;
+    }
+}
+
 /// A workspace that is ignored, or whose `.hmz/` is, is snapshotted and rewound as any is.
 #[tokio::test]
 async fn an_ignored_hmz_is_no_hindrance() {
