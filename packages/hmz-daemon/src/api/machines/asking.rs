@@ -13,7 +13,12 @@ use crate::plugins::{DiscoveredPlugin, Process};
 /// How long a process is given to say hello.
 const HELLO: Duration = Duration::from_secs(60);
 
-pub struct Asking(Option<Process>);
+pub struct Asking {
+    /// Until this is dropped.
+    process: Option<Process>,
+    /// Whether it said hello.
+    greeted: bool,
+}
 
 impl Asking {
     /// Starts the process of a driver, and says hello to it.
@@ -23,7 +28,10 @@ impl Asking {
             now.replace_range(now.len() - ".000Z".len().., "Z");
             now
         });
-        let asking = Self(Some(Process::start(plugin, Arc::new(Nothing))?));
+        let mut asking = Self {
+            process: Some(Process::start(plugin, Arc::new(Nothing))?),
+            greeted: false,
+        };
         let of = serde_json::from_value(Process::plugin(plugin)).map_err(|why| why.to_string())?;
         let hello = HelloParams {
             protocol: Protocol::V1,
@@ -36,7 +44,11 @@ impl Asking {
         };
         let hello = asking.call::<HelloResult>(method::DRIVER_HELLO, json!(hello));
         match tokio::time::timeout(HELLO, hello).await {
-            Ok(said) => said.map(|_| asking),
+            Ok(said) => {
+                said?;
+                asking.greeted = true;
+                Ok(asking)
+            }
             Err(_) => {
                 asking.process().kill();
                 Err(format!(
@@ -48,7 +60,7 @@ impl Asking {
     }
 
     fn process(&self) -> &Process {
-        self.0.as_ref().expect("until it is dropped")
+        self.process.as_ref().expect("until it is dropped")
     }
 
     /// Asks it one thing. Refused with what it says of why, or of how it ended.
@@ -78,10 +90,92 @@ impl Asking {
 
 impl Drop for Asking {
     fn drop(&mut self) {
-        if let Some(process) = self.0.take() {
-            // It is given a while to end what it started, which nobody waits for. It was asked to
-            // open nothing.
+        let Some(process) = self.process.take() else {
+            return;
+        };
+        if self.greeted {
+            // It takes as long as it needs to end what it started, which nobody waits for.
+            process.peer.flush_then_close();
+        } else {
             tokio::spawn(async move { process.close_within(Process::ENDING).await });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::plugins::{Kind, load_manifest};
+
+    /// The double of `tests/doubles/env`, in a directory of its own with these files beside it.
+    fn double(beside: &[&str]) -> (TempDir, DiscoveredPlugin) {
+        let held = TempDir::new().unwrap();
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/doubles/env");
+        for one in std::fs::read_dir(source).unwrap().map(Result::unwrap) {
+            std::fs::copy(one.path(), held.path().join(one.file_name())).unwrap();
+        }
+        for name in beside {
+            std::fs::write(held.path().join(name), "").unwrap();
+        }
+        let plugin = DiscoveredPlugin {
+            manifest: load_manifest(held.path(), Kind::Env).unwrap(),
+            origin: "user".to_owned(),
+            root: held.path().to_owned(),
+        };
+        (held, plugin)
+    }
+
+    async fn until(what: &str, holds: impl Fn() -> bool) {
+        let until = std::time::Instant::now() + Duration::from_secs(20);
+        while !holds() {
+            assert!(std::time::Instant::now() < until, "{what}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// Has a while pass for whoever waits, at once.
+    async fn passes(a_while: Duration) {
+        tokio::time::pause();
+        tokio::time::sleep(a_while).await;
+        tokio::time::resume();
+    }
+
+    /// REQ-ENVDRV-020: one asked something takes as long as it needs to go once its input ended.
+    #[tokio::test]
+    async fn one_asked_something_is_let_finish() {
+        let (held, plugin) = double(&["closing"]);
+        let asking = Asking::start(&plugin).await.unwrap();
+
+        drop(asking);
+
+        until("its input did not end", || {
+            held.path().join("began").exists()
+        })
+        .await;
+        passes(Process::ENDING * 2).await;
+        std::fs::remove_file(held.path().join("closing")).unwrap();
+        until("it was ended", || held.path().join("closed").exists()).await;
+    }
+
+    /// REQ-DAEMON-008: one that never said hello is not left behind by who no longer waits.
+    #[tokio::test]
+    async fn one_that_says_no_hello_is_ended() {
+        let (held, plugin) = double(&["mute", "closing"]);
+        let heard = || std::fs::read_to_string(held.path().join("heard.jsonl")).unwrap_or_default();
+        tokio::select! {
+            _ = Asking::start(&plugin) => panic!("it said hello"),
+            () = until("it was not started", || heard().ends_with('\n')) => {}
+        }
+        let said: Value = serde_json::from_str(heard().lines().next().unwrap()).unwrap();
+        let pid = i32::try_from(said["pid"].as_i64().unwrap()).unwrap();
+
+        passes(Process::ENDING * 2).await;
+
+        // SAFETY: a question of a process by its number.
+        until("it was left running", || unsafe { libc::kill(pid, 0) } != 0).await;
     }
 }

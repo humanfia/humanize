@@ -30,7 +30,7 @@ from .saying import budget_said, permission_of, permission_said
 from .sessions import Line, Opened, SessionView
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Mapping
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
 
     import pydantic
 
@@ -44,6 +44,9 @@ if TYPE_CHECKING:
     type Hook = Callable[[Any], Awaitable[HookResult]]
 
 __all__ = ["AgentView", "Hung", "checked_effort"]
+
+#: An environment the daemon never handed out.
+_NOWHERE = "nowhere"
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,10 +74,8 @@ def _command(prompt: str, word: str) -> bool:
     )
 
 
-def _placed(env: object) -> EnvView:
-    if type(env) is not EnvView:
-        raise TypeError(f"{env!r} is not an environment this run handed out")
-    return env
+def _misplaced(env: object) -> TypeError:
+    return TypeError(f"{env!r} is not an environment this run handed out")
 
 
 class AgentView:
@@ -280,11 +281,17 @@ class AgentView:
         if taken.closed:
             raise SessionError(f"{self.role}: the session is over")
         self.node.check()
-        if env is not None:
-            said["env"] = _placed(env).id
         said["default_env"] = default_env(self.node).id
-        if harness_env is not None:
-            said["harness_env"] = _placed(harness_env).id
+        misplaced: list[object] = []
+        for name, at in (("env", env), ("harness_env", harness_env)):
+            if type(at) is EnvView:
+                said[name] = at.id
+            elif at is not None:
+                misplaced.append(at)
+                said[name] = _NOWHERE
+        # Whether an effort can be had comes first, and is the daemon's to say.
+        if misplaced and asked in (None, "auto"):
+            raise _misplaced(misplaced[0])
         if output_schema is not None:
             said["output_schema"] = schema_of(output_schema)
         if budget is not None:
@@ -297,7 +304,7 @@ class AgentView:
                 )
             taken.fresh()
             taken.turns += 1
-            answer = await self._turned(taken, {**said, "session": taken.id})
+            answer = await self._turned(taken, {**said, "session": taken.id}, misplaced)
         finally:
             taken.busy = False
         taken.parent = None
@@ -305,8 +312,13 @@ class AgentView:
         text: str = answer["text"]
         return text if output_schema is None else read_answer(text, output_schema)
 
-    async def _turned(self, taken: SessionView, said: dict[str, Any]) -> dict[str, Any]:
-        """Asks for a turn, whose hooks and tools run where it was asked for."""
+    async def _turned(
+        self, taken: SessionView, said: dict[str, Any], misplaced: Sequence[object]
+    ) -> dict[str, Any]:
+        """Asks for a turn, whose hooks and tools run where it was asked for.
+
+        One given what is no environment fails as that, unless it is refused for another reason.
+        """
         run, id_ = self.node.run, link.daemon().fresh()
         opened = run.sessions.get(said["session"])
         before = None if opened is None else opened.context
@@ -318,6 +330,8 @@ class AgentView:
                 def refused(fault: Fault) -> None:
                     taken.refused(fault)
                     asked.hooked = "raised" in fault.data
+                    if misplaced and fault.kind == "NotFound":
+                        raise _misplaced(misplaced[0]) from None
 
                 return await link.calls("agent.run", said, id=id_, refused=refused)
         finally:
