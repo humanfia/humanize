@@ -70,6 +70,14 @@ impl Program {
         self
     }
 
+    /// Tells it these of this process's variables as well.
+    pub fn told(mut self, names: &[&str]) -> Self {
+        let said = names.iter();
+        let said = said.filter_map(|name| Some((name, std::env::var_os(name)?)));
+        self.command.envs(said);
+        self
+    }
+
     pub fn env(mut self, name: &str, value: impl Into<OsString>) -> Self {
         self.command.env(name, value.into());
         self

@@ -176,9 +176,9 @@ async fn fetched(url: &str, cache: &Path) -> Result<PathBuf, String> {
     let at = cache.join(cached(url));
     let shown = at.to_string_lossy().into_owned();
     if at.join(".git").exists() {
-        let fetched = git(&["-C", &shown, "fetch", "--depth", "1", "origin", "HEAD"]).await;
-        if fetched.is_ok() {
-            let _ = git(&["-C", &shown, "reset", "--hard", "FETCH_HEAD"]).await;
+        let fetches = ["-C", &shown, "fetch", "--depth", "1", "origin", "HEAD"];
+        if git(url, &fetches).await.is_ok() {
+            let _ = git(url, &["-C", &shown, "reset", "--hard", "FETCH_HEAD"]).await;
         }
         return Ok(at);
     }
@@ -190,7 +190,7 @@ async fn fetched(url: &str, cache: &Path) -> Result<PathBuf, String> {
         uuid::Uuid::new_v4().simple()
     ));
     let into = beside.to_string_lossy().into_owned();
-    let cloned = git(&["clone", "--depth", "1", "--", url, &into]).await;
+    let cloned = git(url, &["clone", "--depth", "1", "--", url, &into]).await;
     let moved = cloned.and_then(|()| match std::fs::rename(&beside, &at) {
         // Cloned by another meanwhile.
         Err(_) if at.join(".git").exists() => Ok(()),
@@ -204,8 +204,9 @@ async fn fetched(url: &str, cache: &Path) -> Result<PathBuf, String> {
     moved.map(|()| at)
 }
 
-async fn git(said: &[&str]) -> Result<(), String> {
-    let done = Command::from(repositories::git_told())
+/// Runs git for the repository at a URL.
+async fn git(url: &str, said: &[&str]) -> Result<(), String> {
+    let done = Command::from(repositories::git_told_of_skills(url))
         .args(said)
         .stdin(Stdio::null())
         .kill_on_drop(true)
