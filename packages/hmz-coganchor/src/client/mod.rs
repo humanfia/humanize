@@ -29,6 +29,7 @@ pub use edge::{Carrier, Edge, status_error};
 
 use std::os::unix::ffi::{OsStrExt, OsStringExt as _};
 
+use crate::anchor::fsops::Landing;
 use crate::pb;
 use crate::proto::{CASE_INSENSITIVE, Meta, Op, RemoteError, Stream};
 
@@ -962,45 +963,70 @@ pub async fn pull_state(edge: &Edge, into: &[std::path::PathBuf]) -> Result<u64,
             }
             let (data, said) = objects.get_key(index, &key).await?;
             let at = dir.join(&key);
-            landed(&at, &data, &said).map_err(|error| RemoteError::from_io(&error, None))?;
+            landed(&at, &data, &said)?;
             copied += 1;
         }
     }
     Ok(copied)
 }
 
-/// Writes `data` whole at `at`, by a sibling renamed over it, with `said`'s mode and mtime.
-fn landed(at: &std::path::Path, data: &[u8], said: &Meta) -> io::Result<()> {
+/// Writes `data` whole at `at`, landed as an anchor's `PutObject` lands a file: by a temporary
+/// of its own beside it, renamed over it with `said`'s mode and mtime.
+fn landed(at: &std::path::Path, data: &[u8], said: &Meta) -> Result<(), RemoteError> {
+    use std::io::Write as _;
     use std::os::unix::fs::PermissionsExt as _;
-    let parent = at.parent().unwrap_or(std::path::Path::new("/"));
-    std::fs::create_dir_all(parent)?;
-    let beside = parent.join(format!(
-        ".{}.hmz-{}.tmp",
-        at.file_name()
-            .map(|n| n.to_string_lossy())
-            .unwrap_or_default(),
-        std::process::id()
-    ));
-    std::fs::write(&beside, data)?;
-    if let Some(mode) = said.get("mode").and_then(Value::as_u64) {
-        std::fs::set_permissions(
-            &beside,
-            std::fs::Permissions::from_mode(mode as u32 & 0o7777),
-        )?;
+    let failed = |error: io::Error| RemoteError::from_io(&error, None);
+    std::fs::create_dir_all(at.parent().unwrap_or(std::path::Path::new("/"))).map_err(failed)?;
+    let landing = Landing::in_place(at).map_err(failed)?;
+    let (temp, mut file) = landing.spare()?;
+    let mode = (said.get("mode").and_then(Value::as_u64)).map(|mode| mode as u32);
+    let written = (|| {
+        if mode.is_some() {
+            // Nobody else's to read before it has the mode of what it is.
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        }
+        file.write_all(data)
+    })();
+    if let Err(error) = written {
+        landing.discard(&temp);
+        return Err(failed(error));
     }
-    if let Some(mtime) = said.get("mtime_ns").and_then(Value::as_i64) {
-        let when = std::time::UNIX_EPOCH + Duration::from_nanos(mtime.max(0) as u64);
-        std::fs::File::options()
-            .write(true)
-            .open(&beside)?
-            .set_modified(when)?;
-    }
-    std::fs::rename(&beside, at)
+    let mtime = said.get("mtime_ns").and_then(Value::as_i64);
+    landing.commit(&temp, file, mode, mtime).map(|_| ())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A pulled file lands by a name nothing else has, through no link, and what cannot land
+    /// leaves nothing beside it.
+    #[test]
+    fn a_pulled_file_lands_as_an_object_put_does() {
+        use std::os::unix::fs::{MetadataExt as _, symlink};
+        let dir = tempfile::tempdir().unwrap();
+        let (deep, other) = (dir.path().join("deep"), dir.path().join("other"));
+        std::fs::create_dir(&deep).unwrap();
+        std::fs::write(&other, "other").unwrap();
+        // A link laid where a name made of the process alone would land.
+        let pid = std::process::id();
+        for name in [format!(".log.hmz-{pid}.tmp"), format!("log.hmz-{pid}.tmp")] {
+            symlink(&other, deep.join(name)).unwrap();
+        }
+        let said = crate::meta! {"mode" => 0o640, "mtime_ns" => 1_500_000_000_i64 * 1_000_000_000};
+        landed(&deep.join("log"), b"kept", &said).unwrap();
+        assert_eq!(std::fs::read(deep.join("log")).unwrap(), b"kept");
+        assert_eq!(std::fs::read(&other).unwrap(), b"other");
+        let info = std::fs::symlink_metadata(deep.join("log")).unwrap();
+        assert!(info.is_file());
+        assert_eq!((info.mode() & 0o7777, info.mtime()), (0o640, 1_500_000_000));
+
+        std::fs::create_dir_all(deep.join("taken/by")).unwrap();
+        let before = std::fs::read_dir(&deep).unwrap().count();
+        landed(&deep.join("taken"), b"lost", &said).unwrap_err();
+        assert_eq!(std::fs::read_dir(&deep).unwrap().count(), before);
+        assert!(landed(&deep.join("new/log"), b"kept", &said).is_ok());
+    }
 
     #[test]
     fn exec_metadata_becomes_a_start() {

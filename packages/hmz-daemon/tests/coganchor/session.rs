@@ -43,6 +43,27 @@ async fn a_session_says_what_it_is_and_what_it_speaks() {
     assert_eq!(wire.next().await, None);
 }
 
+// REQ-COGANCHOR-001: a controller admits the minor versions up to its own. One of 2.5.0, which
+// an older Humanize left running, is used as it is: it does not say that a callback was given up,
+// and nothing here needs it to.
+#[tokio::test]
+async fn a_controller_that_speaks_2_5_0_is_still_used() {
+    let far = Scripted::new();
+    let session = far.home.session();
+    let call = calls(&session, "fence.able", json!({}));
+    let mut wire = far.takes().await;
+    let hello = wire.next().await.unwrap();
+    let said = hello["params"]["protocol"].as_str().unwrap();
+    let said: Vec<u64> = said.split('.').map(|one| one.parse().unwrap()).collect();
+    assert!(said[0] == 2 && said[1] <= 5, "2.5.0 refuses {said:?}");
+    let answer = json!({ "version": "coganchor 1", "protocol": "2.5.0", "pid": 7 });
+    wire.answers(&hello, answer).await;
+    let asked = wire.next().await.unwrap();
+    assert_eq!(asked["method"], "fence.able");
+    wire.answers(&asked, json!({})).await;
+    assert_eq!(call.await.unwrap().unwrap(), json!({}));
+}
+
 #[tokio::test]
 async fn a_controller_of_another_protocol_is_named_and_left_running() {
     let far = Scripted::new();

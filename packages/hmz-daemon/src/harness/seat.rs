@@ -261,6 +261,14 @@ impl Seat {
         at
     }
 
+    /// Refuses a placement where nothing would hold it to its permission.
+    fn held(&self, talk: &Talk, at: &harness::Placement) -> Result<(), Failure> {
+        if !self.plan.needs_environment() {
+            return Ok(());
+        }
+        fence::held(&self.plan.harness, &talk.opening.permission, at)
+    }
+
     /// The session it is had in, opened where none is: in a new process, where the last is gone.
     pub async fn opens(&self) -> Result<Live, Failure> {
         let _opening = self.opening.lock().await;
@@ -306,9 +314,7 @@ impl Seat {
             return Err(closed());
         }
         let placement = talk.placement().wire;
-        if self.plan.needs_environment() {
-            fence::held(&self.plan.harness, &talk.opening.permission, &placement)?;
-        }
+        self.held(talk, &placement)?;
         let who = &talk.who;
         let driving = who.harnesses.driving(&self.plan.plugin).await?;
         let (fork_of, carry_on) = self.goes_on(&driving)?;
@@ -336,6 +342,7 @@ impl Seat {
             },
             fork_of,
             carry_on,
+            regain: None,
         };
         // Before it is asked for: what the driver says of it may come ahead of the answer.
         let route: Weak<dyn Route> = self.me.clone();
@@ -350,10 +357,10 @@ impl Seat {
         if let Err(mut why) = opened {
             driving.unroutes(&live.id);
             if asked.carry_on.is_some() && refuses(&why) {
-                why.lost = Some(Lost {
+                why.lost = Some(Box::new(Lost {
                     why: why.message.clone(),
                     ..Lost::default()
-                });
+                }));
             }
             return Err(why);
         }
@@ -445,6 +452,7 @@ impl Seat {
 
     /// Has it work somewhere else from its next turn on, and says whether it was renamed for it.
     pub async fn moves(&self, placement: &Placement) -> Result<bool, Failure> {
+        self.held(&*self.talk()?, &placement.wire)?;
         let live = self.opens().await?;
         let asked = SessionMoveParams {
             session_id: live.id,

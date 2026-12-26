@@ -262,6 +262,44 @@ mod tests {
         assert!(ssl.peer_certificate().is_none());
     }
 
+    /// A secret revoked leaves its holder no ticket to come in by.
+    #[tokio::test]
+    async fn no_session_can_be_resumed() {
+        let secret = Secret::generate();
+        let (a, b) = tokio::io::duplex(1 << 16);
+        let held = secret.clone();
+        let serving = tokio::spawn(async move {
+            let find = move |_: &str| Some(("laptop".to_owned(), held.clone()));
+            let (mut stream, _) = answer(b, find).await.unwrap();
+            stream.write_all(b"said").await.unwrap();
+            stream
+        });
+
+        // A client that would keep a ticket, where it is sent one.
+        let mut context = SslContext::builder(SslMethod::tls_client()).unwrap();
+        context.set_alpn_protos(ALPN_WIRE).unwrap();
+        context.set_ciphersuites(&CIPHERS.join(":")).unwrap();
+        context.set_session_cache_mode(openssl::ssl::SslSessionCacheMode::CLIENT);
+        let tickets: Arc<Mutex<usize>> = Arc::default();
+        let kept = tickets.clone();
+        context.set_new_session_callback(move |_, _| *kept.lock().unwrap() += 1);
+        context.set_psk_client_callback(move |_, _, offered, psk| {
+            let (said, key) = (secret.identity(), secret.psk());
+            offered[..said.len()].copy_from_slice(said.as_bytes());
+            offered[said.len()] = 0;
+            psk[..key.len()].copy_from_slice(&key);
+            Ok(key.len())
+        });
+        let mut client = SslStream::new(Ssl::new(&context.build()).unwrap(), a).unwrap();
+        Pin::new(&mut client).connect().await.unwrap();
+        // Read after whatever ended the handshake, a ticket among it.
+        let mut said = [0; 4];
+        client.read_exact(&mut said).await.unwrap();
+        assert_eq!(&said, b"said");
+        assert_eq!(*tickets.lock().unwrap(), 0);
+        drop(serving.await.unwrap());
+    }
+
     #[tokio::test]
     async fn another_secret_is_refused_both_ways() {
         let (dialled, name) = pair(Secret::generate(), vec![("x", Secret::generate())]).await;
