@@ -317,7 +317,7 @@ async def _runs(
         raised = error
     came = node.settles(raised)
     try:
-        with run.asked(node):
+        async with run.asked(node):
             await link.calls("call.end", {"call": node.id, "ok": came is None})
     except Exception as error:
         if came is None:

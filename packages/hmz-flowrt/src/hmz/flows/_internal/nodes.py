@@ -16,7 +16,7 @@ from .link import asks, tells
 from .saying import budget_of, number_said, usage_of
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping
+    from collections.abc import AsyncGenerator, Mapping
 
     import pydantic
 
@@ -68,16 +68,18 @@ class _Asked:
       id: What a turn is asked as, or None for the end of a call.
       task: The task that waits.
       landed: Done once it has been answered.
+      failed: Whether that is a turn's answer, and an error.
       given_up: Whether the daemon has been told that it is.
     """
 
-    __slots__ = ("given_up", "id", "landed", "node", "task")
+    __slots__ = ("failed", "given_up", "id", "landed", "node", "task")
 
     def __init__(self, node: Call, id_: int | None) -> None:
         self.node = node
         self.id = id_
         self.task = asyncio.current_task()
         self.landed: asyncio.Future[None] = node.run.loop.create_future()
+        self.failed = False
         self.given_up = False
 
 
@@ -111,22 +113,53 @@ class Run:
         self._early: dict[str, str] = {}
         self._asked: set[_Asked] = set()
 
-    @contextlib.contextmanager
-    def asked(self, node: Call, id_: int | None = None) -> Generator[None]:
-        """Holds that a call waits for a turn, by the id it is asked as, or for its own end."""
+    @contextlib.asynccontextmanager
+    async def asked(self, node: Call, id_: int | None = None) -> AsyncGenerator[None]:
+        """Holds that a call waits for a turn, by the id it is asked as, or for its own end.
+
+        Raises:
+          asyncio.CancelledError: The turn was answered with an error, and the time of a call it
+            is under is up.
+        """
         one = _Asked(node, id_)
         self._asked.add(one)
         try:
             yield
+        except Exception as error:
+            if id_ is not None:
+                one.failed = True
+                one.landed.set_result(None)
+                await self._cut(node, error)
+            raise
         finally:
             self._asked.discard(one)
-            one.landed.set_result(None)
+            if not one.landed.done():
+                one.landed.set_result(None)
+
+    async def _cut(self, node: Call, error: Exception) -> None:
+        """Lets a turn's error be the cancel of a call whose time is up, where there is one.
+
+        The flow would otherwise catch it, and go on past the deadline.
+        """
+        at: Call | None = node
+        up = False
+        while at is not None:
+            if at.due is not None and at.expired is None:
+                self.expires(at.id, at.due)
+                up = True
+            at = at.parent
+        # Where it is a call's time that was up, and not only the turn's, the deadline is said too,
+        # on another connection, which may be read second.
+        if up or (isinstance(error, DurationExceeded) and not error.own):
+            # Where the cancel finds it, but for a task that no cancelled one waits for.
+            await asyncio.sleep(_LANDS)
 
     def gives_up(self) -> None:
         """Gives up each turn whose task was cancelled before, and so is not cancelled again."""
         for one in self._asked:
             if (
                 one.id is not None
+                and not one.landed.done()
                 and not one.given_up
                 and one.task is not None
                 and one.task.cancelling()
@@ -134,29 +167,38 @@ class Run:
                 one.given_up = True
                 tells("rpc.cancel", {"id": one.id})
 
-    async def lands(self, id_: str) -> None:
-        """Waits for the answers on their way to a call whose time is up.
+    async def times_out(self, id_: str, message: str) -> None:
+        """Ends a call whose time is up, once the answers on their way to it have landed."""
+        call = self._calls.get(id_)
+        if call is not None:
+            call.due = message
+            await self._lands(call)
+        self.expires(id_, message)
+
+    async def _lands(self, call: Call) -> None:
+        """Waits for the answers on their way to a call.
 
         A turn that ended in time is answered on one connection and the deadline is said on
         another, so either may be read first. One still under way is not told from it, and is
-        waited for no longer than an answer takes.
+        waited for no longer than an answer takes. One answered with an error ends the call.
         """
-        call = self._calls.get(id_)
-        if call is None:
-            return
         until = self.loop.time() + _LANDS
         first = set(self._asked)
-        while not call.ended and (left := until - self.loop.time()) > 0:
+        while (
+            not call.ended
+            and call.expired is None
+            and (left := until - self.loop.time()) > 0
+        ):
             # The turns under way already, and the end of each call that came to an end with one.
             on_its_way = [
-                one.landed
+                one
                 for one in self._asked
                 if (one.id is None or one in first)
                 and (one.node is call or one.node.under(call))
             ]
-            if not on_its_way:
+            if not on_its_way or any(one.failed for one in on_its_way):
                 return
-            await asyncio.wait(on_its_way, timeout=left)
+            await asyncio.wait([one.landed for one in on_its_way], timeout=left)
             for _ in range(_PASSES):
                 await asyncio.sleep(0)
 
@@ -217,6 +259,8 @@ class Run:
         if call is None:
             if id_ not in self._over:
                 self._early[id_] = message
+            return
+        if call.expired is not None:
             return
         call.expires(message)
         apart = {
@@ -280,7 +324,9 @@ class Call:
         self.ended = False
         self.depth = 1 if parent is None else parent.depth + 1
         self._cancelling = task.cancelling()
-        #: What its deadline passing was said with, once it has.
+        #: What its time being up was said with, from when it is told to when it has ended.
+        self.due: str | None = None
+        #: The same, once it has been cancelled for it.
         self.expired: str | None = None
 
     def __repr__(self) -> str:
