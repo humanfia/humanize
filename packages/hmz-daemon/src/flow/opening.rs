@@ -16,7 +16,7 @@ use crate::session::lock;
 
 /// Whether a machine cannot hold an environment, where another might: it cannot be reached, has
 /// not the directory, or is smaller than its role asks for.
-fn is_of_the_machine(why: &Failure) -> bool {
+pub fn is_of_the_machine(why: &Failure) -> bool {
     why.kind.starts_with("Env") || why.kind == "ResourceUnmet"
 }
 
@@ -103,9 +103,7 @@ impl Epic {
     /// The environment of a role, or, where nobody gave it one and what it was put on cannot hold
     /// it, the first of the others there are that can.
     async fn first_opened(&self, name: &str, given: &str, role: &EnvRole) -> Result<Up, Failure> {
-        let others = self.launch.admitted.others.iter();
-        let others = others.filter(|one| one.0 == name).flat_map(|one| &one.1);
-        let mut left = others.map(String::as_str);
+        let mut left = self.launch.others(name);
         let (mut at, mut refused) = (given, Vec::new());
         loop {
             let mut opened = self.opened(at, role).await;

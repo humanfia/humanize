@@ -29,7 +29,7 @@ use serde_json::Value;
 use crate::places::Places;
 use crate::plugins::{Kind, find_plugin};
 use crate::seam::Failure;
-use crate::seam::env::EnvDriver;
+use crate::seam::env::{Entry, EnvDriver};
 use crate::seam::reach::{Controller, Envs, Need};
 
 use brought::{Bringing, Brought};
@@ -58,6 +58,22 @@ impl Environments {
             drivers: Drivers::new(owner),
             controller,
         }
+    }
+
+    /// The directory a spec names, absolute as its machine says it, and what is in it.
+    pub async fn listed(&self, spec: &str) -> Result<(String, Vec<Entry>), Failure> {
+        let (me, said) = (self.clone(), spec.to_owned());
+        // Off the runtime's threads: it reads the settings and the packages there are.
+        let opened = tokio::task::spawn_blocking(move || {
+            let (spec, _) = spec::read(&me.places, "", &said)?;
+            me.at(&spec, &Need::default())
+        });
+        let env = opened
+            .await
+            .unwrap_or_else(|why| Err(error(why.to_string())))?;
+        let found = env.listed().await;
+        env.close().await;
+        found
     }
 
     /// Ends the process of every env driver. The environments are closed before it.

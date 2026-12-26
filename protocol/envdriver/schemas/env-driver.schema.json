@@ -162,7 +162,7 @@
                 "type": "string",
                 "minLength": 1
               },
-              "description": "Optional one-time install/build command executed during `hmz driver env install`."
+              "description": "Optional one-time install/build command executed during `hmz driver env install`, in the copy to be installed, which is moved into place after it: nothing it leaves may name the directory it ran in or be a symbolic link."
             }
           }
         },

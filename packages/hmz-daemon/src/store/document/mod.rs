@@ -13,9 +13,10 @@ mod render;
 mod spread;
 mod table;
 
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use change::Mapping;
@@ -39,25 +40,44 @@ fn literal(raw: impl Into<String>) -> Value {
 }
 
 fn as_literal(value: &Value) -> Option<&str> {
-    value.as_object()?.get(&*LITERAL)?.as_str()
+    let one = value.as_object().filter(|one| one.len() == 1)?;
+    one.get(&*LITERAL)?.as_str()
 }
 
 /// The members of a table, which a date held as an object is not.
-pub fn as_table(value: &Value) -> Option<&Map<String, Value>> {
-    value.as_object().filter(|one| !one.contains_key(&*LITERAL))
+fn as_table(value: &Value) -> Option<&Map<String, Value>> {
+    value.as_object().filter(|_| as_literal(value).is_none())
 }
 
-/// What a document holds as JSON says it: a date or a time as its text, null for a float that is
-/// no number, and a whole number past 64 bits as its digits, which no float holds.
+/// A number as TOML writes it, or None for a date or a time.
+fn as_number(raw: &str) -> Option<Value> {
+    let (sign, rest) = raw.strip_prefix('-').map_or(("", raw), |rest| ("-", rest));
+    match rest {
+        "inf" => Some(format!("{sign}Infinity").into()),
+        "nan" => Some("NaN".into()),
+        _ if rest.bytes().all(|one| one.is_ascii_digit()) => {
+            let whole = raw.parse::<u64>();
+            Some(whole.map_or_else(|_| raw.into(), Value::from))
+        }
+        _ => None,
+    }
+}
+
+/// Whether it is a whole number past 64 bits, and none below zero.
+pub fn is_past(value: &Value) -> bool {
+    as_literal(value).is_some_and(|raw| {
+        raw.starts_with(|one: char| one.is_ascii_digit())
+            && raw.bytes().all(|one| one.is_ascii_alphanumeric())
+            && raw.parse::<u64>().is_err()
+    })
+}
+
+/// What a document holds as JSON says it, and as a client is shown it: a date or a time as its
+/// text, and so a number JSON has no room for: `Infinity`, `NaN`, or the digits of a whole one past
+/// 64 bits, which no float holds.
 pub fn plain(value: Value) -> Value {
     if let Some(raw) = as_literal(&value) {
-        return match raw.trim_start_matches('-') {
-            "inf" | "nan" => Value::Null,
-            digits if digits.bytes().all(|one| one.is_ascii_digit()) => raw
-                .parse::<u64>()
-                .map_or_else(|_| Value::String(raw.to_owned()), Value::from),
-            _ => Value::String(raw.to_owned()),
-        };
+        return as_number(raw).unwrap_or_else(|| raw.into());
     }
     match value {
         Value::Array(all) => all.into_iter().map(plain).collect(),
@@ -69,27 +89,145 @@ pub fn plain(value: Value) -> Value {
     }
 }
 
-/// What was sent, with what is there in place of each value sent back as [`plain`] shows it, which
-/// is less than a file holds.
-pub fn resent(sent: Value, was: &Value) -> Value {
-    if as_literal(was).is_some() {
-        let is_same = plain(was.clone()) == sent;
-        return if is_same { was.clone() } else { sent };
+/// What a file is to hold of what a change made, whoever made it: nothing that is null, which TOML
+/// has none of, and every number as TOML says it. A date something was put beside is gone, as it was
+/// taken for a table.
+pub fn settled(said: Value) -> Value {
+    if as_literal(&said).is_some() {
+        return said;
     }
-    match sent {
+    match said {
+        Value::Number(one) if one.is_u64() && !one.is_i64() => literal(one.to_string()),
         Value::Array(all) => {
-            let all = all.into_iter().enumerate();
-            all.map(|(at, one)| resent(one, &was[at])).collect()
+            let all = all.into_iter().filter(|one| !one.is_null());
+            all.map(settled).collect()
         }
         Value::Object(all) => {
-            let all = all.into_iter().map(|(name, one)| {
-                let one = resent(one, &was[&name]);
-                (name, one)
-            });
-            Value::Object(all.collect())
+            let all = all.into_iter();
+            let all = all.filter(|(name, one)| !one.is_null() && *name != *LITERAL);
+            Value::Object(all.map(|(name, one)| (name, settled(one))).collect())
         }
         other => other,
     }
+}
+
+/// What a client sent in place of `was`. Text that is how a number of `was` is shown is that number
+/// sent back, wherever in it it was put; but text that was already there is text, and so is what may
+/// be either of the two once a list of `was` has changed.
+pub fn restored(sent: Value, was: &Value) -> Value {
+    let mut shown = HashMap::new();
+    numbers(was, &mut shown);
+    if shown.is_empty() {
+        return sent;
+    }
+    restores(sent, was, &shown, None)
+}
+
+/// Every number of a document that is shown as text, by that text.
+fn numbers<'a>(held: &'a Value, shown: &mut HashMap<String, &'a Value>) {
+    if let Some(raw) = as_literal(held) {
+        if let Some(Value::String(text)) = as_number(raw) {
+            shown.insert(text, held);
+        }
+        return;
+    }
+    match held {
+        Value::Array(all) => all.iter().for_each(|one| numbers(one, shown)),
+        Value::Object(all) => all.values().for_each(|one| numbers(one, shown)),
+        _ => {}
+    }
+}
+
+/// Every text of a document.
+fn texts<'a>(held: &'a Value, all: &mut HashSet<&'a str>) {
+    match held {
+        Value::String(text) => {
+            all.insert(text);
+        }
+        Value::Array(of) => of.iter().for_each(|one| texts(one, all)),
+        Value::Object(of) if as_literal(held).is_none() => {
+            of.values().for_each(|one| texts(one, all));
+        }
+        _ => {}
+    }
+}
+
+/// `listed` is every text of the outermost list `was` is in, where it is in one.
+fn restores(
+    sent: Value,
+    was: &Value,
+    shown: &HashMap<String, &Value>,
+    listed: Option<&HashSet<&str>>,
+) -> Value {
+    if as_literal(&sent).is_some() {
+        return sent;
+    }
+    match sent {
+        Value::String(text) => {
+            let is_there = as_literal(was).and_then(as_number) == Some(json!(text));
+            let is_text = was.as_str() == Some(&text)
+                || !is_there && listed.is_some_and(|all| all.contains(text.as_str()));
+            match shown.get(&text) {
+                Some(number) if !is_text => (*number).clone(),
+                _ => Value::String(text),
+            }
+        }
+        Value::Array(all) => {
+            let mut held = HashSet::new();
+            let listed = listed.unwrap_or_else(|| {
+                texts(was, &mut held);
+                &held
+            });
+            let had = was.as_array().map(Vec::as_slice).unwrap_or_default();
+            let stood = stood(&all, had);
+            let each = all.into_iter().zip(stood);
+            each.map(|(one, was)| restores(one, was, shown, Some(listed)))
+                .collect()
+        }
+        Value::Object(all) => {
+            let each = |(name, one): (String, Value)| {
+                let one = restores(one, &was[&name], shown, listed);
+                (name, one)
+            };
+            Value::Object(all.into_iter().map(each).collect())
+        }
+        other => other,
+    }
+}
+
+/// What each part of a list sent stood as in the one it takes the place of, null where that is
+/// not to be known: the one it was shown as, or the one in its place where that was changed.
+fn stood<'a>(sent: &[Value], had: &'a [Value]) -> Vec<&'a Value> {
+    let shown: Vec<Value> = had.iter().cloned().map(plain).collect();
+    let same = |(one, was): &(&Value, &Value)| one == was;
+    let ahead = sent.iter().zip(&shown).take_while(same).count();
+    let behind = sent.iter().rev().zip(shown.iter().rev());
+    let behind = behind.take_while(same).count();
+    let is_long = sent.len() == had.len();
+    let each = |(at, one): (usize, &Value)| {
+        let left = sent.len() - at;
+        let mut of: Vec<&Value> = Vec::new();
+        if at < ahead {
+            of.push(&had[at]);
+        }
+        if left <= behind {
+            of.push(&had[had.len() - left]);
+        }
+        if of.is_empty() {
+            let all = had.iter().zip(&shown).filter(|(_, shown)| *shown == one);
+            of.extend(all.map(|(was, _)| was));
+        }
+        if of.is_empty() && is_long && !sent.contains(&shown[at]) {
+            of.push(&had[at]);
+        }
+        let first = of.first().copied().unwrap_or(&Value::Null);
+        if of.iter().all(|one| *one == first) {
+            first
+        } else {
+            &Value::Null
+        }
+    };
+    sent.iter().enumerate().map(each).collect()
 }
 
 /// What TOML holds, a date or a time as the object this module says it by.

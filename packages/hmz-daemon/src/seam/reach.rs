@@ -187,6 +187,8 @@ pub trait Nous: Send + Sync {
     /// Everywhere a turn at each of these nous may be taken, for which each driver there is asked
     /// what it is: all of them at once, so that those not ready are waited for only once.
     async fn routes(&self, roots: &[String]) -> Vec<Result<Vec<Reached>, Failure>>;
+    /// The routes a turn at a nous comes to where none of them can take it, in that order.
+    fn candidates(&self, root: &str) -> Result<Vec<Route>, Failure>;
     /// Where an agent configured at a nous starts: the first route its walk names, whatever has
     /// been seen to fail.
     fn entry(&self, root: &str) -> Result<Route, Failure>;

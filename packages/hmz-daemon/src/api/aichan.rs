@@ -113,11 +113,12 @@ async fn create(ask: Ask) -> RpcResult {
         return Err(why);
     }
     // Her host took the start: its nous is the one the next conversation is offered.
-    let noted = update_settings(&ask.app.places.settings_toml(), |held| {
-        held[ROLE] = json!(nous);
+    let (at, nous) = (ask.app.places.settings_toml(), json!(nous));
+    let noted = update_settings(&at, move |held| {
+        held[ROLE] = nous;
         Ok(())
     });
-    if let Err(why) = noted {
+    if let Err(why) = noted.await {
         logs(format_args!(
             "Ai-chan's nous cannot be kept for the next conversation: {why}"
         ));

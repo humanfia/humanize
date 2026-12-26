@@ -28,20 +28,31 @@ FAMILIES = {
 }  # fmt: skip
 HELD = ("session.",)
 
-#: What is meant to differ.
+#: What is meant to differ, and what the Rust daemon says there.
 MEANT = {
-    r"/calls/\d+/found/[\w.]+/idem: (empty|long).*": (
-        "REQ-DAEMON-003: an idem key is of 1 to 64 characters"
+    r"/calls/\d+/found/[\w.]+/idem: (empty|long)": (
+        "REQ-DAEMON-003: an idem key is of 1 to 64 characters",
+        r"-32602 [\w.]+ takes idem as 1 to 64 characters\.",
     ),
-    r"/calls/\d+/found/files\.write/(data: odd|offset: past its minimum)": (
-        "REQ-DAEMON-002: bytes that are no base64, and an offset below 0, are bad params"
+    r"/calls/\d+/found/epic\.attach/since: (empty|of others)": (
+        "REQ-DAEMON-002: a `since` without its epoch and seq is bad params",
+        r"-32602 epic\.attach takes since as \{epoch, seq\}\.",
+    ),
+    r"/calls/\d+/found/files\.write/data: odd": (
+        "REQ-DAEMON-002: bytes that are no base64 are bad params",
+        r"-32602 data is not base64\.",
+    ),
+    r"/calls/\d+/found/files\.write/offset: past its minimum": (
+        "REQ-DAEMON-002: an offset below 0 is bad params",
+        r"-32602 files\.write takes offset as integer from 0\.",
     ),
     r"/calls/\d+/found/flows\.check/flow_env: odd": (
-        "openrpc.json: `flows.check` refuses with what a start is refused with, which reads "
-        "flow_env before it looks for the flow"
+        "openrpc.json: a check refuses with what a start does, which reads flow_env first",
+        r"400 -e 'flow_env=no such/': 'no such' is not a driver; .*",
     ),
     r"/calls/\d+/found/paths\.list/env: odd": (
-        "openrpc.json: `paths.list` refuses with `NotFound` alone"
+        "openrpc.json: `paths.list` refuses with `NotFound` alone",
+        r"404 -e 'workspace=no such/\\n/~': expected <role>=.*",
     ),
 }
 
@@ -85,6 +96,9 @@ OWN: dict[str, dict[str, object]] = {
     "nous.set": {"name": "no body"},
     "secrets.generate": {"name": "No Body"},
 }
+
+#: Parameters said in every call of a method that needs them, though its schema does not say so.
+NEEDED = {"epic.attach": ("workspace",)}
 
 #: Calls that end a subscription, or what it is of.
 ENDS = ("epic.detach", "epic.quit", "hosts.stop", "hosts.detach")
@@ -146,10 +160,11 @@ def calls(
 ) -> Iterator[tuple[str, dict[str, object]]]:
     """Every call of a method that is wrong in one way, and how."""
     params = {one["name"]: one for one in method["params"]}
+    said = (*OWN.get(method["name"], ()), *NEEDED.get(method["name"], ()))
     base = {
         name: given[name] if name in given else stated(resolved(one["schema"]))
         for name, one in params.items()
-        if one.get("required") or name in OWN.get(method["name"], ())
+        if one.get("required") or name in said
     }
     yield "nobody", base
     yield "unexpected", {**base, "unexpected": 1}
@@ -227,8 +242,11 @@ def asks(on: Side, asked: str) -> None:
             given |= {"sub": "none", "workspace": str(on.root / "gone")}
         before, told = kept(on), {}
         for how, params in calls(method, given):
-            client.call(name, **params)
+            result = client.call(name, **params)
             told[how] = answered(on.kept.pop())
+            if name == "epic.attach" and "sub" in result:
+                client.call("epic.detach", sub=result["sub"])
+                on.kept.pop()
             after = kept(on)
             if after != before:
                 changed = {at for at, _ in before.items() ^ after.items()}

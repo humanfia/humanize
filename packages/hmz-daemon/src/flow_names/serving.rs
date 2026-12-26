@@ -252,8 +252,13 @@ impl Serving {
     }
 
     /// Writes down what [`Self::remembers`] checked.
-    pub fn remember(&self, workspace: &Path, flow: &str, setup: Setup) -> Result<(), RpcError> {
-        setups::remember(&self.places.settings_toml(), workspace, flow, setup)
+    pub async fn remember(
+        &self,
+        workspace: &Path,
+        flow: &str,
+        setup: Setup,
+    ) -> Result<(), RpcError> {
+        setups::remember(&self.places.settings_toml(), workspace, flow, setup).await
     }
 
     pub async fn setup(
@@ -262,7 +267,7 @@ impl Serving {
         said: &Map<String, Value>,
     ) -> Result<Value, RpcError> {
         let ((flow, setup), loaded) = self.sets_up(workspace, said).await?;
-        self.remember(workspace, &flow, setup)?;
+        self.remember(workspace, &flow, setup).await?;
         Ok(self.declared(workspace, &flow, &loaded).await)
     }
 

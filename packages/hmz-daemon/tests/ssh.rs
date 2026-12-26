@@ -320,6 +320,34 @@ fn checks(lab: &Lab) {
     assert_eq!(there["reached"], true, "{there}");
     assert!(there["cpus"].as_f64().unwrap() > 0.0, "{there}");
     assert_eq!(there["home"].as_str(), lab.far.to_str());
+    // A directory there by its whole path, as a client goes from the home to what is above it.
+    let far = lab.far.to_str().unwrap();
+    std::fs::create_dir_all(lab.far.join("work/deep")).unwrap();
+    for (at, whole, holds) in [
+        ("", far, "work"),
+        ("~", far, "work"),
+        ("~/work", &format!("{far}/work"), "deep"),
+    ] {
+        let there = client.does("paths.list", json!({"env": "ssh@box", "at": at}));
+        assert_eq!(
+            (&there["at"], &there["whole"]),
+            (&json!(whole), &json!(whole))
+        );
+        let named = |name| json!({"name": name, "dir": true});
+        assert!(
+            there["entries"].as_array().unwrap().contains(&named(holds)),
+            "{there}"
+        );
+        let up = Path::new(whole).parent().unwrap().to_str().unwrap();
+        assert_eq!(there["up"], up);
+        let above = client.does("paths.list", json!({"env": "ssh@box", "at": up}));
+        assert_eq!(above["whole"], up);
+        let from = Path::new(whole).file_name().unwrap().to_str().unwrap();
+        assert!(
+            above["entries"].as_array().unwrap().contains(&named(from)),
+            "{above}"
+        );
+    }
     let there = client.does("machines.check", json!({"driver": "ssh", "name": "lost"}));
     assert_eq!(there["reached"], false, "{there}");
     let said = there["said"].as_str().unwrap();

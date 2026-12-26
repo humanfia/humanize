@@ -408,8 +408,10 @@ impl Running for Chat {
 
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
         let ended = tokio::select! {
-            had = self.had(&told) => had,
+            // The stop first, so that one stopped before it began opens and writes nothing.
+            biased;
             () = self.ends.cancelled() => Ok(()),
+            had = self.had(&told) => had,
         };
         // What it runs is let go of before its record says it is over.
         self.lets_go().await;
