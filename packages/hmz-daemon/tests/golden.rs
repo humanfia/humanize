@@ -13,7 +13,7 @@ fn every_golden_is_met() {
     let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/differential");
     let ran = Command::new("python3")
         .arg(scripts)
-        .args(["--left", "golden", "--jobs", "2"])
+        .args(["--left", "golden", "--jobs", "4"])
         .env("HMZ_DAEMON", common::daemon_bin())
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .output()

@@ -350,7 +350,7 @@ impl Catalog {
                 let known = known.into_iter().find(|one| !one.is_empty());
                 let checkout = git::pinned(&self.pins(), &of.url, known.map(String::as_str))?;
                 let commit = super::source::name_of(&checkout);
-                let at = checkout.join(&of.within);
+                let at = git::inside(&checkout, &of.within);
                 if at.exists() && !is_within(&at, &checkout) {
                     return Err(format!("{} climbs out of {shown}", of.within));
                 }

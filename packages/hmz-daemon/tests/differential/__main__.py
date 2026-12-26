@@ -32,9 +32,11 @@ import concurrent.futures
 import difflib
 import json
 import os
+import platform
 import sys
 import traceback
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -58,8 +60,23 @@ def told(case: cases.Case, side: str) -> object:
             case.does(on)
             said = on.told()
             if not are_shared(said):
-                return settled(macos.as_recorded(said) if macos.HERE else said, on)
+                said = macos.as_recorded(said) if macos.HERE else as_recorded(said)
+                return settled(said, on)
     raise AssertionError(f"{TRIES} times two runs drew one name")
+
+
+def as_recorded(said: Any) -> Any:
+    """What a side did, with the architecture the goldens were recorded on for this machine's."""
+    match said:
+        case {"system": "Linux", "machine": machine, **more} if (
+            machine == platform.machine()
+        ):
+            return {**as_recorded(more), "system": "Linux", "machine": "x86_64"}
+        case dict():
+            return {one: as_recorded(value) for one, value in said.items()}
+        case list():
+            return [as_recorded(one) for one in said]
+    return said
 
 
 def differences(
@@ -109,7 +126,10 @@ def run(case: cases.Case, left: str, right: str) -> tuple[str, str]:
         )
         said += [f"  {at}", *(f"    {line}" for line in lines)]
     # What is declared of Rust and not so is a declaration that would hide the next one there.
-    for pattern in case.differs if right == "rust" and left != "rust" else ():
+    declared = [*case.differs] if right == "rust" and left != "rust" else []
+    if macos.HERE and left == "golden":
+        declared += macos.declared(case.name)
+    for pattern in declared:
         if pattern not in met:
             differs = "DIFFERS"
             said.append(f"  {pattern}: declared to differ, and nothing there does so")

@@ -1,6 +1,6 @@
 //! What an admission turns on, as a test says it: flows, agents, prices and where they come from.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -26,6 +26,8 @@ pub struct Bench {
     pub flows: Vec<FlowSpec>,
     /// Flows that are there and will not load.
     pub broken: Vec<&'static str>,
+    /// The directory every flow is said to be in.
+    pub at: Mutex<PathBuf>,
     pub book: Book,
     pub due: Mutex<bool>,
     /// Every question an agent was asked.
@@ -73,6 +75,7 @@ impl Flows for Bench {
             named: named.to_owned(),
             entry: "F".to_owned(),
             format: "0".to_owned(),
+            at: lock(&self.at).clone(),
             ..Found::default()
         })
     }

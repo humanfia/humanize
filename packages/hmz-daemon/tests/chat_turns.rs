@@ -6,7 +6,7 @@ mod common;
 
 use serde_json::{Value, json};
 
-use chatting::{Chat, Home, refused};
+use chatting::{Chat, Home, eventually, refused};
 
 const NO_COPY: &str = "This conversation could not be carried on (talker cannot fork a session), \
                        so this is a new one.";
@@ -292,7 +292,6 @@ fn req_daemon_016_a_model_said_first_is_no_turn_to_list_commands_by() {
 }
 
 /// REQ-DAEMON-019: the conversation whose turn is open is told as working, and none once it ends.
-/// REQ-DAEMON-030: what is said as a turn begins, before it is at its harness, goes into that turn.
 #[test]
 fn req_daemon_019_the_conversation_in_its_turn_is_told_as_working() {
     let home = Home::new();
@@ -312,4 +311,35 @@ fn req_daemon_019_the_conversation_in_its_turn_is_told_as_working() {
         said["type"] == "sessions" && said["working"] == json!([])
     });
     assert_eq!(over["open"], one["open"]);
+}
+
+/// REQ-DAEMON-030, "Steering an open turn": what is said as a turn begins, before its harness has
+/// anywhere to put a word or has heard of the turn, goes into that turn once it has, and once.
+#[test]
+fn req_daemon_030_a_line_said_before_its_turn_is_at_its_harness_goes_into_it() {
+    for why in ["between-turns", "no-turn"] {
+        let home = Home::new();
+        let early = home.told("early");
+        std::fs::write(&early, why).unwrap();
+        let mut chat = Chat::start(&home, "wait");
+        let working = |one: &Value| one["type"] == "sessions" && one["working"] != json!([]);
+        let whose = chat.until("turn", working)["working"][0].clone();
+        chat.say("a word");
+        let steers = || {
+            let heard = home.heard().into_iter();
+            heard.filter(|one| one["method"] == "turn.steer").count()
+        };
+        // A second time: the first was refused, by the harness and not for want of a turn there.
+        eventually(why, || (steers() > 1).then_some(()));
+        std::fs::remove_file(early).unwrap();
+
+        let over = |one: &Value| one["type"] == "sessions" && one["working"] == json!([]);
+        chat.until("end of the turn", over);
+        let said = |one: &&Value| one["type"] == "said" && one["text"] == "a word";
+        let said: Vec<_> = chat.seen.iter().filter(said).collect();
+        assert_eq!(said.len(), 1, "{why}: {said:?}");
+        assert_eq!(said[0]["key"], whose, "{why}");
+        assert_eq!(home.prompts(), ["wait"]);
+        assert!(!chat.seen.iter().any(|one| one["type"] == "refused"));
+    }
 }

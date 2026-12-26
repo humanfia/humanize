@@ -13,6 +13,7 @@ use base64::engine::general_purpose::STANDARD;
 use hmz_wire::flow::ErrorKind;
 use serde_json::json;
 use sha2::{Digest, Sha256};
+use tokio::runtime::Handle;
 use tokio::sync::{Mutex, OnceCell, watch};
 use tokio_util::sync::CancellationToken;
 use walkdir::WalkDir;
@@ -38,8 +39,24 @@ const RELAYING: Duration = Duration::from_millis(100);
 /// How much of files goes in one command: what a system takes as one argument is 128 KiB.
 const PIECE: usize = 60 * 1024;
 
+/// How long taking away what was half made there is waited for.
+const REMOVING: Duration = Duration::from_secs(5);
+
 /// Names the directory everything is kept in there.
 const ROOT: &str = r#"root="${XDG_CACHE_HOME:-$HOME/.cache}/hmz/flow-workers""#;
+
+/// Takes away what was being put there and never was, as where whoever put it was killed, or lost
+/// the machine: a day old, which nothing being put there still is.
+const SWEEPS: &str = r#"
+find "$root" -mindepth 1 -maxdepth 1 -type d -name '.*.*' -mtime +0 -exec rm -rf {} + 2>/dev/null || :
+find "$root/flows" -mindepth 1 -maxdepth 1 -type d -name '*.*' -mtime +0 -exec rm -rf {} + 2>/dev/null || :
+"#;
+
+/// Finds the option `base64` decodes by there: BusyBox's knows `-d` alone, and an older Mac's does
+/// not, which may be another there. So it is told by what comes of it.
+const DECODES: &str = r#"
+if [ "$(printf aA== | base64 -d 2>/dev/null)" = h ]; then decodes=-d; else decodes=--decode; fi
+"#;
 
 /// Makes the environment of a worker beside where it is to be, and puts it there whole: another
 /// doing the same meanwhile finds one of the two, never half of one.
@@ -48,7 +65,8 @@ venv="$root/$1"
 whole() { test -x "$venv/bin/python" && test -f "$venv/.hmz-ready"; }
 if whole; then printf '%s\n' "$root"; exit 0; fi
 mkdir -p "$root"
-making="$(mktemp -d "$root/.$1.XXXXXX")"
+making="$root/$4"
+mkdir -m 700 "$making"
 trap 'rm -rf "$making"' EXIT
 if command -v uv >/dev/null 2>&1; then
   uv venv --python "$2" "$making/venv" >&2
@@ -74,6 +92,76 @@ pub struct Far {
     root: OnceCell<String>,
     /// Where each directory put there is.
     put: Mutex<HashMap<PathBuf, String>>,
+}
+
+/// A directory something is being put together in there, taken away where this is dropped before it
+/// is in its place.
+struct Beside {
+    env: Arc<dyn EnvDriver>,
+    /// As the shell there is to read it.
+    at: String,
+    left: bool,
+}
+
+impl Beside {
+    /// Waits for what is put together in it, and a while for it to be gone where that fails: a
+    /// machine that answers nothing any more holds no stop up, and has it swept once it does.
+    async fn holds<T>(
+        mut self,
+        made: impl Future<Output = Result<T, Failure>>,
+    ) -> Result<T, Failure> {
+        let made = made.await;
+        if made.is_err() {
+            let _ = tokio::time::timeout(REMOVING, removes(&*self.env, &self.at)).await;
+        }
+        self.left = false;
+        made
+    }
+}
+
+impl Drop for Beside {
+    fn drop(&mut self) {
+        if let (true, Ok(runtime)) = (self.left, Handle::try_current()) {
+            let (env, at) = (self.env.clone(), std::mem::take(&mut self.at));
+            runtime.spawn(async move { removes(&*env, &at).await });
+        }
+    }
+}
+
+/// Removes a directory there, once more where what was being killed still wrote in it.
+async fn removes(env: &dyn EnvDriver, at: &str) {
+    let script = format!("rm -rf {at} 2>/dev/null || {{ sleep 1; rm -rf {at}; }}\n");
+    let _ = carries(env, script, &[], COPYING).await;
+}
+
+/// Runs a script there, and answers what it says.
+async fn carries(
+    env: &dyn EnvDriver,
+    script: String,
+    args: &[&str],
+    limit: Duration,
+) -> Result<String, Failure> {
+    let script = format!("set -eu\n{ROOT}\n{script}");
+    let mut argv = vec![
+        "/bin/sh".to_owned(),
+        "-lc".to_owned(),
+        script,
+        "sh".to_owned(),
+    ];
+    argv.extend(args.iter().map(|one| (*one).to_owned()));
+    let ran = env.exec(Command::Argv(argv), Some(limit), &[]).await?;
+    if ran.status == 0 {
+        return Ok(ran.stdout);
+    }
+    let said = [&ran.stderr, &ran.stdout].map(|one| one.trim().to_owned());
+    let said = said.into_iter().find(|one| !one.is_empty());
+    let said = said.unwrap_or_else(|| format!("it ended with status {}", ran.status));
+    Err(Failure::new("FlowRuntimeError", said))
+}
+
+/// A name no other of its kind has.
+fn random() -> String {
+    hex::encode(rand::random::<[u8; 6]>())
 }
 
 /// The name of the environment of a worker, by the Python it is of and what is in it.
@@ -109,40 +197,26 @@ impl Far {
                 ErrorKind::FlowCancelled,
                 "The run was told to stop.",
             )),
-            done = self.carries(script, args, limit) => done,
+            done = carries(&*self.env, script, args, limit) => done,
         }
     }
 
-    async fn carries(
-        &self,
-        script: String,
-        args: &[&str],
-        limit: Duration,
-    ) -> Result<String, Failure> {
-        let script = format!("set -eu\n{ROOT}\n{script}");
-        let mut argv = vec![
-            "/bin/sh".to_owned(),
-            "-lc".to_owned(),
-            script,
-            "sh".to_owned(),
-        ];
-        argv.extend(args.iter().map(|one| (*one).to_owned()));
-        let ran = self.env.exec(Command::Argv(argv), Some(limit), &[]).await?;
-        if ran.status == 0 {
-            return Ok(ran.stdout);
+    fn beside(&self, at: String) -> Beside {
+        Beside {
+            env: self.env.clone(),
+            at,
+            left: true,
         }
-        let said = [&ran.stderr, &ran.stdout].map(|one| one.trim().to_owned());
-        let said = said.into_iter().find(|one| !one.is_empty());
-        let said = said.unwrap_or_else(|| format!("it ended with status {}", ran.status));
-        Err(Failure::new("FlowRuntimeError", said))
     }
 
     /// The Python of the worker there, made where that machine has none yet.
     pub async fn python(&self) -> Result<String, Failure> {
         let digest = digest();
         let package = format!("hmz-flowrt=={RELEASE}");
-        let args = [digest.as_str(), VERSION, &package];
-        let made = self.does(PROVISIONS.to_owned(), &args, PROVISIONING);
+        let beside = format!(".{digest}.{}", random());
+        let args = [digest.as_str(), VERSION, &package, &beside];
+        let made = self.does(format!("{SWEEPS}{PROVISIONS}"), &args, PROVISIONING);
+        let made = self.beside(format!("\"$root/{beside}\"")).holds(made);
         let made = made
             .await
             .map_err(|why| unstarted(format!("remote flow_env bootstrap failed: {why}")))?;
@@ -153,8 +227,8 @@ impl Far {
 
     async fn root(&self) -> Result<&str, Failure> {
         let root = self.root.get_or_try_init(|| async {
-            let said = "mkdir -p \"$root\"\nprintf '%s\\n' \"$root\"\n".to_owned();
-            let said = self.does(said, &[], COPYING).await?;
+            let said = "mkdir -p \"$root\"\nprintf '%s\\n' \"$root\"\n";
+            let said = self.does(format!("{SWEEPS}{said}"), &[], COPYING).await?;
             Ok::<_, Failure>(said.trim_end().lines().last().unwrap_or("").to_owned())
         });
         root.await.map(String::as_str)
@@ -196,11 +270,11 @@ impl Far {
         if has.trim_end().ends_with("yes") {
             return Ok(true);
         }
-        let staging = format!("{under}.{}", hex::encode(rand::random::<[u8; 6]>()));
+        let staging = format!("{under}.{}", random());
         let (made, named) = (quoted(&staging), quoted(name));
         let copies = async {
             for piece in &packed.pieces {
-                let enters = format!("mkdir -p {made}/{named}\ncd {made}/{named}\n");
+                let enters = format!("mkdir -p {made}/{named}\ncd {made}/{named}\n{DECODES}");
                 self.does(enters + piece, &[], COPYING).await?;
             }
             // Renamed onto one that is there it would fail, or go inside it: either way what is
@@ -212,11 +286,7 @@ impl Far {
             );
             self.does(lands, &[], COPYING).await
         };
-        if let Err(why) = copies.await {
-            let removes = format!("rm -rf {made}\n");
-            let _ = self.carries(removes, &[], COPYING).await;
-            return Err(why);
-        }
+        self.beside(made.clone()).holds(copies).await?;
         Ok(true)
     }
 }
@@ -274,10 +344,9 @@ impl Packed {
                 let runs = one.metadata()?.permissions().mode() & 0o111 != 0;
                 said(if runs { "program" } else { "file" }, &held);
                 adds(format!(": > {at}\n"));
-                // In full: `-d` is none of an older Mac's.
                 for some in held.chunks(PIECE) {
                     let some = STANDARD.encode(some);
-                    adds(format!("printf %s {some} | base64 --decode >> {at}\n"));
+                    adds(format!("printf %s {some} | base64 $decodes >> {at}\n"));
                 }
                 if runs {
                     adds(format!("chmod +x {at}\n"));

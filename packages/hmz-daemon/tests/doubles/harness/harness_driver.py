@@ -23,7 +23,8 @@
   - `fail`, a kind, with its `why` and the `data` it is said with;
   - `die`; and `answer`, with `cut`, `model` and `effort`.
 
-No session is opened while there is a file `held` beside this one. It leaves a file `ended` there
+No session is opened while there is a file `held` beside this one, and it says nothing of what it
+is while there is one `dumb`. It leaves a file `ended` there
 once its input has ended, and goes on until no file `lingers` is there.
 
 Where its manifest names no mixin that forks, no conversation is forked or carried on in a copy. One
@@ -39,6 +40,7 @@ Its efforts are those a file `efforts.json` beside this one lists, or four of it
 reports the kinds of token `counts.json` lists, or those it says nothing of.
 
 An agent at the model `refused` cannot be configured, and one at the effort `odd` neither. One at
+the model `absent` can be, but its CLI is not installed, as opening a session finds. One at
 the model `unfenced` can be, but not held to its permission as a session is opened, nor any where a
 session is moved to a directory `unfenced`.
 
@@ -348,6 +350,9 @@ def opened(params: dict) -> None:
     checked(agent)
     if agent["model"] == "unfenced":
         raise unfenced(agent)
+    if agent["model"] == "absent":
+        why = f"{agent['harness']} is not installed here"
+        raise RefusedError("HarnessNotInstalled", why)
     of, carried = params.get("fork_of"), params.get("carry_on")
     named = {"turns": 0}
     if params.get("regain"):
@@ -382,6 +387,8 @@ def opened(params: dict) -> None:
 def serve(number: object, method: str, params: dict) -> dict:
     match method:
         case "driver.info":
+            while Path(__file__).with_name("dumb").exists():
+                time.sleep(0.001)
             return described()
         case "session.keep":
             session = params["session_id"]

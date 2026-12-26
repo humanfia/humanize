@@ -503,7 +503,7 @@ impl Admission {
 }
 
 /// Where the first turn of an agent is taken.
-fn turn(agent: &super::specs::AgentSpec) -> Turn {
+pub(super) fn turn(agent: &super::specs::AgentSpec) -> Turn {
     Turn {
         nous: super::specs::nous(
             &agent.harness.cli,
@@ -550,6 +550,16 @@ pub async fn check(
     workspace: &Path,
     said: &Map<String, Value>,
 ) -> Result<(Map<String, Value>, Admission), RpcError> {
+    let admits = check_awake(grounds, workspace, said);
+    beside(admits, grounds.wakes(said, true)).await
+}
+
+/// The same, where the drivers it is to ask were woken already.
+pub async fn check_awake(
+    grounds: &Grounds,
+    workspace: &Path,
+    said: &Map<String, Value>,
+) -> Result<(Map<String, Value>, Admission), RpcError> {
     let flow = said.get("flow").and_then(Value::as_str).unwrap_or("");
     if flow.starts_with("git+") {
         let why = unprotected(flow).unwrap_or_else(|| {
@@ -562,15 +572,10 @@ pub async fn check(
         Ok((admission.check().await?, admission))
     };
     let told = AtomicBool::new(false);
-    let admits = async {
-        let first = once(Asks::Again(&told)).await;
-        // It may declare otherwise by now for what changed where nobody looks.
-        if first.is_err() && told.load(Ordering::Relaxed) {
-            return once(Asks::Afresh).await;
-        }
-        first
-    };
-    beside(admits, grounds.wakes(said, true))
-        .await
-        .map_err(checked)
+    let mut first = once(Asks::Again(&told)).await;
+    // It may declare otherwise by now for what changed where nobody looks.
+    if first.is_err() && told.load(Ordering::Relaxed) {
+        first = once(Asks::Afresh).await;
+    }
+    first.map_err(checked)
 }

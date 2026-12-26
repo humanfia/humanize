@@ -9,6 +9,7 @@ import threading
 from typing import TYPE_CHECKING, Any, Final
 
 from hmz.coganchor.types import Strictness
+from hmz.drivers._internal.steering import NotOpenError
 from hmz.flows.wire import Fault
 
 from .configuring import AUTO
@@ -242,7 +243,7 @@ class Turn:
                 )
             try:
                 self._session.conversation.interject(text)
-            except BetweenTurns as why:
+            except (BetweenTurns, NotOpenError) as why:
                 raise session_error(str(why), refusal="between-turns") from why
             except NotImplementedError as why:
                 raise unsupported(str(why)) from why

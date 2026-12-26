@@ -153,8 +153,8 @@ class _Settles:
     def _as_one_machine(self, stored: list[Any]) -> list[Any]:
         """What several machines stored of one epic, in the order of the names it settles to.
 
-        They are told of by the machine's name, and this one's is another on each. Those that are
-        not are left as they are, to differ.
+        They are told of by the machine's name, the last first, and this one's is another on each.
+        Those that are not are left as they are, to differ.
         """
         found: list[Any] = []
         for _, some in itertools.groupby(
@@ -162,7 +162,7 @@ class _Settles:
         ):
             told = list(some)
             keys = [str(one.get("key", "")) for one in told]
-            if keys == sorted(keys):
+            if keys == sorted(keys, reverse=True):
                 told.sort(key=lambda one: self.text(str(one.get("key", ""))))
             found += told
         return found

@@ -274,6 +274,7 @@ impl Agents for Arc<Harnesses> {
             own: Arc::new(own),
             nous,
             prices,
+            taken_as: std::sync::Mutex::default(),
         };
         let plainly = walk::plainly(Permission {
             preset: Preset::WorkspaceWrite,

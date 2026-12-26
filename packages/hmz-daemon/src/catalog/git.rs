@@ -13,9 +13,8 @@ use std::time::{Duration, SystemTime};
 use walkdir::WalkDir;
 
 use super::digest::blake2b;
-use super::manifest::reason;
-use super::names::{plain, quoted};
-use super::placing::{Holding, Turn, put};
+use super::names::plain;
+use super::placing::{Holding, Turn, keeps_private, put, unmoved};
 use super::program::{run, told};
 use super::source::{host_of, protects_skills, unprotected};
 use crate::epic::whole;
@@ -187,7 +186,7 @@ fn said(by: By<'_>, patience: Duration, words: &[&OsStr]) -> Result<String, Stri
         .env("GIT_ALLOW_PROTOCOL", ROADS);
     let ran = run(command, patience).map_err(|why| match why.kind() {
         ErrorKind::NotFound => "git is not installed here, and this is a git repository".to_owned(),
-        _ => format!("git could not be run: {}", reason(&why)),
+        _ => whole(&why, Path::new("git")),
     })?;
     match ran.well {
         None => Err(format!(
@@ -330,6 +329,8 @@ pub fn refresh(clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> 
 }
 
 fn refreshed(by: By<'_>, clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> {
+    // One that an earlier release made is as the umask had it.
+    keeps_private(clone)?;
     let to = to.unwrap_or("HEAD");
     let fetches = ["fetch", "--depth", "1", "--", url, to];
     said(by, PATIENCE, &at(clone, &fetches))?;
@@ -395,6 +396,7 @@ fn cloned(by: By<'_>, url: &str, to: &Path, of: Option<&str>) -> Result<(), Stri
     let mut asked = words(&asked);
     asked.push(made.as_os_str());
     said(by, PATIENCE, &asked)?;
+    keeps_private(&made)?;
     if direct.is_some() {
         refreshed(by, &made, url, direct)?;
     }
@@ -422,6 +424,14 @@ pub fn tags(url: &str) -> Result<Vec<(String, String)>, String> {
         };
     }
     Ok(found.into_iter().collect())
+}
+
+/// A directory of a checkout, "" for all of it.
+pub fn inside(checkout: &Path, within: &str) -> PathBuf {
+    match within {
+        "" => checkout.to_owned(),
+        within => checkout.join(within),
+    }
 }
 
 /// Where the checkouts of a repository are kept, one to a commit.
@@ -469,16 +479,14 @@ fn checkout(patience: Duration, kept: &Path, url: &str, of: &str) -> Result<Path
     let mut said = words(&said);
     said.push(made.as_os_str());
     within(patience, &said)?;
+    keeps_private(&made)?;
     let said = ["checkout", "--quiet", "--detach", of, "--"];
     within(patience, &at(&made, &said))?;
     let commit = within(patience, &at(&made, &["rev-parse", "HEAD"]))?;
     let at = kept.join(commit.trim());
     match fs::rename(&made, &at) {
         // Another process made the same meanwhile.
-        Err(why) if !is_clone(&at) => {
-            let to = quoted(&at.to_string_lossy());
-            Err(format!("{} -> {to}", whole(&why, &made)))
-        }
+        Err(why) if !is_clone(&at) => Err(unmoved(&why, &made, &at)),
         _ => Ok(at),
     }
 }
@@ -643,25 +651,18 @@ pub mod tests {
     fn a_clone_without_a_log_is_known_after_a_fetch_that_went_wrong() {
         let root = tempfile::tempdir().unwrap();
         let theirs = Repository::new(&root.path().join("theirs"));
-        let oldest = theirs.commit();
-        // At the very first commit, which is known by what was fetched last alone.
-        theirs.git(&["tag", "-a", "v0", "-m", "x"]);
-        let to = root.path().join("first");
-        clone(&theirs.url(), &to, Some("v0")).unwrap();
-        refresh(&to, &theirs.url(), Some("v0")).unwrap();
-        fs::remove_dir_all(to.join(".git/logs")).unwrap();
-        assert!(is_untouched(&to));
         let writes = |text: &str| {
             theirs.write("a", text);
-            theirs.commit()
+            let commit = theirs.commit();
+            theirs.git(&["tag", "--force", "-a", "v1", "-m", "x"]);
+            theirs.git(&["branch", "--force", "other"]);
+            commit
         };
         let first = writes("1");
-        theirs.git(&["tag", "-a", "v1", "-m", "x"]);
-        theirs.git(&["branch", "other"]);
         let mut second = writes("2");
         for (at, of, moves) in [
             ("default", None, true),
-            ("tag", Some("v1"), false),
+            ("tag", Some("v1"), true),
             ("branch", Some("other"), true),
             ("ref", Some("refs/heads/main"), true),
             ("commit", Some(first.as_str()), false),
@@ -672,7 +673,6 @@ pub mod tests {
                 clone(&theirs.url(), &to, of).unwrap();
                 let cloned = standing(&to);
                 second = writes(&second);
-                theirs.git(&["branch", "--force", "other"]);
                 refresh(&to, &theirs.url(), of).unwrap();
                 assert_eq!(standing(&to) != cloned, moves, "{at}");
                 let mine = Repository(to.clone());
@@ -688,7 +688,6 @@ pub mod tests {
                 }
                 if is_cut_short {
                     second = writes(&second);
-                    theirs.git(&["branch", "--force", "other"]);
                     let of = of.unwrap_or("HEAD");
                     mine.git(&["fetch", "--depth", "1", "--", &theirs.url(), of]);
                 } else {
@@ -712,15 +711,18 @@ pub mod tests {
                 assert!(is_untouched(&to), "{at}: not taken on again");
             }
         }
-        // That one too is known by the log alone once a fetch went wrong, whatever is set there.
-        let to = root.path().join("oldest");
-        clone(&theirs.url(), &to, Some(&oldest)).unwrap();
-        Repository(to.clone()).git(&["config", "core.logAllRefUpdates", "false"]);
+        // Who goes back once a fetch went wrong is known by the log alone, whatever is set there.
+        let to = root.path().join("back");
+        clone(&theirs.url(), &to, None).unwrap();
+        let (mine, cloned) = (Repository(to.clone()), standing(&to));
+        mine.git(&["config", "core.logAllRefUpdates", "false"]);
         fs::remove_dir_all(to.join(".git/logs")).unwrap();
-        refresh(&to, &theirs.url(), Some(&oldest)).unwrap();
-        refresh(&to, "file:///nowhere/at-all", Some(&oldest)).unwrap_err();
-        assert_eq!(standing(&to), oldest);
+        writes(&second);
+        refresh(&to, &theirs.url(), None).unwrap();
+        refresh(&to, "file:///nowhere/at-all", None).unwrap_err();
         assert!(is_untouched(&to));
+        mine.git(&["reset", "--hard", &cloned]);
+        assert!(!is_untouched(&to));
     }
 
     /// A repository of skills, and the clone of it that a flow which names it works by.
@@ -953,6 +955,8 @@ pub mod tests {
         let at = pinned(&under, &theirs.url(), None).unwrap();
         assert!(at.ends_with(&first));
         assert_eq!(kept(&under, &theirs.url(), &first), Some(at.clone()));
+        let mode = std::os::unix::fs::PermissionsExt::mode(&at.metadata().unwrap().permissions());
+        assert_eq!(mode & 0o777, 0o700, "its URL is kept there whole");
         fs::write(at.join("mark"), "").unwrap();
         theirs.write("a", "2");
         let second = theirs.commit();
