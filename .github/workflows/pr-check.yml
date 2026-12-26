@@ -262,9 +262,8 @@ jobs:
               - protocol/web/openapi.yaml
               - protocol/coganchor/openrpc.json
               - protocol/coganchor/control.openrpc.json
-              - docs/reference/daemon.md
-              - docs/tutorials/custom-client.md
-              - docs/reference/cli.md
+              - docs/**/*.md
+              - README.md
               - .github/workflows/pr-check.yml
               - .github/workflows/full-check.yml
               - .github/workflows/publish.yml
