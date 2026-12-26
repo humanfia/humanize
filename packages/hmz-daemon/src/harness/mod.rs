@@ -47,9 +47,9 @@ use spec::Spec;
 
 /// A harness as a name finds it: the package that drives it, the command of one that was added,
 /// and what it is called.
-type Found = (DiscoveredPlugin, Option<Vec<String>>, String);
+pub type Found = (DiscoveredPlugin, Option<Vec<String>>, String);
 
-fn finds(places: &Places, name: &str) -> Result<Option<Found>, String> {
+pub fn finds(places: &Places, name: &str) -> Result<Option<Found>, String> {
     if let Some(plugin) = find_plugin(places, Kind::Harness, name) {
         let harness = plugin.manifest.id.clone();
         return Ok(Some((plugin, None, harness)));

@@ -35,6 +35,12 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// The harness by its driver's id, which is what a flow is told: that of the protocol for one
+    /// added by hand.
+    pub fn id(&self) -> &str {
+        &self.plugin.manifest.id
+    }
+
     fn words(&self, name: &str) -> Option<BTreeSet<String>> {
         let said = self.plugin.manifest.words(name)?;
         Some(said.into_iter().map(str::to_owned).collect())

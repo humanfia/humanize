@@ -484,12 +484,12 @@ impl Admission {
 fn turn(agent: &super::specs::AgentSpec) -> Turn {
     Turn {
         nous: super::specs::nous(
-            &agent.harness.id,
+            &agent.harness.cli,
             &agent.provider,
             &agent.model,
             &agent.effort,
         ),
-        harness: agent.harness.id.clone(),
+        harness: agent.harness.cli.clone(),
         provider: agent.provider.clone(),
         model: agent.model.clone(),
         effort: agent.effort.clone(),
