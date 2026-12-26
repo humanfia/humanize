@@ -130,7 +130,9 @@ def test_a_row_says_its_message_model_kinds_and_moment() -> None:
     }
 
     assert tallying.everywhere
-    assert dict(tallying.kinds)["cache_write"] == "cache_creation_input_tokens"
+    kinds = dict(tallying.kinds)
+    assert set(kinds) == {"input", "output", "cache_read", "cache_write"}
+    assert kinds["cache_write"] == "cache_creation_input_tokens"
     assert tallying.spent(row) == (
         "claude-x",
         15,
