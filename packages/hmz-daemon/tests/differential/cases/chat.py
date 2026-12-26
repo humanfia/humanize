@@ -643,6 +643,8 @@ def placed(on: Side) -> None:
     on.program("claude", standin())
     repository(on)
     (on.root / "beside").mkdir()
+    # Of a directory in no repository git says another thing where a mount ends its search.
+    on.env["GIT_DISCOVERY_ACROSS_FILESYSTEM"] = "1"
     client = on.start()
     where = str(on.project)
     looks = 'run: [["sh", "-c", "pwd; git rev-parse --abbrev-ref HEAD; ls"]]'
