@@ -35,6 +35,8 @@ use lanes::Lanes;
 
 /// How much may wait to be sent a session before it is too far behind.
 const BEHIND: usize = 64 << 20;
+/// How much of what it was answered may wait to be sent a session while more is read of it.
+const UNREAD: usize = 8 << 20;
 const HELLO: &str = "session.hello";
 const TOO_FAR: &str = "too far behind; attach again";
 const TOO_FAR_NOTICES: &str = "too far behind; subscribe again";
@@ -444,6 +446,7 @@ impl Sessions {
         }
         let config = PeerConfig {
             behind: Some(BEHIND),
+            unread: Some(UNREAD),
             ..PeerConfig::SESSION
         };
         let peer = Peer::new(from, to, config, Arc::new(Served(session.clone())));
