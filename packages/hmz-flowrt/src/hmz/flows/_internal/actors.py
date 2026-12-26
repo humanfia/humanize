@@ -222,13 +222,13 @@ class AgentView:
         self.node.check()
         if forked.closed:
             raise SessionError(f"{self.role}: the session to fork is over")
-        if forked.id is None or not forked.turns:
+        if forked.handle is None or not forked.turns:
             raise SessionError(
                 f"{self.role}: the session to fork has taken no turn to carry on from"
             )
         view = SessionView(self, None)
         view.forks(forked)
-        return await self._opened(view, {"fork_of": forked.id})
+        return await self._opened(view, {"fork_of": forked.handle})
 
     async def _opened(
         self, view: SessionView, whence: Mapping[str, Any]
@@ -239,7 +239,7 @@ class AgentView:
             {"agent": self.id, **whence},
             undo=lambda opened: ("session.close", {"session": opened["session"]}),
         )
-        view.id = said["session"]
+        view.handle = said["session"]
         context = contextvars.copy_context()
         context.run(CALLING.set, self.node)
         Opened(view, self, said["session"], context)
@@ -298,13 +298,15 @@ class AgentView:
             said["budget"] = budget_said(budget)
         taken.busy = True
         try:
-            if taken.id is None:
+            if taken.handle is None:
                 await cast("AgentView", taken.agent)._opened(  # noqa: SLF001
                     taken, {"kept": taken.kept}
                 )
             taken.fresh()
             taken.turns += 1
-            answer = await self._turned(taken, {**said, "session": taken.id}, misplaced)
+            answer = await self._turned(
+                taken, {**said, "session": taken.handle}, misplaced
+            )
         finally:
             taken.busy = False
         taken.parent = None
@@ -348,9 +350,9 @@ class AgentView:
         self.node.check()
         if taken.closed:
             raise SessionError(f"{self.role}: the session is over")
-        if taken.id is None or not taken.busy:
+        if taken.handle is None or not taken.busy:
             raise SessionError(f"{self.role}: no turn is in flight to steer")
-        said = {"agent": self.id, "session": taken.id, "prompt": prompt}
+        said = {"agent": self.id, "session": taken.handle, "prompt": prompt}
         await link.calls("agent.steer", {**said, "queued": bool(queued)})
 
     # ---------------------------------------------------------------------------- hooks
