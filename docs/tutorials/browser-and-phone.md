@@ -100,10 +100,10 @@ listen = ["tcp://0.0.0.0:41817"]
 Keep the daemon serving its listeners: install it as a service, which starts it now and every time you log in:
 
 ```sh
-hmz daemon install
+hmz service install
 ```
 
-Or run `hmz daemon serve` in a terminal you leave open, and go on in another. A daemon that another command starts on demand opens no listener.
+Or run `hmz serve` in a terminal you leave open, and go on in another. A daemon that another command starts on demand opens no listener.
 
 Make a secret for the computer that runs `hmz web`, named for it:
 

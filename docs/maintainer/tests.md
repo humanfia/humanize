@@ -11,19 +11,18 @@ directory. The directory decides when a test runs; there is no marker to write.
 
 | Directory | Holds | Rules |
 | --- | --- | --- |
-| `packages/<pkg>/tests/unit/` | unit tests for one package alone (multi-module packages like `hmz-daemon` group by subpackage underneath) | only public names, never a `_private` name or module; only `<pkg>` and its declared `pyproject.toml` dependencies; other `hmz` packages mocked; no subprocess, no socket. Its tests finish in 3 minutes |
+| `packages/<pkg>/tests/unit/` | unit tests for one package alone (multi-module packages like `hmz-drivers` group by subpackage underneath) | only public names, never a `_private` name or module; only `<pkg>` and its declared `pyproject.toml` dependencies; other `hmz` packages mocked; no subprocess, no socket. Its tests finish in 3 minutes |
 | `packages/<pkg>/tests/integration/` | single-package integration tests against fakes or binaries within `<pkg>`'s declared dependencies | may start subprocesses or sockets; MUST stay within `<pkg>` and its declared `pyproject.toml` dependencies (enforced by `test_core_ci_filters.py`). No browser |
-| `tests/integration/test_<topic>_*.py` | cross-package integration tests (wiring sibling packages outside each other's declared deps) and workspace-level governance/contract tests | flat; the topic is one of `core`, `agents`, `tui`, `daemon`, `anchor`, `web`, `reach`, and CI runs each alone. A topic finishes in 10 minutes. No browser |
-| `tests/e2e/` | real agents on real tasks; in `tests/e2e/web/`, the web page driven in real browsers through Playwright; in `tests/e2e/docs/`, the scenes that make the docs' pictures | never in CI. 5 to 30 minutes and real tokens a test outside `web/` and `docs/`. Run only the file that covers a path you changed |
+| `tests/integration/test_<topic>_*.py` | cross-package integration tests (wiring sibling packages outside each other's declared deps) and workspace-level governance/contract tests | flat; the topic is one of `core`, `anchor` and `web`, and CI runs each alone. A topic finishes in 10 minutes. No browser |
+| `tests/e2e/` | real agents on real tasks, and what they run with: example drivers and a sample project | never in CI. Run only the file that covers a path you changed |
 
 - `uv run pytest` runs all `packages/*/tests/{unit,integration}` and `tests/integration` suites and
   leaves `tests/e2e` out. Name a file to run an end-to-end test. It skips, saying why, when this
   machine lacks what it needs.
-- `tests/e2e/web/` and `tests/e2e/docs/` need browsers:
-  `uv run playwright install chromium webkit`.
-- The Rust crate's tests are in `packages/hmz-coganchor/`, in-file `#[cfg(test)]` modules and
-  `packages/hmz-coganchor/tests/*.rs`, and run with `cargo test -p coganchor`. Cargo ignores
-  the `unit/` and `integration/` Python subdirectories because they contain no `main.rs`.
+- A Rust crate's tests are its in-file `#[cfg(test)]` modules and `packages/<crate>/tests/*.rs`,
+  and run with `cargo test -p <crate>`. Cargo ignores the `unit/` and `integration/` Python
+  subdirectories of `packages/hmz-coganchor/tests/` because they contain no `main.rs`. The
+  daemon's tests drive the built `hmz-daemon` over its socket.
 - JavaScript tests live in `packages/hmz-web/tests/` (`node --test 'packages/hmz-web/tests/*.test.mjs'`)
   and `packages/hmz-sdk-javascript/tests/` (`node --test 'packages/hmz-sdk-javascript/tests/*.test.mjs'`).
 - Shared Python test infrastructure (`homes.py`, `standing.py`, `held.py`, `fakes.py`, `unit.py`,
@@ -40,9 +39,6 @@ directory. The directory decides when a test runs; there is no marker to write.
   or `~/.hmz` fails the run: `tests/support/homes.py`, which the root `conftest.py` loads for
   every test tree, sees to it. A scratch script outside `tests/` and `packages/*/tests/` sets
   them itself.
-- The TCP fixtures use `doubles_daemon.serve_tcp` to run `hmz ctl run` with a standalone TCP
-  connector (`hmz-connector-tcp`) without a controlling terminal and with a stand-in login shell.
-  The daemon environment test supplies a profile of its own and checks its exports.
 - The simulated SSH host's default account shell resets `PATH` at login. Agent doubles it
   needs go in that host's `~/.local/bin`. Shell-compatibility cases can select an installed
   account shell to parse the SSH command and run its login profile.

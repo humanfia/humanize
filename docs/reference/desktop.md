@@ -206,11 +206,11 @@ The launch screen has its own commands: `status`, and on Windows `retry`, `keep`
 
 | Route | Opened by |
 | --- | --- |
-| `unix:` | The app, on macOS only, by running `hmz daemon connect --stdio` |
+| `unix:` | The app, on macOS only, by running `hmz connector stdio` |
 | `wsl` | The app, on Windows only |
 | `ssh://`, `tcp://`, `p2p` | The app, on both |
 
-The app keeps no TLS of its own. It opens a `tcp` or `p2p` route by running `hmz daemon connect --stdio --route <route>`, through your login shell on macOS and inside WSL on Windows, and writes `{"secret": "…"}` as that process's first line; `hmz` makes the TLS 1.3 connection with the secret's key and passes the NDJSON lines through in the clear. A `stdio` process answers with the line `{"hmz":"stdio/1"}` before any other. For the route grammar, see [Daemon and wire](daemon.md).
+The app keeps no TLS of its own. It opens a `tcp` or `p2p` route by running `hmz connector stdio --route <route>`, through your login shell on macOS and inside WSL on Windows, and writes `{"secret": "…"}` as that process's first line; `hmz` makes the TLS 1.3 connection with the secret's key and passes the NDJSON lines through in the clear. A `stdio` process answers with the line `{"hmz":"stdio/1"}` before any other. For the route grammar, see [Daemon and wire](daemon.md).
 
 A connection that fails or ends gives its reason as a sentence. The most common are:
 
@@ -221,8 +221,8 @@ A connection that fails or ends gives its reason as a sentence. The most common 
 | `hmz is not installed on this machine.` | macOS: no `hmz` was found for `unix:`, `tcp` or `p2p` |
 | `hmz is not installed on <host>.` | An `ssh` route found no `hmz` on the host. It is the detail of `asking`, and the reason the connection fails when the answer is no |
 | `hmz could not be installed.` | A development build installed the latest release on the host, and the install failed without saying why or no `hmz` answered afterwards |
-| `hmz <version> on <host> is too old to be reached: it has no daemon command.` | The `hmz` on the host of an `ssh` route has no `hmz daemon connect`, and the app would use it as it is |
-| `The latest release of hmz is too old to be reached: it has no daemon command.` | A development build installed the latest release on the host, found it has no `hmz daemon connect`, and removed it again |
+| `hmz <version> on <host> is too old to be reached: it has no daemon command.` | The `hmz` on the host of an `ssh` route has no `hmz connector stdio`, and the app would use it as it is |
+| `The latest release of hmz is too old to be reached: it has no daemon command.` | A development build installed the latest release on the host, found it has no `hmz connector stdio`, and removed it again |
 | `<route> did not open within 30 seconds.` | The connection or its TLS took too long |
 | `<name> did not accept this secret.` | The daemon has no such secret: it was mistyped, rotated or revoked. Ask for a new one with `hmz secret create` |
 | `TLS with <name> failed: <why>` | The TLS handshake failed for another reason |
