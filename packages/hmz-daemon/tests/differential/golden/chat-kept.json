@@ -75,7 +75,7 @@
        "output_tokens": 1234567,
        "seconds": "<float>",
        "tokens": "1.23M",
-       "worked": "1h02m"
+       "worked": "<lasting>"
       },
       "state": "resting",
       "title": "",
@@ -148,7 +148,7 @@
        "output_tokens": 1234567,
        "seconds": "<float>",
        "tokens": "1.23M",
-       "worked": "1h02m"
+       "worked": "<lasting>"
       },
       "state": "resting",
       "title": "",
@@ -241,7 +241,7 @@
        "output_tokens": 1234567,
        "seconds": "<float>",
        "tokens": "1.23M",
-       "worked": "1h02m"
+       "worked": "<lasting>"
       },
       "state": "resting",
       "title": "",
@@ -309,7 +309,7 @@
      "output_tokens": 1234567,
      "seconds": "<float>",
      "tokens": "1.23M",
-     "worked": "1h02m"
+     "worked": "<lasting>"
     },
     "state": "resting",
     "task": "",
@@ -509,7 +509,7 @@
        "output_tokens": 1234567,
        "seconds": "<float>",
        "tokens": "1.23M",
-       "worked": "1h02m"
+       "worked": "<lasting>"
       },
       "state": "resting",
       "title": "",
@@ -642,7 +642,7 @@
        "output_tokens": 1234567,
        "seconds": "<float>",
        "tokens": "1.23M",
-       "worked": "1h02m"
+       "worked": "<lasting>"
       },
       "state": "resting",
       "title": "",
@@ -678,7 +678,7 @@
  ],
  "files": {
   "config/hmz/settings.toml": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
   },
   "data/hmz/chats/<root>-project/<stamp 2>/chat.jsonl": {

@@ -138,8 +138,10 @@ fn req_daemon_032_the_turn_that_carries_a_chat_on_is_going() {
     let (code, why) = refused(&stands.calls("chat.move", json!({"env": "local/~"})));
     assert_eq!(code, 409, "{why}");
     assert!(why.contains("a turn is open"), "{why}");
-    let held = home.client().does("hosts.list", json!({}))["held"].clone();
-    assert_eq!(held[0]["turn"], json!("running"), "{held}");
+    let going = home.client().does("hosts.running", json!({}))["running"].clone();
+    let mut held = going.as_array().unwrap().iter();
+    let held = held.find(|one| one["slot"] == stands.slot);
+    assert_eq!(held.unwrap()["turn"], json!("running"), "{going}");
     stands.say("a word");
     assert_eq!(stands.between(), "heard a word");
 }

@@ -117,7 +117,7 @@
        "output_tokens": 0,
        "seconds": "<float>",
        "tokens": "0",
-       "worked": "0s"
+       "worked": "<lasting>"
       },
       "state": "resting",
       "title": "look at the build",
@@ -148,11 +148,11 @@
  ],
  "files": {
   "config/hmz/settings.toml": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
   },
   "data/hmz/chats/<root>-project/<stamp 1>/chat.jsonl": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "{\"event\": \"began\", \"at\": \"<time 3>\", \"task\": \"look at the build\", \"workspace\": \"<root>/project\", \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"assistant\"}], \"title\": \"look at the build\", \"adopted\": \"claude:<uuid 1>\"}\n{\"event\": \"opened\", \"at\": \"<time 3>\", \"agent\": \"assistant\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"assistant-claude@local-<uuid 1>\", \"where\": \"sessions/claude\"}\n{\"event\": \"usage\", \"at\": \"<time 3>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time 3>\", \"how\": \"stopped\"}\n"
   },
   "data/hmz/chats/<root>-project/<stamp 1>/sessions/claude/projects/<root>-project/<uuid 1>.jsonl": {

@@ -74,7 +74,7 @@ def written(on: Side, name: str, task: str, *more: dict[str, Any]) -> None:
 FIRST, SECOND, THIRD = (f"20260102T03040{n}.000Z" for n in (5, 6, 7))
 
 
-@case(due="the record store of epics, whose note leaves no lock behind")
+@case()
 def kept(on: Side) -> None:
     client = on.start()
     where = str(on.project)
