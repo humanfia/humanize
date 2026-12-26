@@ -227,6 +227,35 @@ fn req_daemon_016_what_a_record_could_not_say_it_says_once_it_can() {
     assert_eq!(home.get(&chat.chat)["permission"], json!("read-only"));
 }
 
+/// REQ-DAEMON-016: a chat refused a permission its record cannot say is not set to what it was to
+/// prefer with it; and once its record says it, it says both.
+#[test]
+fn req_daemon_016_a_permission_refused_leaves_the_preference() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    let record = home.record(&chat.chat).join("chat.jsonl");
+    let mode = |mode| std::fs::set_permissions(&record, Permissions::from_mode(mode)).unwrap();
+    let both = json!({"permission": "read-only", "prefer": "flow"});
+    let was = chat.calls("chat.commands", json!({}));
+    mode(0o444);
+    assert_eq!(refused(&chat.calls("chat.set", both.clone())).0, 409);
+    let now = chat.calls("chat.commands", json!({}));
+    for of in ["prefer", "prefer_from"] {
+        assert!(was["result"][of].is_string(), "{was}");
+        assert_eq!(now["result"][of], was["result"][of]);
+    }
+    mode(0o644);
+    assert_eq!(chat.calls("chat.set", both)["result"], json!({}));
+    let now = chat.calls("chat.commands", json!({}));
+    assert_eq!(now["result"]["prefer"], json!("flow"));
+    chat.ends();
+    let set = of(&home, &chat.chat, "set");
+    assert_eq!(set.len(), 2, "{set:?}");
+    assert_eq!(set[0]["permission"], json!("read-only"));
+    assert_eq!(set[1]["prefer"], json!("flow"));
+}
+
 /// REQ-DAEMON-016: a chat set to the permission it has is changed in nothing: its record says no
 /// more, and its conversation goes on as it is.
 #[test]

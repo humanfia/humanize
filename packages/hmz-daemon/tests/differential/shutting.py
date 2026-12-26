@@ -6,6 +6,7 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import time
 from typing import TYPE_CHECKING
 
@@ -19,6 +20,8 @@ if TYPE_CHECKING:
 
 #: How large a disk may be that is filled here: one made for it, and no other.
 _SMALL = 1 << 30
+#: And how many files one may take that is crowded here.
+_FEW = 1 << 16
 #: What the disk is given by in pieces, the last of a file among them.
 _PAGE = 4096
 _TRIES = 200
@@ -83,6 +86,30 @@ class Shut:
             yield
         finally:
             filler.unlink()
+
+    @contextlib.contextmanager
+    def crowded(self) -> Iterator[None]:
+        """The disk takes no file more, though there is room for bytes in those there are."""
+        disk = os.statvfs(self.on.root)
+        if disk.f_blocks * disk.f_frsize > _SMALL or not 0 < disk.f_files <= _FEW:
+            raise Elsewhere(
+                "the homes are on no small disk of their own that takes few files"
+            )
+        crowd = self.on.root / "crowd"
+        crowd.mkdir()
+        made = stayed = 0
+        try:
+            while stayed < _STAYS:
+                try:
+                    (crowd / str(made)).touch()
+                except OSError:
+                    stayed += 1
+                    time.sleep(0.1)
+                else:
+                    made, stayed = made + 1, 0
+            yield
+        finally:
+            shutil.rmtree(crowd)
 
 
 #: What a file is called beside the one it is to be, before it is moved there, and a directory

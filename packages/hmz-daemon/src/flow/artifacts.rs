@@ -105,3 +105,39 @@ impl Artifacts {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::MetadataExt;
+
+    use super::*;
+
+    /// One whose bytes are there already, though no line says so, takes no more room: what is
+    /// there is looked at, and written only where it is something else.
+    #[test]
+    fn what_is_there_is_not_written_again() {
+        let root = tempfile::tempdir().unwrap();
+        let data = b"what was made";
+        let at = root
+            .path()
+            .join(ARTIFACTS)
+            .join(hex::encode(Sha256::digest(data)));
+        let mut artifacts = Artifacts::default();
+        let refused = artifacts.keeps(root.path(), "one", data, |_| Err(io::Error::other("full")));
+        assert_eq!(refused.unwrap_err(), "full");
+        let first = fs::metadata(&at).unwrap().ino();
+        for _ in 0..2 {
+            artifacts
+                .keeps(root.path(), "one", data, |_| Ok(()))
+                .unwrap();
+            assert_eq!(fs::metadata(&at).unwrap().ino(), first);
+        }
+        for other in [&b"what was MADE"[..], b"what"] {
+            fs::write(&at, other).unwrap();
+            let mut anew = Artifacts::default();
+            anew.keeps(root.path(), "one", data, |_| Ok(())).unwrap();
+            assert_eq!(fs::read(&at).unwrap(), data);
+        }
+    }
+}

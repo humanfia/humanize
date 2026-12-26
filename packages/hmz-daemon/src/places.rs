@@ -674,6 +674,19 @@ mod tests {
     }
 
     #[test]
+    fn of_directories_that_cannot_be_made_the_one_refused_is_named() {
+        let root = tempfile::tempdir().unwrap();
+        let shut = root.path().join("shut");
+        fs::create_dir(&shut).unwrap();
+        fs::set_permissions(&shut, fs::Permissions::from_mode(0o500)).unwrap();
+        let at = shut.join("one/two/three");
+        let said = format!("[Errno 13] Permission denied: '{}/one'", shut.display());
+        for tried in [make_private_dir(&at), atomic_write(&at, b"one", 0o600)] {
+            assert_eq!(tried.unwrap_err().to_string(), said);
+        }
+    }
+
+    #[test]
     fn a_directory_is_made_private_and_one_that_is_there_is_left() {
         let root = tempfile::tempdir().unwrap();
         let mode = |at: &Path| fs::metadata(at).unwrap().mode() & 0o777;

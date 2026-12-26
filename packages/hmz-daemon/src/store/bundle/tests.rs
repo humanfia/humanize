@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use flate2::Compression;
 use flate2::write::GzEncoder;
@@ -185,6 +185,15 @@ fn a_session_is_kept_nowhere_an_epic_keeps_anything_else() {
         assert!(matches!(went, Err(Refused::Bad(_))), "{place}: {went:?}");
         assert!(here.kept().is_empty(), "{place}: {:?}", here.kept());
     }
+}
+
+/// A path there is no room to make is named; a file already open, for its next bytes, is not.
+#[test]
+fn what_there_is_no_room_for_is_named_where_it_is_a_path() {
+    let why = std::io::Error::from_raw_os_error(libc::ENOSPC);
+    let said = super::staging::unread("x.hmzepic", &why, Path::new("/kept/1"));
+    let full = "x.hmzepic could not be imported: [Errno 28] No space left on device";
+    assert_eq!(said, format!("{full}: '/kept/1'"));
 }
 
 /// REQ-DAEMON-036: a chat an earlier version kept as an epic is a chat here.
