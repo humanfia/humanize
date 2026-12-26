@@ -269,6 +269,7 @@ jobs:
               - .github/scripts/release-line.sh
               - .github/scripts/ci-run-task.sh
               - .github/scripts/full-check-analyze.py
+              - .github/scripts/limited.py
             integration-anchor:
               - *blackbox
               - packages/hmz*/src/hmz/**

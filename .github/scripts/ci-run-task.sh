@@ -40,6 +40,11 @@ restore_musl_debug_bins() {
   fi
 }
 
+# Runs a command for so many seconds at most, and says which test it hung in.
+limited() {
+  python3 "$PWD/.github/scripts/limited.py" "$@"
+}
+
 ensure_linux_userns_open() {
   if [[ "$(uname -s)" == Linux ]]; then
     sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 >/dev/null 2>&1 || true
@@ -329,6 +334,9 @@ task_runtime_macos_rust() {
     mkdir "$home/bin"
     ln -s "$(.venv/bin/python3 -c 'import sys; print(sys._base_executable)')" "$home/bin/python3"
     export PATH="$home/bin:$PATH"
+    # Each test binary by itself, so that one that hangs keeps no other from running.
+    host="$(rustc -vV | sed -n 's/^host: //p' | tr 'a-z-' 'A-Z_')"
+    export "CARGO_TARGET_${host}_RUNNER=python3 $PWD/.github/scripts/limited.py 420"
     unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME CLAUDE_CONFIG_DIR
     cargo test --locked --no-fail-fast -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon
   )
@@ -442,7 +450,12 @@ cmd_report() {
     set +e
     (
       set -euo pipefail
-      dispatch_task "$task"
+      # The runner is one machine, and the job's own limit keeps nothing of what had run by then.
+      if [[ "$(uname -s)" == Darwin && "$task" != __test/* ]]; then
+        limited "$([[ "$task" == runtime/* ]] && echo 2400 || echo 900)" "$0" run "$task"
+      else
+        dispatch_task "$task"
+      fi
     ) 2>&1 | tee "$log_file"
     rc="${PIPESTATUS[0]}"
     set -e
