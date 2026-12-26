@@ -290,7 +290,7 @@ fn a_host_that_would_not_answer_is_not_taken_for_one_that_went() {
 #[test]
 fn a_host_left_running_is_no_news_whenever_it_comes_back() {
     // The first look is at 1002.
-    let old = |status: Value| with(status, json!({"pid": 1, "started": 900.0}));
+    let old = |status: Value| with(status, json!({"pid": 1, "started": "1970-01-01T00:15:00Z"}));
     let open = old(stands(json!([asked("q1", "ask")]), over("done", 950.0, "")));
     let watched = Watched::at(&json!({"attached": 0}));
     assert!(watched.looks(&open).is_empty());
@@ -301,14 +301,14 @@ fn a_host_left_running_is_no_news_whenever_it_comes_back() {
     let since = old(stands(json!([]), over("done", 1_003.0, "")));
     assert_eq!(watched.kinds(&since), ["done"]);
     // One started since is news, whenever it is first seen.
-    let new = with(open, json!({"started": 1_003.0}));
+    let new = with(open, json!({"started": "1970-01-01T00:16:42Z"}));
     assert_eq!(watched.at_slot("exec:1", &new).len(), 1);
 }
 
 #[test]
 fn a_host_that_went_is_looked_at_before_the_one_in_its_place() {
     let key = || ("/w".to_owned(), String::new());
-    let host = |pid: u64, state: &str| (key(), json!({"pid": pid, "started": pid, "is": state}));
+    let host = |pid: u64, state: &str| (key(), json!({"pid": pid, "started": "", "is": state}));
     let gone = || vec![host(1, "went")];
     assert_eq!(
         both(gone(), vec![host(2, "up")]),
@@ -320,12 +320,12 @@ fn a_host_that_went_is_looked_at_before_the_one_in_its_place() {
     let watched = Watched::at(&idle());
     let ended = with(
         stands(json!([]), over("done", 5_000.0, "")),
-        json!({"pid": 1, "started": 1}),
+        json!({"pid": 1, "started": "1970-01-01T00:16:43Z"}),
     );
     assert_eq!(watched.kinds(&ended), ["done"]);
     let next = with(
         stands(json!([asked("q1", "ask")]), Value::Null),
-        json!({"pid": 2, "started": 2_000.0}),
+        json!({"pid": 2, "started": "1970-01-01T00:16:44Z"}),
     );
     let made = watched
         .notices

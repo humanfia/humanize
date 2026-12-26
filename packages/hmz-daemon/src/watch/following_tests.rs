@@ -1,6 +1,7 @@
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
 use hmz_wire::harness::{
@@ -251,6 +252,36 @@ async fn a_run_is_followed_until_its_last_turn_is_in() {
         .unwrap();
 }
 
+/// Those rows, by a driver that fails on every one of them until it is put right.
+struct Broken(AtomicBool);
+
+#[async_trait]
+impl Logs for Broken {
+    fn harnesses(&self) -> Vec<String> {
+        Rows.harnesses()
+    }
+    async fn info(&self, harness: &str) -> Result<Option<DriverInfo>, Failure> {
+        Rows.info(harness).await
+    }
+    async fn collect(
+        &self,
+        harness: &str,
+        asked: &TracesCollectParams,
+    ) -> Result<Vec<TraceSession>, Failure> {
+        Rows.collect(harness, asked).await
+    }
+    async fn tally(
+        &self,
+        harness: &str,
+        rows: Vec<Map<String, Value>>,
+    ) -> Result<Vec<TallyEntry>, Failure> {
+        if self.0.load(Ordering::Relaxed) {
+            return Err(Failure::new("HarnessDropped", "it went"));
+        }
+        Rows.tally(harness, rows).await
+    }
+}
+
 /// A row its driver fails on is passed over after a while, and what follows it is counted.
 #[tokio::test]
 async fn a_row_that_cannot_be_read_does_not_hold_up_the_rest() {
@@ -275,4 +306,14 @@ async fn a_row_that_cannot_be_read_does_not_hold_up_the_rest() {
             spent
         );
     }
+    // One that fails on everything has read nothing: all of it is counted once it is back.
+    appends(&kept.path().join("s1.jsonl"), &[row("r3", 1), row("r4", 2)]);
+    let broken = Broken(true.into());
+    for _ in 0..6 {
+        tally.reads(&broken, &counting.bill, || 1.0).await;
+    }
+    broken.0.store(false, Ordering::Relaxed);
+    tally.reads(&broken, &counting.bill, || 1.0).await;
+    let figures = following.figures(1.0).unwrap();
+    assert_eq!(figures["spending"][0]["tokens"], 15);
 }

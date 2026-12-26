@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use hmz_wire::harness::TallyEntry;
+use hmz_wire::harness::{ErrorKind, TallyEntry};
 use serde_json::{Map, Value};
 
 use super::bill::{Bill, Kinds, Pricing, Source, Total};
@@ -168,16 +168,25 @@ impl Tally {
         // One row it cannot read is passed over, and is no reason to read nothing after it.
         let alone = self.read[at].failed >= PATIENCE;
         let mut entries = Vec::new();
+        let mut answered = false;
         for some in parted(rows, if alone { 0 } else { AT_ONCE }) {
             // Counted only once every row is answered for, so that none is counted twice.
             match logs.tally(&seen.harness, some).await {
-                Ok(some) => entries.extend(some),
+                Ok(some) => {
+                    answered = true;
+                    entries.extend(some);
+                }
+                Err(why) if why.kind == ErrorKind::HarnessMissing.as_str() => return true,
                 Err(_) if alone => {}
                 Err(_) => {
                     self.read[at].failed += 1;
                     return true;
                 }
             }
+        }
+        if alone && !answered {
+            // It is the driver that fails, or there is nothing yet after what it fails on.
+            return true;
         }
         self.read[at].at = to;
         self.read[at].failed = 0;

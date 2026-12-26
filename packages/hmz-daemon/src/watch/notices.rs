@@ -15,6 +15,7 @@ use crate::api::{DaemonApp, Part};
 use crate::hosts::Key;
 use crate::seam::reach::{Clock, SystemClock};
 use crate::session::lock;
+use crate::trace::when::moment;
 
 /// How often how the runs stand is asked.
 const EVERY: Duration = Duration::from_secs(2);
@@ -85,7 +86,9 @@ impl Notices {
             }
             // A host left running by the daemon before this one may come back, or answer, only
             // after the first look, and what it stood at is no news then either.
-            let old = status["started"].as_f64().is_some_and(|one| one < began);
+            // When it started is said in whole seconds.
+            let started = status["started"].as_str().and_then(moment);
+            let old = started.is_some_and(|one| one < began.floor());
             let left;
             let was = match stood.get(&key) {
                 Some(was) => was,
