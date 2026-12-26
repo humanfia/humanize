@@ -92,7 +92,11 @@ impl Budget {
 
 /// A duration as pydantic writes a `timedelta`: ISO 8601, a year being 365 days.
 pub fn lasting(seconds: f64) -> String {
-    let micros = (seconds.max(0.0) * 1e6).round() as u64;
+    lasting_micros((seconds.max(0.0) * 1e6).round() as u128)
+}
+
+/// The same, of a length in microseconds.
+pub fn lasting_micros(micros: u128) -> String {
     let (whole, part) = (micros / 1_000_000, micros % 1_000_000);
     let (days, rest) = (whole / 86_400, whole % 86_400);
     let mut said = "P".to_owned();

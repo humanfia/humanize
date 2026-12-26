@@ -1,0 +1,512 @@
+//! `settings.*`: what is answered of `settings.toml`, and what a change leaves of it.
+
+mod common;
+
+use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
+use serde_json::{Value, json};
+
+struct Home {
+    env: IsolatedEnv,
+    _daemon: DaemonGuard,
+    client: RpcClient,
+    /// The workspace, every link followed.
+    here: String,
+}
+
+fn home(settings: &str) -> Home {
+    let env = IsolatedEnv::new();
+    // A harness called `claude`, of which nothing but its manifest is read.
+    let harness = env.data.join("hmz/harnessdrivers/claude");
+    std::fs::create_dir_all(&harness).unwrap();
+    let manifest = std::fs::read_to_string(double("harness").join("hmz.toml")).unwrap();
+    let manifest = manifest.replace("id = \"double\"", "id = \"claude\"");
+    std::fs::write(harness.join("hmz.toml"), manifest).unwrap();
+    std::fs::create_dir_all(env.config.join("hmz")).unwrap();
+    let here = env.workspace.canonicalize().unwrap();
+    let here = here.to_string_lossy().into_owned();
+    let settings = settings.replace("$HERE", &here);
+    std::fs::write(env.settings_toml(), settings).unwrap();
+    let daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    assert!(client.hello().get("result").is_some());
+    Home {
+        env,
+        _daemon: daemon,
+        client,
+        here,
+    }
+}
+
+impl Home {
+    fn does(&mut self, method: &str, params: Value) -> Value {
+        self.client.does(method, params)
+    }
+
+    fn refused(&mut self, method: &str, params: Value) -> (i64, String) {
+        let said = self.client.call(method, params);
+        let error = &said["error"];
+        (
+            error["code"].as_i64().unwrap_or_else(|| panic!("{said}")),
+            error["message"].as_str().unwrap().to_owned(),
+        )
+    }
+
+    /// The file, the workspace written `$HERE`.
+    fn kept(&self) -> String {
+        let held = std::fs::read_to_string(self.env.settings_toml()).unwrap();
+        held.replace(&self.here, "$HERE")
+    }
+}
+
+/// openrpc.json `settings.get`: with nothing set, every member is what it is by default.
+#[test]
+fn settings_get_answers_every_member() {
+    let mut home = home("");
+    let here = home.here.clone();
+    let said = home.does("settings.get", json!({ "workspace": here, "flow": "one" }));
+    let expected = json!({
+        "workspace": here, "flow": "", "chat": "", "prefer": "native", "ai_chan": "",
+        "details": false, "harness_sessions": false, "every_epic": false, "reports": null,
+        "notifications": {
+            "kinds": {
+                "done": true, "failed": true, "stopped": true, "asked": true, "listening": true
+            },
+            "system": true,
+        },
+        "look": { "theme": "", "appearance": "auto", "language": "" },
+        "flows": [], "backup": { "targets": [], "defaults": [] },
+        "listen": [], "ice_servers": [],
+        "remembered": {
+            "agents": {}, "envs": {}, "params": {}, "budget": {}, "profile_flow": false,
+            "profile_environment": false, "backup": null,
+        },
+    });
+    assert_eq!(said, expected);
+    let whole = home.does("settings.get", json!({}));
+    let root = home.env.tmp.path().canonicalize().unwrap();
+    assert_eq!(whole["workspace"], json!(root.to_string_lossy()));
+    assert!(whole.get("remembered").is_none(), "{whole}");
+}
+
+/// openrpc.json `settings.set`: what is sent is written, and nothing else of the file is touched.
+#[test]
+fn settings_set_writes_what_it_is_sent() {
+    let mut home =
+        home("# Mine.\ndetails = false # quiet\n\n[tui]\nextra = 1\n\n[other]\nkept = [ 1,2 ]\n");
+    let here = home.here.clone();
+    let said = home.does(
+        "settings.set",
+        json!({
+            "workspace": here, "details": true, "reports": false, "every_epic": true,
+            "harness_sessions": true, "prefer": "flow", "ai_chan": "claude/opus:high",
+            "listen": ["tcp://127.0.0.1:0", "p2p"],
+            "look": { "appearance": "dark" },
+            "notifications": { "kinds": { "done": false }, "system": false },
+        }),
+    );
+    assert_eq!(said["details"], json!(true));
+    assert_eq!(said["reports"], json!(false));
+    assert_eq!(said["prefer"], json!("flow"));
+    assert_eq!(said["ai_chan"], json!("claude/opus:high"));
+    assert_eq!(
+        said["look"],
+        json!({ "theme": "", "appearance": "dark", "language": "" })
+    );
+    assert_eq!(said["notifications"]["kinds"]["done"], json!(false));
+    assert_eq!(said["notifications"]["kinds"]["asked"], json!(true));
+    let expected = "\
+# Mine.
+details = true # quiet
+spelling = 2
+listen = [\"tcp://127.0.0.1:0\", \"p2p\"]
+harness_sessions = true
+ai_chan = \"claude/opus:high\"
+enable_sentry = false
+every_epic = true
+
+[tui]
+extra = 1
+appearance = \"dark\"
+
+[other]
+kept = [ 1,2 ]
+
+[notifications]
+system = false
+
+[notifications.kinds]
+done = false
+failed = true
+stopped = true
+asked = true
+listening = true
+
+[chat]
+prefer = \"flow\"
+";
+    assert_eq!(home.kept(), expected);
+}
+
+/// openrpc.json `settings.set`: one refused member refuses all of them, and writes nothing.
+#[test]
+fn settings_set_refuses_whole() {
+    let kept = "[[backup.targets]]\nname = \"box\"\nurl = \"https://me:pass@git.example/a\"\n";
+    let mut home = home(kept);
+    let here = home.here.clone();
+    let target = |more: Value| {
+        let mut one = json!({ "name": "one", "url": "u" });
+        for (key, value) in more.as_object().unwrap() {
+            one[key] = value.clone();
+        }
+        json!({ "backup": { "targets": [one] } })
+    };
+    let remembered = |said: Value| json!({ "flow": "./f.py", "remembered": said });
+    for (said, why) in [
+        (
+            json!({ "chat": "nope" }),
+            "chat is an agent as -a spells one: -a 'assistant=nope': 'nope' is no nous written \
+             down",
+        ),
+        (
+            json!({ "ai_chan": "no/" }),
+            "no/ is not a nous or an agent spec.",
+        ),
+        (
+            json!({ "listen": ["tcp://a"] }),
+            "tcp://a is not a listener.",
+        ),
+        (
+            json!({ "listen": ["tcp://a:70000"] }),
+            "tcp://a:70000 is not a listener.",
+        ),
+        (
+            json!({ "ice_servers": [{ "urls": "http://x" }] }),
+            "ice_servers is a list of {urls, username, credential}.",
+        ),
+        (
+            json!({ "ice_servers": [{ "urls": "turn:x", "credential": true }] }),
+            "Type the credential of turn:x whole.",
+        ),
+        (
+            target(json!({ "name": "no name" })),
+            "A backup target is named by one short word, not 'no name'.",
+        ),
+        (
+            target(json!({ "url": " " })),
+            "Backup target one has no URL.",
+        ),
+        (
+            target(json!({ "policies": ["end", "never"] })),
+            "Backup target one has no policy never: there are session, interval, end.",
+        ),
+        (
+            target(json!({ "every": 0 })),
+            "Backup target one: every is a whole number of minutes.",
+        ),
+        (
+            json!({ "backup": { "targets": [{ "name": "a", "url": "u" }, { "name": "a", "url": "v" }] } }),
+            "Two backup targets are named a.",
+        ),
+        (
+            json!({ "backup": { "targets": [], "defaults": ["x", "y"] } }),
+            "No backup target is named x, y.",
+        ),
+        (
+            target(json!({ "url": "https://***@git.example/b" })),
+            "Type one's URL whole, signed in again.",
+        ),
+        (
+            json!({ "flow": "./f.py" }),
+            "flow and remembered are sent together.",
+        ),
+        (
+            json!({ "flow": "named", "remembered": { "agents": {} } }),
+            "named is set up with flows.setup, which knows what it declares.",
+        ),
+        (
+            json!({ "flow": " ", "remembered": { "agents": {} } }),
+            "flow names a flow.",
+        ),
+        (
+            remembered(json!({ "agents": { "a": "claude/" } })),
+            "a is not given an agent as -a spells one: claude/.",
+        ),
+        (
+            remembered(json!({ "agents": {}, "budget": { "duration": "1h" } })),
+            "remembered's budget's duration is in ISO 8601, as PT1H is.",
+        ),
+        (
+            remembered(json!({ "agents": {}, "backup": ["no name"] })),
+            "remembered's backup is a list of backup target names.",
+        ),
+    ] {
+        let mut params = json!({ "workspace": here, "details": true });
+        for (key, value) in said.as_object().unwrap() {
+            params[key] = value.clone();
+        }
+        assert_eq!(
+            home.refused("settings.set", params.clone()),
+            (400, why.to_owned()),
+            "{params}"
+        );
+        assert_eq!(home.kept(), kept);
+    }
+    for (method, params, code, why) in [
+        (
+            "settings.get",
+            json!({ "flow": "x" }),
+            400,
+            "A flow is set up in a workspace: say which.".to_owned(),
+        ),
+        (
+            "settings.get",
+            json!({ "workspace": "here" }),
+            400,
+            "Say the workspace as a whole path, not here.".to_owned(),
+        ),
+        (
+            "settings.set",
+            json!({ "workspace": "/no/such", "details": true }),
+            404,
+            "There is no directory /no/such.".to_owned(),
+        ),
+    ] {
+        assert_eq!(home.refused(method, params), (code, why));
+    }
+}
+
+/// openrpc.json `Backup`, `IceServer`: nothing signed in is answered, and what is sent back as it
+/// was answered is kept as it is written.
+#[test]
+fn settings_strike_credentials() {
+    let mut home =
+        home("[[backup.targets]]\nname = \"box\"\nurl = \"https://me:pass@git.example/a\"\n");
+    let shown = home.does("settings.get", json!({}));
+    let target = json!({
+        "name": "box", "url": "https://***@git.example/a", "branch": "main", "policies": [],
+        "every": 30,
+    });
+    assert_eq!(
+        shown["backup"],
+        json!({ "targets": [target], "defaults": [] })
+    );
+    let mut back = shown["backup"].clone();
+    back["defaults"] = json!(["box", "box"]);
+    let servers = json!([{ "urls": "turn:t", "username": "u", "credential": "secret" }]);
+    let set = home.does(
+        "settings.set",
+        json!({ "backup": back, "ice_servers": servers }),
+    );
+    let struck = json!([{ "urls": "turn:t", "username": "u", "credential": true }]);
+    assert_eq!(set["ice_servers"], struck);
+    assert_eq!(set["backup"]["defaults"], json!(["box"]));
+    home.does("settings.set", json!({ "ice_servers": struck }));
+    let kept = home.kept();
+    assert!(kept.contains("https://me:pass@git.example/a"), "{kept}");
+    assert!(kept.contains("credential = \"secret\""), "{kept}");
+}
+
+/// openrpc.json `settings.get`: "targets with URLs without credentials", "credential replaced by
+/// true". No member of any answer has one, whoever asks.
+#[test]
+fn settings_show_nothing_signed_in_to_anyone() {
+    let planted = "\
+listen = [\"tcp://127.0.0.1:1\", \"p2p\"]
+token = \"planted-unknown\"
+
+[backup]
+defaults = [\"one\"]
+password = \"planted-beside\"
+[[backup.targets]]
+name = \"one\"
+url = \"https://me:planted-url@git.example/a\"
+token = \"planted-target\"
+[[backup.targets]]
+name = \"two\"
+url = \"https://me:planted@planted-at@git.example/a\"
+[[backup.targets]]
+name = \"three\"
+url = \"https://planted-token@git.example/a@b\"
+
+[[ice_servers]]
+urls = [\"turn:t\"]
+username = \"me\"
+credential = \"planted-turn\"
+[[ice_servers]]
+urls = \"turn:n\"
+credential = 736251
+
+[machines.ssh.lab]
+password = \"planted-machine\"
+";
+    let mut home = home(planted);
+    home.does("secrets.generate", json!({ "name": "phone" }));
+    let mut phone = RpcClient::connect(&home.env.ingress_sock());
+    phone.send_raw(r#"{"trusted":false,"device":"phone"}"#);
+    assert!(phone.hello().get("result").is_some());
+    let here = json!({ "workspace": home.here });
+    let answers = [
+        home.does("settings.get", json!({})),
+        home.does("settings.set", json!({ "details": true })),
+        home.does("settings.forget", here.clone()),
+        phone.does("settings.get", here),
+    ];
+    for said in answers {
+        let text = said.to_string();
+        assert!(!text.contains("planted"), "{text}");
+        assert!(!text.contains("736251"), "{text}");
+        let urls = said["backup"]["targets"].as_array().unwrap().iter();
+        let urls: Vec<&str> = urls.map(|one| one["url"].as_str().unwrap()).collect();
+        let struck = [
+            "https://***@git.example/a",
+            "https://***@git.example/a",
+            "https://***@git.example/a@b",
+        ];
+        assert_eq!(urls, struck);
+        let servers = json!([
+            { "urls": ["turn:t"], "username": "me", "credential": true },
+            { "urls": "turn:n", "credential": true },
+        ]);
+        assert_eq!(said["ice_servers"], servers);
+        assert_eq!(said["listen"], json!(["tcp://127.0.0.1:1", "p2p"]));
+    }
+    assert!(home.kept().contains("planted-turn"));
+}
+
+/// openrpc.json `settings.set`: "A bad value is 400 and nothing is written."
+#[test]
+fn settings_refuse_a_number_toml_has_no_room_for() {
+    let hand = "# mine\n";
+    let mut home = home(hand);
+    let here = home.here.clone();
+    let why = (400, format!("A number is at most {}.", i64::MAX));
+    let big = json!({ "agents": {}, "params": { "n": [i64::MAX as u64 + 1] } });
+    let sent = json!({ "details": true, "workspace": here, "flow": "./f.py", "remembered": big });
+    assert_eq!(home.refused("settings.set", sent), why);
+    assert_eq!(home.kept(), hand);
+}
+
+/// settings.schema.json: "applies one change to the file as it then is": forgetting the last
+/// workspace, which held nothing, leaves the rest as somebody wrote it.
+#[test]
+fn settings_are_kept_as_written_when_a_table_empties() {
+    let mut home = home("# mine\nlisten = [ \"p2p\" ]  # odd\nspelling = 2\n");
+    let here = json!({ "workspace": home.here });
+    home.does("workspaces.add", here.clone());
+    assert!(home.kept().contains("[workspaces.\"$HERE\"]"));
+    home.does("workspaces.forget", here.clone());
+    let left = "# mine\nlisten = [ \"p2p\" ]  # odd\nspelling = 2\n";
+    assert_eq!(home.kept().trim_end(), left.trim_end());
+    home.does("workspaces.add", here.clone());
+    let forgot = home.does("settings.forget", here);
+    assert_eq!(forgot["forgot"], true);
+    assert_eq!(home.kept().trim_end(), left.trim_end());
+}
+
+/// openrpc.json `Remembered`: a flow's setup is kept by its key, what is left out as it was.
+#[test]
+fn settings_remember_and_forget_a_flow() {
+    let mut home = home("[workspaces.\"/other\"]\nflow = \"x\"\n");
+    let here = home.here.clone();
+    let set = |said: Value| json!({ "workspace": here, "flow": "./f.py", "remembered": said });
+    let first = home.does(
+        "settings.set",
+        set(json!({
+            "agents": { "builder": "claude@work/opus:high", "judge": "council" },
+            "envs": { "box": "ssh@lab/x" }, "params": { "n": 1, "x": 1.5, "none": null },
+            "budget": { "duration": "PT1H", "cost": 2.5 }, "profile_flow": true, "backup": [],
+        })),
+    );
+    assert_eq!(first["flow"], json!("./f.py"));
+    assert_eq!(first["flows"], json!(["./f.py"]));
+    let remembered = json!({
+        "agents": { "builder": "claude@work/opus:high", "judge": "council" },
+        "envs": { "box": "ssh@lab/x" }, "params": { "n": 1, "x": 1.5 },
+        "budget": { "duration": "PT1H", "cost": 2.5, "graceful": true },
+        "profile_flow": true, "profile_environment": false, "backup": [],
+    });
+    assert_eq!(first["remembered"], remembered);
+    let second = home.does(
+        "settings.set",
+        set(json!({ "agents": { "builder": "claude/opus" } })),
+    );
+    let mut kept = remembered;
+    kept["agents"] = json!({ "builder": "claude/opus:auto" });
+    assert_eq!(second["remembered"], kept);
+    let gone = home.does("settings.forget", json!({ "workspace": here }));
+    assert_eq!(gone["forgot"], json!(true));
+    assert_eq!(gone["flow"], json!(""));
+    assert_eq!(
+        home.kept(),
+        "spelling = 2\n\n[workspaces.\"/other\"]\nflow = \"x\"\n\n"
+    );
+    let again = home.does("settings.forget", json!({ "workspace": here }));
+    assert_eq!(again["forgot"], json!(false));
+}
+
+/// REQ-DAEMON-007: what an older Humanize wrote is read as it is meant, and written so by the next
+/// change of anything, never by a read.
+#[test]
+fn req_daemon_007_older_settings_are_fixed_by_a_write() {
+    let old = "\
+[clis.mine]
+command = [\"mine\"]
+host = \"api.example\"
+
+[runtimes.ssh.lab]
+host = \"h\"
+
+[workspaces.\"$HERE\".flows.f.envs]
+a = \"ssh@lab/x\"
+b = \"ssh@gpu/x\"
+c = \"docker@local/x\"
+";
+    let mut home = home(old);
+    let here = home.here.clone();
+    let said = home.does("settings.get", json!({ "workspace": here, "flow": "f" }));
+    let envs = json!({ "a": "ssh@lab/x", "b": "ssh@[gpu]/x", "c": "docker/x" });
+    assert_eq!(said["remembered"]["envs"], envs);
+    assert_eq!(home.kept(), old);
+    home.does("settings.set", json!({ "details": true }));
+    let kept = home.kept();
+    for line in [
+        "hosts = [\"api.example\"]",
+        "b = \"ssh@[gpu]/x\"",
+        "c = \"docker/x\"",
+        "spelling = 2",
+    ] {
+        assert!(kept.contains(line), "{line}: {kept}");
+    }
+}
+
+/// REQ-DAEMON-024: broken settings are read as none, and every change refused naming the file.
+#[test]
+fn req_daemon_024_broken_settings_are_kept() {
+    let broken = "details = true\n[look\n";
+    let mut home = home(broken);
+    let here = home.here.clone();
+    assert_eq!(
+        home.does("settings.get", json!({}))["details"],
+        json!(false)
+    );
+    let flow = json!({ "workspace": here, "flow": "./f", "remembered": { "agents": {} } });
+    for (method, params) in [
+        ("settings.set", json!({ "details": true })),
+        ("settings.set", json!({ "listen": [] })),
+        (
+            "settings.set",
+            json!({ "backup": { "targets": [], "defaults": [] } }),
+        ),
+        ("settings.set", flow),
+        ("settings.forget", json!({ "workspace": here })),
+        ("workspaces.add", json!({ "workspace": here })),
+        ("workspaces.forget", json!({ "workspace": here })),
+    ] {
+        let (_, why) = home.refused(method, params.clone());
+        assert!(
+            why.contains("settings.toml cannot be read: correct or remove it"),
+            "{method} {params}: {why}"
+        );
+        assert_eq!(home.kept(), broken);
+    }
+}
