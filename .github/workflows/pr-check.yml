@@ -479,6 +479,9 @@ jobs:
                      timeout: 30, needs_uv: true, needs_rust: true,
                      rust_cache_key: "daemon-native",
                      needs_debug_bins: true, builds_first: true, needs_bwrap: true
+                   }),
+                   item("hmz-daemon/golden"; "hmz-daemon/golden"; {
+                     needs_uv: true, needs_debug_bins: true, needs_bwrap: true
                    })]
                  else [] end)
               + ( (hit("unit-hmz-drivers")) as $u
@@ -641,7 +644,7 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends bubblewrap ksh scdoc tcsh zsh
 
       - name: Install ripgrep
-        if: ${{ matrix.task == 'hmz-daemon' }}
+        if: ${{ matrix.task == 'hmz-daemon' || matrix.task == 'hmz-daemon/golden' }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends ripgrep

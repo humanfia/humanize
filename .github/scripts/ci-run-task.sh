@@ -246,7 +246,7 @@ task_pkg_coganchor_py() {
 
 # How many test executables of the daemon run at once, and which of them take the longest.
 SIDE_BY_SIDE=4
-LONGEST=(hmz-daemon/golden hmz-daemon/lib hmz-daemon/epic_backups hmz-daemon/envs hmz-daemon/epic_runs)
+LONGEST=(hmz-daemon/lib hmz-daemon/epic_backups hmz-daemon/envs hmz-daemon/epic_runs)
 # Those that need the machine for themselves.
 ALONE=()
 
@@ -257,20 +257,42 @@ build_pkg_daemon() {
   cargo test --locked --no-run -p hmz-wire -p hmz-daemon
 }
 
+# Every test but the golden records, which are half of the work: `hmz-daemon/golden` is for them.
 task_pkg_daemon() {
   trap restore_musl_debug_bins RETURN
   build_pkg_daemon
   # Its tests run the `coganchor` beside the daemon, whichever build of it is there.
   [[ -x target/debug/coganchor ]] || cargo build --locked -p coganchor
-  # The golden records were made where bubblewrap works: without it a permission that Landlock
-  # alone cannot hold is refused, as Python's daemon refuses it too.
   ensure_linux_userns_open
-  local status=0 homes left
-  # Every home of these tests, and nobody else's, of a path short enough for the sockets in it.
-  homes="$(mktemp -d /tmp/hmz.XXXXXX)"
   # They mostly wait for processes, so several executables run beside each other.
-  TMPDIR="$homes" python3 .github/scripts/side_by_side.py --jobs "$SIDE_BY_SIDE" \
-    "${LONGEST[@]/#/--first=}" "${ALONE[@]/#/--alone=}" hmz-wire hmz-daemon || status=$?
+  leaving_nothing python3 .github/scripts/side_by_side.py --jobs "$SIDE_BY_SIDE" \
+    "${LONGEST[@]/#/--first=}" "${ALONE[@]/#/--alone=}" --without hmz-daemon/golden \
+    hmz-wire hmz-daemon
+}
+
+# What `cargo test --test golden` does, of the daemon that is there: nothing is compiled.
+task_daemon_golden() {
+  [[ -x target/debug/coganchor && -x target/debug/hmz-daemon ]]
+  # The records were made where bubblewrap works: without it a permission that Landlock alone cannot
+  # hold is refused, as Python's daemon refuses it too.
+  ensure_linux_userns_open
+  leaving_nothing env PYTHONDONTWRITEBYTECODE=1 HMZ_DAEMON="$PWD/target/debug/hmz-daemon" \
+    python3 packages/hmz-daemon/tests/differential --left golden --jobs 4
+  # Some want the machine changed for them, which is done to none but a runner.
+  if [[ "${GITHUB_ACTIONS:-}" == true && -x /usr/bin/rg ]]; then
+    searches_without_rg
+  fi
+  if [[ "${GITHUB_ACTIONS:-}" == true && "$(uname -s)" == Linux ]]; then
+    installs_on_a_full_disk
+  fi
+}
+
+# Runs a command whose every home, and nobody else's, is in one directory, of a path short enough for
+# the sockets in it, and fails where a process of it is left.
+leaving_nothing() {
+  local status=0 homes left
+  homes="$(mktemp -d /tmp/hmz.XXXXXX)"
+  TMPDIR="$homes" "$@" || status=$?
   left="$(strays "$homes")"
   rm -rf "$homes" || true
   if [[ -n "$left" ]]; then
@@ -278,15 +300,7 @@ task_pkg_daemon() {
     echo "::error::a test ends what it started, and these were left" >&2
     return 1
   fi
-  if ((status != 0)); then
-    return 1
-  fi
-  if [[ "${GITHUB_ACTIONS:-}" == true && -x /usr/bin/rg ]]; then
-    searches_without_rg
-  fi
-  if [[ "${GITHUB_ACTIONS:-}" == true && "$(uname -s)" == Linux ]]; then
-    installs_on_a_full_disk
-  fi
+  return "$status"
 }
 
 # Every process started with a directory in its arguments or its environment that still runs once
@@ -469,6 +483,7 @@ dispatch_task() {
     hmz-coganchor) task_pkg_coganchor ;;
     hmz-coganchor-py) task_pkg_coganchor_py ;;
     hmz-daemon) task_pkg_daemon ;;
+    hmz-daemon/golden) task_daemon_golden ;;
     hmz-drivers) task_pkg_drivers ;;
     integration/*) task_topic "${task#integration/}" ;;
     runtime/linux-landlock) task_runtime_linux_landlock ;;

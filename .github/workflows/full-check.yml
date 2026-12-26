@@ -123,6 +123,7 @@ jobs:
               run_musl_release: false
               tasks:
                 - hmz-daemon
+                - hmz-daemon/golden
                 - integration/daemon
                 - integration/tui
                 - runtime/linux-landlock

@@ -104,6 +104,16 @@ def test_one_that_is_to_be_alone_is_beside_no_other(tmp_path: Path) -> None:
     assert status == 0, said
 
 
+def test_one_run_elsewhere_is_not_run_and_said_to_be_missing(tmp_path: Path) -> None:
+    scripts = {"a": "echo ran a", "b": "echo ran b"}
+    asked = ["--first", "one/a", "--without", "one/a"]
+    status, said = _ran(_asks(tmp_path, scripts, *asked))
+    assert status == 0, said
+    assert "ran a\n" not in said
+    assert "ran b\n" in said
+    assert "\n  not run here: one/a\n" in said
+
+
 def test_a_name_that_is_of_none_is_said(tmp_path: Path) -> None:
     status, said = _ran(_asks(tmp_path, {"a": "echo ran"}, "--alone", "one/z"))
     assert status == 2
