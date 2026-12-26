@@ -24,7 +24,7 @@ use rand::{RngExt, SeedableRng};
 use serde_json::{Value, json};
 
 const BIN: &str = env!("CARGO_BIN_EXE_coganchor");
-const NODE_PROTOCOL: &str = "3.6.0";
+const NODE_PROTOCOL: &str = "3.7.0";
 const FLOW_CALLBACK_MAX_BYTES: usize = 65536;
 
 struct Machine {
@@ -297,6 +297,19 @@ impl RpcClient {
 // ---------------------------------------------------------------------------
 // REQ-COGANCHOR-008: Unified node and attach CLI modes with compatibility shims
 // ---------------------------------------------------------------------------
+
+/// What the program says it speaks is what the contract states.
+#[test]
+fn the_protocols_spoken_are_those_of_the_contract() {
+    let versions = [
+        include_str!("../../../protocol/coganchor/openrpc.json"),
+        include_str!("../../../protocol/coganchor/control.openrpc.json"),
+    ]
+    .map(|text| serde_json::from_str::<Value>(text).unwrap()["info"]["version"].clone());
+    let spoken = [CONTROLLER_PROTOCOL, coganchor::node::control::PROTOCOL];
+    assert_eq!(versions, spoken.map(Value::from));
+    assert_eq!(NODE_PROTOCOL, spoken[1]);
+}
 
 #[test]
 fn req_coganchor_008_unified_node_cli_and_invalid_cap_usage_error() {
