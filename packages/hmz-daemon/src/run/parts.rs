@@ -15,7 +15,7 @@ use super::admission::{Books, Check, Checks, Grounds, Listings};
 use super::drivers::Installed;
 use super::epic::Epics;
 use crate::api::{DaemonApp, Part};
-use crate::harness::{Asking, Harnesses};
+use crate::harness::{Asking, Harnesses, Means};
 use crate::places::Places;
 use crate::plugins::{Kind, discover_plugins};
 use crate::rpc::RpcError;
@@ -77,7 +77,7 @@ fn asked(places: &Places) -> Arc<Harnesses> {
         started: utc_stamp(),
         run: None,
     };
-    Harnesses::new(places.clone(), owner, None)
+    Harnesses::new(places.clone(), owner, Means::default())
 }
 
 impl Part for Checking {

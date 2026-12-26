@@ -19,7 +19,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use crate::chat::Chat;
 use crate::envs::LocalEnvs;
 use crate::epic::Making;
-use crate::harness::Harnesses;
+use crate::harness::{Harnesses, Means};
 use crate::host::Host;
 use crate::hosts::{holding, recorded};
 use crate::places::{Places, atomic_write, ensure_own_dir, ensure_private_dir};
@@ -149,7 +149,7 @@ async fn carries(
         started: started.clone(),
         run: None,
     };
-    let harnesses = Harnesses::new(places.clone(), owner, None);
+    let harnesses = Harnesses::new(places.clone(), owner, Means::default());
     let runs = Runner {
         places: places.clone(),
         parts: Parts {
