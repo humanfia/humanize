@@ -104,7 +104,7 @@ Run `hmz service uninstall` to stop the service and remove its file.
 | macOS | launchd agent | `~/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist` |
 | Linux | systemd user unit | `$XDG_CONFIG_HOME/systemd/user/hmz-daemon.service`, or `~/.config/systemd/user/hmz-daemon.service` when `XDG_CONFIG_HOME` is unset or not an absolute path |
 
-On Linux, the systemd user manager's `XDG_CONFIG_HOME` determines where the unit file goes. You can see it with `systemctl --user show-environment`. Inside the unit, `hmz service install` records the locations from the shell where you ran the command. On macOS it records them in the launch agent.
+On Linux, the systemd user manager's `XDG_CONFIG_HOME` determines where the unit file goes. You can see it with `systemctl --user show-environment`. Inside the unit, `hmz service install` records the locations and the `PATH` from the shell where you ran the command. On macOS it records them in the launch agent.
 
 If an earlier Linux unit was left in `~/.config/systemd/user/` after the manager's configuration directory changed, `hmz migrate` offers to clean it up.
 
@@ -118,7 +118,7 @@ Every host and agent inherits the daemon's environment. A daemon started on dema
 
 The daemon keeps the caller's `HUMANIZE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, and `XDG_RUNTIME_DIR`. Variables the caller left unset stay unset. If the runtime directory is unusable, the daemon and its children use the caller's effective temporary directory as `TMPDIR` so they can find the same socket.
 
-For an installed service, the caller is the shell where you ran `hmz service install`. Install from the environment your clients use. To refresh what it recorded, uninstall and install the service again from that environment.
+For an installed service, the caller is the shell where you ran `hmz service install`. Install from the environment your clients use, with [`hmz-connector`](install.md#install-the-connector) on its `PATH` if the service is to open listeners. To refresh what it recorded, uninstall and install the service again from that environment.
 
 Because the login service has no terminal, the daemon reads the environment of your login shell to find coding agent CLIs on your `PATH`. A csh or tcsh login reads its rc file and `.login` with `prompt` set, so interactive profile sections run. Sh-family shells export their environment directly, including exported Bash functions. If the shell fails or does not answer within 5 seconds, the daemon reports the failure on standard error and keeps its own environment. Either way, it appends missing directories to `PATH` in this order: `~/.local/bin`, `$UV_TOOL_BIN_DIR`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, and `/bin`.
 

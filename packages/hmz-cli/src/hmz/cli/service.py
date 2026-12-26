@@ -38,6 +38,21 @@ def _hmz() -> Path:
     return Path(found).absolute()
 
 
+def _recorded() -> dict[str, str | None]:
+    """What the service is given of its installer's environment, None for what it left unset.
+
+    A service manager's own `PATH` has none of a user's directories, where `hmz-connector` is
+    put. The entries that are not whole paths are left out, as every start leaves them out.
+    """
+    from hmz.cli._internal.places import location_environment
+
+    recorded = location_environment()
+    entries = os.environ.get("PATH", "").split(os.pathsep)
+    if path := os.pathsep.join(one for one in entries if Path(one).is_absolute()):
+        recorded["PATH"] = path
+    return recorded
+
+
 def _service_argv(hmz: Path, unset: tuple[str, ...] = ()) -> list[str]:
     """Pass hmz as a literal argument, clearing the named locations for launchd."""
     command = 'exec "$0" "$@"'
@@ -157,10 +172,8 @@ def _manage(*, install: bool, as_json: bool) -> int:
         return REFUSED
 
     if install:
-        from hmz.cli._internal.places import location_environment
-
         try:
-            definition = render(_hmz(), location_environment())
+            definition = render(_hmz(), _recorded())
             at.parent.mkdir(parents=True, exist_ok=True)
             at.write_bytes(definition)
         except (OSError, ValueError) as why:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.metadata
 import json
 import os
+import plistlib
 import signal
 import subprocess
 import sys
@@ -283,6 +284,47 @@ def test_the_login_service_leaves_the_runners_where_the_daemon_ends(unit: Any) -
     unit, runners too, unless the unit says to end that one process alone.
     """
     assert dict(unit())["KillMode"] == "process"
+
+
+def _beside_on_path(path: Any, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Has an `hmz-connector` on the caller's `PATH`; the path kept of it."""
+    from hmz.cli._internal.reach import connector as connector_bin
+
+    connector = path / "a 100% b" / connector_bin.BINARY
+    connector.parent.mkdir()
+    connector.write_text("#!/bin/sh\n")
+    connector.chmod(0o755)
+    monkeypatch.setenv("PATH", f"here::{connector.parent}:./there:/usr/bin")
+    return f"{connector.parent}:/usr/bin"
+
+
+def test_the_login_service_looks_for_programs_where_its_installer_does(
+    unit: Any, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """hmz-service(1) records `PATH`: a manager's own has no `~/.local/bin`."""
+    kept = _beside_on_path(tmp_path, monkeypatch)
+    said = [json.loads(value) for name, value in unit() if name == "Environment"]
+    assert f"PATH={kept.replace('%', '%%')}" in said
+
+
+def test_the_launch_agent_looks_for_programs_where_its_installer_does(
+    unit: Any, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """hmz-service(1) records `PATH`, which launchd gives a job none of the user's own of."""
+    del unit
+    kept = _beside_on_path(tmp_path, monkeypatch)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert main(["service", "install"]) == 0
+    (at,) = (tmp_path / "Library" / "LaunchAgents").iterdir()
+    assert plistlib.loads(at.read_bytes())["EnvironmentVariables"]["PATH"] == kept
+
+
+def test_the_login_service_has_the_manager_s_path_where_its_installer_has_none(
+    unit: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PATH", "")
+    assert not [value for _, value in unit() if "PATH" in value]
 
 
 def _serve_beside(

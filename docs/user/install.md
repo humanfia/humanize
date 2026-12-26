@@ -111,6 +111,8 @@ To keep it elsewhere, set [`connector`](../reference/settings.md) to its path. C
 hmz connector list
 ```
 
+The login service looks on the `PATH` of the shell where you ran `hmz service install`. If the program is in a directory that was not on it, set `connector`, or uninstall and install the service again.
+
 A command that needs it and does not find it exits with status `4` and says where to get it. `hmz update` leaves it alone: download it again when you update `hmz`.
 
 ## Update
