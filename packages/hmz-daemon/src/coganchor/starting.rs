@@ -119,6 +119,10 @@ async fn starts(places: &Places) -> Result<(), Failure> {
     if ended.is_ok_and(|said| said.stdout.starts_with(b"listening")) {
         return Ok(());
     }
+    // The log is shared: its last line may be another's, or half written.
+    if running(&record(places)) {
+        return Ok(());
+    }
     match last(&log, already) {
         Some(why) if why.contains(" is held by pid ") => Ok(()),
         Some(why) => Err(failed(why)),

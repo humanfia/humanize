@@ -443,6 +443,23 @@ async fn one_is_started_as_the_settings_say() {
     assert_eq!(said, line);
 }
 
+// The log is everybody's who starts one at that moment, and its last line may be half written.
+#[tokio::test]
+async fn one_that_finds_another_is_no_failure_whatever_the_log_says() {
+    let far = Scripted::new();
+    let held = far.home.places.machine.join("coganchor.json.lock");
+    let away = held.with_extension("away");
+    std::fs::rename(&held, &away).unwrap();
+    let back = format!("mv {away:?} {held:?}; printf 'hmz: ' >&2; exit 1");
+    let late = far.home.script("late", &back);
+    far.home.sets(&format!("coganchor = {late:?}\n"));
+    let call = calls(&far.home.session(), "fence.able", json!({}));
+    let mut wire = far.greets().await;
+    let asked = wire.next().await.unwrap();
+    wire.answers(&asked, json!({ "fs": true })).await;
+    call.await.unwrap().unwrap();
+}
+
 // Another process started one a moment before: that one is the controller.
 #[tokio::test]
 async fn one_that_finds_another_is_no_failure() {
