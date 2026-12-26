@@ -151,7 +151,7 @@ impl Lane {
             });
         }
         self.agrees(&mut hands, slot);
-        let books = Books::new(self, &hands, &json!(1), slot);
+        let books = Books::new(self, &hands, &json!(1), slot, &Value::Null);
         books.balance(&hands);
         for one in &mut hands {
             one.leaves();
