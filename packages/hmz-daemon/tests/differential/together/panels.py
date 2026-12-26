@@ -47,6 +47,7 @@ TEXTS = (
 HASH = re.compile(rb"(?<=: )[0-9a-f]{7,}")
 
 type Tree = dict[str, tuple[str, bytes]]
+type Names = tuple[str, ...] | list[str]
 type Part = Callable[[Repository], bool]
 
 
@@ -56,10 +57,12 @@ class Repository:
     def __init__(self, at: Path, env: dict[str, str]) -> None:
         self.at, self._env = at, env
 
-    def git(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[bytes]:
+    def git(
+        self, *args: str, check: bool = True, **env: str
+    ) -> subprocess.CompletedProcess[bytes]:
         done = subprocess.run(
             ["git", "--literal-pathspecs", *args],
-            cwd=self.at, env=self._env, check=False, capture_output=True,
+            cwd=self.at, env=self._env | env, check=False, capture_output=True,
         )  # fmt: skip
         assert not check or done.returncode == 0, (args, done.stderr)
         return done
@@ -79,17 +82,37 @@ class Repository:
         self.git("config", "user.name", "Ada")
         self.git("config", "user.email", "ada@example.com")
 
+    def nested(self) -> Path:
+        """Another repository, to be moved to where it is wanted: the same one in both."""
+        at = self.at / ".git/nested"
+        shutil.rmtree(at, ignore_errors=True)
+        who = {
+            f"GIT_{one}_{of}": is_it
+            for one in ("AUTHOR", "COMMITTER")
+            for of, is_it in (
+                ("NAME", "Ada"), ("EMAIL", "ada@example.com"), ("DATE", "2020-01-01T00:00:00Z"),
+            )
+        }  # fmt: skip
+        self.git("init", "-q", str(at))
+        self.git("-C", str(at), "commit", "-q", "--allow-empty", "-m", "theirs", **who)
+        (at / "x").write_text("theirs\n")
+        return at
+
     def copied(self, to: Path) -> Repository:
         shutil.rmtree(to, ignore_errors=True)
         shutil.copytree(self.at, to, symlinks=True)
         return Repository(to, self._env)
 
     def files(self) -> Tree:
-        """Every file there, by its path: its kind and what it holds."""
+        """Every file there, by its path: its kind and what it holds; and the repositories."""
         found: Tree = {}
         for base, names, files in os.walk(self.at):
             if ".git" in names:
                 names.remove(".git")
+                if Path(base) != self.at:
+                    at = Path(base).relative_to(self.at)
+                    head = self.git("-C", str(at), "rev-parse", "HEAD", check=False)
+                    found[f"{at}/.git"] = "repository", head.stdout
             for at in (Path(base) / name for name in [*files, *names]):
                 if at.is_symlink():
                     held = "link", str(at.readlink()).encode()
@@ -153,6 +176,12 @@ class Repository:
         # Git loses what stands in the way of a file it puts back, which nobody may have named.
         if any(self.is_in_the_way(one, named) for one in paths):
             return False
+        if self.replaces(paths) and any(
+            not self.may_go(one, named)
+            for one in self.files()
+            if beneath(one, self.replaces(paths))
+        ):
+            return False
         for path in paths:
             if self.git("ls-files", "--", path).stdout:
                 back = self.git("checkout", "-q", "--", path, check=False)
@@ -160,9 +189,50 @@ class Repository:
                     return False
             if self.git("clean", "-fdq", "--", path, check=False).returncode:
                 return False
-        return True
+        # It says so of a repository that it lets be.
+        left = self.git("ls-files", "-o", "--exclude-standard", "-z", "--", *paths)
+        return b"/\0" not in left.stdout
 
-    def is_in_the_way(self, path: str, named: list[str]) -> bool:
+    def replaces(self, paths: Names) -> list[str]:
+        """The files of the index beneath these paths where a directory is now."""
+        said = self.git("ls-files", "-s", "-z", "--", *paths, check=False).stdout
+        entries = (one.partition("\t") for one in said.decode().split("\0")[:-1])
+        return [
+            path
+            for entry, _, path in entries
+            if not entry.startswith("160000")
+            and (self.at / path).is_dir()
+            and not (self.at / path).is_symlink()
+        ]
+
+    def may_go(self, path: str, named: Names) -> bool:
+        """Whether a discard of what is named may take a file there is, or change it.
+
+        What is tracked it puts back. What is new goes where it is named, or a directory it is in
+        is, which the name of a file that was there before is not; what is ignored goes only from
+        where such a file was, where it is named in there; and a repository never goes.
+        """
+        index = self.index()
+        if path in index:
+            return beneath(path, named)
+        within = [str(one) for one in Path(path).parents][:-1]
+        if path.endswith("/.git") or any(
+            (self.at / one / ".git").exists() for one in within
+        ):
+            return False
+        covers = [
+            one.rstrip("/")
+            for one in named
+            if beneath(path, [one]) and (one == path or one.rstrip("/") not in index)
+        ]
+        ignores = self.git("check-ignore", "-q", "--no-index", "--", path, check=False)
+        if ignores.returncode == 0:
+            return any(
+                one != to and beneath(one, [to]) for one in covers for to in index
+            )
+        return bool(covers)
+
+    def is_in_the_way(self, path: str, named: Names) -> bool:
         """Whether something nobody named is where a directory above a path is to be."""
         for above in list(Path(path).parents)[:-1]:
             at = self.at / above
@@ -171,7 +241,8 @@ class Repository:
         return False
 
 
-def beneath(path: str, names: tuple[str, ...] | list[str]) -> bool:
+def beneath(path: str, names: Names) -> bool:
+    names = [one.rstrip("/") for one in names]
     return any(path == one or path.startswith(one + "/") for one in names)
 
 
@@ -211,7 +282,12 @@ class Panel:
     def edits(self) -> Callable[[Repository], object]:
         """Something done to a file, wherever it may be done."""
         chance, name = self.chance, self.chance.choice(self._names)
-        there = [one for one in self.ours.files() if one != KEEPS]
+        # What makes a repository is let be: one that is broken git asks nothing of.
+        there = [
+            one
+            for one in self.ours.files()
+            if one != KEEPS and not one.endswith("/.git")
+        ]
         if there and chance.random() < 0.6:
             name = chance.choice(there)
         text, how = chance.choice(TEXTS), chance.random()
@@ -239,6 +315,7 @@ class Panel:
                     with at.open("ab") as more:
                         more.write(b"more\n")
                 else:
+                    nested = one.nested() if how < 0.55 else None
                     # A file in the way of a directory, or the other way round, goes.
                     for above in list(at.relative_to(one.at).parents)[:-1]:
                         if (one.at / above).is_symlink() or (one.at / above).is_file():
@@ -247,7 +324,10 @@ class Panel:
                         shutil.rmtree(at)
                     at.unlink(missing_ok=True)
                     at.parent.mkdir(parents=True, exist_ok=True)
-                    at.write_bytes(text)
+                    if nested:
+                        nested.rename(at)
+                    else:
+                        at.write_bytes(text)
             except OSError as why:
                 return why.errno
             return None
@@ -314,6 +394,8 @@ class Panel:
         """One request, by itself."""
         request = self.requests()
         files, index = self.ours.files(), self.ours.index()
+        named = request["paths"] if request["does"] == "discard" else []
+        kept = [one for one in files if not named or not self.ours.may_go(one, named)]
         why = self._sends(self.chance.randrange(2), request)()
         did = self.plain.does(request)
         assert did == (why is None), (
@@ -321,12 +403,7 @@ class Panel:
         )
         self._same("as git leaves it", self.plain)
         now, paths = self.ours.files(), request.get("paths", [])
-        named = paths if request["does"] == "discard" else []
-        lost = [
-            one
-            for one in files
-            if now.get(one) != files[one] and not beneath(one, named)
-        ]
+        lost = [one for one in kept if now.get(one) != files[one]]
         assert not lost, f"nobody named {lost}"
         if request["does"] != "commit":
             staged = self.ours.index()
@@ -459,6 +536,10 @@ class Panel:
             if file["state"] == "conflict":
                 continue
             path, there = file["path"], self.ours.files()
+            tracked = self.ours.git("ls-files", "-s", "--", path).stdout
+            before = self.ours.git("ls-tree", "HEAD", "--", path, check=False).stdout
+            if path.endswith("/") or b"160000" in tracked + before:
+                continue  # a repository, which has no lines
             blobs = [
                 self.ours.git("cat-file", "blob", f"{of}{name}", check=False)
                 for of, name in (("HEAD:", file.get("orig", path)), (":", path))
