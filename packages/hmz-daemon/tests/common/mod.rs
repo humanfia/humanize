@@ -140,12 +140,17 @@ impl IsolatedEnv {
     }
 
     /// Starts the daemon as [`IsolatedEnv::cmd`] would, but for what a test sets on it.
-    pub fn spawns(&self, mut command: Command) -> DaemonGuard {
+    pub fn spawns(&self, command: Command) -> DaemonGuard {
+        self.spawn_logging(command, Stdio::piped())
+    }
+
+    /// As [`Self::spawns`], with its log going where it is said.
+    pub fn spawn_logging(&self, mut command: Command, log: Stdio) -> DaemonGuard {
         self.learned();
         let child = command
             .arg("run")
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(log)
             .spawn()
             .unwrap();
         let mut daemon = DaemonGuard(child);

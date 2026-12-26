@@ -18,8 +18,7 @@ use crate::seam::Failure;
 use crate::seam::flow::{Engine, Launch};
 use crate::seam::money::Usage;
 use crate::seam::run::{
-    ChatSpec, Chatting, Derived, EpicSpec, HeldEnv, Outcome, Outworlder, Person, Running, Runs,
-    Told, apart,
+    ChatSpec, Chatting, EpicSpec, HeldEnv, Outcome, Outworlder, Person, Running, Runs, Told, apart,
 };
 use crate::session::lock;
 
@@ -34,8 +33,8 @@ pub struct Acting {
     at: Mutex<Option<PathBuf>>,
     /// `run`, `stop` and `force`, as each was asked of it.
     pub asked: Mutex<Vec<&'static str>>,
-    /// The environments it holds, and how each came to be.
-    pub held: Mutex<Vec<(HeldEnv, Derived)>>,
+    /// The environments it holds.
+    pub held: Mutex<Vec<HeldEnv>>,
 }
 
 impl Acting {
@@ -83,12 +82,7 @@ impl Running for Acting {
         lock(&self.at).clone()
     }
     fn envs(&self) -> Vec<HeldEnv> {
-        lock(&self.held).iter().map(|one| one.0.clone()).collect()
-    }
-    fn derived(&self, held: &HeldEnv) -> Derived {
-        let all = lock(&self.held);
-        let found = all.iter().find(|one| one.0.id == held.id);
-        found.map(|one| one.1.clone()).unwrap_or_default()
+        lock(&self.held).clone()
     }
 
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {

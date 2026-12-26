@@ -228,19 +228,25 @@ async fn req_daemon_019_a_start_is_said_until_it_is_settled() {
 /// naming the one it is of by its place among them all.
 #[tokio::test(start_paused = true)]
 async fn req_daemon_019_every_call_going_is_said() {
-    let call = |id: &str, parent: Option<&str>, since: f64| LiveCall {
-        id: id.to_owned(),
-        parent: parent.map(ToOwned::to_owned),
-        canonical: format!("local/{id}"),
-        name: id.to_owned(),
+    // Of a run that keeps no journal, every call is told as 0.
+    let call = |number: u64, id: u64, parent: Option<u64>, since: f64| LiveCall {
+        number,
+        id,
+        parent,
+        canonical: format!("local/{number}"),
+        name: number.to_string(),
         depth: u32::from(parent.is_some()),
         since,
         ..LiveCall::default()
     };
     let (one, two) = (flow("attempt-1", false), flow("attempt-2", false));
     let now = mono();
-    *lock(&one.calls) = vec![call("a", None, now), call("b", Some("a"), now)];
-    *lock(&two.calls) = vec![call("c", None, now), call("d", Some("c"), now)];
+    *lock(&one.calls) = vec![call(1, 0, None, now), call(2, 0, Some(1), now)];
+    *lock(&two.calls) = vec![
+        call(1, 4, None, now),
+        call(2, 5, Some(1), now),
+        call(3, 6, Some(2), now),
+    ];
     let held = held("", [one.clone(), two.clone()]);
     let (client, told) = held.attach(None);
     held.starts(&client, "attempt-1").await;
@@ -258,20 +264,19 @@ async fn req_daemon_019_every_call_going_is_said() {
     held.starts(&client, "attempt-2").await;
 
     let status = held.host.status();
-    let parents: Vec<&Value> = status["calls"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|one| &one["parent"])
-        .collect();
-    assert_eq!(parents, [&Value::Null, &json!(0), &Value::Null, &json!(2)]);
+    let each = |name: &str| {
+        let calls = status["calls"].as_array().unwrap().iter();
+        calls.map(|one| one[name].clone()).collect::<Value>()
+    };
+    assert_eq!(each("parent"), json!([null, 0, null, 2, 3]));
+    assert_eq!(each("id"), json!([0, 0, 4, 5, 6]));
     assert_eq!(
         status["flows"],
-        json!(["local/a", "local/b", "local/c", "local/d"])
+        json!(["local/1", "local/2", "local/1", "local/2", "local/3"])
     );
     tokio::time::sleep(TICK * 2).await;
     let calls = of(&told, "calls").pop().unwrap();
-    assert_eq!(calls["calls"].as_array().unwrap().len(), 4);
+    assert_eq!(calls["calls"].as_array().unwrap().len(), 5);
     assert_eq!(calls["calls"][0]["since"], json!(now));
 
     one.ends.notify_one();

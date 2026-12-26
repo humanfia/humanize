@@ -29,14 +29,14 @@ const PATIENCE: Duration = Duration::from_secs(20);
 /// A run that does nothing but hold its environments.
 #[derive(Default)]
 pub struct Doing {
-    held: Mutex<Vec<(HeldEnv, Derived, Arc<Machine>)>>,
+    held: Mutex<Vec<(HeldEnv, Arc<Machine>)>>,
     told: Mutex<Option<Arc<dyn Told>>>,
     ended: CancellationToken,
 }
 
 impl Doing {
     pub fn machine(&self, n: usize) -> Arc<Machine> {
-        self.held.lock().unwrap()[n].2.clone()
+        self.held.lock().unwrap()[n].1.clone()
     }
 
     pub fn holds(&self, role: &str, chain: &str, parent: Option<&str>, machine: Machine) {
@@ -46,13 +46,13 @@ impl Doing {
             id: format!("e{}", held.len()),
             role: role.to_owned(),
             driver: machine.clone(),
+            derived: Derived {
+                chain: chain.to_owned(),
+                parent: parent.map(str::to_owned),
+                declared: ["GitEnvMixin".to_owned()].into(),
+            },
         };
-        let derived = Derived {
-            chain: chain.to_owned(),
-            parent: parent.map(str::to_owned),
-            declared: ["GitEnvMixin".to_owned()].into(),
-        };
-        held.push((env, derived, machine));
+        held.push((env, machine));
         drop(held);
         self.changed();
     }
@@ -131,11 +131,6 @@ impl Running for Doing {
     fn envs(&self) -> Vec<HeldEnv> {
         let held = self.held.lock().unwrap();
         held.iter().map(|one| one.0.clone()).collect()
-    }
-    fn derived(&self, held: &HeldEnv) -> Derived {
-        let all = self.held.lock().unwrap();
-        let found = all.iter().find(|one| one.0.id == held.id);
-        found.map(|one| one.1.clone()).unwrap_or_default()
     }
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
         told.changed();

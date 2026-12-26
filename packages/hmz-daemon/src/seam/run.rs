@@ -49,9 +49,12 @@ pub fn mono() -> f64 {
 /// One flow call going, as a snapshot of a run lists it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LiveCall {
-    pub id: String,
-    /// The `id` of the call it was made in, or None for the run's own.
-    pub parent: Option<String>,
+    /// Which call of its run it is.
+    pub number: u64,
+    /// What the run's journal knows it by, or 0 where the run keeps none.
+    pub id: u64,
+    /// The `number` of the call it was made in, or None for the run's own.
+    pub parent: Option<u64>,
     /// The flow's canonical ref, and its name.
     pub canonical: String,
     pub name: String,
@@ -69,6 +72,7 @@ pub struct HeldEnv {
     /// The role it was given as, or "".
     pub role: String,
     pub driver: Arc<dyn EnvDriver>,
+    pub derived: Derived,
 }
 
 /// How an environment a run holds came to be, as a frontend's panels label it.
@@ -106,10 +110,6 @@ pub trait Running: Send + Sync {
     /// The environments it holds, the oldest first: two roles of one driver each of its own.
     /// It answers them as they last stood until `run` returns.
     fn envs(&self) -> Vec<HeldEnv>;
-    /// How one of them came to be.
-    fn derived(&self, _held: &HeldEnv) -> Derived {
-        Derived::default()
-    }
     /// The flow calls going, the oldest first.
     fn calls(&self) -> Vec<LiveCall> {
         Vec::new()

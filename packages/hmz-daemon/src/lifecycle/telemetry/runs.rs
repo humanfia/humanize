@@ -18,7 +18,7 @@ use crate::seam::agent::{AgentSession, Opened, Said, Watch};
 use crate::seam::flow::{Engine, Launch};
 use crate::seam::money::Usage;
 use crate::seam::run::{
-    Ask, Checks, Derived, Face, HeldEnv, LiveCall, Outcome, Outworlder, Running, Told, mono,
+    Ask, Checks, Face, HeldEnv, LiveCall, Outcome, Outworlder, Running, Told, mono,
 };
 use crate::session::lock;
 
@@ -70,9 +70,7 @@ fn said(all: &[Arc<Run>]) -> Value {
     let now = mono();
     let running = calls.iter().flat_map(|calls| {
         calls.iter().map(move |one| {
-            let above = calls
-                .iter()
-                .find(|other| one.parent.as_ref() == Some(&other.id));
+            let above = calls.iter().find(|other| one.parent == Some(other.number));
             json!({
                 "flow": one.canonical, "deep": one.depth,
                 "under": above.map_or("", |above| &above.canonical),
@@ -285,9 +283,6 @@ impl Running for Reported {
     }
     fn envs(&self) -> Vec<HeldEnv> {
         self.running.envs()
-    }
-    fn derived(&self, held: &HeldEnv) -> Derived {
-        self.running.derived(held)
     }
     fn calls(&self) -> Vec<LiveCall> {
         self.running.calls()

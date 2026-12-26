@@ -26,6 +26,26 @@ pub fn none_is_left(bench: &Bench) {
     assert!(is_none_left(bench), "no socket is left");
 }
 
+/// Records are read, and compared, as text: an agent's keys come as they always have.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_is_recorded_with_its_name_last() {
+    let flow = json!({"agents": [agent("worker", json!(null))]});
+    let mut bench = Bench::with(flow, FakeAgent::new("Fake1", []));
+    bench.records = Some(Arc::new(Making(bench.places())));
+    let running = bench.loads().await.unwrap();
+    let ran = bench.drives(running.clone(), Wire::default(), |_| async {
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+    let began = said(&running.at().unwrap(), "began");
+    let agent = began["agents"][0].as_object().unwrap();
+    let keys: Vec<&str> = agent.keys().map(String::as_str).collect();
+    assert_eq!(
+        keys,
+        ["agent", "backend", "model", "effort", "provider", "name"]
+    );
+}
+
 /// REQ-DAEMON-014: a worker that cannot be started, or ends before its first call.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_that_never_takes_a_call_aborts_the_start() {

@@ -12,6 +12,7 @@ use super::runs::{Driven, Run, Starting};
 use super::{Done, Host, No, State, members};
 use crate::aichan::role;
 use crate::chat::{self, FOLDED, Kind, RESERVED};
+use crate::lifecycle::logs;
 use crate::seam::run::{ChatChange, ChatSpec, Chatting, mono};
 use crate::session::lock;
 
@@ -187,7 +188,9 @@ impl Host {
             // Once the start is taken, so that one refused leaves the agent there was.
             let kept = chat::remember(&self.places, at.as_ref(), &checked.agent);
             if let Err(why) = kept {
-                eprintln!("hmz-daemon: the agent of {at} cannot be remembered: {why}");
+                logs(format_args!(
+                    "the agent of {at} cannot be remembered: {why}"
+                ));
             }
         }
         answer.insert("slot".into(), json!(slot));

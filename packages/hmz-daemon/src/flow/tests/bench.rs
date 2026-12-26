@@ -10,7 +10,7 @@ use tempfile::TempDir;
 
 use super::doubles::{Envs, Installed, Kept, Opens};
 pub use super::wire::{Said, Wire};
-use crate::flow::Epics;
+use crate::flow::{Epics, Workers};
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::agent::Opening;
@@ -47,6 +47,7 @@ pub struct Bench {
     pub told: Arc<Heard>,
     pub launch: Launch,
     pub controller: Option<Arc<dyn Controller>>,
+    pub workers: Arc<Workers>,
     /// Where its record is made instead of in `kept`.
     pub records: Option<Arc<dyn Records>>,
 }
@@ -154,6 +155,7 @@ impl Bench {
             told: Arc::default(),
             launch,
             controller: None,
+            workers: Arc::default(),
             records: None,
             home,
         }
@@ -199,6 +201,7 @@ impl Bench {
             },
             flows: self.installed.clone(),
             controller: self.controller.clone(),
+            workers: self.workers.clone(),
         }
     }
 
