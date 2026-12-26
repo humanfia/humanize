@@ -34,7 +34,9 @@ def collected(params: dict) -> list[dict]:
 
     def wanted(one: dict) -> bool:
         over = held.get(one.get("parent"))
-        return one["key"].startswith(tuple(named)) or over is not None and wanted(over)
+        return one["key"].startswith(tuple(named)) or (
+            over is not None and wanted(over)
+        )
 
     found = [held[key] for key in sorted(held) if named is None or wanted(held[key])]
     for one in found:

@@ -1,0 +1,399 @@
+use std::time::Instant;
+
+use async_trait::async_trait;
+use proptest::prelude::*;
+
+use super::*;
+
+/// A clock that stands where it is put, in milliseconds since the epoch.
+struct Stood(Mutex<u64>);
+
+#[async_trait]
+impl Clock for Stood {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+    fn wall(&self) -> SystemTime {
+        SystemTime::UNIX_EPOCH + Duration::from_millis(*lock(&self.0))
+    }
+    async fn sleep(&self, _lasting: Duration) {}
+}
+
+/// When every test begins, in epoch seconds.
+const BEGAN: f64 = 1_000.0;
+
+struct Watched {
+    clock: Arc<Stood>,
+    notices: Notices,
+}
+
+impl Watched {
+    fn new() -> Self {
+        let clock = Arc::new(Stood(Mutex::new(1_000_000)));
+        let notices = Notices::by(clock.clone());
+        Self { clock, notices }
+    }
+
+    /// One that looked first at `status`.
+    fn at(status: &Value) -> Self {
+        let made = Self::new();
+        assert!(made.looks(status).is_empty());
+        made
+    }
+
+    fn looks(&self, status: &Value) -> Vec<Value> {
+        self.at_slot("", status)
+    }
+
+    fn at_slot(&self, slot: &str, status: &Value) -> Vec<Value> {
+        *lock(&self.clock.0) += 2_000;
+        let key = ("/w".to_owned(), slot.to_owned());
+        self.notices.look(vec![(key, status.clone())])
+    }
+
+    fn kinds(&self, status: &Value) -> Vec<String> {
+        let made = self.looks(status);
+        made.iter().map(|one| text(one, "kind")).collect()
+    }
+}
+
+fn stands(pending: Value, ended: Value) -> Value {
+    json!({
+        "state": "running", "flow": "ralph", "epic": "e1", "task": "fix it",
+        "pending": pending, "ended": ended,
+    })
+}
+
+fn over(how: &str, at: f64, why: &str) -> Value {
+    json!({"how": how, "why": why, "epic": "e1", "at": at, "flow": "ralph", "task": "t"})
+}
+
+fn asked(question: &str, mode: &str) -> Value {
+    json!({"question": question, "role": "outworlder", "text": "which?", "mode": mode})
+}
+
+fn idle() -> Value {
+    stands(json!([]), Value::Null)
+}
+
+/// A status, with some members said anew.
+fn with(mut status: Value, more: Value) -> Value {
+    for (name, one) in more.as_object().unwrap() {
+        status[name] = one.clone();
+    }
+    status
+}
+
+/// A chat standing at a turn, waiting for its next line where `listening` names the question.
+fn chat(turn: &str, listening: Option<&str>) -> Value {
+    let pending: Vec<Value> = listening.iter().map(|one| asked(one, "listen")).collect();
+    with(
+        stands(json!(pending), Value::Null),
+        json!({"epic_kind": "chat", "flow": "", "epic": "", "chat": "c1", "turn": turn}),
+    )
+}
+
+#[test]
+fn what_stood_at_the_start_is_no_news() {
+    let status = stands(json!([asked("q1", "ask")]), over("done", BEGAN, ""));
+    let watched = Watched::at(&status);
+    assert!(watched.looks(&status).is_empty());
+    assert!(watched.notices.since(0).is_empty());
+    assert_eq!(*watched.notices.last().borrow(), 0);
+}
+
+#[test]
+fn an_epic_ending_is_told_by_how_it_did() {
+    for (how, kind) in [
+        ("done", "done"),
+        ("stopped", "stopped"),
+        ("failed", "failed"),
+        ("crashed", "failed"),
+        ("budget", "failed"),
+        ("refused", "failed"),
+    ] {
+        let watched = Watched::at(&idle());
+        let status = stands(json!([]), over(how, 5_000.0, "because"));
+        let made = watched.looks(&status);
+        assert_eq!(
+            made,
+            [json!({
+                "id": 1_004_000, "kind": kind, "workspace": "/w", "slot": "", "epic": "e1",
+                "chat": "", "flow": "ralph", "task": "t", "role": "", "text": "because",
+                "at": 5_000.0,
+            })]
+        );
+        assert_eq!(*watched.notices.last().borrow(), 1_004_000);
+        assert!(watched.looks(&status).is_empty());
+    }
+}
+
+#[test]
+fn another_epic_ending_after_is_another_notice() {
+    let watched = Watched::at(&stands(json!([]), over("done", BEGAN, "")));
+    let status = stands(json!([]), over("failed", 5_000.0, ""));
+    assert_eq!(watched.kinds(&status), ["failed"]);
+}
+
+#[test]
+fn a_question_is_asked_and_a_flow_waiting_is_listening() {
+    let watched = Watched::at(&stands(json!([asked("q1", "ask")]), Value::Null));
+    let each = [("q1", "ask"), ("q2", "ask"), ("q3", "listen"), ("q4", "x")];
+    let pending = json!(each.map(|(one, mode)| asked(one, mode)));
+    let made = watched.looks(&stands(pending, Value::Null));
+    let kinds: Vec<_> = made
+        .iter()
+        .map(|one| one["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["asked", "listening"]);
+    assert_eq!(
+        made[0],
+        json!({
+            "id": 1_004_000, "kind": "asked", "workspace": "/w", "slot": "", "epic": "e1",
+            "chat": "", "flow": "ralph", "task": "fix it", "role": "outworlder",
+            "text": "which?", "at": 1_004.0,
+        })
+    );
+}
+
+#[test]
+fn each_turn_of_a_chat_done_is_told() {
+    let watched = Watched::at(&chat("running", None));
+    let first = watched.looks(&chat("done", Some("q1")));
+    assert_eq!(first.len(), 1);
+    let said = ["kind", "flow", "chat", "epic", "text"].map(|one| text(&first[0], one));
+    assert_eq!(said, ["done", "chat", "c1", "", "which?"]);
+    assert!(watched.looks(&chat("running", None)).is_empty());
+    // What the agent asks in the middle of a turn is asked, and is not the turn done.
+    let asking = with(
+        chat("running", None),
+        json!({"pending": [asked("q2", "ask")]}),
+    );
+    assert_eq!(watched.kinds(&asking), ["asked"]);
+    assert_eq!(watched.kinds(&chat("done", Some("q3"))), ["done"]);
+}
+
+#[test]
+fn a_chat_waiting_again_with_no_turn_taken_is_no_news() {
+    let watched = Watched::at(&chat("running", None));
+    assert_eq!(watched.kinds(&chat("done", Some("q1"))), ["done"]);
+    for listening in [None, Some("q2"), Some("q3")] {
+        assert!(watched.looks(&chat("done", listening)).is_empty());
+    }
+    watched.looks(&chat("running", None));
+    assert_eq!(watched.kinds(&chat("done", Some("q4"))), ["done"]);
+}
+
+fn spent(output: u64, duration: &str) -> Value {
+    json!({"usage": {"cost": 0.0, "output_tokens": output, "duration": duration}})
+}
+
+#[test]
+fn a_turn_taken_between_two_looks_is_told_by_what_it_spent() {
+    let unspent = with(chat("done", Some("q1")), spent(0, "PT0S"));
+    let watched = Watched::at(&unspent);
+    let next = with(chat("done", Some("q2")), spent(7, "PT1S"));
+    assert_eq!(watched.kinds(&next), ["done"]);
+    let next = with(chat("done", Some("q3")), spent(7, "PT1S"));
+    assert!(watched.looks(&next).is_empty());
+}
+
+#[test]
+fn a_chat_another_host_carries_on_is_no_news_until_it_takes_a_turn() {
+    let host = |pid: u64, question: &str, spent: Value| {
+        let status = with(chat("done", Some(question)), spent);
+        with(status, json!({"pid": pid, "started": pid}))
+    };
+    let watched = Watched::at(&host(1, "q1", spent(7, "PT1S")));
+    assert!(watched.looks(&host(2, "q1", spent(0, "PT0S"))).is_empty());
+    assert_eq!(watched.kinds(&host(2, "q2", spent(7, "PT1S"))), ["done"]);
+    assert_eq!(watched.kinds(&host(3, "q1", spent(7, "PT1S"))), ["done"]);
+}
+
+#[test]
+fn a_flow_named_chat_listens_and_stops_as_a_flow() {
+    let named = json!({"epic_kind": "flow", "flow": "chat"});
+    let watched = Watched::at(&with(idle(), named.clone()));
+    let status = stands(json!([asked("q1", "listen")]), over("stopped", 5_000.0, ""));
+    assert_eq!(
+        watched.kinds(&with(status, named)),
+        ["stopped", "listening"]
+    );
+}
+
+#[test]
+fn a_chat_ending_is_news_only_where_it_failed_or_ended_a_turn() {
+    for (turn, how, kinds) in [
+        ("done", "stopped", &[][..]),
+        ("running", "stopped", &["done"]),
+        ("done", "done", &[]),
+        ("running", "done", &["done"]),
+        ("done", "failed", &["failed"]),
+        ("running", "crashed", &["failed"]),
+    ] {
+        let watched = Watched::at(&chat(turn, None));
+        let named = json!({"flow": "", "epic": "", "chat": "c1"});
+        let ended = with(over(how, 5_000.0, ""), named);
+        let made = watched.looks(&with(chat("done", None), json!({"ended": ended})));
+        let said: Vec<_> = made
+            .iter()
+            .map(|one| one["kind"].as_str().unwrap())
+            .collect();
+        assert_eq!(said, kinds, "{turn} {how}");
+        assert!(
+            made.iter()
+                .all(|one| one["chat"] == "c1" && one["epic"] == "")
+        );
+    }
+}
+
+#[test]
+fn a_host_first_seen_later_is_news_but_for_what_ended_before_the_start() {
+    let watched = Watched::at(&idle());
+    let old = stands(json!([]), over("done", 1.0, ""));
+    assert!(watched.at_slot("exec:1", &old).is_empty());
+    let new = stands(json!([]), over("done", 5_000.0, ""));
+    assert_eq!(watched.at_slot("exec:2", &new)[0]["slot"], "exec:2");
+}
+
+#[test]
+fn a_crash_is_told_by_the_last_line_of_why() {
+    let watched = Watched::at(&idle());
+    let why = "Traceback:\n  here\nValueError: no\n";
+    let made = watched.looks(&stands(json!([]), over("crashed", 5_000.0, why)));
+    assert_eq!(made[0]["text"], "ValueError: no");
+}
+
+#[test]
+fn another_host_asking_a_question_of_the_same_id_is_news() {
+    let host = |pid: u64| {
+        let status = stands(json!([asked("q1", "ask")]), Value::Null);
+        with(status, json!({"pid": pid, "started": pid}))
+    };
+    let watched = Watched::at(&host(1));
+    assert!(watched.looks(&host(1)).is_empty());
+    assert_eq!(watched.kinds(&host(2)), ["asked"]);
+}
+
+#[test]
+fn a_host_that_would_not_answer_is_not_taken_for_one_that_went() {
+    let watched = Watched::at(&idle());
+    let ended = stands(json!([]), over("done", 5_000.0, ""));
+    assert_eq!(watched.kinds(&ended), ["done"]);
+    let silent = json!({"attached": 0, "flows": [], "calls": []});
+    assert!(watched.looks(&silent).is_empty());
+    assert!(watched.looks(&ended).is_empty());
+}
+
+/// REQ-DAEMON-039: a host of the daemon before, back or answering only after the first look, is
+/// told of from there on, and of what ended since.
+#[test]
+fn a_host_left_running_is_no_news_whenever_it_comes_back() {
+    // The first look is at 1002.
+    let old = |status: Value| with(status, json!({"pid": 1, "started": 900.0}));
+    let open = old(stands(json!([asked("q1", "ask")]), over("done", 950.0, "")));
+    let watched = Watched::at(&json!({"attached": 0}));
+    assert!(watched.looks(&open).is_empty());
+    let more = json!([asked("q1", "ask"), asked("q2", "ask")]);
+    assert_eq!(watched.kinds(&old(stands(more, Value::Null))), ["asked"]);
+
+    let watched = Watched::at(&json!({"attached": 0}));
+    let since = old(stands(json!([]), over("done", 1_003.0, "")));
+    assert_eq!(watched.kinds(&since), ["done"]);
+    // One started since is news, whenever it is first seen.
+    let new = with(open, json!({"started": 1_003.0}));
+    assert_eq!(watched.at_slot("exec:1", &new).len(), 1);
+}
+
+#[test]
+fn a_host_that_went_is_looked_at_before_the_one_in_its_place() {
+    let key = || ("/w".to_owned(), String::new());
+    let host = |pid: u64, state: &str| (key(), json!({"pid": pid, "started": pid, "is": state}));
+    let gone = || vec![host(1, "went")];
+    assert_eq!(
+        both(gone(), vec![host(2, "up")]),
+        [host(1, "went"), host(2, "up")]
+    );
+    assert_eq!(both(gone(), vec![host(1, "up")]), gone());
+
+    // The epic it ended was told of as it stood: it is not told again, nor a question twice.
+    let watched = Watched::at(&idle());
+    let ended = with(
+        stands(json!([]), over("done", 5_000.0, "")),
+        json!({"pid": 1, "started": 1}),
+    );
+    assert_eq!(watched.kinds(&ended), ["done"]);
+    let next = with(
+        stands(json!([asked("q1", "ask")]), Value::Null),
+        json!({"pid": 2, "started": 2_000.0}),
+    );
+    let made = watched
+        .notices
+        .look(vec![(key(), ended), (key(), next.clone())]);
+    assert_eq!(made.len(), 1);
+    assert!(watched.looks(&next).is_empty());
+}
+
+#[test]
+fn the_latest_two_hundred_are_kept_and_read_after_an_id() {
+    let watched = Watched::at(&idle());
+    let mut made = Vec::new();
+    for one in 0..205 {
+        let pending = json!([asked(&format!("q{one}"), "ask")]);
+        made.extend(watched.looks(&stands(pending, Value::Null)));
+    }
+    assert_eq!(watched.notices.since(0), made[5..]);
+    assert_eq!(
+        watched.notices.since(made[203]["id"].as_i64().unwrap()),
+        made[204..]
+    );
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(200))]
+
+    /// REQ-DAEMON-039: whatever the clock does, an id is higher than every one before it.
+    #[test]
+    fn ids_only_grow(looks in prop::collection::vec((0u64..3_000_000, 0usize..5), 1..40)) {
+        let watched = Watched::at(&idle());
+        let (mut last, mut asking) = (0, 0);
+        for (now, many) in looks {
+            *lock(&watched.clock.0) = now;
+            let pending: Vec<Value> = (0..many)
+                .map(|_| { asking += 1; asked(&format!("q{asking}"), "ask") })
+                .collect();
+            let made = watched.looks(&stands(json!(pending), Value::Null));
+            prop_assert_eq!(made.len(), many);
+            for one in &made {
+                let id = one["id"].as_i64().unwrap();
+                prop_assert!(id > last);
+                last = id;
+            }
+            prop_assert_eq!(*watched.notices.last().borrow(), last);
+        }
+    }
+}
+
+#[test]
+fn every_kind_is_wanted_where_the_settings_do_not_say() {
+    let all = json!({
+        "kinds": {
+            "done": true, "failed": true, "stopped": true, "asked": true, "listening": true,
+        },
+        "system": true,
+    });
+    for held in [
+        json!({}),
+        json!({"notifications": 3}),
+        json!({"notifications": {"kinds": []}}),
+    ] {
+        assert_eq!(preferences(&held), all);
+    }
+    let said = json!({"notifications": {"kinds": {"done": false, "asked": 0}, "system": false}});
+    let read = preferences(&said);
+    assert_eq!(
+        (&read["kinds"]["done"], &read["kinds"]["asked"]),
+        (&json!(false), &json!(true))
+    );
+    assert_eq!(read["system"], false);
+}

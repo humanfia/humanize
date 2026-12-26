@@ -1,6 +1,7 @@
 //! The traces and timelines of the epics of this machine, as clients ask for them.
 
 use std::collections::VecDeque;
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -16,7 +17,7 @@ use super::record::{self, Ran};
 use super::timeline::Timeline;
 use super::{chrome, profile, timeline, when};
 use crate::api::{DaemonApp, Part};
-use crate::places::{Places, atomic_write};
+use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
 use crate::session::lock;
@@ -180,10 +181,21 @@ impl Runs {
     /// Writes a trace where the epic keeps it.
     pub fn keeps(traced: &Traced) -> Result<(), RpcError> {
         let Some(at) = &traced.at else { return Ok(()) };
+        // Written whole or not at all, and read by whom the umask lets.
+        let part = format!(".{}.hmz-tmp", uuid::Uuid::new_v4().simple());
+        let part = at.with_file_name(part);
         let dir = at.parent().expect("a directory of its epic's");
-        let kept = std::fs::create_dir_all(dir).map_err(Into::into);
-        let kept = kept.and_then(|()| atomic_write(at, traced.text.as_bytes(), 0o644));
-        kept.map_err(|why: anyhow::Error| RpcError::internal(why.to_string()))
+        let kept = std::fs::create_dir_all(dir)
+            .and_then(|()| std::fs::File::create_new(&part))
+            .and_then(|mut to| {
+                to.write_all(traced.text.as_bytes())?;
+                to.sync_all()
+            })
+            .and_then(|()| std::fs::rename(&part, at));
+        kept.map_err(|why| {
+            let _ = std::fs::remove_file(&part);
+            RpcError::internal(format!("{}: {why}", at.display()))
+        })
     }
 
     /// An epic's timeline, laid out again for one that goes on.

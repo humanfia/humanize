@@ -1,0 +1,104 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "notices.list",
+   "params": {},
+   "result": {
+    "last": 0,
+    "notices": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "notices.list",
+   "params": {
+    "after": 7
+   },
+   "result": {
+    "last": 0,
+    "notices": []
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Say after as a whole number."
+   },
+   "method": "notices.list",
+   "params": {
+    "after": -1
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "notices.list takes after as integer."
+   },
+   "method": "notices.list",
+   "params": {
+    "after": "soon"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Say after as a whole number."
+   },
+   "method": "notices.subscribe",
+   "params": {
+    "after": -1
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 410,
+    "message": "There is no subscription nobody."
+   },
+   "method": "notices.unsubscribe",
+   "params": {
+    "sub": "nobody"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "notices.unsubscribe needs sub."
+   },
+   "method": "notices.unsubscribe",
+   "params": {},
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o664",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

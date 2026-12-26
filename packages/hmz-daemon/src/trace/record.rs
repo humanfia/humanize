@@ -195,8 +195,7 @@ fn opened(said: &Event, record: &str, imported: bool) -> Option<Opened> {
         "agent", "backend", "provider", "session", "name", "where", "parent", "harness",
     ];
     let written = |name: &&str| said.get(*name).is_none_or(Value::is_string);
-    if !is(said, "opened") || !said.get("at")?.is_string() || !TEXT.iter().all(|one| written(&one))
-    {
+    if !is(said, "opened") || !said.get("at")?.is_string() || !TEXT.iter().all(written) {
         return None;
     }
     let component = |name: &str| {
@@ -349,7 +348,7 @@ pub fn stamp(epic: &Path) -> Option<Vec<i64>> {
         stamp.push(said.ino() as i64);
         stamp.extend(times);
         // A directory grows with what is kept beside its records, which says nothing of them.
-        stamp.extend(said.is_file().then(|| said.len() as i64));
+        stamp.extend(said.is_file().then_some(said.len() as i64));
         Some(())
     };
     looks(epic)?;

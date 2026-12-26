@@ -240,7 +240,6 @@ fn req_daemon_001_an_unfinished_method_is_refused() {
         ("runs.list", json!({})),
         ("accounts.list", json!({})),
         ("nous.list", json!({})),
-        ("notices.subscribe", json!({})),
     ] {
         let said = client.call(method, params);
         assert_eq!(said["error"]["code"], json!(-32603), "{method}: {said}");

@@ -1,0 +1,278 @@
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::path::Path;
+
+use async_trait::async_trait;
+use hmz_wire::harness::{
+    DriverInfo, Profile, TallyEntry, Tallying, TraceSession, TracesCollectParams, Usage,
+};
+
+use super::*;
+use crate::seam::Failure;
+use crate::watch::bill::Unpriced;
+
+/// The logs of two harnesses whose rows say themselves what they spent: `all`, whose names for a
+/// request hold across every log, and `one`, whose do not.
+struct Rows;
+
+#[async_trait]
+impl Logs for Rows {
+    fn harnesses(&self) -> Vec<String> {
+        vec!["all".into(), "one".into()]
+    }
+    async fn info(&self, harness: &str) -> Result<Option<DriverInfo>, Failure> {
+        let kinds = ["input", "output", "cache_read", "cache_write"];
+        let info = DriverInfo {
+            profile: Profile {
+                name: harness.into(),
+                logs: vec!["{ident}*.jsonl".into()],
+                ..Profile::default()
+            },
+            models: None,
+            accounts: None,
+            mirror: None,
+            adoption: None,
+            tally: Some(Tallying {
+                kinds: kinds.map(|one| (one.into(), one.into())).into(),
+                everywhere: harness == "all",
+            }),
+            install: None,
+            traces: false,
+            skills: false,
+        };
+        Ok(["all", "one"].contains(&harness).then_some(info))
+    }
+    async fn collect(
+        &self,
+        _harness: &str,
+        _asked: &TracesCollectParams,
+    ) -> Result<Vec<TraceSession>, Failure> {
+        Ok(Vec::new())
+    }
+    async fn tally(
+        &self,
+        _harness: &str,
+        rows: Vec<Map<String, Value>>,
+    ) -> Result<Vec<TallyEntry>, Failure> {
+        if rows.iter().any(|one| one.contains_key("odd")) {
+            return Err(Failure::new("HarnessUnrecoverable", "it cannot be read"));
+        }
+        let rows = rows.into_iter().map(Value::Object);
+        Ok(rows
+            .map(|one| serde_json::from_value(one).unwrap())
+            .collect())
+    }
+}
+
+/// The prices `tests/golden/record.py` has.
+struct Priced;
+
+impl Pricing for Priced {
+    fn tiered(&self, request: &Kinds, model: &str, hour: f64, tier: &str) -> Kinds {
+        let of = |kind: &str| request.get(kind).copied().unwrap_or(0.0);
+        let long = model == "big" && of("input") + of("cache_read") > 1000.0;
+        let mark = if tier.is_empty() && long {
+            "1000"
+        } else {
+            tier
+        };
+        if mark.is_empty() {
+            return Kinds::new();
+        }
+        let hour = Some(("cache_write_1h".to_owned(), hour)).filter(|one| one.1 > 0.0);
+        let marked = request.clone().into_iter().chain(hour);
+        marked
+            .map(|(kind, one)| (format!("{kind}>{mark}"), one))
+            .collect()
+    }
+    fn cost(&self, model: &str, tokens: &Usage) -> Option<f64> {
+        let rate = |kind: &str| match kind {
+            "input" => 1.0,
+            "output" => 5.0,
+            "cache_read" => 0.1,
+            "cache_write" => 1.25,
+            _ => 0.0,
+        };
+        let whole: f64 = tokens
+            .kinds
+            .iter()
+            .map(|(kind, one)| rate(kind) * one)
+            .sum();
+        let tiered: f64 = tokens.tiered.iter().flatten().map(|one| one.1).sum();
+        let whole = whole + tokens.hour.unwrap_or(0.0) * 0.5 + tiered * 0.25;
+        match model {
+            "free" => None,
+            "odd" => Some(f64::INFINITY),
+            _ => Some(whole / 1e4),
+        }
+    }
+}
+
+fn appends(at: &Path, rows: &[Value]) {
+    let mut to = OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(at)
+        .unwrap();
+    for row in rows {
+        writeln!(to, "{row}").unwrap();
+    }
+}
+
+/// Whether two are one but for how a sum of parts is rounded.
+fn alike(one: &Value, other: &Value) -> bool {
+    match (one, other) {
+        (Value::Array(one), Value::Array(other)) => {
+            one.len() == other.len() && one.iter().zip(other).all(|(one, other)| alike(one, other))
+        }
+        (Value::Object(one), Value::Object(other)) => {
+            one.len() == other.len()
+                && one
+                    .iter()
+                    .all(|(name, one)| other.get(name).is_some_and(|other| alike(one, other)))
+        }
+        (Value::Number(one), Value::Number(other)) => {
+            let (one, other) = (one.as_f64().unwrap(), other.as_f64().unwrap());
+            (one - other).abs() <= 1e-9 * one.abs().max(1.0)
+        }
+        (one, other) => one == other,
+    }
+}
+
+/// What the Python daemon told of the same messages and logs, at the same moments.
+#[tokio::test]
+async fn figures_are_as_they_were() {
+    let golden = std::env::var_os("HMZ_GOLDEN").map(std::path::PathBuf::from);
+    let golden =
+        golden.unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden"));
+    let said = std::fs::read_to_string(golden.join("figures.jsonl")).unwrap();
+    for (case, line) in said.lines().enumerate() {
+        let kept = tempfile::tempdir().unwrap();
+        let line = line.replace("KEPT", kept.path().to_str().unwrap());
+        let steps: Vec<Value> = serde_json::from_str(&line).unwrap();
+        let following = Following::new(Arc::new(Rows), Arc::new(Priced));
+        let mut tallies = HashMap::new();
+        for (at, step) in steps.iter().enumerate() {
+            let now = step["now"].as_f64().unwrap_or(0.0);
+            if let Some(name) = step["log"].as_str() {
+                let log = kept.path().join(format!("{name}.jsonl"));
+                appends(&log, step["rows"].as_array().unwrap());
+            } else if let Some(run) = step["read"].as_u64() {
+                let (tally, counting): &mut (Tally, Counting) = tallies.get_mut(&run).unwrap();
+                tally.reads(&Rows, &counting.bill, || now).await;
+            } else if let Some(run) = step["over"].as_u64() {
+                following.ended(run, now);
+                tallies.remove(&run);
+            } else if step["say"]["type"] == "started" {
+                let said = &step["say"];
+                tallies.insert(number(said, "run"), following.begins(said));
+            } else if step["say"].is_object() {
+                following.told(&step["say"]);
+            } else {
+                let mut drawn = following.figures(now).unwrap();
+                drawn.as_object_mut().unwrap().shift_remove("type");
+                assert!(
+                    alike(&drawn, &step["figures"]),
+                    "case {case}, step {at}:\n{drawn}\n{}",
+                    step["figures"]
+                );
+            }
+        }
+    }
+}
+
+fn row(request: &str, output: u64) -> Value {
+    json!({
+        "model": null, "tokens": output, "kinds": {"output": output}, "request": request,
+        "written": null, "hour": 0, "tier": "",
+    })
+}
+
+/// A run follows its own logs as they grow, and once more as it ends.
+#[tokio::test]
+async fn a_run_is_followed_until_its_last_turn_is_in() {
+    let kept = tempfile::tempdir().unwrap();
+    let following = Arc::new(Following::new(Arc::new(Rows), Arc::new(Unpriced)));
+    assert_eq!(following.figures(mono()), None);
+    let (sends, mut told) = tokio::sync::mpsc::unbounded_channel();
+    let teller = following.clone();
+    let telling = tokio::spawn(async move { teller.tells(|one| sends.send(one).is_ok()).await });
+    let began = mono();
+    following.told(&json!({"type": "run", "state": "running", "run": 1, "began": began}));
+    following.told(&json!({
+        "type": "opened", "run": 1, "key": "ada/1", "agent": "ada", "cli": "all", "model": "big",
+        "counts": ["output"], "person": false, "kept": kept.path(), "wall": 0.0,
+    }));
+    let event = |kind: &str| {
+        json!({
+            "type": "event", "run": 1, "agent": "ada", "session": "ada/1", "ident": "s1",
+            "kind": kind, "text": "", "whose": "", "tokens": {}, "spent": {}, "mono": mono(),
+        })
+    };
+    following.told(&event("begins"));
+    appends(&kept.path().join("s1.jsonl"), &[row("r1", 7)]);
+    // Told while the turn goes, before its harness said anything of what it spent.
+    let spent = loop {
+        let figures = told.recv().await.unwrap();
+        if figures["spending"] != json!([]) {
+            break figures;
+        }
+    };
+    assert_eq!(spent["spending"][0]["tokens"], 7);
+    assert_eq!(spent["agents"][0]["working"], true);
+    let kinds = "input 0 · output 7 · cache_read 0 · cache_write 0";
+    assert_eq!(spent["tally"][0], kinds);
+
+    following.told(&event("ends"));
+    appends(&kept.path().join("s1.jsonl"), &[row("r1", 7), row("r2", 5)]);
+    following.told(&json!({"type": "ended", "run": 1, "mono": mono()}));
+    let last = loop {
+        let figures = told.recv().await.unwrap();
+        if figures["spending"][0]["tokens"] == 12 {
+            break figures;
+        }
+    };
+    assert_eq!(
+        (&last["ended"], &last["agents"][0]["working"]),
+        (&json!(true), &json!(false))
+    );
+    // Read back long after, it still ended when it did.
+    let late = Following::new(Arc::new(Rows), Arc::new(Unpriced));
+    late.told(&json!({"type": "started", "run": 1, "began": began - 3600.0}));
+    late.told(&json!({"type": "ended", "run": 1, "mono": began - 3480.0}));
+    assert_eq!(late.figures(mono()).unwrap()["lasting"], "2m00s");
+    // One that is over stands still.
+    assert_eq!(following.figures(mono() + 60.0), Some(last));
+    drop(told);
+    following.told(&json!({"type": "started", "run": 2, "began": mono()}));
+    tokio::time::timeout(Duration::from_secs(5), telling)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+/// A row its driver fails on is passed over after a while, and what follows it is counted.
+#[tokio::test]
+async fn a_row_that_cannot_be_read_does_not_hold_up_the_rest() {
+    let kept = tempfile::tempdir().unwrap();
+    let following = Following::new(Arc::new(Rows), Arc::new(Unpriced));
+    let (mut tally, counting) = following.begins(&json!({"run": 1, "began": 0.0}));
+    lock(&counting.sessions).push(Seen {
+        agent: "ada".into(),
+        harness: "all".into(),
+        model: "big".into(),
+        idents: ["s1".to_owned()].into(),
+        kept: kept.path().to_str().unwrap().into(),
+        ..Seen::default()
+    });
+    let rows = [row("r1", 7), json!({"odd": true}), row("r2", 5)];
+    appends(&kept.path().join("s1.jsonl"), &rows);
+    for spent in [0, 0, 0, 12, 12] {
+        tally.reads(&Rows, &counting.bill, || 1.0).await;
+        let figures = following.figures(1.0).unwrap();
+        assert_eq!(
+            figures["spending"][0]["tokens"].as_u64().unwrap_or(0),
+            spent
+        );
+    }
+}

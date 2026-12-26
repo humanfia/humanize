@@ -197,3 +197,49 @@ fn documents_are_drawn_as_python_drew_them() {
         assert!(laid.span(usize::MAX).is_none());
     }
 }
+
+const COMPACT: Style = Style {
+    compact: true,
+    ..Style::DEFAULT
+};
+
+/// REQ-DAEMON-038: an epic of many sessions is one document a client can hold.
+#[test]
+fn fifty_thousand_spans_are_laid_out_compactly() {
+    let turn = |base: f64, turn: u32| {
+        let at = base + f64::from(turn) * 10.0;
+        let asked = json!({
+            "name": "turn", "category": "turn", "start": at, "end": at + 9.0,
+            "args": {"prompt": "p".repeat(200)},
+        });
+        let steps = (0..9).map(move |step| {
+            let from = at + f64::from(step);
+            json!({
+                "name": format!("tool {step}"), "start": from, "end": from + 0.9,
+                "category": if step % 2 == 1 { "llm" } else { "tool" },
+                "args": {"model": "m", "usage": {"input_tokens": 9, "output_tokens": 3}},
+            })
+        });
+        std::iter::once(asked).chain(steps)
+    };
+    let sessions: Vec<TraceSession> = (0..100)
+        .map(|n| {
+            let base = 1_767_225_600.0 + f64::from(n) * 600.0;
+            let actions: Vec<Value> = (0..50).flat_map(|one| turn(base, one)).collect();
+            session(&json!({
+                "key": format!("claude:{n}"), "backend": "claude", "ident": n.to_string(),
+                "label": "main", "title": "", "actions": actions,
+            }))
+        })
+        .collect();
+    let laid = timeline::build(&sessions, &Ran::default(), &[], &[], &[]);
+    assert_eq!(laid.document["summary"]["spans"], 50_100);
+    assert!(dumps(&laid.document, COMPACT).len() < 5_000_000);
+    for track in laid.document["tracks"].as_array().unwrap() {
+        let count = track["count"].as_u64().unwrap() as usize;
+        let mut columns = track["spans"].as_object().unwrap().values();
+        assert!(columns.all(|one| one.as_array().unwrap().len() == count));
+        let starts = each(&track["spans"]["start"], |one| one.as_i64().unwrap());
+        assert!(starts.is_sorted());
+    }
+}
