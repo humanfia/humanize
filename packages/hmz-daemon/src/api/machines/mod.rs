@@ -301,3 +301,43 @@ pub async fn discover(ask: Ask) -> RpcResult {
     let found: Vec<Value> = looked.into_iter().map(offered).collect();
     Ok(json!({ "found": found }))
 }
+
+#[cfg(test)]
+mod tests {
+    use tokio_util::sync::CancellationToken;
+
+    use super::*;
+    use crate::places::Places;
+    use crate::session::{Carried, Sessions};
+
+    /// REQ-DAEMON-008: a driver that never answers is given up after its time, and the check says
+    /// that it was. No time passes: with nothing else to do, the clock goes to the end of it.
+    #[tokio::test(start_paused = true)]
+    async fn a_check_says_that_a_driver_did_not_answer() {
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
+        let at = places.data.join("envdrivers/mute");
+        std::fs::create_dir_all(&at).unwrap();
+        let manifest = "format = \"1\"\ntype = \"env-driver\"\nid = \"mute\"\nname = \"Mute\"\n\
+                        [exec]\ncommand = [\"sleep\", \"600\"]\n";
+        std::fs::write(at.join("hmz.toml"), manifest).unwrap();
+        std::fs::create_dir_all(&places.config).unwrap();
+        std::fs::write(places.settings_toml(), "[machines.mute.box]\n").unwrap();
+        let app = DaemonApp::new(places);
+        let pipe = tokio::io::split(tokio::io::duplex(64).0);
+        let session = Sessions::admit(&app, pipe, Carried::local(), || true).unwrap();
+        let ask = Ask {
+            app,
+            session,
+            method: "machines.check".into(),
+            params: json!({"driver": "mute", "name": "box"}),
+            cancelled: CancellationToken::new(),
+            answered: CancellationToken::new(),
+        };
+        let from = tokio::time::Instant::now();
+        let said = check(ask).await.unwrap();
+        assert_eq!(said["reached"], json!(false));
+        assert_eq!(said["said"], json!("it did not answer within 30s"));
+        assert_eq!(from.elapsed().as_secs(), 35);
+    }
+}

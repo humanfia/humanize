@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 use common::{DaemonGuard, IsolatedEnv, RpcClient, contract, double};
@@ -17,6 +18,11 @@ struct Home {
 }
 
 fn home(settings: &str) -> Home {
+    home_with(Some(settings))
+}
+
+/// A daemon over these settings, or over a home nobody has set anything in.
+fn home_with(settings: Option<&str>) -> Home {
     let env = IsolatedEnv::new();
     // Harnesses called `claude`, and `acp`, which drives a CLI somebody added: nothing but their
     // manifests is read.
@@ -29,11 +35,12 @@ fn home(settings: &str) -> Home {
         let named = named.replace("\"dbl\"", "");
         std::fs::write(harness.join("hmz.toml"), named).unwrap();
     }
-    std::fs::create_dir_all(env.config.join("hmz")).unwrap();
     let here = env.workspace.canonicalize().unwrap();
     let here = here.to_string_lossy().into_owned();
-    let settings = settings.replace("$HERE", &here);
-    std::fs::write(env.settings_toml(), settings).unwrap();
+    if let Some(settings) = settings {
+        std::fs::create_dir_all(env.config.join("hmz")).unwrap();
+        std::fs::write(env.settings_toml(), settings.replace("$HERE", &here)).unwrap();
+    }
     let daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
     assert!(client.hello().get("result").is_some());
@@ -70,13 +77,9 @@ impl Home {
     }
 }
 
-/// openrpc.json `settings.get`: with nothing set, every member is what it is by default.
-#[test]
-fn settings_get_answers_every_member() {
-    let mut home = home("");
-    let here = home.here.clone();
-    let said = home.does("settings.get", json!({ "workspace": here, "flow": "one" }));
-    let expected = json!({
+/// What `settings.get` answers of a flow of a workspace with nothing set.
+fn by_default(here: &str) -> Value {
+    json!({
         "workspace": here, "flow": "", "chat": "", "prefer": "native", "ai_chan": "",
         "details": false, "harness_sessions": false, "every_epic": false, "reports": null,
         "notifications": {
@@ -92,12 +95,91 @@ fn settings_get_answers_every_member() {
             "agents": {}, "envs": {}, "params": {}, "budget": {}, "profile_flow": false,
             "profile_environment": false, "backup": null,
         },
-    });
-    assert_eq!(said, expected);
+    })
+}
+
+/// openrpc.json `settings.get`: with nothing set, every member is what it is by default.
+#[test]
+fn settings_get_answers_every_member() {
+    let mut home = home("");
+    let here = home.here.clone();
+    let said = home.does("settings.get", json!({ "workspace": here, "flow": "one" }));
+    assert_eq!(said, by_default(&here));
     let whole = home.does("settings.get", json!({}));
     let root = home.env.tmp.path().canonicalize().unwrap();
     assert_eq!(whole["workspace"], json!(root.to_string_lossy()));
     assert!(whole.get("remembered").is_none(), "{whole}");
+}
+
+/// openrpc.json `settings.get`, `settings.set`: where nothing was ever set, everything is what it
+/// is by default and no file is made to say so. The first change makes one, for its owner alone,
+/// that holds what was set.
+#[test]
+fn settings_are_made_by_the_first_change() {
+    let mut home = home_with(None);
+    let here = home.here.clone();
+    let said = home.does("settings.get", json!({ "workspace": here, "flow": "one" }));
+    assert_eq!(said, by_default(&here));
+    assert!(!home.env.settings_toml().exists());
+    home.does("settings.set", json!({ "details": true }));
+    assert_eq!(home.kept(), "details = true\nspelling = 2\n");
+    let mode = std::fs::metadata(home.env.settings_toml()).unwrap();
+    assert_eq!(mode.permissions().mode() & 0o7777, 0o600);
+}
+
+/// settings.schema.json: the settings are `settings.toml` alone. One in YAML beside it, or where
+/// there is none, is neither read nor touched.
+#[test]
+fn settings_in_yaml_are_left_alone() {
+    for toml in [None, Some("every_epic = true\n")] {
+        let mut home = home_with(toml);
+        let dir = home.env.config.join("hmz");
+        std::fs::create_dir_all(&dir).unwrap();
+        let yaml = dir.join("settings.yaml");
+        std::fs::write(&yaml, "details: true\n").unwrap();
+        let said = home.does("settings.get", json!({}));
+        assert_eq!(said["details"], json!(false));
+        assert_eq!(said["every_epic"], json!(toml.is_some()));
+        home.does("settings.set", json!({ "ai_chan": "x" }));
+        assert!(!home.kept().contains("details"), "{}", home.kept());
+        assert_eq!(std::fs::read_to_string(&yaml).unwrap(), "details: true\n");
+        let all = std::fs::read_dir(&dir).unwrap();
+        let all = all.map(|one| one.unwrap().file_name().into_string().unwrap());
+        assert_eq!(all.filter(|one| one.contains("yaml")).count(), 1);
+    }
+}
+
+/// openrpc.json `settings.get`, `settings.set`: a workspace, or what is under it, that is no table
+/// says nothing, and what is set takes its place.
+#[test]
+fn settings_of_a_workspace_are_set_over_what_is_none() {
+    let mut home = home("");
+    let here = home.here.clone();
+    let ask = json!({ "workspace": here, "flow": "ralph" });
+    for held in [
+        "workspaces = \"nothing\"",
+        "[workspaces]\n\"$HERE\" = \"nothing\"",
+        "[workspaces.\"$HERE\"]\nflows = [\"ralph\"]",
+        "[workspaces.\"$HERE\".flows]\nralph = \"x\"",
+        "[workspaces.\"$HERE\".flows.ralph]\nparams = [1]\nbudget = 2",
+    ] {
+        let written = held.replace("$HERE", &here);
+        std::fs::write(home.env.settings_toml(), written).unwrap();
+        let said = home.does("settings.get", ask.clone());
+        assert_eq!(
+            said["remembered"],
+            by_default(&here)["remembered"],
+            "{held}"
+        );
+        let mut set = ask.clone();
+        set["remembered"] = json!({ "agents": { "builder": "claude/opus:high" } });
+        home.does("settings.set", set);
+        let said = home.does("settings.get", ask.clone());
+        let mut expected = by_default(&here)["remembered"].clone();
+        expected["agents"] = json!({ "builder": "claude/opus:high" });
+        assert_eq!(said["remembered"], expected, "{held}");
+        assert_eq!(said["flow"], json!("ralph"), "{held}");
+    }
 }
 
 /// openrpc.json `settings.set`: what is sent is written, and nothing else of the file is touched.
@@ -166,15 +248,19 @@ prefer = \"flow\"
 #[test]
 fn settings_written_by_hand_and_none_read_as_none() {
     let mut home = home(
-        "[tui]\ntheme = 3\nappearance = \"sideways\"\nlanguage = \"tlh\"\n\n\
+        "harness_sessions = \"yes\"\n\n[tui]\ntheme = 3\nappearance = \"sideways\"\nlanguage = \"tlh\"\n\n\
          [workspaces.\"$HERE\".flows.\"./f.py\".agents]\n\
-         judge = \"claude/opus:high\"\ncoder = \"claude\"\n",
+         judge = \"claude/opus:high\"\ncoder = \"claude\"\n\
+         [workspaces.\"$HERE\".flows.\"./f.py\".envs]\n\
+         near = \"local/x\"\nbox = [\"not\", \"one\"]\n",
     );
     let at = json!({ "workspace": home.here, "flow": "./f.py" });
     let said = home.does("settings.get", at);
     let none = json!({ "theme": "", "appearance": "auto", "language": "" });
     assert_eq!(said["look"], none);
     assert_eq!(said["remembered"]["agents"], json!({}));
+    assert_eq!(said["remembered"]["envs"], json!({}));
+    assert_eq!(said["harness_sessions"], json!(false));
     let again = home.does("settings.set", json!({ "look": none }));
     assert_eq!(again["look"], none);
 }
@@ -1124,6 +1210,25 @@ c = \"docker@local/x\"
     ] {
         assert!(kept.contains(line), "{line}: {kept}");
     }
+}
+
+/// REQ-DAEMON-024: what is there and cannot be opened is not taken for nothing set.
+#[test]
+fn req_daemon_024_settings_that_cannot_be_opened_are_kept() {
+    let mut home = home_with(None);
+    let here = home.here.clone();
+    // Whoever runs the test may be one no mode keeps out.
+    std::fs::create_dir_all(home.env.settings_toml()).unwrap();
+    let said = home
+        .client
+        .does("settings.get", json!({ "workspace": here, "flow": "one" }));
+    assert_eq!(said, by_default(&here));
+    let (_, why) = home.refused("settings.set", json!({ "details": true }));
+    assert!(
+        why.contains("settings.toml cannot be read: correct or remove it"),
+        "{why}"
+    );
+    assert!(home.env.settings_toml().is_dir());
 }
 
 /// REQ-DAEMON-024: broken settings are read as none, and every change refused naming the file.
