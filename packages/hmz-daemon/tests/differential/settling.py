@@ -128,15 +128,23 @@ class _Settles:
             said,
         )
 
+    def _stands(self, key: str) -> str:
+        """Where a key stands among others: a name drawn by chance as it was first told of."""
+        for name, label in self._seen.items():
+            if label.startswith("<uuid ") and name in key:
+                key = key.replace(name, f"{int(label[6:-1]):09}")
+        return key
+
     def value(self, said: Any, key: str = "") -> Any:
         match said:
+            case dict() if key == "facts":
+                # What a machine has, which another has more or less of.
+                return {one: f"<{type(said[one]).__name__}>" for one in sorted(said)}
             case dict():
                 # How many processors a machine has is its own; how many a flow asks for is not.
                 return {
-                    self.text(one): self.value(
-                        said[one], "cpus" if (key, one) == ("facts", "cpu") else one
-                    )
-                    for one in sorted(said)
+                    self.text(one): self.value(said[one], one)
+                    for one in sorted(said, key=self._stands)
                 }
             case list():
                 return [self.value(one, key) for one in said]

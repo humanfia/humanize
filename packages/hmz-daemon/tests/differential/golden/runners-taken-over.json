@@ -520,8 +520,8 @@
        "driver": "local",
        "facts": {
         "cpu": "<int>",
-        "gpu_count": 0,
-        "gpu_memory": 0,
+        "gpu_count": "<int>",
+        "gpu_memory": "<int>",
         "memory": "<int>"
        },
        "id": "1:local@<root>/project",
