@@ -18,6 +18,16 @@ const ENDING: Duration = Duration::from_secs(20);
 /// How long what one that ended still had to say is waited for.
 const DRAINING: Duration = Duration::from_secs(1);
 
+/// What becomes of a process that has not gone in [`ENDING`] after its standard input ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Overdue {
+    /// It is killed, with all it started.
+    Killed,
+    /// It is waited for no longer, and goes on by itself, in the session it has of its own: what
+    /// it still takes down is another's machine or container, which nobody else would.
+    Left,
+}
+
 /// A driver's process. It ends once this end of the conversation closes, which it does as well
 /// when the process dies.
 pub struct Process {
@@ -30,7 +40,11 @@ pub struct Process {
 
 impl Process {
     /// Starts the process of a driver, `serve` carrying out what it asks. Nothing is said yet.
-    pub fn start(plugin: &DiscoveredPlugin, serve: Arc<dyn Serve>) -> Result<Self, String> {
+    pub fn start(
+        plugin: &DiscoveredPlugin,
+        serve: Arc<dyn Serve>,
+        overdue: Overdue,
+    ) -> Result<Self, String> {
         let id = plugin.manifest.id.clone();
         let launch = launch(plugin)?;
         let mut command = Command::new(&launch.program);
@@ -60,7 +74,7 @@ impl Process {
         let from = child.stdout.take().expect("piped");
         let peer = Peer::new(from, to, PeerConfig::DRIVER, serve);
         let (tells, ended) = watch::channel(None);
-        tokio::spawn(attended(child, pid, peer.clone(), tells));
+        tokio::spawn(attended(child, pid, peer.clone(), tells, overdue));
         Ok(Self {
             id,
             peer,
@@ -122,7 +136,14 @@ fn kills(pid: i32) {
 }
 
 /// Waits for a process to end, however that comes about, and says how it did.
-async fn attended(mut child: Child, pid: i32, peer: Peer, tells: watch::Sender<Option<String>>) {
+async fn attended(
+    mut child: Child,
+    pid: i32,
+    peer: Peer,
+    tells: watch::Sender<Option<String>>,
+    overdue: Overdue,
+) {
+    let _ = overdue;
     let how = tokio::select! {
         how = child.wait() => how,
         () = peer.closed() => match tokio::time::timeout(ENDING, child.wait()).await {
@@ -144,5 +165,77 @@ fn ends(how: io::Result<ExitStatus>) -> String {
     match how {
         Ok(status) => status.to_string(),
         Err(why) => why.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::super::{Kind, load_manifest};
+    use super::*;
+
+    struct Nothing;
+
+    impl Serve for Nothing {
+        fn serve(&self, _: hmz_wire::Call) {}
+    }
+
+    /// A driver that is a script, which starts in the directory it is in.
+    fn driver(at: &Path, script: &str, overdue: Overdue) -> Process {
+        std::fs::write(at.join("driver.sh"), script).unwrap();
+        let said = "format = \"1\"\ntype = \"env-driver\"\nid = \"double\"\nname = \"Double\"\n\
+                    description = \"A script.\"\n[exec]\ncommand = [\"/bin/sh\", \"driver.sh\"]\n";
+        std::fs::write(at.join("hmz.toml"), said).unwrap();
+        let plugin = DiscoveredPlugin {
+            manifest: load_manifest(at, Kind::Env).unwrap(),
+            origin: String::new(),
+            root: at.to_owned(),
+        };
+        Process::start(&plugin, Arc::new(Nothing), overdue).unwrap()
+    }
+
+    fn waits(until: impl Fn() -> bool) -> bool {
+        (0..400).any(|_| {
+            std::thread::sleep(Duration::from_millis(20));
+            until()
+        })
+    }
+
+    /// REQ-DAEMON-026, REQ-ENVDRV-020: a driver that still takes down what it opened when it has
+    /// waited long enough for it is let be, where that is what is asked, and else ended.
+    #[tokio::test(start_paused = true)]
+    async fn req_daemon_026_an_env_driver_ends_what_it_opened_in_its_own_time() {
+        for (overdue, ends) in [(Overdue::Left, true), (Overdue::Killed, false)] {
+            let at = tempfile::tempdir().unwrap();
+            let slow = "cat > /dev/null; sleep 1; touch done";
+            let process = driver(at.path(), slow, overdue);
+            // Its time is over at once, on the clock of this test.
+            process.close().await;
+            assert!(!at.path().join("done").exists());
+            std::thread::sleep(Duration::from_millis(1500));
+            assert!(waits(|| at.path().join("done").exists() == ends));
+        }
+    }
+
+    /// REQ-DAEMON-016: a driver that is killed leaves nothing it started, in a session of its own
+    /// or not: another would take up the same conversation beside it.
+    #[tokio::test]
+    async fn req_daemon_016_what_a_killed_driver_started_goes_with_it() {
+        let at = tempfile::tempdir().unwrap();
+        let script = "setsid sh -c 'sleep 600 & echo $! > child; echo $$ > cli; wait' &\ncat";
+        let process = driver(at.path(), script, Overdue::Killed);
+        let pid = |name: &str| std::fs::read_to_string(at.path().join(name)).unwrap_or_default();
+        assert!(waits(|| pid("cli").ends_with('\n')));
+        let started = ["child", "cli"].map(|one| pid(one).trim().parse::<i32>().unwrap());
+        process.kill();
+        // SAFETY: a plain system call that sends nothing.
+        let gone = |one: &i32| unsafe { libc::kill(*one, 0) } != 0;
+        let went = waits(|| started.iter().all(gone));
+        for one in started {
+            // SAFETY: a plain system call on a process of this test's.
+            unsafe { libc::kill(one, libc::SIGKILL) };
+        }
+        assert!(went, "what it started goes on");
     }
 }

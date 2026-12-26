@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use tokio::runtime::Handle;
 
 use crate::places::Places;
-use crate::plugins::{DiscoveredPlugin, Kind, Process, find_plugin};
+use crate::plugins::{DiscoveredPlugin, Kind, Overdue, Process, find_plugin};
 use crate::session::lock;
 use crate::store::epics::{Harness, Harnesses};
 use crate::store::secrets::utc_stamp;
@@ -98,7 +98,7 @@ fn stamp(root: &Path) -> Stamp {
 
 /// Starts a driver's process, asks it what its harness is, and ends it.
 async fn asked(plugin: &DiscoveredPlugin) -> Said {
-    let process = Process::start(plugin, Arc::new(Nothing))?;
+    let process = Process::start(plugin, Arc::new(Nothing), Overdue::Killed)?;
     let asking = async {
         let plugin = serde_json::from_value(Process::plugin(plugin));
         let hello = DriverHelloParams {

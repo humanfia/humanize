@@ -1079,3 +1079,46 @@ fn req_daemon_019_figures_are_told_who_asked() {
     let heard = until(&mut plain, &without["sub"], |one| one["seq"] == json!(4));
     assert!(heard.iter().all(|one| one["type"] != "figures"));
 }
+
+/// REQ-DAEMON-025: a daemon whose program was replaced, as an upgrade does, goes on starting
+/// runners, which are of its own release.
+#[test]
+fn req_daemon_025_a_replaced_program_starts_runners() {
+    let env = IsolatedEnv::new();
+    let program = env.tmp.path().join("hmz-daemon");
+    std::fs::copy(common::daemon_bin(), &program).unwrap();
+    let mut command = std::process::Command::new(&program);
+    let set = env.cmd();
+    command.envs(set.get_envs().filter_map(|(name, to)| Some((name, to?))));
+    let daemon = Some(env.spawns(command));
+    let home = Home { daemon, env };
+    for replaced in [false, true] {
+        let _ = std::fs::remove_file(&program);
+        if replaced {
+            std::fs::write(&program, "no program").unwrap();
+        }
+        let slot = format!("exec:{}", u8::from(replaced));
+        let given = json!({"workspace": home.workspace(), "slot": slot});
+        let said = home.client().call("hosts.open", given);
+        assert!(said["result"]["pid"].is_number(), "{said}");
+    }
+}
+
+/// REQ-DAEMON-025: a runner is told the temporary directory its daemon found, where others look
+/// for this machine's files.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_daemon_025_a_runner_has_the_temporary_directory_of_its_daemon() {
+    let env = IsolatedEnv::new();
+    let temporary = env.tmp.path().join("temporary");
+    std::fs::create_dir(&temporary).unwrap();
+    let mut command = env.cmd();
+    command.env("TMPDIR", "nowhere").env("TEMP", &temporary);
+    let daemon = Some(env.spawns(command));
+    let home = Home { daemon, env };
+    let given = json!({"workspace": home.workspace(), "slot": ""});
+    let pid = home.client().does("hosts.open", given)["pid"].clone();
+    let environ = std::fs::read_to_string(format!("/proc/{pid}/environ")).unwrap();
+    let said = environ.split('\0').find(|one| one.starts_with("TMPDIR="));
+    assert_eq!(said, Some(&*format!("TMPDIR={}", temporary.display())));
+}

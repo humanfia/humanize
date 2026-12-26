@@ -23,7 +23,11 @@ impl Asking {
             now.replace_range(now.len() - ".000Z".len().., "Z");
             now
         });
-        let asking = Self(Some(Process::start(plugin, Arc::new(Nothing))?));
+        let asking = Self(Some(Process::start(
+            plugin,
+            Arc::new(Nothing),
+            Overdue::Killed,
+        )?));
         let of = serde_json::from_value(Process::plugin(plugin)).map_err(|why| why.to_string())?;
         let hello = HelloParams {
             protocol: Protocol::V1,

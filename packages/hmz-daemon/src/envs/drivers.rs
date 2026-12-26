@@ -25,7 +25,7 @@ use tokio_util::sync::CancellationToken;
 use super::names;
 use super::trouble::{error, kind, unavailable};
 use crate::lifecycle::logs;
-use crate::plugins::{DiscoveredPlugin, Process};
+use crate::plugins::{DiscoveredPlugin, Overdue, Process};
 use crate::seam::Failure;
 use crate::session::lock;
 
@@ -89,7 +89,7 @@ impl From<CallError> for Lost {
 impl Driving {
     async fn start(plugin: &DiscoveredPlugin, owner: &Owner) -> Result<Self, Failure> {
         let opening = Opening::default();
-        let process = Process::start(plugin, Arc::new(Owning(opening.clone())));
+        let process = Process::start(plugin, Arc::new(Owning(opening.clone())), Overdue::Left);
         let driving = Self {
             process: process.map_err(unavailable)?,
             opening,

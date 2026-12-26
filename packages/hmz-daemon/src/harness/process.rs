@@ -23,7 +23,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 use crate::lifecycle::logs;
-use crate::plugins::{DiscoveredPlugin, Process};
+use crate::plugins::{DiscoveredPlugin, Overdue, Process};
 use crate::seam::Failure;
 use crate::session::lock;
 
@@ -261,7 +261,7 @@ impl Driving {
             blobs: blobs.clone(),
             routes: routes.clone(),
         };
-        let process = Process::start(plugin, Arc::new(owning))
+        let process = Process::start(plugin, Arc::new(owning), Overdue::Killed)
             .map_err(|why| Failure::new(ErrorKind::HarnessUnrecoverable.as_str(), why))?;
         let driving = Self {
             process,

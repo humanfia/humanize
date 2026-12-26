@@ -348,6 +348,52 @@ async fn req_daemon_026_what_lasts_is_not_tried_for_ever() {
     assert_eq!(kept(&hosts).len(), 3);
 }
 
+/// REQ-DAEMON-026: a runner's record goes once its own epics are ended, though another of the
+/// workspace cannot be looked at for as long as anybody tries; one of its own that cannot be
+/// ended keeps it.
+#[tokio::test(start_paused = true)]
+async fn req_daemon_026_what_nobody_can_read_keeps_no_record() {
+    const HOUR: Duration = Duration::from_secs(3600);
+    let may = |at: &Path, mode| fs::set_permissions(at, fs::Permissions::from_mode(mode)).unwrap();
+    let daemon = Daemon::new();
+    let places = &daemon.app.places;
+    let hosts = places.machine.join("hosts");
+    let kept_in = crate::epic::under(&places.epics_dir(), Path::new("/work"));
+    let epic = |name: &str, pid: u32| {
+        let at = kept_in.join(name);
+        fs::create_dir_all(&at).unwrap();
+        fs::write(at.join(".held"), "").unwrap();
+        let began = json!({"event": "began", "pid": pid, "workspace": "/work"});
+        fs::write(crate::epic::journal(&at), format!("{began}\n")).unwrap();
+        at
+    };
+    let (unread, looping) = (epic("unread", 1), epic("looping", 1));
+    may(&unread, 0);
+    let looped = crate::epic::journal(&looping);
+    fs::remove_file(&looped).unwrap();
+    std::os::unix::fs::symlink(&looped, &looped).unwrap();
+    let ended = |at: &Path| fs::read_to_string(at.join("host.log")).is_ok();
+    for (stuck, left_after) in [(false, 0), (true, 1)] {
+        let (pid, mut started) = leaderless();
+        let mut said = left("running", Value::Null);
+        said["pid"] = json!(pid);
+        said["started"] = json!(said["started"].as_f64().unwrap() - 5.0);
+        let own = epic(if stuck { "stuck" } else { "own" }, pid);
+        if stuck {
+            may(&crate::epic::journal(&own), 0o400);
+        }
+        let (record, _) = daemon.record("", &said);
+        assert!(daemon.hosts().settles(&record).await.unwrap());
+        assert_eq!(ended(&own), !stuck);
+        // Whose it is cannot be told, so it is tried again at first.
+        assert_eq!(kept(&hosts).len(), 1);
+        tokio::time::sleep(HOUR).await;
+        assert_eq!(kept(&hosts).len(), left_after, "stuck: {stuck}");
+        started.wait().unwrap();
+    }
+    may(&unread, 0o700);
+}
+
 /// REQ-DAEMON-026: what fails for a while, as on a full disk, is tried until it is settled,
 /// however long that is; each runner that died is tried again at its own times.
 #[tokio::test(start_paused = true)]
@@ -954,4 +1000,21 @@ async fn req_daemon_026_a_stop_is_answered_before_the_host_closes() {
         assert!(closing.try_recv().is_err(), "it is closed once");
         link.close();
     }
+}
+
+/// REQ-DAEMON-025: whoever asks for a host that cannot be started is told what was wrong, down to
+/// what the system said.
+#[tokio::test]
+async fn req_daemon_025_why_a_host_does_not_start_is_said_whole() {
+    let daemon = Daemon::new();
+    let why = std::io::Error::from_raw_os_error(libc::ENOENT);
+    let why = anyhow::Error::from(why).context("hmz-daemon runner");
+    let key = ("/work".to_owned(), String::new());
+    let said = daemon.hosts().started(&key, Err(why)).err().unwrap();
+    assert_eq!(said.code, 503);
+    assert!(
+        said.message.contains("hmz-daemon runner: No such file"),
+        "{}",
+        said.message
+    );
 }

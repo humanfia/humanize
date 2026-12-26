@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
-use super::{DiscoveredPlugin, Kind, Process};
+use super::{DiscoveredPlugin, Kind, Overdue, Process};
 use crate::api::{DaemonApp, Part};
 use crate::catalog::manifest::FILE;
 use crate::catalog::program::{ENDING, GIVEN_UP};
@@ -114,7 +114,7 @@ impl Drop for Own<'_> {
 /// Starts the process of a driver and says hello to it.
 async fn start(plugin: &DiscoveredPlugin, owner: &Value) -> Result<Process, Failure> {
     let lost = |why| Failure::new(gone(plugin, false), why);
-    let process = Process::start(plugin, Arc::new(Nothing)).map_err(lost)?;
+    let process = Process::start(plugin, Arc::new(Nothing), Overdue::Killed).map_err(lost)?;
     let hello = json!({ "protocol": "1", "owner": owner, "plugin": Process::plugin(plugin) });
     let own = Own(&process);
     asks(&process, plugin, "driver.hello", hello, HELLO).await?;
