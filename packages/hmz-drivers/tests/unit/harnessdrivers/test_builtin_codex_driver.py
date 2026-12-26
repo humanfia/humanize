@@ -260,6 +260,29 @@ def test_codex_keeps_its_native_runtime_here(
     assert {str(native), str(host), str(node)} <= set(found)
 
 
+@pytest.mark.parametrize("under", ["", "codex/node_modules/@openai"])
+@pytest.mark.parametrize(
+    ("package", "triple"),
+    [
+        ("codex-linux-x64", "x86_64-unknown-linux-musl"),
+        ("codex-linux-arm64", "aarch64-unknown-linux-musl"),
+    ],
+)
+def test_codex_keeps_its_native_runtime_here_on_either_architecture(
+    package: str, triple: str, under: str, tmp_path: Path
+) -> None:
+    # As npm installs it: the native program is in a package of the machine's own kind.
+    scope = tmp_path.resolve() / "lib" / "node_modules" / "@openai"
+    launcher = _program(scope / "codex" / "bin" / "codex.js", "#!/usr/bin/env node\n")
+    vendor = scope / under / package / "vendor" / triple / "bin"
+    native = _program(vendor / "codex")
+    host = _program(vendor / "codex-code-mode-host")
+
+    programs = DRIVER.mirroring().programs
+    assert programs is not None
+    assert {str(native), str(host)} <= set(programs(str(launcher), ()))
+
+
 # ------------------------------------------------------------------ a flow's session
 
 
