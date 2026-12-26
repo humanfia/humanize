@@ -32,20 +32,18 @@ impl Backends {
 impl Harnesses for Backends {
     fn named(&self, name: &str) -> Result<Option<Harness>, String> {
         let (found, python) = found(&self.places, Kind::Harness);
-        let Some(nearest) = found.find(name) else {
-            return Ok(None);
-        };
         let said = self.runtime.block_on(async {
-            for one in std::iter::once(nearest).chain(found.behind(nearest)) {
-                self.drivers.renewed(&one.plugin.root).await;
-            }
             let driven = self.drivers.driven(&self.places, &found, name, &python);
-            driven.await
+            let (driver, said) = driven.await?;
+            let said = match said {
+                Ok(said) => self.drivers.as_it_is(&driver.plugin, said).await,
+                Err(why) => return Some(Err(why.to_string())),
+            };
+            Some(said.map_err(|why| why.message))
         });
-        let Some((_, said)) = said else {
+        let Some(info) = said.transpose()? else {
             return Ok(None);
         };
-        let info = said.map_err(|why| why.to_string())?;
         Ok(Some(logging(info.profile.clone())))
     }
 }

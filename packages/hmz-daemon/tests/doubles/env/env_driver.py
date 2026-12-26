@@ -6,7 +6,8 @@
 - `sandbox` is laid over the sandbox it answers.
 
 Beside this file, `can.json` is what the driver says it is capable of, `refuses` why it refuses
-hello, and while there is a `held` no sandbox is closed. While there is a `closing`, it is closing
+hello, while there is a `mute` it answers no hello, and while there is a `held` no sandbox is
+closed. While there is a `closing`, it is closing
 what it opened after its input ended, which it says by a `began`, and it then makes `closed` as the
 last it does.
 
@@ -71,6 +72,8 @@ def opens(number: object, config: dict, request: dict) -> dict:
 def serve(number: object, method: str, params: dict) -> dict:
     match method:
         case "driver.hello":
+            while Path(__file__).with_name("mute").exists():
+                time.sleep(0.01)
             refuses = Path(__file__).with_name("refuses")
             if refuses.exists():
                 raise RefusedError("EnvUnavailable", refuses.read_text())

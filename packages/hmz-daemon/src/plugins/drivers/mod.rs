@@ -23,7 +23,8 @@ use tokio::runtime::Handle;
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
-use telling::Telling;
+use files::Files;
+use telling::{Answer, Telling};
 
 use super::{DiscoveredPlugin, Process};
 use crate::api::{DaemonApp, Part};
@@ -69,6 +70,8 @@ struct Pool {
     held: Mutex<HashMap<PathBuf, Arc<Slot>>>,
     /// What each driver says it is, or is still asked.
     told: Mutex<HashMap<PathBuf, Telling>>,
+    /// What those edited where they are say they are, and their files as they were then.
+    edited: tokio::sync::Mutex<HashMap<PathBuf, (Files, Answer)>>,
     /// The packages another was driven in place of, and why.
     passed: Mutex<HashSet<(PathBuf, String)>>,
     loading: Semaphore,
@@ -225,6 +228,7 @@ impl Drivers {
             owner,
             held: Mutex::default(),
             told: Mutex::default(),
+            edited: tokio::sync::Mutex::default(),
             passed: Mutex::default(),
             // Loading one keeps a core busy, and waits for nothing else.
             loading: Semaphore::new(

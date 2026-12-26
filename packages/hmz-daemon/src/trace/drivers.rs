@@ -91,7 +91,6 @@ impl Drivers {
         }
     }
 
-    /// Whether the packages were edited since is looked at by [`Logs::info`] alone.
     pub fn reading(&self) -> Reading {
         Reading {
             places: self.places.clone(),
@@ -137,10 +136,6 @@ impl Logs for Reading {
 
     async fn info(&self, harness: &str) -> Option<DriverInfo> {
         let (found, python) = found(&self.places, Kind::Harness);
-        let nearest = found.find(harness)?;
-        for one in std::iter::once(nearest).chain(found.behind(nearest)) {
-            self.pool.renewed(&one.plugin.root).await;
-        }
         let driven = self.pool.driven(&self.places, &found, harness, &python);
         // However it fails to load, that is no reason the others are not read.
         let why = match driven.await?.1 {

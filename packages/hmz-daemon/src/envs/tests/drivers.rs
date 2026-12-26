@@ -120,3 +120,36 @@ async fn one_that_is_long_in_closing_its_machines_is_let_finish() {
         std::thread::sleep(Duration::from_millis(10));
     }
 }
+
+/// REQ-ENVDRV-020: one that was only starting as the drivers were closed is ended once it has.
+#[tokio::test]
+async fn one_still_starting_as_they_are_closed_is_ended() {
+    let held = TempDir::new().unwrap();
+    let host = double(&held);
+    for name in ["mute", "closing"] {
+        std::fs::write(held.path().join(name), "").unwrap();
+    }
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    let fences = config("a", &json!({"unfenced": true}));
+    let asks = {
+        let host = host.clone();
+        tokio::spawn(async move { host.unfenced(&fences).await })
+    };
+    let heard = || std::fs::read_to_string(held.path().join("heard.jsonl")).unwrap_or_default();
+    while !heard().contains("driver.hello") {
+        assert!(std::time::Instant::now() < until, "it was not started");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    asks.abort();
+
+    tokio::time::pause();
+    host.drivers.close().await;
+    tokio::time::resume();
+    std::fs::remove_file(held.path().join("mute")).unwrap();
+
+    while !held.path().join("began").exists() {
+        assert!(std::time::Instant::now() < until, "it was left running");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    std::fs::remove_file(held.path().join("closing")).unwrap();
+}

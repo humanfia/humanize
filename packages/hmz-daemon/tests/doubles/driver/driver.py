@@ -3,8 +3,10 @@
 `says.json` in the package holds what it does when it is asked something, by method: an `answer` in
 place of the plain one, a `refuse` of a kind and why, the status it is to `die` with, `hang` for
 no answer at all, `once` for the plain one as soon as there is a file of that name, or `half` for
-none and a file of that name, which it takes a while to take away once its input ends. Every process adds a line, the directory of the package and the method, to what
-`HMZ_TEST_HEARD` names, or to `heard` in the package, for each message it hears.
+none and a file of that name, which it takes a while to take away once its input ends. One that is
+to die only the `first` time leaves a file of that name for it. Every process adds a line, the
+directory of the package and the method, to what `HMZ_TEST_HEARD` names, or to `heard` in the
+package, for each message it hears.
 """
 
 import hashlib
@@ -65,6 +67,10 @@ def answer(method: str, root: Path) -> dict | None:
     manifest = tomllib.loads((root / "hmz.toml").read_text())
     said = root / "says.json"
     does = json.loads(said.read_text()).get(method, {}) if said.exists() else {}
+    if "first" in does and Path(does["first"]).exists():
+        does = {}
+    elif "first" in does:
+        Path(does["first"]).touch()
     if "die" in does:
         os._exit(does["die"])
     if "hang" in does:

@@ -44,8 +44,8 @@ impl Drivers {
     }
 
     /// The one of the packages of a harness it is driven by: the nearest, or, where that is
-    /// refused, the first `behind` it that loads. One that only waits for its dependencies is the
-    /// one to drive once they are installed.
+    /// refused, the first `behind` it that loads, or else the first there that only waits for its
+    /// dependencies, which is the one to drive once they are installed, as the nearest is.
     pub async fn first<'a>(
         &self,
         places: &Places,
@@ -57,21 +57,32 @@ impl Drivers {
             Err(Unusable::Refused(why)) => why,
             said => return (nearest, said),
         };
+        let mut waits = None;
+        let mut loads = None;
         for one in behind {
-            let Ok(info) = self.profiled(places, one, python).await else {
-                continue;
-            };
-            if self.fell_back(&nearest.plugin.root, &why) {
-                let (at, behind) = (nearest.at.display(), one.at.display());
-                let (id, whose) = (nearest.id(), &one.plugin.origin);
-                logs(format_args!(
-                    "the harness driver {id} ({at}) will not load, and {whose}'s of \
-                     it ({behind}) is driven instead: {why}"
-                ));
+            match self.profiled(places, one, python).await {
+                Ok(info) => {
+                    loads = Some((one, Ok(info)));
+                    break;
+                }
+                Err(why @ Unusable::Unready(_)) => {
+                    waits.get_or_insert((one, Err(why)));
+                }
+                Err(Unusable::Refused(_)) => {}
             }
-            return (one, Ok(info));
         }
-        (nearest, Err(Unusable::Refused(why)))
+        let Some((one, said)) = loads.or(waits) else {
+            return (nearest, Err(Unusable::Refused(why)));
+        };
+        if self.fell_back(&nearest.plugin.root, &why) {
+            let (at, behind) = (nearest.at.display(), one.at.display());
+            let (id, whose) = (nearest.id(), &one.plugin.origin);
+            logs(format_args!(
+                "the harness driver {id} ({at}) will not load, and {whose}'s of it ({behind}) is \
+                 driven instead: {why}"
+            ));
+        }
+        (one, said)
     }
 
     /// What a harness says it is, once it is known to be the one its package says. One whose

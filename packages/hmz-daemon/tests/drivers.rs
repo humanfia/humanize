@@ -509,7 +509,8 @@ fn req_daemon_016_a_harness_that_will_not_load_says_why() {
     client.does("harnessdrivers.get", json!({ "id": "fine" }));
     let heard = home.heard();
     let count = |what: &str| heard.iter().filter(|one| *one == what).count();
-    assert_eq!(count("dies driver.hello"), 2);
+    // Once more before it is said not to load, which a process that died does not say yet.
+    assert_eq!(count("dies driver.hello"), 3);
     assert_eq!(
         (count("good driver.hello"), count("good driver.info")),
         (1, 1)

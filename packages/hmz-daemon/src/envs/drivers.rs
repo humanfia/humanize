@@ -277,6 +277,8 @@ impl Drivers {
         let ended = async { while ending.join_next().await.is_some() {} };
         if tokio::time::timeout(ENDING, ended).await.is_err() {
             logs("env drivers are still closing what they opened");
+            // One that is only starting is ended once it has.
+            ending.detach_all();
         }
     }
 }
