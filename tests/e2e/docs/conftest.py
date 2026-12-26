@@ -93,6 +93,7 @@ __all__ = [
     "World",
     "finds_flows",
     "flow_files",
+    "keeps_quiet",
     "manifest",
     "official",
     "write_flow",
@@ -486,18 +487,41 @@ def _no_real_agents(
 
 @pytest.fixture(autouse=True)
 def _humanize_home(
-    _humanize_home: None, _stage: _Stage, monkeypatch: pytest.MonkeyPatch
+    _humanize_home: None,
+    _stage: _Stage,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The root's, moved to where the person's own would be: under `~`.
 
-    Its settings start as the root's do (`QUIET`): no crash reports, so the terminal
-    interface asks no first-start question, and nothing fetched.
+    No crash reports, so the terminal interface asks no first-start question, and nothing
+    fetched.
     """
     for name, value in own(_stage.home).items():
         monkeypatch.setenv(name, value)
-    settings = Path(os.environ["XDG_CONFIG_HOME"]) / "hmz" / "settings.toml"
-    settings.parent.mkdir(parents=True, exist_ok=True)
-    settings.write_text(QUIET)
+    keeps_quiet(_stage.home, tmp_path)
+
+
+def keeps_quiet(home: Path, tmp_path: Path) -> None:
+    """Has the daemon of a home reach nobody: its settings start as the root's do (`QUIET`).
+
+    And its git finds `<tmp_path>/no-github/` for GitHub, by whichever way it is named. That
+    is said in the settings git reads beside `~/.gitconfig`, which a scene may write: the
+    daemon hands git none of the variables the root's fixture says it in.
+
+    Args:
+      home: The person's home, whose own directories are under it (`homes.own`).
+      tmp_path: The test's own directory.
+    """
+    config = Path(own(home)["XDG_CONFIG_HOME"])
+    instead = "".join(
+        f"\tinsteadOf = {one}\n"
+        for one in ("https://github.com/", "ssh://git@github.com/", "git@github.com:")
+    )
+    git = f'[url "{tmp_path / "no-github"}/"]\n{instead}'
+    for one, said in (("hmz/settings.toml", QUIET), ("git/config", git)):
+        (config / one).parent.mkdir(parents=True, exist_ok=True)
+        (config / one).write_text(said)
 
 
 @pytest.fixture(autouse=True)
