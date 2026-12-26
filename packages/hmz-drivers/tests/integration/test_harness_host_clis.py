@@ -207,7 +207,15 @@ def test_a_new_turn_claude_has_worked_on_is_not_said_again(
     assert len({one["session"] for one in doubles_core.started(tmp_path)}) == 1
 
 
-@pytest.mark.parametrize("preset", ["danger-full-access", "workspace-write"])
+@pytest.mark.parametrize(
+    "preset",
+    [
+        # Held to nothing, it is started by the controller only to be supervised, which keeps its
+        # sessions in the run: where nothing can supervise it, it is the driver's own.
+        pytest.param("danger-full-access", marks=pytest.mark.usefixtures("supervised")),
+        "workspace-write",
+    ],
+)
 def test_the_process_of_a_cli_the_controller_started_is_told(
     owner: Owner, work: Path, tmp_path: Path, preset: str
 ) -> None:

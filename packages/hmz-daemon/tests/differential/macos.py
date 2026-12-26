@@ -68,7 +68,7 @@ _MEANT: dict[str, dict[str, tuple[str, str]]] = {
         for how in ("cli-killed", "driver-killed", "given-up")
     },
     "worked-derives": {
-        "/told/0/records/2/result/45/1/1": ("a Mac's wc pads what it counts", " +1")
+        "/told/0/records/2/result/45/1/1": ("a Mac's wc pads what it counts", " +1\n")
     },
     "worked-terminals": {
         f"/calls/22/found/{at}": (
