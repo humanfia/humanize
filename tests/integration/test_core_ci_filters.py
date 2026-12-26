@@ -460,7 +460,10 @@ def test_what_is_compiled_into_a_debug_binary_is_in_the_key_of_their_cache() -> 
         )
     }
     assert len(keys) == 1, "one cache has one key"
-    hashed = [_pattern(glob) for glob in re.findall(r"'([^']+)'", keys.pop())]
+    globs = re.findall(r"'([^']+)'", keys.pop())
+    # Written there once a check has its `.venv`, before it looks for what `debug-bins` built.
+    assert globs[-1] == "!**/__pycache__/**"
+    hashed = [_pattern(glob) for glob in globs[:-1]]
     for crate in ("hmz-coganchor", "hmz-connector", "hmz-daemon", "hmz-wire"):
         for source in (ROOT / "packages" / crate / "src").rglob("*.rs"):
             if source.name == "tests.rs" or "tests" in source.parts[len(ROOT.parts) :]:
