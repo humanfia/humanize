@@ -289,3 +289,34 @@ def picked_up(on: Side) -> None:
     client.call("runs.list", workspace=where)
     client.call("epic.start", sub=sub, task="three", resume="ghost", **good)
     on.says("how it ended", first["how"])
+
+
+@case(due=UNWRITTEN)
+def unimportable(on: Side) -> None:
+    client = on.start()
+    where, one = str(on.project), flows(on)
+    (on.project / "works/__init__.py").write_text(
+        'raise ImportError("no such module here")\n'
+    )
+    sub = attached(client, where)
+    good: dict[str, Any] = {"agents": {"worker": AGENT}, "budget": {"cost": 1}}
+    client.call("epic.start", sub=sub, flow=one, task="it", **good)
+    rests(client, sub)
+    client.call("runs.list", workspace=where)
+
+
+@case(due=UNWRITTEN)
+def stopped_once_named(on: Side) -> None:
+    on.program("claude", standin())
+    client = on.start()
+    where, one = str(on.project), flows(on)
+    sub = attached(client, where)
+    client.call(
+        "epic.start", sub=sub, flow=one, task="it", agents={"worker": AGENT},
+        params={"how": "waits"}, budget={"cost": 1},
+    )  # fmt: skip
+    # Its epic is there from here on, whatever of the flow has started by now.
+    client.until(lambda told: told["type"] == "run" and told["epic"])
+    client.call("epic.stop", sub=sub)
+    client.until(lambda told: told["type"] == "ended")
+    client.call("runs.list", workspace=where)
