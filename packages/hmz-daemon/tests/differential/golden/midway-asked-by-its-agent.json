@@ -1354,6 +1354,22 @@
       "workspace": "<root>/project"
      },
      "sub": "notices-1"
+    },
+    {
+     "notice": {
+      "at": "<float>",
+      "chat": "<stamp 1>",
+      "epic": "",
+      "flow": "chat",
+      "id": "<notice 1>",
+      "kind": "done",
+      "role": "",
+      "slot": "chat:<hex 2>",
+      "task": "one",
+      "text": "",
+      "workspace": "<root>/project"
+     },
+     "sub": "notices-1"
     }
    ],
    "stands": {}

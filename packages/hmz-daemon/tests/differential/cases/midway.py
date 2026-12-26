@@ -398,6 +398,7 @@ def asked_by_its_agent(on: Side) -> None:
     client.call("chat.say", **at, text="")
     client.until(ended)
     looked(client, at)
+    noticed.until(lambda one: told(one) and one["notice"]["kind"] == "done")
     client.call("notices.list")
 
 

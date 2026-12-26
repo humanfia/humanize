@@ -763,7 +763,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 6>/sessions/claude/projects/<root>-project/<uuid 3>.jsonl": {
    "mode": "0o644",
-   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 3>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 10>\", \"message\": {\"role\": \"user\", \"content\": \"run: [[\\\"sleep\\\", \\\"9\\\"]]\"}}\n"
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 3>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 10>\", \"message\": {\"role\": \"user\", \"content\": \"run: [[\\\"sleep\\\", \\\"50\\\"]]\"}}\n"
   }
  },
  "heard": {
@@ -780,7 +780,7 @@
    },
    {
     "model": "claude-haiku-4-5",
-    "said": "run: [[\"sleep\", \"9\"]]",
+    "said": "run: [[\"sleep\", \"50\"]]",
     "session": "<uuid 3>"
    }
   ],
@@ -1473,7 +1473,7 @@
      "seq": 25,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "run: [[\"sleep\", \"9\"]]",
+     "text": "run: [[\"sleep\", \"50\"]]",
      "tokens": {},
      "type": "event",
      "whose": ""

@@ -56,8 +56,9 @@ async def ends(task, *, agents, envs, params, ctx):
         return await envs.workspace.read("nowhere.txt")
     said, session = [], await agents.worker.spawn()
     if params.how == "own":
-        least = Budget(duration=1, graceful=False)
-        slow = 'run: [["sleep", "9"]]'
+        # Long enough for its CLI to have come up on a busy machine.
+        least = Budget(duration=8, graceful=False)
+        slow = 'run: [["sleep", "50"]]'
         await agents.worker.run(slow, session=session, budget=least)
     for n in range(3):
         said.append(await agents.worker.run(f"{params.how}: {n}", session=session))
