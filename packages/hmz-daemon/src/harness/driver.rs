@@ -26,6 +26,18 @@ fn unserved(why: String) -> Failure {
     Failure::new(ErrorKind::UnsupportedOperation.as_str(), why)
 }
 
+/// The kinds of token the CLI of a harness of Humanize's own counts, sorted. The contract has no
+/// driver say which its CLI does, so that nothing is said of any other's.
+fn counts(harness: &str) -> &'static [&'static str] {
+    match harness {
+        "agy" => &["cache_read", "input", "output", "reasoning"],
+        "mimo" | "opencode" => &["cache_read", "cache_write", "input", "output", "reasoning"],
+        "claude" | "codex" | "cursor-agent" | "devin" | "dsh" | "grok" | "kimi" | "litellm"
+        | "mcode" | "omp" | "pi" | "qwen" => &["cache_read", "cache_write", "input", "output"],
+        _ => &[],
+    }
+}
+
 /// Whether two placements are on one machine.
 fn beside(one: &Placement, other: &Placement) -> bool {
     let of = |at: &Placement| {
@@ -199,8 +211,7 @@ impl AgentDriver for Driver {
             cli: own.harness.clone(),
             model: own.model.clone(),
             provider: own.provider.clone(),
-            // The contract has no driver say which kinds of token its CLI counts.
-            counts: Vec::new(),
+            counts: counts(harness).iter().map(|&one| one.to_owned()).collect(),
             forks: own.forks(),
             kept: super::kept(&opening.sessions)
                 .map_or(String::new(), |one| super::said(&one.join(&own.harness))),

@@ -17,10 +17,11 @@ use super::plan::Plan;
 use super::process::Route;
 use super::session::Talk;
 use super::turn::{Flight, Running};
-use super::{hooks, said, tools};
+use super::{fence, hooks, said, tools};
 use crate::plugins::drivers::Using;
 use crate::seam::Failure;
 use crate::seam::env::Placement;
+use crate::seam::failure::Lost;
 use crate::seam::record::SessionLine;
 use crate::session::lock;
 
@@ -107,6 +108,12 @@ impl Drop for Opens {
 
 pub(super) fn session_error(why: impl Into<String>) -> Failure {
     Failure::new(ErrorKind::SessionError.as_str(), why)
+}
+
+/// Whether a driver turned down a conversation it was to carry on, rather than failed at it.
+fn refuses(why: &Failure) -> bool {
+    let kinds = [ErrorKind::SessionError, ErrorKind::UnsupportedOperation];
+    kinds.iter().any(|one| one.as_str() == why.kind)
 }
 
 fn closed() -> Failure {
@@ -219,6 +226,10 @@ impl Seat {
         if talk.is_closed() {
             return Err(closed());
         }
+        let placement = talk.placement().wire;
+        if self.plan.needs_environment() {
+            fence::held(&self.plan.harness, &talk.opening.permission, &placement)?;
+        }
         let who = &talk.who;
         let driving = who.harnesses.driving(&self.plan.plugin).await?;
         let (fork_of, carry_on) = self.goes_on(&driving)?;
@@ -233,7 +244,7 @@ impl Seat {
         let asked = SessionOpenParams {
             session_id: id.clone(),
             agent: who.agent(&self.plan, &model, &effort, opening.memory.as_deref())?,
-            placement: talk.placement().wire,
+            placement,
             permission: opening.permission.clone(),
             skills: skills.collect(),
             hooks: hooks::hung(&opening.hooks, &self.plan.capabilities()),
@@ -257,8 +268,14 @@ impl Seat {
         let mut opens = Opens(Some(live.clone()));
         let opened = driving.call::<Nothing>(method::SESSION_OPEN, &asked).await;
         opens.0 = None;
-        if let Err(why) = opened {
+        if let Err(mut why) = opened {
             driving.unroutes(&live.id);
+            if asked.carry_on.is_some() && refuses(&why) {
+                why.lost = Some(Lost {
+                    why: why.message.clone(),
+                    ..Lost::default()
+                });
+            }
             return Err(why);
         }
         {

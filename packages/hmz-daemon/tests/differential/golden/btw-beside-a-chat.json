@@ -130,6 +130,16 @@
     "asides": []
    },
    "session": "test"
+  },
+  {
+   "method": "chat.say",
+   "params": {
+    "slot": "chat:<hex 2>",
+    "text": "",
+    "workspace": "<root>/project"
+   },
+   "result": {},
+   "session": "test"
   }
  ],
  "files": {
@@ -143,7 +153,7 @@
   },
   "data/hmz/chats/<root>-project/<stamp 1>/chat.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"one\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}]}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"<agent 1>-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"one\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}]}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"<agent 1>-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
   },
   "data/hmz/chats/<root>-project/<stamp 1>/sessions/claude/projects/<root>-project/<uuid 1>.jsonl": {
    "mode": "0o644",
@@ -344,6 +354,27 @@
      "session": "",
      "text": "did: one",
      "type": "asked"
+    },
+    {
+     "by": "test",
+     "client": "",
+     "question": "q1",
+     "role": "human",
+     "run": 1,
+     "seq": 9,
+     "text": "",
+     "type": "answered"
+    },
+    {
+     "error": "",
+     "fields": {},
+     "how": "stopped",
+     "mono": "<float>",
+     "result": null,
+     "run": 1,
+     "seq": 10,
+     "type": "ended",
+     "why": ""
     }
    ],
    "stands": {
@@ -370,6 +401,11 @@
        "client": "c1",
        "kind": "cli",
        "name": "test"
+      },
+      {
+       "client": "c2",
+       "kind": "btw",
+       "name": "btw"
       }
      ],
      "type": "clients"
@@ -448,13 +484,11 @@
      "state": "running",
      "stopping": null,
      "task": "one",
-     "turn": "running",
+     "turn": "done",
      "type": "run"
     },
     "sessions": {
-     "open": [
-      "<agent 1>/1"
-     ],
+     "open": [],
      "run": 1,
      "type": "sessions",
      "working": []
@@ -462,14 +496,14 @@
     "usage": {
      "api_equivalent": 0.0,
      "budget": null,
-     "cost_accounted": true,
-     "cost_complete": true,
+     "cost_accounted": false,
+     "cost_complete": false,
      "run": 1,
      "type": "usage",
      "usage": {
       "cost": 0.0,
       "duration": "<lasting>",
-      "output_tokens": 0
+      "output_tokens": 7
      }
     },
     "waiting": {

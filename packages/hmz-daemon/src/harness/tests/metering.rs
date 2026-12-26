@@ -171,7 +171,7 @@ fn a_result_says_what_its_attempt_spent() {
     );
     assert_eq!(
         serde_json::Value::Object(said.spent),
-        json!({"input": 10, "output": 5})
+        json!({"input": 10.0, "output": 5.0})
     );
     assert_eq!(said.cost, Some(7.0));
     assert!(meter.result("cut".into(), None).tokens.is_empty());

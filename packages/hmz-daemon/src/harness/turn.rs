@@ -120,6 +120,16 @@ impl Flight {
         lock(&self.attempts).insert(turn_id.to_owned());
     }
 
+    /// What it fails with where its conversation is lost: whether any attempt of it was asked for
+    /// before, and what the last failed with.
+    pub fn loses(&self, mut why: Failure, went: Option<Failure>) -> Failure {
+        if let Some(lost) = &mut why.lost {
+            lost.asked = !lock(&self.attempts).is_empty();
+            lost.went = went.map(Box::new);
+        }
+        why
+    }
+
     /// Whether an attempt is one of it.
     pub fn attempted(&self, turn_id: &str) -> bool {
         lock(&self.attempts).contains(turn_id)
