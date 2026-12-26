@@ -25,6 +25,7 @@ import pytest
 
 import hmz.cli._internal.where as _hmz_where
 from hmz.cli import main, tree
+from hmz.cli._internal.rpc.pipe import SocketPipe
 from hmz.sdk import Refused
 
 if TYPE_CHECKING:
@@ -756,6 +757,49 @@ def test_ctl_runners_says_why_the_controller_did_not_list_them(
     assert said.out == ""
     assert said.err.startswith("hmz ctl runners: ")
     assert str(fault) in said.err
+
+
+def _leaves_at(method: str, far: socket.socket) -> None:
+    """Answers hello and each call as a controller does, and ends the session at `method`."""
+    with far, far.makefile("rw", encoding="utf-8") as lines:
+        for line in lines:
+            asked = json.loads(line)
+            if asked["method"] == method:
+                return
+            result: dict[str, Any] = (
+                {"version": "9.9", "protocol": asked["params"]["protocol"]}
+                if asked["method"] == "session.hello"
+                else {"held": [], "running": []}
+            )
+            answer: dict[str, Any] = {
+                "jsonrpc": "2.0",
+                "id": asked["id"],
+                "result": result,
+            }
+            lines.write(json.dumps(answer) + "\n")
+            lines.flush()
+
+
+@pytest.mark.parametrize("method", ["hosts.list", "hosts.running"])
+def test_ctl_status_of_a_controller_that_ends_the_session_is_one_not_reached(
+    method: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """hmz(1), EXIT STATUS: 3 is a target disconnected during a call."""
+    state = {"running": True, "pid": 7, "socket": "/s", "ingress": "/i"}
+    monkeypatch.setattr("hmz.cli.ctl._probed", lambda: state)
+
+    def dials(_route: str) -> SocketPipe:
+        near, far = socket.socketpair()
+        threading.Thread(target=_leaves_at, args=(method, far), daemon=True).start()
+        return SocketPipe(near, trusted=True)
+
+    monkeypatch.setattr("hmz.cli._internal.reach.dial", dials)
+    assert main(["ctl", "status", "--json"]) == 3
+    assert json.loads(capsys.readouterr().out)["error"]["code"] == 503
+    assert main(["ctl", "status"]) == 3
+    said = capsys.readouterr()
+    assert said.out == ""
+    assert said.err.startswith("hmz ctl status: ")
 
 
 def test_what_the_system_refuses_ctl_stop_has_the_code_0(
