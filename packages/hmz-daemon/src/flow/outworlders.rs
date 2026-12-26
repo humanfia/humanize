@@ -52,18 +52,18 @@ impl Epic {
         };
         Ok(self.hands_asking(Asking {
             role: outside.role.clone(),
-            asked_as: role.clone(),
             name: format!("{role}/{number}"),
             face: hash,
         }))
     }
 
+    /// The session, of whichever outworlder role: one person fills them all.
     fn asking_of(&self, outside: &Outside, id: &str) -> Result<std::sync::Arc<Asking>, Failure> {
-        let other = match self.asking(id) {
-            Ok(asking) if asking.asked_as == outside.asked_as => return Ok(asking),
-            Ok(asking) => asking.role.clone(),
-            Err(_) => self.session(id)?.role().to_owned(),
-        };
+        if let Ok(asking) = self.asking(id) {
+            return Ok(asking);
+        }
+        let session = self.session(id)?;
+        let other = session.role();
         let why = format!(
             "{}: <session of {other}> is not one of this outworlder's",
             outside.role

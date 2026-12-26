@@ -12,7 +12,8 @@ use super::failing::{failure, is_spent};
 use super::held::machine;
 use super::mixins;
 use super::sessions::Session;
-use super::tree::{Call, Turning};
+use super::talk::Speaker;
+use super::tree::Call;
 use crate::seam::Failure;
 use crate::seam::agent::{Limits, TurnRequest};
 use crate::seam::money::{Budget, Counting, Usage, UsageSink};
@@ -55,7 +56,6 @@ impl Drop for Busy {
 struct UnderWay {
     epic: Arc<Epic>,
     cap: Option<Arc<Cap>>,
-    _turning: Turning,
 }
 
 impl Drop for UnderWay {
@@ -161,8 +161,13 @@ impl Epic {
         Ok(Busy(session.clone()))
     }
 
-    /// Takes one turn, and answers the agent's last message.
-    pub async fn runs(&self, mut said: AgentRunParams) -> Result<String, Failure> {
+    /// Takes one turn, and answers the agent's last message. It counts as under way until the
+    /// worker has the answer: a deadline that waits for it is not told before.
+    pub async fn runs(
+        &self,
+        mut said: AgentRunParams,
+        speaker: &Speaker,
+    ) -> Result<String, Failure> {
         let agent = self.agent(&said.agent)?;
         let session = self.session_of(&agent, &said.session)?;
         let effort = effort(&agent, said.effort.take())?;
@@ -208,12 +213,11 @@ impl Epic {
                 Cap::of(call, budget, &agent.role, interrupts)
             })
             .flatten();
-        let turning = call.turns();
+        speaker.holds(call.turns());
         let told = self.turn_begins();
         let under_way = UnderWay {
             epic: self.own(),
             cap: cap.clone(),
-            _turning: turning,
         };
         if !told {
             self.loses_count();

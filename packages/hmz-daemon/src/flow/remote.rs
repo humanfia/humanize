@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use hmz_wire::flow::ErrorKind;
-use serde_json::{Value, json};
+use serde_json::json;
 use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, OnceCell, watch};
 use tokio_util::sync::CancellationToken;
@@ -19,12 +19,12 @@ use walkdir::WalkDir;
 
 use super::failing::failure;
 use super::talk::{Dispatch, Speaker, Talk};
-use super::worker::{PYTHON, Prints, Worker, command, ended, unstarted};
+use super::there::{Opened, There, followed, opens};
+use super::worker::{PYTHON, Prints, STARTING, Worker, command, unstarted};
 use crate::seam::Failure;
 use crate::seam::env::{Command, EnvDriver};
 use crate::seam::flow::Found;
-use crate::seam::reach::{Answers, Asked, Clock, Controller, ControllerSession};
-use crate::session::lock;
+use crate::seam::reach::{Answers, Asked, Clock, Controller};
 
 /// The Python a flow written in it runs on there, and the release of its package.
 const VERSION: &str = "3.13";
@@ -32,6 +32,8 @@ const RELEASE: &str = env!("CARGO_PKG_VERSION");
 /// How long making a Python there may take, and copying a few files.
 const PROVISIONING: Duration = Duration::from_secs(900);
 const COPYING: Duration = Duration::from_secs(120);
+/// How long an answer takes to reach the machine of a worker, as far as anybody here can tell.
+const RELAYING: Duration = Duration::from_millis(100);
 /// How much of files goes in one command: what a system takes as one argument is 128 KiB.
 const PIECE: usize = 60 * 1024;
 
@@ -287,31 +289,6 @@ impl Packed {
     }
 }
 
-/// One worker there, by the session of the controller it is held in.
-pub struct There {
-    session: Arc<dyn ControllerSession>,
-    flow: String,
-    callbacks: String,
-}
-
-impl There {
-    pub async fn stops(&self) {
-        let _ = self
-            .session
-            .call("flows.stop", json!({ "flow": self.flow }))
-            .await;
-    }
-
-    pub async fn lets_go(&self) {
-        let closed = json!({ "callbacks": self.callbacks });
-        let _ = self.session.call("callbacks.close", closed).await;
-    }
-
-    pub fn closes(&self) {
-        self.session.close();
-    }
-}
-
 /// Answers the lines of one worker. The node holds its token, and has greeted it already.
 struct Answering {
     talk: Arc<Talk>,
@@ -325,8 +302,19 @@ impl Answers for Answering {
         let answered = tokio::select! {
             biased;
             said = self.talk.answer(asked.line.as_bytes(), &speaker, &*self.dispatch) => said,
-            () = asked.cancelled.cancelled() => None,
+            () = asked.cancelled.cancelled() => {
+                self.talk.hung_up(&speaker);
+                None
+            }
         };
+        if speaker.is_holding() {
+            // Nothing says here when the answer was written there: what is told once it was goes
+            // the same way, a while after it.
+            tokio::spawn(async move {
+                tokio::time::sleep(RELAYING).await;
+                speaker.written();
+            });
+        }
         Ok(answered.map(|line| String::from_utf8_lossy(&line).trim_end().to_owned()))
     }
 }
@@ -336,7 +324,7 @@ impl Worker {
     pub async fn far(
         far: &Far,
         (flow, at): (&Found, &str),
-        (controller, clock): (&dyn Controller, Arc<dyn Clock>),
+        (controller, clock): (Arc<dyn Controller>, Arc<dyn Clock>),
         (talk, dispatch): (Arc<Talk>, Arc<dyn Dispatch>),
         prints: Prints,
     ) -> Result<Self, Failure> {
@@ -359,14 +347,16 @@ impl Worker {
             }
             (argv, at.to_owned())
         };
-        let failed =
-            |why: Failure| unstarted(format!("remote flow_env worker launch failed: {why}"));
-        let session = controller.open().await.map_err(failed)?;
+        let answering = Answering {
+            talk: talk.clone(),
+            dispatch,
+        };
         let started = async {
-            let answering = Answering {
-                talk: talk.clone(),
-                dispatch,
+            let mut opened = Opened {
+                session: opens(controller).await?,
+                kept: false,
             };
+            let session = opened.session.clone();
             let callbacks = session.answers(Arc::new(answering)).await?;
             let mut said = json!({
                 "target": target, "argv": argv, "fence": {}, "callbacks": callbacks,
@@ -379,15 +369,23 @@ impl Worker {
             let named = |name: &str| said[name].as_str().map(str::to_owned);
             let both = named("flow").zip(named("sub"));
             let both = both.ok_or_else(|| Failure::new("InternalError", "it was given no handle"));
-            Ok::<_, Failure>((callbacks, both?))
+            let both = both?;
+            opened.kept = true;
+            Ok::<_, Failure>((session, callbacks, both))
         };
-        let (callbacks, (flow, sub)) = match started.await {
-            Ok(started) => started,
-            Err(why) => {
-                session.close();
-                return Err(failed(why));
+        let started = tokio::select! {
+            biased;
+            started = started => started,
+            () = far.stopping.cancelled() => {
+                Err(failure(ErrorKind::FlowCancelled, "the run was stopped"))
+            },
+            () = clock.sleep(STARTING) => {
+                let why = format!("nothing answered within {} s", STARTING.as_secs());
+                Err(failure(ErrorKind::FlowRuntimeError, why))
             }
         };
+        let (session, callbacks, (flow, sub)) = started
+            .map_err(|why| unstarted(format!("remote flow_env worker launch failed: {why}")))?;
         let (tells, went) = watch::channel(false);
         tokio::spawn(followed(session.follow(&sub), talk.clone(), prints, tells));
         let there = There {
@@ -397,46 +395,4 @@ impl Worker {
         };
         Ok(Self::there(there, went, talk, clock))
     }
-}
-
-/// Follows a worker there to its end.
-async fn followed(
-    mut heard: tokio::sync::mpsc::UnboundedReceiver<(String, Value)>,
-    talk: Arc<Talk>,
-    prints: Prints,
-    tells: watch::Sender<bool>,
-) {
-    let printing = std::sync::Mutex::new([Vec::new(), Vec::new()]);
-    let mut how = "as its machine was lost".to_owned();
-    while let Some((method, said)) = heard.recv().await {
-        match method.as_str() {
-            "flows.output" => {
-                let data = said["data"]
-                    .as_str()
-                    .and_then(|one| STANDARD.decode(one).ok());
-                let mut printing = lock(&printing);
-                let held = &mut printing[usize::from(said["stream"] == 2)];
-                held.extend(data.unwrap_or_default());
-                while let Some(end) = held.iter().position(|one| *one == b'\n') {
-                    let line: Vec<u8> = held.drain(..=end).collect();
-                    prints(String::from_utf8_lossy(&line).trim_end());
-                }
-            }
-            "flows.exited" => {
-                how = match (said["exit_code"].as_i64(), said["signal"].as_i64()) {
-                    (Some(code), _) => format!("with status {code}"),
-                    (_, Some(signal)) => format!("by signal {signal}"),
-                    _ => "there".to_owned(),
-                };
-                break;
-            }
-            "closed" => break,
-            _ => {}
-        }
-    }
-    for rest in lock(&printing).iter().filter(|one| !one.is_empty()) {
-        prints(String::from_utf8_lossy(rest).trim_end());
-    }
-    talk.gone(Failure::new("FlowRuntimeError", ended(&how)));
-    let _ = tells.send(true);
 }

@@ -14,7 +14,7 @@ use serde_json::{Map, json};
 use super::epic::Epic;
 use super::failing::failure;
 use super::scan;
-use super::tree::Call;
+use super::tree::{Call, Writes};
 use crate::seam::Failure;
 use crate::seam::record::Ending;
 use crate::session::lock;
@@ -41,11 +41,10 @@ impl Epic {
             let why = "The run's own call is not a flow's to end.";
             return Err(failure(ErrorKind::Conflict, why));
         };
-        if std::mem::replace(&mut lock(&call.live).ended, true) {
+        if !self.ended(&call) {
             let why = format!("{}: the call has ended already", flow.canonical);
             return Err(failure(ErrorKind::Conflict, why));
         }
-        call.moved.notify_waiters();
         self.closes_out(&call, said.ok);
         self.changed();
         let (me, ended) = (self.own(), call.clone());
@@ -68,7 +67,7 @@ impl Epic {
         if let Some(journal) = self.journal.get() {
             journal.end(call.journaled, ok);
         }
-        let Some(record) = &call.record else {
+        let Writes::Own(record) = lock(&call.writes).clone() else {
             return;
         };
         let how = if ok {

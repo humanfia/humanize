@@ -1,13 +1,12 @@
-//! The conversations a flow holds with its agents: opened at their first turn, forked, kept in a
-//! state, and closed.
+//! The conversations a flow holds with its agents: opened at their first turn, forked, and closed.
 
 use std::collections::BTreeSet;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
 
 use async_trait::async_trait;
-use hmz_wire::flow::{ErrorKind, Hook as Kind, Kept, SessionOpenParams};
+use hmz_wire::flow::{ErrorKind, Hook as Kind, SessionOpenParams};
 use hmz_wire::harness::{self, HarnessAt, PlacedHarness};
 use serde_json::{Map, Value, json};
 
@@ -53,7 +52,7 @@ pub struct State {
     pub failed: Vec<Failure>,
     /// The session its first turn forks, and how many turns that one had taken by then.
     parent: Option<(Arc<Session>, u64)>,
-    carry_on: Option<harness::Kept>,
+    pub carry_on: Option<harness::Kept>,
     pub turns: u64,
     /// Where its last turn worked.
     at: Option<Placement>,
@@ -92,6 +91,12 @@ impl Session {
         state.spent = inner.usage();
         state.inner = None;
         state.parent = None;
+        drop(state);
+        // Of one that is over, only what it spent may still be asked.
+        for one in hooks::KINDS {
+            self.hooks.set(one.0, None);
+        }
+        lock(&self.agent.line.sessions).retain(|one| !std::ptr::eq(one.as_ptr(), self));
     }
 
     /// Refuses a fork whose parent has taken a turn since it was forked.
@@ -230,18 +235,7 @@ impl Epic {
             agent.call.goes_on()?;
         }
         if let Some(kept) = &said.kept {
-            if kept.role != *role {
-                let why = format!(
-                    "{}: no agent of this flow call carries the session on",
-                    kept.role
-                );
-                return Err(failure(ErrorKind::SessionError, why));
-            }
-            state.carry_on = Some(harness::Kept {
-                harness: kept.harness.clone(),
-                id: kept.id.clone(),
-                at: kept.at.clone(),
-            });
+            state.carry_on = Some(self.carried(role, kept)?);
         }
         let session = self.hands_session(|id| {
             Arc::new(Session {
@@ -282,59 +276,6 @@ impl Epic {
             !lock(&session.state).closed
         });
         Ok(())
-    }
-
-    /// Where the conversations of the epic are kept.
-    pub fn sessions(&self) -> PathBuf {
-        let at = self.record.get().map(|one| one.path().to_owned());
-        at.unwrap_or_default().join(crate::epic::SESSIONS)
-    }
-
-    /// A conversation as it stands, for the state of a call to hold.
-    pub async fn keeps(&self, call: &str, id: &str) -> Result<Kept, Failure> {
-        let call = self.call(call)?;
-        let refused = |why: String| failure(ErrorKind::StateNotSerializable, why);
-        let Ok(session) = self.session(id) else {
-            self.asking(id)?;
-            let why = "an outworlder's session cannot be kept in a flow's state";
-            return Err(refused(why.to_owned()));
-        };
-        let role = session.role();
-        if session.agent.call.number != call.number {
-            let why = "a session is kept only in the state of the flow call it is of";
-            return Err(refused(format!("{role}: {why}")));
-        }
-        let (inner, carried) = {
-            let state = lock(&session.state);
-            if state.closed {
-                return Err(refused(format!("{role}: the session to keep is over")));
-            }
-            if state.busy {
-                let why = "a turn of the session to keep is under way";
-                return Err(refused(format!("{role}: {why}")));
-            }
-            (state.inner.clone(), state.carry_on.clone())
-        };
-        let kept = match (inner, carried) {
-            (Some(inner), _) => {
-                let kept = inner.keep(&self.sessions()).await;
-                kept.map_err(|why| match why.kind.as_str() {
-                    "UnsupportedOperation" | "SessionError" => refused(format!("{role}: {why}")),
-                    _ => why,
-                })?
-            }
-            (None, Some(carried)) => carried,
-            (None, None) => {
-                let why = "the session to keep has taken no turn to carry on from";
-                return Err(refused(format!("{role}: {why}")));
-            }
-        };
-        Ok(Kept {
-            harness: kept.harness,
-            id: kept.id,
-            at: kept.at,
-            role: role.to_owned(),
-        })
     }
 
     /// Where a turn works, with where its harness is asked to run.

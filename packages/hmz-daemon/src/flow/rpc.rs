@@ -36,17 +36,18 @@ pub fn refusal(id: &Value, why: &Fault) -> Vec<u8> {
     })
 }
 
-/// An answer as its line.
+/// An answer as its line, and the blobs made for it.
 pub fn answer(
     blobs: &Blobs,
     id: &RequestId,
     method: &str,
     answered: Result<Value, Fault>,
-) -> Vec<u8> {
+) -> (Vec<u8>, Vec<String>) {
     let id = json!(id);
+    let mut made = Vec::new();
     let room = (line::longest::FLOW - AROUND).saturating_sub(line::size(&id));
     let answered = answered.and_then(|mut result| {
-        blobs.fit(&mut result, Contract::flow().result(method), room, dumps);
+        made = blobs.fit(&mut result, Contract::flow().result(method), room, dumps);
         if line::size(&result) > room {
             let why = format!("What {method} answers is too long for a line.");
             return Err(ErrorKind::TooLarge.fault(why));
@@ -56,7 +57,8 @@ pub fn answer(
     let mut why = match answered {
         Ok(result) => {
             let said = json!({"jsonrpc": "2.0", "id": id, "result": result});
-            return line::encode(&said, line::longest::FLOW).unwrap_or_default();
+            let line = line::encode(&said, line::longest::FLOW);
+            return (line.unwrap_or_default(), made);
         }
         Err(why) => why,
     };
@@ -67,9 +69,9 @@ pub fn answer(
         // A message is at most 8192 characters, which are four times the bytes and, each a
         // control character, twelve times those.
         let room = room.saturating_sub(line::size(&json!(why.message)));
-        blobs.fit(data, Contract::flow().error(), room, dumps);
+        made.extend(blobs.fit(data, Contract::flow().error(), room, dumps));
     }
-    refusal(&id, &why)
+    (refusal(&id, &why), made)
 }
 
 /// What a line too long to be read is answered with, before its connection closes.

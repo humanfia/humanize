@@ -52,7 +52,7 @@ impl Flowing {
             let worker = Worker::here(flow, Some(at), places, with, prints).await?;
             return Ok((worker, flow.at.to_string_lossy().into_owned()));
         };
-        let controller = self.controller.as_deref().ok_or_else(|| {
+        let controller = self.controller.clone().ok_or_else(|| {
             unstarted(format!(
                 "{canonical}: its flow_env is another machine, and there is no coganchor \
                  controller to start its worker there"
@@ -164,7 +164,7 @@ impl Flowing {
                     id,
                     role: labeled(role, at, declared.multiple),
                     driver: driver.clone(),
-                    grant: Grant::of(declared),
+                    grant: Arc::new(Grant::of(declared)),
                     call: root.clone(),
                     line: Arc::new(Line::default()),
                     brought: Arc::default(),
