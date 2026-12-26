@@ -504,7 +504,7 @@ def test_restore_musl_debug_bins_replaces_executing_binary(tmp_path: Path) -> No
     stash = runner_temp / "musl-debug-bins"
     stash.mkdir(parents=True)
 
-    for name in ("coganchor", "hmz-connector"):
+    for name in ("coganchor", "hmz-connector", "hmz-daemon"):
         shutil.copy2(bash_bin, target_debug / name)
         shutil.copy2(bash_bin, stash / name)
         (target_debug / name).chmod(0o700)
@@ -540,13 +540,14 @@ def test_restore_musl_debug_bins_replaces_executing_binary(tmp_path: Path) -> No
             timeout=15,
         )
         assert proc.returncode == 0, proc.stderr
-        for name in ("coganchor", "hmz-connector"):
+        for name in ("coganchor", "hmz-connector", "hmz-daemon"):
             dst = target_debug / name
             assert os.access(dst, os.X_OK)
         assert (target_debug / "coganchor").stat().st_ino != old_inode
         assert sorted(p.name for p in target_debug.iterdir()) == [
             "coganchor",
             "hmz-connector",
+            "hmz-daemon",
         ]
     finally:
         if running.stdin is not None:

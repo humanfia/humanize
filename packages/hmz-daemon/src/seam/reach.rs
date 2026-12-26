@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use async_trait::async_trait;
-use hmz_wire::harness::{Account, Usage as Tokens};
+use hmz_wire::harness::{Account, Model, Strictness, Usage as Tokens};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
@@ -23,6 +23,9 @@ pub struct Driving {
     pub memory: bool,
     /// What puts its fence up, or "" for what the settings choose.
     pub fence: String,
+    /// How well what its turns spend is to be counted, for the finite cost limits of its run to
+    /// hold them; None where any counting will do.
+    pub strictness: Option<Strictness>,
 }
 
 /// Opens agents.
@@ -32,19 +35,61 @@ pub trait Agents: Send + Sync {
     async fn open(&self, spec: &str, driving: Driving) -> Result<Arc<dyn AgentDriver>, Failure>;
 }
 
+/// What a role of a flow asks of its environment. An amount that is 0 asks for none.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Need {
+    /// The flow, as a message names it.
+    pub flow: String,
+    pub role: String,
+    /// The one driver the role is typed as, which it never falls back off.
+    pub driver: Option<String>,
+    pub cpu_count: u64,
+    /// Bytes.
+    pub memory: u64,
+    pub gpu_count: u64,
+    /// Bytes each GPU must have.
+    pub gpu_memory: u64,
+    pub image: String,
+}
+
 /// Opens environments.
 #[async_trait]
 pub trait Envs: Send + Sync {
     /// A directory of this machine.
     async fn local(&self, workdir: &Path) -> Result<Arc<dyn EnvDriver>, Failure>;
-    /// The environment an `-e` spells.
+    /// The environment an `-e` spells, on the machine it names and no other.
     async fn open(&self, spec: &str) -> Result<Arc<dyn EnvDriver>, Failure>;
+    /// The environment an `-e` spells for a role, opened on the first machine that can hold it:
+    /// the one named, and then each it falls back to, which `moved` is told of in a line.
+    async fn open_for(
+        &self,
+        spec: &str,
+        _need: &Need,
+        _moved: &(dyn Fn(String) + Send + Sync),
+    ) -> Result<Arc<dyn EnvDriver>, Failure> {
+        self.open(spec).await
+    }
 }
 
 /// The accounts agents run as.
 pub trait Accounts: Send + Sync {
     /// The account of a harness by its name, or None where none is saved under it.
     fn find(&self, harness: &str, name: &str) -> Result<Option<Account>, Failure>;
+}
+
+/// The models an account was last offered.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Offered {
+    pub models: Vec<Model>,
+    /// The day it was asked for them, as `2026-09-09`, or "" where nothing says.
+    pub asked: String,
+}
+
+/// The models accounts were offered, as they are kept. Nothing is asked of a harness.
+pub trait Models: Send + Sync {
+    /// What an account of a harness was offered, or None where it was never asked. `account` is
+    /// "" for whoever this machine's CLI is signed in as.
+    fn offered(&self, harness: &str, account: &str) -> Option<Offered>;
 }
 
 /// One route a turn is taken at: a harness, an account, a model and an effort.
@@ -67,11 +112,26 @@ pub enum Step {
     Spent,
 }
 
+/// What a walk waits before, as whoever follows the turn is told of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Again {
+    /// The route just tried is tried again: for the `taken`th time beyond the first, of `goes`.
+    Route { taken: u32, goes: u32 },
+    /// The whole of a virtual nous is walked again.
+    Nous { name: String, taken: u32, goes: u32 },
+}
+
 /// One turn's walk through a nous.
 pub trait Walk: Send {
     /// Where to go, after an attempt that failed with `fault`, or None for the first.
     /// `skipped` for a route given up before anything was asked of it.
+    ///
+    /// After a [`Step::Wait`] that was waited out it is asked again with the same fault.
     fn next(&mut self, fault: Option<&str>, skipped: bool) -> Step;
+    /// What the wait just given is before, or None where there is nothing to say of it.
+    fn again(&self) -> Option<Again> {
+        None
+    }
     /// The turn landed on the last route given.
     fn landed(&mut self);
 }

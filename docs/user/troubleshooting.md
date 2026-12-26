@@ -111,7 +111,7 @@ SSH connections never prompt for a password and never accept an unknown host key
 
 A `tcp://host:port` route connects directly to a daemon listener using TLS 1.3 keyed by a secret. Tailscale connections use this same `tcp://` route with the machine's MagicDNS name or `100.x.y.z` Tailscale IP.
 
-1. On the remote machine, confirm `hmz daemon serve` is running with a matching `--listen tcp://<address>:<port>` flag or `listen` setting in `settings.toml`.
+1. On the remote machine, confirm `hmz serve` is running with a matching `--listen tcp://<address>:<port>` flag or `listen` setting in `settings.toml`.
 2. Confirm at least one secret exists on the remote machine (`hmz secret list`); create one with `hmz secret create <name>` if the list is empty.
 3. Verify the port is reachable from this machine (for example, `nc -vz <host> <port>`).
 4. For Tailscale:
@@ -127,7 +127,7 @@ See [Over Tailscale](daemons.md#over-tailscale) for setup steps.
 
 A `p2p` route locates the remote daemon through public signalling services and connects over a WebRTC data channel encrypted with the shared secret.
 
-1. On the remote machine, confirm `hmz daemon serve` is running with `p2p` enabled (via `--listen p2p` or `listen = ["p2p"]` in `settings.toml`).
+1. On the remote machine, confirm `hmz serve` is running with `p2p` enabled (via `--listen p2p` or `listen = ["p2p"]` in `settings.toml`).
 2. Confirm at least one secret exists (`hmz secret list`) and that the saved secret in **Settings → Daemons** matches it.
 3. Verify both machines have outbound access to public signalling services and allow WebRTC traffic (restrictive corporate firewalls or symmetric NATs can block direct connections).
 4. If the connection times out after 30 seconds, click **Connect** to retry or add a fallback `ssh://` or `tcp://` route under **Edit → Routes**.

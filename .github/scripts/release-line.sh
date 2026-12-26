@@ -8,19 +8,22 @@
 #
 #   release-line.sh plan VERSION         publish.yml's first step, in a run dispatched on $GITHUB_REF at
 #                                        $GITHUB_SHA: VERSION is a version; the run's ref is `release/X.Y`;
-#                                        and neither the tag nor PyPI has VERSION yet. Writes `version`,
+#                                        and neither the tag nor PyPI has VERSION yet, of any package. Writes `version`,
 #                                        `branch`, `sha`, and `pep440` to $GITHUB_OUTPUT.
 #   release-line.sh notes VERSION [SHA]  generates user-facing Markdown release notes for VERSION at SHA
 #                                        (default: $GITHUB_SHA or HEAD) from Conventional Commits since the
 #                                        previous published release.
 #   release-line.sh branch VERSION       the branch VERSION goes on (`release/X.Y`).
 #   release-line.sh pypi VERSION [PKG]   the files PyPI holds of PKG (default: hmz) at VERSION, as `sha256  name` lines, sorted.
+#   release-line.sh packages             the packages a release is on PyPI, one a line.
 #   release-line.sh pr-title TITLE       a pull request's title must be a valid Conventional Commit.
 #
 # Runs in a clone that holds the release commits and tags. `plan` and `notes` need GH_TOKEN and
 # GITHUB_REPOSITORY, `contents: read`; `plan` asks pypi.org too. A lookup that fails, or does not
 # say, ends it.
 set -euo pipefail
+
+packages=(hmz hmz-flowrt hmz-coganchor hmz-drivers hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web)
 
 conventional='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\(([^()]+)\))?(!)?: (.+)$'
 
@@ -189,11 +192,14 @@ case "${1:-}" in
       echo "::error::$tag exists already: a version is released once."
       exit 1
     fi
-    pypi "$version"
-    if $listed; then
-      echo "::error::PyPI has hmz $pep440 already: a version is released once."
-      exit 1
-    fi
+    # Every one: a release that failed half-way has left some there, and `hmz` is the last.
+    for pkg in "${packages[@]}"; do
+      pypi "$version" "$pkg"
+      if $listed; then
+        echo "::error::PyPI has $pkg $pep440 already: a version is released once."
+        exit 1
+      fi
+    done
     { echo "version=$version"; echo "branch=$target"; echo "sha=$GITHUB_SHA"; echo "pep440=$pep440"; } \
       >> "$GITHUB_OUTPUT"
     ;;
@@ -208,6 +214,11 @@ case "${1:-}" in
     [[ $# == 2 ]] || { echo "usage: release-line.sh branch VERSION" >&2; exit 2; }
     decide "$2"
     echo "$target"
+    exit 0
+    ;;
+  packages)
+    [[ $# == 1 ]] || { echo "usage: release-line.sh packages" >&2; exit 2; }
+    printf '%s\n' "${packages[@]}"
     exit 0
     ;;
   pypi)
@@ -226,7 +237,7 @@ case "${1:-}" in
     exit 0
     ;;
   *)
-    echo "usage: release-line.sh plan VERSION | notes VERSION [SHA] | branch VERSION | pypi VERSION | pr-title TITLE" >&2
+    echo "usage: release-line.sh plan VERSION | notes VERSION [SHA] | branch VERSION | pypi VERSION [PKG] | packages | pr-title TITLE" >&2
     exit 2
     ;;
 esac

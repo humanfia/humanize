@@ -1,0 +1,1234 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "flow": "none",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "workspace": "~/no/such"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "reports": false,
+    "workspace": "<root>/home/no/such"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.set",
+   "params": {
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ]
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "reports": false,
+    "workspace": "<root>/home"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.set",
+   "params": {
+    "chat": "claude@work/opus:high",
+    "prefer": "flow",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "claude@work/opus:high",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "flow",
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.set",
+   "params": {
+    "ai_chan": "claude/opus:low",
+    "chat": "claude/a/b:c"
+   },
+   "result": {
+    "ai_chan": "claude/opus:low",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "claude/a/b:c",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "flow",
+    "reports": false,
+    "workspace": "<root>/home"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.set",
+   "params": {
+    "backup": {
+     "defaults": [
+      "one",
+      "one"
+     ],
+     "targets": [
+      {
+       "every": 1,
+       "name": "one",
+       "policies": [
+        "session"
+       ],
+       "url": "u"
+      }
+     ]
+    },
+    "details": true,
+    "every_epic": true,
+    "harness_sessions": true,
+    "ice_servers": [
+     {
+      "credential": "new",
+      "urls": "turn:c",
+      "username": "me"
+     },
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     }
+    ],
+    "listen": [
+     "tcp://127.0.0.1:0",
+     "tcp://[::1]:65535",
+     "p2p"
+    ],
+    "look": {
+     "appearance": "dark",
+     "language": "zh-Hans"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": false
+     },
+     "system": false
+    },
+    "reports": true
+   },
+   "result": {
+    "ai_chan": "claude/opus:low",
+    "backup": {
+     "defaults": [
+      "one"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 1,
+       "name": "one",
+       "policies": [
+        "session"
+       ],
+       "url": "u"
+      }
+     ]
+    },
+    "chat": "claude/a/b:c",
+    "details": true,
+    "every_epic": true,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": true,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": "turn:c",
+      "username": "me"
+     },
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     }
+    ],
+    "listen": [
+     "tcp://127.0.0.1:0",
+     "tcp://[::1]:65535",
+     "p2p"
+    ],
+    "look": {
+     "appearance": "dark",
+     "language": "zh-Hans",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": false,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": false
+    },
+    "prefer": "flow",
+    "reports": true,
+    "workspace": "<root>/home"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.set",
+   "params": {
+    "flow": "./f.py:main",
+    "remembered": {
+     "agents": {
+      "builder": "claude@work/opus:high",
+      "judge": "council",
+      "x": "a/b:"
+     },
+     "backup": [
+      "one",
+      "gone",
+      "one"
+     ],
+     "budget": {
+      "cost": 3,
+      "duration": "P1DT1.5H",
+      "graceful": {
+       "cost": false,
+       "duration": true,
+       "output_tokens": true
+      }
+     },
+     "envs": {
+      "box": "ssh@lab/x",
+      "none": "local"
+     },
+     "params": {
+      "": "",
+      "all": [
+       1,
+       "two",
+       {
+        "three": [
+         true
+        ]
+       }
+      ],
+      "n": 1,
+      "x": 1.5
+     },
+     "profile_flow": true
+    },
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "claude/opus:low",
+    "backup": {
+     "defaults": [
+      "one"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 1,
+       "name": "one",
+       "policies": [
+        "session"
+       ],
+       "url": "u"
+      }
+     ]
+    },
+    "chat": "claude@work/opus:high",
+    "details": true,
+    "every_epic": true,
+    "flow": "./f.py:main",
+    "flows": [
+     "./f.py:main"
+    ],
+    "harness_sessions": true,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": "turn:c",
+      "username": "me"
+     },
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     }
+    ],
+    "listen": [
+     "tcp://127.0.0.1:0",
+     "tcp://[::1]:65535",
+     "p2p"
+    ],
+    "look": {
+     "appearance": "dark",
+     "language": "zh-Hans",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": false,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": false
+    },
+    "prefer": "flow",
+    "remembered": {
+     "agents": {
+      "builder": "claude@work/opus:high",
+      "judge": "council",
+      "x": "a/b:auto"
+     },
+     "backup": [
+      "one",
+      "gone"
+     ],
+     "budget": {
+      "cost": 3.0,
+      "duration": "P1DT1H30M",
+      "graceful": {
+       "cost": false,
+       "duration": true,
+       "output_tokens": true
+      }
+     },
+     "envs": {
+      "box": "ssh@lab/x",
+      "none": "local"
+     },
+     "params": {
+      "": "",
+      "all": [
+       1,
+       "two",
+       {
+        "three": [
+         true
+        ]
+       }
+      ],
+      "n": 1,
+      "x": 1.5
+     },
+     "profile_environment": false,
+     "profile_flow": true
+    },
+    "reports": true,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.set",
+   "params": {
+    "flow": "./f.py:main",
+    "remembered": {
+     "agents": {
+      "builder": "claude/opus"
+     },
+     "budget": {},
+     "profile_environment": true,
+     "profile_flow": false
+    },
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "claude/opus:low",
+    "backup": {
+     "defaults": [
+      "one"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 1,
+       "name": "one",
+       "policies": [
+        "session"
+       ],
+       "url": "u"
+      }
+     ]
+    },
+    "chat": "claude@work/opus:high",
+    "details": true,
+    "every_epic": true,
+    "flow": "./f.py:main",
+    "flows": [
+     "./f.py:main"
+    ],
+    "harness_sessions": true,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": "turn:c",
+      "username": "me"
+     },
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     }
+    ],
+    "listen": [
+     "tcp://127.0.0.1:0",
+     "tcp://[::1]:65535",
+     "p2p"
+    ],
+    "look": {
+     "appearance": "dark",
+     "language": "zh-Hans",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": false,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": false
+    },
+    "prefer": "flow",
+    "remembered": {
+     "agents": {
+      "builder": "claude/opus:auto"
+     },
+     "backup": [
+      "one",
+      "gone"
+     ],
+     "budget": {},
+     "envs": {
+      "box": "ssh@lab/x",
+      "none": "local"
+     },
+     "params": {
+      "": "",
+      "all": [
+       1,
+       "two",
+       {
+        "three": [
+         true
+        ]
+       }
+      ],
+      "n": 1,
+      "x": 1.5
+     },
+     "profile_environment": true,
+     "profile_flow": false
+    },
+    "reports": true,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.set",
+   "params": {
+    "flow": "git+https://git.example/x/y@v1#sub:main",
+    "remembered": {
+     "agents": {},
+     "budget": {
+      "cost": "Infinity",
+      "output_tokens": 7
+     }
+    },
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "claude/opus:low",
+    "backup": {
+     "defaults": [
+      "one"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 1,
+       "name": "one",
+       "policies": [
+        "session"
+       ],
+       "url": "u"
+      }
+     ]
+    },
+    "chat": "claude@work/opus:high",
+    "details": true,
+    "every_epic": true,
+    "flow": "git+https://git.example/x/y@v1#sub:main",
+    "flows": [
+     "./f.py:main",
+     "git+https://git.example/x/y@v1#sub:main"
+    ],
+    "harness_sessions": true,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": "turn:c",
+      "username": "me"
+     },
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     }
+    ],
+    "listen": [
+     "tcp://127.0.0.1:0",
+     "tcp://[::1]:65535",
+     "p2p"
+    ],
+    "look": {
+     "appearance": "dark",
+     "language": "zh-Hans",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": false,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": false
+    },
+    "prefer": "flow",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {
+      "cost": "Infinity",
+      "graceful": true,
+      "output_tokens": 7
+     },
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": true,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "flow": "./f.py:main",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "claude/opus:low",
+    "backup": {
+     "defaults": [
+      "one"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 1,
+       "name": "one",
+       "policies": [
+        "session"
+       ],
+       "url": "u"
+      }
+     ]
+    },
+    "chat": "claude@work/opus:high",
+    "details": true,
+    "every_epic": true,
+    "flow": "git+https://git.example/x/y@v1#sub:main",
+    "flows": [
+     "./f.py:main",
+     "git+https://git.example/x/y@v1#sub:main"
+    ],
+    "harness_sessions": true,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": "turn:c",
+      "username": "me"
+     },
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     }
+    ],
+    "listen": [
+     "tcp://127.0.0.1:0",
+     "tcp://[::1]:65535",
+     "p2p"
+    ],
+    "look": {
+     "appearance": "dark",
+     "language": "zh-Hans",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": false,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": false
+    },
+    "prefer": "flow",
+    "remembered": {
+     "agents": {
+      "builder": "claude/opus:auto"
+     },
+     "backup": [
+      "one",
+      "gone"
+     ],
+     "budget": {},
+     "envs": {
+      "box": "ssh@lab/x",
+      "none": "local"
+     },
+     "params": {
+      "": "",
+      "all": [
+       1,
+       "two",
+       {
+        "three": [
+         true
+        ]
+       }
+      ],
+      "n": 1,
+      "x": 1.5
+     },
+     "profile_environment": true,
+     "profile_flow": false
+    },
+    "reports": true,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.forget",
+   "params": {
+    "workspace": "/other"
+   },
+   "result": {
+    "ai_chan": "claude/opus:low",
+    "backup": {
+     "defaults": [
+      "one"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 1,
+       "name": "one",
+       "policies": [
+        "session"
+       ],
+       "url": "u"
+      }
+     ]
+    },
+    "chat": "",
+    "details": true,
+    "every_epic": true,
+    "flow": "",
+    "flows": [],
+    "forgot": true,
+    "harness_sessions": true,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": "turn:c",
+      "username": "me"
+     },
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     }
+    ],
+    "listen": [
+     "tcp://127.0.0.1:0",
+     "tcp://[::1]:65535",
+     "p2p"
+    ],
+    "look": {
+     "appearance": "dark",
+     "language": "zh-Hans",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": false,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": false
+    },
+    "prefer": "flow",
+    "reports": true,
+    "workspace": "/other"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.forget",
+   "params": {
+    "workspace": "/other"
+   },
+   "result": {
+    "ai_chan": "claude/opus:low",
+    "backup": {
+     "defaults": [
+      "one"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 1,
+       "name": "one",
+       "policies": [
+        "session"
+       ],
+       "url": "u"
+      }
+     ]
+    },
+    "chat": "",
+    "details": true,
+    "every_epic": true,
+    "flow": "",
+    "flows": [],
+    "forgot": false,
+    "harness_sessions": true,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": "turn:c",
+      "username": "me"
+     },
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     }
+    ],
+    "listen": [
+     "tcp://127.0.0.1:0",
+     "tcp://[::1]:65535",
+     "p2p"
+    ],
+    "look": {
+     "appearance": "dark",
+     "language": "zh-Hans",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": false,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": false
+    },
+    "prefer": "flow",
+    "reports": true,
+    "workspace": "/other"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "claude/opus:low",
+    "backup": {
+     "defaults": [
+      "one"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 1,
+       "name": "one",
+       "policies": [
+        "session"
+       ],
+       "url": "u"
+      }
+     ]
+    },
+    "chat": "claude@work/opus:high",
+    "details": true,
+    "every_epic": true,
+    "flow": "git+https://git.example/x/y@v1#sub:main",
+    "flows": [
+     "./f.py:main",
+     "git+https://git.example/x/y@v1#sub:main"
+    ],
+    "harness_sessions": true,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": "turn:c",
+      "username": "me"
+     },
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     }
+    ],
+    "listen": [
+     "tcp://127.0.0.1:0",
+     "tcp://[::1]:65535",
+     "p2p"
+    ],
+    "look": {
+     "appearance": "dark",
+     "language": "zh-Hans",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": false,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": false
+    },
+    "prefer": "flow",
+    "reports": true,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/.settings.toml.lock": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"flow\"\nspelling = 2\nai_chan = \"claude/opus:low\"\nlisten = [\"tcp://127.0.0.1:0\", \"tcp://[::1]:65535\", \"p2p\"]\ndetails = true\nharness_sessions = true\nevery_epic = true\n\n[workspaces.\"<root>/project\"]\nflow = \"git+https://git.example/x/y@v1#sub:main\"\n\n[workspaces.\"<root>/project\".chat]\nagent = \"claude@work/opus:high\"\n\n[workspaces.\"<root>/project\".flows.\"./f.py:main\"]\nprofile_environment = true\nbackup = [\"one\", \"gone\"]\n\n[workspaces.\"<root>/project\".flows.\"./f.py:main\".agents]\nbuilder = \"claude/opus:auto\"\n\n[workspaces.\"<root>/project\".flows.\"./f.py:main\".envs]\nbox = \"ssh@lab/x\"\nnone = \"local\"\n\n[workspaces.\"<root>/project\".flows.\"./f.py:main\".params]\nn = 1\nx = 1.5\nall = [1, \"two\", {three = [true]}]\n\"\" = \"\"\n\n[workspaces.\"<root>/project\".flows.\"git+https://git.example/x/y@v1#sub:main\".agents]\n\n[workspaces.\"<root>/project\".flows.\"git+https://git.example/x/y@v1#sub:main\".budget]\ncost = \"Infinity\"\noutput_tokens = 7\ngraceful = true\n[workspaces.\"<root>/home\".chat]\nagent = \"claude/a/b:c\"\n[backup]\ndefaults = [\"one\"]\n\n[[backup.targets]]\nname = \"one\"\nurl = \"u\"\nbranch = \"main\"\npolicies = [\"session\"]\nevery = 1\n[[ice_servers]]\nurls = \"turn:c\"\nusername = \"me\"\ncredential = \"new\"\n\n[[ice_servers]]\nurls = [\"turn:a\", \"stun:b\"]\nusername = \"u\"\ncredential = \"secret\"\n[notifications]\nkinds.done = false\nkinds.failed = true\nkinds.stopped = true\nkinds.asked = false\nkinds.listening = true\nsystem = false\n\n[tui]\ntheme = \"nord\"\nappearance = \"dark\"\nextra = 1\nlanguage = \"zh-Hans\"\n"
+  }
+ },
+ "told": []
+}

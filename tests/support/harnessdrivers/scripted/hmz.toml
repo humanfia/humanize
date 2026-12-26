@@ -1,0 +1,20 @@
+# A harness of the tests' own: it runs no CLI, and does what its prompt says step by step.
+format = "0"
+type = "harness-driver"
+id = "scripted"
+name = "Scripted"
+description = "A harness that does what its prompt says, one step after another."
+
+[driver]
+object = "scripted:Scripted"
+aliases = ["scrip"]
+agent-mixins = [
+    "ask-user-hook",
+    "blocking-pre-tool-use-hook",
+    "fork",
+    "goal-command",
+    "permission-request-hook",
+    "steering",
+]
+reflective = ["cli", "mcp"]
+environment = true

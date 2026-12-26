@@ -1,0 +1,12 @@
+format = "1"
+type = "env-driver"
+id = "double"
+name = "Double"
+description = "Machines that are as their settings say, for tests."
+
+[exec]
+command = ["python3", "env_driver.py"]
+
+[driver]
+env-mixins = ["gpu"]
+pool = "compute"

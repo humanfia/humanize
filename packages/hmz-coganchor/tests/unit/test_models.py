@@ -23,6 +23,7 @@ import pytest
 from hmz.coganchor import backends, launch, models
 from hmz.coganchor._internal.model.accounts import STALE, Model
 from hmz.coganchor._internal.places import machine
+from hmz.coganchor.providers import lent
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -567,3 +568,41 @@ def test_an_endpoint_that_is_not_http_asks_the_cli(
     monkeypatch.setenv("GROK_XAI_API_BASE_URL", "file:///etc")
     assert [one.name for one in models.ask("grok")] == ["grok-shipped"]
     assert endpoint.sent == []
+
+
+def test_listed_writes_nothing_down_and_says_where_what_is_kept_stands(
+    backend: Callable[..., Ran], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kimi = backends.named("kimi")
+    claude = backends.named("claude")
+    assert kimi is not None
+    assert claude is not None
+    ran = backend("")
+    own = Ran(json.dumps({"providers": {}, "models": {"kimi-k2": {"efforts": []}}}))
+    found = models.listed(kimi, runs=own)
+    assert found is not None
+    assert (own.calls, ran.calls) == (1, 0)
+    assert not models.where("kimi").exists()
+    # An endpoint that does not answer leaves what there is as it was.
+    monkeypatch.setenv(claude.endpoint, "http://127.0.0.1:9")
+    assert models.listed(claude, kept=True, runs=own) is None
+    assert own.calls == 1
+
+
+def test_a_process_lent_a_catalogue_offers_that_one() -> None:
+    _kept(
+        "claude",
+        {
+            "asked": "2026-01-01T00:00:00Z",
+            "models": [{"name": "kept", "efforts": ["low"]}],
+        },
+    )
+    lent.lends(on=True)
+    try:
+        assert models.offered("claude") == ()
+        assert models.asked("claude") == ""
+        lent.offers("claude", "work", [Model("ours", ("high",))])
+        assert models.offered("claude-code", "work") == (Model("ours", ("high",)),)
+    finally:
+        lent.lends(on=False)
+    assert [one.name for one in models.offered("claude")] == ["kept"]

@@ -9,12 +9,12 @@ This page lists every environment variable Humanize reads, and the ones it sets 
 
 ## Whose environment counts
 
-Set run-related variables in the daemon's environment. Flows and agents run inside the daemon, not inside your window or terminal. Changes take effect the next time the daemon starts.
+Set run-related variables in the daemon's environment. The daemon starts flows and agents, not your window or terminal. Changes take effect the next time the daemon starts.
 
 | Process | Environment it has |
 | --- | --- |
-| `hmz`, `hmz run`, `hmz chat`, `hmz web` | The shell you ran it from. |
-| The daemon | The environment of the first `hmz` that started it. With no terminal, `hmz daemon serve` reads your login shell's environment, keeping the caller's `HUMANIZE_HOME` and XDG home and runtime directories, including unset variables. The installed service records those locations at installation. |
+| `hmz tui`, `hmz run`, `hmz chat`, `hmz web` | The shell you ran it from. |
+| The daemon | The environment of the first `hmz` that started it. With no terminal, `hmz serve` reads your login shell's environment, keeping the caller's `HUMANIZE_HOME` and XDG home and runtime directories, including unset variables. The installed service records those locations, and its `PATH`, at installation. |
 | A run and its harnesses | The daemon's, with the changes listed under [Set by Humanize](#set-by-humanize). |
 | Humanize Desktop | Your login shell's (`$SHELL -ilc`), not the one the app was opened with. |
 | A harness on another machine | That machine's, with yours laid over it. See [What crosses to another machine](#what-crosses-to-another-machine). |
@@ -29,6 +29,7 @@ An empty value counts as unset.
 | --- | --- | --- | --- |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | an absolute path | `~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache` | Where Humanize keeps its settings, data, state and cache, each in a `hmz` folder. A relative path counts as unset. See [Files on disk](files.md). |
 | `HUMANIZE_HOME` | a path | unset | Names an earlier home to review with `hmz migrate`. Relative paths use the current directory. See [Files on disk](files.md#moving-from-hmz). |
+| `HMZ_PYTHON` | an absolute path | unset | The Python the daemon runs Python flows and drivers on. See [Flows and drivers](daemon.md#flows-and-drivers). |
 
 Humanize reads no other variable of its own. What earlier releases read from a `HUMANIZE_*` variable is now a key of `settings.toml`, and Humanize hands its own programs what they need on their command line:
 
@@ -85,7 +86,7 @@ The app reads no `HUMANIZE_HMZ`: the `hmz` it runs in place of the one it finds 
 
 ## Harness homes
 
-Humanize reads each harness's home variable to find its sessions, state, and credentials. When set, the home is the variable's value plus any listed subdirectory. When unset, Humanize uses the default. Each is its harness driver's profile (`home_var`, `home_in`, `home_dir`), in the driver's package under `hmz/src/hmz/harnessdrivers/builtin/<harness>/`; a [harness driver](../builder/harness-drivers.md) of your own names its own.
+Humanize reads each harness's home variable to find its sessions, state, and credentials. When set, the home is the variable's value plus any listed subdirectory. When unset, Humanize uses the default. Each is its harness driver's profile (`home_var`, `home_in`, `home_dir`), in the driver's package under `packages/hmz-drivers/src/hmz/harnessdrivers/builtin/<harness>/`; a [harness driver](../builder/harness-drivers.md) of your own names its own.
 
 | Harness | Variable | Subdirectory | Default |
 | --- | --- | --- | --- |
@@ -292,7 +293,7 @@ litellm
   OPENAI_API_KEY OPENROUTER_API_KEY VERTEXAI_LOCATION VERTEXAI_PROJECT XAI_API_KEY
 ```
 
-`litellm` is a model called from Humanize's own process, not a CLI.
+`litellm` is a model called from its driver's own process, not a CLI.
 
 ## Set by Humanize
 
@@ -304,6 +305,7 @@ Humanize sets these variables for the programs it starts. A token, a mirror dire
 | `HUMANIZE_TARGET` | the same | the target |
 | `HUMANIZE_WORKSPACE` | the same | the workspace as the target names it |
 | `HUMANIZE_AICHAN_LINK` | [Ai-chan](../user/ai-chan.md)'s conversation, which refuses to start without it | the path of her scoped link to the daemon |
+| `HMZ_FLOW_CALLBACK` | a flow | the token and the socket it talks to its host with |
 | the account's variables | every turn, sign-in, and model listing under an account | as the account holds them |
 | `CLAUDE_CODE_DISABLE_AUTO_MEMORY`, `CLAUDE_CODE_NO_MODEL_FALLBACK` | every `claude` turn | `1` |
 | `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` | every `claude` turn | `1` unless the account or, if unset there, the daemon sets `0`, `false`, `no` or `off` (case-insensitive). These enable [background tasks](agents.md#claude-background-tasks). |
