@@ -268,6 +268,19 @@ impl Seat {
             return Ok(live);
         }
         let talk = self.talk()?;
+        let opened = self.begins(&talk).await;
+        let lost = opened.as_ref().is_err_and(|why| why.lost.is_some());
+        if !lost || std::ptr::eq(self, &*talk.current()) {
+            return opened;
+        }
+        // The talk goes on in the conversation of another route, and is not lost with this one,
+        // which begins from nothing as at a route it never was at.
+        self.forgets();
+        self.begins(&talk).await
+    }
+
+    /// Opens a session for it to go on in from what it goes on from.
+    async fn begins(&self, talk: &Talk) -> Result<Live, Failure> {
         if talk.is_closed() {
             return Err(closed());
         }
