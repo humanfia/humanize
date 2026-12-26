@@ -200,7 +200,10 @@ class EnvView:
         return f"<env {self.role}: {self.chain}>"
 
     def __getattr__(self, name: str) -> Any:
-        # Only what is not found otherwise: what its type says of the machine it is on.
+        # Only what is not found otherwise: what its type says of the machine it is on. None of
+        # its own is there yet while it is copied.
+        if name.startswith("_"):
+            raise AttributeError(name)
         if self._type is not None:
             if name in self._type.amounts:
                 return self._type.amounts[name]

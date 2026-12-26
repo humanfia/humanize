@@ -15,7 +15,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpStream, UnixStream};
 use tokio::process::Command;
 
-use crate::ingress::PARTING;
+use crate::ingress::{PARTING, parts};
 use crate::net::p2p::IceServers;
 use crate::net::psk;
 use crate::net::secret::Secret;
@@ -190,7 +190,18 @@ async fn ensure_local_daemon() -> anyhow::Result<UnixStream> {
     }
 }
 
-async fn splice_stdio<S>(stream: S) -> anyhow::Result<()>
+/// Carries the session over `stream`, and lets the other side hear and say the last of it.
+async fn carries<S>(stream: S) -> anyhow::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let (reads, writes) = tokio::io::split(splice_stdio(stream).await?);
+    let _ = tokio::time::timeout(CLOSE_TIMEOUT, parts(reads, writes)).await;
+    Ok(())
+}
+
+/// Splices the standard streams to `stream` until either ends, and gives it back.
+async fn splice_stdio<S>(stream: S) -> anyhow::Result<S>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -256,7 +267,7 @@ where
             }
         }
     }
-    Ok(())
+    Ok(sr.unsplit(sw))
 }
 
 /// Runs what carries a route, and answers its status where that is one of this connector's own:
@@ -288,7 +299,7 @@ async fn run_inner(
     match route {
         Route::Unix { path: Some(p) } => {
             let stream = connect_unix(Path::new(&p)).await?;
-            splice_stdio(stream).await?;
+            carries(stream).await?;
             Ok(0)
         }
         Route::Unix { path: None } => {
@@ -296,7 +307,7 @@ async fn run_inner(
                 None => ensure_local_daemon().await?,
                 Some(_) => connect_unix(&paths::daemon_socket_path()).await?,
             };
-            splice_stdio(stream).await?;
+            carries(stream).await?;
             Ok(0)
         }
         Route::Tcp { host, port } => {
@@ -311,7 +322,7 @@ async fn run_inner(
             })
             .await
             .map_err(|_| anyhow!("TCP/TLS handshake timed out"))??;
-            splice_stdio(tls).await?;
+            carries(tls).await?;
             Ok(0)
         }
         Route::P2p => {
@@ -326,7 +337,7 @@ async fn run_inner(
                 let tls = tokio::time::timeout(HANDSHAKE_TIMEOUT, psk::dial(channel, &secret))
                     .await
                     .map_err(|_| anyhow!("P2P TLS-PSK handshake timed out"))??;
-                splice_stdio(tls).await
+                splice_stdio(tls).await.map(drop)
             };
             let carried = until_told(carried).await;
             let _ = tokio::time::timeout(CLOSE_TIMEOUT, closed).await;

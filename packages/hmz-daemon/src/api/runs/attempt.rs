@@ -234,8 +234,8 @@ mod tests {
         at
     }
 
-    /// REQ-DAEMON-044: a start is where exactly one epic says it, and is not said to be nowhere
-    /// while something could not be looked at.
+    /// openrpc.json, `runs.attempt`: a start is where exactly one epic says it, and is not said to
+    /// be nowhere while something could not be looked at.
     #[test]
     fn a_start_is_looked_for_among_the_epics() {
         let root = tempfile::tempdir().unwrap();
@@ -259,7 +259,8 @@ mod tests {
         assert_eq!(asked(&[], false)["state"], "unknown");
     }
 
-    /// REQ-DAEMON-044: a runner is one to ask while it may run, by what its record says.
+    /// openrpc.json, `runs.attempt`: a runner is one to ask while it may run, by what its record
+    /// says.
     #[test]
     fn runners_are_told_by_their_locks() {
         let root = tempfile::tempdir().unwrap();

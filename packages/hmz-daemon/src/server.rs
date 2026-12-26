@@ -19,14 +19,17 @@ use crate::hosts;
 use crate::ingress;
 use crate::lifecycle::{self, Idle, Log, signals};
 use crate::places::{FileLock, Places, atomic_write, reached};
+use crate::plugins::drivers::Drivers;
 use crate::rpc::PROTOCOL_VERSION;
+use crate::run::asked;
 use crate::session::{Carried, Sessions};
 use crate::store::secrets;
 
 /// How long a socket that gives no connection, as for want of descriptors, is let be.
 pub const TICK: Duration = Duration::from_millis(100);
 
-/// How long the calls still being carried out as the daemon stops are given to be given up.
+/// How long the calls still being carried out as the daemon stops are given to be given up, and the
+/// drivers it asked to end. One that takes longer goes on with that for nobody.
 const STOPPING: Duration = Duration::from_secs(5);
 
 /// How long the lock of a daemon that has gone may stay held, and how often it is tried.
@@ -119,7 +122,9 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
     // given longer, which nothing would end once this is gone.
     let (workers, going) = (app.part::<Workers>(), app.part::<Going>());
     going.stops();
-    let _ = tokio::join!(workers.end(), tokio::time::timeout(STOPPING, going.ended()));
+    let harnesses = app.part::<Drivers>();
+    let gone = async { tokio::join!(going.ended(), harnesses.close(), asked::closes(&app)) };
+    let _ = tokio::join!(workers.end(), tokio::time::timeout(STOPPING, gone));
     let _ = tokio::task::spawn_blocking(move || app.part::<Log>().closes()).await;
     Ok(status)
 }
@@ -256,6 +261,12 @@ fn waiting(listener: &UnixListener) -> Option<UnixStream> {
 #[cfg(test)]
 pub mod strangers {
     use std::cell::Cell;
+    use std::path::Path;
+    use std::time::Duration;
+
+    use serde_json::json;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::net::UnixStream;
 
     thread_local! {
         /// Whose every process that this thread has a socket to is, where not whoever's it is.
@@ -277,12 +288,26 @@ pub mod strangers {
             OTHER.set(None);
         }
     }
+
+    /// Whether a client that greets what listens there is answered, rather than closed.
+    pub async fn is_answered(at: &Path) -> bool {
+        let mut client = UnixStream::connect(at).await.unwrap();
+        let hello = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "session.hello", "params": {
+                "protocol": crate::rpc::PROTOCOL_VERSION, "client": {"name": "", "kind": "cli"},
+            },
+        });
+        // One closed already is not written to.
+        let _ = client.write_all(format!("{hello}\n").as_bytes()).await;
+        let mut heard = [0; 1];
+        let read = client.read(&mut heard);
+        let read = tokio::time::timeout(Duration::from_secs(20), read).await;
+        read.expect("it is answered or closed").unwrap_or(0) == 1
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-
     use super::*;
 
     /// REQ-DAEMON-015: a connection from another user is closed, and its greeting not answered,
@@ -294,25 +319,10 @@ mod tests {
         let app = DaemonApp::new(Places::under(root.path()));
         let listener = UnixListener::bind(&at).unwrap();
         tokio::spawn(async move { takes(&app, listener, None).await });
-        let greets = async || {
-            let mut client = UnixStream::connect(&at).await.unwrap();
-            let hello = json!({
-                "jsonrpc": "2.0", "id": 1, "method": "session.hello", "params": {
-                    "protocol": PROTOCOL_VERSION, "client": {"name": "", "kind": "cli"},
-                },
-            });
-            let hello = format!("{hello}\n");
-            // One closed already is not written to.
-            let _ = client.write_all(hello.as_bytes()).await;
-            let mut heard = [0; 1];
-            let read = client.read(&mut heard);
-            let read = tokio::time::timeout(Duration::from_secs(20), read).await;
-            read.expect("it is answered or closed").unwrap_or(0)
-        };
-        let strangers = strangers::Strangers::all();
-        assert_eq!(greets().await, 0);
-        drop(strangers);
-        assert_eq!(greets().await, 1);
+        let others = strangers::Strangers::all();
+        assert!(!strangers::is_answered(&at).await);
+        drop(others);
+        assert!(strangers::is_answered(&at).await);
     }
 
     /// REQ-DAEMON-027: whoever connected as the daemon looked whether to go is there to be

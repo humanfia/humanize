@@ -594,6 +594,16 @@ impl Watch for Telling {
     async fn waiting(&self, session: &Arc<dyn AgentSession>) -> Vec<String> {
         self.host.folds_in(self.run, session).await
     }
+
+    async fn may_begin(&self, session: &Arc<dyn AgentSession>) {
+        let begin = |state: &mut State| {
+            let run = state.held.get_mut(&self.run);
+            if let Some(seat) = run.and_then(|run| run.seat(session)) {
+                seat.working = true;
+            }
+        };
+        self.host.clears(session, begin).await;
+    }
 }
 
 impl Told for Telling {

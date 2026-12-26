@@ -38,7 +38,7 @@ STUBS = (
     "package", ["hmz.flows", "hmz.sdk", "hmz.envdrivers", "hmz.harnessdrivers"]
 )
 def test_the_runtime_is_what_its_stub_states(package: str, tmp_path: Path) -> None:
-    """REQ-HRNDRV-001 for hmz.harnessdrivers and the equivalent checks for its peers."""
+    """REQ-FLOW-001, REQ-SDK-001, REQ-ENVDRV-001 and REQ-HRNDRV-001, a package apiece."""
     # `hmz.sdk` and `hmz.flows` are checked against their own stub trees alone to guarantee
     # zero cross-package stub dependency between `hmz-sdk` and `hmz-flowrt` (REQ-SDK-003).
     trees = (

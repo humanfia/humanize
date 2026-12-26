@@ -552,7 +552,7 @@ def test_a_session_is_written_down_as_each_runtime_it_ran_in_reported_its_fence(
         # As `hmz.coganchor.launch` carries the runtime's turn: the fence it was answered
         # with, reported as the report's name is taken away, and then nothing more.
         spec = json.loads(harness.launch[harness.launch.index(_CARRIER) + 1])
-        turn = types.SimpleNamespace(backend=next(backends), fenced=())
+        turn = types.SimpleNamespace(pid=None, backend=next(backends), fenced=())
         told = Reporter.into(spec["report"], cast("Turn", turn))
         assert told is not None
         told.close()

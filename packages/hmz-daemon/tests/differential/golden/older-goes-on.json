@@ -1,0 +1,681 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/<stamp 1>.hmzepic"
+   },
+   "result": {
+    "name": "<stamp 1>",
+    "resumable": true,
+    "why": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/<stamp 2>.hmzepic"
+   },
+   "result": {
+    "name": "<stamp 2>",
+    "resumable": true,
+    "why": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     },
+     {
+      "backend": "codex",
+      "effort": "",
+      "model": "g",
+      "name": "Phainon",
+      "provider": "",
+      "role": "judge",
+      "runs": "codex/g:auto"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 1>",
+    "backed": {},
+    "backup": [],
+    "barred": "<stamp 1> cannot be resumed: it was picked up already by <stamp 2>; the newest epic of its line is <stamp 2>",
+    "began": "<time>",
+    "budget": {
+     "cost": 5.0
+    },
+    "calls": [
+     {
+      "began": "<time>",
+      "calls": [],
+      "ended": "<time>",
+      "flow": "inner",
+      "how": "done",
+      "record": "epic.inner_fb0064.jsonl",
+      "task": "t"
+     }
+    ],
+    "ended": "<time>",
+    "envs": [
+     "box=local//srv/somebody/project"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "stopped",
+    "kind": "flow",
+    "line": [
+     "<stamp 1>",
+     "<stamp 2>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 1>",
+    "params": {
+     "n": 3
+    },
+    "picked_up": "",
+    "picks_up": false,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "ralph",
+    "resumable": true,
+    "sessions": [
+     {
+      "agent": "NeiKos496",
+      "at": "<time>",
+      "backend": "claude",
+      "flow": "ralph",
+      "harness": "",
+      "ident": "<uuid 1>",
+      "name": "NeiKos496-claude@work-<uuid 1>",
+      "parent": "",
+      "provider": "work",
+      "record": "epic.jsonl",
+      "where": "sessions/claude@work"
+     },
+     {
+      "agent": "NeiKos496",
+      "at": "<time>",
+      "backend": "claude",
+      "flow": "ralph",
+      "harness": "",
+      "ident": "<uuid 2>",
+      "name": "NeiKos496-claude@local-<uuid 2>",
+      "parent": "<uuid 1>",
+      "provider": "local",
+      "record": "epic.jsonl",
+      "where": "sessions/claude"
+     },
+     {
+      "agent": "Phainon",
+      "at": "<time>",
+      "backend": "codex",
+      "flow": "ralph",
+      "harness": "",
+      "ident": "<uuid 3>",
+      "name": "Phainon-codex@local-<uuid 3>",
+      "parent": "",
+      "provider": "local",
+      "record": "epic.jsonl",
+      "where": "sessions/codex"
+     },
+     {
+      "agent": "NeiKos496",
+      "at": "<time>",
+      "backend": "claude",
+      "flow": "inner",
+      "harness": "ssh@lab",
+      "ident": "<uuid 4>",
+      "name": "NeiKos496-claude@work-<uuid 4>",
+      "parent": "",
+      "provider": "work",
+      "record": "epic.inner_fb0064.jsonl",
+      "where": "sessions/claude@work"
+     }
+    ],
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "spent_before": 0.0,
+    "state": {
+     "k": "中"
+    },
+    "task": "use 中 at https://[redacted]@host/x\nand well",
+    "unread": "",
+    "used": [
+     "box=local//srv/somebody/project"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 2>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     },
+     {
+      "backend": "codex",
+      "effort": "",
+      "model": "g",
+      "name": "Phainon",
+      "provider": "",
+      "role": "judge",
+      "runs": "codex/g:auto"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 2>",
+    "backed": {},
+    "backup": [],
+    "barred": "",
+    "began": "<time>",
+    "budget": {
+     "cost": 5.0
+    },
+    "calls": [],
+    "ended": "<time>",
+    "envs": [
+     "box=local//srv/somebody/project"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "done",
+    "kind": "flow",
+    "line": [
+     "<stamp 1>",
+     "<stamp 2>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 2>",
+    "params": {
+     "n": 3
+    },
+    "picked_up": "<stamp 1>",
+    "picks_up": true,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "ralph",
+    "resumable": true,
+    "sessions": [],
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "spent_before": null,
+    "state": {
+     "k": "中"
+    },
+    "task": "again",
+    "unread": "",
+    "used": [
+     "box=local//srv/somebody/project"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/<stamp 3>.hmzepic"
+   },
+   "result": {
+    "name": "<stamp 3>",
+    "resumable": true,
+    "why": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/<stamp 4>.hmzepic"
+   },
+   "result": {
+    "name": "<stamp 4>",
+    "resumable": true,
+    "why": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 3>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     },
+     {
+      "backend": "codex",
+      "effort": "",
+      "model": "g",
+      "name": "Phainon",
+      "provider": "",
+      "role": "judge",
+      "runs": "codex/g:auto"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 3>",
+    "backed": {},
+    "backup": [],
+    "barred": "<stamp 3> cannot be resumed: it was picked up already by <stamp 4>; the newest epic of its line is <stamp 4>",
+    "began": "<time>",
+    "budget": {
+     "cost": 5.0
+    },
+    "calls": [
+     {
+      "began": "<time>",
+      "calls": [],
+      "ended": "<time>",
+      "flow": "inner",
+      "how": "done",
+      "record": "epic.inner_a0e853.jsonl",
+      "task": "t"
+     }
+    ],
+    "ended": "<time>",
+    "envs": [
+     "box=local//srv/somebody/project"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "stopped",
+    "kind": "flow",
+    "line": [
+     "<stamp 3>",
+     "<stamp 4>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 3>",
+    "params": {
+     "n": 3
+    },
+    "picked_up": "",
+    "picks_up": false,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "ralph",
+    "resumable": true,
+    "sessions": [
+     {
+      "agent": "NeiKos496",
+      "at": "<time>",
+      "backend": "claude",
+      "flow": "ralph",
+      "harness": "",
+      "ident": "<uuid 1>",
+      "name": "NeiKos496-claude@work-<uuid 1>",
+      "parent": "",
+      "provider": "work",
+      "record": "epic.jsonl",
+      "where": "sessions/claude@work"
+     },
+     {
+      "agent": "NeiKos496",
+      "at": "<time>",
+      "backend": "claude",
+      "flow": "ralph",
+      "harness": "",
+      "ident": "<uuid 2>",
+      "name": "NeiKos496-claude@local-<uuid 2>",
+      "parent": "<uuid 1>",
+      "provider": "local",
+      "record": "epic.jsonl",
+      "where": "sessions/claude"
+     },
+     {
+      "agent": "Phainon",
+      "at": "<time>",
+      "backend": "codex",
+      "flow": "ralph",
+      "harness": "",
+      "ident": "<uuid 3>",
+      "name": "Phainon-codex@local-<uuid 3>",
+      "parent": "",
+      "provider": "local",
+      "record": "epic.jsonl",
+      "where": "sessions/codex"
+     },
+     {
+      "agent": "NeiKos496",
+      "at": "<time>",
+      "backend": "claude",
+      "flow": "inner",
+      "harness": "ssh@lab",
+      "ident": "<uuid 4>",
+      "name": "NeiKos496-claude@work-<uuid 4>",
+      "parent": "",
+      "provider": "work",
+      "record": "epic.inner_a0e853.jsonl",
+      "where": "sessions/claude@work"
+     }
+    ],
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "spent_before": 0.0,
+    "state": {
+     "k": "中"
+    },
+    "task": "use 中 at https://[redacted]@host/x\nand well",
+    "unread": "",
+    "used": [
+     "box=local//srv/somebody/project"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 4>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     },
+     {
+      "backend": "codex",
+      "effort": "",
+      "model": "g",
+      "name": "Phainon",
+      "provider": "",
+      "role": "judge",
+      "runs": "codex/g:auto"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 4>",
+    "backed": {},
+    "backup": [],
+    "barred": "",
+    "began": "<time>",
+    "budget": {
+     "cost": 5.0
+    },
+    "calls": [],
+    "ended": "<time>",
+    "envs": [
+     "box=local//srv/somebody/project"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "done",
+    "kind": "flow",
+    "line": [
+     "<stamp 3>",
+     "<stamp 4>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 4>",
+    "params": {
+     "n": 3
+    },
+    "picked_up": "<stamp 3>",
+    "picks_up": true,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "ralph",
+    "resumable": true,
+    "sessions": [],
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "spent_before": 0.25,
+    "state": {
+     "k": "中"
+    },
+    "task": "again",
+    "unread": "",
+    "used": [
+     "box=local//srv/somebody/project"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/epics/<root>-project/.picking": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/.taken": {
+   "mode": "0o600",
+   "text": "<stamp 2>\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/epic.inner_fb0064.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"flow\": \"inner\", \"task\": \"t\", \"workspace\": \"<root>/project\", \"resumable\": true, \"under\": \"epic.jsonl\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"work\", \"session\": \"<uuid 4>\", \"name\": \"NeiKos496-claude@work-<uuid 4>\", \"where\": \"sessions/claude@work\", \"harness\": \"ssh@lab\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"use \\u4e2d at https://[redacted]@host/x\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": true, \"ref\": \"ralph\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\", \"name\": \"NeiKos496\"}, {\"agent\": \"judge\", \"backend\": \"codex\", \"model\": \"g\", \"effort\": \"\", \"provider\": \"\", \"name\": \"Phainon\"}], \"envs\": [\"box=local//srv/somebody/project\"], \"params\": {\"n\": 3}, \"budget\": {\"cost\": 5.0}, \"backup\": [\"own\"], \"spelling\": 2}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"work\", \"session\": \"<uuid 1>\", \"name\": \"NeiKos496-claude@work-<uuid 1>\", \"where\": \"sessions/claude@work\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 2>\", \"name\": \"NeiKos496-claude@local-<uuid 2>\", \"where\": \"sessions/claude\", \"parent\": \"<uuid 1>\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Phainon\", \"backend\": \"codex\", \"provider\": \"local\", \"session\": \"<uuid 3>\", \"name\": \"Phainon-codex@local-<uuid 3>\", \"where\": \"sessions/codex\"}\n{\"event\": \"called\", \"at\": \"<time>\", \"flow\": \"inner\", \"task\": \"t\", \"epic\": \"epic.inner_fb0064.jsonl\"}\n{\"event\": \"returned\", \"at\": \"<time>\", \"flow\": \"inner\", \"epic\": \"epic.inner_fb0064.jsonl\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"<stamp 1>.hmzepic\", \"head\": \"<hex 2>\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\n  \"humanize\": \"0.4.5\",\n  \"made\": \"<time>\",\n  \"python\": \"3.11.0\",\n  \"machine\": \"Linux-6.8.0-x86_64-with-glibc2.39\",\n  \"epic\": \"<stamp 1>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"use 中 at https://[redacted]@host/x\\nand well\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"stopped\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"<hex 2>\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    },\n    {\n      \"agent\": \"judge\",\n      \"name\": \"Phainon\",\n      \"backend\": \"codex\",\n      \"model\": \"g\",\n      \"effort\": \"\",\n      \"provider\": \"\",\n      \"runs\": \"codex/g:auto\"\n    }\n  ],\n  \"envs\": [\n    \"box=local//srv/somebody/project\"\n  ],\n  \"used\": [\n    \"box=local//srv/somebody/project\"\n  ],\n  \"called\": [\n    {\n      \"flow\": \"inner\",\n      \"task\": \"t\",\n      \"record\": \"epic.inner_fb0064.jsonl\",\n      \"under\": \"epic.jsonl\",\n      \"began\": \"<time>\",\n      \"ended\": \"<time>\",\n      \"how\": \"done\"\n    }\n  ],\n  \"sessions\": [\n    {\n      \"name\": \"NeiKos496-claude@work-<uuid 1>\",\n      \"agent\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"provider\": \"work\",\n      \"session\": \"<uuid 1>\",\n      \"flow\": \"ralph\",\n      \"record\": \"epic.jsonl\",\n      \"at\": \"<time>\",\n      \"logs\": [\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl\",\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl\"\n      ]\n    },\n    {\n      \"name\": \"NeiKos496-claude@local-<uuid 2>\",\n      \"agent\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"provider\": \"local\",\n      \"session\": \"<uuid 2>\",\n      \"flow\": \"ralph\",\n      \"record\": \"epic.jsonl\",\n      \"at\": \"<time>\",\n      \"logs\": [\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl\",\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl\"\n      ]\n    },\n    {\n      \"name\": \"Phainon-codex@local-<uuid 3>\",\n      \"agent\": \"Phainon\",\n      \"backend\": \"codex\",\n      \"provider\": \"local\",\n      \"session\": \"<uuid 3>\",\n      \"flow\": \"ralph\",\n      \"record\": \"epic.jsonl\",\n      \"at\": \"<time>\",\n      \"logs\": [],\n      \"because\": \"nothing was logged here, or what was has since gone\"\n    },\n    {\n      \"name\": \"NeiKos496-claude@work-<uuid 4>\",\n      \"agent\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"provider\": \"work\",\n      \"session\": \"<uuid 4>\",\n      \"flow\": \"inner\",\n      \"record\": \"epic.inner_fb0064.jsonl\",\n      \"at\": \"<time>\",\n      \"logs\": [\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 4>.jsonl\",\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 4>/subagents/agent-a1.jsonl\"\n      ]\n    }\n  ],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"/srv/somebody/bin/claude\",\n      \"version\": \"2.0.0 (Claude Code)\",\n      \"sha256\": \"<hex 3>\",\n      \"logs\": true\n    },\n    \"codex\": {\n      \"command\": \"codex\",\n      \"executable\": \"/srv/somebody/bin/codex\",\n      \"version\": \"codex-cli 0.1\",\n      \"sha256\": \"<hex 4>\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"epic.jsonl\",\n    \"epic.inner_fb0064.jsonl\",\n    \"resume.jsonl\",\n    \"profile.jsonl\",\n    \"traces/t.trace.json\",\n    \"sessions/NeiKos496-claude@work-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl\",\n    \"sessions/NeiKos496-claude@work-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl\",\n    \"sessions/NeiKos496-claude@local-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl\",\n    \"sessions/NeiKos496-claude@local-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl\",\n    \"sessions/NeiKos496-claude@work-<uuid 4>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 4>.jsonl\",\n    \"sessions/NeiKos496-claude@work-<uuid 4>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 4>/subagents/agent-a1.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ]\n}"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/profile.jsonl": {
+   "mode": "0o644",
+   "text": "{\"argv\": [\"x\"]}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/resume.jsonl": {
+   "mode": "0o644",
+   "text": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"ralph\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"k\",\"value\":\"\\u4e2d\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"n\": 2}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"cwd\": \"<root>/project\"}\n�\n{\"b\""
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 4>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"n\": 4}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 4>/subagents/agent-a1.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/traces/t.trace.json": {
+   "mode": "0o644",
+   "text": "{\"traceEvents\": []}"
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"again\", \"workspace\": \"<root>/project\", \"resumable\": true, \"ref\": \"ralph\", \"picked_up\": \"<stamp 1>\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\", \"name\": \"NeiKos496\"}, {\"agent\": \"judge\", \"backend\": \"codex\", \"model\": \"g\", \"effort\": \"\", \"provider\": \"\", \"name\": \"Phainon\"}], \"envs\": [\"box=local//srv/somebody/project\"], \"params\": {\"n\": 3}, \"budget\": {\"cost\": 5.0}, \"backup\": [\"own\"], \"spelling\": 2}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"<stamp 2>.hmzepic\", \"head\": \"<hex 2>\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\n  \"humanize\": \"0.4.5\",\n  \"made\": \"<time>\",\n  \"python\": \"3.11.0\",\n  \"machine\": \"Linux-6.8.0-x86_64-with-glibc2.39\",\n  \"epic\": \"<stamp 2>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"again\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"<hex 2>\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    },\n    {\n      \"agent\": \"judge\",\n      \"name\": \"Phainon\",\n      \"backend\": \"codex\",\n      \"model\": \"g\",\n      \"effort\": \"\",\n      \"provider\": \"\",\n      \"runs\": \"codex/g:auto\"\n    }\n  ],\n  \"envs\": [\n    \"box=local//srv/somebody/project\"\n  ],\n  \"used\": [\n    \"box=local//srv/somebody/project\"\n  ],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"/srv/somebody/bin/claude\",\n      \"version\": \"2.0.0 (Claude Code)\",\n      \"sha256\": \"<hex 3>\",\n      \"logs\": true\n    },\n    \"codex\": {\n      \"command\": \"codex\",\n      \"executable\": \"/srv/somebody/bin/codex\",\n      \"version\": \"codex-cli 0.1\",\n      \"sha256\": \"<hex 4>\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"epic.jsonl\",\n    \"resume.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ]\n}"
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/resume.jsonl": {
+   "mode": "0o644",
+   "text": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"ralph\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"k\",\"value\":\"\\u4e2d\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/.taken": {
+   "mode": "0o600",
+   "text": "<stamp 4>\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/epic.inner_a0e853.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"flow\": \"inner\", \"task\": \"t\", \"workspace\": \"<root>/project\", \"resumable\": true, \"under\": \"epic.jsonl\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"work\", \"session\": \"<uuid 4>\", \"name\": \"NeiKos496-claude@work-<uuid 4>\", \"where\": \"sessions/claude@work\", \"harness\": \"ssh@lab\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"use \\u4e2d at https://[redacted]@host/x\\nand well\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": true, \"ref\": \"ralph\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\", \"name\": \"NeiKos496\"}, {\"agent\": \"judge\", \"backend\": \"codex\", \"model\": \"g\", \"effort\": \"\", \"provider\": \"\", \"name\": \"Phainon\"}], \"envs\": [\"box=local//srv/somebody/project\"], \"params\": {\"n\": 3}, \"budget\": {\"cost\": 5.0}, \"backup\": [\"own\"], \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 5>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"work\", \"session\": \"<uuid 1>\", \"name\": \"NeiKos496-claude@work-<uuid 1>\", \"where\": \"sessions/claude@work\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 2>\", \"name\": \"NeiKos496-claude@local-<uuid 2>\", \"where\": \"sessions/claude\", \"parent\": \"<uuid 1>\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Phainon\", \"backend\": \"codex\", \"provider\": \"local\", \"session\": \"<uuid 3>\", \"name\": \"Phainon-codex@local-<uuid 3>\", \"where\": \"sessions/codex\"}\n{\"event\": \"called\", \"at\": \"<time>\", \"flow\": \"inner\", \"task\": \"t\", \"epic\": \"epic.inner_a0e853.jsonl\"}\n{\"event\": \"returned\", \"at\": \"<time>\", \"flow\": \"inner\", \"epic\": \"epic.inner_a0e853.jsonl\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"<stamp 3>.hmzepic\", \"head\": \"<hex 6>\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\n  \"humanize\": \"0.5.0-beta.1\",\n  \"made\": \"<time>\",\n  \"python\": \"3.11.0\",\n  \"machine\": \"Linux-6.8.0-x86_64-with-glibc2.39\",\n  \"epic\": \"<stamp 3>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"use 中 at https://[redacted]@host/x\\nand well\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"stopped\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"<hex 6>\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    },\n    {\n      \"agent\": \"judge\",\n      \"name\": \"Phainon\",\n      \"backend\": \"codex\",\n      \"model\": \"g\",\n      \"effort\": \"\",\n      \"provider\": \"\",\n      \"runs\": \"codex/g:auto\"\n    }\n  ],\n  \"envs\": [\n    \"box=local//srv/somebody/project\"\n  ],\n  \"used\": [\n    \"box=local//srv/somebody/project\"\n  ],\n  \"called\": [\n    {\n      \"flow\": \"inner\",\n      \"task\": \"t\",\n      \"record\": \"epic.inner_a0e853.jsonl\",\n      \"under\": \"epic.jsonl\",\n      \"began\": \"<time>\",\n      \"ended\": \"<time>\",\n      \"how\": \"done\"\n    }\n  ],\n  \"sessions\": [\n    {\n      \"name\": \"NeiKos496-claude@work-<uuid 1>\",\n      \"agent\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"provider\": \"work\",\n      \"session\": \"<uuid 1>\",\n      \"flow\": \"ralph\",\n      \"record\": \"epic.jsonl\",\n      \"at\": \"<time>\",\n      \"logs\": [\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl\",\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl\"\n      ]\n    },\n    {\n      \"name\": \"NeiKos496-claude@local-<uuid 2>\",\n      \"agent\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"provider\": \"local\",\n      \"session\": \"<uuid 2>\",\n      \"flow\": \"ralph\",\n      \"record\": \"epic.jsonl\",\n      \"at\": \"<time>\",\n      \"logs\": [\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl\",\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl\"\n      ]\n    },\n    {\n      \"name\": \"Phainon-codex@local-<uuid 3>\",\n      \"agent\": \"Phainon\",\n      \"backend\": \"codex\",\n      \"provider\": \"local\",\n      \"session\": \"<uuid 3>\",\n      \"flow\": \"ralph\",\n      \"record\": \"epic.jsonl\",\n      \"at\": \"<time>\",\n      \"logs\": [],\n      \"because\": \"nothing was logged here, or what was has since gone\"\n    },\n    {\n      \"name\": \"NeiKos496-claude@work-<uuid 4>\",\n      \"agent\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"provider\": \"work\",\n      \"session\": \"<uuid 4>\",\n      \"flow\": \"inner\",\n      \"record\": \"epic.inner_a0e853.jsonl\",\n      \"at\": \"<time>\",\n      \"logs\": [\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 4>.jsonl\",\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 4>/subagents/agent-a1.jsonl\"\n      ]\n    }\n  ],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"/srv/somebody/bin/claude\",\n      \"version\": \"2.0.0 (Claude Code)\",\n      \"sha256\": \"<hex 3>\",\n      \"logs\": true\n    },\n    \"codex\": {\n      \"command\": \"codex\",\n      \"executable\": \"/srv/somebody/bin/codex\",\n      \"version\": \"codex-cli 0.1\",\n      \"sha256\": \"<hex 4>\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"epic.inner_a0e853.jsonl\",\n    \"profile.jsonl\",\n    \"traces/t.trace.json\",\n    \"sessions/NeiKos496-claude@work-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl\",\n    \"sessions/NeiKos496-claude@work-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl\",\n    \"sessions/NeiKos496-claude@local-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl\",\n    \"sessions/NeiKos496-claude@local-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl\",\n    \"sessions/NeiKos496-claude@work-<uuid 4>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 4>.jsonl\",\n    \"sessions/NeiKos496-claude@work-<uuid 4>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 4>/subagents/agent-a1.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/profile.jsonl": {
+   "mode": "0o644",
+   "text": "{\"argv\": [\"x\"]}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/resume.jsonl": {
+   "mode": "0o644",
+   "text": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"ralph\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"k\",\"value\":\"\\u4e2d\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"n\": 2}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"cwd\": \"<root>/project\"}\n�\n{\"b\""
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 4>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"n\": 4}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 4>/subagents/agent-a1.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/traces/t.trace.json": {
+   "mode": "0o644",
+   "text": "{\"traceEvents\": []}"
+  },
+  "data/hmz/epics/<root>-project/<stamp 4>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"again\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": true, \"ref\": \"ralph\", \"picked_up\": \"<stamp 3>\", \"spent_before\": 0.25, \"cost_accounting\": 4, \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\", \"name\": \"NeiKos496\"}, {\"agent\": \"judge\", \"backend\": \"codex\", \"model\": \"g\", \"effort\": \"\", \"provider\": \"\", \"name\": \"Phainon\"}], \"envs\": [\"box=local//srv/somebody/project\"], \"params\": {\"n\": 3}, \"budget\": {\"cost\": 5.0}, \"backup\": [\"own\"], \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 7>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"<stamp 4>.hmzepic\", \"head\": \"<hex 6>\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 4>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\n  \"humanize\": \"0.5.0-beta.1\",\n  \"made\": \"<time>\",\n  \"python\": \"3.11.0\",\n  \"machine\": \"Linux-6.8.0-x86_64-with-glibc2.39\",\n  \"epic\": \"<stamp 4>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"again\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"<hex 6>\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    },\n    {\n      \"agent\": \"judge\",\n      \"name\": \"Phainon\",\n      \"backend\": \"codex\",\n      \"model\": \"g\",\n      \"effort\": \"\",\n      \"provider\": \"\",\n      \"runs\": \"codex/g:auto\"\n    }\n  ],\n  \"envs\": [\n    \"box=local//srv/somebody/project\"\n  ],\n  \"used\": [\n    \"box=local//srv/somebody/project\"\n  ],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"/srv/somebody/bin/claude\",\n      \"version\": \"2.0.0 (Claude Code)\",\n      \"sha256\": \"<hex 3>\",\n      \"logs\": true\n    },\n    \"codex\": {\n      \"command\": \"codex\",\n      \"executable\": \"/srv/somebody/bin/codex\",\n      \"version\": \"codex-cli 0.1\",\n      \"sha256\": \"<hex 4>\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+  },
+  "data/hmz/epics/<root>-project/<stamp 4>/resume.jsonl": {
+   "mode": "0o644",
+   "text": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"ralph\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"k\",\"value\":\"\\u4e2d\"}\n"
+  }
+ },
+ "told": []
+}

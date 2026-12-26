@@ -45,6 +45,8 @@ pub struct Machine {
     pub limits: Mutex<Vec<Option<Duration>>>,
     pub reads: Mutex<u32>,
     pub rewound: Mutex<Vec<String>>,
+    /// What a rewind says as it starts, and waits for before it is done.
+    pub rewinds: Mutex<Option<Arc<(Notify, Notify)>>>,
     /// A link put in the place of a path, and what it leads to, once a command has run.
     pub swaps: Mutex<Option<(PathBuf, PathBuf)>>,
     /// Set for a machine that answers nothing.
@@ -67,6 +69,7 @@ impl Machine {
             limits: Mutex::default(),
             reads: Mutex::default(),
             rewound: Mutex::default(),
+            rewinds: Mutex::default(),
             swaps: Mutex::default(),
             stuck: Mutex::default(),
         }
@@ -388,6 +391,11 @@ impl EnvDriver for Machine {
         if git_ref == "nope" {
             let why = "could not rewind it: git knows no commit nope";
             return Err(Failure::new("RewindError", why));
+        }
+        let waits = self.rewinds.lock().unwrap().clone();
+        if let Some(waits) = waits {
+            waits.0.notify_one();
+            waits.1.notified().await;
         }
         self.rewound.lock().unwrap().push(git_ref.to_owned());
         Ok(())
