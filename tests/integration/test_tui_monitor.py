@@ -37,36 +37,14 @@ if TYPE_CHECKING:
 
     from textual.pilot import Pilot
 
-    from hmz.coganchor.fence import Fence
-
 #: Every epic here is held by a daemon of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon")
-
-#: The fences the stand-ins were spawned inside, none of them put up.
-FENCES: list[Fence] = []
 
 
 @pytest.fixture
 def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
-    """The stand-in `claude` on `PATH`, really asked what it runs as the interface opens.
-
-    A side conversation runs inside a fence that writes nothing, which is not put up here: the
-    stand-in writes what it was asked where the tests read it.
-    """
+    """The stand-in `claude` on `PATH`, really asked what it runs as the interface opens."""
     del asking
-    FENCES.clear()
-
-    def enforceable(*, net: bool) -> bool:
-        del net
-        return True
-
-    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
-        del sandbox
-        FENCES.append(fence)
-        return argv
-
-    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
-    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
     workspace = stand_in(tmp_path, monkeypatch)
     talks_set_up(workspace)
     return workspace
@@ -170,24 +148,17 @@ async def test_btw_asks_a_side_copy_of_the_session_and_leaves_the_run_alone(
 
         await typed(pilot, "/btw what is it doing")
         await shows(pilot, "btw · what is it doing")
-        await until(
-            pilot,
-            lambda: any("what is it doing" in one for one in heard(workspace)),
-            "the side copy to be asked",
-        )
+        await shows(pilot, "heard what is it doing")
         await pilot.press("escape")
         await shows(pilot, "btw: Side questions ended")
 
         await typed(pilot, "carry on")
         await shows(pilot, "heard wait a moment then carry on")
 
-    said = heard(workspace)
-    assert said[0] == "wait a moment"
-    assert said[-1] == "carry on"
-    # The question went to a side copy of the session, and never into the run's own.
-    assert any("what is it doing" in one for one in said)
-    # Which ran inside a fence of its own that writes nothing.
-    assert any(not fence.writes for fence in FENCES)
+    # The question went to a side copy of the session, and never into the run's own. That copy
+    # ran inside a fence that writes nothing: it could not keep, in the workspace, that it was
+    # asked.
+    assert heard(workspace) == ["wait a moment", "carry on"]
 
 
 async def test_btw_with_no_session_read_is_refused(workspace: Path) -> None:
