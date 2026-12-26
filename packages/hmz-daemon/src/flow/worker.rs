@@ -24,6 +24,7 @@ use crate::plugins::{descent, python as interpreter, started};
 use crate::seam::Failure;
 use crate::seam::flow::Found;
 use crate::seam::reach::Clock;
+use crate::trace::own::{self, Own};
 
 /// How long a worker told to stop is given to go.
 const ENDING: Duration = Duration::from_secs(20);
@@ -143,7 +144,7 @@ impl Worker {
         }
         // In the process group of this process, which a runner that dies takes with it. Nothing
         // ends that of a daemon, which waits for the workers it asked instead.
-        let mut child = command.spawn().map_err(|why| {
+        let (mut child, own) = own::starts(&mut command).map_err(|why| {
             let program = launch.program.display();
             unstarted(format!(
                 "The worker of {} cannot be started: {program}: {why}",
@@ -157,7 +158,7 @@ impl Worker {
             tokio::spawn(passes(child.stderr.take(), prints)),
         ];
         let (tells, ended) = watch::channel(false);
-        tokio::spawn(attended(child, printing, talk.clone(), tells));
+        tokio::spawn(attended((child, own), printing, talk.clone(), tells));
         Ok(Self {
             talk,
             ended,
@@ -273,12 +274,13 @@ pub async fn passes(from: Option<impl AsyncRead + Unpin>, prints: Prints) {
 
 /// Waits for a worker to end, and has the conversation with it end then.
 async fn attended(
-    mut child: Child,
+    (mut child, own): (Child, Option<Own>),
     printing: [tokio::task::JoinHandle<()>; 2],
     talk: Arc<Talk>,
     tells: watch::Sender<bool>,
 ) {
     let how = child.wait().await;
+    drop(own);
     // What it printed last is still in its pipes, which a program it left behind may hold open.
     let printed = async {
         for one in printing {

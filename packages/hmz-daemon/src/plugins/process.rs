@@ -12,6 +12,7 @@ use tokio::process::{Child, Command};
 use tokio::sync::watch;
 
 use super::{DiscoveredPlugin, Kind, descent, launch};
+use crate::trace::own::{self, Own};
 
 /// How long what one that ended still had to say is waited for.
 const DRAINING: Duration = Duration::from_secs(1);
@@ -92,8 +93,8 @@ fn is_none_to_run(why: &io::Error) -> bool {
 
 impl Process {
     /// How long the process of a harness driver whose standard input ended is given to end what it
-    /// runs and go. That of an env driver that opened machines has as long as it takes: ended
-    /// before, it would leave them running.
+    /// runs and go. That of an env driver has as long as it takes: ended before, it would leave the
+    /// machines it opened running.
     pub const ENDING: Duration = Duration::from_secs(20);
 
     /// Starts the process of a driver, `serve` carrying out what it asks. Nothing is said yet.
@@ -117,7 +118,7 @@ impl Process {
                 _ => Ok(()),
             });
         }
-        let mut child = command.spawn().map_err(|why| {
+        let (mut child, own) = own::starts(&mut command).map_err(|why| {
             let program = launch.program.display();
             Unstarted {
                 passes: !is_none_to_run(&why),
@@ -135,7 +136,7 @@ impl Process {
         let (tells, ended) = watch::channel(None);
         let lasts = plugin.manifest.kind == Kind::Env.as_str();
         let patience = (!lasts).then_some(Self::ENDING);
-        tokio::spawn(attended(child, pid, peer.clone(), patience, tells));
+        tokio::spawn(attended((child, own), pid, peer.clone(), patience, tells));
         Ok(Self {
             id,
             peer,
@@ -163,7 +164,8 @@ impl Process {
         self.running.over().await;
     }
 
-    /// Ends it as [`Process::close`] does, and as [`Process::kill`] once `patience` is over.
+    /// Ends it as [`Process::close`] does, and as [`Process::kill`] once `patience` is over. That is
+    /// for a harness driver, and for one that never said hello.
     pub async fn close_within(&self, patience: Duration) {
         if tokio::time::timeout(patience, self.close()).await.is_err() {
             self.kill();
@@ -196,7 +198,7 @@ impl Process {
 /// Waits for a process to end, however that comes about, and says how it did. It is killed where
 /// it has not within its `patience` once its standard input ended.
 async fn attended(
-    mut child: Child,
+    (mut child, own): (Child, Option<Own>),
     pid: i32,
     peer: Peer,
     patience: Option<Duration>,
@@ -220,6 +222,7 @@ async fn attended(
             child.wait().await
         }
     };
+    drop(own);
     // Said before the conversation closes, so that whoever that fails can say why.
     let _ = tells.send(Some(ends(how)));
     // What it wrote last is still in the pipe, which a program it left behind may hold open.

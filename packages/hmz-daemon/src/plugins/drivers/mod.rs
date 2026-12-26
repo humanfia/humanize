@@ -124,11 +124,20 @@ fn owner(places: &Places) -> Owner {
 }
 
 /// A process of one caller's own, ended with all it started where that does not wait for its end.
-struct Own<'a>(&'a Process);
+struct Own<'a> {
+    process: &'a Process,
+    /// Whether it said hello.
+    greeted: bool,
+}
 
 impl Drop for Own<'_> {
     fn drop(&mut self) {
-        self.0.kill();
+        if self.greeted {
+            // One of a harness is ended where it is long in going; one of an env never is.
+            self.process.peer.flush_then_close();
+        } else {
+            self.process.kill();
+        }
     }
 }
 
@@ -326,22 +335,25 @@ impl Drivers {
         cancelled: &CancellationToken,
     ) -> Result<(), String> {
         let process = Process::start(plugin, Arc::new(Nothing))?;
-        let _own = Own(&process);
+        let mut own = Own {
+            process: &process,
+            greeted: false,
+        };
         let owner = &self.0.owner;
         let hello = json!({ "protocol": "1", "owner": owner, "plugin": Process::plugin(plugin) });
         tokio::select! {
             said = asks(&process, method::DRIVER_HELLO, hello, HELLO) => said?,
             () = cancelled.cancelled() => return Err(GIVEN_UP.to_owned()),
         }
+        own.greeted = true;
         let said = tokio::select! {
             said = asks(&process, method::DRIVER_PREPARE, json!({}), PREPARING) => said,
             () = cancelled.cancelled() => {
-                process.close_within(ENDING).await;
+                let _ = tokio::time::timeout(ENDING, process.close()).await;
                 return Err(GIVEN_UP.to_owned());
             }
         };
-        // An env driver's too: it was asked to open nothing.
-        process.close_within(Process::ENDING).await;
+        let _ = tokio::time::timeout(Process::ENDING, process.close()).await;
         said
     }
 

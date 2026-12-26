@@ -39,7 +39,7 @@ impl Walk for Once {
 }
 
 /// A conversation that is lost, and what it was refused with.
-type Lost = (Failure, Arc<Seat>);
+type Lost = Box<(Failure, Arc<Seat>)>;
 
 /// Where a step of the walk is taken, and the rung of this turn alone.
 struct At {
@@ -186,7 +186,7 @@ impl Talk {
                 return Err(why);
             }
             if why.lost.is_some() {
-                lost = Some((why, at.seat));
+                lost = Some(Box::new((why, at.seat)));
                 skipped = route.nous;
                 step = walk.next(Some(&passed), true);
                 continue;
@@ -297,7 +297,7 @@ impl Talk {
             && bars(&why)
             && !seat.is_outrun()
         {
-            return Err(why.lost.is_some().then_some((why, seat)));
+            return Err(why.lost.is_some().then(|| Box::new((why, seat))));
         }
         if !self.seats().iter().any(|one| Arc::ptr_eq(one, &seat)) {
             self.holds(&seat);

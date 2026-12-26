@@ -50,6 +50,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from types import ModuleType
+
     from ._internal.reflective import ReflectiveCommand, ReflectiveTool
     from .agents import (
         HARNESS_AGENTS,
@@ -647,6 +649,30 @@ _WRITTEN = {
 _WHERE = {name: module for module, names in _WRITTEN.items() for name in names}
 
 
+def _module(name: str) -> ModuleType:
+    """One of the modules the names here are written in, each import written out."""
+    match name:
+        case "_internal.reflective":
+            import hmz.flows._internal.reflective as held
+        case "agents":
+            import hmz.flows.agents as held
+        case "asking":
+            import hmz.flows.asking as held
+        case "defining":
+            import hmz.flows.defining as held
+        case "envs":
+            import hmz.flows.envs as held
+        case "errors":
+            import hmz.flows.errors as held
+        case "faces":
+            import hmz.flows.faces as held
+        case "hooks":
+            import hmz.flows.hooks as held
+        case _:
+            raise AssertionError(name)
+    return held
+
+
 def __getattr__(name: str) -> object:
     """Hands through what a flow imports, out of the module it is written in.
 
@@ -656,14 +682,12 @@ def __getattr__(name: str) -> object:
     Raises:
       AttributeError: If nothing here is called that.
     """
-    from importlib import import_module
-
     if name in _WRITTEN:  # a module of this package, there once it was imported whole
-        return import_module(f"{__name__}.{name}")
+        return _module(name)
     written = _WHERE.get(name)
     if written is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    found = globals()[name] = getattr(import_module(f"{__name__}.{written}"), name)
+    found = globals()[name] = getattr(_module(written), name)
     return found
 
 
