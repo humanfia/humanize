@@ -10,7 +10,7 @@ import re
 import socket
 from typing import TYPE_CHECKING, Any
 
-from sides import ORACLE, PYTHON
+from sides import ORACLE, PYTHON, REPO
 
 if TYPE_CHECKING:
     from sides import Side
@@ -50,10 +50,16 @@ class _Settles:
         self._own = [(str(on.root), "<root>"), (socket.gethostname(), "<host>")]
         # A workspace's name on disk.
         self._own.append((re.sub(r"[^a-zA-Z0-9]", "-", str(on.root)), "<root>"))
-        # What each side runs on.
-        beside = (PYTHON if on.side == "rust" else ORACLE / ".venv/bin/python").parent
-        self._own += [(str(beside / one), "<python>") for one in ("python3", "python")]
-        self._own.append((str(ORACLE), "<daemon>"))
+        # What each side runs on. The oracle may be a link to the one of another worktree.
+        for oracle in dict.fromkeys((ORACLE, ORACLE.resolve())):
+            beside = (
+                PYTHON if on.side == "rust" else oracle / ".venv/bin/python"
+            ).parent
+            self._own += [
+                (str(beside / one), "<python>") for one in ("python3", "python")
+            ]
+            self._own.append((str(oracle), "<daemon>"))
+        self._own.append((str(REPO), "<repo>"))
         self._own.sort(key=lambda one: -len(one[0]))
         self._named = [
             *(("agent", one) for one in names),

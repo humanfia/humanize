@@ -14,6 +14,7 @@ use serde_json::{Map, Value};
 use super::admission::{Books, Check, Checks, Grounds, Listings};
 use super::drivers::Installed;
 use super::epic::Epics;
+use crate::accounts::store::Store;
 use crate::api::{DaemonApp, Part};
 use crate::harness::{Asking, Harnesses, Means};
 use crate::places::Places;
@@ -28,7 +29,7 @@ use crate::store::secrets::utc_stamp;
 
 /// What the epics of a workspace are checked against, `harnesses` being asked of its agents.
 pub fn grounds(places: &Places, workspace: &Path, harnesses: &Arc<Harnesses>) -> Grounds {
-    let accounts: Arc<dyn Accounts> = Arc::new(Unwritten);
+    let accounts: Arc<dyn Accounts> = Arc::new(Store::new(places.clone()));
     Grounds {
         places: places.clone(),
         flows: Arc::new(Unwritten),

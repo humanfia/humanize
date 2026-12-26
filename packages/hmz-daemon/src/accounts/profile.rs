@@ -1,0 +1,159 @@
+//! What the profile a driver gives of its CLI comes to: where its credentials are, which
+//! variables it reads an account from, and how hard it thinks.
+
+use std::collections::BTreeSet;
+use std::env;
+use std::path::{Component, Path, PathBuf};
+
+use hmz_wire::harness::{Accounting, Ask, Profile, Way, Ways};
+
+use super::store::Variables;
+use crate::harness::spec::AUTO;
+
+/// The one rung of a CLI that says nothing of its efforts.
+pub const UNSAID: &str = "as configured";
+/// What an effort begins with where a turn is run by several agents.
+pub const SWARM: &str = "swarm";
+/// The way in of variables of one's own.
+pub const ENV: &str = "env";
+
+/// The names one credential goes by among the CLIs that read it, for each that has several.
+const ALIKE: [&[&str]; 5] = [
+    &["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_OAUTH_TOKEN"],
+    &["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+    &["MOONSHOT_API_KEY", "KIMI_API_KEY"],
+    &["OPENAI_BASE_URL", "OPENAI_API_BASE"],
+    &["XAI_API_KEY", "GROK_CODE_XAI_API_KEY"],
+];
+
+/// Whether an effort is one it takes. None at all is taken by every CLI.
+pub fn takes(profile: &Profile, effort: &str) -> bool {
+    let swarms = profile.swarms == Some(true);
+    let rung = effort.strip_prefix(SWARM).filter(|_| swarms);
+    let rung = rung.unwrap_or(effort);
+    let within = |all: &[String]| all.iter().any(|one| one == rung);
+    rung.is_empty()
+        || rung == AUTO
+        || profile.efforts.is_empty()
+        || profile.efforts == [UNSAID]
+        || within(&profile.efforts)
+        || within(profile.beyond.as_deref().unwrap_or_default())
+}
+
+pub fn asks(way: &Way) -> &[Ask] {
+    way.asks.as_deref().unwrap_or_default()
+}
+
+/// Whether a way in runs the CLI's own sign-in, which needs a terminal.
+pub fn signs_in(way: &Way) -> bool {
+    way.argv.as_deref().is_some_and(|argv| !argv.is_empty())
+}
+
+/// Every way in, variables of one's own last where the driver takes them.
+pub fn ways(profile: &Profile, accounts: Option<&Accounting>) -> Vec<Way> {
+    let mut ways = profile.ways.clone().unwrap_or_default();
+    if accounts.is_none_or(|one| one.ways == Ways::Any) {
+        ways.push(Way {
+            name: ENV.to_owned(),
+            about: "variables of your own: whatever this CLI reads a key or an endpoint under"
+                .to_owned(),
+            ..Way::default()
+        });
+    }
+    ways
+}
+
+/// Every variable it reads an account from.
+fn variables(profile: &Profile) -> BTreeSet<&str> {
+    let ways = profile.ways.iter().flatten();
+    let named = ways.flat_map(|way| {
+        let sets = way.sets.iter().flatten().map(|(name, _)| name.as_str());
+        asks(way).iter().map(|one| one.env.as_str()).chain(sets)
+    });
+    let ambient = profile.ambient.iter().flatten().map(String::as_str);
+    named.chain(ambient).collect()
+}
+
+/// The variables of an account under the names this CLI reads each by, or None where it does not
+/// read them all, or there are none.
+pub fn serves(env: &Variables, profile: &Profile) -> Option<Variables> {
+    let reads = variables(profile);
+    let mut held = Variables::default();
+    for (name, value) in env.iter() {
+        let alike = ALIKE.iter().find(|all| all.contains(&name));
+        let under = match alike {
+            Some(all) => all.iter().find(|one| reads.contains(**one)).copied()?,
+            None => reads.contains(name).then_some(name)?,
+        };
+        held.set(under, value);
+    }
+    (!held.is_empty()).then_some(held)
+}
+
+fn home() -> PathBuf {
+    let user = || nix::unistd::User::from_uid(nix::unistd::getuid());
+    env::var_os("HOME")
+        .filter(|one| !one.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| user().ok().flatten().map(|one| one.dir))
+        .unwrap_or_else(|| "/".into())
+}
+
+/// The CLI's own home here.
+fn directory(profile: &Profile) -> PathBuf {
+    let within = profile.home_in.as_deref().unwrap_or_default();
+    let moved = Some(&profile.home_var).filter(|name| !name.is_empty());
+    let moved = moved.and_then(env::var_os).filter(|one| !one.is_empty());
+    match moved.map(PathBuf::from) {
+        // A home of Humanize's own is an XDG directory, of which a relative one is ignored.
+        Some(moved) if moved.is_absolute() || !within.starts_with("hmz/") => moved.join(within),
+        _ => home().join(&profile.home_dir),
+    }
+}
+
+/// Each path its credentials are at, and where in an account's directory its copy is.
+pub fn credentials(profile: &Profile) -> Vec<(PathBuf, String)> {
+    let creds = profile.creds.iter().flatten();
+    let placed = creds.map(|said| {
+        if let Some(rest) = said.strip_prefix("~/") {
+            (home().join(rest), format!("user/{rest}"))
+        } else if let Some(rest) = said.strip_prefix("config/") {
+            let config = env::var_os("XDG_CONFIG_HOME").filter(|one| !one.is_empty());
+            let config = config.map_or_else(|| home().join(".config"), PathBuf::from);
+            (config.join(rest), said.clone())
+        } else {
+            (directory(profile).join(said), format!("home/{said}"))
+        }
+    });
+    placed.collect()
+}
+
+/// `os.path.normpath` of an absolute path.
+pub fn normal(at: &Path) -> PathBuf {
+    let mut whole = PathBuf::new();
+    for one in at.components() {
+        match one {
+            Component::ParentDir => {
+                whole.pop();
+            }
+            Component::CurDir => {}
+            one => whole.push(one),
+        }
+    }
+    whole
+}
+
+/// The program of a command, on PATH or where installers put one, or None where it is not here.
+pub fn program(command: &str) -> Option<PathBuf> {
+    let runs = |at: &PathBuf| {
+        at.is_file() && nix::unistd::access(at, nix::unistd::AccessFlags::X_OK).is_ok()
+    };
+    if command.contains('/') {
+        return Some(PathBuf::from(command)).filter(runs);
+    }
+    let path = env::var_os("PATH").unwrap_or_default();
+    let local = home().join(".local/bin");
+    let usual = ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin"].map(PathBuf::from);
+    let within = env::split_paths(&path).chain([local]).chain(usual);
+    within.map(|one| one.join(command)).find(runs)
+}
