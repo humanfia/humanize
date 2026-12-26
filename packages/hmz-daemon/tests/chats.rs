@@ -215,7 +215,10 @@ fn req_daemon_032_a_conversation_lost_at_another_route_is_a_new_one() {
     chat.say("die");
     let said = chat.between();
     let lost = " is not at its place), so this is a new one.\n\nThat turn could not be taken: ";
-    assert!(said.starts_with("This conversation could not be carried on ("), "{said}");
+    assert!(
+        said.starts_with("This conversation could not be carried on ("),
+        "{said}"
+    );
     assert!(said.contains(lost), "{said}");
     chat.say("echo two");
     assert_eq!(chat.between(), "two");
@@ -617,13 +620,24 @@ fn req_daemon_001_chats_are_listed_renamed_and_archived() {
 fn req_daemon_037_a_chat_with_no_target_is_not_backed_up() {
     let home = Home::new();
     let chat = home.had(&["echo one"]);
-    let said = home.client().call("chat.backup", json!({"chat": chat}));
-    let why = "There is no backup target: add one in Settings.";
-    assert_eq!(refused(&said), (409, why.to_owned()));
     let to = json!({"chat": chat, "to": ["there", "nope", "there"]});
-    let none = "No backup target is named there, nope.";
+    let why = "There is no backup target: add one in Settings.";
+    for asked in [json!({"chat": chat}), to.clone()] {
+        let said = home.client().call("chat.backup", asked);
+        assert_eq!(refused(&said), (409, why.to_owned()));
+    }
+    let other = "[[backup.targets]]\nname = \"other\"\nurl = \"/none\"\n";
+    let settings = home.env.settings_toml();
+    let kept = std::fs::read_to_string(&settings).unwrap();
+    std::fs::write(settings, kept + other).unwrap();
     let said = home.client().call("chat.backup", to);
+    let none = "No backup target is named there, nope.";
     assert_eq!(refused(&said), (400, none.to_owned()));
+    let said = home
+        .client()
+        .call("chat.backup", json!({"chat": chat, "to": ["other", 1]}));
+    let none = "chat.backup takes to as array of strings.";
+    assert_eq!(refused(&said), (-32602, none.to_owned()));
 }
 
 /// REQ-DAEMON-037: a chat goes to the targets of the settings as each says, once more by hand, and

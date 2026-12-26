@@ -150,7 +150,8 @@ async def main(task, *, agents: Agents, envs: Envs, params: FlowParams, ctx):
         assert asked["env"] != asked["harness_env"]
     # Nor does it leave what it imported compiled beside it, or anything in its home.
     assert {one: one.read_bytes() for one in at.rglob("*") if one.is_file()} == before
-    assert [one.name for one in (tmp_path / "home").iterdir()] == ["log"]
+    left = sorted(one.name for one in (tmp_path / "home").iterdir())
+    assert left == ["printed", "raw"], "what its two streams were sent to"
 
 
 def _exceptions() -> dict[str, type[BaseException]]:

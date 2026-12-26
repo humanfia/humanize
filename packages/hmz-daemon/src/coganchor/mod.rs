@@ -66,7 +66,8 @@ use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::reach::{Controller, ControllerSession};
 
-/// The protocol spoken to it.
+/// The protocol spoken to it: the least that has all that is needed here, so that a controller
+/// an older Humanize left running is used.
 pub const PROTOCOL: &str = "2.5.0";
 
 /// The most bytes of a file, or of what is typed at a command, one call carries.
