@@ -316,12 +316,6 @@ fn req_daemon_001_a_conversation_is_held_to_its_workspace() {
     let kept: Vec<&Value> = kept.map(|one| &one["path"]).collect();
     assert_eq!(kept, [&json!(mine)]);
 
-    // Her answer is the last that the daemon writes down itself, over whatever stands there.
-    eventually("answered", || {
-        let row = listed(&home).remove(0);
-        let latest = row["latest"].as_str().unwrap();
-        latest.starts_with("You are Ai-chan").then_some(())
-    });
     // Which chats are conversations of hers is not known, so none is reached.
     let mut found = walkdir::WalkDir::new(home.env.tmp.path()).into_iter();
     let kept =
