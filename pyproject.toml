@@ -1,4 +1,4 @@
-# The root of the repository, as a uv workspace: the 8 Python packages live flat under
+# The root of the repository, as a uv workspace: the 9 Python packages live flat under
 # `packages/`, each with its own pyproject.toml, and this file holds what every check of the
 # repository shares -- the tools the development environment has, and how each of them reads the
 # tree. Not a package itself: `uv sync` here installs the members, and `uv.lock` beside this file
@@ -8,6 +8,7 @@ members = [
     "packages/hmz",
     "packages/hmz-flowrt",
     "packages/hmz-coganchor",
+    "packages/hmz-daemon",
     "packages/hmz-drivers",
     "packages/hmz-cli",
     "packages/hmz-tui",
@@ -19,6 +20,7 @@ members = [
 hmz = { workspace = true }
 hmz-flowrt = { workspace = true }
 hmz-coganchor = { workspace = true }
+hmz-daemon = { workspace = true }
 hmz-drivers = { workspace = true }
 hmz-cli = { workspace = true }
 hmz-tui = { workspace = true }

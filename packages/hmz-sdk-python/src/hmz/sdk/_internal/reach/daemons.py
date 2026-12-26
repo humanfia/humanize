@@ -549,7 +549,7 @@ IDLE, CONNECTING, ASKING, INSTALLING, UP, FAILED = (
 _PATH = 'export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"; '
 
 #: What is asked of a host before anything is started there: the version of its `hmz`,
-#: whether that has `hmz daemon connect`, and whether its daemon is running -- by the process
+#: whether that has `hmz connector stdio`, and whether its daemon is running -- by the process
 #: `daemon.json` names in `hmz` of `XDG_RUNTIME_DIR`, or in `hmz-<uid>` of any temporary
 #: directory one may have been started with, or in `humanize-<uid>` there where 0.3 started it,
 #: as Humanize Desktop tells -- `unknown` where that cannot be read.
@@ -1032,7 +1032,7 @@ def _secured(
 def secured(route: Route | str, secret: str = "", name: str = "") -> Pipe:
     """The carrier a route names, inside TLS keyed by the daemon's secret where it is untrusted.
 
-    What `hmz daemon connect --stdio --route` splices its standard streams to.
+    What `hmz connector stdio --route` splices its standard streams to.
 
     Args:
       route: It.

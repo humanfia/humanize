@@ -436,6 +436,12 @@ impl Saved {
     }
 }
 
+/// Whether what is saved of a machine can be read. One that cannot be is not worked on, nor what it
+/// falls back to.
+pub fn is_readable(known: &dyn Known, driver: &str, name: &str) -> bool {
+    Saved::read(known, driver, name).is_some()
+}
+
 /// The workdir a machine was saved with, as it follows a machine's name.
 fn workdir_of(known: &dyn Known, driver: &str, provider: &str) -> Option<String> {
     let saved = Saved::read(known, driver, provider)?.workdir;

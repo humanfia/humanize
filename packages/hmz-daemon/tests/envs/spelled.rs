@@ -128,23 +128,46 @@ async fn a_workdir_left_off_is_the_one_its_machine_was_saved_with() {
     assert_eq!(home.heard("env.address"), [json!({"address": "north"})]);
 }
 
-/// A machine whose list says it falls back to this one is not one to open, and nothing of its is
-/// opened here.
+/// One that cannot be read is not opened, rather than opened without what it falls back to. No
+/// machine falls back to the one this runs on.
 #[tokio::test(flavor = "multi_thread")]
-async fn no_machine_falls_back_to_the_one_this_runs_on() {
-    let refuses = "does = \"refuse\"\nkind = \"ResourceUnmet\"\nwhy = \"none is left\"";
-    let saved = format!("[runtimes.double.a]\n{refuses}\nfallback = [\"local:x\"]\n");
-    let home = Home::new(&saved);
+async fn a_machine_that_cannot_be_read_is_not_opened() {
+    for wrong in [
+        "fallback = [\"local:x\"]",
+        "fallback = [\"double:b\", \"double:b\"]",
+        "fallback = [\"double:a\"]",
+        "fallback = [\"double\"]",
+        "workdir = \"beside\"",
+    ] {
+        let refuses = "does = \"refuse\"\nkind = \"ResourceUnmet\"\nwhy = \"none is left\"";
+        let saved = format!("[runtimes.double.a]\n{refuses}\n{wrong}\n[runtimes.double.b]\n");
+        let home = Home::new(&saved);
 
-    let spec = home.spec("a");
-    let worker = need("worker");
-    let opened = soon(home.envs.open_for(&spec, &worker, &|_| ())).await;
+        let (spec, worker) = (home.spec("a"), need("worker"));
+        let opened = soon(home.envs.open_for(&spec, &worker, &|_| ())).await;
 
-    let why = opened.err().expect("it is refused");
-    let said = format!(
-        "the double runtime 'a' cannot be read; fix or remove it: runtimes.double.a in {}",
-        home.places.settings_toml().display()
-    );
-    assert_eq!((why.kind.as_str(), why.message), ("EnvUnavailable", said));
-    assert_eq!(home.heard("env.open"), [] as [Value; 0]);
+        let why = opened.err().expect("it is refused");
+        let said = format!(
+            "the double runtime 'a' cannot be read; fix or remove it: runtimes.double.a in {}",
+            home.places.settings_toml().display()
+        );
+        assert_eq!((why.kind.as_str(), why.message), ("EnvUnavailable", said));
+        assert_eq!(home.heard("env.open"), [] as [Value; 0], "{wrong}");
+    }
+}
+
+/// As one does that somebody is in the middle of editing.
+#[tokio::test(flavor = "multi_thread")]
+async fn settings_that_cannot_be_read_save_no_machine_and_keep_nothing_from_being_opened() {
+    let home = Home::new("[runtimes.double.a\n");
+    let work = home.work();
+
+    for driver in ["local", "double", "double@[north]"] {
+        let spec = format!("{driver}{}", work.display());
+        let env = soon(home.envs.open(&spec)).await.unwrap();
+
+        assert_eq!(env.workdir(), work.to_str().unwrap());
+    }
+    let why = home.refuses(&home.spec("a")).await;
+    assert_eq!(why.code, Some(400));
 }

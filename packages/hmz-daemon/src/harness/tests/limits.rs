@@ -1,0 +1,229 @@
+//! Turns held to what they may spend.
+
+use std::time::Instant;
+
+use super::*;
+use crate::seam::reach::Clock as _;
+
+fn hard() -> Limits {
+    Limits {
+        cost_graceful: false,
+        output_tokens_graceful: false,
+        deadline_graceful: false,
+        ..Limits::default()
+    }
+}
+
+fn within(limits: Limits, prompt: &str) -> TurnRequest {
+    TurnRequest {
+        limits,
+        ..asks(prompt)
+    }
+}
+
+fn wrote(tokens: u64) -> serde_json::Value {
+    json!({"charge": {"m": {"output": tokens}}})
+}
+
+/// REQ-DAEMON-044: a turn is cut off at the limit it reaches, and one within them is not.
+#[tokio::test]
+async fn req_daemon_044_a_turn_is_cut_off_at_its_limit() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    let script = does(json!([wrote(2), {"say": "two"}, wrote(3), {"wait": 1}]));
+    let cost = Limits {
+        cost: Some(3.0),
+        ..hard()
+    };
+    let tokens = Limits {
+        output_tokens: Some(3),
+        ..hard()
+    };
+    let said = [
+        (cost, "CostExceeded", "the turn spent $3.0000 of $3.0000"),
+        (
+            tokens,
+            "OutputTokensExceeded",
+            "the turn wrote 3 of 3 output tokens",
+        ),
+    ];
+    for (limits, kind, message) in said {
+        let answer = session.turn(within(limits, &script), bench.spent.clone());
+        assert_eq!(why(answer.await), (kind.to_owned(), message.to_owned()));
+        let cut = "turn cut off: its budget is spent";
+        assert_eq!(bench.said("notice").pop().as_deref(), Some(cut));
+        assert_eq!(bench.said("result").pop().as_deref(), Some("two"));
+    }
+    assert_eq!(bench.spent().cost, 6.0);
+    assert_eq!(session.usage().output_tokens, 6);
+    let enough = Limits {
+        cost: Some(3.5),
+        ..hard()
+    };
+    let script = does(json!([wrote(3), {"say": "all"}]));
+    let answer = session.turn(within(enough, &script), bench.spent.clone());
+    assert_eq!(answer.await, text("all"));
+}
+
+/// REQ-DAEMON-044: a graceful limit lets the turn end, and nothing is sent for the next.
+#[tokio::test]
+async fn req_daemon_044_a_graceful_limit_lets_a_turn_end() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    let limits = Limits {
+        cost: Some(1.0),
+        ..Limits::default()
+    };
+    let script = does(json!([wrote(3), {"say": "all"}]));
+    let answer = session.turn(within(limits, &script), bench.spent.clone());
+    assert_eq!(answer.await, text("all"));
+
+    let now = bench.clock.now();
+    let before = [
+        (
+            Some(0.0),
+            None,
+            None,
+            "CostExceeded",
+            "the turn has no money left to spend",
+        ),
+        (
+            None,
+            Some(0),
+            None,
+            "OutputTokensExceeded",
+            "the turn has no output tokens left to write",
+        ),
+        (
+            None,
+            None,
+            Some(now),
+            "DurationExceeded",
+            "the turn's deadline has passed",
+        ),
+    ];
+    for (cost, output_tokens, deadline, kind, message) in before {
+        let limits = Limits {
+            cost,
+            output_tokens,
+            deadline,
+            ..Limits::default()
+        };
+        let answer = session.turn(within(limits, "echo a"), bench.spent.clone());
+        assert_eq!(why(answer.await), (kind.to_owned(), message.to_owned()));
+    }
+    assert_eq!(bench.prompts("double").len(), 1);
+}
+
+/// REQ-DAEMON-044: a turn past its deadline is cut off, and its hooks are not asked.
+#[tokio::test]
+async fn req_daemon_044_a_turn_is_cut_off_at_its_deadline() {
+    let bench = Bench::new().still();
+    let stopped = bench.hangs(HookKind::Stop, |_| {
+        Ok(Verdict::Stop {
+            block: true,
+            reason: "on".into(),
+        })
+    });
+    let session = bench.session().await;
+    let deadline: Instant = bench.clock.now() + Duration::from_secs(60);
+    let limits = Limits {
+        deadline: Some(deadline),
+        ..hard()
+    };
+    let asked = within(limits, &does(json!([{"say": "at it"}, {"wait": 1}])));
+    let taken = bench.takes(&session, asked, "text").await;
+    bench.clock.passes(Duration::from_secs(59));
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert!(!taken.is_finished());
+    bench.clock.passes(Duration::from_secs(1));
+    let (kind, message) = why(taken.await.unwrap());
+    assert_eq!(kind, "DurationExceeded");
+    assert_eq!(message, "the turn ran past its deadline");
+    assert!(lock(&stopped.asked).is_empty());
+    assert_eq!(bench.spent().duration, 60.0);
+}
+
+/// REQ-DAEMON-044: a turn past its limit is not walked on, nor steered on.
+#[tokio::test]
+async fn req_daemon_044_nothing_follows_a_limit() {
+    let here = "double/m:high";
+    let mut roots = HashMap::new();
+    roots.insert(here, vec![take(here), take(here)]);
+    let book = Book {
+        roots,
+        ..Book::default()
+    };
+    let bench = Bench::new().walked(book);
+    let session = bench.session().await;
+    let limits = Limits {
+        cost: Some(1.0),
+        ..hard()
+    };
+    let script = does(json!([wrote(3), failing("throttled")]));
+    let answer = session.turn(within(limits, &script), bench.spent.clone());
+    assert_eq!(why(answer.await).0, "CostExceeded");
+    assert_eq!(bench.prompts("double").len(), 1);
+}
+
+/// REQ-HRNDRV-012, REQ-DAEMON-044: each attempt is charged at the model that served it, and a
+/// report that comes late is still its own turn's.
+#[tokio::test]
+async fn req_hrndrv_012_every_attempt_is_charged() {
+    let here = "double/m:high";
+    let mut roots = HashMap::new();
+    roots.insert(here, vec![take(here), take("other/n")]);
+    let bench = Bench::new().walked(Book {
+        roots,
+        ..Book::default()
+    });
+    bench.installs("other", |said| said);
+    let session = bench.session().await;
+    let there = json!([{"charge": {"n": {"output": 5}}}, {"say": "there"}]);
+    let here = json!([wrote(3), failing("refused")]);
+    let script = does(json!({"double": here, "other": there}));
+    assert_eq!(bench.turn(&session, &script).await, text("there"));
+    let spent = bench.spent();
+    assert_eq!((spent.cost, spent.output_tokens), (13.0, 8));
+    assert_eq!(spent.counting, Counting::Exact);
+
+    let late = Arc::new(Spent::default());
+    let script = does(json!([{"late": {"m": {"output": 4}}}, wrote(1), {"say": "on"}]));
+    let limits = Limits {
+        cost: Some(1.5),
+        ..hard()
+    };
+    let answer = session.turn(within(limits, &script), late.clone()).await;
+    assert_eq!(answer, text("on"));
+    assert_eq!(lock(&late.0).cost, 1.0);
+    assert_eq!(bench.spent().cost, 14.0);
+    assert_eq!(session.usage().cost, 15.0);
+}
+
+/// REQ-HRNDRV-013: a harness is told whether a limit on money must hold its turn.
+#[tokio::test]
+async fn req_hrndrv_013_a_strict_cap_is_told() {
+    use hmz_wire::harness::Strictness;
+    let bench = Bench::new();
+    let limits = |cost| Limits {
+        cost,
+        ..Limits::default()
+    };
+    for (strictness, cost, capped) in [
+        (Strictness::Off, Some(9.0), false),
+        (Strictness::Exact, Some(9.0), true),
+        (Strictness::Exact, None, false),
+        (Strictness::Exact, Some(f64::INFINITY), false),
+    ] {
+        let how = How {
+            strictness: Some(strictness),
+            ..How::default()
+        };
+        let agent = bench.harnesses().open("double/m", how).await.unwrap();
+        let session = agent.open(bench.opening()).await.unwrap();
+        let answer = session.turn(within(limits(cost), "echo a"), bench.spent.clone());
+        assert_eq!(answer.await, text("a"));
+        let told = bench.asked("double", "turn.start").pop().unwrap();
+        assert_eq!(told["strictly_capped"], capped, "{cost:?}");
+    }
+}

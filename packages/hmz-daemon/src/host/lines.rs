@@ -330,7 +330,7 @@ impl Host {
             drop(state);
             let (host, text) = (self.clone(), given.unwrap_or_default());
             tokio::spawn(async move {
-                let went = session.steer(&text, false).await;
+                let went = session.interject(&text).await;
                 let went = went.map_or_else(Went::from, |()| Went::Written);
                 lock(&host.state).settles(run, &id, went);
             });

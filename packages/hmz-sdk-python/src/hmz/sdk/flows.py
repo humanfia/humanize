@@ -1,11 +1,10 @@
 """The flows on offer, and the flowverses they come from, as a program of the SDK asks for them.
 
-What :class:`hmz.runtime.Flows` and :class:`hmz.runtime.Flowverses` answer in the process that
-asks, asked here of this machine's daemon instead: every flow on offer, what one declares, a
-copy of one, the flows running, and the flowverses -- what each lists, what is installed out of
-it, adding, fetching and removing one and installing and uninstalling a flow. Each call
-is one session with the daemon, opened for it and closed after: nothing is read from or written
-into Humanize's own directories by this process, which is the daemon's to do.
+Asked of this machine's daemon: every flow on offer, what one declares, a copy of one, the
+flows running, and the flowverses -- what each lists, what is installed out of it, adding,
+fetching and removing one and installing and uninstalling a flow. Each call is one session with
+the daemon, opened for it and closed after: nothing is read from or written into Humanize's own
+directories by this process, which is the daemon's to do.
 
 The records answered are what the daemon says, typed: a flowverse's directory, or an installed
 flow's, is a place on the daemon's machine and is not among them.

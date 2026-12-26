@@ -4,14 +4,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use regex::Regex;
 use serde_json::Value;
 
 use super::here::LOCAL;
 use super::trouble::unavailable;
 use super::{drivers, words};
-use crate::flow_names::given::{fallbacks, parse_envs};
-use crate::flow_names::known::{Cli, Driver, Known, whole};
+use crate::flow_names::given::{fallbacks, is_readable, parse_envs};
+use crate::flow_names::known::{Cli, Driver, Known, taken};
 use crate::flow_names::naming::is_identifier;
 use crate::places::Places;
 use crate::plugins::{DiscoveredPlugin, Kind, discover_plugins, find_plugin};
@@ -42,7 +41,7 @@ pub enum Chosen {
 pub fn read(places: &Places, role: &str, said: &str) -> Result<(Spec, Vec<Spec>), Failure> {
     let role = if is_identifier(role) { role } else { NO_ROLE };
     let refused = |why: String| Failure::from(RpcError::bad_request(why));
-    let there = There::read(places)?;
+    let there = There::read(places);
     let read = parse_envs(&there, &[format!("{role}={said}")]).map_err(refused)?;
     let [spec] = <[Spec; 1]>::try_from(read).map_err(|read| {
         let (said, n) = (words::repr(said), read.len());
@@ -59,12 +58,13 @@ struct There {
 }
 
 impl There {
-    fn read(places: &Places) -> Result<Self, Failure> {
-        let settings = read_settings_json(&places.settings_toml())?;
-        Ok(Self {
+    fn read(places: &Places) -> Self {
+        // Settings that cannot be read set nothing.
+        let settings = read_settings_json(&places.settings_toml()).unwrap_or_default();
+        Self {
             places: places.clone(),
             machines: effective_machines(&settings),
-        })
+        }
     }
 }
 
@@ -81,12 +81,10 @@ impl Known for There {
         let found = discover_plugins(&self.places, Kind::Env).into_values();
         let read = found.map(|one| {
             let takes = &one.manifest.driver;
-            // A pattern that is none here is Python's: the driver holds an address to it.
-            let any = || Regex::new("").expect("a pattern");
             let address = takes["address"].as_str();
             let driver = Driver {
                 here: takes["here-default"] == true,
-                address: address.map(|one| whole(one).unwrap_or_else(any)),
+                address: address.map(taken),
             };
             (one.manifest.id, driver)
         });
@@ -133,14 +131,14 @@ pub fn choose(places: &Places, spec: &Spec) -> Result<Chosen, Failure> {
     let config = if provider.is_empty() || address.is_some() {
         drivers::config("", &Value::Null)
     } else {
-        let saved = There::read(places)?.saved(driver, provider);
+        let there = There::read(places);
         let kept = format!(
             "runtimes.{driver}.{provider} in {}",
             Path::display(&places.settings_toml())
         );
         let named = words::repr(provider);
-        match saved {
-            Some(saved) if is_sound(&saved) => drivers::config(provider, &saved),
+        match there.saved(driver, provider) {
+            Some(saved) if is_readable(&there, driver, provider) => drivers::config(provider, &saved),
             Some(_) => {
                 return Err(unavailable(format!(
                     "the {driver} runtime {named} cannot be read; fix or remove it: {kept}"
@@ -170,15 +168,4 @@ pub fn choose(places: &Places, spec: &Spec) -> Result<Chosen, Failure> {
         config,
         address,
     })
-}
-
-/// Whether what is saved of a machine can be read: a table, whose fallback list does not name the
-/// machine this runs on.
-fn is_sound(saved: &Value) -> bool {
-    let mut onward = saved["fallback"].as_array().into_iter().flatten();
-    let is_here = |one: &Value| {
-        let driver = one.as_str().and_then(|one| one.split_once(':'));
-        driver.is_some_and(|one| one.0 == LOCAL)
-    };
-    saved.is_object() && !onward.any(is_here)
 }

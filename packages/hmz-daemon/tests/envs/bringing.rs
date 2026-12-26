@@ -394,26 +394,20 @@ async fn an_address_in_brackets_is_read_by_the_driver() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_that_is_not_there_is_unavailable_and_says_what_to_do() {
     let home = Home::new("[runtimes.double]\nbad = 3\n");
-    let settings = home.places.settings_toml();
-    let settings = settings.display();
-
-    let spec = home.spec("nobody");
-    let why = home.refuses(&spec).await;
-    assert_eq!(why.code, Some(400));
     let work = home.work();
     let work = work.display();
-    let said = format!(
-        "-e 'env={spec}': no double runtime is saved as 'nobody'; write \
-         env=double@[nobody]{work} for one not saved"
-    );
-    assert_eq!(why.message, said);
 
-    let why = home.refuses(&home.spec("bad")).await;
-    let said = format!(
-        "the double runtime 'bad' cannot be read; fix or remove it: runtimes.double.bad in \
-         {settings}"
-    );
-    assert_eq!((why.kind.as_str(), why.message), ("EnvUnavailable", said));
+    // What is no table is no machine either.
+    for name in ["nobody", "bad"] {
+        let spec = home.spec(name);
+        let why = home.refuses(&spec).await;
+        assert_eq!(why.code, Some(400));
+        let said = format!(
+            "-e 'env={spec}': no double runtime is saved as '{name}'; write \
+             env=double@[{name}]{work} for one not saved"
+        );
+        assert_eq!(why.message, said);
+    }
 
     let why = home.refuses("nothing/w").await;
     let said = "-e 'env=nothing/w': 'nothing' is not a driver; one of ";

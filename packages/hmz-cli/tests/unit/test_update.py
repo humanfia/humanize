@@ -29,11 +29,29 @@ if TYPE_CHECKING:
 #: What `hmz` requires, as its installed metadata says.
 _REQUIRES = [
     "pyyaml>=6",
-    "hmz[dsh,kimi,litellm] ; extra == 'all'",
-    "python-dotenv>=1 ; extra == 'dsh'",
-    "websockets>=15 ; extra == 'kimi'",
-    "litellm>=1 ; extra == 'litellm'",
+    "hmz-daemon",
+    "hmz-tui ; extra == 'tui'",
+    "hmz-daemon[dsh] ; extra == 'dsh'",
+    "hmz-daemon[kimi] ; extra == 'kimi'",
+    "hmz-daemon[litellm] ; extra == 'litellm'",
+    "hmz[tui,dsh,kimi,litellm] ; extra == 'all'",
 ]
+
+#: And what `hmz-daemon` and `hmz-drivers` do, which hand the extras on to what uses them.
+_THEIRS = {
+    "hmz-daemon": [
+        "hmz-drivers",
+        "hmz-drivers[dsh] ; extra == 'dsh'",
+        "hmz-drivers[kimi] ; extra == 'kimi'",
+        "hmz-drivers[litellm] ; extra == 'litellm'",
+    ],
+    "hmz-drivers": [
+        "pyyaml>=6",
+        "python-dotenv>=1 ; extra == 'dsh'",
+        "websockets>=15 ; extra == 'kimi'",
+        "litellm>=1 ; extra == 'litellm'",
+    ],
+}
 
 
 def _released(monkeypatch: pytest.MonkeyPatch, number: str) -> None:
@@ -47,7 +65,7 @@ def _released(monkeypatch: pytest.MonkeyPatch, number: str) -> None:
 
 
 def _extras(_: str) -> list[str]:
-    return ["all", "dsh", "kimi", "litellm"]
+    return ["all", "dsh", "kimi", "litellm", "tui"]
 
 
 def _on_path(name: str) -> str | None:
@@ -81,7 +99,7 @@ class _World:
     def __init__(self, monkeypatch: pytest.MonkeyPatch, prefix: Path) -> None:
         self.ran: list[list[str]] = []
         self.installed: _Installed | None = _Installed()
-        self.there = {"hmz", "pyyaml", "websockets"}
+        self.there = {"hmz", "hmz-daemon", "hmz-drivers", "pyyaml", "websockets"}
         self.after = "0.3.0"
         self.exits = 0
         self.daemon: dict[str, Any] = {}
@@ -121,7 +139,7 @@ class _World:
         if name == "hmz" and self.installed is not None:
             return self.installed
         if name != "hmz" and name in self.there:
-            return SimpleNamespace()
+            return SimpleNamespace(requires=_THEIRS.get(name))
         raise PackageNotFoundError(name)
 
     def _run(self, line: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
@@ -161,6 +179,17 @@ def test_an_environment_is_upgraded_with_the_extras_it_has(
     assert world.ran == [
         [sys.executable, "-Pm", "pip", "install", "--upgrade", "hmz[kimi]"]
     ]
+
+
+def test_an_extra_nobody_installed_is_not_brought_by_an_update(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib.util
+
+    monkeypatch.setattr(importlib.util, "find_spec", _pip)
+    world.there -= {"websockets"}
+    assert main(["update"]) == 0
+    assert world.ran == [[sys.executable, "-Pm", "pip", "install", "--upgrade", "hmz"]]
 
 
 def test_an_environment_without_pip_is_upgraded_by_uv(

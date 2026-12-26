@@ -4,7 +4,7 @@
 pub mod contract;
 
 use std::collections::VecDeque;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -88,6 +88,21 @@ impl IsolatedEnv {
         self.config.join("hmz").join("settings.toml")
     }
 
+    /// Installs the env driver double under an id, in place of one of Humanize's own.
+    pub fn env_driver(&self, id: &str) -> PathBuf {
+        let at = self.data.join("hmz/envdrivers").join(id);
+        std::fs::create_dir_all(&at).unwrap();
+        std::fs::copy(
+            double("envdriver").join("env_driver.py"),
+            at.join("env_driver.py"),
+        )
+        .unwrap();
+        let manifest = std::fs::read_to_string(double("envdriver").join("hmz.toml")).unwrap();
+        let manifest = manifest.replace("id = \"double\"", &format!("id = \"{id}\""));
+        std::fs::write(at.join("hmz.toml"), manifest).unwrap();
+        at
+    }
+
     pub fn spawn_foreground(&self) -> DaemonGuard {
         let child = self
             .cmd()
@@ -161,6 +176,26 @@ impl RpcClient {
         self.writer.write_all(line.as_bytes()).unwrap();
         self.writer.write_all(b"\n").unwrap();
         self.writer.flush().unwrap();
+    }
+
+    /// Sends a line on a connection the daemon may be closing already, which is no failure.
+    pub fn send_unless_closed(&mut self, line: &str) {
+        let sent = self.writer.write_all(format!("{line}\n").as_bytes());
+        let gone = [ErrorKind::BrokenPipe, ErrorKind::ConnectionReset];
+        if let Err(why) = sent {
+            assert!(gone.contains(&why.kind()), "{why}");
+        }
+    }
+
+    /// Whether the daemon closed this with nothing more written. Closing with something still
+    /// unread resets it.
+    pub fn is_closed_unanswered(&mut self) -> bool {
+        let mut line = String::new();
+        let closed = match self.reader.read_line(&mut line) {
+            Ok(read) => read == 0,
+            Err(why) => why.kind() == ErrorKind::ConnectionReset,
+        };
+        closed && line.is_empty()
     }
 
     pub fn read_json(&mut self) -> Value {

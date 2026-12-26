@@ -1,0 +1,306 @@
+"""The files a release is, as `.github/workflows/publish.yml` builds, checks and publishes them.
+
+The workflow names the Python packages in each step that handles them, and refuses a run whose
+files are not the ones a release has. Those names are held here to `packages/`, so that a package
+added is one released, and the step that checks the files is run on files made up.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+
+_PROJECTS = [
+    tomllib.loads(one.read_text())["project"]
+    for one in (ROOT / "packages").glob("*/pyproject.toml")
+]
+
+#: Every distribution of the repository, as PyPI names it, and those of them it depends on.
+NEEDS: dict[str, set[str]] = {
+    project["name"]: {
+        need
+        for line in project.get("dependencies", [])
+        if (need := re.split(r"[^\w-]", line)[0]).startswith("hmz")
+    }
+    for project in _PROJECTS
+}
+
+PACKAGES = set(NEEDS)
+
+VERSION, PEP440 = "1.2.0-beta.3", "1.2.0b3"
+
+UNIX = ("linux-x86_64", "linux-aarch64", "darwin-x86_64", "darwin-aarch64")
+
+#: What `tools/daemon_wheel.py` names the wheels of the programs the `daemon` job builds.
+DAEMONS = {
+    f"hmz_daemon-{PEP440}-py3-none-{platform}.whl"
+    for platform in (
+        "manylinux_2_17_x86_64.manylinux2014_x86_64.musllinux_1_1_x86_64",
+        "manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64",
+        "macosx_11_0_x86_64",
+        "macosx_11_0_arm64",
+    )
+}
+
+DISTRIBUTIONS = DAEMONS | {
+    f"{package.replace('-', '_')}-{PEP440}{suffix}"
+    for package in PACKAGES - {"hmz-daemon"}
+    for suffix in ("-py3-none-any.whl", ".tar.gz")
+}
+
+ASSETS = {
+    f"humanize-{VERSION}-macos-universal.dmg",
+    f"humanize-{VERSION}-windows-x64-setup.exe",
+    *(
+        f"{program}-{VERSION}-{platform}.tar.gz"
+        for program in ("hmz-connector", "hmz-daemon")
+        for platform in UNIX
+    ),
+}
+
+
+def _jobs() -> dict[str, Any]:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/publish.yml").read_text())
+    return cast("dict[str, Any]", workflow["jobs"])
+
+
+def _script(job: str, step: str) -> str:
+    """What a named step of a job runs."""
+    (found,) = (one for one in _jobs()[job]["steps"] if one.get("name") == step)
+    return cast("str", found["run"])
+
+
+def _named(script: str) -> set[str]:
+    """The packages a step goes through, of the one loop over them it has."""
+    (named,) = re.findall(r"for pkg in ([\w -]+); do", script)
+    return set(named.split())
+
+
+def _uploads() -> list[dict[str, str]]:
+    """The uploads to PyPI, in their order."""
+    return cast(
+        "list[dict[str, str]]", _jobs()["publish"]["strategy"]["matrix"]["include"]
+    )
+
+
+def test_every_package_is_uploaded_once_and_after_what_it_depends_on() -> None:
+    strategy = _jobs()["publish"]["strategy"]
+    assert (strategy["max-parallel"], strategy["fail-fast"]) == (1, True)
+    there: list[str] = []
+    for upload in _uploads():
+        # What an upload waits for is all that went before it.
+        assert sorted(upload["after"].split()) == sorted(there)
+        packages = upload["packages"].split()
+        for package in packages:
+            assert NEEDS[package] <= set(there), package
+        there += packages
+    assert sorted(there) == sorted(PACKAGES)
+    assert _uploads()[-1]["packages"] == "hmz"
+
+
+def test_every_package_is_built_and_pinned_to_the_release() -> None:
+    script = _script("build", "Build the wheels and the sdists")
+    # The daemon's wheels are of programs already built, and no sdist could hold one.
+    assert _named(script) == PACKAGES - {"hmz-daemon"}
+    assert "tools/daemon_wheel.py" in script
+    (first_party,) = re.findall(r"first_party = \{([^}]*)\}", script)
+    # Every one but `hmz`, which no other needs.
+    assert set(re.findall(r'"([\w-]+)"', first_party)) == PACKAGES - {"hmz"}
+
+
+@pytest.mark.parametrize("job", ["coganchor", "connector", "daemon"])
+def test_a_program_is_built_for_every_platform(job: str) -> None:
+    built = _jobs()[job]["strategy"]["matrix"]["include"]
+    assert {one["platform"] for one in built} == set(UNIX)
+
+
+def test_the_programs_attested_are_the_ones_the_guide_says() -> None:
+    guide = " ".join((ROOT / "docs/maintainer/releasing.md").read_text().split())
+    (said,) = re.findall(
+        r"((?:`[\w-]+`(?:, | and )?)+)(?:, each for [^;`]*,)? attested;", guide
+    )
+    programs = {
+        "coganchor": "coganchor",
+        "connector": "hmz-connector",
+        "daemon": "hmz-daemon",
+    }
+    attested = {
+        program
+        for job, program in programs.items()
+        if any(
+            "attest-build-provenance" in step.get("uses", "")
+            for step in _jobs()[job]["steps"]
+        )
+    }
+    assert set(re.findall(r"`([\w-]+)`", said)) == attested
+
+
+def _checked(
+    tmp_path: Path, dist: set[str], assets: set[str]
+) -> subprocess.CompletedProcess[str]:
+    """The step that checks a release's files, run where these are the ones built."""
+    for kind, names in (("dist", dist), ("release", assets)):
+        (tmp_path / kind).mkdir()
+        for name in names:
+            (tmp_path / kind / name).write_text(name)
+    return subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", _script("assemble", "The release's files")],
+        cwd=tmp_path,
+        env={**os.environ, "VERSION": VERSION, "PEP440": PEP440},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="the step runs on Linux, with GNU's tools"
+)
+class TestTheFilesOfARelease:
+    def test_all_of_them_pass_and_are_listed_by_what_they_hold(
+        self, tmp_path: Path
+    ) -> None:
+        checked = _checked(tmp_path, DISTRIBUTIONS, ASSETS)
+        assert checked.returncode == 0, checked.stdout + checked.stderr
+        listed = (tmp_path / "dist.sha256").read_text().splitlines()
+        assert {line.split("  ")[1] for line in listed} == DISTRIBUTIONS
+
+    @pytest.mark.parametrize("missing", sorted(DAEMONS))
+    def test_a_release_without_a_daemon_for_a_platform_is_refused(
+        self, tmp_path: Path, missing: str
+    ) -> None:
+        checked = _checked(tmp_path, DISTRIBUTIONS - {missing}, ASSETS)
+        assert checked.returncode == 1
+        assert "::error::The Python distributions are not exactly" in checked.stdout
+
+    def test_a_daemon_with_no_program_in_it_is_refused(self, tmp_path: Path) -> None:
+        empty = f"hmz_daemon-{PEP440}-py3-none-any.whl"
+        assert _checked(tmp_path, DISTRIBUTIONS | {empty}, ASSETS).returncode == 1
+
+    def test_a_release_without_a_program_s_tarball_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        missing = f"hmz-daemon-{VERSION}-linux-aarch64.tar.gz"
+        assert _checked(tmp_path, DISTRIBUTIONS, ASSETS - {missing}).returncode == 1
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="the steps run on Linux, with GNU's tools"
+)
+class TestAnUpload:
+    def _run(
+        self,
+        tmp_path: Path,
+        step: str,
+        upload: dict[str, str],
+        held: set[str],
+        foreign: str = "",
+    ) -> subprocess.CompletedProcess[str]:
+        """A step of an upload, run where PyPI holds these files, and one of another run."""
+        for name in ("dist", "assembled", "pypi", ".github/scripts"):
+            (tmp_path / name).mkdir(parents=True, exist_ok=True)
+        for name in DISTRIBUTIONS:
+            (tmp_path / "dist" / name).write_text(name)
+        listed = {
+            name: f"{hashlib.sha256(name.encode()).hexdigest()}  {name}\n"
+            for name in DISTRIBUTIONS
+        }
+        (tmp_path / "assembled/dist.sha256").write_text(
+            "".join(listed[name] for name in sorted(DISTRIBUTIONS))
+        )
+        for package in PACKAGES:
+            stem = package.replace("-", "_") + "-"
+            (tmp_path / "pypi" / package).write_text(
+                "".join(listed[name] for name in sorted(held) if name.startswith(stem))
+                + (f"{'0' * 64}  {stem}{PEP440}.tar.gz\n" * (package == foreign))
+            )
+        asked = tmp_path / ".github/scripts/release-line.sh"
+        asked.write_text(
+            "#!/bin/sh\n"
+            'case "$1" in\n'
+            'branch) echo "$BRANCH";;\n'
+            f"packages) echo {' '.join(sorted(PACKAGES))};;\n"
+            'pypi) cat "pypi/$3";;\n'
+            "*) exit 2;;\n"
+            "esac\n"
+        )
+        asked.chmod(0o755)
+        sleep = tmp_path / "bin/sleep"
+        sleep.parent.mkdir(exist_ok=True)
+        sleep.write_text("#!/bin/sh\n")
+        sleep.chmod(0o755)
+        return subprocess.run(
+            ["bash", "-eo", "pipefail", "-c", _script("publish", step)],
+            cwd=tmp_path,
+            env={
+                **os.environ,
+                "PATH": f"{sleep.parent}:{os.environ['PATH']}",
+                "VERSION": VERSION,
+                "BRANCH": "release/1.2",
+                "PACKAGES": upload["packages"],
+                "AFTER": upload["after"],
+            },
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+
+    @staticmethod
+    def _files(packages: str) -> set[str]:
+        stems = tuple(f"{one.replace('-', '_')}-" for one in packages.split())
+        return {name for name in DISTRIBUTIONS if name.startswith(stems)}
+
+    @pytest.mark.parametrize("upload", _uploads(), ids=lambda one: one["packages"])
+    def test_it_holds_the_files_of_its_packages_and_no_others(
+        self, tmp_path: Path, upload: dict[str, str]
+    ) -> None:
+        done = self._run(tmp_path, "The files of this upload", upload, set())
+        assert done.returncode == 0, done.stdout + done.stderr
+        sent = {one.name for one in (tmp_path / "upload").iterdir()}
+        assert sent == self._files(upload["packages"])
+
+    def test_none_starts_where_pypi_holds_a_file_of_another_run(
+        self, tmp_path: Path
+    ) -> None:
+        step, upload = "The branch still, and what PyPI holds already", _uploads()[0]
+        done = self._run(tmp_path, step, upload, DISTRIBUTIONS)
+        assert done.returncode == 0, done.stdout + done.stderr
+        for package in sorted(PACKAGES):
+            done = self._run(tmp_path, step, upload, set(), foreign=package)
+            assert done.returncode == 1, package
+            assert "that this run did not build" in done.stdout
+
+    @pytest.mark.parametrize("upload", _uploads(), ids=lambda one: one["packages"])
+    def test_it_starts_only_where_pypi_holds_all_that_goes_before(
+        self, tmp_path: Path, upload: dict[str, str]
+    ) -> None:
+        step, before = "What these packages need is there", self._files(upload["after"])
+        done = self._run(tmp_path, step, upload, before)
+        assert done.returncode == 0, done.stdout + done.stderr
+        for missing in sorted(before):
+            done = self._run(tmp_path, step, upload, before - {missing})
+            assert done.returncode == 1, missing
+            assert "::error::" in done.stdout
+
+    @pytest.mark.parametrize("upload", _uploads(), ids=lambda one: one["packages"])
+    def test_it_ends_only_when_pypi_holds_all_its_files(
+        self, tmp_path: Path, upload: dict[str, str]
+    ) -> None:
+        step, own = "PyPI holds this run's files", self._files(upload["packages"])
+        done = self._run(tmp_path, step, upload, own)
+        assert done.returncode == 0, done.stdout + done.stderr
+        done = self._run(tmp_path, step, upload, own - {min(own)})
+        assert done.returncode == 1
