@@ -84,16 +84,16 @@ A second <kbd>ctrl+c</kbd> while the epic is stopping forces it and ends the com
 
 Sending a signal to `hmz chat` does not stop the turn. The command detaches from the chat, leaves it running in the daemon, and exits with 128 plus the signal number.
 
-`hmz epic stop` stops an epic the command line did not start, or one started with `hmz epic start`:
+`hmz run stop` stops an epic the command line did not start, or one started with `hmz run start`:
 
 ```bash
-hmz epic stop                        # the epic of this directory
-hmz epic stop --force                # also close turns that are still open
-hmz host list --running              # find the workspace and slot of another epic
-hmz epic stop -w ~/work/app --slot exec:1f2e
+hmz run stop                        # the epic of this directory
+hmz run stop --force                # also close turns that are still open
+hmz ctl runners --running           # find the workspace and slot of another epic
+hmz run stop -w ~/work/app --slot exec:1f2e
 ```
 
-`hmz host stop` closes the whole host instead, stopping the epic or chat it runs. `hmz epic quit` does the same as one of the host's frontends. `hmz host detach` stops nothing: it lets go every app, terminal and command following the host and leaves the epic running. In the web app, a folder's menu in the sidebar offers the same as **Stop host** and **Let clients go**, for every host of that folder.
+`hmz run quit` closes the whole host instead, stopping the epic or chat it runs. In the web app and in the terminal interface, a folder's menu offers the same as **Stop host**, for every host of that folder. **Let clients go**, beside it, stops nothing: it lets go every app, terminal and command following those hosts and leaves their epics and chats running. No command does that.
 
 ## What a stop leaves {#what-a-stop-leaves}
 
