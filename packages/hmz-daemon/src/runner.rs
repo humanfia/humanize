@@ -16,12 +16,14 @@ use hmz_wire::harness::Owner;
 use serde_json::{Value, json};
 use tokio::signal::unix::{SignalKind, signal};
 
+use crate::catalogue::PriceList;
 use crate::chat::Chat;
 use crate::envs::Environments;
 use crate::epic::Making;
-use crate::harness::Harnesses;
+use crate::harness::{Harnesses, Means};
 use crate::host::Host;
 use crate::hosts::{holding, recorded};
+use crate::lifecycle::telemetry;
 use crate::nous::reading::driven;
 use crate::places::{Places, atomic_write, ensure_own_dir, ensure_private_dir};
 use crate::rpc::PROTOCOL_VERSION;
@@ -49,12 +51,15 @@ const HOST_LOG: &str = "host.log";
 struct Runner {
     places: Places,
     parts: Parts,
+    prices: Arc<PriceList>,
     epics: Epics,
 }
 
 #[async_trait]
 impl Runs for Runner {
     fn chat(&self, spec: ChatSpec, person: Arc<dyn Person>) -> Result<Arc<dyn Chatting>, Failure> {
+        // Held to no cost, so nothing waits for it: what is kept prices its turns meanwhile.
+        self.prices.refresh();
         Ok(Chat::new(
             self.places.clone(),
             self.parts.clone(),
@@ -88,7 +93,7 @@ pub async fn holds(workspace: &Path, slot: &str, ready: impl FnOnce()) -> anyhow
     let record = places.host_record(&named, slot);
     ensure_own_dir(&places.machine)?;
     ensure_private_dir(&places.machine.join("hosts"))?;
-    let Some(_held) = holding(&record)? else {
+    let Some(held) = holding(&record)? else {
         let pid = &recorded(&record)["pid"];
         let pid = if pid.is_null() {
             "?".to_owned()
@@ -97,6 +102,9 @@ pub async fn holds(workspace: &Path, slot: &str, ready: impl FnOnce()) -> anyhow
         };
         bail!("{} is held by pid {pid}", record.display());
     };
+    // For as long as this process lasts, a panic that ends it and the report of that included: a
+    // daemon ends what is left of a runner whose record nobody holds.
+    std::mem::forget(held);
     let writes = Recorded {
         at: record.clone(),
         said: json!({
@@ -154,7 +162,13 @@ async fn carries(
         started: started.clone(),
         run: None,
     };
-    let harnesses = Harnesses::new(places.clone(), owner, driven(places.clone()));
+    telemetry::start(places);
+    let prices = PriceList::new(places.clone(), Arc::new(SystemClock));
+    let means = Means {
+        prices: Some(prices.reads()),
+        ..driven(places.clone())
+    };
+    let harnesses = Harnesses::new(places.clone(), owner, means);
     let env_owner = hmz_wire::env::Owner {
         pid: std::process::id().into(),
         started: started.clone(),
@@ -170,6 +184,7 @@ async fn carries(
             records: Arc::new(Making(places.clone())),
             clock: Arc::new(SystemClock),
         },
+        prices,
         epics: epics(places, workspace, &harnesses),
     };
     let named = workspace.to_string_lossy().into_owned();
@@ -210,6 +225,7 @@ async fn carries(
     host.close().await;
     harnesses.close().await;
     envs.close().await;
+    telemetry::flushed(LEAVING).await;
     // How it stood as it goes, which nobody can ask of it after.
     if let Some(peer) = link.taken() {
         let _ = peer.notify("went", carrier.status());
