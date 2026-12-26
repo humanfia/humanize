@@ -51,6 +51,10 @@ type Names = tuple[str, ...] | list[str]
 type Part = Callable[[Repository], bool]
 
 
+class UnreadError(Exception):
+    """Git itself does not say what stands there, as of a link where a submodule was."""
+
+
 class Repository:
     """One of the two, and all there is of it."""
 
@@ -173,14 +177,7 @@ class Repository:
             )
             return done.returncode == 0
         named = request.get("named", paths)
-        # Git loses what stands in the way of a file it puts back, which nobody may have named.
-        if any(self.is_in_the_way(one, named) for one in paths):
-            return False
-        if self.replaces(paths) and any(
-            not self.may_go(one, named)
-            for one in self.files()
-            if beneath(one, self.replaces(paths))
-        ):
+        if not request.get("late") and self.is_lost(paths, named):
             return False
         for path in paths:
             if self.git("ls-files", "--", path).stdout:
@@ -192,6 +189,15 @@ class Repository:
         # It says so of a repository that it lets be.
         left = self.git("ls-files", "-o", "--exclude-standard", "-z", "--", *paths)
         return b"/\0" not in left.stdout
+
+    def is_lost(self, paths: Names, named: Names) -> bool:
+        """Whether git, putting these back, takes what nobody named out of its way."""
+        if any(self.is_in_the_way(one, named) for one in paths):
+            return True
+        there = self.replaces(paths)
+        return any(
+            beneath(one, there) and not self.may_go(one, named) for one in self.files()
+        )
 
     def replaces(self, paths: Names) -> list[str]:
         """The files of the index beneath these paths where a directory is now."""
@@ -215,10 +221,14 @@ class Repository:
         index = self.index()
         if path in index:
             return beneath(path, named)
-        within = [str(one) for one in Path(path).parents][:-1]
-        if path.endswith("/.git") or any(
-            (self.at / one / ".git").exists() for one in within
-        ):
+        # A directory that something tracked is in is none to git, whatever else is there.
+        within = [
+            one
+            for one in map(str, list(Path(path).parents)[:-1])
+            if (self.at / one / ".git").exists()
+            and not any(to != one and beneath(to, [one]) for to in index)
+        ]
+        if path.endswith("/.git") or within:
             return False
         covers = [
             one.rstrip("/")
@@ -434,6 +444,9 @@ class Panel:
         each = [self._parts(one, why) for one, why in zip(requests, whys, strict=True)]
         if edit:
             each.append([[lambda one: bool(edit(one)) or True]])
+            # What comes after a discard has looked git takes out of its way, as at a shell.
+            if requests[0]["does"] == "discard":
+                each[0] += self._parts({**requests[0], "late": True}, whys[0])
         stands = self.ours.stands()
         orders = [
             order
@@ -488,9 +501,16 @@ class Panel:
         """What git says stands there, as the panel is to be told it."""
         said: dict[str, Any] = {"branch": None, "head": None, "files": []}
         printed = one.git(
-            "status", "--porcelain=v2", "-z", "--branch", "-uall"
-        ).stdout.decode()
-        records = iter(printed.split("\0")[:-1])
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--branch",
+            "-uall",
+            check=False,
+        )
+        if printed.returncode:
+            raise UnreadError(printed.stderr)
+        records = iter(printed.stdout.decode().split("\0")[:-1])
         for record in records:
             kind, _, rest = record.partition(" ")
             if kind == "#":
@@ -517,6 +537,12 @@ class Panel:
                 file["orig"] = next(records)
             said["files"].append(file)
         return said
+
+    def is_refused(self) -> None:
+        """What git does not say the panel says neither."""
+        frontend, sub = self.asks[0]
+        number = frontend.asks("env.git.status", sub=sub, env=self.env)
+        assert "error" in frontend.answer(number)
 
     def told(self) -> None:
         """What both frontends are told is what git says is there."""
@@ -560,7 +586,14 @@ class Panel:
 
 
 def steps(panel: Panel, beside: Path) -> None:
-    """Does a sequence at random."""
+    """Does a sequence at random, as far as git goes along with it."""
+    try:
+        _steps(panel, beside)
+    except UnreadError:
+        panel.is_refused()
+
+
+def _steps(panel: Panel, beside: Path) -> None:
     chance = panel.chance
     panel.both("begins", lambda one: one.begins())
     panel.both("ignores", lambda one: (one.at / ".gitignore").write_text("*.log\n"))
