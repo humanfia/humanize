@@ -256,6 +256,7 @@ jobs:
               - packages/hmz-sdk-python/src/hmz/sdk/_internal/trust/**
             rust-hmz-daemon:
               - packages/hmz-daemon/**
+              - packages/hmz-flowrt/src/**
               - packages/hmz-wire/**
               - protocol/envdriver/**
               - protocol/flow/**
