@@ -159,7 +159,6 @@ impl Hosted {
         let runs = said.get("runs").and_then(Value::as_str);
         let runs = runs.is_some_and(|one| !one.is_empty());
         match said.get("do").and_then(Value::as_str) {
-            Some("start") => self.starts()?,
             Some("aside") if runs => self.starts()?,
             _ => {}
         }
@@ -169,15 +168,24 @@ impl Hosted {
         )
     }
 
-    /// Tells the host of a start that is still checked here, for it to check meanwhile. Dropped, it
-    /// lets go of what it started for that.
-    pub async fn readies(&self, client: &str, said: &Map<String, Value>) {
-        if !self.older {
-            // One that knows no such call checks it as it starts.
-            let _ = self
-                .call("ready", json!({"client": client, "said": said}))
-                .await;
-        }
+    /// Has the host start an epic, which holds what was given to what its flow declares: what came
+    /// of that, where the host itself had nothing against a start.
+    pub async fn begins(
+        &self,
+        client: &str,
+        said: Map<String, Value>,
+    ) -> Result<Result<Value, RpcError>, RpcError> {
+        self.starts()?;
+        let params = json!({"client": client, "said": said});
+        let answer = match self.call("ask", params).await {
+            // It may have been started.
+            Err(why) if why.data.is_some() => return Ok(Err(why)),
+            answer => answer?,
+        };
+        // Only what is wrong with the start is refused with a code.
+        let is_own = answer["ok"] == json!(false) && answer.get("code").is_none();
+        let answer = accepted(answer);
+        if is_own { answer.map(Ok) } else { Ok(answer) }
     }
 
     /// Asks the chat held there what `chat.*` asks.

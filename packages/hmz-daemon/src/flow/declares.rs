@@ -1,7 +1,7 @@
 //! What a flow declares, and its params as its own model writes them, asked of a worker started
 //! for the question.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,7 +15,6 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use tokio::sync::oneshot;
 
-use super::checked::Loads;
 use super::failing::{answered, failure, fault};
 use super::ready::{Hands, Kept, Printed, Ready};
 use super::resolving::Installed;
@@ -43,8 +42,6 @@ pub struct Declaring {
 /// What a worker that runs no flow may ask: what its flows refer to as they are loaded.
 struct Loading {
     installed: Installed,
-    /// Where it loads from, where that is asked.
-    loads: Option<Arc<Loads>>,
 }
 
 #[async_trait]
@@ -60,9 +57,6 @@ impl Dispatch for Loading {
             method::FLOW_RESOLVE => {
                 let said: FlowResolveParams = read(params)?;
                 let found = self.installed.resolves(&said).await.map_err(fault)?;
-                if let Some(loads) = &self.loads {
-                    loads.adds(Path::new(&found.at)).await;
-                }
                 written(found)
             }
             method::DRIVER_GET => {
@@ -94,10 +88,9 @@ impl Declaring {
         flow: &Found,
         given: Map<String, Value>,
         stays: bool,
-        loads: Option<Arc<Loads>>,
     ) -> Result<(Both, Option<Arc<Ready>>), Failure> {
         let calls = vec![describes(flow), takes(flow, given)];
-        let (said, ready) = self.asks(flow, calls, stays, loads).await?;
+        let (said, ready) = self.asks(flow, calls, stays).await?;
         let mut said = said.into_iter();
         let mut next = || said.next().expect("a question is answered or refused");
         let spec = reads(method::FLOW_DESCRIBE, next()?)?;
@@ -110,13 +103,7 @@ impl Declaring {
     /// told to stop once it answered, is out of time, is not waited for any more, or the workers
     /// of this process are over. One that `stays`, in the workspace, is answered too where it
     /// refused nothing.
-    async fn asks(
-        &self,
-        flow: &Found,
-        calls: Vec<WorkerCall>,
-        stays: bool,
-        loads: Option<Arc<Loads>>,
-    ) -> Answers {
+    async fn asks(&self, flow: &Found, calls: Vec<WorkerCall>, stays: bool) -> Answers {
         let (places, clock) = (self.places.clone(), self.clock.clone());
         let installed = Installed::new(places, self.flows.clone(), self.workspace.clone());
         let (flow, workers) = (flow.clone(), self.workers.clone());
@@ -125,7 +112,7 @@ impl Declaring {
         let asking = async move {
             let talk = Talk::new();
             let places = installed.places.clone();
-            let hands = Hands::new(Arc::new(Loading { installed, loads }));
+            let hands = Hands::new(Arc::new(Loading { installed }));
             let printed = Arc::<Printed>::default();
             let prints = printed.clone();
             let prints = Arc::new(move |line: &str| prints.prints(line));
@@ -202,7 +189,7 @@ impl Declaring {
         call: WorkerCall,
     ) -> Result<T, Failure> {
         let method = call.method();
-        let said = self.asks(flow, vec![call], false, None).await?.0.pop();
+        let said = self.asks(flow, vec![call], false).await?.0.pop();
         reads(method, said.expect("a question is answered or refused")?)
     }
 }
@@ -238,19 +225,7 @@ impl Declares for Declaring {
     }
 
     async fn both(&self, flow: &Found, given: Map<String, Value>) -> Result<Both, Failure> {
-        let loads = Arc::new(Loads::of(flow).await);
-        let asked = self.declares(flow, given.clone(), false, Some(loads.clone()));
-        let said = asked.await?.0;
-        if let (spec, Ok(params)) = &said {
-            let checked = &self.workers.checked;
-            checked.keeps(self, flow, given, &loads, (spec.clone(), params.clone()));
-        }
-        Ok(said)
-    }
-
-    async fn told(&self, flow: &Found, given: &Map<String, Value>) -> Option<Both> {
-        let (spec, params) = self.workers.checked.told(self, flow, given).await?;
-        Some((spec, Ok(params)))
+        Ok(self.declares(flow, given, false).await?.0)
     }
 
     async fn stays(
@@ -258,6 +233,6 @@ impl Declares for Declaring {
         flow: &Found,
         given: Map<String, Value>,
     ) -> Result<(Both, Option<Arc<Ready>>), Failure> {
-        self.declares(flow, given, true, None).await
+        self.declares(flow, given, true).await
     }
 }

@@ -2,7 +2,6 @@
 //! the same of it, through [`check`].
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use hmz_wire::flow::FlowSpec;
@@ -91,12 +90,10 @@ fn object(said: Option<&Value>) -> Map<String, Value> {
 
 /// How a flow is asked what it declares.
 #[derive(Clone, Copy)]
-enum Asks<'a> {
+enum Asks {
     /// In the worker its epic runs in, where that is in the workspace.
     Stays,
     Afresh,
-    /// As it said when it was checked last, where nothing seen has changed since, which sets this.
-    Again(&'a AtomicBool),
 }
 
 /// A flow that cannot be found, loaded or called so, as a start is refused.
@@ -131,7 +128,7 @@ impl Admission {
         grounds: Grounds,
         workspace: &Path,
         said: Map<String, Value>,
-        asks: Asks<'_>,
+        asks: Asks,
     ) -> Result<Self, Failure> {
         let named = said
             .get("flow")
@@ -145,13 +142,6 @@ impl Admission {
         let asked = match asks {
             Asks::Stays => declares.stays(&found, params).await,
             Asks::Afresh => declares.both(&found, params).await.map(|both| (both, None)),
-            Asks::Again(told) => match declares.told(&found, &params).await {
-                Some(both) => {
-                    told.store(true, Ordering::Relaxed);
-                    Ok((both, None))
-                }
-                None => declares.both(&found, params).await.map(|both| (both, None)),
-            },
         };
         let ((spec, params), ready) = asked.map_err(turned_down)?;
         let settings = Settings::read(&grounds.places);
@@ -567,15 +557,29 @@ pub async fn check_awake(
         });
         return Err(RpcError::bad_request(why));
     }
-    let once = async |asks: Asks<'_>| {
-        let admission = Admission::admits(grounds.clone(), workspace, said.clone(), asks).await?;
+    let admits = async {
+        let admission = Admission::new(grounds.clone(), workspace, said.clone()).await?;
         Ok((admission.check().await?, admission))
     };
-    let told = AtomicBool::new(false);
-    let mut first = once(Asks::Again(&told)).await;
-    // It may declare otherwise by now for what changed where nobody looks.
-    if first.is_err() && told.load(Ordering::Relaxed) {
-        first = once(Asks::Afresh).await;
-    }
-    first.map_err(checked)
+    admits.await.map_err(checked)
+}
+
+/// Admits an epic that starts here: refused as a check of it is, and then for what only a start
+/// asks. It reaches no environment, and writes nothing down.
+pub async fn admits(
+    grounds: &Grounds,
+    workspace: &Path,
+    said: &Map<String, Value>,
+) -> Result<Admission, Failure> {
+    let checks = async {
+        let admission = Admission::starting(grounds.clone(), workspace, said.clone()).await?;
+        admission.check().await?;
+        Ok(admission)
+    };
+    let admission = checks.await.map_err(|why: Failure| Failure {
+        code: Some(conflict(checked(why.clone()).code)),
+        ..why
+    })?;
+    admission.admit().await?;
+    Ok(admission)
 }

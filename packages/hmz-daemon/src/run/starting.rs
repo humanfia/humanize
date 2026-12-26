@@ -9,31 +9,36 @@ use super::admission::{Grounds, check, conflict};
 use super::remembering::{Setup, remembers};
 use super::setting::Settings;
 use super::specs::parse_envs;
-use super::waking::beside;
 use super::{budget, drivers::Machines, parts};
 use crate::api::Ask;
 use crate::rpc::{RpcError, RpcResult};
 use crate::session::lock;
 
-/// Checks an epic to start before its host is asked to, and what is to be remembered of it. One
-/// naming no flow is left to the host to refuse, and one of a flow fetched from another machine
-/// to it to check.
-pub async fn checks(
-    grounds: &Grounds,
-    workspace: &Path,
-    said: &Map<String, Value>,
-) -> Result<Option<Setup>, RpcError> {
+/// Refuses a start naming where its flow is to run in no way `-e` spells.
+fn placed(grounds: &Grounds, said: &Map<String, Value>) -> Result<(), RpcError> {
     match said.get("flow_env") {
-        None | Some(Value::Null) => {}
-        Some(Value::String(at)) if at.is_empty() => {}
+        None | Some(Value::Null) => Ok(()),
+        Some(Value::String(at)) if at.is_empty() => Ok(()),
         Some(Value::String(at)) => {
             let settings = Settings::read(&grounds.places);
             let given = [format!("flow_env={at}")];
             parse_envs(&given, &*grounds.drivers, &Machines::of(&settings.held))
                 .map_err(RpcError::bad_request)?;
+            Ok(())
         }
-        Some(_) => return Err(RpcError::bad_request("flow_env must be a string.")),
+        Some(_) => Err(RpcError::bad_request("flow_env must be a string.")),
     }
+}
+
+/// Checks an epic to start as its host does, and what is to be remembered of it. One naming no
+/// flow is left to the host to refuse, and one of a flow fetched from another machine to it to
+/// check.
+pub async fn checks(
+    grounds: &Grounds,
+    workspace: &Path,
+    said: &Map<String, Value>,
+) -> Result<Option<Setup>, RpcError> {
+    placed(grounds, said)?;
     let flow = said.get("flow").and_then(Value::as_str).unwrap_or("");
     if flow.is_empty() {
         return Ok(None);
@@ -84,24 +89,22 @@ pub async fn start(ask: Ask) -> RpcResult {
     if !attempt.is_empty() {
         said.insert("attempt".into(), json!(attempt));
     }
-    let client = sub.client();
-    let meant = said.clone();
-    let flow = checked.get("flow").and_then(Value::as_str).unwrap_or("");
-    // A flow of another machine is not checked here, nor one that is not named.
-    let is_unchecked = flow.is_empty() || flow.starts_with("git+");
-    let starts = async {
-        // The host is told of it first, which is beside this: a check may be over at once.
-        tokio::task::yield_now().await;
-        let setup = checks(&grounds, workspace, &checked).await?;
-        Ok::<_, RpcError>((setup, hosted.ask(client, said).await?))
+    // Its host asks the flow itself: here it is only asked for what is to be remembered, which is
+    // refused before anything starts.
+    let setup = if checked.get("remember") == Some(&Value::Bool(true)) {
+        checks(&grounds, workspace, &checked).await?
+    } else {
+        placed(&grounds, &checked)?;
+        None
     };
-    // Kept until the start is answered, or refused here.
-    let readies = async {
-        if !is_unchecked {
-            hosted.readies(client, &meant).await;
+    let mut answer = match hosted.begins(sub.client(), said).await {
+        Ok(answer) => answer?,
+        // What is wrong with the start itself is told before what stands in the way of any.
+        Err(why) => {
+            checks(&grounds, workspace, &checked).await?;
+            return Err(why);
         }
     };
-    let (setup, mut answer) = beside(starts, readies).await?;
     if let Some(setup) = setup {
         let written = setup.write(places, workspace).await;
         written.map_err(|why| {

@@ -5,7 +5,6 @@ use std::time::Duration;
 use hmz_wire::flow::ErrorKind;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
-use super::checked::Checked;
 use super::failing::failure;
 use crate::api::{DaemonApp, Part};
 use crate::going::{Going, Held};
@@ -22,8 +21,6 @@ pub struct Workers {
     /// What the sockets they call back on are named by, so that those of a process that was killed
     /// are known for its own.
     pub whose: String,
-    /// What those that are gone said of a flow whose epic may start next.
-    pub checked: Checked,
 }
 
 impl Part for Workers {
