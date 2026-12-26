@@ -4,6 +4,7 @@
 mod asking;
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use hmz_wire::env::{Capability, Check, ConfigSchema, DriverInfo, method};
@@ -14,6 +15,7 @@ use sysinfo::{MemoryRefreshKind, RefreshKind, System};
 use self::asking::Asking;
 use super::workspace;
 use super::{Ask, DaemonApp};
+use crate::plugins::finding::project;
 use crate::plugins::{DiscoveredPlugin, Kind, discover_plugins, lacks, missing_envs};
 use crate::rpc::{RpcError, RpcResult};
 use crate::store::machines::{self, Machine, is_own};
@@ -83,10 +85,11 @@ fn local() -> Value {
     })
 }
 
-/// Refuses a workspace no call may name.
-fn within(ask: &Ask) -> Result<(), RpcError> {
+/// The workspace a call is of, which is the home directory where it names none.
+fn within(ask: &Ask) -> Result<PathBuf, RpcError> {
     let said = ask.said("workspace").filter(|one| !one.is_empty());
-    said.map_or(Ok(()), |one| workspace::absolute(one).map(drop))
+    let at = workspace::absolute(said.unwrap_or("~"))?;
+    Ok(workspace::resolved(&at).into())
 }
 
 /// The env drivers a machine may be of: every one but this machine's own.
@@ -158,18 +161,22 @@ async fn described(plugin: DiscoveredPlugin) -> Value {
     })
 }
 
-/// Starts the driver of an id, or says there is none.
-async fn driving(app: &DaemonApp, driver: &str) -> Result<Asking, String> {
+/// Starts the driver of an id, or says there is none, or how one in the workspace is installed.
+async fn driving(app: &DaemonApp, workspace: &Path, driver: &str) -> Result<Asking, String> {
     let found = discover_plugins(&app.places, Kind::Env).remove(driver);
     let plugin = found.ok_or_else(|| {
         let none = || format!("there is no env driver {driver}");
-        lacks(Kind::Env, driver).unwrap_or_else(none)
+        let sources = || project(&app.places, workspace, Kind::Env, Some(driver));
+        let source = || Some(sources().into_iter().next()?.why);
+        lacks(Kind::Env, driver)
+            .or_else(source)
+            .unwrap_or_else(none)
     })?;
     Asking::start(&plugin).await
 }
 
 /// The machine a call describes, which its driver takes, and which is written nowhere.
-async fn described_by(ask: &Ask) -> Result<Machine, RpcError> {
+async fn described_by(ask: &Ask, workspace: &Path) -> Result<Machine, RpcError> {
     let (driver, name) = (ask.text("driver"), ask.text("name"));
     let mut fields = match ask.params.get("config") {
         Some(Value::Object(config)) => config.clone(),
@@ -195,7 +202,7 @@ async fn described_by(ask: &Ask) -> Result<Machine, RpcError> {
     }
     let made = Machine::new(driver, name, fields).map_err(RpcError::bad_request)?;
     let taken = async {
-        let asking = driving(&ask.app, driver).await?;
+        let asking = driving(&ask.app, workspace, driver).await?;
         let config = json!({ "config": made.settings() });
         asking.call::<Value>(method::ENV_VALIDATE, config).await
     };
@@ -214,8 +221,8 @@ fn saved(ask: &Ask) -> Result<Machine, RpcError> {
 }
 
 pub async fn set(ask: Ask) -> RpcResult {
-    within(&ask)?;
-    let one = described_by(&ask).await?;
+    let workspace = within(&ask)?;
+    let one = described_by(&ask, &workspace).await?;
     let (settings, replace) = (ask.app.places.settings_toml(), ask.flag("replace"));
     machines::write(&settings, one, replace).await?;
     Ok(listed(&ask.app, ask.method.starts_with("runtimes.")))
@@ -231,13 +238,13 @@ pub async fn remove(ask: Ask) -> RpcResult {
 }
 
 pub async fn check(ask: Ask) -> RpcResult {
-    within(&ask)?;
+    let workspace = within(&ask)?;
     let one = match ask.params.get("config") {
         None => saved(&ask)?,
-        Some(_) => described_by(&ask).await?,
+        Some(_) => described_by(&ask, &workspace).await?,
     };
     let asked = async {
-        let asking = driving(&ask.app, &one.driver).await?;
+        let asking = driving(&ask.app, &workspace, &one.driver).await?;
         let config = json!({ "config": one.settings() });
         asking.call::<Check>(method::ENV_CHECK, config).await
     };
@@ -296,10 +303,10 @@ struct Found {
 }
 
 pub async fn discover(ask: Ask) -> RpcResult {
-    within(&ask)?;
+    let workspace = within(&ask)?;
     let driver = ask.text("driver");
     let looked = async {
-        let asking = driving(&ask.app, driver).await?;
+        let asking = driving(&ask.app, &workspace, driver).await?;
         let info: DriverInfo = asking.call(method::DRIVER_INFO, json!({})).await?;
         if !info.capabilities.contains(&Capability::Discover) {
             return Ok(Vec::new());

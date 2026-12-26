@@ -153,6 +153,64 @@ fn req_daemon_032_a_turn_is_stopped_while_another_conversation_is_opened() {
     assert_eq!(home.prompts(), ["leave", "echo three"]);
 }
 
+/// REQ-DAEMON-032: a turn that failed is over only once that is said, however long its harness
+/// takes to list its commands after it: whoever waits for the turn leaves as it is over.
+#[test]
+fn req_daemon_032_a_turn_that_fails_is_over_once_that_is_said() {
+    let fails = "fails HarnessUnrecoverable no tests here";
+    let done = |one: &Value| one["type"] == "run" && one["turn"] == "done";
+    for first in [true, false] {
+        let home = Home::new();
+        let mut chat = Chat::start(&home, if first { fails } else { "echo one" });
+        if !first {
+            chat.between();
+            chat.say(fails);
+        }
+        eventually("the turn begun", || {
+            home.prompts().iter().any(|one| one == fails).then_some(())
+        });
+        home.told("mute");
+        chat.until("the turn under way", |one| one["turn"] == "running");
+        chat.seen.clear();
+        chat.say("go");
+        let why = chat.until("why it failed", |one| {
+            one["type"] == "ended" || one["kind"] == "failed"
+        });
+        assert!(why.to_string().contains("no tests here"), "{why}");
+        assert!(!chat.seen.iter().any(done), "{:?}", chat.seen);
+    }
+}
+
+/// REQ-DAEMON-032: a turn taken again, in a new conversation in place of one that cannot be
+/// carried on, is under way while that one is being opened.
+#[test]
+fn req_daemon_032_a_turn_taken_again_is_under_way_meanwhile() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let line = "fails SessionError It is gone.";
+    let mut again = Chat::resume(&home, &chat, line);
+    eventually("the turn begun", || {
+        home.prompts().iter().any(|one| one == line).then_some(())
+    });
+    let slow = home.told("slow");
+    let opens = || {
+        let heard = home.heard().into_iter();
+        heard.filter(|one| one["method"] == "session.open").count()
+    };
+    let had = opens();
+    again.say("go");
+    eventually("another opened", || (opens() > had).then_some(()));
+    let status = again.calls("hosts.status", json!({}));
+    assert_eq!(status["result"]["turn"], json!("running"), "{status}");
+    std::fs::remove_file(slow).unwrap();
+    eventually("the turn taken again", || {
+        let taken = home.prompts().into_iter().filter(|one| one == line);
+        (taken.count() == 2).then_some(())
+    });
+    again.say("go");
+    assert!(again.between().ends_with("could not be taken: It is gone."));
+}
+
 /// REQ-DAEMON-032: one stopped once that conversation is open, and lists its commands yet, leaves
 /// none open that nobody goes on in.
 #[test]
