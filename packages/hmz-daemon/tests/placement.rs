@@ -100,7 +100,7 @@ fn a_machine_short_of_resources_is_refused() {
     assert!(why.message.ends_with("was not measured for them"));
     for given in [None, Some(&none[0])] {
         assert_eq!(
-            place_env(&role, &none, given).unwrap_err().kind,
+            place_env(&role, &none, given, None).unwrap_err().kind,
             "ResourceUnmet"
         );
     }
@@ -154,7 +154,7 @@ fn a_role_given_none_falls_to_a_machine_opted_in() {
         (Some("nowhere"), "gpu-a", "ssh@gpu-a/srv/work"),
     ] {
         role.default_env = default.map(str::to_owned);
-        let found = place_env(&role, &all, None).unwrap();
+        let found = place_env(&role, &all, None, None).unwrap();
         assert_eq!((found.selected.name.as_str(), found.layer), (chosen, 2));
         assert_eq!(found.spec, spec, "{default:?}");
     }
@@ -166,12 +166,59 @@ fn a_role_given_none_never_falls_to_a_machine_not_opted_in() {
     let mut role = role(None, &["GPUEnvMixin"], gpus(2));
     role.default_env = Some("ssh@prod-box/srv/work".into());
     let all = [machine("prod-box", false, gpus(8))];
-    let why = place_env(&role, &all, None).unwrap_err();
+    let why = place_env(&role, &all, None, None).unwrap_err();
     assert_eq!(why.kind, "ResourceUnmet");
     assert_eq!(
         why.message,
         "work: no opt-in (auto=True) machine available for auto-selection"
     );
+}
+
+/// REQ-DAEMON-012, REQ-FLOW-009: a flow given no `flow_env` runs on this machine where nothing opted
+/// in will do, if this machine will, and a `LocalEnv` role is wherever the flow runs.
+#[test]
+fn a_flow_given_no_environment_runs_here() {
+    let here = Machine {
+        driver: "local".into(),
+        spec: "local/srv/work".into(),
+        has: gpus(0),
+        ..Machine::default()
+    };
+    let (prod, gpu) = (
+        machine("prod-box", false, gpus(8)),
+        machine("gpu-box", true, gpus(8)),
+    );
+    let chosen = |role: &EnvRole, all: &[Machine], here: Option<&Machine>| {
+        let found = place_env(role, all, None, here);
+        found
+            .map(|one| (one.spec, one.layer))
+            .map_err(|why| why.kind)
+    };
+    let mut any = role(None, &[], Amounts::default());
+    let local = Ok(("local/srv/work".to_owned(), 2));
+    let remote = Ok(("ssh@gpu-box/srv/work".to_owned(), 2));
+    let alone = [prod.clone()];
+    let both = [prod.clone(), gpu.clone()];
+    assert_eq!(chosen(&any, &alone, Some(&here)), local);
+    assert_eq!(chosen(&any, &both, Some(&here)), remote);
+    any.default_env = Some("local".into());
+    assert_eq!(chosen(&any, &both, Some(&here)), local);
+    let unmet = Err("ResourceUnmet".to_owned());
+    assert_eq!(chosen(&any, &alone, None), unmet);
+    // A saved machine nobody opted in is not fallen to by being called this one.
+    assert_eq!(chosen(&any, &[], Some(&prod)), unmet);
+    let needs = role(None, &[], gpus(2));
+    assert_eq!(chosen(&needs, &alone, Some(&here)), unmet);
+    let flows_own = EnvRole {
+        local: true,
+        ..needs
+    };
+    assert_eq!(chosen(&flows_own, &both, Some(&here)), unmet);
+    assert_eq!(
+        chosen(&flows_own, &both, Some(&prod)),
+        Ok(("ssh@prod-box/srv/work".into(), 2))
+    );
+    assert_eq!(chosen(&flows_own, &both, None), unmet);
 }
 
 /// REQ-DAEMON-013: one given is taken though not opted in, and refused with nothing in its place.
@@ -183,9 +230,9 @@ fn a_machine_given_is_taken_or_refused() {
         machine("small", true, gpus(0)),
     );
     let eligible = [machine("eligible", true, gpus(8))];
-    let found = place_env(&role, &eligible, Some(&prod)).unwrap();
+    let found = place_env(&role, &eligible, Some(&prod), None).unwrap();
     assert_eq!((found.selected, found.layer), (&prod, 3));
-    let why = place_env(&role, &eligible, Some(&small)).unwrap_err();
+    let why = place_env(&role, &eligible, Some(&small), None).unwrap_err();
     assert_eq!(why.kind, "ResourceUnmet");
 }
 
@@ -211,7 +258,7 @@ fn agents_are_placed_alike() {
     assert_eq!(spec(&bound, None), Ok(("claude/opus".into(), 2)));
     assert_eq!(spec(&any, None), Ok(("codex/gpt-5".into(), 2)));
     assert_eq!(spec(&bound, Some(&all[0])), Ok(("claude/sonnet".into(), 3)));
-    assert_eq!(spec(&bound, Some(&all[2])), Err("HarnessMismatch".into()));
+    assert_eq!(spec(&bound, Some(&all[2])), Err("CapabilityMissing".into()));
     let why = place_agent(&bound, &all[..1], None).unwrap_err();
     assert_eq!(why.kind, "CapabilityMissing");
     assert_eq!(
@@ -326,12 +373,15 @@ proptest! {
     fn nothing_is_fallen_to_but_a_machine_opted_in(
         role in any_role(),
         all in prop::collection::vec(saved(), 0..6),
+        (_, called_here) in saved(),
+        is_said in any::<bool>(),
     ) {
         let machines: Vec<Machine> = all.iter().map(|one| one.1.clone()).collect();
         let eligible = all.iter().any(|(auto, one)| {
             *auto == Some(json!(true)) && holds_env(&role, one).is_ok()
         });
-        match place_env(&role, &machines, None) {
+        let here = is_said.then_some(&called_here);
+        match place_env(&role, &machines, None, here) {
             Ok(found) => {
                 let at = machines.iter().position(|one| std::ptr::eq(one, found.selected));
                 prop_assert_eq!(&all[at.unwrap()].0, &Some(json!(true)));
@@ -353,7 +403,7 @@ proptest! {
         all in prop::collection::vec(saved(), 0..4),
     ) {
         let machines: Vec<Machine> = all.into_iter().map(|one| one.1).collect();
-        match place_env(&role, &machines, Some(&given)) {
+        match place_env(&role, &machines, Some(&given), None) {
             Ok(found) => prop_assert!(std::ptr::eq(found.selected, &given) && found.layer == 3),
             Err(why) => prop_assert_eq!(Err(why), holds_env(&role, &given)),
         }

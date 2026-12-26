@@ -116,14 +116,27 @@ def forked(on: Side) -> None:
     own = shelved(on)
     (own / "goal/run.sh").write_text("#!/bin/sh\n")
     (own / "goal/run.sh").chmod(0o755)
-    writes(on.root / "beside.txt", "beside it\n")
-    (own / "goal/linked").symlink_to(on.root / "beside.txt")
+    (own / "goal/linked").symlink_to("run.sh")
     client = on.start()
     for name in ("@local/goal", "@local/many", "many", "@user/goal", "@local/none", ""):
         client.call("flows.fork", workspace=str(on.project), flow=name)
     client.call("flows.fork", workspace=str(on.project), flow=str(own / "many"))
     client.call("flows.fork", workspace=str(on.root / "gone"), flow="@local/many")
     client.call("flows.list", workspace=str(on.project))
+
+
+@case(
+    differs={
+        r"/calls/1/(result|error)": "a fork reads the files of the flow alone "
+        "({flow:dir}/** of effects.yaml), where Python copies what a link leads to"
+    }
+)
+def forked_link_out(on: Side) -> None:
+    writes(on.root / "beside.txt", "beside it\n")
+    mine = package(on.data / "hmz/flows/links", "links", main="")
+    (mine / "linked").symlink_to(on.root / "beside.txt")
+    client = on.start()
+    client.call("flows.fork", workspace=str(on.project), flow="links")
 
 
 @case(drives=True)

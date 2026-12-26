@@ -75,6 +75,34 @@ REFS = [
     *JOINS,
 ]
 
+#: What a `url` of an `hmz.toml` is made of.
+URLS = [
+    *REFS[:17],
+    "https://",
+    "https://h/a",
+    "https://h/a",
+    "HTTPS://h",
+    "http://h/a",
+    "file:///srv/a",
+    "git+",
+    "/r",
+    ".zip",
+    ".zip",
+    ".TAR.GZ",
+    ".tar",
+    "%2Ezip",
+    "%zip",
+    "?x",
+    "#a/../b",
+    "#",
+    "/",
+    "..",
+    "\\",
+    " ",
+    "./here",
+    "~/x",
+]
+
 AGENTS = [
     "coder=",
     "reviewer =",
@@ -247,6 +275,7 @@ def table(rng: random.Random, count: int) -> dict[str, Any]:
     from hmz.runtime.envdriving.known import kinds
     from hmz.runtime.flowing.finding import _split
     from hmz.runtime.flowing.loading import parse
+    from hmz.runtime.flowing.manifest import source
     from hmz.runtime.flowing.specs import fallbacks, parse_agents, parse_envs
     from hmz.runtime.flowing.spi import harness_of
 
@@ -279,6 +308,9 @@ def table(rng: random.Random, count: int) -> dict[str, Any]:
             ]
             for one in parse_agents(said)
         ]
+
+    def url(said: str, *, local: bool) -> None:
+        source(said, local=local)
 
     def back(said: str) -> str | None:
         read = read_back(said, harness=backends.named)
@@ -357,6 +389,15 @@ def table(rng: random.Random, count: int) -> dict[str, Any]:
                     [slotted(rng, AGENT[1:]), rng.choice(["", "", "x"])]
                 ),
             )
+        ],
+        "urls": [
+            [
+                one,
+                is_ref,
+                answered(lambda one=one, is_ref=is_ref: url(one, local=is_ref)),
+            ]
+            for one in distinct(rng, count, lambda: spelled(rng, URLS, 6))
+            for is_ref in [rng.random() < 0.5]
         ],
         "commands": [
             [one, answered(lambda one=one: shlex.split(one)).get("is")]

@@ -89,15 +89,34 @@ fn answered(read: Result<Value, String>) -> Value {
     read.map_or_else(|why| json!({ "why": why }), |is| json!({ "is": is }))
 }
 
+/// An answer without what is signed into a URL, which a refusal here never says.
+fn struck(said: &Value) -> Value {
+    let mut said = said.clone();
+    if let Some(why) = said.get_mut("why") {
+        *why = json!(naming::plain(why.as_str().unwrap()));
+    }
+    said
+}
+
 /// Holds every row of one table to what is made of its first column.
 fn holds(table: &str, read: impl Fn(&[Value]) -> Vec<Value>) {
+    holds_to(table, Value::clone, read);
+}
+
+/// Holds every row of one table to what an answer of it is to be here.
+fn holds_to(
+    table: &str,
+    expected: impl Fn(&Value) -> Value,
+    read: impl Fn(&[Value]) -> Vec<Value>,
+) {
     let rows = TABLE[table].as_array().unwrap();
     assert!(rows.len() >= 100, "{table} has {} rows", rows.len());
     let mut wrong = Vec::new();
     for row in rows {
         let row = row.as_array().unwrap();
         let ours = read(row);
-        let theirs = &row[row.len() - ours.len()..];
+        let theirs = row[row.len() - ours.len()..].iter().map(&expected);
+        let theirs: Vec<Value> = theirs.collect();
         if ours != theirs {
             wrong.push(format!(
                 "{}\n  theirs {theirs:?}\n  ours   {ours:?}",
@@ -116,7 +135,7 @@ fn holds(table: &str, read: impl Fn(&[Value]) -> Vec<Value>) {
 
 #[test]
 fn refs_are_read_alike() {
-    holds("refs", |row| {
+    holds_to("refs", struck, |row| {
         let read = refs::Ref::read(row[0].as_str().unwrap());
         vec![answered(
             read.map(|one| json!([one.url, one.rev, one.place, one.key])),
@@ -126,6 +145,7 @@ fn refs_are_read_alike() {
 
 #[test]
 fn names_are_read_alike() {
+    // The last column is for the test after this one.
     holds("names", |row| {
         let said = row[0].as_str().unwrap();
         let there = ["official", "theirs", "local", "user", "a"];
@@ -134,8 +154,24 @@ fn names_are_read_alike() {
             json!([naming::keyed(said).0, naming::keyed(said).1]),
             json!(naming::renamed(said, there.into_iter())),
             json!(naming::is_placed(said)),
-            json!(naming::plain(said)),
+            row[row.len() - 1].clone(),
         ]
+    });
+}
+
+/// Python strikes what is before the first `@` alone, once: here nothing signed in is left, so its
+/// answers are struck as well.
+#[test]
+fn what_is_signed_in_is_struck_and_nothing_else() {
+    let strikes = |said: &Value| json!(naming::plain(said.as_str().unwrap()));
+    holds_to("names", strikes, |row| vec![strikes(&row[0])]);
+}
+
+#[test]
+fn urls_are_refused_alike() {
+    holds_to("urls", struck, |row| {
+        let read = refs::sourced(row[0].as_str().unwrap(), row[1] == true);
+        vec![answered(read.map(|()| Value::Null))]
     });
 }
 
