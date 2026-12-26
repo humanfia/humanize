@@ -297,7 +297,9 @@ def test_migrate_with_nobody_to_ask_cannot_go_on_while_another_holds_the_lock(
     with lock.open("w") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
         assert main(["migrate"]) == 1
-        assert capsys.readouterr().err == "Another Humanize migration is running.\n"
+        assert capsys.readouterr().err == (
+            "hmz migrate: Another Humanize migration is running.\n"
+        )
         # The notice before the interface says nothing of it, and keeps out of the way.
         assert main(["tui"]) == 0
         assert "Another Humanize migration" not in capsys.readouterr().err
@@ -312,7 +314,9 @@ def test_migrate_with_nobody_to_ask_cannot_go_on_while_another_holds_the_lock(
         with lock.open("w") as held:
             fcntl.flock(held, fcntl.LOCK_EX)
             assert main(["migrate"]) == 1
-            assert capsys.readouterr().err == "Another Humanize migration is running.\n"
+            assert capsys.readouterr().err == (
+                "hmz migrate: Another Humanize migration is running.\n"
+            )
 
 
 def test_migrate_with_nobody_to_ask_that_cannot_take_the_lock_says_so(
