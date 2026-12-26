@@ -302,6 +302,15 @@ async fn a_repository_with_no_commit_and_a_directory_in_none_are_read() {
         .await;
     let said = client.asks("env.git.status", json!({})).await;
     assert_eq!(said["files"][0]["state"], "untracked");
+    // Though it was written to since it was staged, which git would have nobody lose.
+    client.asks("env.git.stage", json!({"paths": ["a"]})).await;
+    put(&work, "a", "more\n");
+    client
+        .asks("env.git.unstage", json!({"paths": ["a"]}))
+        .await;
+    let said = client.asks("env.git.status", json!({})).await;
+    assert_eq!(said["files"][0]["state"], "untracked");
+    assert_eq!(std::fs::read_to_string(work.join("a")).unwrap(), "more\n");
 }
 
 /// Looking at a repository starts no program its settings name, whoever wrote them: they may be an
@@ -453,6 +462,262 @@ async fn a_directory_discarded_is_put_back_and_cleared_of_what_is_new() {
         assert_eq!(held(name), holds, "{name}");
     }
     assert!(!work.join("dir/fresh").exists() && !work.join("dir/new").exists());
+}
+
+/// What is in a directory in place of a file is unstaged with that file, though git, told both, says
+/// that it knows one of them alone.
+#[tokio::test]
+async fn a_directory_where_a_file_was_is_unstaged_with_that_file() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path();
+    repository(work);
+    put(work, "file", "was\n");
+    put(work, "dir/one", "was\n");
+    git(work, &["add", "-A"]);
+    git(work, &["commit", "-qm", "first"]);
+    std::fs::remove_file(work.join("file")).unwrap();
+    std::fs::remove_dir_all(work.join("dir")).unwrap();
+    put(work, "file/one", "now\n");
+    put(work, "dir", "now\n");
+    git(work, &["add", "-A"]);
+    let (_doing, client) = going(Machine::at(work)).await;
+    let every = ["file", "file/one", "dir", "dir/one"];
+    let paths = json!({ "paths": every });
+    client.asks("env.git.unstage", paths).await;
+    assert_eq!(git(work, &["diff", "--cached", "--name-only"]), "");
+    let paths = json!({"paths": ["file", "nowhere"]});
+    let no = client.refused("env.git.unstage", paths).await;
+    assert!(no.contains("nowhere"), "{no}");
+}
+
+/// Two commit at once, and each commit says what was said for it: git writes that down in one
+/// file of the repository, whoever is at work.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_commits_at_once_each_say_their_own() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path();
+    repository(work);
+    put(work, "file", "one\n");
+    git(work, &["add", "-A"]);
+    git(work, &["commit", "-qm", "first"]);
+    let hook = put(work, ".git/hooks/commit-msg", "#!/bin/sh\nsleep 0.5\n");
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(hook, mode).unwrap();
+    put(work, "file", "two\n");
+    git(work, &["add", "-A"]);
+    let (_doing, alice) = going(Machine::at(work)).await;
+    let bob = alice.beside("bob");
+    let (one, two) = tokio::join!(
+        alice.asks("env.git.commit", json!({"message": "alice's"})),
+        async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let said = json!({"message": "bob's", "amend": true});
+            bob.asks("env.git.commit", said).await
+        },
+    );
+    for (of, said) in [(one, "alice's\n"), (two, "bob's\n")] {
+        let head = of["head"].as_str().unwrap();
+        assert_eq!(git(work, &["log", "-1", "--format=%s", head]), said);
+    }
+}
+
+/// What stands where the directory of a file to put back was is lost to nobody who did not name it,
+/// and a repository of its own is not said to be gone where git leaves it.
+#[tokio::test]
+async fn a_discard_removes_nothing_it_does_not_name_and_says_what_it_leaves() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    repository(&work);
+    for name in ["dir/one", "dir/two", "linked/one", "gone/one", "other"] {
+        put(&work, name, "kept\n");
+    }
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "-qm", "first"]);
+    for name in ["dir", "linked", "gone"] {
+        std::fs::remove_dir_all(work.join(name)).unwrap();
+    }
+    put(&work, "dir", "mine\n");
+    // Staged as gone, which somebody may take back as this is discarded.
+    put(&work, "gone", "mine\n");
+    git(&work, &["rm", "-q", "--cached", "gone/one"]);
+    put(&work, "other", "lost\n");
+    std::os::unix::fs::symlink("/", work.join("linked")).unwrap();
+    let (_doing, client) = going(Machine::at(&work)).await;
+    let holds = |name: &str| std::fs::read_to_string(work.join(name)).unwrap();
+    for (path, way) in [
+        ("dir/one", "dir"),
+        ("linked/one", "linked"),
+        ("gone/one", "gone"),
+    ] {
+        let paths = json!({"paths": ["other", path]});
+        let no = client.refused("env.git.discard", paths).await;
+        assert!(
+            no.contains(&format!("{way} is in the way of {path}")),
+            "{no}"
+        );
+    }
+    assert_eq!(
+        (holds("dir"), holds("other")),
+        ("mine\n".into(), "lost\n".into())
+    );
+    assert!(work.join("linked").is_symlink());
+    // Named as well, in whichever order, it goes.
+    let paths = json!({"paths": ["dir/one", "dir", "linked", "linked/one"]});
+    client.asks("env.git.discard", paths).await;
+    for name in ["dir/one", "dir/two", "linked/one"] {
+        assert_eq!(holds(name), "kept\n", "{name}");
+    }
+
+    put(&work, "new/file", "mine\n");
+    std::fs::create_dir_all(work.join("new/theirs")).unwrap();
+    git(&work.join("new/theirs"), &["init", "-q"]);
+    put(&work, "new/theirs/file", "theirs\n");
+    let paths = json!({"paths": ["new"]});
+    let no = client.refused("env.git.discard", paths).await;
+    assert!(no.contains("new/theirs/"), "{no}");
+    assert_eq!(holds("new/theirs/file"), "theirs\n");
+    assert!(!work.join("new/file").exists());
+    // What it did is told all the same.
+    client
+        .told(|one| one["what"] == "discarded" && one["path"] == "new")
+        .await;
+}
+
+/// Git removes a directory whole that stands where a file it puts back was, with what it ignores
+/// there, and a repository with all its commits.
+#[tokio::test]
+async fn a_discard_loses_nothing_in_a_directory_where_a_file_was() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    repository(&work);
+    put(&work, ".gitignore", "*.log\n");
+    let was = ["file", "odd", "in/file", "vendor", "deep", "other"];
+    for name in was {
+        put(&work, name, "kept\n");
+    }
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "-qm", "first"]);
+    for name in &was[..5] {
+        std::fs::remove_file(work.join(name)).unwrap();
+    }
+    let mine = [
+        "file/new",
+        "file/a.log",
+        "odd/new\nline",
+        "in/file/new",
+        "in/file/a.log",
+        "vendor/a.log",
+        "deep/er/new",
+        "other",
+    ];
+    for name in mine {
+        put(&work, name, "mine\n");
+    }
+    for name in ["vendor", "deep/er"] {
+        git(&work.join(name), &["init", "-q"]);
+    }
+    let (_doing, client) = going(Machine::at(&work)).await;
+    let holds = |name: &str| std::fs::read_to_string(work.join(name)).unwrap();
+    for (paths, lost) in [
+        (json!(["other", "file"]), "file/"),
+        (json!(["other", "file", "file/new"]), "file/a.log"),
+        (json!(["other", "in"]), "in/file/a.log"),
+        (json!(["other", "odd"]), "odd/new"),
+        (json!(["other", "vendor", "vendor/a.log"]), "vendor"),
+        (json!(["other", "deep", "deep/er"]), "deep/er"),
+    ] {
+        let paths = json!({ "paths": paths });
+        let no = client.refused("env.git.discard", paths).await;
+        assert!(no.contains(lost) && no.contains("would be lost"), "{no}");
+    }
+    for name in mine {
+        assert_eq!(holds(name), "mine\n", "{name}");
+    }
+    assert!(work.join("vendor/.git/HEAD").exists() && work.join("deep/er/.git/HEAD").exists());
+    // Named as well, or in a directory that is, it goes.
+    std::fs::remove_file(work.join("in/file/a.log")).unwrap();
+    let paths = [
+        "file",
+        "file/new",
+        "file/a.log",
+        "odd",
+        "odd/new\nline",
+        "in",
+    ];
+    let paths = json!({ "paths": paths });
+    client.asks("env.git.discard", paths).await;
+    for name in &was[..3] {
+        assert_eq!(holds(name), "kept\n", "{name}");
+    }
+}
+
+/// A repository staged where a file was is let be, though somebody unstages it as the discard runs,
+/// upon which git would put the file back in its place.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_discard_and_an_unstage_at_once_come_one_after_the_other() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path();
+    repository(work);
+    put(work, ".gitattributes", "slow filter=slow\n");
+    put(work, "slow", "kept\n");
+    put(work, "vendor", "was\n");
+    git(work, &["add", "-A"]);
+    git(work, &["commit", "-qm", "first"]);
+    git(work, &["config", "filter.slow.smudge", "sleep 1; cat"]);
+    std::fs::remove_file(work.join("vendor")).unwrap();
+    put(work, "vendor/file", "theirs\n");
+    let vendor = work.join("vendor");
+    repository(&vendor);
+    git(&vendor, &["add", "-A"]);
+    git(&vendor, &["commit", "-qm", "theirs"]);
+    git(work, &["add", "vendor"]);
+    put(work, "slow", "lost\n");
+    let (_doing, alice) = going(Machine::at(work)).await;
+    let bob = alice.beside("bob");
+    tokio::join!(
+        alice.asks("env.git.discard", json!({"paths": ["slow", "vendor"]})),
+        async {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let said = json!({"paths": ["vendor"]});
+            bob.asks("env.git.unstage", said).await
+        },
+    );
+    let held = |name: &str| std::fs::read_to_string(work.join(name)).unwrap();
+    assert_eq!(held("slow"), "kept\n");
+    assert_eq!(held("vendor/file"), "theirs\n");
+    assert!(vendor.join(".git/HEAD").exists());
+}
+
+/// What was discarded before git would not go on is told, as it is gone.
+#[tokio::test]
+async fn a_discard_that_ends_early_is_told() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path();
+    repository(work);
+    put(work, "both", "was\n");
+    put(work, "file", "kept\n");
+    git(work, &["add", "-A"]);
+    git(work, &["commit", "-qm", "first"]);
+    let entry = git(work, &["ls-files", "-s", "both"]);
+    let hash = entry.split_whitespace().nth(1).unwrap().to_owned();
+    git(work, &["rm", "-q", "--cached", "both"]);
+    let theirs = put(work, "entry", format!("100644 {hash} 2\tboth\n"));
+    let fed = std::process::Command::new("git")
+        .args(["update-index", "--index-info"])
+        .stdin(std::fs::File::open(&theirs).unwrap())
+        .current_dir(work)
+        .status();
+    assert!(fed.unwrap().success());
+    put(work, "file", "lost\n");
+    let (_doing, client) = going(Machine::at(work)).await;
+    let paths = json!({"paths": ["file", "both"]});
+    let no = client.refused("env.git.discard", paths).await;
+    assert!(no.contains("unmerged"), "{no}");
+    let held = std::fs::read_to_string(work.join("file")).unwrap();
+    assert_eq!(held, "kept\n");
+    client.told(|one| one["what"] == "discarded").await;
 }
 
 #[tokio::test]

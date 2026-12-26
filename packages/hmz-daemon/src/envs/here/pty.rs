@@ -18,7 +18,7 @@ use tokio::sync::watch;
 use tokio::time::{Instant, interval};
 use tokio_util::sync::CancellationToken;
 
-use super::command::{KILLED_WITHIN, status};
+use super::command::{KILLED_WITHIN, is_taken, status};
 use super::program::{command, unstarted};
 use crate::envs::machine::{Ended, Running};
 use crate::envs::paths;
@@ -38,6 +38,12 @@ const DROPPED_EVERY: Duration = Duration::from_millis(10);
 struct Master {
     fd: Mutex<Option<Arc<AsyncFd<OwnedFd>>>>,
     closed: CancellationToken,
+}
+
+impl Drop for Master {
+    fn drop(&mut self) {
+        self.closed.cancel();
+    }
 }
 
 impl Master {
@@ -75,7 +81,8 @@ fn leads() -> io::Result<()> {
 pub struct LocalPty {
     master: Arc<Master>,
     killed: CancellationToken,
-    /// Set once it was killed and waited for, whether or not it was seen to end.
+    /// Set once there is nothing left to kill: it was killed and waited for, whether or not it was
+    /// seen to end, or it ended and was read to its end.
     let_go: CancellationToken,
     status: watch::Receiver<Option<i32>>,
     reading: tokio::sync::Mutex<()>,
@@ -266,10 +273,7 @@ impl Pty for LocalPty {
 
     async fn kill(&self) {
         self.killed.cancel();
-        tokio::select! {
-            () = self.let_go.cancelled() => {}
-            _ = self.wait() => {}
-        }
+        self.let_go.cancelled().await;
         self.master.close();
     }
 }
@@ -292,7 +296,8 @@ impl Running for LocalPty {
     }
 }
 
-/// Waits for a program to end, and kills its session where that is asked.
+/// Waits for a program to end, and kills its session where that is asked, though the program be
+/// gone: a job it left on the terminal holds that open, and goes with it.
 async fn attended(
     mut child: Child,
     pid: Pid,
@@ -308,12 +313,7 @@ async fn attended(
             // Before the wait, whose end frees the number the session is known by.
             biased;
             () = killed.cancelled(), if deadline.is_none() => {
-                // Every group of the session: the program's, and those job control put each job
-                // in.
-                let groups = tokio::task::spawn_blocking(move || session(pid)).await;
-                for group in groups.unwrap_or_else(|_| BTreeSet::from([pid])) {
-                    let _ = killpg(group, Signal::SIGKILL);
-                }
+                kills(pid).await;
                 deadline = Some(Instant::now() + KILLED_WITHIN);
             }
             how = child.wait() => break how,
@@ -328,11 +328,33 @@ async fn attended(
             }
         }
     };
-    if killed.is_cancelled() {
+    let was_killed = deadline.is_some();
+    if was_killed {
         master.close();
-        let_go.cancel();
     }
     let _ = tells.send(Some(status(how)));
+    if !was_killed {
+        let closed = master.closed.clone();
+        drop(master); // which closes once nobody else has it
+        tokio::select! {
+            biased;
+            // A session of a number no process has is of what the program left behind.
+            () = killed.cancelled() => if !is_taken(pid) {
+                kills(pid).await;
+            },
+            () = closed.cancelled() => {}
+        }
+    }
+    let_go.cancel();
+}
+
+/// Kills every group of the session a program leads or led: its own, and those job control put
+/// each job in.
+async fn kills(leader: Pid) {
+    let groups = tokio::task::spawn_blocking(move || session(leader)).await;
+    for group in groups.unwrap_or_else(|_| BTreeSet::from([leader])) {
+        let _ = killpg(group, Signal::SIGKILL);
+    }
 }
 
 /// The process groups of every process in the session a program leads.

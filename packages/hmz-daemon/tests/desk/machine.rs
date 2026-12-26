@@ -485,6 +485,8 @@ impl Pty for Typed {
         self.prints(data);
     }
     async fn resize(&self, cols: u16, rows: u16) {
+        // As long as a machine far away may take, and some longer than others.
+        tokio::time::sleep(Duration::from_millis(rows.into())).await;
         *self.size.lock().unwrap() = (cols, rows);
     }
     async fn wait(&self) -> i32 {
