@@ -382,14 +382,13 @@ def unreadable_to_all(on: Side) -> None:
     client = on.start()
     sub = attached(client, where)
     given = {
-        "flow": "./works:carries", "task": "it", "agents": {"worker": AGENT},
-        "budget": {"cost": 1},
+        "flow": "./works:carries", "agents": {"worker": AGENT}, "budget": {"cost": 1},
     }  # fmt: skip
 
     def asks() -> None:
         for method in ("trace", "traced", "timeline", "artifacts"):
             client.call(f"runs.{method}", name=ONE)
-        client.call("runs.span", name=ONE, id="x")
+        client.call("runs.span", name=ONE, id=0, layout="0" * 16)
         client.call("runs.artifact", name=ONE, digest=digest)
         client.call("runs.list", workspace=where)
         client.call("runs.list")
@@ -397,7 +396,7 @@ def unreadable_to_all(on: Side) -> None:
         client.call("runs.attempt", workspace=where, attempt="attempt-one")
         client.call("flows.check", workspace=where, **given, resume=ONE)
         client.call("flows.check", workspace=where, **given, resume=True)
-        client.call("epic.start", sub=sub, **given, resume=ONE)
+        client.call("epic.start", sub=sub, task="it", **given, resume=ONE)
         named = {"workspace": where, "question": "what?", "aside": "a", "to": "A/1"}
         client.call("btw.ask", **named, epic=ONE)
         client.call("btw.ask", **named, chat=chat.at.name)

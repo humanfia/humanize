@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -17,7 +17,7 @@ use crate::seam::Failure;
 use crate::seam::agent::{AgentDriver, AgentSession, Answer, Limits, Opening, TurnRequest};
 use crate::seam::env::Placement;
 use crate::seam::money::{Usage, UsageSink};
-use crate::seam::reach::{Agents, Driving};
+use crate::seam::reach::{Agents, Clock, Driving};
 use crate::seam::record::{ChatBegins, Ending, EpicBegins, Record, Records, SessionLine};
 use crate::session::lock;
 
@@ -65,6 +65,7 @@ struct State {
 /// What every session of one agent, and the records of one epic, share.
 pub struct Steps {
     does: OnceLock<Does>,
+    clock: OnceLock<Arc<dyn Clock>>,
     costs: fn(&str) -> f64,
     state: Mutex<State>,
     moved: Notify,
@@ -75,6 +76,7 @@ impl Steps {
     pub fn new(costs: fn(&str) -> f64) -> Arc<Self> {
         Arc::new(Self {
             does: OnceLock::new(),
+            clock: OnceLock::new(),
             costs,
             state: Mutex::default(),
             moved: Notify::new(),
@@ -84,6 +86,17 @@ impl Steps {
     /// What is done at each moment, by the prompt of the turn or the task of the call.
     pub fn at(&self, does: impl Fn(Moment, &str) -> Then + Send + Sync + 'static) {
         assert!(self.does.set(Box::new(does)).is_ok(), "said once");
+    }
+
+    /// Has each turn held to its deadline by a clock, as a harness holds it: refused where that
+    /// has passed as it is taken, and cut off where it passes meanwhile and is hard.
+    pub fn times(&self, clock: Arc<dyn Clock>) {
+        assert!(self.clock.set(clock).is_ok(), "said once");
+    }
+
+    fn is_late(&self, limits: &Limits) -> bool {
+        let now = self.clock.get().map(|one| one.now());
+        now.is_some_and(|now| limits.deadline.is_some_and(|one| one <= now))
     }
 
     fn does(&self, moment: Moment, of: &str) -> Then {
@@ -271,11 +284,18 @@ impl AgentSession for Session {
         let prompt = request.prompt.as_str();
         self.interrupted.store(false, Ordering::SeqCst);
         self.at(Moment::Asked, prompt).await?;
+        let late = |why| Err(Failure::new("DurationExceeded", why));
+        if self.steps.is_late(&request.limits) {
+            return late("the turn's deadline has passed");
+        }
         self.working.store(true, Ordering::SeqCst);
         let working = Working(&self.working);
         lock(&self.steps.state).asked.push(prompt.to_owned());
         let word = self.at(Moment::UnderWay, prompt).await?;
         drop(working);
+        if self.steps.is_late(&request.limits) && !request.limits.deadline_graceful {
+            return late("the turn ran past its deadline");
+        }
         self.steps.spends(prompt, &request.limits, &*sink)?;
         lock(&self.steps.state).answered = Some(prompt.to_owned());
         self.at(Moment::Answered, prompt).await?;
@@ -367,6 +387,9 @@ impl Records for Said {
 impl Record for Of {
     fn path(&self) -> &Path {
         self.record.path()
+    }
+    fn file(&self) -> PathBuf {
+        self.record.file()
     }
     fn write(&self, event: &str, said: Map<String, Value>) -> io::Result<()> {
         self.record.write(event, said)

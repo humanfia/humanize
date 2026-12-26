@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use super::{Chat, Home, refused};
+use super::{Chat, Home, eventually, refused};
 use crate::common::RpcClient;
 
 /// A conversation made, by what `aichan.create` answered, and its host followed.
@@ -22,6 +22,17 @@ pub fn made(home: &Home, more: Value) -> Made {
     let text = |name: &str| said[name].as_str().unwrap().to_owned();
     let mut chat = Chat::follows(home, &text("workspace"), &text("slot"));
     chat.between();
+    // That her chat is hers is known of what is written down, once her host has said its name.
+    let status = home.client().does("hosts.status", chat.slot());
+    let named = ["chat", "epic"].map(|one| status[one].as_str().unwrap_or(""));
+    let named = named.into_iter().find(|one| !one.is_empty()).unwrap();
+    let all = home.env.data.join("hmz/ai");
+    eventually("written down whose chat it is", || {
+        let all = walkdir::WalkDir::new(&all).into_iter().flatten();
+        let mut all = all.filter(|one| one.file_name() == "conversations.yaml");
+        let said = std::fs::read_to_string(all.next()?.path()).ok()?;
+        said.contains(named).then_some(())
+    });
     let id = said["id"].as_i64().unwrap();
     Made { id, chat }
 }

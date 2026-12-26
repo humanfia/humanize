@@ -85,7 +85,7 @@ fn home(info: &DriverInfo) -> Option<PathBuf> {
     });
     match moved {
         Some(moved) => Some(moved.join(within)),
-        None => Some(std::env::home_dir()?.join(&profile.home_dir)),
+        None => Some(crate::places::home()?.join(&profile.home_dir)),
     }
 }
 

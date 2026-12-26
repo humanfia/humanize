@@ -11,7 +11,9 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Map, Value, json};
 
-use super::files::{Locked, appended, guard, hold, hold_from_readers, strerror, synced, unwritten};
+use super::files::{
+    Locked, appended, guard, hold, hold_from_readers, makes, strerror, synced, unwritten,
+};
 use super::lineage::{ACCOUNTING, SPENT_BEFORE_ACCOUNTED};
 use super::reading::SPELLING;
 use super::replay::HEADER;
@@ -59,6 +61,10 @@ struct Writing {
 impl Record for Writing {
     fn path(&self) -> &Path {
         &self.own.at
+    }
+
+    fn file(&self) -> PathBuf {
+        self.own.at.join(&self.own.record)
     }
 
     fn write(&self, event: &str, said: Map<String, Value>) -> io::Result<()> {
@@ -210,7 +216,8 @@ impl Making {
         // One level down in a directory named with a dot, which nothing lists.
         let staging = kept.join(format!(".{name}.{which}"));
         let (at, place) = (staging.join(&name), kept.join(&name));
-        std::fs::create_dir_all(&staging)?;
+        makes(kept, 0o777)?;
+        std::fs::create_dir(&staging)?;
         let mut held = None;
         let made = staged(&at, record, began, from, &mut held).and_then(|()| {
             std::fs::rename(&at, &place)?;

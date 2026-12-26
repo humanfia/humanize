@@ -50,7 +50,7 @@ fn lexical(at: &Path) -> PathBuf {
 
 /// A directory of this machine, absolute, `~` and `..` taken out by name alone.
 pub fn expanded(said: &str) -> PathBuf {
-    let home = std::env::home_dir().unwrap_or_default();
+    let home = crate::places::home().unwrap_or_default();
     let at = match said.strip_prefix('~') {
         Some("") => home,
         Some(rest) if rest.starts_with('/') => home.join(rest.trim_start_matches('/')),
@@ -114,8 +114,7 @@ pub async fn reach(
 
     let (mut fenceless, mut anywhere) = (!away.is_empty(), false);
     for one in &away {
-        let driver = declared(spec, &one.role).and_then(|role| role.driver.as_deref());
-        for at in candidates(one, driver, there, machines) {
+        for at in candidates(one, declared(spec, &one.role), there, machines) {
             let says = unfenced(&at, there, machines, checks).await;
             // Only a machine of a driver that says what it can fence is known not to be this one.
             let elsewhere = if builtin(there, &at.driver) {

@@ -229,7 +229,7 @@ impl Virtual {
         {
             return paths::pure(moved);
         }
-        paths::pure(&format!("{}/{}", user_home(environ), self.default))
+        in_home(environ, &self.default)
     }
 }
 
@@ -238,17 +238,13 @@ fn user_home(environ: &HashMap<String, String>) -> String {
     if let Some(home) = environ.get("HOME").filter(|one| !one.is_empty()) {
         return home.clone();
     }
-    if let Some(home) = crate::fence::seat::var_os("HOME")
-        .and_then(|one| one.into_string().ok())
-        .filter(|one| !one.is_empty())
-    {
-        return home;
-    }
-    nix::unistd::User::from_uid(nix::unistd::getuid())
-        .ok()
-        .flatten()
-        .map(|user| user.dir.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "/".to_owned())
+    crate::fence::wrap::home()
+}
+
+/// A place in it. `/` is the home of some: what is in it has one slash before it.
+fn in_home(environ: &HashMap<String, String>, within: &str) -> PathBuf {
+    let home = user_home(environ);
+    paths::pure(&format!("{}/{within}", home.trim_end_matches('/')))
 }
 
 /// What a supervisor answers a path of the user's home with, or `None` for one it leaves.
@@ -505,7 +501,7 @@ pub fn build_with(
     let mut argv = Vec::new();
     if !spec.flag.is_empty() {
         // Relative to where the default home is, the only way such a flag takes one.
-        let whence = paths::pure(&format!("{}/{}", user_home(environ), spec.default));
+        let whence = in_home(environ, &spec.default);
         let parent = whence.parent().unwrap_or(Path::new("/"));
         argv.push(format!("{}={}", spec.flag, paths::relpath(&dir, parent)));
     }
@@ -613,7 +609,7 @@ fn built(
         if !moved {
             for (name, there) in &spec.outside {
                 if name == one {
-                    whence = paths::pure(&format!("{}/{there}", user_home(environ)));
+                    whence = in_home(environ, there);
                 }
             }
         }
@@ -920,6 +916,19 @@ fn writes(at: &Path, reading: &mut dyn Read, mode: u32) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    /// A home set as nothing is `/`: where the daemon looks for what a harness keeps there.
+    #[test]
+    fn a_home_set_as_nothing_is_the_root() {
+        let none = std::collections::HashMap::new();
+        for (home, at) in [("", "/.x"), ("/", "/.x"), ("/home/dana/", "/home/dana/.x")] {
+            let at = std::path::Path::new(at);
+            let _held = crate::fence::seat::hold(Some(vec![("HOME".into(), home.into())]), None);
+            assert_eq!(super::in_home(&none, ".x"), at);
+            let said = [("HOME".to_owned(), home.to_owned())];
+            assert_eq!(super::in_home(&said.into(), ".x"), at);
+        }
+    }
+
     /// A directory of homes its maker left behind is swept as a later one is made; one its
     /// maker still holds, one just made, one of another name, and a link are not.
     #[test]

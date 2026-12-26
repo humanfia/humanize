@@ -7,6 +7,7 @@ mod driver;
 mod efforts;
 pub mod fence;
 mod hooks;
+mod keeping;
 mod meter;
 mod names;
 mod plan;
@@ -33,7 +34,8 @@ use crate::plugins::{self, DiscoveredPlugin, Kind, Unusable, Wanted, finding, la
 use crate::seam::Failure;
 use crate::seam::agent::AgentDriver;
 use crate::seam::reach::{
-    Accounts, Agents, Books, Clock, Driving as How, Models, Nous, Prices, Route, SystemClock,
+    Accounts, Agents, Books, Clock, Controller, Driving as How, Models, Nous, Prices, Route,
+    SystemClock,
 };
 
 pub use check::Asking;
@@ -89,6 +91,8 @@ pub struct Means {
     pub nous: Option<Arc<dyn Books>>,
     pub accounts: Option<Arc<dyn Accounts>>,
     pub models: Option<Arc<dyn Models>>,
+    /// What tells whether this machine can supervise a CLI, which Linux is taken to without it.
+    pub controller: Option<Arc<dyn Controller>>,
     pub clock: Arc<dyn Clock>,
 }
 
@@ -99,6 +103,7 @@ impl Default for Means {
             nous: None,
             accounts: None,
             models: None,
+            controller: None,
             clock: Arc::new(SystemClock),
         }
     }
@@ -109,6 +114,7 @@ pub struct Harnesses {
     places: Places,
     drivers: Drivers,
     means: Means,
+    supervising: keeping::Supervising,
     /// Every session open, which a copy of its agent may fork.
     open: Mutex<Vec<Weak<Talk>>>,
 }
@@ -123,6 +129,7 @@ impl Harnesses {
         Arc::new(Self {
             places,
             drivers,
+            supervising: keeping::Supervising::new(means.controller.clone()),
             means,
             open: Mutex::default(),
         })
@@ -210,6 +217,11 @@ impl Harnesses {
     /// What the driver of a package says it is, or None where it does not.
     async fn info(&self, plugin: &DiscoveredPlugin) -> Option<Arc<DriverInfo>> {
         self.drivers.info(plugin).await.ok()?
+    }
+
+    /// What it said last, which nobody waits for.
+    fn known(&self, plugin: &DiscoveredPlugin) -> Option<Arc<DriverInfo>> {
+        self.drivers.known(plugin)
     }
 
     /// Ends the processes nobody uses, and the others once nobody does.

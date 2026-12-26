@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -42,8 +42,8 @@ pub struct Hosted {
     /// How it stood as it went, as it said last of all.
     pub(super) last: OnceLock<Value>,
     pub(super) let_go: OnceLock<()>,
-    /// Whether it is to close: nobody attaches to it from then on.
-    closing: AtomicBool,
+    /// How many are to close it: nobody attaches to it while there is one.
+    closing: AtomicUsize,
     /// Whether it was told to.
     told: AtomicBool,
     pub(super) subs: Mutex<HashMap<String, Arc<Subscription>>>,
@@ -70,7 +70,7 @@ impl Hosted {
             peer,
             last: OnceLock::new(),
             let_go: OnceLock::new(),
-            closing: AtomicBool::new(false),
+            closing: AtomicUsize::new(0),
             told: AtomicBool::new(false),
             subs: Mutex::default(),
         }
@@ -296,13 +296,18 @@ impl Hosted {
         Ok(said["let_go"].as_u64().unwrap_or(0))
     }
 
-    /// Has nobody attach to it any more, as is said before a stop of it is answered.
-    pub fn closes(&self) {
-        self.closing.store(true, Ordering::Relaxed);
+    /// Has nobody attach to it any more.
+    pub(super) fn closes(&self) {
+        self.closing.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Takes back one [`Hosts::closes`], where it is not to close after all.
+    pub fn stays(&self) {
+        self.closing.fetch_sub(1, Ordering::Relaxed);
     }
 
     pub(super) fn is_closing(&self) -> bool {
-        self.closing.load(Ordering::Relaxed)
+        self.closing.load(Ordering::Relaxed) > 0
     }
 
     /// Tells it to close, once.

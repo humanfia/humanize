@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -62,8 +62,8 @@ pub fn home(profile: &Profile, said: impl Fn(&str) -> Option<OsString>) -> PathB
         Some(moved) if within.is_empty() => moved,
         Some(moved) => moved.join(within),
         None => {
-            let home = said("HOME").unwrap_or_default();
-            Path::new(&home).join(&profile.home_dir)
+            let home = crate::places::home_where(said("HOME")).unwrap_or_default();
+            home.join(&profile.home_dir)
         }
     }
 }

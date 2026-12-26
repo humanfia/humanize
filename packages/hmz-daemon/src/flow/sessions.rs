@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 
 use async_trait::async_trait;
@@ -167,6 +167,9 @@ struct Noted {
 impl Record for Noted {
     fn path(&self) -> &Path {
         self.record.path()
+    }
+    fn file(&self) -> PathBuf {
+        self.record.file()
     }
     fn write(&self, event: &str, said: Map<String, Value>) -> io::Result<()> {
         self.record.write(event, said)

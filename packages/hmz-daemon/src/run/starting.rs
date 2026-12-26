@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 use super::admission::{Grounds, check, conflict};
 use super::remembering::{Setup, remembers};
 use super::setting::Settings;
-use super::specs::parse_envs;
+use super::specs::parse_env;
 use super::waking::beside;
 use super::{budget, drivers::Machines, parts};
 use crate::api::Ask;
@@ -28,8 +28,8 @@ pub async fn checks(
         Some(Value::String(at)) if at.is_empty() => {}
         Some(Value::String(at)) => {
             let settings = Settings::read(&grounds.places);
-            let given = [format!("flow_env={at}")];
-            parse_envs(&given, &*grounds.drivers, &Machines::of(&settings.held))
+            let machines = Machines::of(&settings.held);
+            parse_env("flow_env", at, &*grounds.drivers, &machines)
                 .map_err(RpcError::bad_request)?;
         }
         Some(_) => return Err(RpcError::bad_request("flow_env must be a string.")),

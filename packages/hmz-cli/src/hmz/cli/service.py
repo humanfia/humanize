@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -10,6 +11,7 @@ import stat
 import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from hmz.cli._internal.reach import daemon as daemon_bin
 
@@ -17,10 +19,17 @@ from .ctl import missing_daemon
 from .parsing import Parser
 from .tree import DONE, REFUSED
 
+if TYPE_CHECKING:
+    from collections.abc import Generator
+
 __all__ = ["LABEL", "service"]
 
 #: The launchd agent's label, and so its file's name.
 LABEL = "ai.humanfia.hmz.daemon"
+
+#: The last line of a systemd unit until the service that ran has been started anew by it: one
+#: that has it is not what `install` writes, and so the next one starts the service anew.
+_UNSTARTED = b"# Not started anew yet: `hmz service install` does.\n"
 
 
 def _hmz() -> Path:
@@ -148,6 +157,72 @@ def _is_there(at: Path) -> bool:
         return False
 
 
+@contextlib.contextmanager
+def _alone(at: Path, *, makes: bool) -> Generator[bool]:
+    """Holds the service's file for one that installs or removes it, once any other is through.
+
+    By a lock on the file itself, which goes as this process does. Where the file system has none,
+    nothing is held.
+
+    Args:
+      at: The file.
+      makes: Whether to make it where it is not there, empty.
+
+    Yields:
+      Whether the service was written there before.
+
+    Raises:
+      OSError: If it cannot be opened, or is not there and not to be made.
+    """
+    import fcntl
+
+    while True:
+        made = False
+        try:
+            held = os.open(
+                at, os.O_RDWR | os.O_CREAT | os.O_EXCL if makes else 0, 0o666
+            )
+            made = makes
+        except FileExistsError:
+            held = os.open(at, os.O_RDWR | os.O_CREAT, 0o666)
+        try:
+            # What masks it is no file of its own, and everybody's to lock.
+            if not stat.S_ISREG(os.fstat(held).st_mode):
+                yield False
+                return
+            with contextlib.suppress(OSError):
+                fcntl.flock(held, fcntl.LOCK_EX)
+            now = os.fstat(held)
+            try:
+                is_there = os.path.samestat(now, at.stat())
+            except FileNotFoundError:
+                is_there = False
+            # Else it was removed by the one waited for.
+            if is_there:
+                yield not made or now.st_size > 0
+                return
+        finally:
+            os.close(held)
+
+
+def _settles(at: Path, written: bytes, whole: bytes) -> None:
+    """Writes the unit without its last line, where it is as this install wrote it."""
+    with at.open("r+b") as held:
+        if held.read() == written:
+            held.seek(0)
+            held.write(whole)
+            held.truncate()
+
+
+def _refuses(why: object, *, as_json: bool) -> int:
+    """Says why it is not done."""
+    if as_json:
+        print(json.dumps({"error": {"code": 0, "message": str(why)}}))
+    else:
+        print(f"hmz service: {why}", file=sys.stderr)
+    return REFUSED
+
+
 def _manage(*, install: bool, as_json: bool) -> int:
     if sys.platform == "darwin":
         at = Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
@@ -172,68 +247,45 @@ def _manage(*, install: bool, as_json: bool) -> int:
         )
         render, anew = _unit, ["systemctl", "--user", "restart", UNIT]
     else:
-        msg = "hmz service runs on macOS and Linux alone"
-        if as_json:
-            print(json.dumps({"error": {"code": 0, "message": msg}}))
-        else:
-            print(f"hmz service: {msg}", file=sys.stderr)
-        return REFUSED
+        return _refuses("hmz service runs on macOS and Linux alone", as_json=as_json)
 
     try:
-        there = _is_there(at)
-    except OSError as why:
-        if as_json:
-            print(json.dumps({"error": {"code": 0, "message": str(why)}}))
-        else:
-            print(f"hmz service: {why}", file=sys.stderr)
-        return REFUSED
-    if not install and not there:
-        msg = f"no service is installed at {at}"
-        if as_json:
-            print(json.dumps({"error": {"code": 0, "message": msg}}))
-        else:
-            print(f"hmz service: {msg}", file=sys.stderr)
-        return REFUSED
-
-    if install:
-        try:
+        definition = b""
+        if install:
             definition = render(_hmz(), _recorded())
-            # One that runs is as it was written when it started, and is started anew where that
-            # was otherwise: by the unit written now, so that its runners go on.
-            if there and anew and at.read_bytes() != definition:
-                steps.append(anew)
             at.parent.mkdir(parents=True, exist_ok=True)
-            at.write_bytes(definition)
-        except (OSError, ValueError) as why:
-            if as_json:
-                print(json.dumps({"error": {"code": 0, "message": str(why)}}))
-            else:
-                print(f"hmz service: {why}", file=sys.stderr)
-            return REFUSED
-
-    for step in steps:
-        try:
-            ran = subprocess.run(step, capture_output=True, text=True, check=False)
-        except OSError as why:
-            if as_json:
-                print(json.dumps({"error": {"code": 0, "message": str(why)}}))
-            else:
-                print(f"hmz service: {why}", file=sys.stderr)
-            return REFUSED
-        if ran.returncode:
-            msg = (ran.stderr or ran.stdout).strip()
-            if as_json:
-                print(json.dumps({"error": {"code": 0, "message": msg}}))
-            else:
-                print(f"hmz service: {msg}", file=sys.stderr)
-            return REFUSED
-
-    if not install:
-        at.unlink()
-    if not install and sys.platform.startswith("linux"):
-        subprocess.run(
-            ["systemctl", "--user", "daemon-reload"], check=False, capture_output=True
-        )
+        elif not _is_there(at):
+            return _refuses(f"no service is installed at {at}", as_json=as_json)
+        with _alone(at, makes=install) as there:
+            written = definition
+            if install:
+                # One that runs is as it was written when it started, and is started anew where
+                # that was otherwise: by the unit written now, so that its runners go on.
+                if there and anew and at.read_bytes() != definition:
+                    steps.append(anew)
+                    written += _UNSTARTED
+                at.write_bytes(written)
+            for step in steps:
+                ran = subprocess.run(step, capture_output=True, text=True, check=False)
+                if ran.returncode:
+                    said = (ran.stderr or ran.stdout).strip()
+                    return _refuses(said, as_json=as_json)
+            if written != definition:
+                # It runs: a line left there only has the next install start it once more.
+                with contextlib.suppress(OSError):
+                    _settles(at, written, definition)
+            if not install:
+                at.unlink()
+            if sys.platform.startswith("linux") and (
+                not install or written != definition
+            ):
+                subprocess.run(
+                    ["systemctl", "--user", "daemon-reload"],
+                    check=False,
+                    capture_output=True,
+                )
+    except (OSError, ValueError) as why:
+        return _refuses(why, as_json=as_json)
 
     action = "installed" if install else "uninstalled"
     if as_json:

@@ -1,10 +1,10 @@
 //! How a record's files are written: appended to a line at a time, made whole or not at all,
 //! made to last a crash of the machine, and locked.
 
-use std::fs::{File, OpenOptions};
+use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -52,6 +52,27 @@ pub fn unwritten(why: &io::Error, at: &Path) -> String {
             numbered(why)
         }
         _ => whole(why, at),
+    }
+}
+
+/// Makes a directory of `mode`, where there is none, and those missing above it as the umask has
+/// them. Where one cannot be made, the error says which, as Python says it whole.
+pub fn makes(at: &Path, mode: u32) -> io::Result<()> {
+    let make = || DirBuilder::new().mode(mode).create(at);
+    let mut made = make();
+    let is_orphan = made
+        .as_ref()
+        .is_err_and(|why| why.kind() == ErrorKind::NotFound);
+    let above = at
+        .parent()
+        .filter(|one| is_orphan && !one.as_os_str().is_empty());
+    if let Some(above) = above {
+        makes(above, 0o777)?;
+        made = make();
+    }
+    match made {
+        Err(_) if at.is_dir() => Ok(()),
+        made => made.map_err(|why| io::Error::new(why.kind(), whole(&why, at))),
     }
 }
 

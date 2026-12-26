@@ -16,6 +16,7 @@ use super::epic::Epic;
 use super::failing::failure;
 use super::scan;
 use super::tree::{Call, Writes};
+use crate::epic::unwritten;
 use crate::lifecycle::logs;
 use crate::seam::Failure;
 use crate::seam::record::Ending;
@@ -228,7 +229,8 @@ impl Epic {
                 line.insert("name".to_owned(), json!(one.name));
                 line.insert("size".to_owned(), json!(one.size));
                 line.insert("digest".to_owned(), json!(one.digest));
-                record.write("artifact", line)
+                let wrote = record.write("artifact", line);
+                wrote.map_err(|why| unwritten(&why, &record.file()))
             };
             let mut artifacts = lock(&me.artifacts);
             let kept = artifacts.keeps(run.path(), &said.name, &data, records);

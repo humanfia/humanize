@@ -116,6 +116,10 @@ jobs:
       # Zig and cargo-zigbuild from PyPI, at versions of their own: `python3 -m ziglang` is
       # where cargo-zigbuild finds a zig that is not on PATH. OpenSSL, vendored for TLS-PSK, is
       # configured by perl and built by make, through zig's cc for the target.
+      # Zig stays at 0.15.2, as from 0.16 on it puts an allocator of its own in musl's place that
+      # gives no memory back (static-program.sh refuses a program that has it): before raising it,
+      # measure what the daemon and the runner hold after 200 and after 3600 epics on one host, and
+      # how long 20 epics and 20 chats at once and a `runs.list` of 2000 epics take.
       - name: Install the toolchain
         env:
           TARGET: ${{ matrix.target }}
@@ -125,7 +129,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq --no-install-recommends perl make
             uv venv "$RUNNER_TEMP/zig"
-            uv pip install --python "$RUNNER_TEMP/zig" cargo-zigbuild==0.24.1 ziglang==0.16.0
+            uv pip install --python "$RUNNER_TEMP/zig" cargo-zigbuild==0.24.1 ziglang==0.15.2
             echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
           fi
 
@@ -141,8 +145,8 @@ jobs:
           perl -0pi -e 's/(\nname = "coganchor"\nversion = )"0\.0\.0"/$1"'"$version"'"/' Cargo.lock
           grep -qx "version = \"$version\"" packages/hmz-coganchor/Cargo.toml
           if [[ "$RUNNER_OS" == Linux ]]; then
-            cargo zigbuild --locked --release -p coganchor --target "$TARGET"
-            grep -Eq 'static(ally|-pie) linked' < <(file "target/$TARGET/release/coganchor")
+            CARGO_PROFILE_RELEASE_STRIP=none cargo zigbuild --locked --release -p coganchor --target "$TARGET"
+            .github/scripts/static-program.sh "target/$TARGET/release/coganchor"
           else
             cargo build --locked --release -p coganchor --target "$TARGET"
           fi
@@ -200,7 +204,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq --no-install-recommends perl make
             uv venv "$RUNNER_TEMP/zig"
-            uv pip install --python "$RUNNER_TEMP/zig" cargo-zigbuild==0.24.1 ziglang==0.16.0
+            uv pip install --python "$RUNNER_TEMP/zig" cargo-zigbuild==0.24.1 ziglang==0.15.2
             echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
           fi
 
@@ -215,8 +219,8 @@ jobs:
           perl -0pi -e 's/(\nname = "hmz-connector"\nversion = )"0\.0\.0"/$1"'"$version"'"/' Cargo.lock
           grep -qx "version = \"$version\"" packages/hmz-connector/Cargo.toml
           if [[ "$RUNNER_OS" == Linux ]]; then
-            cargo zigbuild --locked --release -p hmz-connector --target "$TARGET"
-            grep -Eq 'static(ally|-pie) linked' < <(file "target/$TARGET/release/hmz-connector")
+            CARGO_PROFILE_RELEASE_STRIP=none cargo zigbuild --locked --release -p hmz-connector --target "$TARGET"
+            .github/scripts/static-program.sh "target/$TARGET/release/hmz-connector"
           else
             cargo build --locked --release -p hmz-connector --target "$TARGET"
           fi
@@ -285,7 +289,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq --no-install-recommends perl make
             uv venv "$RUNNER_TEMP/zig"
-            uv pip install --python "$RUNNER_TEMP/zig" cargo-zigbuild==0.24.1 ziglang==0.16.0
+            uv pip install --python "$RUNNER_TEMP/zig" cargo-zigbuild==0.24.1 ziglang==0.15.2
             echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
           fi
 
@@ -300,8 +304,8 @@ jobs:
           perl -0pi -e 's/(\nname = "hmz-daemon"\nversion = )"0\.0\.0"/$1"'"$version"'"/' Cargo.lock
           grep -qx "version = \"$version\"" packages/hmz-daemon/Cargo.toml
           if [[ "$RUNNER_OS" == Linux ]]; then
-            cargo zigbuild --locked --release -p hmz-daemon --target "$TARGET"
-            grep -Eq 'static(ally|-pie) linked' < <(file "target/$TARGET/release/hmz-daemon")
+            CARGO_PROFILE_RELEASE_STRIP=none cargo zigbuild --locked --release -p hmz-daemon --target "$TARGET"
+            .github/scripts/static-program.sh "target/$TARGET/release/hmz-daemon"
           else
             cargo build --locked --release -p hmz-daemon --target "$TARGET"
           fi

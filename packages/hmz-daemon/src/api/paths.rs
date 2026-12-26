@@ -77,7 +77,7 @@ async fn list(ask: Ask) -> RpcResult {
 /// What is in one directory of this machine.
 fn listed(ask: &Ask) -> RpcResult {
     let at = ask.text("at");
-    let home = std::env::home_dir().unwrap_or_default();
+    let home = crate::places::home().unwrap_or_default();
     let said = if at.is_empty() { "~" } else { at };
     let cannot = |why: &str| RpcError::not_found(format!("{said} cannot be read: {why}"));
     let whole =
@@ -110,7 +110,7 @@ async fn listed_there(ask: &Ask, env: &str, at: &str) -> Result<Option<Value>, R
     let spec = format!("workspace={env}/{}", said.trim_start_matches('/'));
     let places = ask.app.places.clone();
     let there = aside(move || {
-        let known = Known::new(&places, &std::env::home_dir().unwrap_or_default());
+        let known = Known::new(&places, &crate::places::home().unwrap_or_default());
         parse_envs(&known, &[spec])
     });
     let there = there.await?.map_err(RpcError::not_found)?;

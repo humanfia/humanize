@@ -1190,6 +1190,90 @@ async fn req_daemon_026_a_daemon_that_goes_leaves_no_host_it_stopped() {
     goes_after(Hosted::stop).await;
 }
 
+/// A conversation of Ai-chan's kept as `ai:0a`, its host, whose end of the link the test serves,
+/// and a client that has it forgotten.
+struct Forgetting {
+    daemon: Daemon,
+    runner: Peer,
+    asked: mpsc::UnboundedReceiver<Call>,
+    said: tokio::task::JoinHandle<Result<Value, hmz_wire::peer::CallError>>,
+}
+
+impl Forgetting {
+    async fn begins() -> Self {
+        let daemon = Daemon::new();
+        let said = json!({"slot": "ai:0a", "workspace": "/work"});
+        let store = crate::aichan::kept(&daemon.app);
+        store.made(said.as_object().unwrap().clone()).unwrap();
+        let (near, far) = tokio::io::duplex(1 << 20);
+        let near = tokio::io::split(near);
+        let session = Sessions::admit(&daemon.app, near, Carried::local(), || true).unwrap();
+        let (asks, asked) = mpsc::unbounded_channel();
+        let (from, to) = tokio::io::split(far);
+        let runner = Peer::new(from, to, PeerConfig::SESSION, Arc::new(Asks(asks)));
+        let said = json!({
+            "workspace": "/work", "slot": "ai:0a", "pid": 1, "started": "", "protocol": "4.16.0",
+            "version": "9999.0",
+        });
+        daemon.hosts().hello(&session, &said).unwrap();
+        let (_session, client, _told) = daemon.session(None);
+        let hello = json!({"protocol": "4.16.0", "client": {"name": "one", "kind": "cli"}});
+        client.call("session.hello", hello).await.unwrap();
+        let said = tokio::spawn(async move {
+            let _open = (_session, _told);
+            client.call("aichan.forget", json!({"id": 1})).await
+        });
+        Self {
+            daemon,
+            runner,
+            asked,
+            said,
+        }
+    }
+
+    /// The host is asked how it stands, which is not answered yet.
+    async fn is_asked(&mut self) -> Call {
+        let call = self.asked.recv().await.unwrap();
+        assert_eq!(call.method, "status");
+        call
+    }
+
+    fn is_kept(&self) -> bool {
+        crate::aichan::kept(&self.daemon.app).of("ai:0a").is_some()
+    }
+}
+
+/// openrpc.json `aichan.forget`: a conversation whose host this daemon let go of, as it went, is
+/// not forgotten: nobody would close that host any more.
+#[tokio::test]
+async fn a_conversation_is_not_forgotten_whose_host_is_left_to_the_next_daemon() {
+    let mut forgetting = Forgetting::begins().await;
+    let call = forgetting.is_asked().await;
+    assert!(forgetting.daemon.hosts().release_all().is_empty());
+    forgetting.runner.closed().await;
+    drop(call);
+    assert!((&mut forgetting.said).await.unwrap().is_err());
+    assert!(forgetting.is_kept());
+}
+
+/// openrpc.json `aichan.forget`: one that cannot be forgotten keeps its host, which is attached to
+/// as before and left to the next daemon.
+#[tokio::test]
+async fn a_conversation_that_cannot_be_forgotten_keeps_its_host() {
+    let mut forgetting = Forgetting::begins().await;
+    let call = forgetting.is_asked().await;
+    let store = crate::aichan::kept(&forgetting.daemon.app);
+    fs::create_dir(store.at.join("forgotten.yaml")).unwrap();
+    call.answer(json!({"chat": "hers"}));
+    assert!((&mut forgetting.said).await.unwrap().is_err());
+    assert!(forgetting.is_kept());
+    let hosted = forgetting.daemon.hosts().get("/work", "ai:0a").unwrap();
+    assert!(!hosted.is_closing());
+    assert!(forgetting.daemon.hosts().release_all().is_empty());
+    forgetting.runner.closed().await;
+    assert!(forgetting.asked.try_recv().is_err(), "it is told nothing");
+}
+
 /// Whether a child has ended, having had the time to.
 fn ended(one: &mut std::process::Child) -> bool {
     for _ in 0..50 {

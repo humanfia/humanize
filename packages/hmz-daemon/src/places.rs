@@ -50,7 +50,7 @@ impl Places {
     /// Those of this process. One that has no home, and whose variables do not name every
     /// base, has none: a directory anyone may write in is no place for them.
     pub fn resolve() -> Result<Self> {
-        Self::found(env::home_dir(), |name| env::var_os(name))
+        Self::found(home(), |name| env::var_os(name))
     }
 
     fn found(home: Option<PathBuf>, var: impl Fn(&str) -> Option<OsString>) -> Result<Self> {
@@ -206,6 +206,28 @@ impl Places {
     }
 }
 
+/// This user's home: what `HOME` says, else what the system keeps of the user. None where neither
+/// says any.
+pub fn home() -> Option<PathBuf> {
+    home_where(env::var_os("HOME"))
+}
+
+/// The same, where `HOME` is what is `set`.
+pub fn home_where(set: Option<OsString>) -> Option<PathBuf> {
+    let home = set.map(PathBuf::from).or_else(env::home_dir);
+    home.map(rooted)
+}
+
+/// A home as it is set or kept. An empty one is `/`, where the clients and the connector look for
+/// what the daemon keeps too; and it never is whatever directory a process works in.
+pub fn rooted(home: PathBuf) -> PathBuf {
+    if home.as_os_str().is_empty() {
+        "/".into()
+    } else {
+        home
+    }
+}
+
 /// Who is signed in, as whatever started this says, and else as the user's number is known here:
 /// cron says *LOGNAME* alone, and a user that a directory service knows is in no file here.
 fn signed_in(var: impl Fn(&str) -> Option<String>) -> String {
@@ -311,14 +333,7 @@ pub fn ensure_own_dir(at: &Path) -> Result<()> {
 /// Makes a directory only this user can look into, where there is none, those above it as the
 /// umask has them. Who may look into one that is there is its user's to say: it is left as it is.
 pub fn make_private_dir(at: &Path) -> Result<()> {
-    let made = at
-        .parent()
-        .map_or(Ok(()), fs::create_dir_all)
-        .and_then(|()| fs::DirBuilder::new().mode(0o700).create(at));
-    match made {
-        Err(why) if why.kind() == ErrorKind::AlreadyExists && at.is_dir() => Ok(()),
-        made => made.map_err(|why| failed(&why, epic::whole(&why, at))),
-    }
+    Ok(epic::makes(at, 0o700)?)
 }
 
 /// Writes a file whole: beside it first, then in its place, so that whoever reads it finds the
@@ -327,7 +342,7 @@ pub fn atomic_write(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| anyhow::anyhow!("path has no parent: {}", path.display()))?;
-    fs::create_dir_all(parent).map_err(|why| failed(&why, epic::whole(&why, parent)))?;
+    epic::makes(parent, 0o777)?;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
     let beside = parent.join(format!(".{name}.{}.hmz-tmp", uuid::Uuid::new_v4().simple()));
     let written = write_beside(&beside, bytes, mode).and_then(|()| {
@@ -482,6 +497,28 @@ mod tests {
             let why = why.unwrap_err().to_string();
             assert_eq!(why, "Could not determine home directory.");
         }
+    }
+
+    /// A home set or kept as nothing is `/`, as the clients and the connector have it.
+    #[test]
+    fn a_home_that_is_nothing_is_the_root() {
+        assert_eq!(super::home_where(Some("".into())), Some("/".into()));
+        assert_eq!(super::rooted(PathBuf::new()), Path::new("/"));
+        let given = super::home_where(Some("/home/dana".into()));
+        assert_eq!(given, Some("/home/dana".into()));
+
+        let root = tempfile::tempdir().unwrap();
+        let mut again = std::process::Command::new(env::current_exe().unwrap());
+        let this = "places::tests::says_where_the_places_are";
+        again.args(["--ignored", "--exact", this]);
+        again.current_dir(root.path()).env_clear().env("HOME", "");
+        again.env("XDG_RUNTIME_DIR", root.path());
+        let ran = again.output().unwrap();
+        assert!(ran.status.success(), "{ran:?}");
+        let found = fs::read_to_string(root.path().join("found")).unwrap();
+        let found: Vec<_> = found.lines().take(4).collect();
+        let base = ["config", "local/share", "local/state", "cache"];
+        assert_eq!(found, base.map(|one| format!("/.{one}/hmz")));
     }
 
     #[test]
@@ -671,6 +708,19 @@ mod tests {
         assert!(taken.ends_with("/taken'"), "{taken}");
         assert_eq!(fs::read_dir(root.path()).unwrap().count(), 2);
         assert_eq!(fs::read_dir(&shut).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn of_directories_that_cannot_be_made_the_one_refused_is_named() {
+        let root = tempfile::tempdir().unwrap();
+        let shut = root.path().join("shut");
+        fs::create_dir(&shut).unwrap();
+        fs::set_permissions(&shut, fs::Permissions::from_mode(0o500)).unwrap();
+        let at = shut.join("one/two/three");
+        let said = format!("[Errno 13] Permission denied: '{}/one'", shut.display());
+        for tried in [make_private_dir(&at), atomic_write(&at, b"one", 0o600)] {
+            assert_eq!(tried.unwrap_err().to_string(), said);
+        }
     }
 
     #[test]

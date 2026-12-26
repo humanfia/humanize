@@ -34,19 +34,17 @@ impl Chat {
     /// Writes what the chat is set to now, where it goes on, or logs that it cannot. It takes the
     /// state, let go of before anything is logged: what reads this process's log may ask for this
     /// chat's state.
-    pub(super) fn sets(&self, state: MutexGuard<'_, State>, said: Map<String, Value>) {
-        if let Err(why) = self.says(state, said) {
+    pub(super) fn sets(&self, mut state: MutexGuard<'_, State>, said: Map<String, Value>) {
+        let said = self.says(&mut state, said);
+        drop(state);
+        if let Err(why) = said {
             logs(format_args!("a chat's record cannot be written: {why}"));
         }
     }
 
     /// The same, or says why it is not written, which the state keeps: to be set to it again is
     /// then to have it written.
-    pub(super) fn says(
-        &self,
-        mut state: MutexGuard<'_, State>,
-        said: Map<String, Value>,
-    ) -> Result<(), String> {
+    pub(super) fn says(&self, state: &mut State, said: Map<String, Value>) -> Result<(), String> {
         // Not once it has ended, whose record says so last.
         if state.ended || said.is_empty() {
             return Ok(());

@@ -229,6 +229,14 @@ impl Envs for Environments {
         if let Some(driver) = &need.driver {
             onward.retain(|one| one.driver == *driver);
         }
+        if !need.mixins.is_empty() {
+            onward.retain(|one| {
+                let found = find_plugin(&self.places, Kind::Env, &one.driver);
+                let serves = found.map(|one| one.manifest.machine_mixins());
+                // One that is not there says so itself, once it is tried.
+                serves.is_none_or(|all| need.mixins.iter().all(|one| all.contains(one)))
+            });
+        }
         let falls = !onward.is_empty();
         let mut refused: Vec<String> = Vec::new();
         let mut last = None;

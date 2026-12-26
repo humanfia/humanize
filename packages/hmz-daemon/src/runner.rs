@@ -24,7 +24,7 @@ use crate::coganchor::{CogAnchorClient, Kind};
 use crate::envs::Environments;
 use crate::epic::{HOST_LOG, Making};
 use crate::flow::Workers;
-use crate::harness::Harnesses;
+use crate::harness::{Harnesses, Means};
 use crate::host::Host;
 use crate::hosts::{holding, recorded, whose};
 use crate::lifecycle::{adds, logs, telemetry};
@@ -211,14 +211,18 @@ async fn carries(
     let drivers = Drivers::of(owner, None);
     let workers = Arc::new(Workers::of(&whose(record)));
     let shelf = Shelf::new(places, drivers.clone(), workers.clone());
-    let harnesses = Harnesses::new(places.clone(), drivers.clone(), shelf.means());
+    let controller: Arc<dyn Controller> =
+        Arc::new(CogAnchorClient::of(places.clone(), Kind::Worker));
+    let means = Means {
+        controller: Some(controller.clone()),
+        ..shelf.means()
+    };
+    let harnesses = Harnesses::new(places.clone(), drivers.clone(), means);
     let env_owner = hmz_wire::env::Owner {
         pid: std::process::id().into(),
         started: started.clone(),
         run: None,
     };
-    let controller: Arc<dyn Controller> =
-        Arc::new(CogAnchorClient::of(places.clone(), Kind::Worker));
     let envs = Environments::new(places.clone(), env_owner, Some(controller.clone()));
     let parts = Parts {
         agents: Arc::new(harnesses.clone()),

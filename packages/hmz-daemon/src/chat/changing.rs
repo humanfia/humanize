@@ -9,7 +9,7 @@ use serde_json::{Map, json};
 use tokio_util::sync::CancellationToken;
 
 use super::talk::{Chat, spelt, under};
-use super::{Place, carried_as, runs};
+use super::{Place, carried_as, runs, uncopied};
 use crate::seam::Failure;
 use crate::seam::run::{ChatChange, Chatting};
 use crate::session::lock;
@@ -164,14 +164,14 @@ impl Chatting for Chat {
                 return Err(Failure::refused(409, NONE));
             }
             let wanted = carried_as(&self.places, &state.agent, &agent)?;
-            if runs(&wanted) != runs(&state.agent) || state.unsaid.contains("agents") {
+            let changes = runs(&wanted) != runs(&state.agent);
+            if changes && state.session.as_ref().is_some_and(|one| !one.forks()) {
+                return Err(uncopied(&state.agent.backend));
+            }
+            if changes || state.unsaid.contains("agents") {
                 said.insert("agents".into(), json!([wanted.to_json()]));
                 state.agent = wanted;
             }
-        }
-        if let Some(prefer) = change.prefer {
-            said.insert("prefer".into(), json!(prefer));
-            state.prefer = Some(prefer);
         }
         let unsaid = state.unsaid.contains("permission");
         let permission = change.permission;
@@ -179,8 +179,15 @@ impl Chatting for Chat {
             said.insert("permission".into(), json!(permission));
             state.permission = permission;
         }
-        self.says(state, said)
-            .map_err(|why| Failure::refused(409, why))
+        let refused = |why| Failure::refused(409, why);
+        self.says(&mut state, said).map_err(refused)?;
+        // On a line of its own, and only once it is held to the permission asked for with it.
+        let Some(prefer) = change.prefer else {
+            return Ok(());
+        };
+        let said = Map::from_iter([("prefer".to_owned(), json!(prefer))]);
+        state.prefer = Some(prefer);
+        self.says(&mut state, said).map_err(refused)
     }
 
     async fn relocate(&self, env: &str, permission: Option<&str>) -> Result<String, Failure> {

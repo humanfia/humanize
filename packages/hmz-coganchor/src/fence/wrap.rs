@@ -28,7 +28,7 @@
 
 use std::ffi::{OsStr, OsString};
 use std::os::fd::{FromRawFd as _, RawFd};
-use std::os::unix::ffi::OsStrExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt as _};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -194,16 +194,28 @@ pub fn home() -> String {
 
 /// [`home`], of the environment `var` reads.
 pub(crate) fn home_in(var: impl Fn(&str) -> Option<OsString>) -> String {
-    if let Some(home) = var("HOME") {
-        let home = home.to_string_lossy().trim_end_matches('/').to_owned();
-        return if home.is_empty() { "/".into() } else { home };
+    home_of(var("HOME")).to_string_lossy().into_owned()
+}
+
+/// [`home`], where `HOME` is what is `set`: the one rule of every part, whichever environment it
+/// reads.
+pub(crate) fn home_of(set: Option<OsString>) -> OsString {
+    rooted(set.or_else(|| {
+        let user = nix::unistd::User::from_uid(nix::unistd::getuid());
+        Some(user.ok()??.dir.into_os_string())
+    }))
+}
+
+/// A home as it is set or kept, with no slash at its end. One that is nothing, and none, is `/`.
+fn rooted(home: Option<OsString>) -> OsString {
+    let mut home = home.unwrap_or_default().into_vec();
+    while home.ends_with(b"/") {
+        home.pop();
     }
-    nix::unistd::User::from_uid(nix::unistd::getuid())
-        .ok()
-        .flatten()
-        .map(|user| user.dir.to_string_lossy().trim_end_matches('/').to_owned())
-        .filter(|home| !home.is_empty())
-        .unwrap_or_else(|| "/".into())
+    if home.is_empty() {
+        home.push(b'/');
+    }
+    OsString::from_vec(home)
 }
 
 /// Sets a variable, keeping its place where it was already set.
@@ -1133,6 +1145,22 @@ mod tests {
         env.iter()
             .find(|(one, _)| one == name)
             .map(|(_, value)| value.as_os_str())
+    }
+
+    #[test]
+    fn a_home_that_is_nothing_is_the_root() {
+        for (home, is) in [
+            (None, "/"),
+            (Some(""), "/"),
+            (Some("/"), "/"),
+            (Some("/home/dana/"), "/home/dana"),
+        ] {
+            let home = home.map(OsString::from);
+            assert_eq!(rooted(home.clone()), is);
+            if home.is_some() {
+                assert_eq!(home_of(home), is);
+            }
+        }
     }
 
     #[test]

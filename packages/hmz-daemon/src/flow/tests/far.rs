@@ -6,6 +6,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
@@ -144,6 +146,42 @@ async fn a_worker_on_another_machine_runs_as_one_here_does() {
     assert_eq!(asked.lines().count(), 2, "{asked}");
     let package = format!("hmz-flowrt=={}", env!("CARGO_PKG_VERSION"));
     assert!(asked.lines().nth(1).unwrap().ends_with(&package));
+}
+
+/// REQ-DAEMON-014: nor is what a worker there prints as it loads its flow told again, which may be
+/// heard of only once the flow is called: calls and what is printed come by ways of their own.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_worker_there_prints_as_it_loads_its_flow_is_not_told_again() {
+    for (told, heard) in [
+        // As it says once it is up, and then late.
+        (["far up", "and", "late"], ["far up", "more"].as_slice()),
+        // It was loaded otherwise here: what comes late may be the flow's own.
+        (
+            ["far up", "or", "never"],
+            &["and", "late", "far up", "more"],
+        ),
+    ] {
+        let mut bench = Bench::new(json!({}));
+        afar(&mut bench);
+        let reaches = Reaches::of(&bench, None);
+        bench.controller = Some(Arc::new(Opens(reaches.clone())));
+        bench.launch.admitted.printed = Some(told.map(str::to_owned).into());
+        let spec = bench.launch.spec.clone();
+        let ran = bench.runs(|wire: Wire| async move {
+            let call = wire.begins(&spec).await?;
+            for data in ["\nlate\n", "far up\nmore\n"] {
+                let data = STANDARD.encode(data);
+                let said = json!({"sub": "s1", "stream": 1, "data": data});
+                reaches.says("flows.output", said);
+            }
+            wire.ends(&call, true).await?;
+            Ok(json!({"value": null}))
+        });
+        ran.await.unwrap();
+        let printed = bench.told.all().into_iter();
+        let printed = printed.filter(|one| one.0 == "printed").map(|one| one.1);
+        assert_eq!(printed.collect::<Vec<_>>(), heard, "{told:?}");
+    }
 }
 
 /// REQ-DAEMON-017: two flows whose files are the same are two directories there.

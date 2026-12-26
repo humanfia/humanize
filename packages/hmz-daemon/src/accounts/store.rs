@@ -151,7 +151,7 @@ impl Store {
     pub fn write(&self, mut one: Saved, profile: &Profile) -> Result<Saved, String> {
         let at = self.at(&one.cli, &one.name)?;
         one.made = utc_stamp();
-        private(&at).map_err(|why| whole(&why, &at))?;
+        private(&at)?;
         let whole = json!({
             "cli": one.cli, "name": one.name, "way": one.way, "env": one.env.to_json(),
             "args": one.args, "made": one.made,
@@ -167,7 +167,7 @@ impl Store {
     pub fn ready(&self, one: &Saved, profile: &Profile) -> Result<(), String> {
         for (_, instead) in self.swaps(one, profile)? {
             if let Some(above) = instead.parent() {
-                private(above).map_err(|why| whole(&why, above))?;
+                private(above)?;
             }
         }
         Ok(())
@@ -252,19 +252,21 @@ pub fn indented(value: &Value) -> String {
     out
 }
 
-/// Makes a directory and each missing above it, every one kept to its owner whatever the umask.
-fn private(at: &Path) -> io::Result<()> {
+/// Makes a directory and each missing above it, every one kept to its owner whatever the umask, or
+/// says which of them is refused.
+fn private(at: &Path) -> Result<(), String> {
     if at.is_dir() {
         return Ok(());
     }
     if let Some(above) = at.parent() {
         private(above)?;
     }
-    match fs::DirBuilder::new().mode(0o700).create(at) {
+    let made = match fs::DirBuilder::new().mode(0o700).create(at) {
         Err(why) if why.kind() == io::ErrorKind::AlreadyExists => Ok(()),
         Err(why) => Err(why),
         Ok(()) => fs::set_permissions(at, fs::Permissions::from_mode(0o700)),
-    }
+    };
+    made.map_err(|why| whole(&why, at))
 }
 
 /// The names of the directories in one, in order.

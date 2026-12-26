@@ -1,5 +1,6 @@
 //! Agents and environments as `-a` and `-e` spell them.
 
+use hmz_wire::flow::EnvRole;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::LazyLock;
@@ -235,6 +236,26 @@ pub fn parse_envs(
     Ok(specs)
 }
 
+/// Reads what one role is given, or `flow_env`, which is one environment.
+pub fn parse_env(
+    role: &str,
+    said: &str,
+    drivers: &dyn Drivers,
+    machines: &Machines,
+) -> Result<EnvSpec, String> {
+    let item = format!("{role}={said}");
+    let read = parse_envs(std::slice::from_ref(&item), drivers, machines)?;
+    let [spec] = <[EnvSpec; 1]>::try_from(read).map_err(|read| {
+        let what = if role == "flow_env" {
+            format!("flow_env {}", quoted(said))
+        } else {
+            format!("-e {}", quoted(&item))
+        };
+        format!("{what}: names {} environments, not one", read.len())
+    })?;
+    Ok(spec)
+}
+
 /// A path without what says nothing: empty parts, `.`, and a slash after it.
 pub fn posix(said: &str) -> String {
     let root = match said.bytes().take_while(|one| *one == b'/').count() {
@@ -356,19 +377,23 @@ impl Writing<'_> {
 }
 
 /// Every machine an environment may be brought up on, in the order tried: the one its `-e` names,
-/// then each that one falls back to, but never onto another driver for a role typed as one's own.
+/// then each that one falls back to, but never onto another driver for a role typed as one's own,
+/// nor onto one that does not serve what of a machine the role declares.
 pub fn candidates(
     spec: &EnvSpec,
-    driver: Option<&str>,
+    role: Option<&EnvRole>,
     there: &BTreeMap<String, EnvKind>,
     machines: &Machines,
 ) -> Vec<EnvSpec> {
+    let driver = role.and_then(|one| one.driver.as_ref());
     let mut all = vec![spec.clone()];
     for (kind, name) in machines.fallbacks(&spec.driver, &spec.provider) {
         let Some(found) = there.get(&kind) else {
             continue;
         };
-        if driver.is_some_and(|one| one != kind) {
+        if driver.is_some_and(|one| *one != kind)
+            || role.is_some_and(|one| found.lacks(one).is_some())
+        {
             continue;
         }
         let here = found.here_default && name == "local" && !machines.saved(&kind, &name);

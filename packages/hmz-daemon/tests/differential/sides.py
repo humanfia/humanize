@@ -144,7 +144,13 @@ class Session:
     """One session with a daemon, whose every message is kept."""
 
     def __init__(
-        self, at: Path, name: str, kept: list[Any], preamble: object = None
+        self,
+        at: Path,
+        name: str,
+        kept: list[Any],
+        preamble: object = None,
+        *,
+        apart: bool = False,
     ) -> None:
         self._socket = socket.socket(socket.AF_UNIX)
         self._socket.connect(str(at))
@@ -161,6 +167,7 @@ class Session:
         self._ended: set[str] = set()
         self._holding: set[str] = set()
         self.name = name
+        self.apart = apart
         self.closed = False
         if preamble is not None:
             self.says(preamble)
@@ -223,7 +230,8 @@ class Session:
         params = said["params"]
         message = params.get("message", params)
         sub = params["sub"]
-        self._kept.append({"session": self.name, "sub": sub, "told": message})
+        whose = self.name if self.apart else sub
+        self._kept.append({"session": self.name, "sub": whose, "told": message})
         if message.get("type") == "sessions":
             self._open[sub] = message["open"]
             self._over.discard(sub)
@@ -301,6 +309,8 @@ class Side:
         self.settings("")
         # What a case put there itself, which is told by its text only once a daemon changed it.
         self.laid: dict[Path, bytes] = {}
+        # What was in the home from before, which is told only once a daemon changed it.
+        self.had: dict[Path, bytes] = {}
         # Humanize's own flowverse, which a daemon fetches as it starts, is nowhere.
         self.gits = self.config / "git/config"
         self.gits.parent.mkdir()
@@ -408,13 +418,20 @@ class Side:
             raise Elsewhere("bwrap can fence nothing on this machine")
         self._confined = False
 
+    def runs(self) -> tuple[list[str], dict[str, str]]:
+        """The command of its daemon, and what it is run with."""
+        if self.side == "python":
+            return [str(ORACLE / ".venv/bin/hmz"), "ctl", "run"], self.env
+        env = {**self.env, "HMZ_PYTHON": str(PYTHON)} if HAS_PYTHON else self.env
+        return [str(RUST), "run"], env
+
+    def speaks(self) -> str:
+        """The protocol its daemon is greeted with."""
+        return protocol()
+
     def start(self) -> Session:
         """Starts the daemon, and gives a session with it that has said hello."""
-        if self.side == "python":
-            command, env = [str(ORACLE / ".venv/bin/hmz"), "ctl", "run"], self.env
-        else:
-            command = [str(RUST), "run"]
-            env = {**self.env, "HMZ_PYTHON": str(PYTHON)} if HAS_PYTHON else self.env
+        command, env = self.runs()
         if self._confined:
             command = [sys.executable, str(CONFINED), *command]
         command = [*self.by, *command]
@@ -462,14 +479,24 @@ class Side:
         return status
 
     def session(
-        self, name: str = "test", kind: str = "cli", hello: bool = True
+        self,
+        name: str = "test",
+        kind: str = "cli",
+        *,
+        hello: bool = True,
+        apart: bool = False,
     ) -> Session:
-        """Another session with the daemon."""
-        made = Session(self.runtime / "hmz/daemon.sock", name, self.kept)
+        """Another session with the daemon.
+
+        What one is told is kept with what any other is by a subscription of the same name,
+        and on its own where it is to be `apart`: as it stood for that one.
+        """
+        at = self.runtime / "hmz/daemon.sock"
+        made = Session(at, name, self.kept, apart=apart)
         self._sessions.append(made)
         if hello:
             client = {"name": name, "kind": kind}
-            made.call("session.hello", protocol=protocol(), client=client)
+            made.call("session.hello", protocol=self.speaks(), client=client)
         return made
 
     def says(self, what: str, said: object) -> None:
@@ -538,6 +565,7 @@ class Side:
             if (at.is_file() or at.is_symlink())
             and at != self.gits
             and at.parent.name != "__pycache__"
+            and not (at in self.had and at.read_bytes() == self.had[at])
         }
         # What a stand-in `claude` noted of how it was started, and of each prompt it was given.
         heard = {

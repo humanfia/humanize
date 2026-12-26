@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from sides import Session, Side
 
 AGENT = "claude/claude-haiku-4-5"
+OTHER = "claude/claude-opus-4-5"
 
 
 def _constants(name: str) -> dict[str, Any]:
@@ -541,6 +542,31 @@ def forked(on: Side) -> None:
     client.call("chat.say", workspace=where, slot=slot, text="")
     client.until(ended)
     client.call("chat.get", chat=other)
+
+
+@case(drives=True)
+def at_home(on: Side) -> None:
+    """Conversations that every CLI is left to keep in its own home."""
+    on.settings("sessions_in_epic = false\n")
+    on.program("claude", talker())
+    client = on.start()
+    where = str(on.project)
+    at = had(on, client)
+    chat = client.call("chat.list", workspace=where)["chats"][0]["id"]
+    client.call("chat.say", **at, text="")
+    client.until(ended)
+    client.call("chat.get", chat=chat)
+    for agent in (AGENT, OTHER):
+        given = {"workspace": where, "agent": agent, "resume": chat}
+        at = {
+            "workspace": where,
+            "slot": client.call("chat.start", **given, task="on")["slot"],
+        }
+        client.call("epic.attach", **at)
+        client.until(listens)
+        client.call("chat.say", **at, text="")
+        client.until(ended)
+    client.call("chat.get", chat=chat)
 
 
 @case(drives=True)
