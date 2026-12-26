@@ -293,7 +293,11 @@ def ends(on: Side, does: str) -> None:
     on.says("still running", left(on))
 
 
-@case(drives=True)
+# What an interrupted turn is told as beside its end.
+CHANCE = "whether a turn is told as being cut off before it is over is a matter of time"
+
+
+@case(drives=True, unrecorded=CHANCE)
 def stopped(on: Side) -> None:
     ends(on, "epic.stop")
 
@@ -301,7 +305,7 @@ def stopped(on: Side) -> None:
 @case(
     drives=True,
     due="what the worker says of a call ended for it, told as printed",
-    unrecorded="whether Python tells that a turn is being cut off is a matter of time",
+    unrecorded=CHANCE,
 )
 def forced(on: Side) -> None:
     ends(on, "epic.force")

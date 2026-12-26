@@ -92,7 +92,7 @@ def test_every_harness_of_humanize_s_says_what_it_is(work: Path, name: str) -> N
     """REQ-HRNDRV-008, REQ-HRNDRV-021."""
     manifest = read(BUILTIN / name)
     assert isinstance(manifest, HarnessDriver)
-    assert set(manifest.agent_mixins) == SERVES[name]
+    assert set(manifest.driver.agent_mixins) == SERVES[name]
     with Owner(BUILTIN / name) as owner:
         owner.call("driver.prepare")
         said = owner.call("driver.info")

@@ -353,7 +353,11 @@ def test_the_fence_is_the_permission_s_rules_around_the_workdir(
 @pytest.mark.parametrize("best", [Counting.UNKNOWN, Counting.ACCOUNTED])
 def test_an_attempt_is_known_no_better_than_its_agent_can_say(best: Counting) -> None:
     told: list[dict[str, Any]] = []
-    peer: Any = SimpleNamespace(notify=lambda _method, **said: told.append(said))
+
+    def notify(_method: str, **said: Any) -> None:
+        told.append(said)
+
+    peer: Any = SimpleNamespace(notify=notify)
     channel = Channel(peer, "s", "t")
 
     charge = channel.attempts(best)

@@ -470,9 +470,7 @@ def test_a_harness_is_put_on_another_environment_s_machine(
     beside = tmp_path / "beside"
     beside.mkdir()
     (beside / "keep.txt").write_text("untouched", encoding="utf-8")
-    session = host.opens(
-        SHADOW, {**GPU, "on": {**GPU["on"], "workdir": str(beside)}}, permission=FENCED
-    )
+    session = host.opens(SHADOW, {**GPU, "on": {**GPU["on"], "workdir": str(beside)}})
     assert runs(session) == AFAR
     host.turn(session)
     session.closes()
