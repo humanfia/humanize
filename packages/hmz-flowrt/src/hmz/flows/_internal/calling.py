@@ -256,7 +256,15 @@ async def called(
         "default_env": default_env(parent).id,
     }
     return await _runs(
-        flow, parent.run, parent, task, checked, said, made=given.made, here=here
+        flow,
+        parent.run,
+        parent,
+        task,
+        checked,
+        said,
+        made=given.made,
+        here=here,
+        budget=budget,
     )
 
 
@@ -292,14 +300,18 @@ async def _runs(
     *,
     made: Mapping[tuple[str, int], Made],
     here: str | None,
+    budget: Budget | None = None,
 ) -> Any:
     """Begins a call, runs its function, and ends it."""
+    began = run.loop.time()
     begun = await link.calls(
         "call.begin",
         said,
         undo=lambda late: ("call.end", {"call": late["call"], "ok": False}),
     )
-    node = Call(run, parent, flow, begun["call"], resumed=begun["resumed"])
+    node = Call(run, parent, flow, begun["call"], began, resumed=begun["resumed"])
+    if budget is not None:
+        node.limited(budget)
     node.default = EnvView(node, begun["default_env"])
     node.here = node.default.chain if here is None else here
     value: Any = None

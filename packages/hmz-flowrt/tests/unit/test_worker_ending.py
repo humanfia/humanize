@@ -22,11 +22,13 @@ from tests.support.core.doubles_callback import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
     from typing import Any
 
 #: A flow whose body each test writes, and one beside it that is under way until it is cancelled.
 ROLES = """
+from datetime import timedelta
 class Agents(AgentCollection):
     coder: Agent
     person: Outworlder
@@ -184,17 +186,42 @@ if ctx.depth == task.count("nested") + 1:
         raise
 given = {"agents": {"coder": coder, "person": person}, "envs": {}, "params": {}}
 try:
-    return await load(":inner")(task, **given)
+    hard = Budget(duration=timedelta(minutes=1), graceful=False)
+    return await load(":inner")(task, **given, budget=hard)
 except DurationExceeded as error:
     return str(error)
 """
+#: A flow that takes two turns, and catches the refusal of the second.
+TWICE = """
+from datetime import timedelta
+made = Outworlder.new()
+async def answers(params): return OutworlderRunHookResult(output="said " + params.prompt)
+made.on_outworlder_run(answers)
+if ctx.depth == 1 and "nested" in task:
+    return await load(":inner")(
+        task, agents={"coder": coder, "person": person}, envs={}, params={},
+        budget=Budget(duration=timedelta(milliseconds=1)),
+    )
+said = [await coder.run("one", session=await coder.spawn())]
+who = {"coder": coder, "person": person, "made": made}[task.split()[0]]
+session = await who.spawn()
+try:
+    await who.run("two", session=session)
+except DurationExceeded as error:
+    said.append(f"caught {error}")
+return said
+"""
 
 
-def hard(ask: Ask) -> Any:
-    """What is left of a call whose deadline is not graceful."""
-    del ask
-    graceful = {"duration": False, "cost": True, "output_tokens": True}
-    return {"budget": {"duration": 60, "graceful": graceful}, "usage": usage()}
+def lasting(seconds: float, *, graceful: bool) -> Callable[[Ask], Any]:
+    """Answers `call.status` with a budget of a duration, as that of the epic is."""
+    graces = {"duration": graceful, "cost": True, "output_tokens": True}
+
+    def status(ask: Ask) -> Any:
+        del ask
+        return {"budget": {"duration": seconds, "graceful": graces}, "usage": usage()}
+
+    return status
 
 
 @pytest.mark.parametrize("nested", [False, True])
@@ -231,7 +258,7 @@ def test_a_turn_cut_off_by_the_time_of_its_call_is_a_cancel(
 
     with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
         daemon.on["agent.run"] = daemon.on["outworlder.run"] = cuts
-        daemon.on["call.status"] = hard
+        daemon.on["call.status"] = lasting(60, graceful=False)
         run = started(daemon, at, **GIVEN, task=f"{way} nested" if nested else way)
         if nested:
             assert run.result() == {"value": "time is up"}
@@ -288,6 +315,75 @@ def test_a_turn_out_of_its_own_time_is_the_flows_to_catch(tmp_path: Path) -> Non
         assert worker.log == "caught DurationExceeded\n"
 
 
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize("who", ["coder", "person", "made"])
+@pytest.mark.parametrize("told", ["before it is asked", "before", "after"])
+def test_a_turn_refused_after_a_graceful_deadline_says_so(
+    tmp_path: Path, told: str, who: str, *, nested: bool
+) -> None:
+    """REQ-FLOW-029: the flow may catch it, and what it returns reaches its caller."""
+    at = flow(tmp_path, TWICE)
+
+    def tells() -> None:
+        call = list(daemon.model.calls)[-1] if nested else "epic"
+        daemon.tells("call.expire", call=call, message="time is up")
+
+    def reads() -> None:
+        tells()
+        waited(lambda: daemon.taken)
+        time.sleep(0.1)
+
+    def turns(ask: Ask) -> Any:
+        if ask.params.get("prompt") == "one":
+            if told == "before it is asked":
+                reads()
+            return daemon.model.answers(ask)
+        if told == "before":
+            reads()
+        elif told == "after":
+            threading.Timer(0.05, tells).start()
+        raise Refused("DurationExceeded", "its time is spent")
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        for method in ("agent.run", "outworlder.run", "call.check"):
+            daemon.on[method] = turns
+        daemon.on["call.status"] = lasting(0.001, graceful=True)
+        task = f"{who} nested" if nested else who
+        run = started(daemon, at, **GIVEN, task=task)
+        assert run.result() == {"value": ["said one", "caught its time is spent"]}
+
+
+def test_a_flow_that_goes_on_after_a_graceful_deadline_is_cancelled(
+    tmp_path: Path,
+) -> None:
+    """REQ-FLOW-029: it may catch a refusal, and yet has no more time."""
+    at = flow(
+        tmp_path,
+        """
+await coder.run("one", session=await coder.spawn())
+try:
+    await coder.run("two", session=await coder.spawn())
+except DurationExceeded:
+    print("caught")
+await asyncio.sleep(3600)
+""",
+    )
+
+    def turns(ask: Ask) -> Any:
+        if ask.params["prompt"] == "one":
+            daemon.tells("call.expire", call="epic", message="time is up")
+            return daemon.model.answers(ask)
+        raise Refused("DurationExceeded", "its time is spent")
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
+        daemon.on["agent.run"] = turns
+        daemon.on["call.status"] = lasting(0.001, graceful=True)
+        with pytest.raises(Failed) as failed:
+            started(daemon, at, **GIVEN).result()
+        assert failed.value.message == "time is up"
+        assert worker.log == "caught\n"
+
+
 def test_an_outworlder_the_flow_made_is_refused_by_the_cancel_too(
     tmp_path: Path,
 ) -> None:
@@ -318,14 +414,14 @@ except BudgetExceeded:
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
         daemon.on["agent.run"] = cuts
         daemon.on["call.check"] = refuses
-        daemon.on["call.status"] = hard
+        daemon.on["call.status"] = lasting(60, graceful=False)
         with pytest.raises(Failed) as failed:
             started(daemon, at, **GIVEN).result()
         assert failed.value.message == "time is up"
         assert daemon.seen("call.check")
 
 
-@pytest.mark.parametrize("since", ["the cancel", "another turn"])
+@pytest.mark.parametrize("since", ["the cancel", "another turn", "a graceful one"])
 def test_a_turn_asked_for_when_time_is_up_is_refused_at_once(
     tmp_path: Path, since: str
 ) -> None:
@@ -333,6 +429,10 @@ def test_a_turn_asked_for_when_time_is_up_is_refused_at_once(
     at = flow(
         tmp_path,
         """
+if task == "a graceful one" and ctx.depth == 1:
+    given = {"agents": {"coder": coder}, "envs": {}, "params": {}}
+    budget = Budget(duration=timedelta(milliseconds=1))
+    return await load(":inner")(task, **given, budget=budget)
 if task == "the cancel":
     ctx.state["ready"] = True
     try:
@@ -360,6 +460,8 @@ return [refused, loop.time() - before]
 
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
         daemon.on["agent.run"] = turns
+        if since == "a graceful one":
+            daemon.on["call.status"] = lasting(3600, graceful=False)
         run = started(daemon, at, **GIVEN, task=since)
         if since == "the cancel":
             daemon.until("state.set")
@@ -513,6 +615,38 @@ await asyncio.sleep(0)
         started(daemon, at, **GIVEN).result()
         assert daemon.kept[None] == {"first": "true", "second": "true"}
         assert worker.log == ""
+
+
+@pytest.mark.parametrize("caught", [False, True])
+def test_a_hook_that_leaves_with_a_status_fails_the_question(
+    tmp_path: Path, *, caught: bool
+) -> None:
+    """REQ-FLOW-017: as the flow's own code would, and not the process."""
+    at = flow(
+        tmp_path,
+        """
+async def answer(params): raise SystemExit("no answer")
+made = Outworlder.new()
+made.on_outworlder_run(answer)
+try:
+    await made.run("ask", session=await made.spawn())
+except SystemExit as error:
+    if task == "caught":
+        return str(error)
+    raise
+""",
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        run = started(daemon, at, **GIVEN, task="caught" if caught else "left")
+        if caught:
+            assert run.result() == {"value": "no answer"}
+            return
+        with pytest.raises(Failed) as failed:
+            run.result()
+        assert (failed.value.kind, failed.value.data["type"]) == (
+            "Raised",
+            "SystemExit",
+        )
 
 
 def test_a_task_waiting_on_a_repository_flow_ends_with_the_run(tmp_path: Path) -> None:
