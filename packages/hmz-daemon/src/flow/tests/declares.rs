@@ -110,7 +110,7 @@ async fn a_worker_that_does_not_answer_is_ended() {
     };
     let asked = asking();
     hangs().takes("flow.describe").await;
-    bench.passes(301).await;
+    bench.runs_out(300).await;
     let why = tokio::time::timeout(Duration::from_secs(20), asked).await;
     let why = why.unwrap().unwrap().unwrap_err();
     assert_eq!(
@@ -120,13 +120,13 @@ async fn a_worker_that_does_not_answer_is_ended() {
             "top: it did not answer flow.describe within 5 min"
         )
     );
-    bench.passes(21).await;
+    // It hears that it is to stop, and goes.
     gone(&bench).await;
 
     let asked = asking();
     up().await;
     asked.abort();
-    bench.passes(21).await;
+    bench.runs_out(20).await;
     // It is ended though nobody asks any more.
     gone(&bench).await;
 

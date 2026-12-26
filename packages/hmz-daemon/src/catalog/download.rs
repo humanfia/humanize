@@ -224,20 +224,32 @@ mod tests {
     #[tokio::test]
     async fn one_path_is_downloaded_to_by_one_at_a_time() {
         use std::sync::Arc;
-        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::time::{Duration, Instant};
         let server = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", server.local_addr().unwrap());
         let (going, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
         let (counts, highest) = (going, most.clone());
+        // Whether one is answered only once there is another.
+        let together = Arc::new(AtomicBool::new(false));
+        let joins = together.clone();
         std::thread::spawn(move || {
             for asked in server.incoming() {
                 let (counts, highest) = (counts.clone(), highest.clone());
+                let joins = joins.clone();
                 std::thread::spawn(move || {
                     let mut asked = asked.unwrap();
                     let _ = asked.read(&mut [0; 4096]);
                     let now = counts.fetch_add(1, Ordering::SeqCst) + 1;
                     highest.fetch_max(now, Ordering::SeqCst);
-                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    std::thread::sleep(Duration::from_millis(200));
+                    let until = Instant::now() + Duration::from_secs(20);
+                    while joins.load(Ordering::SeqCst)
+                        && highest.load(Ordering::SeqCst) < 2
+                        && Instant::now() < until
+                    {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
                     counts.fetch_sub(1, Ordering::SeqCst);
                     let _ = asked.write_all(&answer("200 OK", "", b"held"));
                 });
@@ -248,6 +260,7 @@ mod tests {
         let (one, other) = tokio::join!(to("x.zip"), to("x.zip"));
         one.and(other).unwrap();
         assert_eq!(most.load(Ordering::SeqCst), 1);
+        together.store(true, Ordering::SeqCst);
         let (one, other) = tokio::join!(to("a.zip"), to("b.zip"));
         one.and(other).unwrap();
         assert_eq!(most.load(Ordering::SeqCst), 2);

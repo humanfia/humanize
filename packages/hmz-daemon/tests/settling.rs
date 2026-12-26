@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -56,12 +57,27 @@ impl Home {
         }
     }
 
-    /// The pids of the runners there are records of.
+    /// The pids of the runners there are records of. One put under another name meanwhile may be
+    /// found under neither, so they are looked for until twice the same are there.
     fn recorded(&self) -> Vec<i64> {
-        let hosts = std::fs::read_dir(self.places().machine.join("hosts"));
-        let records = hosts.into_iter().flatten().flatten().map(|one| one.path());
-        let records = records.filter(|one| one.extension().is_some_and(|kind| kind == "json"));
-        let said = records.filter_map(|one| std::fs::read(one).ok());
+        let at = self.places().machine.join("hosts");
+        let looks = || {
+            let hosts = std::fs::read_dir(&at);
+            let records = hosts.into_iter().flatten().flatten().map(|one| one.path());
+            let records = records.filter(|one| one.extension().is_some_and(|kind| kind == "json"));
+            records.collect::<BTreeSet<_>>()
+        };
+        let mut records = looks();
+        let said: Vec<_> = loop {
+            let said = records.iter().filter_map(|one| std::fs::read(one).ok());
+            let said = said.collect();
+            let again = looks();
+            if again == records {
+                break said;
+            }
+            records = again;
+        };
+        let said = said.into_iter();
         let said = said.filter_map(|one| serde_json::from_slice::<Value>(&one).ok());
         said.filter_map(|one| one["pid"].as_i64()).collect()
     }
