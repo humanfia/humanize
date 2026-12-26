@@ -53,6 +53,10 @@ PATIENCE = 15.0
 UMASK = 0o022
 
 
+class Elsewhere(Exception):  # noqa: N818 -- nothing failed
+    """A case found that this machine has not what it needs, which it says."""
+
+
 class Session:
     """One session with a daemon, whose every message is kept."""
 
@@ -173,7 +177,7 @@ class Side:
 
     def __exit__(self, kind: object, *_: object) -> None:
         self.stop()
-        if kind is not None:
+        if kind not in {None, Elsewhere}:
             for one in ("state/hmz/daemon.log", "daemon.out"):
                 with contextlib.suppress(OSError):
                     print(
