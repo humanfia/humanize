@@ -41,7 +41,7 @@ const TOLD: [&str; 15] = [
     "SSL_CERT_DIR",
 ];
 
-/// The `git` that fetches, told no more of this process's environment than it may be.
+/// A `git`, told no more of this process's environment than it may be.
 pub fn git_told() -> Command {
     let mut command = Command::new("git");
     // Never a prompt for a password nobody is there to type.
