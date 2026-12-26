@@ -82,6 +82,41 @@ fn req_daemon_028_an_epic_ends_as_its_flow_does() {
     leaves(&env, &mut client);
 }
 
+/// REQ-DAEMON-028: what a flow prints is told, and what it or a program it starts writes straight
+/// to its standard error is only kept, in the log beside the record of its epic.
+#[test]
+fn req_daemon_028_what_is_written_past_a_flows_printing_is_kept_beside_its_record() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let workspace = env.workspace.to_string_lossy().into_owned();
+    let sub = client.does("epic.attach", json!({"workspace": workspace}))["sub"].clone();
+    client.does("epic.start", tasked(&env, &sub, "print"));
+    let mut printed = Vec::new();
+    loop {
+        let one = client.next().map(|said| said["params"]["message"].clone());
+        match one.as_ref().and_then(|one| one["type"].as_str()) {
+            Some("printed") => printed.push(one.unwrap()["text"].clone()),
+            Some("ended") => break,
+            _ => {}
+        }
+    }
+    assert_eq!(printed, [json!("said")]);
+    let kept = std::fs::read_dir(env.data.join("hmz/epics")).unwrap();
+    let mut kept =
+        kept.flat_map(|one| std::fs::read_dir(one.unwrap().path()).into_iter().flatten());
+    let log =
+        kept.find_map(|one| std::fs::read_to_string(one.unwrap().path().join("host.log")).ok());
+    let log = log.expect("there is a log beside the record");
+    assert!(
+        log.contains("written\n") && log.contains("by another\n"),
+        "{log}"
+    );
+    assert!(!log.contains("said"), "{log}");
+    leaves(&env, &mut client);
+}
+
 /// REQ-DAEMON-013, REQ-HRNDRV-017: an epic runs on a CLI somebody added, given to its role by name.
 /// Its records have that name, and its flow the harness of the protocol it speaks; and what it kept
 /// is gone on with by the epic that picks it up.

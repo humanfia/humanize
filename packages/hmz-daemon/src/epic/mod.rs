@@ -200,9 +200,10 @@ mod tests {
     use crate::seam::record::{ChatBegins, Ending, Records, SessionLine};
 
     fn places(root: &Path) -> Places {
-        let mut places = Places::resolve();
-        places.data = root.to_owned();
-        places
+        Places {
+            data: root.to_owned(),
+            ..Places::under(root)
+        }
     }
 
     #[test]

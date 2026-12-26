@@ -210,7 +210,17 @@ async fn does(base: &Path, case: &Value) -> (Vec<Value>, Vec<Value>) {
         started: "0".to_owned(),
         run: None,
     };
-    let envs = Environments::new(Places::resolve(), owner, None);
+    // None of this user's own, which another program of the machine may look at.
+    let own = tempfile::tempdir().unwrap();
+    let at = |name: &str| own.path().join(name);
+    let places = Places {
+        config: at("config"),
+        data: at("data"),
+        state: at("state"),
+        cache: at("cache"),
+        machine: at("run"),
+    };
+    let envs = Environments::new(places, owner, None);
     let mut doing = Doing {
         base: settles.base.clone(),
         envs: vec![envs.local(&base.join("w")).await.unwrap()],
