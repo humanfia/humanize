@@ -338,7 +338,7 @@ def clients(on: Side, client: Session, n: int) -> None:
     where = str(on.project)
     for _ in range(6):
         one = on.session("comes and goes")
-        # Refused where its host went between two of them, as one with nobody and nothing to do does.
+        # Refused where its host went between two of them, as one with nobody and nothing to do is.
         if "sub" in one.call("epic.attach", workspace=where, slot=f"exec:{n:04x}d"):
             one.until(lambda told: told["type"] == "live")
         one.call("notices.subscribe")
