@@ -611,12 +611,14 @@ def test_connector_list_and_dispatch(
     assert main(["connector", "tcp", "-q", "127.0.0.1:1", "--no-color"]) == 0
     assert main(["connector", "tcp", "--", "-q"]) == 0
     assert main(["connector", "p2p", "-v"]) == 0
+    assert main(["connector", "p2p", "-qh"]) == 0
     assert [one[1:] for one in called] == [
         ["stdio"],
         ["stdio", "--route", "-v"],
         ["tcp", "127.0.0.1:1"],
         ["tcp", "--", "-q"],
         ["p2p"],
+        ["p2p", "-h"],
     ]
     monkeypatch.setattr(connector_bin, "found", lambda: None)
 
