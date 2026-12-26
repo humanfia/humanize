@@ -6,8 +6,10 @@ is: stand-ins on PATH, started for real.
 
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING, Any
 
+import psutil
 import pytest
 
 from tests.support.daemon.agents_helpers import MCODE
@@ -117,3 +119,22 @@ def test_what_another_run_kept_is_not_gone_on_with_in_place(tmp_path: Path) -> N
         gone = {**kept, "at": str(sessions / "mcode")}
         kind, said = refused(carry_on=gone)
         assert (kind, "no conversation mvs" in said) == ("SessionError", True)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux says a parent died")
+def test_a_cli_ends_with_its_driver_process_and_is_held_between_turns(
+    held: Standins, tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-027."""
+    work = tmp_path / "project"
+    owner = Owner(BUILTIN / "agy")
+    talk = Talk(owner, work, agent=agent(harness="agy", model="gemini-stand-in"))
+    talk.turn(prompt="one")
+    talk.turn(prompt="two")
+    # Busy, it does not look whether anyone is still there to answer.
+    talk.start(prompt="hang")
+    owner.waits(lambda: len(held.calls("agy")) == 3)
+    (pid,) = {one.pid for one in held.calls("agy")}
+    cli = psutil.Process(pid)
+    lost(owner)
+    assert psutil.wait_procs([cli], timeout=10)[1] == []
