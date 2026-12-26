@@ -26,7 +26,7 @@ use crate::seam::reach::Clock;
 const ENDING: Duration = Duration::from_secs(20);
 /// How long one that was started is given to take its first call.
 pub const STARTING: Duration = Duration::from_secs(120);
-/// How long one on another machine is waited for once it is to be stopped there.
+/// How long one that was killed, or is to be stopped on another machine, is waited for.
 const LOSING: Duration = Duration::from_secs(30);
 /// How long what one that ended still had to print is waited for.
 pub const DRAINING: Duration = Duration::from_secs(1);
@@ -232,8 +232,14 @@ impl Worker {
             }
         }
         match &self.process {
+            // Killed, it goes at once but where the machine cannot let go of it.
             Process::Here(..) => {
-                let _ = ended.wait_for(|one| *one).await;
+                tokio::select! {
+                    _ = ended.wait_for(|one| *one) => {}
+                    () = self.clock.sleep(LOSING) => {
+                        eprintln!("hmz-daemon: the worker of a flow could not be killed");
+                    }
+                }
             }
             Process::There(there) => {
                 tokio::select! {

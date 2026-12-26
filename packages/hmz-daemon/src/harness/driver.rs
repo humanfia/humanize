@@ -13,6 +13,7 @@ use super::walk::admits;
 use crate::seam::Failure;
 use crate::seam::agent::{Admission, Admitted, AgentDriver, AgentSession, Opened, Opening};
 use crate::seam::env::Placement;
+use crate::seam::reach::Picked;
 use crate::session::lock;
 
 pub(super) struct Driver {
@@ -51,7 +52,7 @@ impl Driver {
         &self,
         of: &Arc<dyn AgentSession>,
         placement: &Placement,
-    ) -> Result<Arc<Seat>, Failure> {
+    ) -> Result<(Arc<Seat>, Picked), Failure> {
         let harness = &self.who.own.harness;
         let able = self.who.own.capabilities();
         let sessions = self.sessions();
@@ -80,7 +81,7 @@ impl Driver {
             let why = "the session to fork has taken no turn to carry on from";
             return Err(session_error(why));
         }
-        Ok(seat)
+        Ok((seat, of.picked.clone()))
     }
 }
 

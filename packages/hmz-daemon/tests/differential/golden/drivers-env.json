@@ -1,0 +1,1940 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "envdrivers.list",
+   "params": {},
+   "result": {
+    "env_drivers": [
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "dependencies": [],
+      "description": "A Linux container of its own per environment, on this Mac's Apple container",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "image"
+      ],
+      "here_default": true,
+      "id": "apple-container",
+      "installed": null,
+      "name": "Apple container",
+      "object": "hmz.envdrivers.builtin.apple_container:AppleContainerDriver",
+      "origin": "builtin",
+      "pool": "compute",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "dependencies": [],
+      "description": "A container of its own per environment, on a docker daemon.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "docker",
+      "installed": null,
+      "name": "Docker",
+      "object": "hmz.envdrivers.builtin.docker.docker_driver:DockerDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "dependencies": [],
+      "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "local",
+      "installed": null,
+      "name": "This machine",
+      "object": "hmz.envdrivers.builtin.local.local_driver:LocalDriver",
+      "origin": "builtin",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "dependencies": [],
+      "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "slurm",
+      "installed": null,
+      "name": "Slurm",
+      "object": "hmz.envdrivers.builtin.slurm:SlurmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "dependencies": [],
+      "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": false,
+      "id": "ssh",
+      "installed": null,
+      "name": "SSH",
+      "object": "hmz.envdrivers.builtin.ssh.ssh_driver:SSHDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "dependencies": [],
+      "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "swarm",
+      "installed": null,
+      "name": "Docker swarm",
+      "object": "hmz.envdrivers.builtin.swarm.swarm_driver:SwarmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<root>/data/hmz/envdrivers/again",
+      "dependencies": [],
+      "description": "About two",
+      "env_mixins": [],
+      "here_default": false,
+      "id": "two",
+      "installed": null,
+      "name": "The two",
+      "object": "two_driver:Driver",
+      "origin": "user",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     }
+    ],
+    "shadowed": [],
+    "skipped": [
+     {
+      "at": "<root>/data/hmz/envdrivers/by-hand",
+      "why": "<root>/data/hmz/envdrivers/again is an env driver called two already"
+     },
+     {
+      "at": "<root>/data/hmz/envdrivers/later",
+      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "mine runs only from an installed copy. Install or refresh it with hmz driver env install '<root>/project/.hmz/envdrivers/mine it'\"'\"'s'"
+   },
+   "method": "envdrivers.get",
+   "params": {
+    "id": "mine",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "envdrivers.install",
+   "params": {
+    "source": "<root>/from"
+   },
+   "result": {
+    "env_drivers": [
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "dependencies": [],
+      "description": "A Linux container of its own per environment, on this Mac's Apple container",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "image"
+      ],
+      "here_default": true,
+      "id": "apple-container",
+      "installed": null,
+      "name": "Apple container",
+      "object": "hmz.envdrivers.builtin.apple_container:AppleContainerDriver",
+      "origin": "builtin",
+      "pool": "compute",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "dependencies": [],
+      "description": "A container of its own per environment, on a docker daemon.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "docker",
+      "installed": null,
+      "name": "Docker",
+      "object": "hmz.envdrivers.builtin.docker.docker_driver:DockerDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "dependencies": [],
+      "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "local",
+      "installed": null,
+      "name": "This machine",
+      "object": "hmz.envdrivers.builtin.local.local_driver:LocalDriver",
+      "origin": "builtin",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<root>/data/hmz/envdrivers/one",
+      "dependencies": [],
+      "description": "About one",
+      "env_mixins": [],
+      "here_default": false,
+      "id": "one",
+      "installed": {
+       "commit": "",
+       "path": "",
+       "url": "<root>/from",
+       "version": "current"
+      },
+      "name": "The one",
+      "object": "one_driver:Driver",
+      "origin": "user",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "dependencies": [],
+      "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "slurm",
+      "installed": null,
+      "name": "Slurm",
+      "object": "hmz.envdrivers.builtin.slurm:SlurmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "dependencies": [],
+      "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": false,
+      "id": "ssh",
+      "installed": null,
+      "name": "SSH",
+      "object": "hmz.envdrivers.builtin.ssh.ssh_driver:SSHDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "dependencies": [],
+      "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "swarm",
+      "installed": null,
+      "name": "Docker swarm",
+      "object": "hmz.envdrivers.builtin.swarm.swarm_driver:SwarmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<root>/data/hmz/envdrivers/again",
+      "dependencies": [],
+      "description": "About two",
+      "env_mixins": [],
+      "here_default": false,
+      "id": "two",
+      "installed": null,
+      "name": "The two",
+      "object": "two_driver:Driver",
+      "origin": "user",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     }
+    ],
+    "said": "installed one current",
+    "shadowed": [],
+    "skipped": [
+     {
+      "at": "<root>/data/hmz/envdrivers/by-hand",
+      "why": "<root>/data/hmz/envdrivers/again is an env driver called two already"
+     },
+     {
+      "at": "<root>/data/hmz/envdrivers/later",
+      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+     }
+    ],
+    "touched": {
+     "at": "<root>/data/hmz/envdrivers/one",
+     "dependencies": [],
+     "description": "About one",
+     "env_mixins": [],
+     "here_default": false,
+     "id": "one",
+     "installed": {
+      "commit": "",
+      "path": "",
+      "url": "<root>/from",
+      "version": "current"
+     },
+     "name": "The one",
+     "object": "one_driver:Driver",
+     "origin": "user",
+     "pool": "none",
+     "ready": true,
+     "requires_python": "",
+     "site": "",
+     "url": "",
+     "verse": ""
+    }
+   },
+   "session": "test"
+  },
+  {
+   "method": "envdrivers.install",
+   "params": {
+    "source": "git+file://<root>/from@main"
+   },
+   "result": {
+    "env_drivers": [
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "dependencies": [],
+      "description": "A Linux container of its own per environment, on this Mac's Apple container",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "image"
+      ],
+      "here_default": true,
+      "id": "apple-container",
+      "installed": null,
+      "name": "Apple container",
+      "object": "hmz.envdrivers.builtin.apple_container:AppleContainerDriver",
+      "origin": "builtin",
+      "pool": "compute",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "dependencies": [],
+      "description": "A container of its own per environment, on a docker daemon.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "docker",
+      "installed": null,
+      "name": "Docker",
+      "object": "hmz.envdrivers.builtin.docker.docker_driver:DockerDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "dependencies": [],
+      "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "local",
+      "installed": null,
+      "name": "This machine",
+      "object": "hmz.envdrivers.builtin.local.local_driver:LocalDriver",
+      "origin": "builtin",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<root>/data/hmz/envdrivers/one",
+      "dependencies": [],
+      "description": "About one",
+      "env_mixins": [],
+      "here_default": false,
+      "id": "one",
+      "installed": {
+       "commit": "<hex 2>",
+       "path": "",
+       "url": "git+file://<root>/from@main",
+       "version": "current"
+      },
+      "name": "The one",
+      "object": "one_driver:Driver",
+      "origin": "user",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "dependencies": [],
+      "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "slurm",
+      "installed": null,
+      "name": "Slurm",
+      "object": "hmz.envdrivers.builtin.slurm:SlurmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "dependencies": [],
+      "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": false,
+      "id": "ssh",
+      "installed": null,
+      "name": "SSH",
+      "object": "hmz.envdrivers.builtin.ssh.ssh_driver:SSHDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "dependencies": [],
+      "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "swarm",
+      "installed": null,
+      "name": "Docker swarm",
+      "object": "hmz.envdrivers.builtin.swarm.swarm_driver:SwarmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<root>/data/hmz/envdrivers/again",
+      "dependencies": [],
+      "description": "About two",
+      "env_mixins": [],
+      "here_default": false,
+      "id": "two",
+      "installed": null,
+      "name": "The two",
+      "object": "two_driver:Driver",
+      "origin": "user",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     }
+    ],
+    "said": "installed one current",
+    "shadowed": [],
+    "skipped": [
+     {
+      "at": "<root>/data/hmz/envdrivers/by-hand",
+      "why": "<root>/data/hmz/envdrivers/again is an env driver called two already"
+     },
+     {
+      "at": "<root>/data/hmz/envdrivers/later",
+      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+     }
+    ],
+    "touched": {
+     "at": "<root>/data/hmz/envdrivers/one",
+     "dependencies": [],
+     "description": "About one",
+     "env_mixins": [],
+     "here_default": false,
+     "id": "one",
+     "installed": {
+      "commit": "<hex 2>",
+      "path": "",
+      "url": "git+file://<root>/from@main",
+      "version": "current"
+     },
+     "name": "The one",
+     "object": "one_driver:Driver",
+     "origin": "user",
+     "pool": "none",
+     "ready": true,
+     "requires_python": "",
+     "site": "",
+     "url": "",
+     "verse": ""
+    }
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.add",
+   "params": {
+    "url": "<root>/theirs"
+   },
+   "result": {
+    "installed": [],
+    "said": "added theirs",
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "theirs",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "theirs lists no env driver called one"
+   },
+   "method": "envdrivers.install",
+   "params": {
+    "source": "@theirs/one"
+   },
+   "session": "test"
+  },
+  {
+   "method": "envdrivers.get",
+   "params": {
+    "id": "one"
+   },
+   "result": {
+    "at": "<root>/data/hmz/envdrivers/one",
+    "dependencies": [],
+    "description": "About one",
+    "env_mixins": [],
+    "here_default": false,
+    "id": "one",
+    "installed": {
+     "commit": "<hex 2>",
+     "path": "",
+     "url": "git+file://<root>/from@main",
+     "version": "current"
+    },
+    "name": "The one",
+    "object": "one_driver:Driver",
+    "origin": "user",
+    "pool": "none",
+    "ready": true,
+    "requires_python": "",
+    "shadowed": [],
+    "site": "",
+    "url": "",
+    "verse": ""
+   },
+   "session": "test"
+  },
+  {
+   "method": "envdrivers.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "env_drivers": [
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "dependencies": [],
+      "description": "A Linux container of its own per environment, on this Mac's Apple container",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "image"
+      ],
+      "here_default": true,
+      "id": "apple-container",
+      "installed": null,
+      "name": "Apple container",
+      "object": "hmz.envdrivers.builtin.apple_container:AppleContainerDriver",
+      "origin": "builtin",
+      "pool": "compute",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "dependencies": [],
+      "description": "A container of its own per environment, on a docker daemon.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "docker",
+      "installed": null,
+      "name": "Docker",
+      "object": "hmz.envdrivers.builtin.docker.docker_driver:DockerDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "dependencies": [],
+      "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "local",
+      "installed": null,
+      "name": "This machine",
+      "object": "hmz.envdrivers.builtin.local.local_driver:LocalDriver",
+      "origin": "builtin",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<root>/data/hmz/envdrivers/one",
+      "dependencies": [],
+      "description": "About one",
+      "env_mixins": [],
+      "here_default": false,
+      "id": "one",
+      "installed": {
+       "commit": "<hex 2>",
+       "path": "",
+       "url": "git+file://<root>/from@main",
+       "version": "current"
+      },
+      "name": "The one",
+      "object": "one_driver:Driver",
+      "origin": "user",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "dependencies": [],
+      "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "slurm",
+      "installed": null,
+      "name": "Slurm",
+      "object": "hmz.envdrivers.builtin.slurm:SlurmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "dependencies": [],
+      "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": false,
+      "id": "ssh",
+      "installed": null,
+      "name": "SSH",
+      "object": "hmz.envdrivers.builtin.ssh.ssh_driver:SSHDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "dependencies": [],
+      "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "swarm",
+      "installed": null,
+      "name": "Docker swarm",
+      "object": "hmz.envdrivers.builtin.swarm.swarm_driver:SwarmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<root>/data/hmz/envdrivers/again",
+      "dependencies": [],
+      "description": "About two",
+      "env_mixins": [],
+      "here_default": false,
+      "id": "two",
+      "installed": null,
+      "name": "The two",
+      "object": "two_driver:Driver",
+      "origin": "user",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     }
+    ],
+    "shadowed": [],
+    "skipped": [
+     {
+      "at": "<root>/data/hmz/envdrivers/by-hand",
+      "why": "<root>/data/hmz/envdrivers/again is an env driver called two already"
+     },
+     {
+      "at": "<root>/data/hmz/envdrivers/later",
+      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+     },
+     {
+      "at": "<root>/project/.hmz/envdrivers/mine it's",
+      "why": "mine runs only from an installed copy. Install or refresh it with hmz driver env install '<root>/project/.hmz/envdrivers/mine it'\"'\"'s'"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "two is put in <root>/data/hmz/envdrivers/again by hand, not installed: it cannot be removed here"
+   },
+   "method": "envdrivers.remove",
+   "params": {
+    "id": "two"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "ssh is built into Humanize, not installed: it cannot be removed here"
+   },
+   "method": "envdrivers.remove",
+   "params": {
+    "id": "ssh"
+   },
+   "session": "test"
+  },
+  {
+   "method": "envdrivers.remove",
+   "params": {
+    "id": "none"
+   },
+   "result": {
+    "env_drivers": [
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "dependencies": [],
+      "description": "A Linux container of its own per environment, on this Mac's Apple container",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "image"
+      ],
+      "here_default": true,
+      "id": "apple-container",
+      "installed": null,
+      "name": "Apple container",
+      "object": "hmz.envdrivers.builtin.apple_container:AppleContainerDriver",
+      "origin": "builtin",
+      "pool": "compute",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "dependencies": [],
+      "description": "A container of its own per environment, on a docker daemon.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "docker",
+      "installed": null,
+      "name": "Docker",
+      "object": "hmz.envdrivers.builtin.docker.docker_driver:DockerDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "dependencies": [],
+      "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "local",
+      "installed": null,
+      "name": "This machine",
+      "object": "hmz.envdrivers.builtin.local.local_driver:LocalDriver",
+      "origin": "builtin",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<root>/data/hmz/envdrivers/one",
+      "dependencies": [],
+      "description": "About one",
+      "env_mixins": [],
+      "here_default": false,
+      "id": "one",
+      "installed": {
+       "commit": "<hex 2>",
+       "path": "",
+       "url": "git+file://<root>/from@main",
+       "version": "current"
+      },
+      "name": "The one",
+      "object": "one_driver:Driver",
+      "origin": "user",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "dependencies": [],
+      "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "slurm",
+      "installed": null,
+      "name": "Slurm",
+      "object": "hmz.envdrivers.builtin.slurm:SlurmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "dependencies": [],
+      "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": false,
+      "id": "ssh",
+      "installed": null,
+      "name": "SSH",
+      "object": "hmz.envdrivers.builtin.ssh.ssh_driver:SSHDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "dependencies": [],
+      "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "swarm",
+      "installed": null,
+      "name": "Docker swarm",
+      "object": "hmz.envdrivers.builtin.swarm.swarm_driver:SwarmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<root>/data/hmz/envdrivers/again",
+      "dependencies": [],
+      "description": "About two",
+      "env_mixins": [],
+      "here_default": false,
+      "id": "two",
+      "installed": null,
+      "name": "The two",
+      "object": "two_driver:Driver",
+      "origin": "user",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     }
+    ],
+    "removed": false,
+    "said": "none was not installed",
+    "shadowed": [],
+    "skipped": [
+     {
+      "at": "<root>/data/hmz/envdrivers/by-hand",
+      "why": "<root>/data/hmz/envdrivers/again is an env driver called two already"
+     },
+     {
+      "at": "<root>/data/hmz/envdrivers/later",
+      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "envdrivers.remove",
+   "params": {
+    "id": "one"
+   },
+   "result": {
+    "env_drivers": [
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "dependencies": [],
+      "description": "A Linux container of its own per environment, on this Mac's Apple container",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "image"
+      ],
+      "here_default": true,
+      "id": "apple-container",
+      "installed": null,
+      "name": "Apple container",
+      "object": "hmz.envdrivers.builtin.apple_container:AppleContainerDriver",
+      "origin": "builtin",
+      "pool": "compute",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "dependencies": [],
+      "description": "A container of its own per environment, on a docker daemon.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "docker",
+      "installed": null,
+      "name": "Docker",
+      "object": "hmz.envdrivers.builtin.docker.docker_driver:DockerDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "dependencies": [],
+      "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "local",
+      "installed": null,
+      "name": "This machine",
+      "object": "hmz.envdrivers.builtin.local.local_driver:LocalDriver",
+      "origin": "builtin",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "dependencies": [],
+      "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "slurm",
+      "installed": null,
+      "name": "Slurm",
+      "object": "hmz.envdrivers.builtin.slurm:SlurmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "dependencies": [],
+      "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": false,
+      "id": "ssh",
+      "installed": null,
+      "name": "SSH",
+      "object": "hmz.envdrivers.builtin.ssh.ssh_driver:SSHDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "dependencies": [],
+      "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "swarm",
+      "installed": null,
+      "name": "Docker swarm",
+      "object": "hmz.envdrivers.builtin.swarm.swarm_driver:SwarmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<root>/data/hmz/envdrivers/again",
+      "dependencies": [],
+      "description": "About two",
+      "env_mixins": [],
+      "here_default": false,
+      "id": "two",
+      "installed": null,
+      "name": "The two",
+      "object": "two_driver:Driver",
+      "origin": "user",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     }
+    ],
+    "removed": true,
+    "said": "removed one",
+    "shadowed": [],
+    "skipped": [
+     {
+      "at": "<root>/data/hmz/envdrivers/by-hand",
+      "why": "<root>/data/hmz/envdrivers/again is an env driver called two already"
+     },
+     {
+      "at": "<root>/data/hmz/envdrivers/later",
+      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "envdrivers.remove",
+   "params": {
+    "id": "one"
+   },
+   "result": {
+    "env_drivers": [
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "dependencies": [],
+      "description": "A Linux container of its own per environment, on this Mac's Apple container",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "image"
+      ],
+      "here_default": true,
+      "id": "apple-container",
+      "installed": null,
+      "name": "Apple container",
+      "object": "hmz.envdrivers.builtin.apple_container:AppleContainerDriver",
+      "origin": "builtin",
+      "pool": "compute",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "dependencies": [],
+      "description": "A container of its own per environment, on a docker daemon.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "docker",
+      "installed": null,
+      "name": "Docker",
+      "object": "hmz.envdrivers.builtin.docker.docker_driver:DockerDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "dependencies": [],
+      "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "local",
+      "installed": null,
+      "name": "This machine",
+      "object": "hmz.envdrivers.builtin.local.local_driver:LocalDriver",
+      "origin": "builtin",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "dependencies": [],
+      "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "slurm",
+      "installed": null,
+      "name": "Slurm",
+      "object": "hmz.envdrivers.builtin.slurm:SlurmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "dependencies": [],
+      "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": false,
+      "id": "ssh",
+      "installed": null,
+      "name": "SSH",
+      "object": "hmz.envdrivers.builtin.ssh.ssh_driver:SSHDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "dependencies": [],
+      "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "swarm",
+      "installed": null,
+      "name": "Docker swarm",
+      "object": "hmz.envdrivers.builtin.swarm.swarm_driver:SwarmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<root>/data/hmz/envdrivers/again",
+      "dependencies": [],
+      "description": "About two",
+      "env_mixins": [],
+      "here_default": false,
+      "id": "two",
+      "installed": null,
+      "name": "The two",
+      "object": "two_driver:Driver",
+      "origin": "user",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     }
+    ],
+    "removed": false,
+    "said": "one was not installed",
+    "shadowed": [],
+    "skipped": [
+     {
+      "at": "<root>/data/hmz/envdrivers/by-hand",
+      "why": "<root>/data/hmz/envdrivers/again is an env driver called two already"
+     },
+     {
+      "at": "<root>/data/hmz/envdrivers/later",
+      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "envdrivers.remove",
+   "params": {
+    "id": "one"
+   },
+   "result": {
+    "env_drivers": [
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "dependencies": [],
+      "description": "A Linux container of its own per environment, on this Mac's Apple container",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "image"
+      ],
+      "here_default": true,
+      "id": "apple-container",
+      "installed": null,
+      "name": "Apple container",
+      "object": "hmz.envdrivers.builtin.apple_container:AppleContainerDriver",
+      "origin": "builtin",
+      "pool": "compute",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "dependencies": [],
+      "description": "A container of its own per environment, on a docker daemon.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "docker",
+      "installed": null,
+      "name": "Docker",
+      "object": "hmz.envdrivers.builtin.docker.docker_driver:DockerDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "dependencies": [],
+      "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "local",
+      "installed": null,
+      "name": "This machine",
+      "object": "hmz.envdrivers.builtin.local.local_driver:LocalDriver",
+      "origin": "builtin",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "dependencies": [],
+      "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "slurm",
+      "installed": null,
+      "name": "Slurm",
+      "object": "hmz.envdrivers.builtin.slurm:SlurmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "dependencies": [],
+      "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": false,
+      "id": "ssh",
+      "installed": null,
+      "name": "SSH",
+      "object": "hmz.envdrivers.builtin.ssh.ssh_driver:SSHDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "dependencies": [],
+      "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "swarm",
+      "installed": null,
+      "name": "Docker swarm",
+      "object": "hmz.envdrivers.builtin.swarm.swarm_driver:SwarmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<root>/data/hmz/envdrivers/again",
+      "dependencies": [],
+      "description": "About two",
+      "env_mixins": [],
+      "here_default": false,
+      "id": "two",
+      "installed": null,
+      "name": "The two",
+      "object": "two_driver:Driver",
+      "origin": "user",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     }
+    ],
+    "removed": false,
+    "said": "one was not installed",
+    "shadowed": [],
+    "skipped": [
+     {
+      "at": "<root>/data/hmz/envdrivers/by-hand",
+      "why": "<root>/data/hmz/envdrivers/again is an env driver called two already"
+     },
+     {
+      "at": "<root>/data/hmz/envdrivers/later",
+      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'@theirs' is not @<flowverse>/<driver>"
+   },
+   "method": "envdrivers.remove",
+   "params": {
+    "id": "@theirs"
+   },
+   "session": "test"
+  },
+  {
+   "method": "envdrivers.remove",
+   "params": {
+    "id": "@theirs/none"
+   },
+   "result": {
+    "env_drivers": [
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "dependencies": [],
+      "description": "A Linux container of its own per environment, on this Mac's Apple container",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "image"
+      ],
+      "here_default": true,
+      "id": "apple-container",
+      "installed": null,
+      "name": "Apple container",
+      "object": "hmz.envdrivers.builtin.apple_container:AppleContainerDriver",
+      "origin": "builtin",
+      "pool": "compute",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "dependencies": [],
+      "description": "A container of its own per environment, on a docker daemon.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "docker",
+      "installed": null,
+      "name": "Docker",
+      "object": "hmz.envdrivers.builtin.docker.docker_driver:DockerDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "dependencies": [],
+      "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "local",
+      "installed": null,
+      "name": "This machine",
+      "object": "hmz.envdrivers.builtin.local.local_driver:LocalDriver",
+      "origin": "builtin",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "dependencies": [],
+      "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "slurm",
+      "installed": null,
+      "name": "Slurm",
+      "object": "hmz.envdrivers.builtin.slurm:SlurmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "dependencies": [],
+      "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": false,
+      "id": "ssh",
+      "installed": null,
+      "name": "SSH",
+      "object": "hmz.envdrivers.builtin.ssh.ssh_driver:SSHDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "dependencies": [],
+      "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "swarm",
+      "installed": null,
+      "name": "Docker swarm",
+      "object": "hmz.envdrivers.builtin.swarm.swarm_driver:SwarmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<root>/data/hmz/envdrivers/again",
+      "dependencies": [],
+      "description": "About two",
+      "env_mixins": [],
+      "here_default": false,
+      "id": "two",
+      "installed": null,
+      "name": "The two",
+      "object": "two_driver:Driver",
+      "origin": "user",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     }
+    ],
+    "removed": false,
+    "said": "@theirs/none was not installed",
+    "shadowed": [],
+    "skipped": [
+     {
+      "at": "<root>/data/hmz/envdrivers/by-hand",
+      "why": "<root>/data/hmz/envdrivers/again is an env driver called two already"
+     },
+     {
+      "at": "<root>/data/hmz/envdrivers/later",
+      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "mine has no installed copy to remove. Project sources stay in place."
+   },
+   "method": "envdrivers.remove",
+   "params": {
+    "id": "mine",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/envdrivers/again/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"env-driver\"\nid = \"two\"\nname = \"The two\"\ndescription = \"About two\"\n\n[driver]\nobject = \"two_driver:Driver\"\n"
+  },
+  "data/hmz/envdrivers/again/two_driver.py": {
+   "mode": "0o644",
+   "text": "raise RuntimeError('not to be run')\n"
+  },
+  "data/hmz/envdrivers/by-hand/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"env-driver\"\nid = \"two\"\nname = \"The two\"\ndescription = \"About two\"\n\n[driver]\nobject = \"two_driver:Driver\"\n"
+  },
+  "data/hmz/envdrivers/by-hand/two_driver.py": {
+   "mode": "0o644",
+   "text": "raise RuntimeError('not to be run')\n"
+  },
+  "data/hmz/envdrivers/later/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"env-driver\"\nid = \"later\"\nname = \"The later\"\ndescription = \"About later\"\nrequires-python = \"<3\"\n[driver]\nobject = \"later_driver:Driver\"\n"
+  },
+  "data/hmz/envdrivers/later/later_driver.py": {
+   "mode": "0o644",
+   "text": "raise RuntimeError('not to be run')\n"
+  },
+  "data/hmz/flows/theirs/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"ref\"\n\n[ref]\nof = \"flowverse\"\nurl = \"<root>/theirs\"\n"
+  }
+ },
+ "told": []
+}

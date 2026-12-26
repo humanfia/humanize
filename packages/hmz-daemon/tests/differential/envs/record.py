@@ -221,7 +221,13 @@ def settled(said: str, base: str) -> str:
     """What was said, with this case's directory and whatever is random taken out of it."""
     said = said.replace(base, "$B").replace(str(Path(base).parent), "$P")
     said = re.sub(r"\d{8}T\d{4,6}(?:\.\d{6}Z-[0-9a-f]{4})?", "<when>", said)
-    return re.sub(r"\b[0-9a-f]{7,40}\b", "<hex>", said)
+    said = re.sub(r"\b[0-9a-f]{7,40}\b", "<hex>", said)
+    # Where a file system ends above the directory, git says so.
+    return re.sub(
+        r"\(or any parent up to mount point [^)]*\)\s+Stopping at[^)]*\)\.",
+        "(or any of the parent directories): .git",
+        said,
+    )
 
 
 def plants(base: Path, entries: list[list[object]]) -> None:

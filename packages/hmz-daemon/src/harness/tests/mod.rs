@@ -1,6 +1,7 @@
 //! The daemon's side of an agent, over the double of a harness driver in processes of its own.
 
 mod agents;
+mod books;
 mod given_up;
 mod limits;
 mod metering;
@@ -237,7 +238,10 @@ impl Bench {
 
     fn walked(mut self, book: Book) -> Self {
         let book = Arc::new(book);
-        self.means.nous = Some(Arc::new(move || Ok(book.clone())));
+        self.means.nous = Some(Arc::new(move |_, _| {
+            let book: Arc<dyn Nous> = book.clone();
+            Box::pin(async move { Ok(book) })
+        }));
         self
     }
 
