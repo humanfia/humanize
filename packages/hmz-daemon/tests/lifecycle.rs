@@ -324,6 +324,38 @@ fn req_daemon_015_a_lock_that_stays_held() {
     assert_eq!(status.code(), Some(0));
 }
 
+/// REQ-DAEMON-015: the lock of a daemon that went only after a while may stay held for a moment
+/// too, by what it was starting, and is waited for as long as that of one that went at once.
+#[test]
+#[cfg(target_os = "linux")]
+fn req_daemon_015_one_that_was_slow_to_go_does_not_keep_the_next_from_starting() {
+    let env = IsolatedEnv::new();
+    let lock = held(&env);
+    let owns = |how: libc::c_int| {
+        let whole = libc::flock {
+            l_type: how as libc::c_short,
+            l_whence: libc::SEEK_SET as libc::c_short,
+            l_start: 0,
+            l_len: 0,
+            l_pid: 0,
+        };
+        nix::fcntl::fcntl(&*lock, nix::fcntl::FcntlArg::F_SETLK(&whole)).unwrap();
+    };
+    owns(libc::F_WRLCK);
+    let mut command = env.cmd();
+    command.arg("run").stdout(Stdio::null());
+    let mut daemon = DaemonGuard(command.spawn().unwrap());
+    tries_again(&env);
+    // Longer than a lock is waited for that nobody says is theirs.
+    std::thread::sleep(HELD + HELD / 4);
+    tries_again(&env);
+    owns(libc::F_UNLCK);
+    tries_again(&env);
+    drop(lock);
+    daemon.comes_up(&env.sock());
+    local(&env).does("hosts.list", json!({}));
+}
+
 /// Who has said the lock of a home to be its own.
 #[cfg(target_os = "linux")]
 fn owner(env: &IsolatedEnv) -> Option<i32> {
@@ -447,8 +479,8 @@ fn req_daemon_015_an_interrupt_after_a_terminate_is_let_be() {
     drop(unread);
 }
 
-/// hmz-daemon(1), `daemon`: one started while another is still going away takes its place once it
-/// has gone. Nobody could reach the one that is going, which so keeps nobody from starting it.
+/// REQ-DAEMON-015: a daemon that is going serves nobody, and keeps none from starting: the next
+/// waits for it, and takes its place.
 #[test]
 fn req_daemon_015_one_started_as_another_goes_takes_its_place() {
     let env = IsolatedEnv::new();
