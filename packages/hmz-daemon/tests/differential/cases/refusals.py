@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -20,6 +21,8 @@ if TYPE_CHECKING:
 
     from sides import Side
 
+    from . import Meant
+
 #: What each case asks, by how a method's name begins: the last asks whatever no other does. What a
 #: session is refused before it calls anything is held by the cases of `session`.
 FAMILIES = {
@@ -29,12 +32,6 @@ FAMILIES = {
 HELD = ("session.",)
 
 #: What is meant to differ in what each case asks, and what the Rust daemon says there.
-_IDEM = {
-    r"/calls/\d+/found/[\w.]+/idem: (empty|long)": (
-        "REQ-DAEMON-003: an idem key is of 1 to 64 characters",
-        r"-32602 [\w.]+ takes idem as 1 to 64 characters\.",
-    ),
-}
 _SINCE = {
     r"/calls/\d+/found/epic\.attach/since: (empty|of others)": (
         "REQ-DAEMON-002: a `since` without its epoch and seq is bad params",
@@ -114,6 +111,36 @@ NEEDED = {"epic.attach": ("workspace",)}
 ENDS = ("epic.detach", "epic.quit", "hosts.stop", "hosts.detach")
 
 SCHEMA = json.loads((REPO / "protocol/daemon/openrpc.json").read_text())
+
+
+def methods(asked: str) -> Iterator[dict[str, Any]]:
+    """The methods a case asks."""
+    others = tuple(
+        one for name, begun in FAMILIES.items() if name != asked for one in begun
+    )
+    for method in SCHEMA["methods"]:
+        name = method["name"]
+        if name.startswith((*HELD, *others)):
+            continue
+        if asked not in FAMILIES or name.startswith(FAMILIES[asked]):
+            yield method
+
+
+def idem(asked: str) -> dict[str, Meant]:
+    """What a key too short or too long is refused with, by each method of a case with one."""
+    names = [
+        re.escape(method["name"])
+        for method in methods(asked)
+        if any(one["name"] == "idem" for one in method["params"])
+    ]
+    return {
+        rf"/calls/\d+/found/{name}/idem: {how}": (
+            "REQ-DAEMON-003: an idem key is of 1 to 64 characters",
+            rf"-32602 {name} takes idem as 1 to 64 characters\.",
+        )
+        for name in names
+        for how in ("empty", "long")
+    }
 
 
 def types(schema: dict[str, Any]) -> list[str]:
@@ -235,16 +262,9 @@ def asks(on: Side, asked: str) -> None:
     """Makes every call there is of the methods of a case."""
     client = on.start()
     sub = client.call("epic.attach", workspace=str(on.project), slot="")["sub"]
-    others = tuple(
-        one for name, begun in FAMILIES.items() if name != asked for one in begun
-    )
     everything: dict[str, dict[str, object]] = {}
-    for method in SCHEMA["methods"]:
+    for method in methods(asked):
         name = method["name"]
-        if name.startswith((*HELD, *others)):
-            continue
-        if asked in FAMILIES and not name.startswith(FAMILIES[asked]):
-            continue
         given = {
             **NOBODY, "workspace": str(on.project), "sub": sub, **OWN.get(name, {}),
         }  # fmt: skip
@@ -270,16 +290,16 @@ def asks(on: Side, asked: str) -> None:
     on.says("refused", everything)
 
 
-@case(drives=True, differs=_IDEM | _SINCE)
+@case(drives=True, differs=idem("talk") | _SINCE)
 def of_talk(on: Side) -> None:
     asks(on, "talk")
 
 
-@case(drives=True, differs=_IDEM)
+@case(drives=True, differs=idem("places"))
 def of_places(on: Side) -> None:
     asks(on, "places")
 
 
-@case(drives=True, differs=_IDEM | _READ)
+@case(drives=True, differs=idem("rest") | _READ)
 def of_the_rest(on: Side) -> None:
     asks(on, "rest")

@@ -64,7 +64,8 @@ class Case:
             if not re.fullmatch(pattern, at):
                 continue
             if not isinstance(says, str):
-                same = isinstance(mine, str) and says(mine) == theirs
+                made = says(mine) if isinstance(mine, str) else None
+                same = made is not None and made == theirs
             else:
                 same = re.fullmatch(says, _said(theirs)) is not None
             if same:
