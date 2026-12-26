@@ -305,36 +305,50 @@ async fn what_another_worker_prints_as_it_loads_the_flow_is_not_told_again() {
 #[tokio::test(flavor = "multi_thread")]
 async fn what_another_worker_prints_that_will_not_load_the_flow_is_told() {
     let says = "echo worker up; echo needs CUDA 12; echo worker up";
-    for is_gone in [true, false] {
+    let cut = "printf 'worker up\\nneeds CUDA 12'; exit 3";
+    let whole = ["needs CUDA 12", "worker up"].as_slice();
+    for (goes, heard) in [
+        (Some(format!("{says}; exit 3")), whole),
+        // It went in the middle of a line.
+        (Some(cut.to_owned()), &whole[..1]),
+        (None, whole),
+    ] {
         let mut bench = Bench::new(json!({}));
         let exec = bench.launch.flow.exec.as_mut().unwrap();
-        exec[2] = if is_gone {
-            format!("{says}; exit 3")
-        } else {
-            exec[2].replace("echo \"worker up\"", says)
+        exec[2] = match &goes {
+            Some(goes) => goes.clone(),
+            None => exec[2].replace("echo \"worker up\"", says),
         };
         bench.launch.admitted.printed = Some(["worker up".to_owned()].into());
         let running = bench.loads().await.unwrap();
-        let why = if is_gone {
-            running.run(bench.told.clone()).await.unwrap_err()
+        let (why, said) = if goes.is_some() {
+            let why = running.run(bench.told.clone()).await.unwrap_err();
+            (why, "with status 3")
         } else {
             let wire = Wire::default().answers("flow.params", |_| {
                 Err(ErrorKind::FlowDefinitionError.fault("it will not load"))
             });
             let ran = bench.drives(running, wire, |_| async { unreachable!() });
-            ran.await.unwrap_err()
-        };
-        let said = if is_gone {
-            "with status 3"
-        } else {
-            "will not load"
+            (ran.await.unwrap_err(), "will not load")
         };
         assert!(why.message.contains(said), "{why}");
         let printed = bench.told.all().into_iter();
         let printed = printed.filter(|one| one.0 == "printed").map(|one| one.1);
-        let printed: Vec<_> = printed.collect();
-        assert_eq!(printed, ["needs CUDA 12", "worker up"], "{is_gone}");
+        assert_eq!(printed.collect::<Vec<_>>(), heard, "{goes:?}");
     }
+}
+
+/// REQ-DAEMON-014: so is what the first worker its flow is asked in printed as it went.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_worker_printed_as_it_went_in_the_middle_of_a_line_is_there_to_be_told() {
+    let mut bench = Bench::new(json!({}));
+    let exec = bench.launch.flow.exec.as_mut().unwrap();
+    "printf 'one\\nneeds CUDA 12'; exit 3".clone_into(&mut exec[2]);
+    let printed = Arc::default();
+    let declaring = declaring(&bench);
+    let asked = declaring.stays(&bench.launch.flow, Map::new(), &printed);
+    assert!(asked.await.is_err());
+    assert_eq!(printed.takes(), ["one", "needs CUDA 12"]);
 }
 
 /// A program its flow left behind, which has the output of the worker open, keeps nothing of the

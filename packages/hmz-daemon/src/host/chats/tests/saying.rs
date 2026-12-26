@@ -47,6 +47,45 @@ async fn a_native_line_waits_for_a_turn_of_its_own() {
     assert_eq!(turn(&had, 1), ("/compact now".into(), true));
 }
 
+/// REQ-DAEMON-016: the same said before the chat's first conversation is open, which lists the
+/// commands: words said then go with the first message, and what the harness takes as no words does
+/// not.
+#[tokio::test]
+async fn a_native_line_said_before_there_is_a_conversation_is_a_turn_of_its_own() {
+    let had = Had::with(FakeAgent::new("Otter", []));
+    had.agent.lists(vec![
+        native(Sigil::Slash, "compact", How::Call),
+        native(Sigil::Slash, "login", How::Refuse),
+        native(Sigil::Bang, "", How::Pass),
+    ]);
+    had.agent.shuts(true);
+    let alice = had.client();
+    had.starts("hello").await;
+    for said in ["/compact now", "/login", "!ls", "/unheard of"] {
+        had.says(said).await.unwrap();
+    }
+    had.agent.shuts(false);
+    until("all is taken", || {
+        alice.last("waiting")["queued"] == json!([]) && had.host.status()["turn"] == "done"
+    })
+    .await;
+    let asked: Vec<_> = (0..had.agent.asked().len())
+        .map(|at| turn(&had, at))
+        .collect();
+    let all = [
+        ("hello\n\n/unheard of", false),
+        ("/compact now", true),
+        ("!ls", true),
+    ];
+    assert_eq!(asked, all.map(|one| (one.0.to_owned(), one.1)));
+    let told = |one: &Value| {
+        one["text"]
+            .as_str()
+            .is_some_and(|one| one.starts_with("/login is"))
+    };
+    assert!(alice.of("asked").iter().any(told));
+}
+
 /// REQ-DAEMON-016: a line that names a flow is refused, and what the chat prefers decides a name
 /// that is a skill of the harness's too.
 #[tokio::test]

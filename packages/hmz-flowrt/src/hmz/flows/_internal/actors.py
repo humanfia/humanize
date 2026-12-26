@@ -271,10 +271,13 @@ class AgentView:
         asked = checked_effort(effort, self.role)
         if asked is not None:
             said["effort"] = asked
+        # Whether an effort can be had comes first, and is the daemon's to say: with one asked
+        # for, so is what the prompt needs of the role.
+        ladder = asked not in (None, "", "auto")
         command = prompt.lstrip()
-        if _command(command, "/goal"):
+        if not ladder and _command(command, "/goal"):
             self._need(GoalCommandAgentMixin, "/goal")
-        if _command(command, "/loop"):
+        if not ladder and _command(command, "/loop"):
             self._need(LoopCommandAgentMixin, "/loop")
         if taken.busy:
             raise SessionError(f"{self.role}: a turn of this session is under way")
@@ -289,9 +292,6 @@ class AgentView:
             elif at is not None:
                 misplaced.append(at)
                 said[name] = _NOWHERE
-        # Whether an effort can be had comes first, and is the daemon's to say.
-        if misplaced and asked in (None, "auto"):
-            raise _misplaced(misplaced[0])
         if output_schema is not None:
             said["output_schema"] = schema_of(output_schema)
         if budget is not None:
@@ -335,7 +335,10 @@ class AgentView:
                     if misplaced and fault.kind == "NotFound":
                         raise _misplaced(misplaced[0]) from None
 
-                return await link.calls("agent.run", said, id=id_, refused=refused)
+                answer = await link.calls("agent.run", said, id=id_, refused=refused)
+                if misplaced:
+                    raise _misplaced(misplaced[0])
+                return answer
         finally:
             if opened is not None and before is not None:
                 # Not held for longer: the flow may hold the session itself in it.

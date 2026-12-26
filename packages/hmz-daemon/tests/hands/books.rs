@@ -50,7 +50,8 @@ fn all(at: &std::path::Path) -> Vec<Value> {
 
 impl Books {
     /// Those of one run, every client of which was told the same of it. An epic that is `attempt`
-    /// may have ended with nobody there, where its own record says that it has.
+    /// may have ended with nobody there, where one of them stopped it, or may have, and its own
+    /// record says that it was: any other is kept for whoever comes next to be told of.
     pub fn new(lane: &Lane, hands: &[Hand], run: &Value, slot: &str, attempt: &Value) -> Self {
         let fresh = lane.hand("last".into(), super::dice::Dice::new(1), slot);
         // Once the run is over a host all of whose clients go at once goes too, and who comes after
@@ -78,7 +79,10 @@ impl Books {
         assert_eq!(story.len() as u64, last - first + 1, "records are missing");
         let is_cut = story.last().unwrap()["type"] != "ended";
         if is_cut {
-            assert!(!attempt.is_null(), "nobody was told of the end");
+            let mut done = hands.iter().flat_map(|one| &one.done);
+            let is_stopped = done.any(|one| matches!(one, Done::Stopped));
+            let is_known = !attempt.is_null() && is_stopped;
+            assert!(is_known, "nobody was told of the end: {:?}", story.last());
             lane.is_over(attempt);
         }
         Self {

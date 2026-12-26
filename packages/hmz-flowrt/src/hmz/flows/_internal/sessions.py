@@ -68,6 +68,7 @@ class SessionView:
       busy: Whether a turn of it is under way.
       closed: Whether it is over.
       turns: How many turns have been asked of it.
+      counted: Whether each of those is known to have begun. The daemon knows it of every one.
       conversation: Whom it is with, for a session with an outworlder; None for an agent's.
     """
 
@@ -78,6 +79,7 @@ class SessionView:
         "busy",
         "closed",
         "conversation",
+        "counted",
         "handle",
         "kept",
         "parent",
@@ -98,6 +100,7 @@ class SessionView:
         self.busy = False
         self.closed = False
         self.turns = 0
+        self.counted = True
         self._forked_at = 0
 
     def __repr__(self) -> str:
@@ -120,6 +123,8 @@ class SessionView:
         # What a hook raised came of a turn, whatever class it is of.
         if fault.kind in _UNBEGUN and "raised" not in fault.data:
             self.turns -= 1
+        else:
+            self.counted = False
 
     def fresh(self) -> None:
         """Refuses a fork's first turn where what it forks has moved on.
@@ -133,7 +138,7 @@ class SessionView:
         role = self.agent.role
         if parent.closed:
             raise SessionError(f"{role}: the session it was forked from is over")
-        if parent.turns != self._forked_at:
+        if parent.counted and parent.turns != self._forked_at:
             raise SessionError(
                 f"{role}: the session it was forked from has taken a turn since; fork it "
                 "again to branch from where it is now"

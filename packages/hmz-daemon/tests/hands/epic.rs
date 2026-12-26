@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::Lane;
 use super::books::Books;
 use super::dice::Dice;
-use super::hand::{Answer, Done, Hand, is_late};
+use super::hand::{Answer, Hand, is_late};
 
 /// What a client may do.
 #[derive(Clone, Copy)]
@@ -153,9 +153,7 @@ impl Hand {
             Does::Status => known(self.asks("epic.status", json!({}))),
             Does::Stop => {
                 let method = self.dice.pick(&["epic.stop", "epic.stop", "epic.force"]);
-                let said = self.asks(method.unwrap(), json!({}));
-                self.done.extend(said.is_ok().then_some(Done::Stopped));
-                known(said);
+                known(self.stops(method.unwrap()));
             }
         }
     }
@@ -237,6 +235,7 @@ impl Lane {
             one.goes(steps, floods);
             behind.falls_behind(one);
         }
+        let mut stopped = Vec::new();
         let mut stops = unseen.then(|| self.hand(format!("{name}s"), dice.apart(), ""));
         thread::scope(|scope| {
             for one in &mut hands {
@@ -247,13 +246,15 @@ impl Lane {
                 thread::sleep(after);
                 if let Some(mut stops) = stops.take() {
                     // It may be over by itself, or be stopped already.
-                    let refused = stops.asks("epic.stop", json!({})).err();
+                    let refused = stops.stops("epic.stop").err();
+                    stopped.append(&mut stops.done);
                     assert!(refused.is_none_or(|why| is_late(why.0)));
                 }
                 // Longer than a host nobody is on stays, once its epic has ended.
                 self.restarts(Duration::from_secs(if unseen { 3 } else { 0 }));
             }
         });
+        hands[0].done.append(&mut stopped);
         self.stills(true);
         self.agrees(&mut hands, "");
         let ends = |one: &Hand| {
@@ -264,9 +265,7 @@ impl Lane {
             let last = dice.pick(&[0, 1]).unwrap();
             let method = dice.pick(&["epic.stop", "epic.force"]).unwrap();
             // It may have been stopped already, and be on its way.
-            if hands[last].asks(method, json!({})).is_ok() {
-                hands[last].done.push(Done::Stopped);
-            }
+            let _ = hands[last].stops(method);
         }
         self.stills(false);
         for one in &mut hands {

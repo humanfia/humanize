@@ -13,6 +13,7 @@ use tokio::time::Instant;
 
 use super::runs::{Run, Seat};
 use super::{By, Done, Host, No, State, members};
+use crate::chat::{Kind, resolve};
 use crate::desk::Machine;
 use crate::seam::Failure;
 use crate::seam::agent::AgentSession;
@@ -202,9 +203,32 @@ impl State {
         fewer
     }
 
+    /// Reads what was said to a chat again, which may have been said before its harness had listed
+    /// what it takes as no words: that is a turn of its own, and so is what it refuses, which that
+    /// turn is told why.
+    fn rereads(&mut self) {
+        let is_read =
+            |one: &Line| one.to.is_empty() && one.text.trim().starts_with(['/', '$', '!', '@']);
+        if !self.queue.iter().any(is_read) {
+            return;
+        }
+        let Some(chat) = self.going().and_then(|run| run.driven.chat()) else {
+            return;
+        };
+        let (natives, listed) = chat.natives();
+        for one in self.queue.iter_mut().filter(|one| is_read(one)) {
+            // One that names a flow was refused as it was said.
+            let read = resolve(one.text.trim(), &natives, &[], "native", listed);
+            if matches!(read.kind, Kind::Native(_) | Kind::Refused(_)) {
+                NATIVE.clone_into(&mut one.to);
+            }
+        }
+    }
+
     /// The next line to put into a turn: the oldest for each target whose agent has none it has
     /// yet to say it has, nor has been handed one this time round, and that is no waiting turn's.
     fn picks(&mut self, handed: &mut Vec<String>) -> Option<(String, Arc<dyn AgentSession>)> {
+        self.rereads();
         let run = self.going()?;
         let mut tried: Vec<&str> = Vec::new();
         let mut picked = None;
@@ -238,6 +262,13 @@ impl State {
         });
         self.snap_waiting();
         Some((id, session))
+    }
+
+    /// Whether a line a turn had nowhere to put yet is to be tried again: not where the turn has
+    /// refused it since, nor, where it waits no more, one that is then next.
+    fn is_due(&self, id: &str) -> bool {
+        let is_refused = |one: &Line| one.back && one.early == 0;
+        self.is_early(|one| one.id == id) || !self.queue.iter().any(is_refused)
     }
 
     /// Whether one of these waits for a turn that is going to have somewhere to put it.
@@ -432,6 +463,7 @@ impl State {
         if self.going().is_none() || self.current != Some(number) {
             return Some(Vec::new());
         }
+        self.rereads();
         let (agent, key) = whose;
         let wanted = |one: &Line| self.is_wanted(one, agent, key);
         let at = self.queue.iter().position(wanted);
@@ -511,7 +543,7 @@ impl Host {
         Ok(Map::new())
     }
 
-    pub(super) fn unsay(&self, by: &By, said: &Map<String, Value>) -> Done {
+    pub(super) fn unsay(self: &Arc<Self>, by: &By, said: &Map<String, Value>) -> Done {
         let mut state = lock(&self.state);
         if state.slot.starts_with("chat:") {
             return Err(No::new(TO_CHAT));
@@ -531,6 +563,11 @@ impl Host {
             record.extend(members(json!({"by": by.name, "client": by.client})));
             state.records("unsaid", Value::Object(record));
             state.snap_waiting();
+            drop(state);
+            if line.back {
+                // Those behind it have been tried in no turn that is going.
+                self.hands_over();
+            }
             return Ok(said);
         }
         let claimed =
@@ -562,8 +599,7 @@ impl Host {
                 if let Some(again) = again {
                     if !again.is_zero() {
                         tokio::time::sleep(again).await;
-                        // Its turn may have been heard and have refused it since.
-                        if !lock(&host.state).is_early(|one| one.id == id) {
+                        if !lock(&host.state).is_due(&id) {
                             return;
                         }
                     }

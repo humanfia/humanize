@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use hmz_wire::flow::{Hook, Moment};
 use hmz_wire::harness::{self, Kept, NativeCommand};
 use serde_json::{Map, Value};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 
 use super::agent::{
     AgentDriver, AgentSession, Answer, Opened, Opening, Rung, Said, TurnRequest, Watch,
@@ -80,6 +80,8 @@ struct Script {
     over: AtomicBool,
     /// The commands of the harness's own that each session lists.
     natives: Mutex<Vec<NativeCommand>>,
+    /// Whether no session of its opens yet.
+    shut: watch::Sender<bool>,
 }
 
 /// An agent whose turns are written ahead: past the last, each answers its prompt.
@@ -126,6 +128,11 @@ impl FakeAgent {
             capabilities: BTreeSet::new(),
             script: Arc::default(),
         })
+    }
+
+    /// Has sessions wait to be open, or lets them be.
+    pub fn shuts(&self, shut: bool) {
+        self.script.shut.send_replace(shut);
     }
 
     /// Has no session of its be kept from here on.
@@ -222,6 +229,8 @@ impl AgentDriver for FakeAgent {
     }
 
     async fn open(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
+        let mut shut = self.script.shut.subscribe();
+        let _ = shut.wait_for(|shut| !shut).await;
         let ident = {
             let mut opened = lock(&self.script.opened);
             let ident = format!("{}-{}", self.name, opened.len() + 1);
@@ -605,6 +614,10 @@ pub struct Heard {
     pub given: AtomicUsize,
     /// The kind of thing the next of which has it panic.
     pub panics: Mutex<Option<&'static str>>,
+    /// The kinds of token the CLI of each session opened counts.
+    pub counts: Mutex<Vec<Vec<String>>>,
+    /// What each turn that ended is told to have spent, by kind of token.
+    pub spent: Mutex<Vec<Value>>,
     /// What each session opened is.
     pub about: Mutex<Vec<Opened>>,
     /// The run whose environments are looked at as it says that it changed: their roles are its
@@ -635,6 +648,9 @@ impl Watch for Heard {
         if said.kind == "ends" {
             let folded = std::mem::take(&mut *lock(&self.folded));
             lock(&self.lines).splice(..0, folded);
+        }
+        if said.kind == "result" {
+            lock(&self.spent).push(Value::Object(said.spent.clone()));
         }
         self.hears(&said.kind, &said.text);
     }

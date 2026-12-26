@@ -339,6 +339,89 @@ async fn an_edit_of_a_file_its_driver_seems_to_write_is_seen_after_a_while() {
     }
 }
 
+/// REQ-DAEMON-038: what a driver said of its program as it was before a file of it was saved, which
+/// fell twice in a row in the time it was asked, is kept for a while only, whether or not it is
+/// edited again.
+#[tokio::test]
+async fn an_edit_as_a_driver_is_asked_again_is_seen_after_a_while() {
+    let root = tempfile::tempdir().unwrap();
+    let one = driver(root.path(), "{}");
+    let info = logs_info(&pool(None), &one).await;
+    tokio::time::pause();
+    let file = one.at.join("more.py");
+    std::fs::write(&file, "").unwrap();
+    let mut before = Written::default();
+    for (saved, holds) in [("#", false), ("##", true)] {
+        let of = files(&one.at);
+        std::fs::write(&file, saved).unwrap();
+        let answer = Answer::now(&one.at, of, Ok(info.clone()), &before);
+        assert_eq!(answer.holds(), holds, "{saved}");
+        tokio::time::advance(LATER).await;
+        assert!(!answer.holds(), "{saved}");
+        before = answer.written;
+    }
+    // One that nobody wrote anything of meanwhile is kept for as long as that is so.
+    let answer = Answer::now(&one.at, files(&one.at), Ok(info), &before);
+    tokio::time::advance(LATER * 2).await;
+    assert!(answer.holds());
+}
+
+/// REQ-DAEMON-038: a driver that keeps the last few logs of its own in its package, each called anew,
+/// is not asked at every look for the one it takes away as it starts.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_that_prunes_its_own_logs_as_it_starts_is_not_asked_for_ever() {
+    let root = tempfile::tempdir().unwrap();
+    let places = Places::under(root.path());
+    let at = places.harnessdrivers_dir().join("one");
+    let (logs, count) = (at.join("logs"), root.path().join("count"));
+    let (logs, count) = (logs.display(), count.display());
+    let prunes = format!(
+        "echo >> {count}; touch {logs}/2$(wc -l < {count}); rm {logs}/$(ls {logs} | head -n 1)"
+    );
+    starts(&at, &["more.py", "logs/11", "logs/12", "logs/13"], &prunes);
+    let logs = Reads::at(places, pool(None)).reading();
+    for _ in 0..6 {
+        assert!(logs.info("one").await.is_some());
+    }
+    assert_eq!(hellos(&at), 2);
+    std::fs::write(at.join("more.py"), "edited").unwrap();
+    for _ in 0..6 {
+        assert!(logs.info("one").await.is_some());
+    }
+    assert_eq!(hellos(&at), 3);
+}
+
+/// REQ-DAEMON-038: nor is one that takes one away at every call, once it did as it was asked several
+/// times in a row; what else is edited has it asked at once.
+#[tokio::test]
+async fn one_that_prunes_its_own_logs_at_every_call_is_not_asked_for_ever() {
+    let root = tempfile::tempdir().unwrap();
+    let one = driver(root.path(), "{}");
+    let info = logs_info(&pool(None), &one).await;
+    tokio::time::pause();
+    let log = |nth: usize| one.at.join(format!("{nth}.log"));
+    let more = one.at.join("more.py");
+    std::fs::write(&more, "").unwrap();
+    for nth in 0..4 {
+        std::fs::write(log(nth), "").unwrap();
+    }
+    let prunes = |nth: usize| {
+        std::fs::write(log(nth + 4), "").unwrap();
+        std::fs::remove_file(log(nth)).unwrap();
+    };
+    let mut before = Written::default();
+    for times in 1..5_usize {
+        let of = files(&one.at);
+        prunes(2 * times - 2);
+        let answer = Answer::now(&one.at, of, Ok(info.clone()), &before);
+        prunes(2 * times - 1);
+        assert_eq!(answer.holds(), times > 2, "{times}");
+        std::fs::write(&more, "#".repeat(times)).unwrap();
+        assert!(!answer.holds(), "{times}");
+        before = answer.written;
+    }
+}
+
 /// REQ-DAEMON-016: to drive an agent, what a package depends on is installed as it is looked at, and
 /// one that proves not to load then is passed over at once.
 #[tokio::test]

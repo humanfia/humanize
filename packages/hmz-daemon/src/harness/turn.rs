@@ -187,6 +187,11 @@ impl Flight {
         lock(&self.attempts).insert(turn_id.to_owned());
     }
 
+    /// The attempt going, or the last there was.
+    pub fn last(&self) -> String {
+        lock(&self.state).attempt.clone()
+    }
+
     /// Notes that one begins from nothing, which nothing was tried in.
     pub fn restarts(&self, conversation: &Seat) {
         lock(&self.tried).retain(|one| !std::ptr::eq(&raw const **one, conversation));
