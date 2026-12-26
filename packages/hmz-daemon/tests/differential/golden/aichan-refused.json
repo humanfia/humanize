@@ -1,0 +1,383 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "aichan.list",
+   "params": {},
+   "result": {
+    "conversations": []
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Name Ai-chan's nous: the ai_chan setting names none."
+   },
+   "method": "aichan.create",
+   "params": {
+    "scope": "daemon",
+    "task": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "An Ai-chan's scope is daemon, workspace or epic."
+   },
+   "method": "aichan.create",
+   "params": {
+    "scope": "nope",
+    "task": "hi"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "A workspace scope names its workspace."
+   },
+   "method": "aichan.create",
+   "params": {
+    "scope": "workspace",
+    "task": "hi"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Name Ai-chan's nous: the ai_chan setting names none."
+   },
+   "method": "aichan.create",
+   "params": {
+    "scope": "workspace",
+    "task": "hi",
+    "workspace": "nowhere"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "A epic scope names its workspace."
+   },
+   "method": "aichan.create",
+   "params": {
+    "scope": "epic",
+    "task": "hi"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Name Ai-chan's nous: the ai_chan setting names none."
+   },
+   "method": "aichan.create",
+   "params": {
+    "epic": "nope",
+    "scope": "epic",
+    "task": "hi",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "A daemon scope names no workspace and no epic."
+   },
+   "method": "aichan.create",
+   "params": {
+    "epic": "nope",
+    "scope": "daemon",
+    "task": "hi"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "An Ai-chan's preset is read-only or danger-full-access."
+   },
+   "method": "aichan.create",
+   "params": {
+    "preset": "root",
+    "scope": "daemon",
+    "task": "hi"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Say the workspace as a whole path, not nowhere."
+   },
+   "method": "aichan.create",
+   "params": {
+    "nous": "claude/claude-haiku-4-5",
+    "scope": "workspace",
+    "task": "hi",
+    "workspace": "nowhere"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no directory <root>/nowhere."
+   },
+   "method": "aichan.create",
+   "params": {
+    "nous": "claude/claude-haiku-4-5",
+    "scope": "workspace",
+    "task": "hi",
+    "workspace": "<root>/nowhere"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "An epic scope names its epic."
+   },
+   "method": "aichan.create",
+   "params": {
+    "nous": "claude/claude-haiku-4-5",
+    "scope": "epic",
+    "task": "hi",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no epic nope in <root>/project."
+   },
+   "method": "aichan.create",
+   "params": {
+    "epic": "nope",
+    "nous": "claude/claude-haiku-4-5",
+    "scope": "epic",
+    "task": "hi",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Tell Ai-chan something to start with."
+   },
+   "method": "aichan.create",
+   "params": {
+    "nous": "claude/claude-haiku-4-5",
+    "scope": "daemon",
+    "task": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Tell Ai-chan something to start with."
+   },
+   "method": "aichan.create",
+   "params": {
+    "nous": "claude/claude-haiku-4-5",
+    "scope": "daemon",
+    "task": " \n"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "nope/x is not a nous or an agent spec."
+   },
+   "method": "aichan.create",
+   "params": {
+    "nous": "nope/x",
+    "scope": "daemon",
+    "task": "hi"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "claude is not a nous or an agent spec."
+   },
+   "method": "aichan.create",
+   "params": {
+    "nous": "claude",
+    "scope": "daemon",
+    "task": "hi"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no Ai-chan #0."
+   },
+   "method": "aichan.rename",
+   "params": {
+    "id": 0,
+    "title": "x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no Ai-chan #0."
+   },
+   "method": "aichan.forget",
+   "params": {
+    "id": 0
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no Ai-chan #7."
+   },
+   "method": "aichan.rename",
+   "params": {
+    "id": 7,
+    "title": "x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no Ai-chan #7."
+   },
+   "method": "aichan.forget",
+   "params": {
+    "id": 7
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no Ai-chan #-1."
+   },
+   "method": "aichan.rename",
+   "params": {
+    "id": -1,
+    "title": "x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no Ai-chan #-1."
+   },
+   "method": "aichan.forget",
+   "params": {
+    "id": -1
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "aichan.rename takes id as integer."
+   },
+   "method": "aichan.rename",
+   "params": {
+    "id": "x",
+    "title": "x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "aichan.forget takes id as integer."
+   },
+   "method": "aichan.forget",
+   "params": {
+    "id": "x"
+   },
+   "session": "test"
+  },
+  {
+   "method": "aichan.list",
+   "params": {},
+   "result": {
+    "conversations": []
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "ai: is not a chat slot."
+   },
+   "method": "chat.start",
+   "params": {
+    "agent": "claude/x",
+    "slot": "ai:",
+    "task": "hi",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no Ai-chan conversation ai:<hex 2>."
+   },
+   "method": "epic.attach",
+   "params": {
+    "slot": "ai:<hex 2>",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "hosts.list",
+   "params": {},
+   "result": {
+    "held": []
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o664",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}
