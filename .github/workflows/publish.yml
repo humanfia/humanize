@@ -755,11 +755,29 @@ jobs:
             release.sha256
           if-no-files-found: error
 
-  # The package on PyPI, once every file of the release exists. The point of no return: PyPI takes a
-  # version's files once.
+  # The packages on PyPI, once every file of the release exists. The point of no return: PyPI takes
+  # a version's files once.
+  #
+  # One upload after another, each package after all it depends on and `hmz` last, so that whoever
+  # installs one while the run goes on, or after it failed half-way, finds what it needs. An upload
+  # is a job because pypi-publish does not support being run twice in one; within one it goes by
+  # file name, `hmz` first.
   publish:
-    name: publish to PyPI
+    name: publish to PyPI (${{ matrix.packages }})
     needs: [plan, assemble]
+    strategy:
+      max-parallel: 1
+      fail-fast: true
+      matrix:
+        include:
+          - packages: hmz-flowrt hmz-coganchor hmz-sdk hmz-tui hmz-web
+            after: ""
+          - packages: hmz-drivers hmz-cli
+            after: hmz-flowrt hmz-coganchor hmz-sdk hmz-tui hmz-web
+          - packages: hmz-daemon
+            after: hmz-flowrt hmz-coganchor hmz-sdk hmz-tui hmz-web hmz-drivers hmz-cli
+          - packages: hmz
+            after: hmz-flowrt hmz-coganchor hmz-sdk hmz-tui hmz-web hmz-drivers hmz-cli hmz-daemon
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
@@ -811,25 +829,54 @@ jobs:
             exit 1
           fi
 
+      # The uploads run in the order they are listed in; this is what holds them to it.
+      - name: What these packages need is there
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          AFTER: ${{ matrix.after }}
+        run: |
+          for pkg in $AFTER; do
+            want="$(grep -E "^[0-9a-f]+  ${pkg//-/_}-" assembled/dist.sha256 | sort)"
+            held="$(.github/scripts/release-line.sh pypi "$VERSION" "$pkg" | sort)"
+            if [[ "$held" != "$want" ]]; then
+              echo "::error::PyPI does not hold all of $pkg $VERSION yet, which goes before this upload."
+              exit 1
+            fi
+          done
+
+      - name: The files of this upload
+        env:
+          PACKAGES: ${{ matrix.packages }}
+        run: |
+          mkdir upload
+          for pkg in $PACKAGES; do
+            cp dist/"${pkg//-/_}"-* upload/
+          done
+
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
+          packages-dir: upload/
           attestations: true
           skip-existing: true
 
-      # Every file of this run, and only those, as PyPI lists them once its index has caught up.
+      # Every file of these packages, and only this run's, as PyPI lists them once its index has
+      # caught up.
       - name: PyPI holds this run's files
         env:
           VERSION: ${{ needs.plan.outputs.version }}
+          PACKAGES: ${{ matrix.packages }}
         run: |
-          want="$(sort assembled/dist.sha256)"
+          want="$(for pkg in $PACKAGES; do
+            grep -E "^[0-9a-f]+  ${pkg//-/_}-" assembled/dist.sha256
+          done | sort)"
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
             held="$(
-              for pkg in hmz hmz-flowrt hmz-coganchor hmz-drivers hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web; do
+              for pkg in $PACKAGES; do
                 .github/scripts/release-line.sh pypi "$VERSION" "$pkg"
               done | sed '/^$/d' | sort
             )"
             if [[ "$held" == "$want" ]]; then
-              echo "PyPI holds exactly this run's files of $VERSION."
+              echo "PyPI holds exactly this run's files of $PACKAGES $VERSION."
               exit 0
             fi
             echo "Attempt $attempt: PyPI lists other files of $VERSION than this run's; looking again in 30 s."

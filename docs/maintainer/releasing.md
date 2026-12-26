@@ -53,8 +53,10 @@ Bug Fixes, Performance, Reverts) with a full changelog link.
    all of it exists.
 5. **publish to PyPI** (environment `pypi`): every file PyPI already holds of the version must be
    one of this run's, byte for byte; then the missing ones are uploaded by trusted publishing, with
-   attestations, and the run checks that PyPI holds exactly this run's files. From here on the
-   version is out.
+   attestations, and the run checks that PyPI holds exactly this run's files. It is one job after
+   another, each package after all it depends on: `hmz-flowrt`, `hmz-coganchor`, `hmz-sdk`,
+   `hmz-tui` and `hmz-web`; then `hmz-drivers` and `hmz-cli`; then `hmz-daemon`; and last `hmz`.
+   From here on the version is out.
 6. **publish the release** (environment `release`, authenticated as the `humanfia-release` GitHub App): a draft release holding exactly this run's files, each checked by its
    sha256; the annotated tag `vX.Y.Z` on the commit, its message its name; and, last, the release
    out of draft. A version with a `-` is a pre-release and never the latest release; a stable
@@ -173,7 +175,7 @@ left, so a rerun goes on from there; never dispatch the version again once PyPI 
 | --- | --- |
 | `plan` | nothing was built, and the log says why. A version other than `X.Y.0-beta.N` or `X.Y.Z`, or dispatched off `release/X.Y`: dispatch it right. A version already tagged or on PyPI is out: release the next one |
 | `suite` or a build | nothing is out: fix it on `main`, bring the fix onto `release/X.Y`, and dispatch again |
-| `publish to PyPI` | PyPI holds files of the version this run did not build: find out why before anything else. Otherwise rerun it; it uploads only what is missing. `invalid-publisher`: PyPI's trusted publisher must name owner `humanfia`, repository `humanize`, workflow `publish.yml`, environment `pypi`. Each of the nine packages has a publisher of its own there; a package new to PyPI needs a pending one before its first release |
+| `publish to PyPI` | PyPI holds files of the version this run did not build: find out why before anything else. Otherwise rerun it; it uploads only what is missing, and `hmz` only once all the others are there. `invalid-publisher`: PyPI's trusted publisher must name owner `humanfia`, repository `humanize`, workflow `publish.yml`, environment `pypi`. Each of the nine packages has a publisher of its own there; a package new to PyPI needs a pending one before its first release |
 | `publish the release` | PyPI has the version: rerun it, never dispatch again. A draft or a tag that is not this run's, or a published release that differs stops it: find out who made it before anything else |
 
 GitHub reruns a run for 30 days. A version that reached PyPI but whose run could not be finished

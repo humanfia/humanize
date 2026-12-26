@@ -20,11 +20,22 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 
-#: Every distribution of the repository, as PyPI names it.
-PACKAGES = {
-    tomllib.loads(one.read_text())["project"]["name"]
+_PROJECTS = [
+    tomllib.loads(one.read_text())["project"]
     for one in (ROOT / "packages").glob("*/pyproject.toml")
+]
+
+#: Every distribution of the repository, as PyPI names it, and those of them it depends on.
+NEEDS: dict[str, set[str]] = {
+    project["name"]: {
+        need
+        for line in project.get("dependencies", [])
+        if (need := re.split(r"[^\w-]", line)[0]).startswith("hmz")
+    }
+    for project in _PROJECTS
 }
+
+PACKAGES = set(NEEDS)
 
 VERSION, PEP440 = "1.2.0-beta.3", "1.2.0b3"
 
@@ -75,12 +86,31 @@ def _named(script: str) -> set[str]:
     return set(named.split())
 
 
-@pytest.mark.parametrize(
-    "step",
-    ["The branch still, and what PyPI holds already", "PyPI holds this run's files"],
-)
-def test_every_package_is_looked_for_on_pypi(step: str) -> None:
-    assert _named(_script("publish", step)) == PACKAGES
+def _uploads() -> list[dict[str, str]]:
+    """The uploads to PyPI, in their order."""
+    return cast(
+        "list[dict[str, str]]", _jobs()["publish"]["strategy"]["matrix"]["include"]
+    )
+
+
+def test_every_package_is_looked_for_on_pypi() -> None:
+    script = _script("publish", "The branch still, and what PyPI holds already")
+    assert _named(script) == PACKAGES
+
+
+def test_every_package_is_uploaded_once_and_after_what_it_depends_on() -> None:
+    strategy = _jobs()["publish"]["strategy"]
+    assert (strategy["max-parallel"], strategy["fail-fast"]) == (1, True)
+    there: list[str] = []
+    for upload in _uploads():
+        # What an upload waits for is all that went before it.
+        assert sorted(upload["after"].split()) == sorted(there)
+        packages = upload["packages"].split()
+        for package in packages:
+            assert NEEDS[package] <= set(there), package
+        there += packages
+    assert sorted(there) == sorted(PACKAGES)
+    assert _uploads()[-1]["packages"] == "hmz"
 
 
 def test_every_package_is_built_and_pinned_to_the_release() -> None:
@@ -147,3 +177,84 @@ class TestTheFilesOfARelease:
     ) -> None:
         missing = f"hmz-daemon-{VERSION}-linux-aarch64.tar.gz"
         assert _checked(tmp_path, DISTRIBUTIONS, ASSETS - {missing}).returncode == 1
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="the steps run on Linux, with GNU's tools"
+)
+class TestAnUpload:
+    def _run(
+        self, tmp_path: Path, step: str, upload: dict[str, str], held: set[str]
+    ) -> subprocess.CompletedProcess[str]:
+        """A step of an upload, run where PyPI holds these files."""
+        for name in ("dist", "assembled", "pypi", ".github/scripts"):
+            (tmp_path / name).mkdir(parents=True, exist_ok=True)
+        for name in DISTRIBUTIONS:
+            (tmp_path / "dist" / name).write_text(name)
+        listed = {name: f"{'0' * 64}  {name}\n" for name in DISTRIBUTIONS}
+        (tmp_path / "assembled/dist.sha256").write_text(
+            "".join(listed[name] for name in sorted(DISTRIBUTIONS))
+        )
+        for package in PACKAGES:
+            stem = package.replace("-", "_") + "-"
+            (tmp_path / "pypi" / package).write_text(
+                "".join(listed[name] for name in sorted(held) if name.startswith(stem))
+            )
+        asked = tmp_path / ".github/scripts/release-line.sh"
+        asked.write_text('#!/bin/sh\ncat "pypi/$3"\n')
+        asked.chmod(0o755)
+        sleep = tmp_path / "bin/sleep"
+        sleep.parent.mkdir(exist_ok=True)
+        sleep.write_text("#!/bin/sh\n")
+        sleep.chmod(0o755)
+        return subprocess.run(
+            ["bash", "-eo", "pipefail", "-c", _script("publish", step)],
+            cwd=tmp_path,
+            env={
+                **os.environ,
+                "PATH": f"{sleep.parent}:{os.environ['PATH']}",
+                "VERSION": VERSION,
+                "PACKAGES": upload["packages"],
+                "AFTER": upload["after"],
+            },
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+
+    @staticmethod
+    def _files(packages: str) -> set[str]:
+        stems = tuple(f"{one.replace('-', '_')}-" for one in packages.split())
+        return {name for name in DISTRIBUTIONS if name.startswith(stems)}
+
+    @pytest.mark.parametrize("upload", _uploads(), ids=lambda one: one["packages"])
+    def test_it_holds_the_files_of_its_packages_and_no_others(
+        self, tmp_path: Path, upload: dict[str, str]
+    ) -> None:
+        done = self._run(tmp_path, "The files of this upload", upload, set())
+        assert done.returncode == 0, done.stdout + done.stderr
+        sent = {one.name for one in (tmp_path / "upload").iterdir()}
+        assert sent == self._files(upload["packages"])
+
+    @pytest.mark.parametrize("upload", _uploads(), ids=lambda one: one["packages"])
+    def test_it_starts_only_where_pypi_holds_all_that_goes_before(
+        self, tmp_path: Path, upload: dict[str, str]
+    ) -> None:
+        step, before = "What these packages need is there", self._files(upload["after"])
+        done = self._run(tmp_path, step, upload, before)
+        assert done.returncode == 0, done.stdout + done.stderr
+        for missing in sorted(before):
+            done = self._run(tmp_path, step, upload, before - {missing})
+            assert done.returncode == 1, missing
+            assert "::error::" in done.stdout
+
+    @pytest.mark.parametrize("upload", _uploads(), ids=lambda one: one["packages"])
+    def test_it_ends_only_when_pypi_holds_all_its_files(
+        self, tmp_path: Path, upload: dict[str, str]
+    ) -> None:
+        step, own = "PyPI holds this run's files", self._files(upload["packages"])
+        done = self._run(tmp_path, step, upload, own)
+        assert done.returncode == 0, done.stdout + done.stderr
+        done = self._run(tmp_path, step, upload, own - {min(own)})
+        assert done.returncode == 1
