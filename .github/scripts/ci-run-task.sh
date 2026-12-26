@@ -29,10 +29,11 @@ pytest_workers() {
 # controller) never causes in-place `cp` to fail with ETXTBSY ("Text file busy").
 restore_musl_debug_bins() {
   local stash="${RUNNER_TEMP:-/tmp}/musl-debug-bins"
-  if [[ "$(uname -s)" == Linux && -x "$stash/coganchor" && -x "$stash/hmz-connector" ]]; then
+  if [[ "$(uname -s)" == Linux && -x "$stash/coganchor" && -x "$stash/hmz-connector" \
+    && -x "$stash/hmz-daemon" ]]; then
     mkdir -p target/debug
     local bin tmp
-    for bin in coganchor hmz-connector; do
+    for bin in coganchor hmz-connector hmz-daemon; do
       tmp="$(mktemp "target/debug/.${bin}.XXXXXX")"
       install -m 0755 "$stash/$bin" "$tmp"
       mv -f "$tmp" "target/debug/$bin"
@@ -263,7 +264,8 @@ task_pkg_drivers() {
 
 task_topic() {
   local suite="$1"
-  test -x target/debug/coganchor && test -x target/debug/hmz-connector
+  test -x target/debug/coganchor && test -x target/debug/hmz-connector \
+    && test -x target/debug/hmz-daemon
   ensure_linux_userns_open
   if ! compgen -G "tests/integration/test_${suite}_*.py" >/dev/null; then
     echo "::notice::topic $suite has no tests yet"

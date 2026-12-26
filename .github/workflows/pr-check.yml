@@ -72,6 +72,7 @@ jobs:
               - tests/support/homes.py
               - tests/support/integration.py
               - tests/support/flows/**
+              - tests/support/daemons.py
             kernel: &kernel
               - packages/hmz-daemon/src/**
               - packages/hmz-drivers/src/hmz/drivers/**
@@ -80,6 +81,22 @@ jobs:
               - packages/hmz-coganchor/src/hmz/coganchor/**
               - packages/hmz-coganchor/src/hmz/harnessdrivers/**
               - packages/hmz-drivers/src/hmz/harnessdrivers/**
+            # What every topic runs whatever it is about: the daemon, and what the tests start
+            # it, stand in for its agents and read its files with.
+            blackbox: &blackbox
+              - *shared
+              - *kernel
+              - packages/hmz-wire/**
+              - packages/hmz-connector/**
+              - Cargo.toml
+              - Cargo.lock
+              - tests/support/chatting.py
+              - tests/support/doubles_core.py
+              - tests/support/doubles_daemon.py
+              - tests/support/due.tsv
+              - tests/support/kept.py
+              - tests/support/records.py
+              - tests/support/unfenced.py
             unit: &unit
               - *shared
               - tests/support/unit.py
@@ -150,13 +167,41 @@ jobs:
               - tests/support/doubles_anchor.py
               - tests/e2e/harnessdrivers/**
               - docs/builder/harness-drivers.md
+            integration-agents:
+              - *blackbox
+              - packages/hmz-cli/src/hmz/cli/**
+              - packages/hmz-sdk-python/src/hmz/sdk/**
+              - tests/integration/*_agents*.py
+              - tests/support/doubles_agents.py
+            integration-daemon:
+              - *blackbox
+              - packages/hmz*/src/hmz/**
+              - protocol/daemon/openrpc.json
+              - protocol/daemon/schemas/epic-record.schema.json
+              - tests/integration/*_daemon*.py
+              - tests/support/doubles_ssh.py
+            integration-tui:
+              - *blackbox
+              - packages/hmz-cli/src/hmz/cli/**
+              - packages/hmz-sdk-python/src/hmz/sdk/**
+              - packages/hmz-tui/src/hmz/tui/**
+              - packages/hmz-web/src/hmz/web/static/presets.js
+              - protocol/daemon/openrpc.json
+              - tests/integration/*_tui*.py
+              - tests/support/doubles_ssh.py
+              - tests/support/doubles_tui.py
+              - tests/support/held.py
+            integration-reach:
+              - *blackbox
+              - packages/hmz-cli/src/hmz/cli/**
+              - packages/hmz-sdk-python/src/hmz/sdk/**
+              - protocol/daemon/openrpc.json
+              - tests/integration/*_reach*.py
+              - tests/support/doubles_ssh.py
             integration-core:
-              - *shared
+              - *blackbox
               - packages/hmz*/src/hmz/**
               - packages/hmz-sdk-javascript/**
-              - tests/support/fakes.py
-              - tests/support/doubles_core.py
-              - tests/support/doubles_daemon.py
               - tests/integration/*_core*.py
               - protocol/cli/**
               - protocol/daemon/schemas/settings.schema.json
@@ -188,24 +233,19 @@ jobs:
               - .github/scripts/ci-run-task.sh
               - .github/scripts/full-check-analyze.py
             integration-anchor:
-              - *shared
+              - *blackbox
               - packages/hmz*/src/hmz/**
               - packages/hmz-coganchor/**
-              - Cargo.toml
-              - Cargo.lock
               - tests/integration/*_anchor*.py
               - protocol/daemon/openrpc.json
               - tests/support/doubles_anchor.py
-              - tests/support/doubles_core.py
             integration-web:
-              - *shared
+              - *blackbox
               - packages/hmz*/src/hmz/**
               - packages/hmz-sdk-javascript/**
               - tests/integration/*_web*.py
               - protocol/daemon/openrpc.json
               - protocol/web/**
-              - tests/support/doubles_core.py
-              - tests/support/doubles_daemon.py
               - tests/support/doubles_ssh.py
               - tests/support/doubles_web.py
             js-hmz-web:
@@ -283,8 +323,12 @@ jobs:
               - hmz-drivers
             topics:
               - core
+              - daemon
+              - tui
               - web
               - anchor
+              - agents
+              - reach
         run: |
           set -euo pipefail
           here=.github/workflows/pr-check.yml
@@ -420,7 +464,8 @@ jobs:
           path: |
             target/debug/coganchor
             target/debug/hmz-connector
-          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**') }}
+            target/debug/hmz-daemon
+          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/src/**', 'packages/hmz-wire/Cargo.toml', 'packages/hmz-wire/src/**', 'protocol/*/openrpc.json') }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ steps.plan.outputs.debug_bins == 'true' && steps.coganchor-built.outputs.cache-hit != 'true' }}
@@ -505,7 +550,8 @@ jobs:
           path: |
             target/debug/coganchor
             target/debug/hmz-connector
-          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**') }}
+            target/debug/hmz-daemon
+          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/src/**', 'packages/hmz-wire/Cargo.toml', 'packages/hmz-wire/src/**', 'protocol/*/openrpc.json') }}
 
       - name: Build static musl debug binaries (fallback)
         if: ${{ matrix.needs_debug_bins && steps.coganchor-built.outputs.cache-hit != 'true' }}
@@ -517,6 +563,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/musl-debug-bins"
           cp target/debug/coganchor "$RUNNER_TEMP/musl-debug-bins/coganchor"
           cp target/debug/hmz-connector "$RUNNER_TEMP/musl-debug-bins/hmz-connector"
+          cp target/debug/hmz-daemon "$RUNNER_TEMP/musl-debug-bins/hmz-daemon"
 
       - name: Install bubblewrap and account shells
         if: ${{ matrix.needs_bwrap }}
