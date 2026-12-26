@@ -15,19 +15,20 @@
   - `hook`, a moment put to the owner, or `tool`, a call of a tool: what it answers is said as text;
   - `after`, a moment put to the owner once the turn is over, or `closing`, one put to it while the
     session is being closed;
-  - `wait`, for a word put into the turn, which it `took`, or `deaf`, for as long, the turn taking
+  - `wait`, for a word put into the turn, which it `took`, with the `notices` it gives where it is
+    cut off instead, or `deaf`, for as long, the turn taking
     none from its beginning;
   - `stuck`, for ever, whatever cuts the turn off;
   - `fail`, a kind, with its `why` and the `data` it is said with;
   - `die`; and `answer`, with `cut`, `model` and `effort`.
 
 No session is opened while there is a file `held` beside this one. It leaves a file `ended` there
-once its input has ended.
+once its input has ended, and goes on until no file `lingers` is there.
 
-Where its manifest names no mixin that forks, it copies no conversation: none is forked, and one
-carried on is gone on with itself, unless it is had here already.
+Where its manifest names no mixin that forks, no conversation is forked or carried on, and none is
+carried on while there is a file `sole` beside this one; where its manifest says that it works in
+no environment, it runs nowhere it is asked to.
 
-The kinds of token it counts are those a file `kinds.json` beside this one lists, or not said.
 Its efforts are those a file `efforts.json` beside this one lists, or four of its own.
 
 An agent at the model `refused` cannot be configured, and one at the effort `odd` neither. One at
@@ -185,9 +186,11 @@ def does(session_id: str, turn_id: str, script: str, words: queue.Queue) -> dict
             case {"tool": call}:
                 answer = ask("tool.invoke", **whose, call=call)
                 says("text", json.dumps(answer, sort_keys=True))
-            case {"wait": _} | {"deaf": _}:
+            case {"wait": _, **more} | {"deaf": _, **more}:
                 word = words.get()
                 if word is None:
+                    for one in more.get("notices", []):
+                        says("notice", one)
                     text = "\n".join(said)
                     raise RefusedError(
                         "Cancelled", "The turn was interrupted.", said=text
@@ -263,17 +266,24 @@ def described() -> dict:
         "efforts": efforts,
     }
     none = ("models", "accounts", "mirror", "adoption", "tally", "install")
-    told = {**dict.fromkeys(none), "profile": profile, "traces": False, "skills": False}
-    kinds = Path(__file__).with_name("kinds.json")
-    if kinds.exists():
-        said = [[one, one] for one in json.loads(kinds.read_text())]
-        told["tally"] = {"kinds": said, "everywhere": False}
-    return told
+    return {**dict.fromkeys(none), "profile": profile, "traces": False, "skills": False}
+
+
+def driver() -> dict:
+    return tomllib.loads(Path(__file__).with_name("hmz.toml").read_text())["driver"]
 
 
 def forks() -> bool:
-    manifest = tomllib.loads(Path(__file__).with_name("hmz.toml").read_text())
-    return bool({"fork", "fork-in-place"} & {*manifest["driver"]["agent-mixins"]})
+    return bool({"fork", "fork-in-place"} & {*driver()["agent-mixins"]})
+
+
+def placed(params: dict) -> str:
+    """Where a session works, where its harness can run as it is asked to."""
+    placement = params["placement"]
+    asked = placement.get("harness") or {"kind": "auto"}
+    if asked["kind"] != "auto" and not driver().get("environment", True):
+        raise RefusedError("UnsupportedOperation", "It starts no program of its own.")
+    return placement["workdir"]
 
 
 def opened(params: dict) -> None:
@@ -287,19 +297,16 @@ def opened(params: dict) -> None:
         )
         raise RefusedError("HarnessSandboxed", f"{whole}: cannot put the fence up here")
     of, carried = params.get("fork_of"), params.get("carry_on")
-    had = {one.get("conversation") for one in sessions.values()}
-    if not forks() and (of is not None or (carried and carried["id"] in had)):
+    sole = carried and Path(__file__).with_name("sole").exists()
+    if sole or (not forks() and (of or carried)):
         why = f"{params['agent']['harness']} cannot fork a session"
         raise RefusedError("UnsupportedOperation", why)
     if of is not None and not sessions.get(of, {}).get("turns"):
         raise RefusedError("SessionError", "It has taken no turn.")
-    at = params["placement"]["workdir"]
+    at = placed(params)
     if params["session_id"] in given_up:
         raise RefusedError("Cancelled", "It was closed as it was opened.")
-    session = {"agent": params["agent"], "turns": 0, "at": at}
-    if carried and not forks():
-        session["conversation"] = carried["id"]
-    sessions[params["session_id"]] = session
+    sessions[params["session_id"]] = {"agent": params["agent"], "turns": 0, "at": at}
 
 
 def serve(number: object, method: str, params: dict) -> dict:
@@ -316,15 +323,14 @@ def serve(number: object, method: str, params: dict) -> dict:
             kept = {"harness": sessions[session]["agent"]["harness"], "at": at}
             return {**kept, "id": f"kept-{session[:8]}"}
         case "session.move":
-            session, at = sessions[params["session_id"]], params["placement"]["workdir"]
+            session, at = sessions[params["session_id"]], placed(params)
             if at.endswith("/nowhere"):
                 raise RefusedError("UnsupportedOperation", "It cannot be moved there.")
             renamed, session["at"] = bool(session["turns"]) and at != session["at"], at
             session["unnamed"] = renamed
-            if renamed:
-                session.pop("conversation", None)
             return {"renamed": renamed}
         case "driver.hello":
+            Path(__file__).with_name("pid").write_text(str(os.getpid()))
             return {"protocol": "1"}
         case "driver.prepare":
             return {}
@@ -379,7 +385,6 @@ def start(number: object, params: dict) -> dict:
         if session["turns"] == 1 or session.pop("unnamed", False):
             moved = f"-{session['turns']}" if session["turns"] > 1 else ""
             conversation = f"conversation-{params['session_id'][:8]}{moved}"
-            conversation = session.setdefault("conversation", conversation)
             holder = {"kind": "none", "limitations": []}
             named = {"conversation": conversation, "holder": holder}
             ask("session.record", session_id=params["session_id"], **named)
@@ -450,6 +455,8 @@ def main() -> None:
             threading.Thread(target=answers, args=given, daemon=True).start()
     with contextlib.suppress(OSError):
         Path(__file__).with_name("ended").touch()
+        while Path(__file__).with_name("lingers").exists():
+            time.sleep(0.005)
 
 
 if __name__ == "__main__":

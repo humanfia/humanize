@@ -453,6 +453,14 @@ fn a_bundle_is_made_whole_or_not_at_all() {
         said
     };
     assert!(carried("1/sessions/a-1/1.jsonl") == long, "cut short");
+    use std::os::unix::fs::PermissionsExt;
+    let mode = fs::metadata(&archive).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600, "whoever made it alone reads it");
+    let none = at.with_file_name("none");
+    fs::create_dir(&none).unwrap();
+    let why = laid_out(&with, &none, &out.path().join("none")).unwrap_err();
+    assert!(why.to_string().ends_with("is not a run"), "{why}");
+    fs::remove_dir(out.path().join("none")).unwrap();
     fs::write(at.join(JOURNAL), "no record\n").unwrap();
     assert!(bundle(&with, &at, out.path(), false).is_err());
     assert!(carried("1/epic.jsonl").contains("ralph"));

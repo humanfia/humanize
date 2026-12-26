@@ -94,7 +94,7 @@ impl Driving {
         let opening = Opening::default();
         let process = Process::start(plugin, Arc::new(Owning(opening.clone())));
         let driving = Self {
-            process: process.map_err(unavailable)?,
+            process: process.map_err(|one| unavailable(one.why))?,
             opening,
             info: tokio::sync::OnceCell::new(),
         };

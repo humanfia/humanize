@@ -345,7 +345,6 @@ impl Meter {
         for (model, tokens) in &attempt.models {
             let all = count(tokens.kinds.values().sum());
             said.tokens.insert(model.clone(), all);
-            // By kind each is a float, whole or not, as it is of the CLI's own count.
             for (kind, some) in &tokens.kinds {
                 *spent.entry(kind).or_default() += some;
             }

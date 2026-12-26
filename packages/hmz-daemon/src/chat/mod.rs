@@ -7,14 +7,17 @@ mod doubles;
 pub mod figures;
 #[cfg(test)]
 mod golden;
+mod holding;
 mod keeping;
 mod lines;
+mod losing;
 mod placing;
 pub mod rows;
 pub mod shelf;
 mod shell;
 mod shifting;
 mod talk;
+mod telling;
 mod titling;
 mod turns;
 

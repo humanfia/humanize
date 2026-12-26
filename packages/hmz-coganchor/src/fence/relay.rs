@@ -60,6 +60,10 @@ const PATIENCE: Duration = Duration::from_secs(30);
 /// takes any time, or a process the program left behind that still holds its connection.
 const PARTING: Duration = Duration::from_secs(1);
 
+/// The same where this process was told to stop before the program had ended: what the program
+/// said to that is passed on to whoever reads it, and nobody else is waited for.
+const HURRIED: Duration = Duration::from_millis(250);
+
 /// How often a wait for the last words looks whether it is to stop: a signal handler can wake
 /// no waiting thread.
 const LOOKED: Duration = Duration::from_millis(20);
@@ -308,10 +312,12 @@ impl Bridge {
 
 /// Ends the bridges of a program that has ended, in a process that ends with it: no connection
 /// is taken any more, and what the program had answered on those it had is passed on first, for
-/// no longer than [`PARTING`], nor once this process is told to stop
+/// no longer than [`PARTING`], or [`HURRIED`] where this process was told to stop while the
+/// program ran ([`asked`](crate::fence::wrap::asked)), nor once it is told to stop now
 /// ([`stopped`](crate::fence::wrap::stopped)).
 pub fn part(bridges: Vec<Bridge>) {
-    let until = Instant::now() + PARTING;
+    let hurried = crate::fence::wrap::asked();
+    let until = Instant::now() + if hurried { HURRIED } else { PARTING };
     for one in stop(bridges) {
         one.passed(until, crate::fence::wrap::stopped);
     }

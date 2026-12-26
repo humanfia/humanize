@@ -1,0 +1,519 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.list",
+   "params": {},
+   "result": {
+    "counts": {
+     "stopped": 1
+    },
+    "flows": [
+     "@local/works:works"
+    ],
+    "limit": 50,
+    "offset": 0,
+    "runs": [
+     {
+      "agents": [
+       {
+        "name": "Otter1",
+        "role": "worker",
+        "runs": "claude/claude-haiku-4-5:auto"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "<time>",
+      "error": "",
+      "flow": "@local/works:works",
+      "folderless": false,
+      "held": false,
+      "how": "stopped",
+      "kind": "flow",
+      "name": "<stamp 1>",
+      "resumable": false,
+      "sessions": 0,
+      "slot": "",
+      "spent": {
+       "cost": 0.0,
+       "money": "$0.00",
+       "output_tokens": 0,
+       "seconds": "<float>",
+       "tokens": "0",
+       "worked": "<lasting>"
+      },
+      "task": "hi",
+      "workspace": "<root>/project"
+     }
+    ],
+    "total": 1,
+    "unreadable": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "counts": {
+     "stopped": 1
+    },
+    "flows": [
+     "@local/works:works"
+    ],
+    "limit": 50,
+    "offset": 0,
+    "runs": [
+     {
+      "agents": [
+       {
+        "name": "Otter1",
+        "role": "worker",
+        "runs": "claude/claude-haiku-4-5:auto"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "<time>",
+      "error": "",
+      "flow": "@local/works:works",
+      "folderless": false,
+      "held": false,
+      "how": "stopped",
+      "kind": "flow",
+      "name": "<stamp 1>",
+      "resumable": false,
+      "sessions": 0,
+      "slot": "",
+      "spent": {
+       "cost": 0.0,
+       "money": "$0.00",
+       "output_tokens": 0,
+       "seconds": "<float>",
+       "tokens": "0",
+       "worked": "<lasting>"
+      },
+      "task": "hi",
+      "workspace": "<root>/project"
+     }
+    ],
+    "total": 1,
+    "unreadable": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.list",
+   "params": {
+    "status": "done"
+   },
+   "result": {
+    "counts": {
+     "stopped": 1
+    },
+    "flows": [
+     "@local/works:works"
+    ],
+    "limit": 50,
+    "offset": 0,
+    "runs": [],
+    "total": 0,
+    "unreadable": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "auto",
+      "model": "claude-haiku-4-5",
+      "name": "Otter1",
+      "provider": "",
+      "role": "worker",
+      "runs": "claude/claude-haiku-4-5:auto"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 1>",
+    "backed": {},
+    "backup": [],
+    "barred": "",
+    "began": "<time>",
+    "budget": {
+     "cost": null,
+     "duration": "<float>",
+     "graceful": true,
+     "output_tokens": null
+    },
+    "calls": [],
+    "ended": "<time>",
+    "envs": [],
+    "error": "",
+    "flow": "@local/works:works",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "stopped",
+    "kind": "flow",
+    "line": [
+     "<stamp 1>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 1>",
+    "params": {
+     "how": "waits"
+    },
+    "picked_up": "",
+    "picks_up": false,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "works:works",
+    "resumable": false,
+    "sessions": [],
+    "slot": "",
+    "spent": {
+     "cost": 0.0,
+     "money": "$0.00",
+     "output_tokens": 0,
+     "seconds": "<float>",
+     "tokens": "0",
+     "worked": "<lasting>"
+    },
+    "spent_before": 0.0,
+    "state": {},
+    "task": "hi",
+    "unread": "",
+    "used": [],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.artifacts",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "result": {
+    "artifacts": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.bundle",
+   "params": {
+    "artifacts": true,
+    "name": "<stamp 1>"
+   },
+   "result": {
+    "filename": "<stamp 1>.hmzepic",
+    "handle": "<handle 1>",
+    "manifest": {
+     "agents": [
+      {
+       "agent": "worker",
+       "backend": "claude",
+       "effort": "auto",
+       "model": "claude-haiku-4-5",
+       "name": "Otter1",
+       "provider": "",
+       "runs": "claude/claude-haiku-4-5:auto"
+      }
+     ],
+     "artifacts": {
+      "carried": [],
+      "omitted": [],
+      "records": []
+     },
+     "backends": {
+      "claude": {
+       "command": "claude",
+       "executable": "<root>/bin/claude",
+       "logs": true,
+       "sha256": "<hex 2>",
+       "version": "2.1.0 (Claude Code)"
+      }
+     },
+     "called": [],
+     "envs": [],
+     "epic": "<stamp 1>",
+     "held": [
+      "epic.jsonl",
+      "manifest.json"
+     ],
+     "humanize": "0.0.0",
+     "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+     "made": "<time>",
+     "python": "<version>",
+     "redacted": [
+      "every account's own variables, by value, less what the run says it ran",
+      "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+      "whatever is signed into a URL, as a user, a password or a query",
+      "anything a log named as a token, a secret, a key or a password"
+     ],
+     "run": {
+      "began": "<time>",
+      "ended": "<time>",
+      "flow": "@local/works:works",
+      "how": "stopped",
+      "resumable": false,
+      "task": "hi"
+     },
+     "sessions": [],
+     "used": [],
+     "workspace": {
+      "at": "<root>/project",
+      "head": ""
+     }
+    },
+    "size": "int",
+    "type": "application/vnd.hmz.epic+gzip"
+   },
+   "session": "test"
+  },
+  {
+   "case": "the bundle of <stamp 1>",
+   "found": {
+    "<stamp 1>/epic.jsonl": {
+     "mode": 420,
+     "owner": [
+      0,
+      0,
+      "",
+      ""
+     ],
+     "said": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"@local/works:works\", \"task\": \"hi\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"attempt-0001\", \"ref\": \"works:works\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter1\"}], \"envs\": [], \"params\": {\"how\": \"waits\"}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
+    },
+    "<stamp 1>/manifest.json": {
+     "mode": 420,
+     "owner": [
+      0,
+      0,
+      "",
+      ""
+     ],
+     "said": {
+      "agents": [
+       {
+        "agent": "worker",
+        "backend": "claude",
+        "effort": "auto",
+        "model": "claude-haiku-4-5",
+        "name": "Otter1",
+        "provider": "",
+        "runs": "claude/claude-haiku-4-5:auto"
+       }
+      ],
+      "artifacts": {
+       "carried": [],
+       "omitted": [],
+       "records": []
+      },
+      "backends": {
+       "claude": {
+        "command": "claude",
+        "executable": "<root>/bin/claude",
+        "logs": true,
+        "sha256": "<hex 2>",
+        "version": "2.1.0 (Claude Code)"
+       }
+      },
+      "called": [],
+      "envs": [],
+      "epic": "<stamp 1>",
+      "held": [
+       "epic.jsonl",
+       "manifest.json"
+      ],
+      "humanize": "0.0.0",
+      "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+      "made": "<time>",
+      "python": "<version>",
+      "redacted": [
+       "every account's own variables, by value, less what the run says it ran",
+       "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+       "whatever is signed into a URL, as a user, a password or a query",
+       "anything a log named as a token, a secret, a key or a password"
+      ],
+      "run": {
+       "began": "<time>",
+       "ended": "<time>",
+       "flow": "@local/works:works",
+       "how": "stopped",
+       "resumable": false,
+       "task": "hi"
+      },
+      "sessions": [],
+      "used": [],
+      "workspace": {
+       "at": "<root>/project",
+       "head": ""
+      }
+     }
+    }
+   }
+  },
+  {
+   "error": {
+    "code": 409,
+    "data": {
+     "name": "<stamp 1>"
+    },
+    "message": "<stamp 1> is already here, at <root>/data/hmz/epics/<root>-project/<stamp 1>."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/<stamp 1>.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/<stamp 1>.hmzepic"
+   },
+   "result": {
+    "name": "<stamp 1>",
+    "resumable": false,
+    "why": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "auto",
+      "model": "claude-haiku-4-5",
+      "name": "Otter1",
+      "provider": "",
+      "role": "worker",
+      "runs": "claude/claude-haiku-4-5:auto"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 1>",
+    "backed": {},
+    "backup": [],
+    "barred": "",
+    "began": "<time>",
+    "budget": {
+     "cost": null,
+     "duration": "<float>",
+     "graceful": true,
+     "output_tokens": null
+    },
+    "calls": [],
+    "ended": "<time>",
+    "envs": [],
+    "error": "",
+    "flow": "@local/works:works",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "stopped",
+    "kind": "flow",
+    "line": [
+     "<stamp 1>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 1>",
+    "params": {
+     "how": "waits"
+    },
+    "picked_up": "",
+    "picks_up": false,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "works:works",
+    "resumable": false,
+    "sessions": [],
+    "slot": "",
+    "spent": {
+     "cost": 0.0,
+     "money": "$0.00",
+     "output_tokens": 0,
+     "seconds": "<float>",
+     "tokens": "0",
+     "worked": "<lasting>"
+    },
+    "spent_before": 0.0,
+    "state": {},
+    "task": "hi",
+    "unread": "",
+    "used": [],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "chats": [],
+    "limit": 50,
+    "offset": 0,
+    "total": 0
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/epics/<root>-project/.picking": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"@local/works:works\", \"task\": \"hi\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"attempt-0001\", \"ref\": \"works:works\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter1\"}], \"envs\": [], \"params\": {\"how\": \"waits\"}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"<stamp 1>.hmzepic\", \"head\": \"\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"<version>\",\n  \"machine\": \"Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43\",\n  \"epic\": \"<stamp 1>\",\n  \"run\": {\n    \"flow\": \"@local/works:works\",\n    \"task\": \"hi\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"stopped\",\n    \"resumable\": false\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"worker\",\n      \"name\": \"Otter1\",\n      \"backend\": \"claude\",\n      \"model\": \"claude-haiku-4-5\",\n      \"effort\": \"auto\",\n      \"provider\": \"\",\n      \"runs\": \"claude/claude-haiku-4-5:auto\"\n    }\n  ],\n  \"envs\": [],\n  \"used\": [],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"<root>/bin/claude\",\n      \"version\": \"2.1.0 (Claude Code)\",\n      \"sha256\": \"<hex 2>\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+  }
+ },
+ "told": []
+}

@@ -308,10 +308,13 @@ pub fn bench() -> Arc<Bench> {
                 ]),
             ),
         ],
-        book: Book(vec![
-            ("fast", vec!["claude/opus:high", "codex/m"]),
-            ("slow", vec!["codex/n"]),
-        ]),
+        book: Book(
+            vec![
+                ("fast", vec!["claude/opus:high", "codex/m"]),
+                ("slow", vec!["codex/n"]),
+            ],
+            Vec::new(),
+        ),
         broken: vec!["broken"],
         ..Bench::default()
     })

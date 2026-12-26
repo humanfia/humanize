@@ -51,6 +51,10 @@ async fn a_subflow_is_a_call_of_its_own_until_it_ends() {
         // Of a flow that keeps no journal.
         assert_eq!((calls[0].id, calls[1].id), (0, 0));
         assert_eq!((calls[1].done, calls[1].total), (Some(4.0), Some(8.0)));
+        let at = json!({"call": sub["call"], "done": 5.0, "total": 9.0});
+        wire.call("call.progress", at).await?;
+        let calls = live.calls();
+        assert_eq!((calls[1].done, calls[1].total), (Some(5.0), Some(9.0)));
         wire.ends(&sub, false).await?;
         assert_eq!(live.calls().len(), 1);
         let why = wire.ends(&sub, true).await.unwrap_err();

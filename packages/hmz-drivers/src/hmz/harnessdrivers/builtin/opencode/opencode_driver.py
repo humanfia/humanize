@@ -17,28 +17,21 @@ from typing import TYPE_CHECKING, cast
 from hmz.drivers._internal.model.accounts import Model
 from hmz.harnessdrivers import Adoption, Listing, Mirroring
 from hmz.harnessdrivers.builtin.opencode import opencode_rows
-from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
-    OpencodeAgent,
-    OpencodeAgentConfig,
-    OpencodeSession,
-    standalone,
-)
 from hmz.harnessdrivers.builtin.opencode.opencode_listed import listed
-from hmz.harnessdrivers.builtin.opencode.opencode_profile import PROFILE
+from hmz.harnessdrivers.builtin.opencode.opencode_profile import DATABASE, PROFILE
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
     from hmz.harnessdrivers import Profile
+    from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
+        OpencodeAgent,
+        OpencodeAgentConfig,
+    )
     from hmz.harnessdrivers.engine import Session
 
 __all__ = ["DATABASE", "OpencodeDriver", "read_models"]
-
-#: What the database is called under opencode's share directory: the one name every turn is
-#: told to keep its session in (:attr:`OpencodeSession.database`), whatever channel the build
-#: is of.
-DATABASE = OpencodeSession.database
 
 #: What opencode and mimocode write after a model to say how much it holds.
 _ABOUT = " — "
@@ -69,6 +62,8 @@ def read_models(profile: Profile, run: Callable[..., str]) -> list[Model]:
         said = run(["models", "--verbose"])
     except ValueError:
         # A build with no `--verbose` refuses it; asked plainly, it lists names alone.
+        from hmz.harnessdrivers.builtin.opencode.opencode_agent import standalone
+
         args = ["models"]
         if profile.name == "opencode" and standalone(run(["--version"])):
             args.append("--standalone")
@@ -134,8 +129,22 @@ class OpencodeDriver:
     """opencode: its profile, the agent driving it and its config, and what else it can do."""
 
     profile = PROFILE
-    agent = OpencodeAgent
-    config = OpencodeAgentConfig
+
+    @property
+    def agent(self) -> type[OpencodeAgent]:
+        """The class driving it, imported with the engine it is written on."""
+        from hmz.harnessdrivers.builtin.opencode.opencode_agent import OpencodeAgent
+
+        return OpencodeAgent
+
+    @property
+    def config(self) -> type[OpencodeAgentConfig]:
+        """What that is built from."""
+        from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
+            OpencodeAgentConfig,
+        )
+
+        return OpencodeAgentConfig
 
     def listing(self) -> Listing:
         """How it is asked which models it runs: ``opencode models``."""

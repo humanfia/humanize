@@ -365,6 +365,51 @@ fn a_flowverse_is_fetched_by_the_login_its_ref_has_now() {
     assert_eq!(said["flows"][0]["id"], "x", "{said}");
 }
 
+/// openrpc.json `flowverses.get`: what signs a URL is in no answer about a flowverse, what it lists or what was
+/// installed out of it.
+#[test]
+fn no_answer_has_what_signs_a_url() {
+    let home = Home::new();
+    let refers = |at: &Path, of: &str, url: &str| {
+        let to = format!("format = \"0\"\ntype = \"ref\"\n[ref]\nof = \"{of}\"\nurl = \"{url}\"\n");
+        put(&at.join("hmz.toml"), &to);
+    };
+    let data = home.env.data.join("hmz");
+    refers(
+        &data.join("flows/signed"),
+        "flowverse",
+        "git+https://me:key@x.test/r",
+    );
+    let verse = home.at("theirs");
+    put(&verse.join("hmz.toml"), VERSE);
+    let url = "git+https://me:key@x.test/r@v1.0.0#x";
+    refers(&verse.join("x"), "flow", url);
+    refers(&verse.join("bad"), "flow", "git+https://me:key@x.test/Bad");
+    let mut client = home.client();
+    client.does("flowverses.add", json!({ "url": verse }));
+    // As a release that kept what signs it wrote it down.
+    let installed = data.join("flowverses/theirs/installed/x");
+    flow(&installed, "x");
+    let record = json!({ "verse": "theirs", "id": "x", "version": "v1.0.0", "url": url });
+    put(&installed.join(".installed.json"), &record.to_string());
+
+    let shown = "git+https://***@x.test/r@v1.0.0#x";
+    let listed = client.does("flowverses.list", json!({}));
+    let mut verses = listed["verses"].as_array().unwrap().iter();
+    let signed = verses.find(|one| one["name"] == "signed").unwrap();
+    assert_eq!(signed["url"], "git+https://***@x.test/r");
+    assert_eq!(listed["installed"][0]["url"], shown);
+    let theirs = client.does("flowverses.get", json!({ "name": "theirs" }));
+    assert_eq!(theirs["flows"][0]["url"], shown);
+    let why = theirs["skipped"][0]["why"].as_str().unwrap();
+    assert!(why.starts_with("git+https://***@x.test/Bad "), "{why}");
+    let signed = client.does("flowverses.get", json!({ "name": "signed" }));
+    assert_eq!(signed["url"], "git+https://***@x.test/r");
+    for said in [listed, theirs, signed] {
+        assert!(!said.to_string().contains("key"), "{said}");
+    }
+}
+
 /// What a flowverse that is wrong is refused with, and that nothing of it is left.
 #[test]
 fn a_flowverse_that_is_none_is_refused_and_nothing_is_left() {
