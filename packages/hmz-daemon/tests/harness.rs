@@ -413,6 +413,14 @@ fn req_daemon_016_an_install_that_fails_is_tried_once() {
     let why = said["error"]["message"].as_str().unwrap_or_default();
     assert_eq!(why, format!("needs/m: {UNINSTALLED}"), "{said}");
     assert_eq!(installs(&env.data), 2);
+    // The host the chat was to have goes on without it.
+    for one in client.does("hosts.list", json!({}))["held"]
+        .as_array()
+        .unwrap()
+    {
+        let slot = json!({"workspace": env.workspace, "slot": one["slot"]});
+        client.does("hosts.stop", slot);
+    }
     leaves(&env, &mut client);
 }
 
