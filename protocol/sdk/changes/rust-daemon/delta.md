@@ -22,7 +22,16 @@ daemon replaces, at 3c92922b0.
 
 ## Inbound Contract Diff
 
-None.
+F7 of the flow's proposals, to be taken with it, `sdk/hmz/sdk/__init__.pyi`, `Hmz.run`:
+
+```diff
+-        point it declares the `Flow` as (by the function's name where the `Flow` was not
+-        loaded as one). The object is never sent and nothing is imported here. `agents`
++        point it declares the `Flow` as (by the function's name where the `Flow` was not
++        loaded as one). A `Flow` that `hmz.flows.load` answered outside a flow worker is
++        sent as the ref it holds, which is read as `-f` reads it. The object is never sent
++        and nothing is imported here. `agents`
+```
 
 ## Outbound Effects Diff
 
