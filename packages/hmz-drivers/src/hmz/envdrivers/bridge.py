@@ -176,8 +176,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         put_last(site)
     try:
         return asyncio.run(_bridged(Path(package), handle, command))
-    except (EnvError, ImportError, ValueError, OSError) as error:
-        sys.stderr.write(f"hmz.envdrivers.bridge: {error}\n")
+    except (Exception, SystemExit) as error:  # noqa: BLE001 -- however a driver fails to run it
+        said = (
+            error
+            if isinstance(error, (EnvError, ImportError, ValueError, OSError))
+            else f"{type(error).__name__}: {error}"
+        )
+        sys.stderr.write(f"hmz.envdrivers.bridge: {said}\n")
         return FAILED
 
 

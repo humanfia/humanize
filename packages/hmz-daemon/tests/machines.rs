@@ -224,6 +224,19 @@ fn req_daemon_006_a_number_past_64_bits_is_refused() {
     );
 }
 
+/// REQ-DAEMON-006: what is saved is what was sent, a float to its last digit.
+#[test]
+fn req_daemon_006_a_float_is_kept_to_its_last_digit() {
+    let mut lab = lab(HAND);
+    let sent = r#"{"jsonrpc":"2.0","id":77,"method":"machines.set","params":{"driver":"ssh","name":"n","config":{"host":"h","options":{"n":9.034667692057475}}}}"#;
+    lab.client.send_raw(sent);
+    // As text: a reader that rounds would round both alike.
+    let said = lab.client.read_text();
+    assert!(said.contains("9.034667692057475"), "{said}");
+    let kept = std::fs::read_to_string(lab.env.settings_toml()).unwrap();
+    assert!(kept.contains("9.034667692057475"), "{kept}");
+}
+
 /// REQ-DAEMON-008: of many who save a machine of one name at once, one does.
 #[test]
 fn req_daemon_008_a_name_is_taken_once() {

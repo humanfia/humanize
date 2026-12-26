@@ -33,13 +33,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import math
-import os
 import re
 import secrets
 import shutil
 import socket
 import subprocess
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -59,6 +60,9 @@ from hmz.envdrivers import (
     Sandbox,
     hints,
 )
+from hmz.envdrivers._leaving import LeftUpError
+from hmz.envdrivers._owner import owner
+from hmz.envdrivers._threads import over, to_its_end
 from hmz.envdrivers.sharing import (
     HOST,
     PID,
@@ -77,6 +81,8 @@ if TYPE_CHECKING:
     from hmz.coganchor.transport import Endpoint
 
 __all__ = ["IMAGE", "LOCAL", "Share", "SwarmConfig", "SwarmDriver", "shared"]
+
+_log = logging.getLogger(__name__)
 
 #: The runtime the swarm this machine manages is named by, where none is written down.
 LOCAL = "local"
@@ -366,10 +372,14 @@ class SwarmDriver:
         """Initializes a driver that has brought nothing up."""
         #: What this process brought up, by the name it was opened under.
         self._up: dict[str, _Up] = {}
+        #: The handles of what it took down since: there is nothing to ask of one again.
+        self._closed: set[str] = set()
         #: What is being brought up, by that name, however many ask at once.
         self._opening: dict[str, asyncio.Future[Sandbox]] = {}
         #: How many wait on each of those.
-        self._waiting: dict[str, int] = {}
+        self._waiting: dict[asyncio.Future[Sandbox], int] = {}
+        #: What gives up the questions each of those asks.
+        self._giving_up: dict[asyncio.Future[Sandbox], threading.Event] = {}
 
     # --- opening
 
@@ -386,31 +396,50 @@ class SwarmDriver:
         up = self._up.get(req.name)
         if up is not None:
             return up.box
+        from hmz.coganchor.machines import asking
+
         opening = self._opening.get(req.name)
         if opening is None:
-            opening = asyncio.ensure_future(self._opened(config, req))
+            # Its questions are given up with it, and not with the first who asked for it.
+            given_up = threading.Event()
+            with asking.until(given_up):
+                opening = asyncio.ensure_future(self._opened(config, req, given_up))
             self._opening[req.name] = opening
+            self._giving_up[opening] = given_up
 
             def landed(task: asyncio.Future[Sandbox]) -> None:
+                self._giving_up.pop(task, None)
                 if self._opening.get(req.name) is task:
                     del self._opening[req.name]
 
             opening.add_done_callback(landed)
-        # Given up by everyone waiting on it, it is given up itself: a service created for
-        # nobody is removed once it is, rather than left holding its share.
-        self._waiting[req.name] = self._waiting.get(req.name, 0) + 1
+        # Given up by everyone waiting on it, it is given up itself, and waited for till its
+        # service is removed: one created for nobody is not left holding its share.
+        self._waiting[opening] = self._waiting.get(opening, 0) + 1
         try:
             return await asyncio.shield(opening)
         except asyncio.CancelledError:
-            if self._waiting[req.name] == 1 and not opening.done():
+            if opening.done() and not opening.cancelled() and not opening.exception():
+                return opening.result()  # up already, for whoever asked to close
+            if self._waiting[opening] == 1 and not opening.done():
+                # Asked again under that name meanwhile, another is opened.
+                self._opening.pop(req.name, None)
+                self._giving_up[opening].set()
                 opening.cancel()
+                await over(opening)
+                if not opening.cancelled():
+                    left = opening.exception()
+                    if isinstance(left, LeftUpError):
+                        raise left from None
             raise
         finally:
-            self._waiting[req.name] -= 1
-            if not self._waiting[req.name]:
-                del self._waiting[req.name]
+            self._waiting[opening] -= 1
+            if not self._waiting[opening]:
+                del self._waiting[opening]
 
-    async def _opened(self, config: SwarmConfig, req: OpenRequest) -> Sandbox:
+    async def _opened(
+        self, config: SwarmConfig, req: OpenRequest, given_up: threading.Event
+    ) -> Sandbox:
         """Creates the service holding the runtime, then waits for its task without it."""
         from hmz.coganchor.transport import Target
 
@@ -432,15 +461,32 @@ class SwarmDriver:
             )
             try:
                 swarm, share = await asyncio.shield(made)
-            except asyncio.CancelledError:
-                made.add_done_callback(_undone)
+            except asyncio.CancelledError as error:
+                await over(made)
+                failed = made.exception()
+                if isinstance(failed, LeftUpError):
+                    raise LeftUpError(failed.box, str(failed), error) from None
+                if failed is None:
+                    late, _ = made.result()
+                    why = await asyncio.to_thread(late.stop)
+                    if why is not None:
+                        box = _left(endpoint, name, workdir)
+                        raise LeftUpError(box, why, error) from None
                 raise
         progress(f"waiting for a node of {where} to take {name}")
-        started = asyncio.ensure_future(asyncio.to_thread(_started, swarm, where))
+        started = asyncio.ensure_future(
+            asyncio.to_thread(_started, swarm, where, given_up)
+        )
         try:
             await asyncio.shield(started)
-        except asyncio.CancelledError:
-            started.add_done_callback(lambda _: _stopped_later(swarm))
+        except (Exception, asyncio.CancelledError) as error:
+            # Its service gone, what waits for its task ends by itself, unheard.
+            given_up.set()
+            started.add_done_callback(lambda one: one.cancelled() or one.exception())
+            why = await asyncio.to_thread(swarm.stop)
+            if why is not None:
+                box = _left(endpoint, name, workdir)
+                raise LeftUpError(box, why, error) from error
             raise
         placed = swarm.placed
         if placed is None:  # pragma: no cover -- `start` returned, so it landed
@@ -455,7 +501,7 @@ class SwarmDriver:
         if not share.gpus:
             given["gpu_memory"] = 0
         box = Sandbox(
-            handle=json.dumps({"service": name, "endpoint": str(endpoint)}),
+            handle=_handle(endpoint, name),
             target=Target.parse(
                 f"docker://{placed.container}@{placed.daemon}"
             ).describe(),
@@ -480,6 +526,7 @@ class SwarmDriver:
           ResourceUnmet: If the runtime has not got what the role asks left.
           EnvUnavailable: If the manager manages no swarm, or the service cannot be created.
           EnvConnectionError: If the manager cannot be asked.
+          LeftUpError: If any of those, and the service may be there all the same.
         """
         from hmz.coganchor.machines import SwarmConfig as Making
         from hmz.coganchor.machines import info
@@ -543,23 +590,46 @@ class SwarmDriver:
                     PROVIDER: provider,
                     ROLE: req.role,
                     HOST: socket.gethostname(),
-                    PID: str(os.getpid()),
+                    PID: str(owner()),
                 },
             ).create()
         except ValueError as error:
             raise EnvUnavailable(f"{where}: {error}") from error
-        with _told(where), _unanswered(endpoint, name):
-            swarm.submit()
+        why: str | None = None
+        try:
+            with _told(where):
+                try:
+                    swarm.submit()
+                except Exception as error:
+                    why = swarm.stop()
+                    if isinstance(error, TimeoutError):
+                        why = _unmade(endpoint, name) or why
+                    raise
+        except Exception as told:
+            if why is not None:
+                box = _left(endpoint, name, workdir)
+                raise LeftUpError(box, why, told) from told
+            raise
         return swarm, share
 
     # --- closing
 
     async def close(self, sandbox: Sandbox) -> None:
-        """Removes a task's service, leaving its workdir; one already gone is closed."""
+        """Removes a task's service, leaving its workdir; one already gone is closed.
+
+        Raises:
+          EnvConnectionError: If it may still be there. It may be closed again.
+        """
+        if sandbox.handle in self._closed:
+            return
         for key, up in list(self._up.items()):
             if up.box.handle == sandbox.handle:
                 del self._up[key]
-                await asyncio.to_thread(up.swarm.stop)
+                why = await to_its_end(asyncio.to_thread(up.swarm.stop))
+                if why is not None:
+                    # From here on it is found by the name its handle says.
+                    raise EnvConnectionError(f"{sandbox.handle} may still be up: {why}")
+                self._closed.add(sandbox.handle)
                 return
         try:
             said = cast("dict[str, Any]", json.loads(sandbox.handle))
@@ -569,8 +639,9 @@ class SwarmDriver:
             service = str(said["service"])
         except (ValueError, KeyError, TypeError):
             return  # no handle of this driver's: nothing of it to take down
-        with contextlib.suppress(OSError):
-            await asyncio.to_thread(_removed, endpoint, service)
+        why = await to_its_end(asyncio.to_thread(_removed, endpoint, service))
+        if why is not None:
+            raise EnvConnectionError(f"{sandbox.handle} may still be up: {why}")
 
     async def sweep(self, config: SwarmConfig) -> None:
         """Removes the services runs on this host left on a runtime whose process is gone.
@@ -578,6 +649,7 @@ class SwarmDriver:
         What :meth:`open` does anyway, holding the runtime, before it works out a share: done
         here too for a runtime somebody opens nothing on.
         """
+        from hmz.coganchor.machines import asking
         from hmz.coganchor.machines.swarm import services
 
         try:
@@ -594,12 +666,16 @@ class SwarmDriver:
             except OSError:
                 return
             for one in held:
-                if stale(allocation(one.name, one.labels)):
-                    with contextlib.suppress(OSError):
-                        _removed(endpoint, one.name)
+                asking.goes_on()
+                if stale(allocation(one.name, one.labels)) and (
+                    why := _removed(endpoint, one.name)
+                ):
+                    _log.warning(
+                        "%s, which a dead run left, may still be up: %s", one.name, why
+                    )
 
         async with held_async(SWARM, provider):
-            await asyncio.to_thread(swept)
+            await to_its_end(asyncio.to_thread(swept))
 
     # --- checking
 
@@ -612,28 +688,25 @@ class SwarmDriver:
         what it has not got is why it is not usable, its resources being what was found.
         """
         try:
-            return await asyncio.to_thread(_checked, config, _CHECKING)
+            return await to_its_end(asyncio.to_thread(_checked, config, _CHECKING))
         except (ValueError, OSError, RuntimeError) as error:
             return Check(ok=False, message=str(error))
 
 
 def _checked(config: SwarmConfig, seconds: float) -> Check:
     """What :meth:`SwarmDriver.check` answers, asked for so long at most."""
+    from hmz.coganchor.machines import asking
     from hmz.coganchor.machines.swarm import nodes, swarm_of
 
     began = time.monotonic()
     daemon = config.daemon()
     try:
-        said = subprocess.run(
+        said = asking.run(
             daemon.docker("info", "--format", "{{json .}}"),
-            capture_output=True,
-            text=True,
-            stdin=subprocess.DEVNULL,
-            timeout=seconds,
-            check=False,
+            seconds,
             start_new_session=True,
         )
-    except subprocess.TimeoutExpired:
+    except TimeoutError:
         return Check(ok=False, message=f"it did not answer within {seconds:g}s")
     except OSError as error:
         return Check(ok=False, message=error.strerror or str(error))
@@ -747,24 +820,12 @@ def _nodes(config: SwarmConfig, where: str) -> dict[str, str]:
     return reached
 
 
-def _started(swarm: Swarm, where: str) -> None:
+def _started(swarm: Swarm, where: str, given_up: threading.Event) -> None:
     """Waits for a created service's task to be running, saying what went wrong as a run is."""
+    if given_up.is_set():
+        return  # starting a machine whose service was removed creates another
     with _told(where):
         swarm.start()
-
-
-def _undone(made: asyncio.Future[tuple[Swarm, Share]]) -> None:
-    """Removes a service whose creating was given up on, once it was created after all."""
-    if made.cancelled() or made.exception() is not None:
-        return
-    _stopped_later(made.result()[0])
-
-
-def _stopped_later(swarm: Swarm) -> None:
-    """Removes a service, off the event loop, nobody waiting on it."""
-    import threading
-
-    threading.Thread(target=swarm.stop, name="hmz-swarm-stop", daemon=True).start()
 
 
 @contextlib.contextmanager
@@ -797,24 +858,33 @@ def _told(where: str) -> Generator[None]:
         raise EnvConnectionError(f"{where}: {error}") from error
 
 
-@contextlib.contextmanager
-def _unanswered(endpoint: Endpoint, name: str) -> Generator[None]:
-    """Takes back a service a manager made after all, once asking it to was given up on.
+def _handle(endpoint: Endpoint, name: str) -> str:
+    """What `close` finds a service by."""
+    return json.dumps({"service": name, "endpoint": str(endpoint)})
 
-    A manager that is slow rather than gone may still make the service after the `docker`
+
+def _left(endpoint: Endpoint, name: str, workdir: PurePosixPath) -> Sandbox:
+    """A service that may be there though nobody was answered it, for `close` to take."""
+    return Sandbox(
+        handle=_handle(endpoint, name),
+        target=f"docker://{name}@{endpoint}",
+        workdir=str(workdir),
+    )
+
+
+def _unmade(endpoint: Endpoint, name: str) -> str | None:
+    """Removes the service of exactly this name, where this process made it.
+
+    A manager that is slow rather than gone may still make a service after the `docker`
     asking was given up on, and no id came back for it. So it is looked for by its exact name,
     and removed by its id where its labels say it is this user's, from this host and this
     process; anything else of that name is left alone.
+
+    Returns:
+      None where none such is there, or why one may still be.
     """
-    try:
-        yield
-    except TimeoutError:
-        _unmade(endpoint, name)
-        raise
+    from hmz.coganchor.machines.swarm import gone
 
-
-def _unmade(endpoint: Endpoint, name: str) -> None:
-    """Removes the service of exactly this name, where this process made it."""
     try:
         said = subprocess.run(
             endpoint.docker("service", "inspect", name),
@@ -824,43 +894,33 @@ def _unmade(endpoint: Endpoint, name: str) -> None:
             timeout=_ASKING,
             check=False,
         )
-        found = cast(
-            "list[dict[str, Any]]",
-            json.loads(said.stdout or "[]") if said.returncode == 0 else [],
-        )
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        return  # still not answering: what it makes later is past finding from here
+        if said.returncode:
+            told = said.stderr.strip() or f"docker exited {said.returncode}"
+            return None if any(one in told.lower() for one in gone(name)) else told
+        found = cast("list[dict[str, Any]]", json.loads(said.stdout or "[]"))
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        return str(error)
+    why = None
     for one in found:
         spec = cast("dict[str, Any]", one.get("Spec") or {})
         named, made = str(spec.get("Name") or ""), str(one.get("ID") or "")
         labels = cast("Mapping[str, str]", spec.get("Labels") or {})
         if named != name or not made:
             continue
-        if not here(labels) or labels.get(PID) != str(os.getpid()):
+        if not here(labels) or labels.get(PID) != str(owner()):
             continue  # somebody else's of the same name, which is not this run's to remove
-        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-            subprocess.run(
-                endpoint.docker("service", "rm", made),
-                capture_output=True,
-                stdin=subprocess.DEVNULL,
-                timeout=_ASKING,
-                check=False,
-            )
+        why = _removed(endpoint, made)
+    return why
 
 
-def _removed(endpoint: Endpoint, service: str) -> None:
+def _removed(endpoint: Endpoint, service: str) -> str | None:
     """Removes a service, asking for so long at most.
 
-    Raises:
-      OSError: If it could not be asked.
+    Returns:
+      None where it is gone, or why it may still be there.
     """
-    try:
-        subprocess.run(
-            endpoint.docker("service", "rm", service),
-            capture_output=True,
-            stdin=subprocess.DEVNULL,
-            timeout=_ASKING,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as error:
-        raise OSError(f"{service} was not removed within {_ASKING:g}s") from error
+    from hmz.coganchor.machines import asking
+    from hmz.coganchor.machines.swarm import gone
+
+    removing = endpoint.docker("service", "rm", service)
+    return asking.removed(removing, _ASKING, gone(service))

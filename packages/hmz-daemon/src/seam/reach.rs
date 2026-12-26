@@ -180,7 +180,8 @@ pub trait ControllerSession: Send + Sync {
     async fn call(&self, method: &str, params: Value) -> Result<Value, Failure>;
     /// The notifications for one id of this session: a turn, an exec, a tunnel, a worker.
     ///
-    /// From its first to its last; `closed` instead of the rest where the session goes first.
+    /// From its first to its last; `closed` instead of the rest where the session goes first, or
+    /// a worker is stopped.
     fn follow(&self, id: &str) -> mpsc::UnboundedReceiver<(String, Value)>;
     /// Opens a callbacks handle, whose every line is answered by this until the handle is
     /// closed by `callbacks.close`, or the session is.
