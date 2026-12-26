@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail, ensure};
 
-use crate::lifecycle::{logs, signals};
+use crate::lifecycle::{apart, logs, signals};
 use crate::places;
 
 /// How long the shell is given: a profile that hangs, or asks something, holds up no daemon.
@@ -164,6 +164,7 @@ fn asked() -> anyhow::Result<Environment> {
     let frame = format!(r#"printf "\0%s\0" {MARK}"#);
     let script = format!("{frame}; {program} -0 && {frame}");
     let mut command = Command::new(&shell);
+    apart(&mut command);
     let name = shell.file_name().unwrap_or_default();
     // A csh is a login shell only with nothing more said to it.
     let typed = (name == "csh" || name == "tcsh").then(|| format!("exec /bin/sh -c '{script}'\n"));
