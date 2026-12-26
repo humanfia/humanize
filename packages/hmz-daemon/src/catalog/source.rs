@@ -319,6 +319,20 @@ pub fn name_of(at: &Path) -> String {
         .into_owned()
 }
 
+/// The host a repository is asked of, as git reads its URL, in small letters: "" for a path, and
+/// where another reading of the URL could come to another host.
+pub fn host_of(url: &str) -> String {
+    let split = Split::of(url);
+    let said = match url.split_once(':') {
+        _ if split.path.starts_with('/') && !split.netloc.is_empty() => split.netloc.as_str(),
+        // `<user>@<host>:<path>`: a path whose first `:` is after a `/` is one of this machine.
+        Some((said, _)) if !url.contains("://") && !said.contains('/') => said,
+        _ => "",
+    };
+    let host = said.split_once('@').map_or(said, |(_, host)| host);
+    host.split(':').next().unwrap_or("").to_ascii_lowercase()
+}
+
 /// A path as a `file://` URL writes it.
 fn escaped(at: &Path) -> String {
     const KEPT: &AsciiSet = &NON_ALPHANUMERIC

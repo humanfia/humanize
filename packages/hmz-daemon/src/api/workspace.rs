@@ -208,5 +208,16 @@ mod tests {
         for one in ["hmz-20260101", "hmz-abc", "other"] {
             assert!(!folderless(&places, &temporary.join(one)), "{one}");
         }
+        // As 0.3 made them, by the user they were made for.
+        let of = nix::unistd::getuid().as_raw();
+        let earlier = temporary.join(format!("humanize-{of}/nofolder"));
+        assert!(folderless(&places, &earlier.join("tmp1")));
+        for one in [
+            earlier.clone(),
+            earlier.join("tmp1/deeper"),
+            temporary.join(format!("humanize-{}/nofolder/tmp1", of + 1)),
+        ] {
+            assert!(!folderless(&places, &one), "{}", one.display());
+        }
     }
 }

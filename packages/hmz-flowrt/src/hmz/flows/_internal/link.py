@@ -27,6 +27,10 @@ found: dict[tuple[str, str | None], tuple[str, str]] = {}
 _daemon: Daemon | None = None
 
 
+class NoDaemonError(FlowRuntimeError, RuntimeError):
+    """Only the daemon could answer this, and no daemon started this process."""
+
+
 def joined(daemon: Daemon | None) -> None:
     """Makes a daemon the one this process serves, or with None, serves none."""
     global _daemon  # noqa: PLW0603 -- a process has one
@@ -43,10 +47,10 @@ def daemon() -> Daemon:
     """The daemon this process serves.
 
     Raises:
-      FlowRuntimeError: It serves none.
+      NoDaemonError: It serves none.
     """
     if _daemon is None:
-        raise FlowRuntimeError(
+        raise NoDaemonError(
             "this is not a flow worker: only the daemon that runs a flow can answer this"
         )
     return _daemon

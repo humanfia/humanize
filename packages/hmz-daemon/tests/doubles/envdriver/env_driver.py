@@ -60,9 +60,14 @@ def check(host: str) -> dict:
         raise RefusedError("EnvError", f"{host} broke")
     if host.startswith("mute"):
         return {"ok": False}
+    if host.startswith("small"):
+        return {"ok": False, "message": "it has 8 CPUs", "resources": HAS}
     if host.startswith("terse"):
         return {"ok": False, "resources": HAS}
     details = {"home": "/home/lab", "version": "9.9", "runtimes": ["runc"]}
+    if host.startswith("curious"):
+        # Of a name Humanize does not know, which it reads past.
+        details["weather"] = {"rain": [1, None]}
     if host.startswith("full"):
         details |= {"gpus": ["3", "5"], "usable": ["5"], "nodes": ["a", "b"]}
     if host.startswith("short"):

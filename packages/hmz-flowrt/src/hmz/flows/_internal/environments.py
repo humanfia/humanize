@@ -206,7 +206,7 @@ class EnvView:
                 return self._type.amounts[name]
             if _DECLARED.get(name) in self._type.declared.__mro__:
                 return 0
-            if name in ("driver", "image"):
+            if name == "image" or (name == "driver" and self._type.driver is not None):
                 return getattr(self._type, name)
         if name in _GPUS:
             # None that it was promised, as on a machine without one.
