@@ -95,6 +95,7 @@ network:
 
 env:
   read:
+    - HMZ_PYTHON  # where it is set already, handed on as it is
     - XDG_CONFIG_HOME
     - XDG_DATA_HOME
     - XDG_STATE_HOME
@@ -136,6 +137,7 @@ env:
     - DYLD_IMAGE_SUFFIX
   write:
     - TMPDIR  # on the daemon it starts
+    - HMZ_PYTHON  # on the daemon it starts, where that daemon is installed beside this Python and nothing set it
     - UV_NO_MODIFY_PATH  # on the install of hmz on an ssh host
     - PATH  # on an ssh host, for its probe and an install there: ~/.local/bin and ~/.cargo/bin first
     - LC_ALL  # C, on the commands ctypes.util runs
@@ -143,7 +145,8 @@ env:
 
 subprocess:
   exec:
-    - "{python}"  # this machine's daemon, where none is present
+    - hmz-daemon  # this machine's daemon, where none is present
+    - hmz-connector  # a `p2p` route; and `--version`
     - "{browser}"  # the one Python's webbrowser module chooses
     - ssh
     - wsl.exe
@@ -156,7 +159,7 @@ subprocess:
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${TMPDIR}/hmz-{uid}/daemon.sock
-    - "stdio://{ssh,wsl.exe}"  # destination login and connect: protocol/daemon/effects.yaml
+    - "stdio://{ssh,wsl.exe,hmz-connector}"  # destination login and connect: protocol/daemon/effects.yaml; and a `p2p` route
     - "pipe://{ldconfig,gcc,cc,objdump,ld}"  # their output, read
     - signal://SIGTERM  # to an ssh carrier, probe or install it lets go of, on POSIX
     - signal://SIGKILL  # to the same where it is not gone after that, and at once to a probe or install that outlived its time

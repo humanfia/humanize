@@ -6,7 +6,8 @@
 # plugin.root of driver.hello and the site its host derives from it -- {uv:index} a package
 # index uv's own configuration (uv.toml, UV_INDEX_URL) names, {rpc:source} the `source`
 # a driver's `discover` is given, {settings:runtimes} a runtime's endpoint, as settings.toml
-# keeps it, and {rpc:runtime} one `runtimes.check` is given unsaved.
+# keeps it, {rpc:runtime} one `runtimes.check` is given unsaved, and {python:hmz} each
+# directory Humanize's own Python packages are imported from.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 # These are the effects of hmz.envdrivers itself and of what a driver calls of it, run in the
 # processes that import a driver: hmz's Python driver host, one process per package for each
@@ -37,6 +38,7 @@ filesystem:
   write:
     - ${XDG_CACHE_HOME}/hmz/envdrivers/**  # a driver's dependencies, by `uv`
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache
+    - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module of Humanize's own, for the next process; never of a driver's from elsewhere
     - ${XDG_RUNTIME_DIR}/hmz/.{arg:driver}.{arg:runtime}.lock  # sharing.held: opened to append, nothing written, flock'd
     - ${TMPDIR}/hmz-{uid}/.{arg:driver}.{arg:runtime}.lock
     - ${TMPDIR}/hmz.*/**  # used by hmz's built-in docker driver: a container's private mirror and the --cidfile docker writes
@@ -45,6 +47,7 @@ filesystem:
   create:
     - ${XDG_CACHE_HOME}/hmz/envdrivers/**  # a driver's dependencies, by `uv`, renamed into place whole
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`
+    - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module of Humanize's own, for the next process; never of a driver's from elsewhere
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: check's ssh ControlPath directory, mode 0700
     - ${TMPDIR}/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: the same, where XDG_RUNTIME_DIR is not set
     - /tmp/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: the same, where XDG_RUNTIME_DIR leaves too short a socket path
@@ -111,7 +114,7 @@ subprocess:
   ipc:
     - signal://0  # sharing.stale, to {label:pid}: whether that process still exists, nothing sent
     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock  # used by hmz's built-in docker driver: the coganchor controller, asked to reach a new container
-    - signal://SIGKILL  # used by hmz's built-in ssh driver: check's ssh, where it outlives its time or is cancelled
+    - signal://SIGKILL  # used by hmz's built-in ssh driver: check's ssh, where it outlives its time or is cancelled; to the process group of the uv that driver.prepare started: given up, over 900 s, or, on Linux, by the kernel as the driver process ends; to the process group of a docker, squeue, sinfo or container command that asks a platform something: given up, or out of its time; to a docker, sbatch, scancel or container command that makes or removes a machine: out of its time
     - pipe://ssh  # used by hmz's built-in ssh driver: check's output, read; and `ssh -G`'s, which connection sharing reads
 
 system:

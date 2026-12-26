@@ -11,7 +11,7 @@ use super::seat::{Seat, absent, ran_at, session_error};
 use super::session::Talk;
 use super::walk::admits;
 use crate::seam::Failure;
-use crate::seam::agent::{Admission, Admitted, AgentDriver, AgentSession, Opened, Opening};
+use crate::seam::agent::{Admission, Admitted, AgentDriver, AgentSession, Opened, Opening, Rung};
 use crate::seam::env::Placement;
 use crate::seam::reach::Picked;
 use crate::session::lock;
@@ -62,6 +62,12 @@ impl Driver {
         lock(&self.open).as_ref().map(all).unwrap_or_default()
     }
 
+    /// A session it may fork, by whoever holds it.
+    pub fn talk(&self, of: &Arc<dyn AgentSession>) -> Option<Arc<Talk>> {
+        let same = |one: &Arc<Talk>| std::ptr::addr_eq(Arc::as_ptr(one), Arc::as_ptr(of));
+        self.sessions().into_iter().find(same)
+    }
+
     async fn admitted(&self, at: &Plan, asked: &Admission) -> Result<AgentCheckResult, Failure> {
         let effort = self.who.rung(at, &at.effort, None).await;
         admits(&self.who, at, (&at.model, &effort), asked).await
@@ -73,9 +79,7 @@ impl Driver {
         of: &Arc<dyn AgentSession>,
         placement: &Placement,
     ) -> Result<(Arc<Seat>, Picked), Failure> {
-        let sessions = self.sessions();
-        let same = |one: &&Arc<Talk>| std::ptr::addr_eq(Arc::as_ptr(one), Arc::as_ptr(of));
-        let Some(of) = sessions.iter().find(same) else {
+        let Some(of) = self.talk(of) else {
             let why = "a session is forked only by the agent it is a session of";
             return Err(session_error(why));
         };
@@ -174,6 +178,14 @@ impl AgentDriver for Driver {
             });
         }
         Ok(said)
+    }
+
+    async fn words(&self, effort: &str) -> Result<(), Failure> {
+        self.has_word(effort).await
+    }
+
+    async fn reaches(&self, asked: &Rung) -> Result<(), Failure> {
+        self.is_met(asked).await
     }
 
     async fn starts(&self, asked: &Admission) -> Result<Admitted, Failure> {

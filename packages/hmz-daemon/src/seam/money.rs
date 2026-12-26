@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, OnceLock};
 
+use hmz_wire::flow::Num;
 use hmz_wire::harness::Strictness;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -82,11 +83,7 @@ impl Budget {
         };
         json!({
             "duration": self.duration.map(|one| lasting(one.most)),
-            "cost": self.cost.map(|one| if one.most.is_finite() {
-                json!(one.most)
-            } else {
-                json!("Infinity")
-            }),
+            "cost": self.cost.map(|one| Num(one.most)),
             "output_tokens": self.output_tokens.map(|one| one.most),
             "graceful": graceful,
         })

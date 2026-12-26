@@ -3,6 +3,7 @@
 use hmz_wire::pyjson::quoted;
 use serde_json::{Map, Value, json};
 
+use super::document::is_past;
 use super::machines::spelled;
 
 /// When an epic is backed up without anybody asking: as each of its sessions closes, every so many
@@ -114,6 +115,17 @@ impl Target {
         let mut said = self.held();
         said["url"] = json!(plain(&self.url));
         said
+    }
+}
+
+/// Has each target of what the settings hold back a running epic up at the longest interval there is
+/// a number for, where one longer is written.
+pub fn fits(held: &mut Value) {
+    let targets = held.pointer_mut("/backup/targets");
+    for one in targets.and_then(Value::as_array_mut).into_iter().flatten() {
+        if let Some(every) = one.get_mut("every").filter(|one| is_past(one)) {
+            *every = json!(u64::MAX);
+        }
     }
 }
 

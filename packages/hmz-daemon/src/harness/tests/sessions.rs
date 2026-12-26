@@ -432,53 +432,6 @@ async fn a_session_closed_is_not_opened_again() {
     assert_eq!(opened, closed);
 }
 
-/// REQ-HRNDRV-017, REQ-HRNDRV-027: a harness that copies no conversation carries none on, one whose
-/// process was lost neither.
-#[tokio::test]
-async fn req_hrndrv_017_a_lost_conversation_nobody_can_copy_is_refused() {
-    let bench = Bench::new();
-    bench.serving("plain", "[]");
-    let agent = bench.agent("plain/m").await;
-    let session = agent.open(bench.opening()).await.unwrap();
-    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
-    let failed = bench.turn(&session, "fail HarnessError it could not").await;
-    assert_eq!(failed.unwrap_err().lost, None);
-    let died = bench.turn(&session, "die").await.unwrap_err();
-    assert_eq!((&*died.kind, died.lost), ("HarnessDropped", None));
-    for opened in [2, 3] {
-        let refused = bench.turn(&session, "echo b").await.unwrap_err();
-        assert_eq!(refused.kind, "UnsupportedOperation");
-        assert_eq!(refused.message, "plain cannot fork a session");
-        assert!(refused.fields.is_empty());
-        let lost = refused.lost.unwrap();
-        assert!(!lost.asked && lost.went.is_none());
-        assert_eq!(bench.asked("plain", "session.open").len(), opened);
-    }
-    assert_eq!(bench.prompts("plain").len(), 3);
-}
-
-/// REQ-HRNDRV-017: nor is it asked for again and again by an agent whose turns are tried again.
-#[tokio::test]
-async fn a_lost_conversation_is_asked_for_once_a_turn() {
-    let here = "plain/m:high";
-    let mut roots = HashMap::new();
-    roots.insert(here, vec![take(here); 5]);
-    let bench = Bench::new().walked(Book {
-        roots,
-        ..Book::default()
-    });
-    bench.serving("plain", "[]");
-    let agent = bench.agent(here).await;
-    let session = agent.open(bench.opening()).await.unwrap();
-    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
-    let refused = bench.turn(&session, "die").await.unwrap_err();
-    assert_eq!(refused.message, "plain cannot fork a session");
-    let lost = refused.lost.unwrap();
-    let went = lost.went.unwrap().message;
-    assert!(lost.asked && went.contains("plain is gone"), "{went}");
-    assert_eq!(bench.asked("plain", "session.open").len(), 2);
-}
-
 /// A harness that works in no environment takes a turn of an agent whose own was asked to run
 /// somewhere, with the variables given for it there.
 #[tokio::test]

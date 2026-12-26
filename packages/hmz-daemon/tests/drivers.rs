@@ -154,6 +154,18 @@ fn req_daemon_016_a_driver_is_listed_with_all_its_package_says() {
     assert_eq!(said["touched"], expected);
     assert_eq!(said["env_drivers"], json!([expected]));
 
+    // Told to whoever asks, so without what it was signed in with.
+    let record = home.data("envdrivers/one/.installed.json");
+    let kept = std::fs::read_to_string(&record).unwrap();
+    let mut kept: Value = serde_json::from_str(&kept).unwrap();
+    kept["url"] = json!("https://me:key@x.test/r");
+    put(&record, &kept.to_string());
+    let said = client.does("envdrivers.list", json!({}));
+    assert_eq!(
+        said["env_drivers"][0]["installed"]["url"],
+        "https://***@x.test/r"
+    );
+
     let harness = home.at("harness");
     let more = "[driver]\naliases = [\"deux\"]\nagent-mixins = [\"fork\"]\nenvironment = false";
     own(&harness, "harness", "two", more);

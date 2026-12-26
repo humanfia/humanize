@@ -12,6 +12,7 @@ use crate::session::lock;
 
 mod asking;
 mod claiming;
+mod secret;
 
 type Asked = tokio::task::JoinHandle<Result<Value, Failure>>;
 

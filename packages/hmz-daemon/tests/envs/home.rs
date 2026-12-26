@@ -176,6 +176,18 @@ pub async fn says(pty: &Arc<dyn Pty>, what: &str) -> String {
     said
 }
 
+/// Reads a terminal to its end.
+pub async fn reads(pty: &Arc<dyn Pty>) -> Vec<u8> {
+    let mut held = Vec::new();
+    loop {
+        let read = pty.read().await;
+        if read.is_empty() {
+            return held;
+        }
+        held.extend(read);
+    }
+}
+
 /// What something comes to, which it does within seconds or not at all.
 pub async fn soon<T>(does: impl Future<Output = T>) -> T {
     let done = tokio::time::timeout(Duration::from_secs(10), does).await;

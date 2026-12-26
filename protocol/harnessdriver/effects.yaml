@@ -23,6 +23,7 @@
 # kept, {rpc:skill} a skill a session is given. {harness:kept-paths} is what a harness's profile
 # names of its home as its sessions, {harness:state} each directory it keeps its state in, and
 # {uv:index} a package index uv's own configuration (uv.toml, UV_INDEX_URL) names.
+# {python:hmz} is each directory Humanize's own Python packages are imported from.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 # Standard input and output carry the protocol: an inbound interface, not observability.
 version: 1
@@ -47,6 +48,9 @@ filesystem:
     - /proc/  # the engine, Linux: the process table, listed for what a CLI it started has running under it
     - /proc/*/stat  # the same: each process's parent, state and start time; a Mac's is asked of the system
     - /proc/stat  # the same: when the machine started, which a start time is counted from
+    - /proc/sys/kernel/apparmor_restrict_unprivileged_userns  # used by hmz's built-in agy driver, Linux: whether agy's own sandbox can start
+    - /proc/sys/kernel/unprivileged_userns_clone  # the same
+    - /proc/sys/user/max_user_namespaces  # the same
     - "{harness:home}/**"  # used by hmz's built-in drivers, each its own home, read for a trace, a chat's list, its models, its sessions and grok's requirements.toml: claude ~/.claude and ~/.claude.json, codex ~/.codex, dsh ~/.dsh, grok ~/.grok, kimi ~/.kimi-code, pi ~/.pi/agent, omp ~/.omp/agent, qwen ~/.qwen, opencode ~/.local/share/opencode, mimo ~/.local/share/mimocode, devin ~/.local/share/devin, cursor-agent ~/.cursor, mcode ~/.minimax, agy ~/.gemini/antigravity-cli (its conversations, their summaries and the workspaces they were opened in, read-only)
     - /Library/Application Support/Devin/system.json  # used by hmz's built-in devin driver: the managed system policy Devin CLI runs under, read for enterprise_host and never written
     - ${PROGRAMDATA}/Devin/system.json  # used by hmz's built-in devin driver: the same, on Windows
@@ -97,6 +101,7 @@ filesystem:
   write:
     - ${XDG_CACHE_HOME}/hmz/harnessdrivers/**  # a driver's dependencies, by `uv`
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache
+    - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module of Humanize's own, for the next process; never of a driver's from elsewhere
     - ${XDG_RUNTIME_DIR}/hmz/**  # the engine: virtual homes
     - ${TMPDIR}/hmz-{uid}/**
     - "{rpc:account}/**"  # the engine: a sign-in its CLI refreshed
@@ -118,6 +123,7 @@ filesystem:
   create:
     - ${XDG_CACHE_HOME}/hmz/harnessdrivers/**  # a driver's dependencies, by `uv`
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache
+    - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module of Humanize's own, for the next process; never of a driver's from elsewhere
     - ${XDG_RUNTIME_DIR}/hmz/**  # the engine: virtual homes
     - ${TMPDIR}/hmz-{uid}/**
     - "{rpc:account}/**"  # the engine: a sign-in its CLI refreshed
@@ -369,7 +375,7 @@ subprocess:
     - unix://${TMPDIR}/hmz-{uid}/coganchor.sock
     - signal://0  # the engine: whether the process group of a CLI it started is still there, nothing sent
     - signal://SIGTERM  # the engine: to a CLI or its process group, as its turn or session ends
-    - signal://SIGKILL  # the engine: to the same, where it has not gone
+    - signal://SIGKILL  # the engine: to the same, where it has not gone; to the process group of the uv that driver.prepare started: given up, over 900 s, or, on Linux, by the kernel as the driver process ends
 
 system:
   clock: true  # the engine: how long a CLI has been silent, a hook has waited, and an end is waited for

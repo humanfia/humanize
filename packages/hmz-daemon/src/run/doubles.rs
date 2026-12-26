@@ -128,6 +128,10 @@ impl Nous for Book {
         let first = self.all(root)?.into_iter().next();
         Ok(first.expect("a nous comes to one at the least"))
     }
+
+    fn candidates(&self, root: &str) -> Result<Vec<Route>, Failure> {
+        self.all(root)
+    }
 }
 
 impl Book {
