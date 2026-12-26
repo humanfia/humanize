@@ -355,6 +355,17 @@ async fn a_cost_is_written_only_as_well_as_it_is_known() {
                 let usage = &wire.call("call.status", said).await?["usage"];
                 let finite = usage["cost"].is_number();
                 let known = json!([finite && least == exact, finite && least >= accounted]);
+                // What of it was priced is added up all the same.
+                if finite && turns[0].0 > 0.0 {
+                    let all = if of["call"] == sub["call"] {
+                        turns[0].0
+                    } else {
+                        turns[0].0 + turns[1].0
+                    };
+                    assert_eq!(usage["cost"], json!(all), "{turns:?}");
+                    let written = usage["output_tokens"].as_u64().unwrap();
+                    assert_eq!(written, if of["call"] == sub["call"] { 1 } else { 2 });
+                }
                 let said = json!([usage["cost_complete"], usage["cost_accounted"]]);
                 assert_eq!(said, known, "{turns:?}: {usage}");
             }
@@ -362,6 +373,14 @@ async fn a_cost_is_written_only_as_well_as_it_is_known() {
         });
         ran.await.unwrap();
         assert_eq!(told(&bench).pop(), Some(told_as), "{turns:?}");
+        // The rest of it is written down whether or not its dollars are known.
+        let lines = bench.record().lines();
+        let usage = &lines.last().unwrap().1;
+        let written = usage["output_tokens"].as_u64();
+        // The second turn is refused after what is no number of dollars.
+        let every = if turns[0].0.is_finite() { 2 } else { 1 };
+        assert_eq!(written, Some(every), "{usage:?}");
+        assert!(usage["seconds"].is_number(), "{usage:?}");
     }
 }
 
@@ -374,12 +393,19 @@ async fn dollars_that_are_no_number_stop_the_turns() {
         vec![usage(f64::MAX, 0), usage(f64::MAX, 0)],
     ];
     for spends in sums {
-        for strict in [false, true] {
+        // Nor does a limit it cannot be told against hold it, however that one is held.
+        for (strict, cost) in [
+            (false, None),
+            (false, limit(1.5, false)),
+            (true, limit(f64::MAX, true)),
+        ] {
+            // One that adds up to more than that is cut by the first of them.
+            if !strict && cost.is_some() && spends.len() > 1 {
+                continue;
+            }
             let mut bench = takes([Takes::Spends(spends.clone())]);
             bench.launch.strictly_capped = strict;
-            if strict {
-                bench.launch.budget.cost = limit(f64::MAX, true);
-            }
+            bench.launch.budget.cost = cost;
             let spec = bench.launch.spec.clone();
             let ran = bench.runs(|wire: Wire| async move {
                 let top = wire.begins(&spec).await?;
@@ -388,12 +414,15 @@ async fn dollars_that_are_no_number_stop_the_turns() {
                 let first = wire.turns(&top, (worker, &session), json!(null)).await;
                 assert_eq!(first.is_err(), strict, "{first:?}");
                 let next = wire.turns(&top, (worker, &session), json!(null)).await;
+                let next = next.unwrap_err();
+                let why = "what has been spent cannot be counted";
+                assert!(next.message.contains(why), "{}", next.message);
                 let kind = if strict {
                     "CostUnknown"
                 } else {
                     "CostExceeded"
                 };
-                assert_eq!(next.unwrap_err().kind(), kind);
+                assert_eq!(next.kind(), kind);
                 Ok(json!({"value": null}))
             });
             let ran = ran.await;

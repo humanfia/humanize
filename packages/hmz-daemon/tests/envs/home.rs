@@ -149,8 +149,7 @@ pub fn need(role: &str) -> Need {
 
 /// Whether a process is gone now, but for whoever is to reap it.
 pub fn is_gone(pid: i32) -> bool {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
-    stat.map_or(true, |one| one.contains(") Z "))
+    !crate::common::processes::runs(pid)
 }
 
 /// Waits for a process to be gone.

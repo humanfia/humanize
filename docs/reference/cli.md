@@ -71,9 +71,9 @@ When the terminal interface closes, it waits up to 15 seconds for queued backups
 | Status | Meaning |
 | --- | --- |
 | `0` | The command succeeded. For `run`, the flow returned or spent its budget. For `web`, `serve` and `ctl run`, a signal stopped it. |
-| `1` | Execution failed: the daemon is unreachable or incompatible, the flow or chat turn failed, a backup target failed, the update did not complete, a delete was not confirmed, a socket could not be listened on, the daemon `serve` started ended by itself, or a connector of `serve` could not be run. |
+| `1` | Execution failed: the daemon refused, or is incompatible with `tui`, `run` or `web`, the flow or chat turn failed, a backup target failed, the update did not complete, a delete was not confirmed, a socket could not be listened on, the daemon `serve` started ended by itself, a connector of `serve` could not be run, or `ctl stop` found no daemon running. |
 | `2` | Usage error, or a refusal before start. `run` and `chat` write `hmz run: error: <reason>` or `hmz chat: error: <reason>`. |
-| `3` | A [declared command](#declared-commands) could not reach the daemon, or got no answer in time, or `ctl status` or `ctl stop` found none running. |
+| `3` | `tui`, `run`, `web` or a [declared command](#declared-commands) could not reach the daemon, or got no answer in time, `ctl status` found none running, or `ctl stop` saw it still running after 5 seconds. |
 | `4` | A part of Humanize the command needs is not installed: `hmz-daemon`, `hmz-connector`, or the extra of `tui` or `web`. |
 | `126` | `coganchor internal fence` could not put the fence up. |
 | `127` | A turn under `--native` found no such harness on the target, or `coganchor internal fence` could not start its program. |
@@ -104,7 +104,7 @@ The first matching rule sets colour per stream:
 
 Spinners and the live clock require both a terminal and escapes. `FORCE_COLOR` does not enable them.
 
-## hmz run
+## hmz run {#hmz-run-flow}
 
 Run one flow in the current directory as a new epic, to completion, with no interface. The command answers any flow question immediately with nothing or with its defaults.
 
@@ -240,7 +240,7 @@ After the epic ends, the command waits up to 60 seconds for backups, unless stop
 Serve the browser interface for all workspaces until stopped. By default listens on `127.0.0.1` and, where the machine has it, on `::1` at the same port, and admits loopback connections only. Prints `hmz web: http://<host>:<port>/?key=<key>` on stdout. Whenever `--host` is non-loopback or `--allow-host` / `--origin` is passed, prints a security warning to stderr stating that securing access is the operator's responsibility.
 
 ```text
-hmz web [--host ADDR] [--port PORT] [--origin ORIGIN] [--allow-host HOST] [--no-open] [--attached]
+hmz web [--host ADDR] [--port PORT] [--origin ORIGIN] [--allow-host HOST] [--no-open] [--attached] [-w DIR]
 ```
 
 | Option | Value | What it does |
@@ -251,8 +251,9 @@ hmz web [--host ADDR] [--port PORT] [--origin ORIGIN] [--allow-host HOST] [--no-
 | `--allow-host` | `HOST[:PORT]` or `[IPV6][:PORT]` | An allowed `Host` header value (repeatable). When set, requests with any other `Host` header are refused with 403, and allowed hosts are also admitted alongside `--origin` and `Sec-Fetch-Site`. Prints a security warning to stderr. Any other value is a usage error. |
 | `--no-open` | | Prints the address without opening a browser. |
 | `--attached` | | Stops when standard input closes. |
+| `-w`, `--workspace` | A folder | The folder the page offers first for something new. Defaults to the current folder. |
 
-A browser opens automatically on macOS, or when `DISPLAY` or `WAYLAND_DISPLAY` is set. SIGINT, SIGTERM or SIGHUP stops the server with exit 0 without stopping any epics. Exits 1 if the page cannot be served. See [The browser page](../user/web.md).
+A browser opens automatically on macOS, or when `DISPLAY` or `WAYLAND_DISPLAY` is set. SIGINT, SIGTERM or SIGHUP stops the server with exit 0 without stopping any epics. Exits 1 if the page cannot be served, and 3 if this machine's daemon cannot be reached. It serves this machine's daemon only: `-t` with the name of another is refused, and the page itself [reaches other daemons](../user/daemons.md). See [The browser page](../user/web.md).
 
 ## hmz ctl
 
@@ -269,7 +270,7 @@ hmz ctl runners [--running] [--target NAME] [--json]
 | --- | --- |
 | `run` | Runs `hmz-daemon` in the foreground until SIGINT or SIGTERM. SIGHUP is ignored, so closing the terminal does not stop it. Exits 1 if a daemon already runs. |
 | `status` | Prints `running (pid <pid>) at <socket>` and exits 0, or `not running (<socket>)` and exits 3. |
-| `stop` | Asks the daemon to stop. The hosts it started go on, and the next daemon takes them over. Exits 3 where none runs. |
+| `stop` | Asks the daemon to stop. The hosts it started go on, and the next daemon takes them over. Exits 1 where none runs, and 3 where it still runs after 5 seconds. |
 | `runners` | Lists the daemon's hosts, or with `--running` those running an epic. `-t`, `--target` asks the daemon kept under `NAME`. |
 
 Each needs the `hmz-daemon` program, which the `hmz-daemon` package carries, and exits 4 where it is not installed. See [The daemon](../user/daemon.md).

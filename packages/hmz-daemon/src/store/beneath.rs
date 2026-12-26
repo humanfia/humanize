@@ -9,9 +9,12 @@ use nix::errno::Errno;
 use nix::fcntl::{OFlag, open, openat};
 use nix::sys::stat::Mode;
 
+/// How a directory on the way is opened: to search it, which it may allow without being read.
 #[cfg(target_os = "linux")]
 const WAY: OFlag = OFlag::O_PATH;
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_vendor = "apple")]
+const WAY: OFlag = OFlag::from_bits_retain(libc::O_SEARCH);
+#[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
 const WAY: OFlag = OFlag::O_RDONLY;
 
 /// The regular file at an absolute path, reached through no link, opened to be read.

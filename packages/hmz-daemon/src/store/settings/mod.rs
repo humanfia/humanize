@@ -25,7 +25,7 @@ use super::backups;
 pub use super::document::restored;
 use super::document::{self, Document};
 use crate::lifecycle::logs;
-use crate::places::{atomic_write, ensure_private_dir};
+use crate::places::atomic_write;
 use crate::rpc::RpcError;
 
 /// How long a write waits for another to be done before going ahead without it: for a writer that
@@ -196,7 +196,7 @@ impl Alone {
     fn on(path: &Path) -> Self {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         if let Some(parent) = path.parent() {
-            let _ = ensure_private_dir(parent);
+            let _ = std::fs::create_dir_all(parent);
         }
         // Read alone, which a lock needs no more than, so that one another user made will do.
         let opened = OpenOptions::new()

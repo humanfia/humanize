@@ -12,7 +12,7 @@ use tokio::sync::Semaphore;
 
 use crate::api::DaemonApp;
 use crate::lifecycle::Log;
-use crate::server::{TICK, is_ours};
+use crate::server::{TICK, Whose, is_ours, whose};
 use crate::session::{Carried, Sessions};
 use crate::store::secrets::{Secrets, is_name};
 
@@ -21,6 +21,9 @@ use crate::store::secrets::{Secrets, is_name};
 const PENDING: usize = 64;
 const PATIENCE: Duration = Duration::from_secs(30);
 const LONGEST: usize = 1024;
+
+/// Why one is refused that ended before it said who it is.
+const ENDED: &str = "it ended before its downgrade preamble";
 
 /// Takes the connections to `ingress.sock`, each let in on a task of its own.
 pub async fn takes(app: Arc<DaemonApp>, listener: UnixListener) {
@@ -36,6 +39,9 @@ pub async fn takes(app: Arc<DaemonApp>, listener: UnixListener) {
             }
         };
         if !is_ours(&stream, &log) {
+            if whose(&stream) == Whose::Gone {
+                log.refuses(format!("{ENDED} (ingress.sock)"));
+            }
             continue;
         }
         let Ok(place) = pending.clone().try_acquire_owned() else {
@@ -127,7 +133,7 @@ async fn preamble(from: &mut (impl AsyncRead + Unpin)) -> Result<String, &'stati
     // A byte at a time: what follows the line is the client's.
     loop {
         match from.read_u8().await {
-            Err(_) => return Err("it ended before its downgrade preamble"),
+            Err(_) => return Err(ENDED),
             Ok(b'\n') => break,
             Ok(_) if line.len() + 2 > LONGEST => {
                 return Err("its first line is longer than a downgrade preamble");

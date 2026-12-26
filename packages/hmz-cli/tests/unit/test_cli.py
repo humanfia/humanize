@@ -218,6 +218,24 @@ def test_opening_keeps_extended_keys_off_a_direct_iterm(
     assert app.made == [{"link": attach.return_value}]
 
 
+def test_no_color_is_told_to_the_interface_and_to_nothing_it_starts(
+    app: type[_App], attach: mock.Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    inherited: list[str | None] = []
+
+    def attached(*_: object, **__: object) -> str:
+        # Where none runs, a daemon is started here, and with it all that it starts.
+        inherited.append(os.environ.get("NO_COLOR"))
+        return "the link"
+
+    attach.side_effect = attached
+    assert main(["tui", "--no-color"]) == 0
+    assert inherited == [None]
+    assert "NO_COLOR" not in os.environ
+    assert app.made == [{"link": "the link", "no_color": True}]
+
+
 def test_opening_leaves_an_explicit_extended_keys_setting_alone(
     app: type[_App], attach: mock.Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:

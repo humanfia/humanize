@@ -463,5 +463,8 @@ def test_an_account_a_harness_cannot_use(work: Path) -> None:
 def test_a_harness_that_is_not_installed(work: Path) -> None:
     """REQ-HRNDRV-008."""
     (work.parent / "bin" / "scripted").unlink()
-    with Owner(SCRIPTED) as owner, pytest.raises(Exception, match="not installed here"):
+    with (
+        Owner(SCRIPTED) as owner,
+        pytest.raises(Exception, match="not installed here: install scripted"),
+    ):
         Talk(owner, work)

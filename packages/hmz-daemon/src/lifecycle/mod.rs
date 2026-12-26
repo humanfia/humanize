@@ -1,11 +1,15 @@
 //! The daemon's own life: the signals it answers, when it goes, what it logs and keeps,
 //! and what it reports of a crash.
 
+#[cfg(target_vendor = "apple")]
+mod apart;
 mod idle;
 mod log;
 mod release;
 pub mod signals;
 pub mod telemetry;
+#[cfg(target_vendor = "apple")]
+mod unreaped;
 
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -17,11 +21,20 @@ use std::time::Duration;
 use nix::sys::stat::{UtimensatFlags, utimensat};
 use nix::sys::time::TimeSpec;
 
+#[cfg(target_vendor = "apple")]
+pub use apart::apart;
 pub use idle::Idle;
 pub use log::{Log, logs};
 pub use release::{later, later_installed, of_an_index};
+#[cfg(target_vendor = "apple")]
+pub use unreaped::unreaped;
 
 use crate::places::Places;
+
+/// Has a program be given no more of this process than what is said to be its own: so it is as it
+/// stands, every descriptor here being made to stay with this process.
+#[cfg(not(target_vendor = "apple"))]
+pub fn apart(_command: &mut std::process::Command) {}
 
 /// How often the daemon's own files are marked as used, which no cleaner of old files then takes.
 const RETOUCH: Duration = Duration::from_secs(3600);

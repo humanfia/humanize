@@ -15,9 +15,10 @@ use tokio::time::Instant;
 
 use super::{failure, program};
 use crate::hosts::running;
-use crate::lifecycle::logs;
-use crate::places::{Places, ensure_private_dir};
+use crate::lifecycle::{apart, logs};
+use crate::places::{Places, ensure_own_dir};
 use crate::seam::Failure;
+use crate::server::{Whose, whose};
 use crate::store::settings::read_settings_json;
 
 /// How long one is given to listen, and to take a connection.
@@ -48,14 +49,12 @@ pub(super) async fn reached(places: &Places) -> Result<UnixStream, Failure> {
 
 /// What listens there, where the system says it is this user's. Nothing is written to another's.
 fn ours(stream: UnixStream, at: &Path) -> Result<UnixStream, Failure> {
-    let own = nix::unistd::getuid().as_raw();
-    match stream.peer_cred() {
-        Ok(peer) if peer.uid() == own => Ok(stream),
-        _ => {
-            let why = format!("{} is another user's.", at.display());
-            Err(failure::unreachable(why))
-        }
-    }
+    let why = match whose(&stream) {
+        Whose::Ours => return Ok(stream),
+        Whose::Gone => "ended as it was connected to",
+        Whose::Others => "is another user's",
+    };
+    Err(failure::unreachable(format!("{} {why}.", at.display())))
 }
 
 /// What the controller running says of itself, which it holds the lock of.
@@ -85,7 +84,7 @@ async fn starts(places: &Places) -> Result<(), Failure> {
     let program = found.map_err(|why| failed(why.to_string()))?;
     let program = program.map_err(failed)?;
 
-    ensure_private_dir(&places.machine).map_err(|why| failed(why.to_string()))?;
+    ensure_own_dir(&places.machine).map_err(|why| failed(why.to_string()))?;
     let log = places.machine.join("daemon.log");
     let mut opening = fs::OpenOptions::new();
     let opened = opening.create(true).append(true).mode(0o600).open(&log);
@@ -106,6 +105,7 @@ async fn starts(places: &Places) -> Result<(), Failure> {
         .stderr(opened)
         .process_group(0)
         .kill_on_drop(true);
+    apart(command.as_std_mut());
     let mut child = command
         .spawn()
         .map_err(|why| failed(format!("{}: {why}", program.display())))?;

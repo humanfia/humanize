@@ -92,6 +92,12 @@ fn quiet(client: &mut RpcClient) {
 #[test]
 fn what_a_chat_comes_to_is_told_of_once() {
     let home = Home::new();
+    // One that hears nothing more keeps it from nobody.
+    let mut gone = home.client();
+    gone.does("notices.subscribe", json!({}));
+    drop(gone);
+    let mut stuck = home.client();
+    stuck.does("notices.subscribe", json!({}));
     let (mut first, mut second) = (home.client(), home.client());
     let none = first.does("notices.list", json!({}));
     assert_eq!(none, json!({"notices": [], "last": 0}));

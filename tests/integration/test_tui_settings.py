@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 import tomllib
 from typing import TYPE_CHECKING
@@ -11,6 +12,7 @@ from textual.widgets import OptionList
 
 from hmz.sdk.client import Client
 from hmz.tui import Humanize
+from hmz.tui._internal.model.machines import Runtime
 from hmz.tui._internal.places import config
 from hmz.tui.dropdown import Dropdown
 from hmz.tui.pick.agents import Agent, Catalogue, Clis
@@ -380,6 +382,30 @@ async def test_a_slurm_cluster_made_on_its_form_is_saved_listed_and_checked(
     assert isinstance(saved, dict)
     assert saved["slurm"]["gpu"]["partition"] == "gpu"
     assert saved["slurm"]["gpu"]["max_jobs"] == 4
+
+
+async def test_an_answer_that_comes_as_the_interface_ends_is_put_up_nowhere(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await into_settings(pilot, "runtimes")
+        sheet = app.screen
+        assert isinstance(sheet, Adjusts)
+        answered = asyncio.Event()
+
+        async def late(*_: object, **__: object) -> str:
+            # The sheet is on the interface's stack until all it draws on is gone.
+            while sheet.query("#asked"):  # noqa: ASYNC110 -- nothing says it
+                await asyncio.sleep(0)
+            answered.set()
+            return "it has gone"
+
+        monkeypatch.setattr("hmz.tui.pick.machines._checked", late)
+        box = Runtime(driver="docker", name="box", config={})
+        sheet._checks(box)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        await shows(pilot, "checking docker/box")
+    assert answered.is_set()
 
 
 async def test_a_docker_runtime_is_written_as_its_hand_written_form_wrote_it(

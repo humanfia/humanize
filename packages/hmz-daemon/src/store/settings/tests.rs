@@ -65,6 +65,58 @@ fn only_what_a_change_empties_may_go() {
     }
 }
 
+/// REQ-DAEMON-007: what is fixed is said, a line each; and only a file that says it is spelled as
+/// one is now is taken to be, whatever else it says there.
+#[test]
+fn a_file_of_any_other_spelling_is_fixed() {
+    let at = tempfile::tempdir().unwrap();
+    let at = at.path().join("settings.toml");
+    for (spelling, is_fixed) in [
+        ("", true),
+        ("spelling = 1\n", true),
+        ("spelling = \"2\"\n", true),
+        ("spelling = 2\n", false),
+    ] {
+        let hand = "[workspaces.\"/w\".flows.f.envs]\na = \"ssh@gpu/x\"\n";
+        std::fs::write(&at, format!("{spelling}{hand}")).unwrap();
+        updates(&at, |_| Ok(())).unwrap();
+        let kept = std::fs::read_to_string(&at).unwrap();
+        assert!(kept.contains("spelling = 2\n"), "{kept}");
+        assert_eq!(kept.contains("ssh@[gpu]/x"), is_fixed, "{spelling}: {kept}");
+    }
+    let mut held = json!({"clis": {"mine": {"command": ["mine"], "host": "h"}}});
+    let done = super::fixed::fix(held.as_object_mut().unwrap());
+    let said = [
+        "clis.mine: 'host' renamed to 'hosts'",
+        "clis.mine.hosts: 'h' made a list",
+    ];
+    assert_eq!(done, said);
+}
+
+/// A value of another type is another value, however equal the two are.
+#[test]
+fn a_change_of_type_alone_is_written() {
+    let at = tempfile::tempdir().unwrap();
+    let at = at.path().join("settings.toml");
+    std::fs::write(&at, "on = 1\nall = [1, 0]\nmany = 20\nleft = 3\n").unwrap();
+    updates(&at, |held| {
+        held["on"] = json!(true);
+        held["all"] = json!([true, false]);
+        held["many"] = json!(20.0);
+        Ok(())
+    })
+    .unwrap();
+    let kept = std::fs::read_to_string(&at).unwrap();
+    for said in [
+        "on = true\n",
+        "all = [true, false]\n",
+        "many = 20.0\n",
+        "left = 3\n",
+    ] {
+        assert!(kept.contains(said), "{said:?} is not in {kept}");
+    }
+}
+
 /// Whoever changes the settings, by whatever helper of its own: what a file holds and JSON does not
 /// is kept, and a date where a table was looked for is gone once something is put in its place.
 #[test]

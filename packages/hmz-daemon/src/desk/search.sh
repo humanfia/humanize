@@ -115,14 +115,16 @@ else
     some grep "$@" -e "$q" -- .
   else
     [ "$case_" = i ] && how=${how}i
-    # What find runs looks whether find still is there, and ends with it.
+    # What find runs looks whether find still is there, and ends with it. find takes no command
+    # that has {} in a word of its own, so each { of the query is told with a colon after it.
+    said=$(printf %s. "$q" | sed 's/{/{:/g')
     some find . \( -name .git -o -name node_modules \) -prune -o \
       -type f -name "${glob:-*}" -exec sh -c '
-        how=$1; q=$2; shift 2
+        how=$1; q=$(printf %s "$2" | sed "s/{:/{/g"); q=${q%.}; shift 2
         for f do
           kill -0 "$PPID" 2>/dev/null || exit
           tr -d "\000" <"$f" | cmp -s - "$f" && set -- "$@" "$f"; shift
         done
-        [ "$#" -eq 0 ] || grep "-Hn$how" -e "$q" -- "$@"' sh "$how" "$q" {} +
+        [ "$#" -eq 0 ] || grep "-Hn$how" -e "$q" -- "$@"' sh "$how" "$said" {} +
   fi
 fi

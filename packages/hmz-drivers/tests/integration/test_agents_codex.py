@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import json
+import sys
 import threading
 from pathlib import Path
 from typing import Any
@@ -75,6 +76,15 @@ def _fenced(
     return Fence.of(
         rules=rules, online=online, workdir=tmp_path, home=tmp_path / "home"
     )
+
+
+def _on(monkeypatch: pytest.MonkeyPatch, platform: str) -> None:
+    """Has Humanize take this machine for one of another system."""
+    if sys.platform != "linux":
+        # Which has no `prctl` to end what Humanize starts with it.
+        ends = "hmz.coganchor.machines.asking.ends_with_us"
+        monkeypatch.setattr(ends, lambda: None)
+    monkeypatch.setattr("sys.platform", platform)
 
 
 def _told(codex: Standins, method: str) -> list[dict[str, Any]]:
@@ -420,7 +430,7 @@ def test_a_command_line_named_unsandboxed_is_ruled_out_of_the_sandbox(
 ) -> None:
     # A fence that writes nothing, which is Codex's `read-only` sandbox -- told here as the
     # fence holding it, the platform being one Codex's sandbox cannot start inside a fence on.
-    monkeypatch.setattr("sys.platform", "linux")
+    _on(monkeypatch, "linux")
     fence = _fenced(monkeypatch, tmp_path, [("/", READ)], online=False)
     theirs = tmp_path / "home" / ".codex" / "rules"
     (theirs / "default.rules").write_text("")
@@ -477,7 +487,7 @@ def test_a_fence_around_codex_is_read_for_its_sandbox_and_holds_it(
     Landlock bubblewrap may not mount, and with `use_legacy_landlock` codex-cli 0.163.0
     panics, so every command of a `read-only` turn would fail. The fence holds it instead.
     """
-    monkeypatch.setattr("sys.platform", platform)
+    _on(monkeypatch, platform)
     fence = _fenced(
         monkeypatch,
         tmp_path,
@@ -576,7 +586,7 @@ def test_a_codex_named_in_sandbox_native_is_fenced_where_its_sandbox_cannot_carv
     monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
     monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
     monkeypatch.setattr("hmz.harnessdrivers.builtin.codex.agent._starts", lambda: True)
-    monkeypatch.setattr("sys.platform", "linux")
+    _on(monkeypatch, "linux")
 
     def unheld(fence: Fence) -> str | None:
         del fence

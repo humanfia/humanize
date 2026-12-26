@@ -129,7 +129,9 @@ def test_a_session_admitted_by_a_secret_has_a_terminal_only_where_the_setting_is
         with local.host().link(name="starter") as link:
             link.start("./holds", "forever", budget={"cost": 1})
         with Client.local() as near, near.envs.attached(str(at)) as host:
-            (env,) = host.envs(wait=30)
+            # Its workspace may be listed before what the flow calls its environments.
+            assert until(lambda: [one.role for one in host.envs()] == ["code"])
+            (env,) = host.envs()
             terminals = host.env("code").terminals
             near.secrets.generate("laptop")
             afar, here = paired("laptop"), dialed()

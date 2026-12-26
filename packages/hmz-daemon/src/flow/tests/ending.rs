@@ -287,8 +287,10 @@ async fn one_stopped_while_its_worker_starts_is_recorded_as_stopped() {
         assert_eq!(said(&kept, "ended")["how"], "stopped");
         assert!(bench.told.all().iter().any(|one| one.0 == "began"));
         let pid = std::fs::read_to_string(at.join("pid")).unwrap();
-        let there = std::path::Path::new("/proc").join(pid.trim());
-        assert!(!there.exists(), "its worker is gone");
+        let pid = nix::unistd::Pid::from_raw(pid.trim().parse().unwrap());
+        let there = nix::sys::signal::kill(pid, None);
+        // Waited for too: one that has only ended is there still.
+        assert_eq!(there, Err(nix::errno::Errno::ESRCH), "its worker is gone");
         let log = bench.envs.log();
         let count = |what: &str| log.iter().filter(|one| one.starts_with(what)).count();
         assert_eq!(count("opened"), count("closed"));
