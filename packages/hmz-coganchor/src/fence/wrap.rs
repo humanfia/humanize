@@ -85,6 +85,20 @@ pub fn main(args: FenceArgs) -> i32 {
             &argv,
         );
     }
+    // Its own, where the program's are not: of them only the `PATH` is taken for this process's,
+    // which the program is looked up on. What the fence keeps out is found by this one's.
+    let given = match args.seat.map(crate::fence::seat::handed).transpose() {
+        Ok(given) => given,
+        Err(why) => {
+            eprintln!("hmz internal fence: cannot take the program's environment: {why}");
+            return exit::UNFENCED;
+        }
+    };
+    if let Some((_, path)) = (given.iter().flat_map(|(env, _)| env)).find(|one| one.0 == "PATH") {
+        // SAFETY: before this mode starts any thread, as this process's first acts do.
+        unsafe { std::env::set_var("PATH", path) };
+    }
+    let (env, cwd) = given.unzip();
     let asked = Sandbox::of(args.sandbox.as_deref());
     let policy = args.policy.unwrap_or_default();
     // Where what puts the fence up is said, kept from everything this process starts.
@@ -122,6 +136,8 @@ pub fn main(args: FenceArgs) -> i32 {
         })
         .collect();
     let seat = Seat {
+        env,
+        cwd,
         callback,
         started,
         ..Seat::own()
@@ -189,13 +205,6 @@ pub(crate) fn home_in(var: impl Fn(&str) -> Option<OsString>) -> String {
         .unwrap_or_else(|| "/".into())
 }
 
-fn expanduser(path: &str) -> String {
-    match path.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("{}{rest}", home()),
-        _ => path.to_owned(),
-    }
-}
-
 /// Sets a variable, keeping its place where it was already set.
 fn set(env: &mut Vec<(OsString, OsString)>, name: &str, value: impl Into<OsString>) {
     let value = value.into();
@@ -219,13 +228,15 @@ pub fn environ(
     for name in ["TMPDIR", "TMP", "TEMP"] {
         set(&mut held, name, tmp);
     }
+    let of = |name: &str| held.iter().find(|one| one.0 == name);
+    let home = of("HOME").map_or_else(home, |(_, home)| home_in(|_| Some(home.clone())));
     for (name, usual) in CACHES {
         let named = held
             .iter()
             .find(|(one, _)| one == name)
             .map(|(_, value)| value.to_string_lossy().into_owned())
             .filter(|value| !value.is_empty());
-        let at = named.unwrap_or_else(|| expanduser(usual));
+        let at = named.unwrap_or_else(|| usual.replacen('~', &home, 1));
         if !(at.starts_with('/') && fence.allows(&at, true)) {
             let moved = Path::new(tmp).join("cache").join(name.to_lowercase());
             set(&mut held, name, moved.into_os_string());

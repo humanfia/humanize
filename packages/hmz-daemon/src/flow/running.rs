@@ -21,6 +21,7 @@ use super::steps::Steps;
 use super::tree::Call;
 use super::worker::Worker;
 use super::workers::Workers;
+use crate::host::Board;
 use crate::lifecycle::logs;
 use crate::run::ending::ending;
 use crate::seam::Failure;
@@ -421,6 +422,10 @@ impl Running for Flowing {
             .iter()
             .filter_map(|one| live(one))
             .collect()
+    }
+
+    fn board(&self) -> Option<Arc<Board>> {
+        None
     }
 
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {

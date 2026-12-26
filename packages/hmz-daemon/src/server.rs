@@ -204,23 +204,28 @@ pub enum Whose {
     Gone,
 }
 
+/// Whether this user's own process is at the other end of a socket.
+pub fn is_own(stream: &UnixStream) -> std::io::Result<bool> {
+    let peer = stream.peer_cred()?.uid();
+    #[cfg(test)]
+    let peer = strangers::OTHER.get().unwrap_or(peer);
+    Ok(peer == nix::unistd::getuid().as_raw())
+}
+
 /// Whose a connection is, as the system says it.
 pub fn whose(stream: &UnixStream) -> Whose {
-    let uid = nix::unistd::getuid().as_raw();
-    match stream.peer_cred() {
-        Ok(one) if one.uid() == uid => Whose::Ours,
+    match is_own(stream) {
+        Ok(true) => Whose::Ours,
         Err(why) if why.raw_os_error() == Some(libc::ENOTCONN) => Whose::Gone,
         _ => Whose::Others,
     }
 }
 
-/// Whether a connection is of this user's own process. The first that is another's is logged:
-/// whoever goes on connecting does not fill the log.
+/// Whether a connection is of this user's own process. One of another's is logged.
 pub fn is_ours(stream: &UnixStream, log: &Log) -> bool {
-    static TOLD: AtomicBool = AtomicBool::new(false);
     let whose = whose(stream);
-    if whose == Whose::Others && !TOLD.swap(true, Ordering::Relaxed) {
-        log.says("closed a connection from another user");
+    if whose == Whose::Others {
+        log.turns_away();
     }
     whose == Whose::Ours
 }
@@ -265,9 +270,68 @@ fn waiting(listener: &UnixListener) -> Option<UnixStream> {
     UnixStream::from_std(stream).ok()
 }
 
+/// Another user, which no test has a process of.
+#[cfg(test)]
+pub mod strangers {
+    use std::cell::Cell;
+
+    thread_local! {
+        /// Whose every process that this thread has a socket to is, where not whoever's it is.
+        pub(super) static OTHER: Cell<Option<u32>> = const { Cell::new(None) };
+    }
+
+    /// Has every process this thread has a socket to be another user's, for as long as it is held.
+    pub struct Strangers;
+
+    impl Strangers {
+        pub fn all() -> Self {
+            OTHER.set(Some(nix::unistd::getuid().as_raw() + 1));
+            Self
+        }
+    }
+
+    impl Drop for Strangers {
+        fn drop(&mut self) {
+            OTHER.set(None);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
     use super::*;
+
+    /// REQ-DAEMON-015: a connection from another user is closed, and its greeting not answered,
+    /// where one of this user's is.
+    #[tokio::test]
+    async fn req_daemon_015_another_user_is_not_answered() {
+        let root = tempfile::tempdir().unwrap();
+        let at = root.path().join("s");
+        let app = DaemonApp::new(Places::under(root.path()));
+        let listener = UnixListener::bind(&at).unwrap();
+        tokio::spawn(async move { takes(&app, listener, None).await });
+        let greets = async || {
+            let mut client = UnixStream::connect(&at).await.unwrap();
+            let hello = json!({
+                "jsonrpc": "2.0", "id": 1, "method": "session.hello", "params": {
+                    "protocol": PROTOCOL_VERSION, "client": {"name": "", "kind": "cli"},
+                },
+            });
+            let hello = format!("{hello}\n");
+            // One closed already is not written to.
+            let _ = client.write_all(hello.as_bytes()).await;
+            let mut heard = [0; 1];
+            let read = client.read(&mut heard);
+            let read = tokio::time::timeout(Duration::from_secs(20), read).await;
+            read.expect("it is answered or closed").unwrap_or(0)
+        };
+        let strangers = strangers::Strangers::all();
+        assert_eq!(greets().await, 0);
+        drop(strangers);
+        assert_eq!(greets().await, 1);
+    }
 
     /// REQ-DAEMON-027: whoever connected as the daemon looked whether to go is there to be
     /// served, before the runtime has heard of it.
