@@ -227,6 +227,25 @@ fn every_line_an_epic_writes_is_one_of_its_schema() {
     assert_eq!(lines(&epic.path().join("resume.jsonl"), &JOURNAL).len(), 1);
 }
 
+/// INV-DAEMON-002: each call has a record of its own, however many one epic makes: two that shared
+/// one would each be written into the other's.
+#[test]
+fn no_two_calls_of_an_epic_share_a_record() {
+    let machine = Machine::new();
+    let epic = machine.epic(machine.begins()).unwrap();
+    // As many as nearly always had two alike, while three random bytes alone told them apart.
+    for _ in 0..10_000 {
+        let called = epic.called("local:g", "", false).unwrap();
+        called.called("local:g", "", false).unwrap();
+    }
+    let made = std::fs::read_dir(epic.path()).unwrap();
+    let made = made.filter(|one| {
+        let name = one.as_ref().unwrap().file_name();
+        name.to_string_lossy().starts_with("epic.local-g_")
+    });
+    assert_eq!(made.count(), 20_000);
+}
+
 /// REQ-DAEMON-029, scenario "Two clients at once".
 #[test]
 fn one_epic_alone_goes_on_from_another() {

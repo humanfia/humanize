@@ -42,6 +42,7 @@ mod taking;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Map, Value, json};
@@ -174,11 +175,21 @@ pub fn called(agent: &str, backend: &str, provider: &str, ident: &str) -> String
     format!("{agent}-{cli}@{}-{}", or(provider, LOCAL), or(ident, &made))
 }
 
-/// What the record of one call of a flow is called, beside that of the run it is part of.
-fn record_name(flow: &str, ident: &str) -> String {
-    let flow = legible(flow);
-    let flow = if flow.is_empty() { "flow" } else { &flow };
-    format!("epic.{flow}_{ident}.jsonl")
+/// What tells the calls of one run apart: no two of them are ever the same.
+struct Calls(AtomicU32);
+
+impl Calls {
+    fn new() -> Self {
+        Self(AtomicU32::new(rand::random()))
+    }
+
+    /// What the record of one more call of a flow is called, beside that of the run.
+    fn named(&self, flow: &str) -> String {
+        let which = self.0.fetch_add(1, Ordering::Relaxed) & 0xff_ffff;
+        let flow = legible(flow);
+        let flow = if flow.is_empty() { "flow" } else { &flow };
+        format!("epic.{flow}_{which:06x}.jsonl")
+    }
 }
 
 /// One line: the event, when, and what is said of it.
