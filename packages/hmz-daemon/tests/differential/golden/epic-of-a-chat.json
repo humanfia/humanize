@@ -1,0 +1,157 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.attach",
+   "params": {
+    "slot": "chat:abc",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "client": "c1",
+    "slot": "chat:abc",
+    "sub": "s1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "a chat is started with chat.start"
+   },
+   "method": "epic.start",
+   "params": {
+    "flow": "one",
+    "sub": "s1",
+    "task": "it"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "a chat is started with chat.start"
+   },
+   "method": "epic.start",
+   "params": {
+    "flow_env": "://invalid",
+    "sub": "s1"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o664",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": [
+  {
+   "records": [
+    {
+     "client": "c1",
+     "epoch": "<hex 2>",
+     "kind": "cli",
+     "name": "test",
+     "pid": "<int>",
+     "protocol": "4.16.0",
+     "slot": "chat:abc",
+     "type": "welcome",
+     "workspace": "<root>/project"
+    },
+    {
+     "elided": 0,
+     "seq": 0,
+     "type": "live"
+    }
+   ],
+   "stands": {
+    "away": {
+     "all": false,
+     "of": {},
+     "type": "away"
+    },
+    "board": {
+     "items": null,
+     "type": "board"
+    },
+    "calls": {
+     "calls": [],
+     "type": "calls"
+    },
+    "claims": {
+     "claims": {},
+     "type": "claims"
+    },
+    "clients": {
+     "clients": [
+      {
+       "client": "c1",
+       "kind": "cli",
+       "name": "test"
+      }
+     ],
+     "type": "clients"
+    },
+    "envs": {
+     "envs": [],
+     "type": "envs"
+    },
+    "pending": {
+     "pending": [],
+     "type": "pending"
+    },
+    "run": {
+     "chat": "",
+     "epic": "",
+     "run": 0,
+     "slot": "chat:abc",
+     "state": "idle",
+     "stopping": null,
+     "type": "run"
+    },
+    "sessions": {
+     "open": [],
+     "run": 0,
+     "type": "sessions",
+     "working": []
+    },
+    "usage": {
+     "api_equivalent": null,
+     "budget": null,
+     "cost_accounted": null,
+     "cost_complete": null,
+     "run": 0,
+     "type": "usage",
+     "usage": null
+    },
+    "waiting": {
+     "given": [],
+     "queued": [],
+     "type": "waiting"
+    }
+   }
+  }
+ ]
+}
