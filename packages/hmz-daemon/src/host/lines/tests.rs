@@ -399,21 +399,35 @@ fn a_line_passed_as_it_is_put_into_a_turn_going_is_no_disorder() {
 /// A turn that waits for a word of a conversation's turn before the one it has going now.
 #[test]
 fn a_word_of_a_turn_before_the_one_going_is_landed_too() {
-    use Moves::{Begins, Ends, Says};
-    let all = [
-        Begins(0, 0),
-        Says(0),
-        Begins(1, 0),
-        Says(0),
-        Says(3),
-        Ends(1),
-        Ends(0),
-        Ends(0),
-        Says(0),
-        Begins(1, 0),
-        Begins(2, 0),
+    use Moves::{Begins, Ends, Lands, Says};
+    let some = [
+        vec![
+            Begins(0, 0),
+            Says(0),
+            Begins(1, 0),
+            Says(0),
+            Says(3),
+            Ends(1),
+            Ends(0),
+            Ends(0),
+            Says(0),
+            Begins(1, 0),
+            Begins(2, 0),
+        ],
+        vec![
+            Begins(1, 0),
+            Begins(0, 0),
+            Says(0),
+            Says(3),
+            Lands(0, 0),
+            Ends(1),
+            Begins(1, 0),
+            Begins(2, 0),
+        ],
     ];
-    paused(comes_out(all.into())).unwrap();
+    for all in some {
+        paused(comes_out(all)).unwrap();
+    }
 }
 
 proptest! {
