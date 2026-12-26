@@ -19,7 +19,7 @@ use crate::api::workspace::resolved;
 use crate::epic::{Agent, Had, Liveness, historical, liveness, read_chat};
 use crate::places::Places;
 use crate::seam::Failure;
-use crate::seam::agent::{AgentDriver, AgentSession, Working};
+use crate::seam::agent::{Admission, AgentDriver, AgentSession};
 use crate::seam::env::EnvDriver;
 use crate::seam::money::{Usage, UsageSink};
 use crate::seam::reach::{Driving, Parts};
@@ -169,6 +169,7 @@ impl Chat {
         let how = Driving {
             name: agent.name.clone(),
             memory: false,
+            strictness: None,
             fence: role.map_or(String::new(), |one| one.fence.clone()),
         };
         self.parts.agents.open(&agent.spec(), how).await
@@ -213,7 +214,13 @@ impl Chat {
         here: &Path,
         made: bool,
     ) -> Result<(), Failure> {
-        let mut working = Working::default();
+        let mut asked = Admission {
+            permission: permission.clone(),
+            dirs: Vec::new(),
+            elsewhere: false,
+            fenceless: false,
+            probe: true,
+        };
         let at = if env.is_empty() {
             Some(here.to_owned())
         } else {
@@ -222,18 +229,24 @@ impl Chat {
                 return Ok(());
             };
             let at = place.here();
-            working.elsewhere = at.is_none();
+            asked.elsewhere = at.is_none();
             if at.is_none() && place.rooted(&self.places) {
-                working.dirs.push("/".into());
+                asked.dirs.push("/".into());
             }
             at
         };
         if let Some(at) = at.filter(|_| !made) {
-            working.dirs.push(absolute(&at));
+            asked.dirs.push(absolute(&at));
         }
-        match driver.unheld(permission, &working).await? {
-            Some(why) => Err(Failure::refused(400, why)),
-            None => Ok(()),
+        let own = match driver.check(&asked).await {
+            Ok(routes) => routes.into_iter().next(),
+            // Only opening a session of it says.
+            Err(why) if why.kind == "UnsupportedOperation" => None,
+            Err(why) => return Err(why),
+        };
+        match own.map(|one| one.said).transpose()? {
+            Some(said) if !said.unheld.is_empty() => Err(Failure::refused(400, said.unheld)),
+            _ => Ok(()),
         }
     }
 

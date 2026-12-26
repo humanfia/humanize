@@ -1,381 +1,240 @@
-//! One conversation with an agent, in the process of its harness driver.
+//! One session with an agent: its turns, each from what brackets it to what it answers.
 
-use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
-use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use hmz_wire::Fault;
-use hmz_wire::flow::{self, Moment};
+use hmz_wire::flow::{Moment, Verdict};
 use hmz_wire::harness::{
-    Charge, ErrorKind, Event, HookInvokeParams, HookKind, Kept, NativeCommand, Nothing, Refusal,
-    SessionCloseParams, SessionFenceParams, SessionFenceResult, SessionKeepParams,
-    SessionMoveParams, SessionMoveResult, SessionNativesParams, SessionNativesResult,
-    SessionRecordParams, ToolCall, ToolInvokeParams, ToolInvokeResult, TurnResult, TurnStartParams,
-    TurnSteerParams, Usage as Tokens, Verdict, method,
+    Charge, ErrorKind, Event, EventKind, Kept, NativeCommand, Nothing, Refusal, SessionFenceParams,
+    SessionFenceResult, SessionKeepParams, SessionNativesParams, SessionNativesResult,
+    TurnSteerParams, method,
 };
 use serde_json::{Map, Value, json};
-use tokio_util::sync::CancellationToken;
 
-use super::process::{Driving, Route};
+use super::meter::{Meter, afford};
+use super::plan::Who;
+use super::seat::{CLOSING, From, Seat, session_error};
+use super::turn::Flight;
+use super::{answers, hooks};
 use crate::seam::Failure;
-use crate::seam::agent::{AgentSession, Answer, HookTable, Said, Tool, TurnRequest, Watch};
+use crate::seam::agent::{AgentSession, Answer, Opening, Said, TurnRequest};
 use crate::seam::env::Placement;
-use crate::seam::money::{Counting, Usage, UsageSink};
-use crate::seam::reach::Prices;
-use crate::seam::record::{Record, SessionLine};
+use crate::seam::money::{Usage, UsageSink};
 use crate::session::lock;
 
-/// How long a turn given up is waited for to stop, before its driver is taken for hung.
-const STOPPING: Duration = Duration::from_secs(60);
-/// How long closing a session may take.
-const CLOSING: Duration = Duration::from_secs(30);
-
-/// What a session is made with.
-pub(super) struct Made {
-    pub id: String,
-    pub driving: Arc<Driving>,
-    pub prices: Option<Arc<dyn Prices>>,
-    pub hooks: Arc<HookTable>,
-    pub tools: Vec<Tool>,
-    pub watch: Arc<dyn Watch>,
-    pub record: Arc<dyn Record>,
-    /// The line its record says it by, but for what its CLI says.
-    pub line: SessionLine,
-    pub model: String,
-    pub effort: String,
-}
-
-/// What one turn was charged, and whom it is charged to.
-struct Attempt {
-    sink: Arc<dyn UsageSink>,
-    said: Usage,
-    models: BTreeMap<String, Tokens>,
-}
-
-#[derive(Default)]
 struct State {
-    /// What the CLI calls the conversation, and what holds it.
-    ident: Option<String>,
-    holder: Option<Value>,
-    model: String,
-    effort: String,
-    usage: Usage,
-    /// The turn in flight, and what interrupts it.
-    turn: Option<(String, CancellationToken)>,
-    /// What interrupts the turn asked for that is not in flight yet.
-    opening: Option<CancellationToken>,
-    attempts: HashMap<String, Attempt>,
+    /// The conversations it was had in: its agent's own, and one at each route a turn went on to.
+    seats: Vec<Arc<Seat>>,
+    /// The one that answered last, which is what the session is now.
+    current: Arc<Seat>,
+    /// The route a fork of a conversation had elsewhere is walked from, until it answers.
+    carried: Option<String>,
+    placement: Placement,
+    flight: Option<Arc<Flight>>,
+    /// The turns asked for that wait for it to be answered.
+    waiting: Vec<Arc<Flight>>,
+    /// What the agent said in the round going.
+    sofar: Vec<String>,
     turns: u64,
+    started: bool,
     closed: bool,
 }
 
 pub(super) struct Talk {
     me: Weak<Talk>,
-    made: Made,
+    pub who: Arc<Who>,
+    pub opening: Opening,
+    pub meter: Meter,
+    id: String,
     /// Held by the turn going, for as long as its driver has not answered it.
     turning: Arc<tokio::sync::Mutex<()>>,
     state: Mutex<State>,
 }
 
-fn failed(kind: ErrorKind, why: impl Into<String>) -> Failure {
-    Failure::new(kind.as_str(), why)
-}
+/// Interrupts a turn whoever asked for it no longer waits for.
+struct Waits(Arc<Flight>);
 
-/// A count as Python writes one: a whole number as one.
-fn count(one: f64) -> Value {
-    if one.fract() == 0.0 && one.abs() < 9e15 {
-        json!(one as i64)
-    } else {
-        json!(one)
+impl Drop for Waits {
+    fn drop(&mut self) {
+        if !self.0.is_done() {
+            self.0.abandons();
+        }
     }
 }
 
-/// The same message of the other contract, which says it in the same words.
-fn as_said<T: serde::de::DeserializeOwned>(one: &impl serde::Serialize) -> Result<T, Fault> {
-    let said = serde_json::to_value(one).and_then(serde_json::from_value);
-    said.map_err(|why| ErrorKind::InternalError.fault(why.to_string()))
-}
+/// Ends a task with what it was for.
+struct Until(tokio::task::JoinHandle<()>);
 
-/// What a moment no hook hangs at is answered with: it changes nothing.
-fn unchanged(moment: &hmz_wire::harness::Moment) -> Verdict {
-    use hmz_wire::harness::Moment as At;
-    let reason = String::new();
-    match moment {
-        At::PreToolUse { .. } => Verdict::PreToolUse {
-            block: false,
-            reason,
-        },
-        At::PermissionRequest { .. } => Verdict::PermissionRequest {
-            allow: true,
-            reason,
-        },
-        At::Notification { .. } => Verdict::Notification {},
-        At::SubagentStart { .. } => Verdict::SubagentStart { context: reason },
-        At::SubagentStop { .. } => Verdict::SubagentStop {
-            block: false,
-            reason,
-        },
-        At::AskUser { .. } => Verdict::AskUser { answer: None },
+impl Drop for Until {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
-/// Which moments a harness driver is told are hung.
-pub(super) fn hung(hooks: &HookTable) -> Vec<HookKind> {
-    let all = [
-        (flow::Hook::PreToolUse, HookKind::PreToolUse),
-        (flow::Hook::PermissionRequest, HookKind::PermissionRequest),
-        (flow::Hook::AskUser, HookKind::AskUser),
-    ];
-    let hung = hooks.kinds();
-    let hung = all.into_iter().filter(|(one, _)| hung.contains(one));
-    hung.map(|(_, one)| one).collect()
+fn interrupted() -> Failure {
+    Failure::new(ErrorKind::Cancelled.as_str(), "the turn was interrupted")
 }
 
 impl Talk {
-    pub fn new(made: Made) -> Arc<Self> {
-        let state = State {
-            model: made.model.clone(),
-            effort: made.effort.clone(),
-            ..State::default()
-        };
-        Arc::new_cyclic(|me| Self {
-            me: me.clone(),
-            made,
-            turning: Arc::default(),
-            state: Mutex::new(state),
+    /// A session with an agent that has begun nothing, going on from what `opening` names; `of`
+    /// is the conversation it is a fork of.
+    pub fn new(who: Arc<Who>, mut opening: Opening, of: Option<Arc<Seat>>) -> Arc<Self> {
+        opening.fork_of = None;
+        let kept = opening.carry_on.take();
+        Arc::new_cyclic(|me: &Weak<Self>| {
+            let (here, elsewhere) = match of {
+                Some(of) if Arc::ptr_eq(&of.plan, &who.own) => (Some(of), None),
+                of => (None, of),
+            };
+            let from = kept.map_or(From::Nothing, From::Kept);
+            let from = here.map_or(from, From::fork);
+            let own = Seat::new(who.own.clone(), who.own.effort.clone(), from, me.clone());
+            let mut seats = vec![own.clone()];
+            let (mut current, mut carried) = (own, None);
+            if let Some(of) = elsewhere {
+                carried = Some(answers::spelled(&of.plan.route()));
+                let (plan, (_, effort)) = (of.plan.clone(), of.runs_at());
+                current = Seat::new(plan, effort, From::fork(of), me.clone());
+                seats.push(current.clone());
+            }
+            Self {
+                me: me.clone(),
+                meter: Meter::new(who.harnesses.means.clock.clone(), who.prices.clone()),
+                id: uuid::Uuid::new_v4().simple().to_string(),
+                turning: Arc::default(),
+                state: Mutex::new(State {
+                    seats,
+                    current,
+                    carried,
+                    placement: opening.placement.clone(),
+                    flight: None,
+                    waiting: Vec::new(),
+                    sofar: Vec::new(),
+                    turns: 0,
+                    started: false,
+                    closed: false,
+                }),
+                who,
+                opening,
+            }
         })
     }
 
-    pub fn id(&self) -> &str {
-        &self.made.id
+    pub fn weak(&self) -> Weak<Self> {
+        self.me.clone()
     }
 
-    pub fn is_of(&self, driving: &Arc<Driving>) -> bool {
-        Arc::ptr_eq(&self.made.driving, driving)
-    }
-
-    fn me(&self) -> Arc<Self> {
+    pub fn me(&self) -> Arc<dyn AgentSession> {
         self.me.upgrade().expect("called through what holds it")
     }
 
-    fn says(&self, said: &Said) {
-        let me: Arc<dyn AgentSession> = self.me();
-        self.made.watch.said(&me, said);
+    pub fn says(&self, said: &Said) {
+        self.opening.watch.said(&self.me(), said);
     }
 
-    fn call(&self) -> &Driving {
-        &self.made.driving
+    pub fn tells(&self, kind: &str, text: impl Into<String>) {
+        self.says(&Said {
+            kind: kind.into(),
+            text: text.into(),
+            ..Said::default()
+        });
     }
 
-    fn is_closed(&self) -> bool {
+    /// Says a step of a recovery, or of a turn cut off, to whoever follows it.
+    pub fn narrates(&self, text: impl Into<String>) {
+        self.tells("notice", text);
+    }
+
+    pub fn is_closed(&self) -> bool {
         lock(&self.state).closed
     }
 
     fn open(&self) -> Result<(), Failure> {
         if self.is_closed() {
-            return Err(failed(ErrorKind::SessionError, "This session is closed."));
+            return Err(session_error("the session is closed"));
         }
         Ok(())
     }
 
-    /// What some tokens came to, and how well that is known.
-    fn priced(&self, charge: &Charge) -> Usage {
-        let mut spent = Usage {
-            counting: match charge.counting {
-                hmz_wire::harness::Counting::Exact => Counting::Exact,
-                hmz_wire::harness::Counting::Accounted => Counting::Accounted,
-                hmz_wire::harness::Counting::Unknown => Counting::Unknown,
-            },
-            ..Usage::default()
-        };
-        for (model, tokens) in &charge.models {
-            let output = tokens.kinds.get("output").copied().unwrap_or(0.0);
-            spent.output_tokens += output.max(0.0) as u64;
-            let quote = self
-                .made
-                .prices
-                .as_ref()
-                .map(|one| one.quote(model, tokens));
-            match quote {
-                Some(Ok(quote)) => {
-                    spent.cost += quote.dollars;
-                    let known = if quote.complete {
-                        quote.counting
-                    } else {
-                        Counting::Unknown
-                    };
-                    spent.counting = spent.counting.min(known);
-                }
-                _ => spent.counting = Counting::Unknown,
-            }
-        }
-        if charge.billing == hmz_wire::harness::Billing::Subscribed {
-            spent.api_equivalent = spent.cost;
-        }
-        spent
+    pub fn current(&self) -> Arc<Seat> {
+        lock(&self.state).current.clone()
     }
 
-    /// Takes one turn to its end, `interrupted` stopping it, on a task of its own.
-    async fn takes(
-        self: Arc<Self>,
-        request: TurnRequest,
-        sink: Arc<dyn UsageSink>,
-        interrupted: CancellationToken,
-    ) -> Result<Answer, Failure> {
-        let _turning = self.turning.clone().lock_owned().await;
-        self.open()?;
-        let me: Arc<dyn AgentSession> = self.clone();
-        let mut prompt = request.prompt.clone();
-        // A native line is a command alone: what waits goes into the next turn of words.
-        if !request.native {
-            for one in self.made.watch.waiting(&me).await {
-                prompt.push_str("\n\n");
-                prompt.push_str(&one);
-            }
-        }
-        let turn_id = {
-            let mut state = lock(&self.state);
-            state.turns += 1;
-            let id = format!("{}-{}", self.made.id, state.turns);
-            state.turn = Some((id.clone(), interrupted.clone()));
-            state.opening = None;
-            let attempt = Attempt {
-                sink: sink.clone(),
-                said: Usage::default(),
-                models: BTreeMap::new(),
-            };
-            state.attempts.insert(id.clone(), attempt);
-            id
-        };
-        self.says(&Said {
-            kind: "begins".into(),
-            text: prompt.clone(),
-            ..Said::default()
-        });
-        let began = Instant::now();
-        let answered = self
-            .attempted(&request, &turn_id, prompt, &interrupted)
-            .await;
-        let lasted = began.elapsed().as_secs_f64();
-        let said = {
-            let mut state = lock(&self.state);
-            state.turn = None;
-            let lasted = Usage {
-                duration: lasted,
-                ..Usage::default()
-            };
-            state.usage.add(lasted);
-            sink.add(lasted);
-            if let Ok(landed) = &answered {
-                state.model.clone_from(&landed.model);
-                state.effort.clone_from(&landed.effort);
-            }
-            let attempt = state.attempts.get(&turn_id);
-            let (kind, text) = match &answered {
-                Ok(landed) => ("result", landed.text.clone()),
-                Err(why) => ("failed", why.message.clone()),
-            };
-            closing(kind, text, attempt)
-        };
-        self.says(&said);
-        self.says(&Said {
-            kind: "ends".into(),
-            ..Said::default()
-        });
-        let landed = answered?;
-        let Some(_) = &request.output_schema else {
-            return Ok(Answer::Text(landed.text));
-        };
-        // Whoever asked checks it against the schema: what is no JSON is its text, which fits none.
-        let value = serde_json::from_str(&landed.text);
-        Ok(value.map_or(Answer::Text(landed.text), Answer::Value))
+    pub fn placement(&self) -> Placement {
+        lock(&self.state).placement.clone()
     }
 
-    async fn attempted(
-        &self,
-        request: &TurnRequest,
-        turn_id: &str,
-        prompt: String,
-        interrupted: &CancellationToken,
-    ) -> Result<TurnResult, Failure> {
-        let strict = !request.limits.cost_graceful && request.limits.cost.is_some();
-        let asked = TurnStartParams {
-            session_id: self.made.id.clone(),
-            turn_id: turn_id.to_owned(),
-            prompt,
-            native: Some(request.native),
-            effort: request.effort.clone(),
-            hooks: hung(&self.made.hooks),
-            output_schema: match &request.output_schema {
-                Some(Value::Object(schema)) => Some(schema.clone()),
-                _ => None,
-            },
-            strictly_capped: Some(strict),
-            ..TurnStartParams::default()
-        };
-        if interrupted.is_cancelled() {
-            return Err(failed(ErrorKind::Cancelled, "The turn was interrupted."));
-        }
-        let mut asked = self.call().ask(method::TURN_START, &asked).await?;
-        tokio::select! {
-            answered = self.call().answer(&mut asked) => return answered,
-            () = interrupted.cancelled() => asked.cancel(),
-        }
-        let answered = self.call().answer(&mut asked);
-        if let Ok(answered) = tokio::time::timeout(STOPPING, answered).await {
-            return answered;
-        }
-        // Nothing else of its process can be trusted to answer either.
-        self.call().kill();
-        Err(failed(
-            ErrorKind::HarnessKilled,
-            "The turn did not stop, and its driver was killed.",
-        ))
+    pub fn sessions(&self) -> &Path {
+        &self.opening.sessions
     }
-}
 
-/// How a turn ends, as whoever watches it is told.
-fn closing(kind: &str, text: String, attempt: Option<&Attempt>) -> Said {
-    let mut said = Said {
-        kind: kind.into(),
-        text,
-        ..Said::default()
-    };
-    let Some(attempt) = attempt else {
-        return said;
-    };
-    let mut spent = BTreeMap::<&str, f64>::new();
-    for (model, tokens) in &attempt.models {
-        let all = count(tokens.kinds.values().sum());
-        said.tokens.insert(model.clone(), all);
-        for (kind, some) in &tokens.kinds {
-            *spent.entry(kind).or_default() += some;
+    pub fn flight(&self) -> Option<Arc<Flight>> {
+        lock(&self.state).flight.clone()
+    }
+
+    /// The turn a word or an interruption is for: the one in flight, or the next where that one is
+    /// ending already.
+    fn meant(&self) -> Option<Arc<Flight>> {
+        let state = lock(&self.state);
+        let mut all = state.flight.iter().chain(&state.waiting);
+        all.find(|one| !one.is_ending()).cloned()
+    }
+
+    /// Takes no more words for the turn in flight, and holds it no longer.
+    fn lands(&self, flight: &Flight) {
+        flight.ends();
+        lock(&self.state).flight = None;
+    }
+
+    /// The nous its next turn is walked from.
+    pub fn root(&self) -> String {
+        let carried = lock(&self.state).carried.clone();
+        carried.unwrap_or_else(|| self.who.root.clone())
+    }
+
+    /// The conversations it was had in.
+    pub fn seats(&self) -> Vec<Arc<Seat>> {
+        lock(&self.state).seats.clone()
+    }
+
+    /// Holds a conversation opened at a route, for as long as the session is.
+    pub fn holds(&self, seat: &Arc<Seat>) {
+        lock(&self.state).seats.push(seat.clone());
+    }
+
+    /// Notes which conversation answered: what the session is from here on.
+    pub fn answered(&self, at: &Arc<Seat>) {
+        let mut state = lock(&self.state);
+        state.current = at.clone();
+        state.carried = None;
+    }
+
+    /// Whether this is its first turn; it has begun from now on.
+    pub fn starts(&self) -> bool {
+        !std::mem::replace(&mut lock(&self.state).started, true)
+    }
+
+    /// What the agent said in the round going, up to now.
+    pub fn sofar(&self) -> String {
+        lock(&self.state).sofar.join("\n").trim().to_owned()
+    }
+
+    pub fn unsays(&self) {
+        lock(&self.state).sofar.clear();
+    }
+
+    /// The id of an attempt no other has.
+    pub fn numbers(&self) -> String {
+        let mut state = lock(&self.state);
+        state.turns += 1;
+        format!("{}-{}", self.id, state.turns)
+    }
+
+    pub fn heard(&self, event: Event) {
+        if event.kind == EventKind::Text {
+            lock(&self.state).sofar.push(event.text.clone());
         }
-    }
-    let spent = spent
-        .into_iter()
-        .map(|(kind, some)| (kind.to_owned(), count(some)));
-    said.spent = spent.collect::<Map<_, _>>();
-    if attempt.said.counting > Counting::Unknown && !attempt.models.is_empty() {
-        said.cost = Some(attempt.said.cost);
-    }
-    said
-}
-
-/// Interrupts a turn whoever asked for it no longer waits for.
-struct Waits(CancellationToken);
-
-impl Drop for Waits {
-    fn drop(&mut self) {
-        self.0.cancel();
-    }
-}
-
-#[async_trait]
-impl Route for Talk {
-    fn said(&self, event: Event) {
         self.says(&Said {
             kind: event.kind.as_str().to_owned(),
             text: event.text,
@@ -384,109 +243,118 @@ impl Route for Talk {
         });
     }
 
-    fn charged(&self, charge: Charge) {
-        let now = self.priced(&charge);
-        let mut state = lock(&self.state);
-        let Some(attempt) = state.attempts.get_mut(&charge.turn_id) else {
-            return;
-        };
-        let before = std::mem::replace(&mut attempt.said, now);
-        attempt.models = charge.models;
-        // A charge takes the place of the one before it, and may be less: what is counted in
-        // whole tokens goes no lower.
-        let more = Usage {
-            cost: now.cost - before.cost,
-            api_equivalent: now.api_equivalent - before.api_equivalent,
-            output_tokens: now.output_tokens.saturating_sub(before.output_tokens),
-            duration: 0.0,
-            counting: now.counting,
-        };
-        attempt.said.output_tokens = now.output_tokens.max(before.output_tokens);
-        let sink = attempt.sink.clone();
-        state.usage.add(more);
-        drop(state);
-        sink.add(more);
-    }
-
-    fn recorded(&self, record: SessionRecordParams) -> Result<(), Fault> {
-        let holder = record.holder.as_ref().map(|one| json!(one));
-        let known = {
-            let state = lock(&self.state);
-            if state.ident.as_ref() == Some(&record.conversation) {
-                if state.holder == holder {
-                    return Ok(());
-                }
-                true
-            } else {
-                false
-            }
-        };
-        let line = SessionLine {
-            ident: record.conversation.clone(),
-            holder: holder.clone(),
-            ..self.made.line.clone()
-        };
-        let written = if known {
-            self.made.record.held(&line)
-        } else {
-            self.made.record.session(&line)
-        };
-        written.map_err(|why| ErrorKind::InternalError.fault(why.to_string()))?;
-        let mut state = lock(&self.state);
-        state.ident = Some(record.conversation);
-        state.holder = holder;
-        Ok(())
-    }
-
-    async fn hook(&self, asked: HookInvokeParams) -> Result<Verdict, Fault> {
-        let moment: Moment = as_said(&asked.moment)?;
-        let Some(hook) = self.made.hooks.get(moment.hook()) else {
-            return Ok(unchanged(&asked.moment));
-        };
-        match hook.fire(self.me(), moment).await {
-            Ok(verdict) => as_said(&verdict),
-            Err(why) => Err(ErrorKind::InternalError.fault(why.message)),
+    pub fn charged(&self, charge: Charge) {
+        if self.meter.charged(charge).is_some()
+            && let Some(flight) = self.flight()
+        {
+            flight.spends();
         }
     }
 
-    async fn tool(&self, asked: ToolInvokeParams) -> Result<ToolInvokeResult, Fault> {
-        let (name, cli, given) = match asked.call {
-            ToolCall::Mcp { tool, arguments } => (tool, false, arguments),
-            ToolCall::Cli { tool, argv } => {
-                let mut given = Map::new();
-                given.insert("argv".into(), json!(argv));
-                (tool, true, given)
-            }
-        };
-        let mut tools = self.made.tools.iter();
-        let Some(tool) = tools.find(|one| one.name == name && one.cli == cli) else {
-            return Err(ErrorKind::NotFound.fault(format!("There is no tool {name}.")));
-        };
-        let answer = tool.call.call(given).await;
-        let answer = answer.map_err(|why| ErrorKind::InternalError.fault(why.message))?;
-        Ok(if cli {
-            ToolInvokeResult::Cli {
-                code: answer.status.into(),
-                out: answer.out,
-                err: answer.err,
-            }
-        } else {
-            ToolInvokeResult::Mcp {
-                text: answer.out,
-                failed: answer.status != 0,
-            }
-        })
+    /// Fires a moment that brackets a turn, unless nobody waits for the turn any more.
+    pub async fn fires(&self, flight: &Flight, moment: Moment) -> Result<Option<Verdict>, Failure> {
+        tokio::select! {
+            verdict = hooks::fires(&self.opening.hooks, self.me(), moment) => verdict,
+            () = flight.abandoned() => Err(interrupted()),
+        }
     }
+
+    /// Takes one turn to its end, on a task of its own.
+    async fn takes(
+        self: Arc<Self>,
+        flight: Arc<Flight>,
+        request: TurnRequest,
+        sink: Arc<dyn UsageSink>,
+    ) -> Result<Answer, Failure> {
+        let _turning = self.turning.clone().lock_owned().await;
+        {
+            let mut state = lock(&self.state);
+            state.waiting.retain(|one| !Arc::ptr_eq(one, &flight));
+            state.flight = Some(flight.clone());
+        }
+        let now = self.who.harnesses.means.clock.now();
+        let ready = self.open().and_then(|()| {
+            if flight.is_interrupted() {
+                return Err(interrupted());
+            }
+            afford(&request.limits, now)
+        });
+        if let Err(why) = ready {
+            self.lands(&flight);
+            return Err(why);
+        }
+        self.meter.begin(sink, request.limits);
+        let limits = &request.limits;
+        let hard = limits.deadline.filter(|_| !limits.deadline_graceful);
+        let _until = hard.map(|deadline| {
+            let (talk, flight) = (self.clone(), flight.clone());
+            Until(tokio::spawn(async move {
+                let clock = &talk.who.harnesses.means.clock;
+                clock.sleep(deadline - clock.now()).await;
+                if talk.meter.expires() {
+                    flight.spends();
+                }
+            }))
+        });
+        let said = self.rounds(&flight, &request).await;
+        self.lands(&flight);
+        let over = self.meter.ends();
+        if let Some(why) = flight.raised() {
+            return Err(why);
+        }
+        over?;
+        if flight.is_interrupted() {
+            return Err(interrupted());
+        }
+        let said = said?;
+        if request.output_schema.is_none() {
+            return Ok(Answer::Text(said));
+        }
+        // Whoever asked checks it against the schema: what is no JSON is its text, which fits none.
+        let value = serde_json::from_str(&said);
+        Ok(value.map_or(Answer::Text(said), Answer::Value))
+    }
+
+    fn steerable(&self) -> Result<(), Failure> {
+        self.open()?;
+        let own = &self.who.own;
+        if own.capabilities().contains("steering") {
+            return Ok(());
+        }
+        let why = format!("{} cannot be steered", own.harness);
+        Err(Failure::new(ErrorKind::UnsupportedOperation.as_str(), why))
+    }
+
+    /// Puts words into what the CLI is taking now.
+    async fn puts(&self, flight: &Flight, text: &str) -> Result<(), Failure> {
+        let Some(running) = flight.running() else {
+            let why = session_error("the turn is between two of its rounds");
+            return Err(why.with("refusal", json!(Refusal::BetweenTurns)));
+        };
+        let asked = TurnSteerParams {
+            session_id: running.live.id,
+            turn_id: running.turn_id,
+            text: text.to_owned(),
+        };
+        let driving = running.live.driving;
+        let done = driving.call::<Nothing>(method::TURN_STEER, &asked).await;
+        done.map(drop)
+    }
+}
+
+fn no_turn() -> Failure {
+    let why = session_error("no turn is in flight to steer");
+    why.with("refusal", json!(Refusal::NoTurn))
 }
 
 #[async_trait]
 impl AgentSession for Talk {
     fn id(&self) -> Option<String> {
-        lock(&self.state).ident.clone()
+        self.current().ident()
     }
 
     fn usage(&self) -> Usage {
-        lock(&self.state).usage
+        self.meter.usage()
     }
 
     async fn turn(
@@ -494,116 +362,127 @@ impl AgentSession for Talk {
         request: TurnRequest,
         sink: Arc<dyn UsageSink>,
     ) -> Result<Answer, Failure> {
-        let interrupted = CancellationToken::new();
-        let _waits = Waits(interrupted.clone());
-        {
-            // The first of those asked for: one there already that is cancelled is over.
-            let opening = &mut lock(&self.state).opening;
-            if opening.as_ref().is_none_or(CancellationToken::is_cancelled) {
-                *opening = Some(interrupted.clone());
-            }
-        }
+        let me = self.me.upgrade().expect("called through what holds it");
+        let flight = Arc::new(Flight::default());
+        // From here on, so that what is said or stopped before it begins is said to it.
+        lock(&self.state).waiting.push(flight.clone());
+        let _waits = Waits(flight.clone());
         // Apart from whoever waits for it: one that stops waiting leaves it to be interrupted and
         // answered, before which the driver takes no other.
-        let taken = tokio::spawn(self.me().takes(request, sink, interrupted));
+        let taken = tokio::spawn(me.takes(flight, request, sink));
         taken.await.unwrap_or_else(|why| {
-            Err(failed(
-                ErrorKind::InternalError,
-                format!("The turn was lost: {why}"),
-            ))
+            let why = format!("The turn was lost: {why}");
+            Err(Failure::new(ErrorKind::InternalError.as_str(), why))
         })
     }
 
-    async fn steer(&self, text: &str, _queued: bool) -> Result<(), Failure> {
-        let turn = lock(&self.state).turn.as_ref().map(|one| one.0.clone());
-        let Some(turn_id) = turn else {
-            let why = failed(ErrorKind::SessionError, "No turn is open to put that into.");
-            return Err(why.with("refusal", json!(Refusal::NoTurn)));
+    async fn steer(&self, text: &str, queued: bool) -> Result<(), Failure> {
+        self.steerable()?;
+        let flight = self.meant().ok_or_else(no_turn)?;
+        let gone = || {
+            let why = session_error("the turn ended before it could be steered");
+            why.with("refusal", json!(Refusal::NoTurn))
         };
-        let asked = TurnSteerParams {
-            session_id: self.made.id.clone(),
-            turn_id,
-            text: text.to_owned(),
-        };
-        let done = self
-            .call()
-            .call::<Nothing>(method::TURN_STEER, &asked)
-            .await;
-        done.map(drop)
+        if queued && flight.running().is_some() && self.puts(&flight, text).await.is_ok() {
+            return Ok(());
+        }
+        // The CLI has no turn of its own to put it into: the turn goes on with it as the next.
+        flight.steers(text, !queued).then_some(()).ok_or_else(gone)
+    }
+
+    async fn interject(&self, text: &str) -> Result<(), Failure> {
+        self.steerable()?;
+        let flight = self.meant().ok_or_else(no_turn)?;
+        self.puts(&flight, text).await
     }
 
     async fn keep(&self, sessions: &Path) -> Result<Kept, Failure> {
         self.open()?;
+        let seat = self.current();
+        if seat.ident().is_none() {
+            let harness = &seat.plan.harness;
+            let why = format!("{harness}: the session has not been named yet");
+            return Err(session_error(why));
+        }
+        let live = seat.opens().await?;
         let asked = SessionKeepParams {
-            session_id: self.made.id.clone(),
-            sessions: sessions.to_string_lossy().into_owned(),
+            session_id: live.id,
+            sessions: super::said(sessions),
         };
-        self.call().call(method::SESSION_KEEP, &asked).await
+        live.driving.call(method::SESSION_KEEP, &asked).await
     }
 
     async fn relocate(&self, placement: Placement) -> Result<bool, Failure> {
         let _turning = self.turning.lock().await;
         self.open()?;
-        let asked = SessionMoveParams {
-            session_id: self.made.id.clone(),
-            placement: placement.wire,
-        };
-        let moved: SessionMoveResult = self.call().call(method::SESSION_MOVE, &asked).await?;
-        if moved.renamed {
-            let mut state = lock(&self.state);
-            state.ident = None;
-            state.holder = None;
+        if self.placement().wire == placement.wire {
+            return Ok(false);
         }
-        Ok(moved.renamed)
+        let current = self.current();
+        let renamed = current.moves(&placement).await?;
+        let others = {
+            let mut state = lock(&self.state);
+            state.placement = placement;
+            state.seats.clone()
+        };
+        // Where it was had elsewhere it goes on from nothing there: only this one moved.
+        for one in others.iter().filter(|one| !Arc::ptr_eq(one, &current)) {
+            one.close().await;
+            one.forgets();
+        }
+        Ok(renamed)
     }
 
     async fn natives(&self) -> Vec<NativeCommand> {
-        let asked = SessionNativesParams {
-            session_id: self.made.id.clone(),
+        let Ok(live) = self.current().opens().await else {
+            return Vec::new();
         };
-        let said = self.call().call(method::SESSION_NATIVES, &asked).await;
+        let asked = SessionNativesParams {
+            session_id: live.id,
+        };
+        let said = live.driving.call(method::SESSION_NATIVES, &asked).await;
         said.map_or_else(|_| Vec::new(), |said: SessionNativesResult| said.commands)
     }
 
     fn runs_at(&self) -> (String, String) {
-        let state = lock(&self.state);
-        (state.model.clone(), state.effort.clone())
+        self.current().runs_at()
     }
 
     async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
+        let live = self.current().opens().await?;
         let asked = SessionFenceParams {
-            session_id: self.made.id.clone(),
+            session_id: live.id,
         };
-        let said = self.call().call(method::SESSION_FENCE, &asked).await?;
+        let said = live.driving.call(method::SESSION_FENCE, &asked).await?;
         let said: SessionFenceResult = said;
         Ok(said.fence)
     }
 
     fn interrupt(&self) {
-        let turn = {
-            let state = lock(&self.state);
-            let going = state.turn.as_ref().map(|one| &one.1);
-            going.or(state.opening.as_ref()).cloned()
-        };
-        if let Some(turn) = turn {
-            turn.cancel();
+        if let Some(flight) = self.meant() {
+            flight.interrupts();
         }
     }
 
     async fn close(&self) {
-        if std::mem::replace(&mut lock(&self.state).closed, true) {
-            return;
-        }
-        self.interrupt();
-        let asked = SessionCloseParams {
-            session_id: self.made.id.clone(),
+        let started = {
+            let mut state = lock(&self.state);
+            if std::mem::replace(&mut state.closed, true) {
+                return;
+            }
+            for one in state.flight.iter().chain(&state.waiting) {
+                one.interrupts();
+            }
+            state.started
         };
-        let closed = self.call().call::<Nothing>(method::SESSION_CLOSE, &asked);
-        let _ = tokio::time::timeout(CLOSING, closed).await;
+        if started {
+            let _ = hooks::fires(&self.opening.hooks, self.me(), Moment::SessionEnd {}).await;
+        }
+        for one in self.seats() {
+            one.close().await;
+        }
         // The turn in flight has been answered by now, and says it ends before the session does.
         let _ = tokio::time::timeout(CLOSING, self.turning.lock()).await;
-        self.call().unroutes(&self.made.id);
-        let me: Arc<dyn AgentSession> = self.me();
-        self.made.watch.closed(&me);
+        self.opening.watch.closed(&self.me());
     }
 }

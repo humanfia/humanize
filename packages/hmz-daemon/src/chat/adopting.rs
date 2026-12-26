@@ -16,7 +16,7 @@ use time::OffsetDateTime;
 use super::{ASSISTANT, assistant};
 use crate::api::{DaemonApp, Part};
 use crate::epic::adopted;
-use crate::harness::Harnesses;
+use crate::harness::{Harnesses, Means};
 use crate::places::Places;
 use crate::plugins::{Kind, discover_plugins};
 use crate::seam::Failure;
@@ -40,7 +40,7 @@ impl Part for Asked {
         };
         Self {
             places: app.places.clone(),
-            harnesses: Harnesses::new(app.places.clone(), owner, None),
+            harnesses: Harnesses::new(app.places.clone(), owner, Means::default()),
         }
     }
 }

@@ -1,0 +1,143 @@
+//! The rounds of a turn: what its hooks and people put before the agent, and what it said.
+
+use hmz_wire::flow::{Moment, Verdict};
+use serde_json::Value;
+
+use super::seat::session_error;
+use super::session::Talk;
+use super::turn::Flight;
+use super::walk::Ask;
+use crate::seam::Failure;
+use crate::seam::agent::TurnRequest;
+
+/// What a prompt for the harness's own goal command begins with.
+const GOAL: &str = "/goal ";
+
+impl Talk {
+    /// Whether the turn in flight goes no further.
+    fn stops(&self, flight: &Flight) -> bool {
+        flight.is_stopped() || self.meter.is_over()
+    }
+
+    /// Has a turn's rounds, each going on for as long as a hook or a word sends the agent on.
+    pub async fn rounds(&self, flight: &Flight, request: &TurnRequest) -> Result<String, Failure> {
+        let goals = self.who.own.capabilities().contains("goal-command");
+        let objective = request.prompt.strip_prefix(GOAL).filter(|_| goals);
+        let limits = &request.limits;
+        let mut ask = Ask {
+            prompt: objective.unwrap_or(&request.prompt).to_owned(),
+            goal: objective.is_some(),
+            native: request.native && objective.is_none(),
+            effort: request.effort.clone(),
+            output_schema: match &request.output_schema {
+                Some(Value::Object(schema)) => Some(schema.clone()),
+                _ => None,
+            },
+            capped: limits.cost.is_some_and(f64::is_finite),
+        };
+        if self.starts() {
+            let started = self.fires(flight, Moment::SessionStart {}).await?;
+            if let Some(Verdict::SessionStart { context }) = started
+                && !context.is_empty()
+            {
+                ask.prompt = format!("{context}\n\n{}", ask.prompt);
+            }
+        }
+        let submitted = Moment::UserPromptSubmit {
+            prompt: request.prompt.clone(),
+        };
+        if let Some(Verdict::UserPromptSubmit {
+            block,
+            reason,
+            context,
+        }) = self.fires(flight, submitted).await?
+        {
+            if block {
+                let refused = "a hook refused the prompt";
+                let reason = Some(reason).filter(|one| !one.is_empty());
+                return Err(session_error(reason.unwrap_or_else(|| refused.into())));
+            }
+            if !context.is_empty() {
+                ask.prompt = format!("{}\n\n{context}", ask.prompt);
+            }
+        }
+        let mut again = 0;
+        loop {
+            let Some(waiting) = flight.round().filter(|_| !self.meter.is_over()) else {
+                return Ok(String::new());
+            };
+            for one in waiting {
+                ask.prompt = format!("{}\n\n{one}", ask.prompt);
+            }
+            let said = self.round(flight, &mut ask).await?;
+            // Cut off before any agent had it, the prompt is still to be given.
+            let given = flight.is_given();
+            ask.goal &= !given;
+            if self.stops(flight) {
+                return Ok(said);
+            }
+            if !flight.is_steered() {
+                let stop = Moment::Stop {
+                    said: said.clone(),
+                    again,
+                };
+                if let Some(Verdict::Stop {
+                    block: true,
+                    reason,
+                }) = self.fires(flight, stop).await?
+                    && !reason.is_empty()
+                {
+                    ask.prompt = reason;
+                    again += 1;
+                    continue;
+                }
+            }
+            match flight.finishes() {
+                Some(mut steered) => {
+                    if !given {
+                        steered.insert(0, std::mem::take(&mut ask.prompt));
+                    }
+                    ask.prompt = steered.join("\n\n");
+                }
+                None => return Ok(said),
+            }
+        }
+    }
+
+    /// Has one round, from `begins` to `ends`: what the agent said, up to where it was cut off
+    /// if it was.
+    async fn round(&self, flight: &Flight, ask: &mut Ask) -> Result<String, Failure> {
+        self.unsays();
+        // A command of the harness is only its own line.
+        if !ask.native {
+            for one in self.opening.watch.waiting(&self.me()).await {
+                ask.prompt = format!("{}\n\n{one}", ask.prompt);
+            }
+        }
+        self.tells("begins", ask.prompt.clone());
+        let landed = self.walked(flight, ask).await;
+        let cut = flight.why();
+        let ended = match landed {
+            Ok((landed, turn_id)) => {
+                let own = landed.cut.filter(|one| !one.is_empty());
+                if let Some(why) = cut.map(str::to_owned).or(own) {
+                    self.narrates(format!("turn cut off: {why}"));
+                }
+                self.says(&self.meter.result(landed.text.clone(), Some(&turn_id)));
+                Ok(landed.text.trim().to_owned())
+            }
+            Err(_) if cut.is_some() => {
+                self.narrates(format!("turn cut off: {}", cut.unwrap_or_default()));
+                let said = self.sofar();
+                self.says(&self.meter.result(said.clone(), None));
+                Ok(said)
+            }
+            Err(why) => {
+                self.tells("failed", why.message.clone());
+                Err(why)
+            }
+        };
+        self.tells("ends", "");
+        ended
+    }
+}
