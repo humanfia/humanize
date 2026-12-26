@@ -1,0 +1,221 @@
+//! Black-box tests of an agent's sessions, over a harness driver of format 1 whose turns are
+//! written ahead.
+
+mod common;
+
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
+
+/// One chat with the double, in a home of its own.
+struct Chat {
+    client: RpcClient,
+    slot: Value,
+    sub: Value,
+    env: IsolatedEnv,
+    daemon: DaemonGuard,
+}
+
+fn home() -> (IsolatedEnv, DaemonGuard, RpcClient) {
+    let env = IsolatedEnv::new();
+    let daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    assert!(client.hello().get("result").is_some());
+    let source = json!({"source": double("harness")});
+    client.does("harnessdrivers.install", source);
+    (env, daemon, client)
+}
+
+impl Chat {
+    fn start(task: &str) -> Self {
+        let (env, daemon, mut client) = home();
+        let given = json!({"workspace": env.workspace, "agent": "double/m:high", "task": task});
+        let started = client.does("chat.start", given);
+        let slot = json!({"workspace": env.workspace, "slot": started["slot"]});
+        let sub = client.does("epic.attach", slot.clone())["sub"].clone();
+        Self {
+            client,
+            slot,
+            sub,
+            env,
+            daemon,
+        }
+    }
+
+    /// Waits for a message, reading past every other.
+    fn until(&mut self, what: &str, is: impl Fn(&Value) -> bool) -> Value {
+        let until = Instant::now() + Duration::from_secs(15);
+        let mut seen = Vec::new();
+        while Instant::now() < until {
+            let Some(said) = self.client.next() else {
+                break;
+            };
+            if said["params"]["sub"] != self.sub {
+                continue;
+            }
+            let said = said["params"]["message"].clone();
+            if is(&said) {
+                return said;
+            }
+            seen.push(said.to_string());
+        }
+        panic!("no {what} came:\n{}", seen.join("\n"));
+    }
+
+    fn hears(&mut self, kind: &str) -> String {
+        let said = self.until(kind, |one| one["type"] == "event" && one["kind"] == kind);
+        said["text"].as_str().unwrap().to_owned()
+    }
+
+    fn between(&mut self) {
+        self.until("wait for the next line", |one| {
+            one["type"] == "asked" && one["mode"] == "listen"
+        });
+    }
+
+    fn say(&mut self, text: &str) {
+        let mut given = self.slot.clone();
+        given["text"] = json!(text);
+        self.client.does("chat.say", given);
+    }
+
+    /// The parameters of every call of a method that the double's processes heard.
+    fn heard(&self, method: &str) -> Vec<Value> {
+        let at = "hmz/harnessdrivers/double/heard.jsonl";
+        let said = std::fs::read_to_string(self.env.data.join(at)).unwrap();
+        let all = said
+            .lines()
+            .map(|one| serde_json::from_str::<Value>(one).unwrap());
+        let of = all.filter(|one| one["method"] == method);
+        of.map(|one| one["params"].clone()).collect()
+    }
+}
+
+impl Drop for Chat {
+    fn drop(&mut self) {
+        // A runner outlives its daemon: this one is ended with the test.
+        let held = self.client.call("hosts.list", json!({}));
+        if let Some(pid) = held["result"]["held"][0]["pid"].as_i64() {
+            let pid = nix::unistd::Pid::from_raw(pid as i32);
+            let _ = nix::sys::signal::killpg(pid, nix::sys::signal::Signal::SIGKILL);
+        }
+    }
+}
+
+/// REQ-HRNDRV-027, REQ-DAEMON-043: a turn whose driver process ended fails, and the conversation
+/// goes on in a new process where it was.
+#[test]
+fn req_hrndrv_027_a_chat_goes_on_after_its_driver_died() {
+    let mut chat = Chat::start("echo hello");
+    assert_eq!(chat.hears("result"), "hello");
+    chat.between();
+    chat.say("die");
+    chat.hears("failed");
+    chat.between();
+    chat.say("echo again");
+    assert_eq!(chat.hears("result"), "again");
+    // A turn that lost its driver is taken once more, and loses that one too.
+    let turns = chat.heard("turn.start");
+    let prompts: Vec<_> = turns.iter().map(|one| &one["prompt"]).collect();
+    assert_eq!(prompts, ["echo hello", "die", "die", "echo again"]);
+    assert_eq!(chat.heard("driver.hello").len(), 3);
+    let opened = chat.heard("session.open");
+    let was = opened[0]["session_id"].as_str().unwrap();
+    let id = format!("conversation-{}", &was[..8]);
+    assert_eq!(opened[1]["carry_on"]["id"], id);
+    assert_eq!(opened[1]["carry_on"]["harness"], "double");
+}
+
+/// REQ-HRNDRV-015: a line the CLI takes none of during a turn is the next turn's, and said once.
+#[test]
+fn req_hrndrv_015_a_line_that_did_not_go_in_is_kept() {
+    let mut chat = Chat::start(r#"do [{"say": "busy"}, {"deaf": 1}]"#);
+    chat.hears("text");
+    chat.say("echo kept");
+    std::thread::sleep(Duration::from_millis(200));
+    let given = chat.slot.clone();
+    chat.client.does("chat.stop", given);
+    assert_eq!(chat.hears("result"), "busy");
+    assert_eq!(chat.hears("result"), "kept");
+    assert_eq!(chat.heard("turn.start").len(), 2);
+}
+
+/// REQ-HRNDRV-014, REQ-HRNDRV-012: a turn stopped says what it had come to, and what it spent
+/// counts all the same.
+#[test]
+fn req_hrndrv_014_a_turn_stopped_says_what_it_came_to() {
+    let mut chat = Chat::start("echo hello");
+    chat.between();
+    chat.say(r#"do [{"say": "half"}, {"charge": {"m": {"output": 4}}}, {"wait": 1}]"#);
+    assert_eq!(chat.hears("text"), "half");
+    let given = chat.slot.clone();
+    chat.client.does("chat.stop", given);
+    assert_eq!(chat.hears("notice"), "turn cut off: interrupted");
+    assert_eq!(chat.hears("result"), "half");
+    chat.between();
+    assert_eq!(chat.heard("rpc.cancel").len(), 1);
+}
+
+/// REQ-HRNDRV-020: an agent its harness cannot configure is refused before a session of it is.
+#[test]
+fn req_hrndrv_020_an_agent_no_harness_takes_opens_no_session() {
+    let (env, _daemon, mut client) = home();
+    let given = json!({"workspace": env.workspace, "agent": "double/refused", "task": "echo a"});
+    let started = client.call("chat.start", given);
+    let said = if let Some(refused) = started.get("error") {
+        refused["message"].as_str().unwrap().to_owned()
+    } else {
+        let slot = started["result"]["slot"].clone();
+        let slot = json!({"workspace": env.workspace, "slot": slot});
+        client.does("epic.attach", slot);
+        loop {
+            let said = client.next().expect("the chat ends");
+            let said = &said["params"]["message"];
+            if said["type"] == "ended" {
+                break said["why"].as_str().unwrap().to_owned();
+            }
+        }
+    };
+    assert!(said.contains("double/refused: no such model"), "{said}");
+    let at = "hmz/harnessdrivers/double/heard.jsonl";
+    let heard = std::fs::read_to_string(env.data.join(at)).unwrap();
+    assert!(heard.contains("agent.check"), "{heard}");
+    assert!(!heard.contains("session.open"), "{heard}");
+}
+
+/// INV-DAEMON-007, REQ-DAEMON-016: a driver's code runs in a process of its own, told that the
+/// runner is its owner, and none of it is in the memory of the runner or the daemon.
+#[cfg(target_os = "linux")]
+#[test]
+fn inv_daemon_007_no_driver_runs_in_the_daemon() {
+    let mut chat = Chat::start("wait");
+    chat.hears("text");
+    let held = chat.client.does("hosts.list", json!({}));
+    let runner = held["held"][0]["pid"].as_u64().unwrap();
+    let owner = &chat.heard("driver.hello")[0]["owner"];
+    assert_eq!(owner["pid"].as_u64(), Some(runner), "{owner}");
+    let daemon = chat.daemon.0.id().into();
+    assert_ne!(runner, daemon);
+    for pid in [runner, daemon] {
+        let maps = std::fs::read_to_string(format!("/proc/{pid}/maps")).unwrap();
+        for code in ["python", "harnessdrivers", ".py"] {
+            assert!(!maps.contains(code), "{pid} maps {code}");
+        }
+    }
+    let drives = |pid: &str| {
+        let at = std::path::Path::new("/proc").join(pid);
+        let ran = std::fs::read(at.join("cmdline")).unwrap_or_default();
+        let ran = String::from_utf8_lossy(&ran).contains("harness_driver.py");
+        let stat = std::fs::read_to_string(at.join("stat")).unwrap_or_default();
+        let parent = stat
+            .rsplit(") ")
+            .next()
+            .and_then(|one| one.split(' ').nth(1));
+        ran && parent == Some(&runner.to_string())
+    };
+    let all = std::fs::read_dir("/proc").unwrap().flatten();
+    let all = all.filter(|one| drives(&one.file_name().to_string_lossy()));
+    assert_eq!(all.count(), 1);
+}

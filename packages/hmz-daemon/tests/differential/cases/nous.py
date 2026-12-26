@@ -37,7 +37,7 @@ def none(on: Side) -> None:
     on.start().call("nous.list")
 
 
-@case(drives=True, due=f"{HOST}, and settings kept in their order")
+@case(drives=True, due=HOST)
 def kept(on: Side) -> None:
     on.settings(HAND)
     client = on.start()

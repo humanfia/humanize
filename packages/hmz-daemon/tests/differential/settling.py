@@ -10,7 +10,7 @@ import re
 import socket
 from typing import TYPE_CHECKING, Any
 
-from sides import ORACLE, REPO
+from sides import ORACLE, PYTHON, REPO
 
 if TYPE_CHECKING:
     from sides import Side
@@ -34,6 +34,13 @@ _WORKED = re.compile(r"\d+[dhms](?: ?\d+[dhms])*")
 _WORDS = re.compile("|".join(f"(?P<{name}>{pattern})" for name, pattern in _KINDS))
 #: A number in the text of a file, under one of the names above.
 _WRITTEN = re.compile(rf'("(?:{"|".join(sorted(NUMBERS))})": ?)(-?\d+\.\d+|-?\d+)')
+#: The end of a line and a quote, as they are and as they stand within JSON.
+_END, _QUOTE = r"(?:\n|\\n)", r"(?:\"|\\\")"
+_LINE = rf"(?:(?!{_END}).)*{_END}"
+#: What a traceback says of code that is not of the script: the daemon's own, or its interpreter's.
+_FRAMES = re.compile(
+    rf"(?:  File {_QUOTE}(?!<root>)[^\"\\]*{_QUOTE}, line \d+, in {_LINE}(?:    {_LINE})*)+"
+)
 
 
 class _Settles:
@@ -43,8 +50,16 @@ class _Settles:
         self._own = [(str(on.root), "<root>"), (socket.gethostname(), "<host>")]
         # A workspace's name on disk.
         self._own.append((re.sub(r"[^a-zA-Z0-9]", "-", str(on.root)), "<root>"))
-        # Where each daemon's own programs are.
-        self._own += [(str(ORACLE.resolve()), "<python>"), (str(REPO), "<repo>")]
+        # What each side runs on. The oracle may be a link to the one of another worktree.
+        for oracle in dict.fromkeys((ORACLE, ORACLE.resolve())):
+            beside = (
+                PYTHON if on.side == "rust" else oracle / ".venv/bin/python"
+            ).parent
+            self._own += [
+                (str(beside / one), "<python>") for one in ("python3", "python")
+            ]
+            self._own.append((str(oracle), "<daemon>"))
+        self._own.append((str(REPO), "<repo>"))
         self._own.sort(key=lambda one: -len(one[0]))
         self._named = [
             *(("agent", one) for one in names),
@@ -60,6 +75,7 @@ class _Settles:
     def text(self, said: str) -> str:
         for own, called in self._own:
             said = said.replace(own, called)
+        said = _FRAMES.sub(_framed, said)
         for kind, name in self._named:
             if name in said:
                 said = said.replace(name, self._label(kind, name))
@@ -92,6 +108,10 @@ class _Settles:
             case int() | float() if key in NUMBERS:
                 return f"<{type(said).__name__}>"
         return said
+
+
+def _framed(said: re.Match[str]) -> str:
+    return "  <frames>" + ("\\n" if said[0].endswith("\\n") else "\n")
 
 
 def _number(said: str) -> str:

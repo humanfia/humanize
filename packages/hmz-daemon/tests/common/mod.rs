@@ -89,6 +89,21 @@ impl IsolatedEnv {
         self.config.join("hmz").join("settings.toml")
     }
 
+    /// Installs the env driver double under an id, in place of one of Humanize's own.
+    pub fn env_driver(&self, id: &str) -> PathBuf {
+        let at = self.data.join("hmz/envdrivers").join(id);
+        std::fs::create_dir_all(&at).unwrap();
+        std::fs::copy(
+            double("envdriver").join("env_driver.py"),
+            at.join("env_driver.py"),
+        )
+        .unwrap();
+        let manifest = std::fs::read_to_string(double("envdriver").join("hmz.toml")).unwrap();
+        let manifest = manifest.replace("id = \"double\"", &format!("id = \"{id}\""));
+        std::fs::write(at.join("hmz.toml"), manifest).unwrap();
+        at
+    }
+
     pub fn spawn_foreground(&self) -> DaemonGuard {
         self.spawns(self.cmd())
     }

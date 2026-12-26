@@ -22,6 +22,7 @@ use crate::epic::Making;
 use crate::harness::Harnesses;
 use crate::host::Host;
 use crate::hosts::{holding, recorded};
+use crate::nous::reading::driven;
 use crate::places::{Places, atomic_write, ensure_own_dir, ensure_private_dir};
 use crate::rpc::PROTOCOL_VERSION;
 use crate::run::epic::Epics;
@@ -149,7 +150,7 @@ async fn carries(
         started: started.clone(),
         run: None,
     };
-    let harnesses = Harnesses::new(places.clone(), owner, None);
+    let harnesses = Harnesses::new(places.clone(), owner, driven(places.clone()));
     let runs = Runner {
         places: places.clone(),
         parts: Parts {

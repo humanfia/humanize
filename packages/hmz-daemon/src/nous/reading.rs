@@ -12,19 +12,36 @@ use super::seen::Seen;
 use super::turn::Turn;
 use super::walk::{Means, Walk};
 use crate::accounts::Accounts;
-use crate::accounts::known::Known;
+use crate::accounts::drivers::{Told, added};
+use crate::accounts::known::{Harness, Known, Source};
 use crate::api::{DaemonApp, Part};
+use crate::harness;
 use crate::harness::spec::{AUTO, parted};
+use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::reach::{self, Clock, Picked, Prices, Route, SystemClock};
 use crate::session::lock;
-use crate::store::settings::read_settings_json;
+use crate::store::settings;
 
 /// Reads the book, and holds what this process has seen of each nous for every reading.
 pub struct Reader {
     accounts: Arc<Accounts>,
     seen: Arc<Seen>,
     clock: Arc<dyn Clock>,
+}
+
+/// What agents are driven by in a process of their own: the book, the accounts and what those were
+/// offered, as each stands when an agent is opened.
+pub fn driven(places: Places) -> harness::Means {
+    let accounts = Arc::new(Accounts::over(places));
+    let (store, catalogue) = (accounts.store.clone(), accounts.catalogue.clone());
+    let reader = Arc::new(Reader::over(accounts, Arc::new(SystemClock)));
+    harness::Means {
+        nous: Some(reader.reads(None)),
+        accounts: Some(Arc::new(store)),
+        models: Some(Arc::new(catalogue)),
+        ..harness::Means::default()
+    }
 }
 
 impl Part for Reader {
@@ -42,26 +59,47 @@ impl Reader {
         }
     }
 
+    /// Reads the book for each agent as it is opened. `prices` is what [`Self::read`] is given.
+    pub fn reads(self: Arc<Self>, prices: Option<Arc<dyn Prices>>) -> harness::ReadsNous {
+        Arc::new(move |harnesses, root| {
+            let (reader, prices) = (self.clone(), prices.clone());
+            Box::pin(async move {
+                let said = async |known: Known| {
+                    let all = known.iter().map(|one| tells(&harnesses, one));
+                    futures_util::future::join_all(all).await
+                };
+                let read = reader.reading(&[&root], prices, said).await;
+                Ok(Arc::new(read) as Arc<dyn reach::Nous>)
+            })
+        })
+    }
+
     /// The book as it is written now: nothing for settings that cannot be read.
     pub fn book(&self, known: &Known) -> Book {
-        let settings = read_settings_json(&self.accounts.store.places().settings_toml());
-        Book::read(&settings.unwrap_or_default(), known)
+        let settings = settings::read(&self.accounts.store.places().settings_toml());
+        Book::read(&settings, known)
     }
 
     /// Reads the book for turns at `roots`, asking the driver of every harness they may come to
     /// what it is. `prices` is what the `cost` strategy goes by, as they stand now: a list that
     /// may change says of no quote that it is all of it.
     pub async fn read(&self, roots: &[&str], prices: Option<Arc<dyn Prices>>) -> Reading {
+        let told = async |known: Known| self.accounts.drivers.told(&known).await;
+        self.reading(roots, prices, told).await
+    }
+
+    async fn reading(
+        &self,
+        roots: &[&str],
+        prices: Option<Arc<dyn Prices>>,
+        told: impl AsyncFnOnce(Known) -> Vec<Told>,
+    ) -> Reading {
         let prices = prices.map(|one| one.pinned().unwrap_or(one));
         let known = self.accounts.known();
         let book = self.book(&known);
         let named = harnesses(&book, &known, roots);
         let named = known.iter().filter(|one| named.contains(&one.id)).cloned();
-        let told = self
-            .accounts
-            .drivers
-            .told(&Known::new(named.collect()))
-            .await;
+        let told = told(Known::new(named.collect())).await;
         let told = told.into_iter().filter_map(|one| {
             let info = one.info?;
             Some((one.harness.id, info))
@@ -78,6 +116,16 @@ impl Reader {
             },
         }
     }
+}
+
+/// What the driver of a harness says of it, asked in these processes.
+async fn tells(harnesses: &harness::Harnesses, harness: &Harness) -> Told {
+    let info = match &harness.source {
+        Source::Driver(plugin) => harnesses.info(plugin).await.ok(),
+        Source::Added(_) => Some(Arc::new(added(&harness.id))),
+    };
+    let harness = harness.clone();
+    Told { harness, info }
 }
 
 /// What a million tokens in and as many out cost at a nous, or None where that is not known.

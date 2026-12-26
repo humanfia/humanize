@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use async_trait::async_trait;
-use hmz_wire::harness::{Account, Model, Usage as Tokens};
+use hmz_wire::harness::{Account, Model, Strictness, Usage as Tokens};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
@@ -24,6 +24,9 @@ pub struct Driving {
     pub memory: bool,
     /// What puts its fence up, or "" for what the settings choose.
     pub fence: String,
+    /// How well what its turns spend is to be counted, for the finite cost limits of its run to
+    /// hold them; None where any counting will do.
+    pub strictness: Option<Strictness>,
 }
 
 /// Opens agents.
