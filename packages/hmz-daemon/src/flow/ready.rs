@@ -1,5 +1,6 @@
 //! A worker that answered what its flow declares, kept for the epic that is to run in it.
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use async_trait::async_trait;
@@ -105,6 +106,61 @@ impl Drop for Printed {
         for line in &lock(&self.0).early {
             logs(line);
         }
+    }
+}
+
+/// What another worker prints as it loads a flow again, which was told as it was loaded before: that
+/// goes to the log alone, and what comes after to whoever is told.
+pub struct Reloads {
+    told: Prints,
+    /// How it was told, of what this one is still to print of it.
+    left: Mutex<Option<Left>>,
+}
+
+struct Left {
+    lines: VecDeque<String>,
+    is_loaded: bool,
+}
+
+impl Reloads {
+    pub fn new(printed: &[String], told: Prints) -> Arc<Self> {
+        let left = Mutex::new(Some(Left {
+            lines: printed.iter().cloned().collect(),
+            is_loaded: false,
+        }));
+        Arc::new(Self { told, left })
+    }
+
+    pub fn prints(&self, line: &str) {
+        let mut left = lock(&self.left);
+        let is_again = match &mut *left {
+            // It may print otherwise than before, as where that is by the machine it is on.
+            Some(left) if !left.is_loaded => {
+                left.lines.pop_front();
+                true
+            }
+            Some(left) => {
+                let at = left.lines.iter().position(|one| one == line);
+                at.map(|at| left.lines.drain(..=at)).is_some()
+            }
+            None => false,
+        };
+        if is_again {
+            logs(line);
+        } else {
+            *left = None;
+            (self.told)(line);
+        }
+    }
+
+    /// Has the flow loaded. Where not all it printed by then is sure to have come, `may_come`, the
+    /// first lines after that are taken for it as long as they were told before.
+    pub fn loaded(&self, may_come: bool) {
+        let mut left = lock(&self.left);
+        *left = left.take().filter(|_| may_come).map(|left| Left {
+            is_loaded: true,
+            ..left
+        });
     }
 }
 

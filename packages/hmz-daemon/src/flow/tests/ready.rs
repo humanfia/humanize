@@ -277,6 +277,28 @@ async fn all_that_is_printed_as_a_flow_is_loaded_is_told() {
     assert_eq!(printed.collect::<Vec<_>>(), all);
 }
 
+/// REQ-DAEMON-014: what another worker prints as it loads a flow again was told already, and is not
+/// told again; what the flow prints from its call on is, though it be the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_another_worker_prints_as_it_loads_the_flow_is_not_told_again() {
+    let mut bench = Bench::new(json!({}));
+    let exec = bench.launch.flow.exec.as_mut().unwrap();
+    let says = "do if test -e say; then rm say; echo worker up; echo said; touch heard; fi;";
+    exec[2] = format!("echo by another\n{}", exec[2]).replace("; do ", &format!("; {says} "));
+    bench.launch.admitted.printed = Some(["by the first", "worker up"].map(str::to_owned).into());
+    let (flow, spec) = (bench.launch.flow.at.clone(), bench.launch.spec.clone());
+    let ran = bench.runs(|wire: Wire| async move {
+        wire.begins(&spec).await?;
+        std::fs::write(flow.join("say"), "").unwrap();
+        until("it printed", || flow.join("heard").exists()).await;
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+    let printed = bench.told.all().into_iter();
+    let printed = printed.filter(|one| one.0 == "printed").map(|one| one.1);
+    assert_eq!(printed.collect::<Vec<_>>(), ["worker up", "said"]);
+}
+
 /// A program its flow left behind, which has the output of the worker open, keeps nothing of the
 /// epic.
 #[tokio::test(flavor = "multi_thread")]
