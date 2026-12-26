@@ -197,9 +197,13 @@ def test_ctl_run_status_stop_and_runners(
     assert status["running"] is False
     assert status["socket"] == str(tmp_path / "daemon.sock")
 
-    # ctl stop when not running exits 3.
+    # ctl stop refuses where none runs, and exits 3 for one there that does not answer.
+    assert main(["ctl", "stop", "--json"]) == 1
+    assert json.loads(capsys.readouterr().out)["error"]["code"] == 0
+    monkeypatch.setattr(_hmz_where, "held", lambda _at: {"pid": os.getpid()})
+    monkeypatch.setattr(_hmz_where, "connects", mock.Mock(side_effect=TimeoutError()))
     assert main(["ctl", "stop", "--json"]) == 3
-    assert json.loads(capsys.readouterr().out)["error"]["code"] == 503
+    assert json.loads(capsys.readouterr().out)["error"]["code"] == 504
 
     # ctl runners lists hosts from controller.
     fake_client = mock.MagicMock()

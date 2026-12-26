@@ -355,6 +355,80 @@ def test_a_terminal_interface_whose_controller_is_not_reached_ends_with_3(
     assert runs("tui", "--unknown-flag").status == 2
 
 
+def test_a_run_and_a_page_whose_controller_is_not_reached_end_with_3(
+    runs: Runs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """INV-CLI-002, for hmz-run(1) and hmz-web(1)."""
+    for package in ("sdk", "web"):
+        found = f"hmz.{package}._internal.reach.daemon.found"
+        monkeypatch.setattr(found, lambda: None)
+    for line in (["run", "-f", "x", "-p", "budget.cost=1", "do"], ["web", "--no-open"]):
+        said = runs(*line)
+        assert said.status == 3, (line, said)
+        assert "cannot be reached: " in said.err, (line, said)
+        assert said.out == ""
+
+
+def test_a_page_is_offered_the_workspace_named_and_no_other_controller(
+    tmp_path: Path, runs: Runs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """hmz-web(1): `-w` is offered first, and no controller stands in for another."""
+    here: list[Path] = []
+
+    def serves(**_: object) -> None:
+        here.append(Path.cwd())
+
+    monkeypatch.setattr("hmz.web.serve", serves)
+    asked = tmp_path / "asked"
+    asked.mkdir()
+    assert runs("web", "--no-open", "-w", "asked", "-t", "local").status == 0
+    assert here == [asked]
+
+    said = runs("web", "--no-open", "-w", str(tmp_path / "nosuch"))
+    assert (said.status, said.out) == (1, "")
+    assert "nosuch" in said.err
+    for name in ("gone", "nosuch"):
+        said = runs("web", "--no-open", "-t", name)
+        assert (said.status, said.out) == (1, ""), said
+        assert name in said.err
+    assert here == [asked]
+
+
+def test_a_controller_that_does_not_stop_is_not_said_to_have(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch, runs: Runs
+) -> None:
+    """hmz-ctl(1), EXIT STATUS: 3 for `stop`, where the controller does not answer in time."""
+    at = machine.run / "hmz"
+    at.mkdir(mode=0o700, parents=True, exist_ok=True)
+    stubborn = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import signal, socket, sys, time\n"
+                "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                "held = socket.socket(socket.AF_UNIX)\n"
+                "held.bind(sys.argv[1])\n"
+                "held.listen(64)\n"
+                "print(flush=True)\n"
+                "time.sleep(600)\n"
+            ),
+            str(at / "daemon.sock"),
+        ],
+        stdout=subprocess.PIPE,
+        start_new_session=True,
+    )
+    machine.started.append(stubborn)
+    assert stubborn.stdout is not None
+    stubborn.stdout.readline()
+    (at / "daemon.json").write_text(json.dumps({"pid": stubborn.pid}))
+
+    said = runs("ctl", "stop", "--json")
+    assert said.status == 3, said
+    assert json.loads(said.out)["error"]["code"] == 504
+    assert stubborn.poll() is None
+
+
 def _controls(at: Path, answers: Callable[[str], dict[str, Any]]) -> socket.socket:
     """A controller at a socket, which answers each call as `answers` says."""
     listening = socket.socket(socket.AF_UNIX)
@@ -379,6 +453,25 @@ def _controls(at: Path, answers: Callable[[str], dict[str, Any]]) -> socket.sock
 
     threading.Thread(target=takes, daemon=True).start()
     return listening
+
+
+def test_a_page_whose_controller_speaks_another_protocol_ends_with_1(
+    machine: Machine, runs: Runs
+) -> None:
+    """hmz-web(1), EXIT STATUS: 1 for an incompatible controller protocol version."""
+
+    def answers(_called: str) -> dict[str, Any]:
+        return {"error": {"code": 426, "message": "This daemon speaks protocol 9.9.9."}}
+
+    at = machine.run / "hmz"
+    at.mkdir(mode=0o700, parents=True, exist_ok=True)
+    (at / "daemon.json").write_text(json.dumps({"pid": os.getpid()}))
+    with _controls(at / "daemon.sock", answers):
+        said = runs("web", "--no-open")
+    (at / "daemon.json").unlink()
+    assert (said.status, said.out) == (1, ""), said
+    assert said.err.startswith("hmz web: "), said
+    assert said.err.count("\n") == 1, said
 
 
 @pytest.mark.parametrize(

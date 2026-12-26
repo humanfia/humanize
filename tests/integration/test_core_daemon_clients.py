@@ -504,7 +504,7 @@ def test_hmz_run_with_no_daemon_to_be_had_says_so(
         unwritable.chmod(0o700)
     del monkeypatch
 
-    assert ran.returncode == 1
+    assert ran.returncode == 3
     assert ran.stderr.startswith("hmz: the daemon cannot be reached: ")
 
 
