@@ -215,9 +215,31 @@ async def test_tidy_reads_it_over() -> None:
 
 See [Test a flow](testing.md) for testing details, or [The Python SDK](sdk.md) to start real runs from Python.
 
+## Write a flow in another language
+
+A flow runs in a process of its own, a *flow worker*. For a flow in Python, as on this page, that is Humanize's own worker, which imports the flow. With `format = "1"`, `hmz.toml` names a program of yours instead, in any language:
+
+```toml
+format = "1"
+type = "flow"
+id = "tidy"
+name = "Tidy"
+
+[exec]
+command = ["./bin/tidy"]
+setup = ["make", "build"]
+
+[entries.main]
+description = "Do the task, then read it over and fix it."
+```
+
+Humanize runs `setup` once, as the flow is installed, and starts `command` in the flow's directory. The program connects to the Unix socket that `HMZ_FLOW_CALLBACK=<token>:<socket>` names and speaks JSON-RPC 2.0 over it, one JSON object a line. It asks for work with `worker.take`: `flow.describe`, to say which roles and params an entry takes, and `flow.run`, to run it. While it runs, it opens sessions, runs agents and works in environments with calls such as `session.open`, `agent.run` and `env.exec`, and answers each piece of work with `worker.done`. Every call is in [`protocol/flow/openrpc.json`](https://github.com/humanfia/humanize/blob/main/protocol/flow/openrpc.json).
+
+Everything a flow gets from Humanize -- budgets, agents, environments, the record of the run -- is the same whichever way it is written.
+
 ## Validation rules
 
-Humanize validates the flow definition before starting a run and raises `FlowDefinitionError` if any rule is broken.
+Humanize validates a Python flow's definition before starting a run and raises `FlowDefinitionError` if any rule is broken.
 
 ![hmz run refuses @local/tidy:main because the function cannot take a positional task](/shots/builder-flow-wrong.svg)
 
@@ -236,6 +258,6 @@ A valid flow meets these requirements:
 - To customize an installed flow, copy it into your project and edit the copy (see [Publish and version a flow](publishing.md)).
 - Importing `hmz.flows` is cheap: it loads pydantic and none of Humanize's runtime, which is imported when `@flow` first decorates a function.
 - A flow and its role classes can be declared inside a function: the role annotations are resolved when the flow is first used.
-- Listing flows reads only their `hmz.toml` files. Showing, checking, setting up or running a flow imports it. The terminal also loads flows to read saved setups.
+- Listing flows reads only their `hmz.toml` files. Showing, checking, setting up or running a flow imports it, in its worker. The terminal also loads flows to read saved setups.
 - Humanize puts the flow directory on `sys.path` only during package import. Afterwards, plain names work for sibling `.py` files and packages with `__init__.py` that were present at load time and have Python identifier names. For other siblings, use relative imports. Loading two flows with the same id, or the same top-level module name (two flows that each keep a `prompts.py`), in a single run raises `FlowLoadConflict`.
 - Legacy name formats like `local/tidy` or paths missing a leading `./` are rejected with a message showing the updated syntax. A flow without an `hmz.toml` is not found.

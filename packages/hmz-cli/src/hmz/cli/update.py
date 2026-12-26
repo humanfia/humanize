@@ -15,6 +15,12 @@ import subprocess
 import sys
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from importlib.metadata import Distribution
+
+    from packaging.requirements import Requirement
 
 __all__ = ["update"]
 
@@ -233,33 +239,47 @@ def _extras() -> list[str]:
     pip writes down no extras, so they are read off what is there: `all` is `hmz[...]` of
     the others, and is taken by taking them.
     """
-    from packaging.requirements import Requirement
     from packaging.utils import canonicalize_name
 
     installed = distribution("hmz")
-    needs = [Requirement(one) for one in installed.requires or []]
     found: list[str] = []
     for extra in installed.metadata.get_all("Provides-Extra") or []:
         theirs = [
             one
-            for one in needs
-            if one.marker is not None
-            and one.marker.evaluate({"extra": extra})
-            and not one.marker.evaluate({"extra": ""})
-            and canonicalize_name(one.name) != "hmz"
+            for one in _brings(installed, extra)
+            if canonicalize_name(one.name) != "hmz"
         ]
-        if theirs and all(_there(one.name) for one in theirs):
+        if theirs and all(_there(one) for one in theirs):
             found.append(extra)
     return found
 
 
-def _there(name: str) -> bool:
-    """Whether a distribution is installed beside this one."""
+def _brings(installed: Distribution, extra: str) -> list[Requirement]:
+    """What a distribution needs for an extra, and not without it."""
+    from packaging.requirements import Requirement
+
+    return [
+        one
+        for one in map(Requirement, installed.requires or [])
+        if one.marker is not None
+        and one.marker.evaluate({"extra": extra})
+        and not one.marker.evaluate({"extra": ""})
+    ]
+
+
+def _there(need: Requirement) -> bool:
+    """Whether what is needed is installed beside this, with what each extra it names brings.
+
+    An extra of hmz may be another package's: `dsh` is `hmz-daemon[dsh]`, and `hmz-daemon` is
+    always there.
+    """
     try:
-        distribution(name)
+        installed = distribution(need.name)
     except PackageNotFoundError:
         return False
-    return True
+    return all(
+        _there(one) for extra in need.extras for one in _brings(installed, extra)
+    )
 
 
 def _running() -> str:

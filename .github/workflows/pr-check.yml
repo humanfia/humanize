@@ -136,6 +136,8 @@ jobs:
               - tests/support/doubles_anchor.py
             pkg-hmz-drivers:
               - *shared
+              - packages/hmz-daemon/**
+              - packages/hmz-wire/**
               - packages/hmz-drivers/src/hmz/**
               - packages/hmz-drivers/tests/integration/**
               - packages/hmz-cli/src/hmz/cli/**
@@ -154,6 +156,8 @@ jobs:
               - docs/builder/harness-drivers.md
             integration-core:
               - *shared
+              - packages/hmz-daemon/**
+              - packages/hmz-wire/**
               - packages/hmz*/src/hmz/**
               - packages/hmz-sdk-javascript/**
               - tests/support/fakes.py
@@ -174,6 +178,7 @@ jobs:
               - packages/hmz-connector/src/**
               - packages/hmz-desktop/src-tauri/src/**
               - tools/cli_reference.py
+              - tools/daemon_wheel.py
               - tools/protocol_versions.py
               - tools/wire_shapes.py
               - protocol/daemon/asyncapi.yaml
@@ -186,11 +191,14 @@ jobs:
               - docs/reference/cli.md
               - .github/workflows/pr-check.yml
               - .github/workflows/full-check.yml
+              - .github/workflows/publish.yml
               - .github/scripts/release-line.sh
               - .github/scripts/ci-run-task.sh
               - .github/scripts/full-check-analyze.py
             integration-anchor:
               - *shared
+              - packages/hmz-daemon/**
+              - packages/hmz-wire/**
               - packages/hmz*/src/hmz/**
               - packages/hmz-coganchor/**
               - Cargo.toml
@@ -201,6 +209,8 @@ jobs:
               - tests/support/doubles_core.py
             integration-web:
               - *shared
+              - packages/hmz-daemon/**
+              - packages/hmz-wire/**
               - packages/hmz*/src/hmz/**
               - packages/hmz-sdk-javascript/**
               - tests/integration/*_web*.py
@@ -422,7 +432,8 @@ jobs:
           path: |
             target/debug/coganchor
             target/debug/hmz-connector
-          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**') }}
+            target/debug/hmz-daemon
+          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/src/**', 'packages/hmz-wire/Cargo.toml', 'packages/hmz-wire/src/**', 'protocol/*/openrpc.json') }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ steps.plan.outputs.debug_bins == 'true' && steps.coganchor-built.outputs.cache-hit != 'true' }}
@@ -507,7 +518,8 @@ jobs:
           path: |
             target/debug/coganchor
             target/debug/hmz-connector
-          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**') }}
+            target/debug/hmz-daemon
+          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/src/**', 'packages/hmz-wire/Cargo.toml', 'packages/hmz-wire/src/**', 'protocol/*/openrpc.json') }}
 
       - name: Build static musl debug binaries (fallback)
         if: ${{ matrix.needs_debug_bins && steps.coganchor-built.outputs.cache-hit != 'true' }}
@@ -519,6 +531,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/musl-debug-bins"
           cp target/debug/coganchor "$RUNNER_TEMP/musl-debug-bins/coganchor"
           cp target/debug/hmz-connector "$RUNNER_TEMP/musl-debug-bins/hmz-connector"
+          cp target/debug/hmz-daemon "$RUNNER_TEMP/musl-debug-bins/hmz-daemon"
 
       - name: Install bubblewrap and account shells
         if: ${{ matrix.needs_bwrap }}

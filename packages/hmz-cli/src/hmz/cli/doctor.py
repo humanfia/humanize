@@ -59,7 +59,7 @@ def _check_sockets() -> dict[str, Any]:
     from hmz.cli._internal import places, where
 
     runtime_dir = places.machine()
-    daemon_sock = where.at()
+    daemon_sock = where.at() / where.SOCKET
     ingress_sock = runtime_dir / "ingress.sock"
     coganchor_sock = runtime_dir / "coganchor.sock"
     sockets = {

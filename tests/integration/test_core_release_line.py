@@ -15,18 +15,28 @@ import os
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+#: Found before a test's own `PATH` is set, which may not have it.
+JQ = shutil.which("jq")
+
 pytestmark = pytest.mark.skipif(
-    any(shutil.which(tool) is None for tool in ("bash", "git", "jq")),
+    JQ is None or any(shutil.which(tool) is None for tool in ("bash", "git")),
     reason="needs bash, git and jq",
 )
 
 #: The rules, in the repository `hmz/tests/` is in.
 SCRIPT = Path(__file__).resolve().parents[2] / ".github/scripts/release-line.sh"
+
+#: Every distribution of the repository, as PyPI names it.
+PACKAGES = {
+    tomllib.loads(one.read_text())["project"]["name"]
+    for one in (SCRIPT.parents[2] / "packages").glob("*/pyproject.toml")
+}
 
 #: `gh api [--paginate] PATH --jq PROGRAM`: GitHub's releases and refs, through the program.
 _GH = """
@@ -58,19 +68,19 @@ sys.stderr.write(said.stderr)
 sys.exit(said.returncode)
 """
 
-#: `curl -s -w '\\n%{http_code}' https://pypi.org/pypi/hmz/<version>/json`: PyPI's answer.
+#: `curl -s -w '\\n%{http_code}' https://pypi.org/pypi/<package>/<version>/json`: PyPI's answer.
 _CURL = """
 import json, os, sys
 world = json.load(open(os.environ["WORLD"]))
-version = sys.argv[-1].split("/")[-2]
+package, version = sys.argv[-1].split("/")[-3:-1]
 if world["pypi_broken"] == "transfer":
     print('{"urls": [', end="")
     sys.exit(18)
 if world["pypi_broken"] == "truncated":
     print('{"urls": [\\n200', end="")
-elif world["pypi"] is None:
+elif world["pypi"] is None or package == world["pypi_silent_on"]:
     print("upstream unavailable\\n503", end="")
-elif version in world["pypi"]:
+elif version in world["pypi"] and package == world["pypi_package"]:
     files = [{"filename": name, "digests": {"sha256": digest}}
              for name, digest in world["pypi"][version]]
     print(json.dumps({"urls": files}) + "\\n200", end="")
@@ -90,12 +100,16 @@ class Repository:
         for name, source in (("gh", _GH), ("curl", _CURL)):
             (home / "bin" / name).write_text(f"#!{sys.executable} -I\n{source}")
             (home / "bin" / name).chmod(0o755)
+        assert JQ is not None
+        (home / "bin" / "jq").symlink_to(JQ)
         #: The releases GitHub lists, as its API gives them.
         self.releases: list[dict[str, Any]] = []
         #: The branches GitHub has, beyond `main`.
         self.branches: list[str] = ["release/0.5"]
         #: The files PyPI holds of each version, as (name, sha256); None: PyPI does not answer.
         self.pypi: dict[str, list[tuple[str, str]]] | None = {}
+        #: The package PyPI holds those of, and one it does not answer about.
+        self.pypi_package, self.pypi_silent_on = "hmz", ""
         #: How PyPI's answer breaks: "truncated" (a cut 200), "transfer" (curl fails), or not.
         self.pypi_broken = ""
         #: The paths GitHub fails, and the paths it answers with a body of the test's own.
@@ -156,6 +170,8 @@ class Repository:
                     "refs": refs,
                     "pypi": self.pypi,
                     "pypi_broken": self.pypi_broken,
+                    "pypi_package": self.pypi_package,
+                    "pypi_silent_on": self.pypi_silent_on,
                     "fails": self.fails,
                     "answers": self.answers,
                 }
@@ -281,6 +297,20 @@ def _on_pypi(line: Repository) -> str:
     return "PyPI has hmz 0.6.0b1 already"
 
 
+def _half_on_pypi(package: str) -> Any:
+    def make(line: Repository) -> str:
+        _on_pypi(line)
+        line.pypi_package = package
+        return f"PyPI has {package} 0.6.0b1 already"
+
+    return make
+
+
+def _pypi_silent(line: Repository) -> str:
+    line.pypi_silent_on = "hmz-daemon"
+    return "PyPI did not say which files of hmz-daemon"
+
+
 def _pypi_empty(line: Repository) -> str:
     assert line.pypi is not None
     line.pypi["0.6.0b1"] = []
@@ -315,6 +345,12 @@ def _github(fails: list[str], answers: dict[str, Any]) -> Any:
         pytest.param(_tagged, id="its tag exists"),
         pytest.param(_on_pypi, id="PyPI has it"),
         pytest.param(_pypi_empty, id="PyPI has it, with no file"),
+        # `hmz` is uploaded last, so a release that failed half-way is told by the others.
+        *(
+            pytest.param(_half_on_pypi(package), id=f"PyPI has its {package}")
+            for package in sorted(PACKAGES - {"hmz"})
+        ),
+        pytest.param(_pypi_silent, id="PyPI does not answer about one package"),
         pytest.param(_pypi_down, id="PyPI does not answer"),
         pytest.param(_pypi_broken("truncated"), id="PyPI's answer cut short"),
         pytest.param(_pypi_broken("transfer"), id="PyPI's transfer failing"),
@@ -340,6 +376,13 @@ def test_a_release_the_rules_refuse_is_planned_no_further(
     assert status != 0
     assert names in printed, printed
     assert outputs == ""
+
+
+def test_every_package_is_one_of_a_release(line: Repository) -> None:
+    status, printed, _ = line.run("packages")
+
+    assert status == 0, printed
+    assert sorted(printed.split()) == sorted(PACKAGES)
 
 
 def test_pypi_lists_the_files_it_holds_of_a_version(line: Repository) -> None:

@@ -195,9 +195,12 @@ def serve(argv: list[str]) -> int:
 
     old_int = signal.getsignal(signal.SIGINT)
     old_term = signal.getsignal(signal.SIGTERM)
+    old_hup = signal.getsignal(signal.SIGHUP)
     with contextlib.suppress(ValueError):
         signal.signal(signal.SIGINT, _stop)
         signal.signal(signal.SIGTERM, _stop)
+        # Ignored rather than handled, so that the connectors started here ignore it too.
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
 
     child_env = dict(os.environ)
     child_env.setdefault("HMZ_PYTHON", sys.executable)
@@ -233,6 +236,9 @@ def serve(argv: list[str]) -> int:
                         child.proc = None
                         if stopping:
                             break
+                        if child.name == "ctl":
+                            print(f"hmz serve: ctl exited with {code}", file=sys.stderr)
+                            return REFUSED
                         if not args.quiet:
                             print(
                                 f"hmz serve: {child.name} exited with {code}; "
@@ -253,4 +259,5 @@ def serve(argv: list[str]) -> int:
         with contextlib.suppress(ValueError):
             signal.signal(signal.SIGINT, old_int)
             signal.signal(signal.SIGTERM, old_term)
+            signal.signal(signal.SIGHUP, old_hup)
     return DONE

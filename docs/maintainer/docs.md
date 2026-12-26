@@ -36,7 +36,7 @@ Each section answers one kind of question. A page that answers two is two pages.
 - **A moved or removed page leaves a redirect**: an entry from its old path to its new one in
   `MOVED_NOW` in `docs/.vitepress/config.mts`. The build writes a redirect file for each.
 - **Match the code.** Check every command, flag, key, path, name and error string against
-  `hmz/src/hmz`.
+  `packages/`.
 - **Stay at the reader's altitude.** Outside Reference and the Maintainer Guide, show no internal module paths and
   describe no mechanism the reader does not need in order to decide something. Write no
   history: say what is.
