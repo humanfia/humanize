@@ -3,7 +3,7 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::bench::{Bench, Wire, env};
 use super::controller::{Opens, Reaches};
+use super::ending::until;
 use crate::flow::remote::Far;
 use crate::seam::reach::Envs as _;
 use crate::seam::record::Ending;
@@ -148,40 +149,60 @@ async fn a_worker_on_another_machine_runs_as_one_here_does() {
     assert!(asked.lines().nth(1).unwrap().ends_with(&package));
 }
 
-/// REQ-DAEMON-014: nor is what a worker there prints as it loads its flow told again, which may be
-/// heard of only once the flow is called: calls and what is printed come by ways of their own.
+/// REQ-DAEMON-014: nor is what a worker there prints as it loads its flow told again, which may come
+/// after the answer it gave then. Whatever the flow prints from its call on is told, though it be
+/// what was printed as it was loaded here and was not there.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_a_worker_there_prints_as_it_loads_its_flow_is_not_told_again() {
-    for (told, heard) in [
-        // As it says once it is up, and then late.
-        (["far up", "and", "late"], ["far up", "more"].as_slice()),
-        // It was loaded otherwise here: what comes late may be the flow's own.
-        (
-            ["far up", "or", "never"],
-            &["and", "late", "far up", "more"],
-        ),
-    ] {
-        let mut bench = Bench::new(json!({}));
-        afar(&mut bench);
-        let reaches = Reaches::of(&bench, None);
-        bench.controller = Some(Arc::new(Opens(reaches.clone())));
-        bench.launch.admitted.printed = Some(told.map(str::to_owned).into());
-        let spec = bench.launch.spec.clone();
-        let ran = bench.runs(|wire: Wire| async move {
-            let call = wire.begins(&spec).await?;
-            for data in ["\nlate\n", "far up\nmore\n"] {
-                let data = STANDARD.encode(data);
-                let said = json!({"sub": "s1", "stream": 1, "data": data});
-                reaches.says("flows.output", said);
-            }
-            wire.ends(&call, true).await?;
-            Ok(json!({"value": null}))
-        });
-        ran.await.unwrap();
-        let printed = bench.told.all().into_iter();
-        let printed = printed.filter(|one| one.0 == "printed").map(|one| one.1);
-        assert_eq!(printed.collect::<Vec<_>>(), heard, "{told:?}");
-    }
+    let mut bench = Bench::new(json!({}));
+    afar(&mut bench);
+    let reaches = Reaches::of(&bench, None);
+    bench.controller = Some(Arc::new(Opens(reaches.clone())));
+    let told = ["no GPU here", "far up", "and", "late"];
+    bench.launch.admitted.printed = Some(told.map(str::to_owned).into());
+    let prints = |data: &str| {
+        let said = json!({"sub": "s1", "stream": 1, "data": STANDARD.encode(data)});
+        reaches.says("flows.output", said);
+    };
+    let (spec, is_called) = (bench.launch.spec.clone(), &AtomicBool::new(false));
+    // Ends the line it has begun by then.
+    let from = reaches.clone();
+    let wire = Wire::default().answers("flow.params", move |_| {
+        let said = json!({"sub": "s1", "stream": 1, "data": STANDARD.encode("\n")});
+        from.says("flows.output", said);
+        Ok(json!({"params": {}}))
+    });
+    let ran = bench.runs_with(wire, |wire: Wire| async move {
+        is_called.store(true, Ordering::Relaxed);
+        let call = wire.begins(&spec).await?;
+        prints("late\nno GPU here\nfar up\n");
+        wire.ends(&call, true).await?;
+        Ok(json!({"value": null}))
+    });
+    let quiet = Duration::from_millis(200);
+    let is_quiet = async || {
+        until("it is waited for", || bench.clock.is_waited(quiet)).await;
+        bench.passes(0).await;
+    };
+    let comes = async {
+        is_quiet().await;
+        prints("late\nby this one\n");
+        // Heard before that is over, it is waited for once more.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        bench.clock.passes(quiet);
+        is_quiet().await;
+        assert!(!is_called.load(Ordering::Relaxed));
+        bench.clock.passes(quiet);
+        std::future::pending::<()>().await;
+    };
+    tokio::select! {
+        ran = ran => ran.unwrap(),
+        () = comes => unreachable!(),
+    };
+    let printed = bench.told.all().into_iter();
+    let printed = printed.filter(|one| one.0 == "printed").map(|one| one.1);
+    let heard: Vec<_> = printed.collect();
+    assert_eq!(heard, ["late", "no GPU here", "far up"]);
 }
 
 /// REQ-DAEMON-017: two flows whose files are the same are two directories there.
