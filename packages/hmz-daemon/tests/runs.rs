@@ -164,6 +164,28 @@ fn an_epic_is_shown_whole() {
     assert_eq!(said["spent_before"], json!(0.0));
     assert_eq!(said["liveness"], "stopped");
     assert_eq!(said["at"], json!(epic.at.canonicalize().unwrap()));
+
+    // Whether it goes, what stands in its way and its line are of one moment, with the epics
+    // beside it held still: read once whoever holds them has let go.
+    let beside = epic.at.parent().unwrap();
+    let still = hmz_daemon::epic::picking(beside).unwrap();
+    std::thread::scope(|scope| {
+        let reads = scope.spawn(|| client.does("runs.get", json!({"name": ONE})));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(!reads.is_finished());
+        drop(still);
+        assert_eq!(reads.join().unwrap()["picks_up"], true);
+    });
+
+    // One whose lock cannot be had is read all the same, and is not to be picked up.
+    let lock = beside.join(".picking");
+    fs::remove_file(&lock).unwrap();
+    fs::create_dir(&lock).unwrap();
+    let said = home.client().does("runs.get", json!({"name": ONE}));
+    let why = said["barred"].as_str().unwrap();
+    let says = format!("{ONE} cannot be resumed: ");
+    assert!(why.starts_with(&says) && why.ends_with(" cannot be opened (Is a directory)"));
+    assert_eq!(said["picks_up"], false);
 }
 
 /// REQ-DAEMON-036: what an epic registered is listed with what became of its bytes, and those

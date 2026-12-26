@@ -11,7 +11,6 @@ use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::keeping::{recorded, unwritten};
-use super::placing::absolute;
 use super::shelf::unreadable;
 use super::turns::Conversation;
 use super::{ASSISTANT, PERMISSION, Place, assigned, migrated, preset, runs};
@@ -21,7 +20,7 @@ use crate::epic::{Agent, Had, Liveness, historical, liveness, read_chat};
 use crate::flow_names::given::place;
 use crate::places::Places;
 use crate::seam::Failure;
-use crate::seam::agent::{Admission, AgentDriver, AgentSession};
+use crate::seam::agent::{AgentDriver, AgentSession};
 use crate::seam::env::EnvDriver;
 use crate::seam::money::{Usage, UsageSink};
 use crate::seam::reach::{Controller, Driving, Parts};
@@ -221,52 +220,6 @@ impl Chat {
             return Err(Failure::refused(409, why));
         }
         Ok(Some(story))
-    }
-
-    /// Refuses an assistant nothing could hold to a permission where it is to work: `env`, or
-    /// `here` where that is "", or a worktree `made` of either.
-    pub(super) async fn held(
-        &self,
-        driver: &Arc<dyn AgentDriver>,
-        permission: &Permission,
-        env: &str,
-        here: &Path,
-        made: bool,
-    ) -> Result<(), Failure> {
-        let mut asked = Admission {
-            permission: permission.clone(),
-            dirs: Vec::new(),
-            elsewhere: false,
-            fenceless: false,
-            probe: true,
-        };
-        let at = if env.is_empty() {
-            Some(here.to_owned())
-        } else {
-            let Ok(place) = Place::read(&self.places, env) else {
-                // Refused as it is opened, in the words that refuse it.
-                return Ok(());
-            };
-            let at = place.here();
-            asked.elsewhere = at.is_none();
-            if at.is_none() && place.rooted(&self.places) {
-                asked.dirs.push("/".into());
-            }
-            at
-        };
-        if let Some(at) = at.filter(|_| !made) {
-            asked.dirs.push(absolute(&at));
-        }
-        let own = match driver.starts(&asked).await {
-            Ok(own) => Some(own),
-            // Only opening a session of it says.
-            Err(why) if why.kind == "UnsupportedOperation" => None,
-            Err(why) => return Err(why),
-        };
-        match own.map(|one| one.said).transpose()? {
-            Some(said) if !said.unheld.is_empty() => Err(Failure::refused(400, said.unheld)),
-            _ => Ok(()),
-        }
     }
 
     /// Opens where it works: its role's directory, the environment said now or as its record

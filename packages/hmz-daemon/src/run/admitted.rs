@@ -238,3 +238,46 @@ async fn drivers_are_waited_for_once_for_all_the_agents() {
     assert!(why.contains(cannot), "{why}");
     assert_eq!(times.load(Ordering::Relaxed), 1);
 }
+
+/// REQ-HRNDRV-020: whether an agent may work on another machine is asked of its own harness, and
+/// whoever takes a turn of it works where it does.
+#[tokio::test]
+async fn a_stand_in_is_checked_where_the_agent_works() {
+    let root = tempfile::tempdir().unwrap();
+    let places = Places::under(root.path());
+    let golden: Value = serde_json::from_str(include_str!("golden/admitted.json")).unwrap();
+    let flows = golden["flows"].as_array().unwrap();
+    let bench = Arc::new(Bench {
+        flows: flows.iter().map(|one| flow(one.clone())).collect(),
+        book: Book(
+            vec![
+                ("codex/y", vec!["litellm/gpt"]),
+                ("litellm/gpt", vec!["codex/y"]),
+            ],
+            Vec::new(),
+        ),
+        ..Bench::default()
+    });
+    for (agent, elsewhere) in [("codex/y", true), ("litellm/gpt", false)] {
+        lock(&bench.asked).clear();
+        let given = json!({
+            "flow": "put", "agents": {"a": agent}, "budget": {"duration": 5},
+            "envs": {"box": "ssh@[h.example]/x", "pool": "ssh@[h.example]/x"},
+        });
+        let given = given.as_object().unwrap().clone();
+        let admission = Admission::new(bench.grounds(&places), root.path(), given).await;
+        let admission = admission.unwrap();
+        admission.holders().await.unwrap();
+        admission.unheld(true).await.unwrap();
+        let asked = lock(&bench.asked);
+        let said = asked
+            .iter()
+            .map(|one| (&*one.at.harness, one.reach.elsewhere));
+        let (own, other) = (agent.split_once('/').unwrap().0, ["codex", "litellm"]);
+        let other = other.into_iter().find(|one| *one != own).unwrap();
+        assert_eq!(
+            said.collect::<Vec<_>>(),
+            [(own, elsewhere), (other, elsewhere), (own, elsewhere)]
+        );
+    }
+}

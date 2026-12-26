@@ -324,6 +324,35 @@ fn req_daemon_014_a_runner_that_goes_has_its_epic_recorded_to_its_end() {
     );
 }
 
+/// INV-DAEMON-002: a start is nowhere only where every host of the workspace has said so. While
+/// one does not answer it is not known where the start is, or a client would make it again.
+#[test]
+fn inv_daemon_002_a_start_is_not_absent_while_a_host_is_silent() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let runner = client.does(
+        "hosts.open",
+        json!({"workspace": env.workspace, "slot": ""}),
+    );
+    let runner = i32::try_from(runner["pid"].as_i64().unwrap()).unwrap();
+    let mut find = || {
+        let asked = json!({"workspace": env.workspace, "attempt": "attempt-one"});
+        client.call("runs.attempt", asked)["result"].clone()
+    };
+    let absent = json!({"state": "absent", "epic": "", "why": ""});
+    assert_eq!(find(), absent);
+    // SAFETY: the runner is of this test's own daemon.
+    unsafe { libc::kill(runner, libc::SIGSTOP) };
+    let silent = find();
+    // SAFETY: as above.
+    unsafe { libc::kill(runner, libc::SIGCONT) };
+    let why = "the host of the workspace does not answer";
+    assert_eq!(silent, json!({"state": "unknown", "epic": "", "why": why}));
+    assert_eq!(find(), absent);
+}
+
 /// Has a directory hold a `hmz-flowrt-worker`, which does as the worker double does.
 fn worker(bin: &Path) {
     script(&bin.join("hmz-flowrt-worker"), &works(bin));

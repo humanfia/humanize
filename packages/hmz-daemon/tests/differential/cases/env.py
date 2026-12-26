@@ -47,10 +47,7 @@ def with_no_run(on: Side) -> None:
     on.says("left", sorted(one.name for one in on.project.iterdir()))
 
 
-@case(
-    drives=True,
-    due="which tokens a chat counts, and `spent` told in floats",
-)
+@case(drives=True)
 def of_a_chat(on: Side) -> None:
     on.program("claude", standin())
     for args in (

@@ -206,9 +206,18 @@ async fn what_is_derived_is_let_go_of_once() {
         wire.call("env.release", json!({"env": clone["env"]}))
             .await?;
         assert_eq!(count(&envs.log(), "destroyed temp_clone c"), 1);
-        derive(json!({"kind": "temp_clone", "id": "d"})).await?;
+        let copy = derive(json!({"kind": "temp_clone", "id": "d"})).await?;
+        let before = live.envs().len();
+        let within = json!({"env": copy["env"], "how": {"kind": "subdir", "subdir": "in"}});
+        wire.call("env.derive", within).await?;
+        assert_eq!(live.envs().len(), before + 1);
         let destroy = json!({"env": one["env"], "kind": "temp_clone", "id": "d"});
         wire.call("env.destroy", destroy).await?;
+        // What was made within it is gone with it.
+        let held = live.envs();
+        let gone = copy["chain"].as_str().unwrap();
+        assert_eq!(held.len(), before - 1);
+        assert!(held.iter().all(|one| !one.derived.chain.starts_with(gone)));
         derive(json!({"kind": "temp_clone", "id": "e"})).await?;
         derive(json!({"kind": "temp_clone", "id": "e"})).await?;
 
@@ -236,6 +245,38 @@ async fn what_is_derived_is_let_go_of_once() {
         );
     }
     assert_eq!(count(&log, "destroyed scratch s"), 1);
+}
+
+/// What a flow sets in an environment is there for whatever flow it hands that to, and for no run
+/// after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_variable_set_is_there_for_a_flow_called_and_for_no_later_run() {
+    let mut bench = Bench::new(json!({"envs": [env("one", &["ShellEnvMixin"], json!({}))]}));
+    bench.launch.envs[0].1 = "same".into();
+    for _ in 0..2 {
+        let spec = bench.launch.spec.clone();
+        let ran = bench.runs(|wire: Wire| async move {
+            let call = wire.begins(&spec).await?;
+            let one = &call["envs"]["one"]["env"];
+            let echo = async |of: &Value| {
+                let echo = json!({"env": of, "argv": ["/bin/sh", "-c", "echo $HOW"]});
+                wire.call("env.exec", echo).await
+            };
+            assert_eq!(echo(one).await?["stdout"], "\n");
+            let set = json!({"env": one, "name": "HOW", "value": "well"});
+            wire.call("env.setenv", set).await?;
+            let role = env("at", &["ShellEnvMixin"], json!({}));
+            let begin = json!({
+                "parent": call["call"], "flow": spec_of(json!({"envs": [role]})), "task": "",
+                "digest": "d", "agents": {}, "envs": {"at": one}, "pools": {},
+                "default_env": call["default_env"]["env"],
+            });
+            let sub = wire.call("call.begin", begin).await?;
+            assert_eq!(echo(&sub["envs"]["at"]["env"]).await?["stdout"], "well\n");
+            Ok(json!({"value": null}))
+        });
+        ran.await.unwrap();
+    }
 }
 
 /// REQ-FLOW-017: given up as it is made, it is made and let go of.

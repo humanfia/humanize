@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import time
 from typing import TYPE_CHECKING, Any
 
 from . import case
-from .chat import AGENT, listens, standin
+from .chat import AGENT, listens, standin, waits
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from sides import Side
 
 
@@ -20,16 +17,6 @@ def live(one: dict[str, Any]) -> bool:
 
 def gone(one: dict[str, Any]) -> bool:
     return one["type"] == "gone"
-
-
-def waits(on: Side, until: Callable[[], object]) -> None:
-    """Asks until something is so, keeping nothing of how often it asked."""
-    kept = len(on.kept)
-    over = time.monotonic() + 20
-    while not until():
-        assert time.monotonic() < over, "it never came to be"
-        time.sleep(0.05)
-    del on.kept[kept:]
 
 
 @case()
@@ -134,7 +121,7 @@ def again(on: Side) -> None:
     client.until(gone)
 
 
-@case(drives=True, due="which tokens a chat counts, and `spent` told in floats")
+@case(drives=True)
 def taken_over(on: Side) -> None:
     on.program("claude", standin())
     client = on.start()

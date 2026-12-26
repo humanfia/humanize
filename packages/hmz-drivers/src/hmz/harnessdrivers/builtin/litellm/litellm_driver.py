@@ -29,8 +29,7 @@ from hmz.harnessdrivers import (
 )
 from hmz.harnessdrivers.engine import backends
 
-from .litellm_agent import LITELLM_SDK, LiteLLMAgent, LiteLLMAgentConfig
-from .litellm_models import catalogue
+from .litellm_models import LITELLM_SDK, catalogue
 from .litellm_tally import TALLYING
 from .litellm_traces import collect
 
@@ -38,6 +37,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from hmz.harnessdrivers.engine import Session
+
+    from .litellm_agent import LiteLLMAgent, LiteLLMAgentConfig
 
 __all__ = ["EFFORTS", "PROFILE", "LiteLLMDriver"]
 
@@ -106,8 +107,20 @@ class LiteLLMDriver:
     """The harness driver its `hmz.toml` names: the profile, the agent and its config."""
 
     profile = PROFILE
-    agent = LiteLLMAgent
-    config = LiteLLMAgentConfig
+
+    @property
+    def agent(self) -> type[LiteLLMAgent]:
+        """The class driving it, imported with the engine it is written on."""
+        from .litellm_agent import LiteLLMAgent
+
+        return LiteLLMAgent
+
+    @property
+    def config(self) -> type[LiteLLMAgentConfig]:
+        """What that is built from."""
+        from .litellm_agent import LiteLLMAgentConfig
+
+        return LiteLLMAgentConfig
 
     def listing(self) -> Listing:
         """What litellm can call: the catalogue it ships."""

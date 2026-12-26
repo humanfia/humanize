@@ -48,6 +48,8 @@ pub fn placed(workdir: &str) -> Placement {
 pub enum Takes {
     /// Answers, having spent that much.
     Answers(String, Usage),
+    /// Answers, having told each of these as it was spent: one may take some of another back.
+    Spends(Vec<Usage>),
     /// Answers a value.
     Values(Value),
     Fails(Failure),
@@ -65,11 +67,16 @@ struct Script {
     asked: Mutex<Vec<(String, TurnRequest)>>,
     opened: Mutex<Vec<String>>,
     closed: Mutex<Vec<String>>,
+    /// Whether its sessions can be kept by nobody.
+    unkept: AtomicBool,
+    over: AtomicBool,
 }
 
 /// An agent whose turns are written ahead: past the last, each answers its prompt.
 pub struct FakeAgent {
     name: String,
+    harness: String,
+    reflective: BTreeSet<String>,
     capabilities: BTreeSet<String>,
     script: Arc<Script>,
 }
@@ -91,9 +98,31 @@ impl FakeAgent {
         };
         Arc::new(Self {
             name: name.to_owned(),
+            harness: "fake".to_owned(),
+            reflective: ["cli", "mcp"].map(str::to_owned).into(),
             capabilities: capabilities.iter().map(|one| (*one).to_owned()).collect(),
             script: Arc::new(script),
         })
+    }
+
+    /// One of a harness that takes these modes of reflective tool.
+    pub fn of(harness: &str, reflective: &[&str]) -> Arc<Self> {
+        Arc::new(Self {
+            name: "Fake1".to_owned(),
+            harness: harness.to_owned(),
+            reflective: reflective.iter().map(|one| (*one).to_owned()).collect(),
+            capabilities: BTreeSet::new(),
+            script: Arc::default(),
+        })
+    }
+
+    /// Has no session of its be kept from here on.
+    pub fn keeps_none(&self) {
+        self.script.unkept.store(true, Ordering::SeqCst);
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.script.over.load(Ordering::SeqCst)
     }
 
     /// The prompts of its turns, with the session each was asked of.
@@ -126,7 +155,7 @@ impl AgentDriver for FakeAgent {
         &self.name
     }
     fn harness(&self) -> &str {
-        "fake"
+        &self.harness
     }
     fn model(&self) -> &str {
         "model"
@@ -141,7 +170,7 @@ impl AgentDriver for FakeAgent {
         self.capabilities.clone()
     }
     fn reflective(&self) -> BTreeSet<String> {
-        ["cli", "mcp"].map(str::to_owned).into()
+        self.reflective.clone()
     }
 
     async fn open(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
@@ -187,7 +216,9 @@ impl AgentDriver for FakeAgent {
         Ok(session)
     }
 
-    async fn close(&self) {}
+    async fn close(&self) {
+        self.script.over.store(true, Ordering::SeqCst);
+    }
 }
 
 /// A session of a [`FakeAgent`].
@@ -278,6 +309,13 @@ impl AgentSession for FakeSession {
                 sink.add(spent);
                 Ok(Answer::Text(text))
             }
+            Takes::Spends(all) => {
+                for spent in all {
+                    lock(&self.usage).add(spent);
+                    sink.add(spent);
+                }
+                Ok(Answer::Text("ok".to_owned()))
+            }
             Takes::Values(value) => Ok(Answer::Value(value)),
             Takes::Fails(why) => Err(why),
             Takes::Fires(moment) => match self.opening.hooks.get(moment.hook()) {
@@ -307,6 +345,9 @@ impl AgentSession for FakeSession {
     }
 
     async fn keep(&self, sessions: &Path) -> Result<Kept, Failure> {
+        if self.script.unkept.load(Ordering::SeqCst) {
+            return Err(Failure::new("UnsupportedOperation", "it keeps none"));
+        }
         Ok(Kept {
             harness: "fake".to_owned(),
             id: self.ident.clone(),
@@ -363,6 +404,7 @@ pub struct FakeRecord {
     sessions: Mutex<Vec<SessionLine>>,
     called: Mutex<Vec<Arc<FakeRecord>>>,
     ended: Mutex<Option<Ending>>,
+    full: AtomicBool,
 }
 
 impl FakeRecord {
@@ -371,6 +413,11 @@ impl FakeRecord {
             path: path.into(),
             ..Self::default()
         })
+    }
+
+    /// Has nothing more be kept in it: there is no room.
+    pub fn fills(&self) {
+        self.full.store(true, Ordering::SeqCst);
     }
 
     /// Every line written, by its event.
@@ -403,6 +450,9 @@ impl Record for FakeRecord {
     }
 
     fn keep(&self, event: &str, said: Map<String, Value>) -> io::Result<()> {
+        if self.full.load(Ordering::SeqCst) {
+            return Err(io::Error::other("no room"));
+        }
         self.write(event, said)
     }
 

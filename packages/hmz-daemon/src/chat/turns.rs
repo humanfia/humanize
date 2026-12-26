@@ -12,8 +12,10 @@ use tokio::sync::MutexGuard;
 use tokio_util::sync::CancellationToken;
 
 use super::changing::KEPT_NOUS;
+use super::losing::{restarted, went};
 use super::shifting::runs_at;
 use super::talk::{Chat, State};
+use super::telling::{Telling, fails};
 use super::titling::{self, Untitled};
 use super::{ASSISTANT, Kind, canonical, preferred, remember, resolve, runs, shell};
 use crate::epic::{Had, SESSIONS, read_chat, where_kept};
@@ -60,11 +62,6 @@ pub(super) fn ahead(unkept: &str, answered: &str) -> String {
         (unkept, "") => unkept.to_owned(),
         (unkept, answered) => format!("{unkept}\n\n{answered}"),
     }
-}
-
-/// What the person is told of a conversation that could not be carried on.
-fn restarted(why: &str) -> String {
-    format!("This conversation could not be carried on ({why}), so this is a new one.")
 }
 
 /// The chat between the messages said to it, held from each to its answer.
@@ -140,7 +137,7 @@ impl Chat {
             carry_on: kept,
             sessions: record.path().join(SESSIONS),
             memory: None,
-            watch: told,
+            watch: Arc::new(Telling(told)),
             record,
         };
         let session = driver.open(opening).await?;
@@ -177,7 +174,7 @@ impl Chat {
     }
 
     /// Opens a new conversation in place of one that could not be carried on.
-    async fn goes_anew(&self) -> Result<Arc<dyn AgentSession>, Failure> {
+    pub(super) async fn goes_anew(&self) -> Result<Arc<dyn AgentSession>, Failure> {
         let permission = lock(&self.state).permission.clone();
         let opened = self.carries_on(None, String::new(), &permission).await;
         Ok(opened?.session)
@@ -201,7 +198,8 @@ impl Chat {
         story.map_or((None, String::new()), |one| self.last(&one))
     }
 
-    /// Takes one turn, with no limit on what it spends.
+    /// Takes one turn, with no limit on what it spends. One that finds its conversation lost is
+    /// left open, for [`Chat::renews`] to end.
     pub(super) async fn turn(
         &self,
         session: &Arc<dyn AgentSession>,
@@ -231,6 +229,10 @@ impl Chat {
                 taken.await
             }
         };
+        if answered.as_ref().is_err_and(|why| why.lost.is_some()) {
+            // It is still open while another conversation is had, for the person to stop.
+            return answered.map(|one| one.text());
+        }
         {
             let mut state = lock(&self.state);
             state.turning = None;
@@ -241,6 +243,15 @@ impl Chat {
             lock(&self.state).natives = natives;
         }
         answered.map(|one| one.text())
+    }
+
+    /// Says that a turn after the first failed: what the person is answered.
+    fn untaken(&self, session: &Arc<dyn AgentSession>, why: &str) -> String {
+        let told = lock(&self.state).told.clone();
+        if let Some(told) = told {
+            fails(&told, session, why);
+        }
+        format!("That turn could not be taken: {why}")
     }
 
     /// Writes the assistant down again where a `/model` or `/effort` changed it, as the chat's
@@ -373,16 +384,14 @@ impl Chat {
                     continue;
                 }
                 Kind::Native(entry) if entry.sigil == Sigil::Bang && entry.how == How::Emulate => {
-                    let local = {
-                        let mut state = lock(&self.state);
-                        // No turn is open while it runs, which may be the first thing said.
-                        state.between = true;
-                        state.local.clone()
-                    };
+                    let local = lock(&self.state).local.clone();
                     if let Some(local) = local {
-                        let done =
-                            shell::runs(&read.rest, &session, &local, self.controller.as_ref())
-                                .await;
+                        let (done, anew) = self.shells(&read.rest, &session, &local).await;
+                        if let Some((anew, says)) = anew {
+                            unkept = ahead(&unkept, &says);
+                            self.closes(&std::mem::replace(&mut session, anew)).await;
+                            (briefed, carrying) = (role.is_none(), false);
+                        }
                         let (out, err) = (&done.stdout, &done.stderr);
                         self.person.shell(&read.rest, out, err, done.status);
                         ran.push(shell::block(&read.rest, &done));
@@ -405,7 +414,36 @@ impl Chat {
                 prompt = format!("{}\n\n{prompt}", role.briefing);
             }
             let sets = native && sets;
-            let answered = match self.turn(&session, &prompt, native).await {
+            let taken = self.turn(&session, &prompt, native).await;
+            if let Some(lost) = taken.as_ref().err().and_then(|why| why.lost.as_ref())
+                && !opening
+            {
+                let (anew, stopped) = self.renews().await;
+                let none = anew.as_ref().and_then(|one| one.as_ref().err());
+                let failed = went(lost, none);
+                let answered = if stopped || anew.is_none() {
+                    Some(STOPPED.to_owned())
+                } else {
+                    // An agent that was given it may have acted on it, and is not again.
+                    let ends = lost.asked || none.is_some();
+                    ends.then(|| self.untaken(&session, &failed))
+                };
+                if let Some(Ok(anew)) = anew {
+                    unkept = ahead(&unkept, &restarted(&lost.why));
+                    self.closes(&std::mem::replace(&mut session, anew)).await;
+                    briefed = role.is_none();
+                }
+                carrying = false;
+                match answered {
+                    Some(answered) => {
+                        let answered = ahead(&std::mem::take(&mut unkept), &answered);
+                        message = holding.next(&answered).await;
+                    }
+                    None => self.person.again(),
+                }
+                continue;
+            }
+            let answered = match taken {
                 Ok(answered) => {
                     if sets {
                         self.changed(&session);
@@ -420,7 +458,13 @@ impl Chat {
                     answered
                 }
                 Err(_) if std::mem::take(&mut lock(&self.state).interrupted) => STOPPED.to_owned(),
-                Err(why) if opening => return Err(why),
+                Err(why) if opening => {
+                    let went = why
+                        .lost
+                        .as_ref()
+                        .and_then(|lost| lost.went.as_deref().cloned());
+                    return Err(went.unwrap_or(why));
+                }
                 Err(why) if carrying && why.kind == "SessionError" => {
                     // Only one that cannot be carried on is put down for a new one: a turn that
                     // failed otherwise is said instead.
@@ -431,7 +475,7 @@ impl Chat {
                     carrying = false;
                     continue;
                 }
-                Err(why) => format!("That turn could not be taken: {why}"),
+                Err(why) => self.untaken(&session, &why.message),
             };
             (opening, carrying) = (false, false);
             let answered = ahead(&std::mem::take(&mut unkept), &answered);

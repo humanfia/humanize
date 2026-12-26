@@ -18,7 +18,11 @@ if TYPE_CHECKING:
 
     from hmz.harnessdrivers import Profile
 
-__all__ = ["catalogue"]
+__all__ = ["LITELLM_SDK", "catalogue"]
+
+#: The litellm the `[litellm]` extra installs, written the way somebody installing it by hand
+#: has to write it. It MUST be kept in step with `hmz/pyproject.toml`, the copy that binds.
+LITELLM_SDK = "litellm>=1.105"
 
 #: The providers litellm's own catalogue is read for: the ones its ways in give an account of.
 _LITELLM_PROVIDERS = frozenset(

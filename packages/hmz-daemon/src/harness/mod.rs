@@ -4,6 +4,7 @@ pub mod added;
 mod answers;
 mod check;
 mod driver;
+pub mod fence;
 mod hooks;
 mod meter;
 mod names;

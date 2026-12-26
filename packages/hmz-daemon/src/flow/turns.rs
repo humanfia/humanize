@@ -138,6 +138,9 @@ impl Epic {
     pub fn limits(&self, call: &Call, budget: Option<&Budget>) -> Result<Held, Failure> {
         let held = call.limits(budget, self.parts.clock.now(), self.strict);
         held.map_err(|why| {
+            if is_spent(&why) {
+                call.runs_out();
+            }
             if why.kind == ErrorKind::CostUnknown.as_str() {
                 return self.uncountable(why);
             }
@@ -182,6 +185,7 @@ impl Epic {
         let call = &agent.call;
         let busy = self.takes(&agent, &session)?;
         self.accounted(call.canonical())?;
+        call.asks_more();
         let asked = self.limits(call, budget)?;
         let env = said.env.as_deref().map(|id| self.env(id)).transpose()?;
         let harness_env = said.harness_env.as_deref();
@@ -283,6 +287,9 @@ impl Epic {
             // One that lands once the call is over reaches no code of the flow's.
             Ok(answer) => call.goes_on().map(|()| answer.text()),
         };
+        if text.as_ref().is_err_and(is_spent) {
+            call.runs_out();
+        }
         drop(under_way);
         drop(busy);
         text
