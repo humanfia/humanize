@@ -471,6 +471,46 @@ async fn a_pool_handed_on_is_drawn_on_together() {
     ran.await.unwrap();
 }
 
+/// A pool handed to flows it calls is one pool: what any of them holds counts against its total.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pool_handed_on_counts_what_every_flow_holds_of_it() {
+    let bench = Bench::new(json!({"pools": [pool(json!({}))]}));
+    *lock(&bench.envs.hardware) = Hardware {
+        cpus: 8,
+        ..Hardware::default()
+    };
+    let spec = bench.launch.spec.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let top = wire.begins(&spec).await?;
+        let farm = &top["pools"]["farm"]["pool"];
+        let flow = || json!({"pools": [pool(json!({}))]});
+        let given = json!({"pools": {"farm": farm}});
+        let mut subs = Vec::new();
+        for _ in 0..2 {
+            let sub = begins(&top, flow(), given.clone());
+            subs.push(wire.call("call.begin", sub).await?);
+        }
+        let acquire = |id: &str, of: &Value| {
+            let own = &of["pools"]["farm"]["pool"];
+            let said = json!({"call": of["call"], "pool": own, "amounts": {"cpu_count": 2}});
+            let (wire, id) = (wire.clone(), id.to_owned());
+            async move { wire.calls(&id, "pool.acquire", said).await }
+        };
+        let held = acquire("top", &top).await?;
+        let one = acquire("one", &subs[0]).await?;
+        let other = tokio::spawn(acquire("other", &subs[1]));
+        for freed in [&held, &one] {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert_eq!(other.is_finished(), std::ptr::eq(freed, &one));
+            wire.call("env.release", json!({"env": freed["env"]}))
+                .await?;
+        }
+        other.await.unwrap()?;
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+}
+
 /// One brought up that is not what its role needs is not handed on, and its share is let go.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pool_hands_on_no_machine_that_is_too_small() {

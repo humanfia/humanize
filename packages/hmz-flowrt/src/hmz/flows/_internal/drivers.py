@@ -6,12 +6,13 @@ import functools
 from dataclasses import dataclass
 from typing import Any
 
+from hmz.flows.agents import HARNESS_AGENTS, HarnessKind
 from hmz.flows.errors import FlowRuntimeError
 from hmz.flows.wire import Fault
 
-from .capabilities import mixins_named
+from .capabilities import capabilities_of, mixins_named
 from .client import LostError
-from .link import daemon
+from .link import daemon, linked
 
 __all__ = ["EnvDriver", "Harness", "env", "harness", "nowhere"]
 
@@ -59,13 +60,29 @@ def _said(kind: str, id_: str) -> dict[str, Any] | None:
         raise FlowRuntimeError(str(lost)) from None
 
 
+def _own(kind: HarnessKind) -> Harness:
+    """What one of Humanize's own harness drivers serves, as its `hmz.toml` states it."""
+    called = kind is HarnessKind.LITELLM  # a model called directly: it has no shell
+    return Harness(
+        capabilities_of(HARNESS_AGENTS[kind]),
+        frozenset({"mcp"} if called else {"cli", "mcp"}),
+        environment=not called,
+    )
+
+
 @functools.cache
 def harness(id_: str) -> Harness | None:
     """The harness driver of an id, or None for one not installed.
 
+    With no daemon to ask, Humanize's own are answered for here.
+
     Raises:
-      FlowRuntimeError: No daemon is there to ask.
+      FlowRuntimeError: No daemon is there to ask of any other.
     """
+    if not linked():
+        for kind in HARNESS_AGENTS:
+            if kind == id_:
+                return _own(kind)
     said = _said("harness", id_)
     if said is None:
         return None

@@ -218,7 +218,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn what_is_no_text_is_no_agent() {
+    fn what_is_no_agent_is_none() {
         let known = |name: &str| name == "claude";
         let agents =
             |given: Value| shown(&json!({"agents": {"a": given}}), &known)["agents"].clone();
@@ -229,6 +229,10 @@ mod tests {
             json!({"b": 1}),
             json!([1]),
             json!([null]),
+            // No harness's name, nor what a nous may be called.
+            json!("2fast"),
+            json!("smart@work"),
+            json!("smart:high"),
         ] {
             assert_eq!(agents(given.clone()), json!({}), "{given}");
         }

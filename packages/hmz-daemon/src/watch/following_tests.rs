@@ -373,6 +373,117 @@ async fn prices_are_read_once_for_many_requests() {
     assert_eq!(read(), 2);
     following.figures(6.0);
     assert_eq!(read(), 3);
+    // Something that happened is a reason to, though it spent nothing.
+    following.told(&json!({
+        "type": "event", "run": 1, "agent": "ada", "session": "", "ident": "", "kind": "text",
+        "text": "hello", "whose": "", "tokens": {}, "spent": {}, "mono": 6.5,
+    }));
+    following.figures(7.0);
+    assert_eq!(read(), 4);
+}
+
+/// What each model was asked the price of last, by the prices of `Recorded`.
+#[derive(Clone, Default)]
+struct Noted(Arc<Mutex<HashMap<String, Usage>>>);
+
+impl Pricing for Noted {
+    fn now(&self) -> Arc<dyn Priced> {
+        Arc::new(self.clone())
+    }
+}
+
+impl Priced for Noted {
+    fn tiered(&self, request: &Kinds, model: &str, hour: f64, tier: &str) -> Kinds {
+        Recorded.tiered(request, model, hour, tier)
+    }
+    fn cost(&self, model: &str, tokens: &Usage) -> Option<f64> {
+        lock(&self.0).insert(model.to_owned(), tokens.clone());
+        Recorded.cost(model, tokens)
+    }
+}
+
+/// A message a forked session's log says again is one message, where what the harness calls it
+/// holds across every log, and one of each log where it does not.
+#[tokio::test]
+async fn a_message_said_again_in_the_log_of_a_fork_is_counted_once() {
+    for (harness, tokens) in [("all", 12), ("one", 19)] {
+        let kept = tempfile::tempdir().unwrap();
+        appends(&kept.path().join("s1.jsonl"), &[row("r1", 7)]);
+        appends(&kept.path().join("s2.jsonl"), &[row("r1", 7), row("r2", 5)]);
+        let following = Following::new(Arc::new(Rows), Arc::new(Unpriced));
+        let (mut tally, counting) = following.begins(&json!({"run": 1, "began": 0.0}));
+        for ident in ["s1", "s2"] {
+            lock(&counting.sessions).push(seen(harness, ident, kept.path()));
+        }
+        tally.reads(&Rows, &counting.bill, || 1.0).await;
+        let spending = &following.figures(1.0).unwrap()["spending"];
+        assert_eq!(spending[0]["tokens"], tokens, "{harness}");
+    }
+}
+
+/// What a request said on several rows is priced apart for is read off the most any of them
+/// said, once, at the tier the first of them named.
+#[tokio::test]
+async fn the_tier_of_a_request_said_on_several_rows_is_counted_once() {
+    let kept = tempfile::tempdir().unwrap();
+    let said = |request: &str, kinds: Value, hour: u64, tier: &str| {
+        let each = kinds.as_object().unwrap().values();
+        let tokens: u64 = each.map(|one| one.as_u64().unwrap()).sum();
+        json!({
+            "model": null, "tokens": tokens, "kinds": kinds, "request": request,
+            "written": null, "hour": hour, "tier": tier,
+        })
+    };
+    let long = |output: u64| {
+        let kinds = json!({"input": 6, "cache_read": 2000, "cache_write": 40, "output": output});
+        said("m1", kinds, 40, "")
+    };
+    let rows = [
+        long(1),
+        long(500),
+        said("m2", json!({"input": 10, "output": 5}), 0, "fast"),
+        said("m2", json!({"input": 10, "output": 9}), 0, ""),
+    ];
+    appends(&kept.path().join("s1.jsonl"), &rows);
+    let prices = Noted::default();
+    let following = Following::new(Arc::new(Rows), Arc::new(prices.clone()));
+    let (mut tally, counting) = following.begins(&json!({"run": 1, "began": 0.0}));
+    lock(&counting.sessions).push(seen("all", "s1", kept.path()));
+    tally.reads(&Rows, &counting.bill, || 1.0).await;
+    assert_eq!(
+        following.figures(1.0).unwrap()["spending"][0]["tokens"],
+        2565
+    );
+    let priced = serde_json::to_value(&lock(&prices.0)["big"]).unwrap();
+    let expected = json!({
+        "kinds": {"cache_read": 2000.0, "cache_write": 40.0, "input": 16.0, "output": 509.0},
+        "hour": 40.0,
+        "tiered": {
+            "cache_read>1000": 2000.0, "cache_write>1000": 40.0, "cache_write_1h>1000": 40.0,
+            "input>1000": 6.0, "input>fast": 10.0, "output>1000": 500.0, "output>fast": 9.0,
+        },
+    });
+    assert_eq!(priced, expected);
+}
+
+/// A kind the harness counts, though its log never says it, is still one it counts once that log
+/// is read: none of it, and not some that may be missing.
+#[tokio::test]
+async fn a_kind_the_log_does_not_say_is_counted_still() {
+    let kept = tempfile::tempdir().unwrap();
+    appends(&kept.path().join("s1.jsonl"), &[row("r1", 7)]);
+    let following = Following::new(Arc::new(Rows), Arc::new(Unpriced));
+    let (mut tally, counting) = following.begins(&json!({"run": 1, "began": 0.0}));
+    let counts = ["output".to_owned(), "reasoning".to_owned()];
+    lock(&counting.sessions).push(Seen {
+        counts: counts.into(),
+        ..seen("all", "s1", kept.path())
+    });
+    tally.reads(&Rows, &counting.bill, || 1.0).await;
+    let figures = following.figures(1.0).unwrap();
+    let counted = figures["reckoning"].as_array().unwrap();
+    let none = json!({"kind": "reasoning", "tokens": 0.0, "whole": true});
+    assert!(counted.contains(&none), "{counted:?}");
 }
 
 /// A session whose harness nobody drives, or keeps no logs that say what was spent, is passed

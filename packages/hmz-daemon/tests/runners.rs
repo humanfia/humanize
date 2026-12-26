@@ -1031,6 +1031,39 @@ fn req_daemon_019_claims_and_away() {
     refused(&late.call("epic.force", json!({"sub": third})), 409, none);
 }
 
+/// openrpc.json, `epic.face`: a face is answered with its html and its title, as whoever holds the
+/// epic has them.
+#[test]
+fn a_face_is_read_of_whoever_holds_the_epic() {
+    let home = Home::new();
+    let hash = "ab".repeat(32);
+    let known = hash.clone();
+    let others = idle(json!({}));
+    let runner = Played::dials(
+        &home,
+        "runner",
+        hello(&home, "", json!({})),
+        Box::new(move |played, method, params| {
+            if method != "ask" {
+                return others(played, method, params);
+            }
+            let asked = json!({"do": "face", "hash": known});
+            assert_eq!(params["said"], asked);
+            Some(json!({"ok": true, "html": "<p>pick</p>", "title": "Pick"}))
+        }),
+    )
+    .unwrap();
+    let mut client = home.client();
+    let at = json!({"workspace": home.workspace()});
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    let face = client.does("epic.face", json!({"sub": sub, "hash": hash}));
+    assert_eq!(
+        (&face["html"], &face["title"]),
+        (&json!("<p>pick</p>"), &json!("Pick"))
+    );
+    assert!(runner.was_asked("ask").is_some());
+}
+
 /// REQ-DAEMON-019: who asked for figures is told them as they change, and nobody else is.
 #[test]
 fn req_daemon_019_figures_are_told_who_asked() {

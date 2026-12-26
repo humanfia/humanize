@@ -4,13 +4,29 @@ from __future__ import annotations
 
 import importlib
 import sys
+import tomllib
 import types
+from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
 import pytest
 
-from hmz.flows import Outworlder, current_env, flow, load
+from hmz.flows import (
+    HARNESS_AGENTS,
+    REFLECTIVE_MODES,
+    DriverEnv,
+    EnvCollection,
+    FlowRuntimeError,
+    HarnessKind,
+    Outworlder,
+    current_env,
+    flow,
+    load,
+)
+from hmz.flows._internal import drivers, link
+from hmz.flows._internal.capabilities import capabilities_of, mixins_named
+from hmz.flows._internal.roles import env_roles
 from hmz.flows.engine import DEFAULT, register, registered
 
 if TYPE_CHECKING:
@@ -115,3 +131,67 @@ def test_registering_answers_the_one_it_replaces(engine: Mock) -> None:
         assert registered() is other
     finally:
         register(before)
+
+
+@pytest.fixture
+def alone() -> Iterator[None]:
+    """No daemon served, as in a script that is no flow's worker."""
+    link.joined(None)
+    drivers.harness.cache_clear()
+    yield
+    drivers.harness.cache_clear()
+
+
+class Toy(DriverEnv):
+    driver = "toy"
+
+
+class Toys(EnvCollection):
+    box: Toy
+
+
+@pytest.mark.usefixtures("alone")
+@pytest.mark.parametrize(
+    "asks",
+    [
+        lambda: HARNESS_AGENTS[HarnessKind("toy")],
+        lambda: REFLECTIVE_MODES[HarnessKind("toy")],
+        lambda: env_roles(Toys, globals(), {}),
+        lambda: load("review"),
+        lambda: load("@core/review"),
+        lambda: load("./review"),
+    ],
+    ids=[
+        "HARNESS_AGENTS",
+        "REFLECTIVE_MODES",
+        "DriverEnv",
+        "name",
+        "flowverse",
+        "path",
+    ],
+)
+def test_what_only_the_daemon_knows_is_a_runtime_error_without_one(
+    asks: Callable[[], object],
+) -> None:
+    """REQ-FLOW-013: and the flow API's own error for it, by which a flow caught it."""
+    with pytest.raises(RuntimeError, match="not a flow worker") as raised:
+        asks()
+    assert isinstance(raised.value, FlowRuntimeError)
+
+
+@pytest.mark.usefixtures("alone")
+@pytest.mark.parametrize("kind", list(HarnessKind))
+def test_what_a_harness_of_humanizes_own_serves_is_known_without_one(
+    kind: HarnessKind,
+) -> None:
+    """REQ-FLOW-013: each as its driver's `hmz.toml` has it."""
+    at = Path(__file__).parents[3] / "hmz-drivers/src/hmz/harnessdrivers/builtin"
+    said = tomllib.loads((at / kind.replace("-", "_") / "hmz.toml").read_text("utf-8"))
+    states = said["driver"]
+    assert REFLECTIVE_MODES[kind] == set(states["reflective"])
+    own = drivers.harness(kind)
+    assert own is not None
+    assert own.environment is states["environment"]
+    # A harness that forks elsewhere forks in place too, which its driver leaves unsaid.
+    named = mixins_named(states["agent-mixins"])
+    assert own.mixins == {held for one in named for held in capabilities_of(one)}

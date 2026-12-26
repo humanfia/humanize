@@ -208,6 +208,8 @@ class Side:
             (self.root / one).mkdir(parents=True)
         self.runtime.mkdir(mode=0o700)
         self.settings("")
+        # What a case put there itself, which is told by its text only once a daemon changed it.
+        self.laid: dict[Path, bytes] = {}
         # Humanize's own flowverse, which a daemon fetches as it starts, is nowhere.
         self.gits = self.config / "git/config"
         self.gits.parent.mkdir()
@@ -395,6 +397,8 @@ class Side:
     def _read(self, at: Path) -> object:
         if at.is_symlink():
             return {"link": str(at.readlink())}
+        if at in self.laid and at.read_bytes() == self.laid[at]:
+            return {"mode": oct(at.stat().st_mode & 0o777), "text": "<as it was put>"}
         try:
             text = at.read_text()
         except UnicodeDecodeError:

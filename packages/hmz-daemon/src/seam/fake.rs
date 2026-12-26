@@ -68,6 +68,8 @@ struct Script {
     /// Every turn asked for, with the session it was asked of.
     asked: Mutex<Vec<(String, TurnRequest)>>,
     opened: Mutex<Vec<String>>,
+    /// Where each later turn was to work.
+    relocated: Mutex<Vec<Placement>>,
     closed: Mutex<Vec<String>>,
     /// Every turn at an effort of its own it was asked about.
     rungs: Mutex<Vec<Rung>>,
@@ -143,6 +145,10 @@ impl FakeAgent {
     }
 
     /// Every turn as it was asked for.
+    pub fn relocated(&self) -> Vec<Placement> {
+        lock(&self.script.relocated).clone()
+    }
+
     pub fn requests(&self) -> Vec<TurnRequest> {
         lock(&self.script.asked)
             .iter()
@@ -380,6 +386,10 @@ impl AgentSession for FakeSession {
         Ok(())
     }
 
+    async fn interject(&self, text: &str) -> Result<(), Failure> {
+        self.steer(text, true).await
+    }
+
     async fn keep(&self, sessions: &Path) -> Result<Kept, Failure> {
         if self.script.unkept.load(Ordering::SeqCst) {
             return Err(Failure::new("UnsupportedOperation", "it keeps none"));
@@ -391,7 +401,8 @@ impl AgentSession for FakeSession {
         })
     }
 
-    async fn relocate(&self, _placement: Placement) -> Result<bool, Failure> {
+    async fn relocate(&self, placement: Placement) -> Result<bool, Failure> {
+        lock(&self.script.relocated).push(placement);
         Ok(false)
     }
 
@@ -403,6 +414,10 @@ impl AgentSession for FakeSession {
         ("model".to_owned(), String::new())
     }
 
+    fn set_to(&self) -> String {
+        self.runs_at().0
+    }
+
     fn forks(&self) -> bool {
         self.capabilities.contains("fork")
     }
@@ -410,6 +425,11 @@ impl AgentSession for FakeSession {
     fn copies(&self, name: &str) -> Arc<dyn AgentDriver> {
         let able: Vec<&str> = self.capabilities.iter().map(String::as_str).collect();
         FakeAgent::serving(name, &able, Vec::new())
+    }
+
+    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
+        let why = "what holds this session cannot be said";
+        Err(Failure::new("UnsupportedOperation", why))
     }
 
     fn interrupt(&self) {

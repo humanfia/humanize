@@ -30,6 +30,11 @@ pub trait Medium: Send + Sync {
         seed: SeedFn,
         opens: OpensFn,
     ) -> anyhow::Result<Vec<u8>>;
+
+    /// What keeps an `ask` that goes on trying from being answered, for who waits no longer.
+    fn trouble(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 pub fn default_media() -> Vec<Arc<dyn Medium>> {

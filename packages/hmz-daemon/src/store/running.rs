@@ -138,6 +138,7 @@ mod tests {
         Program::new("/bin/sh").args(["-c", said])
     }
 
+    /// REQ-DAEMON-050: one out of time is killed with all it started, whichever group it is in.
     #[test]
     fn a_program_is_run_for_so_long_at_most() {
         let long = Duration::from_secs(30);

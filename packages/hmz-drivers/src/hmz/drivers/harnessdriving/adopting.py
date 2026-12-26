@@ -2,7 +2,8 @@
 
 Each is found by where its CLI lays it out and read only at its head and its tail, so that
 listing a workspace's costs a bounded read a session and never a transcript. Those a harness
-keeps as the rows of a database are listed by one query of it. Nothing here writes.
+keeps as the rows of a database, or in files its driver reads with them, are listed as its
+driver reads them. Nothing here writes.
 """
 
 from __future__ import annotations
@@ -99,7 +100,10 @@ def _of(
     if kept.stored is not None:
         database, rows = kept.stored
         store = home / database
-        if not store.exists():
+        # A harness may keep its sessions in files beside the database or in place of it, and
+        # one that keeps nothing here is not asked: opening a database could make it.
+        beside = (path for glob in kept.logs for path in home.glob(glob))
+        if not store.exists() and next(beside, None) is None:
             return
         held = cast("list[Found]", rows(harness, store) or [])
         # Once each, where a session says both spellings of the workspace.

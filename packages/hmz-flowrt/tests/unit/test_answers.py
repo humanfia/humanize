@@ -42,6 +42,8 @@ def test_the_first_valid_block_wins(opening: str, closing: str) -> None:
             'The {result}:\n````json\n{"value": 1, "note": "```"}\n````',
             Answer(value=1, note="```"),
         ),
+        # With no block, it is read where it stands.
+        ('I think {"value": 1} is right.', Answer(value=1)),
         # One that is no answer is passed over.
         (
             '```JSON\n{"note": "no value"}\n```\n~~~json\n{"value": 2}\n~~~',

@@ -1,8 +1,10 @@
 //! Agents and their sessions: opened, forked, carried on, narrowed, and called back from.
 
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
+use tokio_util::sync::CancellationToken;
 
 use super::bench::{Bench, Wire, agent, env};
 use crate::seam::Failure;
@@ -208,6 +210,36 @@ async fn a_session_is_opened_with_what_its_role_is_granted() {
     ran.await.unwrap();
 }
 
+/// The memory a role asks for is its own, and a role that asks for none has none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_memory_is_of_the_role_that_asks_for_it() {
+    let remembers = || json!({"capabilities": ["MemoryAgentMixin"]});
+    let bench = Bench::with(
+        json!({"agents": [
+            agent("first", remembers()), agent("second", remembers()), agent("plain", json!(null)),
+        ]}),
+        FakeAgent::serving("Fake1", &EVERYTHING, []),
+    );
+    let spec = bench.launch.spec.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        for role in ["first", "second", "plain"] {
+            let own = &call["agents"][role]["agent"];
+            let session = wire.opens(own).await?;
+            wire.turns(&call, (own, &session), json!(null)).await?;
+        }
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+    let openings = lock(&bench.openings);
+    let memory: Vec<_> = openings.iter().map(|one| one.memory.clone()).collect();
+    let [Some(first), Some(second), None] = &memory[..] else {
+        panic!("{memory:?}")
+    };
+    assert!(first.ends_with(".memory/first") && second.ends_with(".memory/second"));
+    assert_eq!(first.parent(), second.parent());
+}
+
 /// A turn as it is asked for: its env, its harness's, its effort, its commands.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_works_where_and_how_it_is_asked_to() {
@@ -251,9 +283,16 @@ async fn a_turn_works_where_and_how_it_is_asked_to() {
         );
         let goals = json!({"env": at("one"), "prompt": "/goals are"});
         wire.turns(&call, (worker, &session), goals).await?;
+        // Its harness stays where its first turn had it, whether a later one says so or not.
+        let there = json!({"env": at("one"), "harness_env": at("two")});
+        wire.turns(&call, (worker, &session), there).await?;
         Ok(json!({"value": null}))
     });
     ran.await.unwrap();
+    assert_eq!(lock(&bench.openings).len(), 1);
+    let placed = bench.agent.relocated().into_iter();
+    let placed = placed.map(|one| one.wire.harness.map(|harness| harness.on.is_some()));
+    assert_eq!(placed.collect::<Vec<_>>(), [None, Some(true)]);
     let asked = bench.agent.requests();
     assert_eq!(asked[0].effort.as_deref(), Some("high"));
     assert_eq!(asked[0].output_schema, Some(json!({"type": "object"})));
@@ -343,6 +382,58 @@ async fn a_turn_given_up_is_interrupted() {
         assert_eq!(why.unwrap_err().kind(), "HarnessError");
         let valued = wire.turns(&call, (worker, &session), json!(null)).await?;
         assert_eq!(valued["text"], r#"{"a":1}"#);
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+}
+
+/// REQ-FLOW-017: a turn given up while the efforts of its model are asked for has begun nothing,
+/// and its session, which took no other meanwhile, takes the next.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_given_up_while_its_effort_is_asked_about_starts_no_harness() {
+    let bench = Bench::with(
+        json!({"agents": [agent("worker", json!(null))]}),
+        FakeAgent::new("Fake1", []),
+    );
+    let spec = bench.launch.spec.clone();
+    let (agents, opened) = (bench.agent.clone(), bench.opened.clone());
+    let openings = bench.openings.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        let worker = &call["agents"]["worker"]["agent"];
+        let session = wire.opens(worker).await?;
+        let never = CancellationToken::new();
+        *lock(&opened.weighs) = Some(never.clone());
+        let turn = json!({
+            "agent": worker, "session": session, "prompt": "given up", "effort": "high",
+            "default_env": call["default_env"]["env"],
+        });
+        let (turned, ()) = tokio::join!(wire.calls("turn", "agent.run", turn), async {
+            while opened.weighed.load(Ordering::Relaxed) == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            let over = wire.turns(&call, (worker, &session), json!(null));
+            let why = over.await.unwrap_err();
+            assert_eq!(why.message, "worker: a turn of this session is under way");
+            wire.cancels("turn").await;
+        });
+        assert_eq!(turned.unwrap_err().kind(), "Cancelled");
+        assert!(lock(&openings).is_empty());
+        assert!(agents.asked().is_empty());
+
+        let high = json!({"effort": "high", "prompt": "retry"});
+        wire.turns(&call, (worker, &session), high).await?;
+        let asked = agents.requests();
+        assert_eq!((asked.len(), asked[0].prompt.as_str()), (1, "retry"));
+        // One that asks for none of its own has nothing asked about it.
+        for turn in [
+            json!(null),
+            json!({"effort": ""}),
+            json!({"effort": "auto"}),
+        ] {
+            wire.turns(&call, (worker, &session), turn).await?;
+        }
+        assert_eq!(opened.weighed.load(Ordering::Relaxed), 2);
         Ok(json!({"value": null}))
     });
     ran.await.unwrap();
