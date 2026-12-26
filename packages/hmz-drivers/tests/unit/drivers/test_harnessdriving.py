@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import os
 import sys
-from typing import TYPE_CHECKING
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -23,6 +24,8 @@ from hmz.drivers.harnessdriving import (
     found,
     named,
 )
+from hmz.drivers.harnessdriving.listing import Listing
+from hmz.drivers.harnessdriving.params import InstallCheck
 from hmz.drivers.manifest import (
     HarnessDriver,
     ManifestError,
@@ -364,3 +367,26 @@ def test_a_driver_that_will_not_load_is_not_tried_again_until_edited(
         driven("toy")
     _touched(at)
     assert isinstance(driven("toy"), harnessed.HarnessDriver)
+
+
+# ---------------------------------------------------------------------- what it needs here
+
+
+@pytest.mark.parametrize(
+    ("modules", "installed"),
+    [((), True), (("json", "os.path"), True), (("json", "zz_nowhere"), False)],
+)
+def test_a_harness_is_here_only_with_every_module_it_needs(
+    tmp_path: Path, modules: tuple[str, ...], installed: bool
+) -> None:
+    said = harnessed.Installing(modules=modules, missing="its extra")
+    driver = SimpleNamespace(installing=lambda: said)
+    served = SimpleNamespace(capable=lambda *_: driver)
+    _, answers = Listing(cast("Any", served)).methods["install.check"]
+
+    asked = InstallCheck(workspace=str(tmp_path))
+    assert answers(asked, cast("Any", None)) == {
+        "installed": installed,
+        "missing": "" if installed else "its extra",
+        "ready": installed,
+    }

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use common::flows::{hears, leaves, tasked, waits};
 use common::{DaemonGuard, IsolatedEnv, RpcClient};
 
 struct Home {
@@ -191,6 +192,98 @@ fn req_daemon_042_a_switch_is_never_seen_half_done() {
         "v1.0.0"
     );
     assert_eq!(at.parent().unwrap().read_dir().unwrap().count(), 1);
+}
+
+/// REQ-DAEMON-042 (An epic is going): nothing installed changes under an epic, and what is only
+/// fetched does; `req_daemon_032_a_conversation_is_said_to_as_a_chat_is` and
+/// `drivers_change_once_nothing_is_going` have what holds nothing still.
+#[test]
+fn req_daemon_042_flows_stay_as_they_are_while_an_epic_goes() {
+    let home = Home::new();
+    let mut client = home.client();
+    for name in ["theirs", "others"] {
+        put(&home.at(name).join("hmz.toml"), VERSE);
+        flow(&home.at(name).join("inner"), "inner");
+    }
+    client.does("flowverses.add", json!({ "url": home.at("theirs") }));
+    let one = json!({ "flow": "@theirs/inner" });
+    client.does("flowverses.install", one.clone());
+    let at = json!({ "workspace": home.env.workspace });
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    client.does("epic.start", tasked(&home.env, &sub, "wait"));
+    waits(&home.env);
+
+    let changes = [
+        ("flowverses.remove", json!({ "name": "theirs" })),
+        ("flowverses.install", one.clone()),
+        ("flowverses.uninstall", one.clone()),
+    ];
+    for (method, given) in &changes {
+        let error = client.call(method, given.clone())["error"].clone();
+        let why = "An epic is running: flows change once none is.";
+        assert_eq!(
+            (&error["code"], &error["message"]),
+            (&json!(409), &json!(why)),
+            "{method}"
+        );
+    }
+    client.does("flowverses.add", json!({ "url": home.at("others") }));
+    let said = client.does("flowverses.fetch", json!({ "name": "theirs" }));
+    assert_eq!(said["verses"].as_array().unwrap().len(), 3, "{said}");
+    assert_eq!(said["installed"][0]["flow"], "@theirs/inner", "{said}");
+
+    client.does("epic.stop", json!({ "sub": sub }));
+    assert_eq!(hears(&mut client, "ended")["how"], "stopped");
+    until("flows stay as they are", || {
+        let said = home.client().call("flowverses.uninstall", one.clone());
+        said.get("result").is_some()
+    });
+    leaves(&home.env, &mut client);
+}
+
+/// openrpc.json `flowverses.get`: what signs a URL is in no answer about a flowverse, what it lists or what was
+/// installed out of it.
+#[test]
+fn no_answer_has_what_signs_a_url() {
+    let home = Home::new();
+    let refers = |at: &Path, of: &str, url: &str| {
+        let to = format!("format = \"0\"\ntype = \"ref\"\n[ref]\nof = \"{of}\"\nurl = \"{url}\"\n");
+        put(&at.join("hmz.toml"), &to);
+    };
+    let data = home.env.data.join("hmz");
+    refers(
+        &data.join("flows/signed"),
+        "flowverse",
+        "git+https://me:key@x.test/r",
+    );
+    let verse = home.at("theirs");
+    put(&verse.join("hmz.toml"), VERSE);
+    let url = "git+https://me:key@x.test/r@v1.0.0#x";
+    refers(&verse.join("x"), "flow", url);
+    refers(&verse.join("bad"), "flow", "git+https://me:key@x.test/Bad");
+    let mut client = home.client();
+    client.does("flowverses.add", json!({ "url": verse }));
+    // As a release that kept what signs it wrote it down.
+    let installed = data.join("flowverses/theirs/installed/x");
+    flow(&installed, "x");
+    let record = json!({ "verse": "theirs", "id": "x", "version": "v1.0.0", "url": url });
+    put(&installed.join(".installed.json"), &record.to_string());
+
+    let shown = "git+https://***@x.test/r@v1.0.0#x";
+    let listed = client.does("flowverses.list", json!({}));
+    let mut verses = listed["verses"].as_array().unwrap().iter();
+    let signed = verses.find(|one| one["name"] == "signed").unwrap();
+    assert_eq!(signed["url"], "git+https://***@x.test/r");
+    assert_eq!(listed["installed"][0]["url"], shown);
+    let theirs = client.does("flowverses.get", json!({ "name": "theirs" }));
+    assert_eq!(theirs["flows"][0]["url"], shown);
+    let why = theirs["skipped"][0]["why"].as_str().unwrap();
+    assert!(why.starts_with("git+https://***@x.test/Bad "), "{why}");
+    let signed = client.does("flowverses.get", json!({ "name": "signed" }));
+    assert_eq!(signed["url"], "git+https://***@x.test/r");
+    for said in [listed, theirs, signed] {
+        assert!(!said.to_string().contains("key"), "{said}");
+    }
 }
 
 /// What a flowverse that is wrong is refused with, and that nothing of it is left.

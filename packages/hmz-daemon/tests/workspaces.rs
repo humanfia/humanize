@@ -5,6 +5,7 @@ mod common;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
+use common::flows::{hears, leaves, tasked, waits};
 use common::{IsolatedEnv, RpcClient};
 use serde_json::{Value, json};
 
@@ -93,6 +94,71 @@ fn workspaces_are_listed_with_what_was_had_in_them() {
         missing["error"],
         json!({ "code": 404, "message": "There is no directory /no/such." })
     );
+}
+
+/// openrpc.json `workspaces.list`: the client's own is first, then those something goes in, `running`,
+/// whatever was had in another since.
+#[test]
+fn a_workspace_something_goes_in_is_listed_before_what_was_had() {
+    let env = IsolatedEnv::new();
+    let root = env.tmp.path().canonicalize().unwrap();
+    let at = |name: &str| root.join(name).to_string_lossy().into_owned();
+    for name in ["here", "newest"] {
+        std::fs::create_dir(root.join(name)).unwrap();
+    }
+    let began = json!({
+        "event": "began", "at": "2999-01-01T00:00:00.000Z", "task": "hi", "workspace": at("newest"),
+        "agent": { "role": "assistant", "backend": "claude", "model": "m" }, "ai": false,
+    });
+    let chat = "data/hmz/chats/-newest/newest1/chat.jsonl";
+    put(&env, chat, &format!("{began}\n"));
+    let _daemon = env.spawn_foreground();
+    let mut client = client(&env);
+    let sub = client.does("epic.attach", json!({ "workspace": env.workspace }))["sub"].clone();
+    client.does("epic.start", tasked(&env, &sub, "wait"));
+    waits(&env);
+    let listed = |client: &mut RpcClient| {
+        let said = client.does("workspaces.list", json!({ "here": at("here") }));
+        let all = said["workspaces"].as_array().unwrap().iter();
+        all.map(|one| (one["path"].clone(), one["running"].clone()))
+            .collect::<Vec<_>>()
+    };
+    let entry = |name: &str, running: bool| (json!(at(name)), json!(running));
+    let going = [
+        entry("here", false),
+        entry("workspace", true),
+        entry("newest", false),
+    ];
+    assert_eq!(listed(&mut client), going);
+    client.does("epic.stop", json!({ "sub": sub }));
+    hears(&mut client, "ended");
+    leaves(&env, &mut client);
+    let ended = [
+        entry("here", false),
+        entry("newest", false),
+        entry("workspace", false),
+    ];
+    assert_eq!(listed(&mut client), ended);
+}
+
+/// openrpc.json `workspaces.list`: a folderless workspace that whoever cleans the machine took is made again where
+/// it was, for its owner alone, and is nobody's folder to pick.
+#[test]
+fn a_folderless_workspace_is_made_again_and_never_listed() {
+    let env = IsolatedEnv::new();
+    let root = env.tmp.path().canonicalize().unwrap();
+    let _daemon = env.spawn_foreground();
+    let mut client = client(&env);
+    let gone = root.join("state/hmz/nofolder/tmp12345678");
+    let said = client.does("workspaces.add", json!({ "workspace": gone }));
+    assert_eq!(said["kept"], json!(gone));
+    assert_eq!(said["workspaces"], json!([]));
+    let mode = std::fs::metadata(&gone).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+    let beside = root.join("state/hmz/other/tmp12345678");
+    let said = client.call("workspaces.add", json!({ "workspace": beside }));
+    assert_eq!(said["error"]["code"], 404, "{said}");
+    assert!(!beside.exists());
 }
 
 /// openrpc.json `paths.complete`: the directories a path could become, spelled as it was typed.

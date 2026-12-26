@@ -59,7 +59,7 @@ class Envs(EnvCollection):
 class Pools(EnvPoolCollection):
     boxes: EnvPool[Box]
 class Params(FlowParams):
-    rounds: list[int] = pydantic.Field([1], description="How many.")
+    rounds: list[int] = pydantic.Field([1], title="Review rounds", description="How many.")
     key: pydantic.SecretStr | None = None
 """
 
@@ -88,7 +88,10 @@ async def main(task, *, agents: Agents, envs: Envs, params: Params, pools: Pools
     assert said["description"] == "Does the whole of it."
     assert said["hidden"] is said["resumable"] is True
     assert said["at"] == str(at)
-    assert said["params"]["properties"]["rounds"]["description"] == "How many."
+    # A title is one the flow wrote, and none made up from a name.
+    assert "title" not in said["params"]["properties"]["key"]
+    rounds = said["params"]["properties"]["rounds"]
+    assert (rounds["title"], rounds["description"]) == ("Review rounds", "How many.")
     coder, team, person = said["agents"]
     assert coder["capabilities"] == ["SteeringAgentMixin"]
     assert coder["permission"] == {
