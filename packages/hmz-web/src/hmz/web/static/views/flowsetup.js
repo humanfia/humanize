@@ -43,7 +43,8 @@ export function flowSetup(flow, { ran, kept: remembered, backends, runtimes, bac
       }
     : { ...(remembered || {}) }
   const agents = flow.agents.filter((one) => !one.auto)
-  const envs = flow.envs.filter((one) => !one.auto)
+  // One that is where the flow runs is asked of nobody, but for one that was put elsewhere.
+  const envs = flow.envs.filter((one) => !one.auto || (kept.envs || {})[one.name])
   const pickers = {}
   const places = {}
   // A role a row: its name, and the nous that fills it on a chip whose menu opens under it.

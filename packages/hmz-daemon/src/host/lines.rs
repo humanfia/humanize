@@ -513,7 +513,7 @@ impl Host {
         }
         let id = said.get("id").and_then(Value::as_str).unwrap_or("");
         if id.is_empty() {
-            return Err(No::with(400, "a line id is required"));
+            return Err(No::new("a line id is required"));
         }
         let Some(run) = state.current else {
             return Err(No::new("no flow is running"));

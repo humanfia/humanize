@@ -84,6 +84,8 @@ async fn sends(
         () = told.notified() => {}
         () = peer.closed() => return,
     }
+    // Past any it was too far behind for, only its end is still to be told.
+    let falls = session.falls();
     loop {
         last.borrow_and_update();
         let reaching = Reaching::of(&app, &session);
@@ -99,7 +101,7 @@ async fn sends(
             if !held.contains_key(&sub) {
                 return;
             }
-            session.tell("notices.event", json!({"sub": sub, "notice": one}));
+            session.tell_since(falls, "notices.event", json!({"sub": sub, "notice": one}));
         }
         tokio::select! {
             made = last.changed() => if made.is_err() { return },

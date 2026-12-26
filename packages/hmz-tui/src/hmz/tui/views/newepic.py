@@ -224,6 +224,9 @@ class NewEpic(Form[None]):
         self._read_for: str | None = None
         self._flows: list[dict[str, Any]] = []
         self._declared: dict[str, Any] | None = None
+        #: The environment roles that are where the flow runs, but for these: each was given a
+        #: place, and is answered for as any other is.
+        self._put: set[str] = set()
         self._backends: dict[str, Any] = {}
         self._runtimes: list[dict[str, Any]] = []
         self._nous: list[str] = []
@@ -259,13 +262,25 @@ class NewEpic(Form[None]):
         return t("New epic")
 
     def _roles(self, kind: str) -> list[dict[str, Any]]:
-        """The roles of a kind somebody answers for: not those the flow fills itself."""
+        """The roles of a kind somebody answers for: not those the flow fills itself.
+
+        One that is where the flow runs is among them once it was given a place.
+        """
         declared = self._declared or {}
         return [
             cast("dict[str, Any]", one)
             for one in declared.get(kind) or ()
-            if not one.get("auto")
+            if not one.get("auto") or (kind == "envs" and one["name"] in self._put)
         ]
+
+    def _placed(self, envs: Mapping[str, Any]) -> set[str]:
+        """Which roles that are where the flow runs these give a place, by name."""
+        declared = self._declared or {}
+        return {
+            str(one["name"])
+            for one in declared.get("envs") or ()
+            if one.get("auto") and envs.get(one["name"])
+        }
 
     def _flow(self) -> str:
         """The flow picked, by name, or "" for none."""
@@ -658,6 +673,13 @@ class NewEpic(Form[None]):
         draft, self._draft = self._draft, None
         if draft is not None and draft.flow == name:
             # What was left unsaid when the page was last left, over what the folder kept.
+            self._put |= self._placed(
+                {
+                    row.removeprefix(_ENV): said
+                    for row, said in draft.typed.items()
+                    if row.startswith(_ENV)
+                }
+            )
             rows = {one.held for one in self.asked()}
             held = {
                 row: said
@@ -697,6 +719,7 @@ class NewEpic(Form[None]):
         for one in self._roles("agents"):
             typed[f"{_AGENT}{one['name']}"] = str(agents.get(one["name"]) or "")
         envs = cast("dict[str, Any]", kept.get("envs") or {})
+        self._put = self._placed(envs)
         for one in self._roles("envs"):
             typed[f"{_ENV}{one['name']}"] = str(envs.get(one["name"]) or "")
         self._fields = [

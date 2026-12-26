@@ -965,20 +965,23 @@ fn recorded(env: &IsolatedEnv) -> usize {
 #[test]
 fn a_start_after_its_check_starts_the_worker_it_runs_in_alone() {
     let env = IsolatedEnv::new();
-    let _daemon = env.spawn_foreground();
+    let daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
     let at = json!({"workspace": env.workspace});
     let sub = client.does("epic.attach", at)["sub"].clone();
     let start = tasked(&env, &sub, "return");
     let asked = checking(&env, &start);
-    let own = apart(&env, "");
+    let asking = env.tmp.path().join("asking");
+    let own = apart(&env, &notes("worker", &asking));
     let started = || lines(&own.join("workers")).len();
     client.does("flows.check", asked.clone());
     assert_eq!(started(), 1);
     client.does("epic.start", start.clone());
     assert_eq!(hears(&mut client, "ended")["how"], "done");
-    assert_eq!((started(), recorded(&env)), (2, 1));
+    let own_daemon = daemon.0.id();
+    let all = lines(&asking);
+    assert_eq!((started(), recorded(&env)), (2, 1), "{own_daemon} {all:?}");
 
     let was = std::fs::read_to_string(own.join("spec.json")).unwrap();
     let now = was.replace("\"name\":\"worker\"", "\"name\":\"other\"");
@@ -995,10 +998,19 @@ fn a_start_after_its_check_starts_the_worker_it_runs_in_alone() {
         assert_eq!(said["error"]["code"], 409, "{in_the_flow}: {said}");
         let why = said["error"]["message"].as_str().unwrap();
         assert!(why.contains("worker"), "{in_the_flow}: {said}");
-        // Where the daemon can see it, it asks the flow again, and else the run's own worker tells:
-        // the one it was admitted in ahead, and as what that refused may be over, another.
+        // Where the daemon can see it, it asks the flow again. Else it goes by its check, and the
+        // refusal is the runner's own: of one worker, or of a second where the first was asked
+        // ahead of the start, as what that refused may be over.
         if !in_the_flow {
-            assert_eq!(started(), before + 2);
+            let all = lines(&asking);
+            let checking = format!("worker {own_daemon} ");
+            let (checks, runs): (Vec<_>, Vec<_>) = all[before..]
+                .iter()
+                .partition(|one| one.starts_with(&checking));
+            assert!(
+                checks.is_empty() && matches!(runs.len(), 1 | 2),
+                "{own_daemon} {all:?}"
+            );
         }
         assert_eq!(recorded(&env), 1);
     }

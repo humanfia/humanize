@@ -3887,7 +3887,7 @@ The flow's name and description, its ref, whether it is resumable, each agent ro
 | `envs` | `list` | The environment roles the flow declares. |
 | `envs[].name` | `string` | The role, as `-e ROLE=` names it. |
 | `envs[].required` | `boolean` | Whether the role must be given an environment. |
-| `envs[].auto` | `boolean` | Whether the role is the folder the epic runs in, which takes no environment. |
+| `envs[].auto` | `boolean` | Whether the role is the folder the epic runs in unless given an environment. |
 | `envs[].cpu` | `number\|null` | How many CPUs the role asks for, or null. |
 | `envs[].memory` | `string\|null` | How much memory the role asks for, or null. |
 | `envs[].gpu` | `number\|null` | How many GPUs the role asks for, or null. |
@@ -4019,7 +4019,7 @@ One line saying the set-up was saved.
 | `envs` | `list` | The environment roles the flow declares. |
 | `envs[].name` | `string` | The role, as `-e ROLE=` names it. |
 | `envs[].required` | `boolean` | Whether the role must be given an environment. |
-| `envs[].auto` | `boolean` | Whether the role is the folder the epic runs in, which takes no environment. |
+| `envs[].auto` | `boolean` | Whether the role is the folder the epic runs in unless given an environment. |
 | `envs[].cpu` | `number\|null` | How many CPUs the role asks for, or null. |
 | `envs[].memory` | `string\|null` | How much memory the role asks for, or null. |
 | `envs[].gpu` | `number\|null` | How many GPUs the role asks for, or null. |

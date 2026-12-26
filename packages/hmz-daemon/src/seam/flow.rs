@@ -11,7 +11,7 @@ use super::failure::Failure;
 use super::money::{Budget, Cap};
 use super::reach::{Nous, Prices};
 use super::run::{Outworlder, Running};
-use crate::flow::Ready;
+use crate::flow::{Printed, Ready};
 
 /// The flow a name means in a workspace, its files on this machine.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -63,11 +63,13 @@ pub trait Declares: Send + Sync {
     async fn told(&self, _flow: &Found, _given: &Map<String, Value>) -> Option<Both> {
         None
     }
-    /// The same, for an epic that starts: the worker that answered may be kept to run it.
+    /// The same, for an epic that starts: the worker that answered may be kept to run it. What
+    /// the flow printed as it was loaded is in `printed`, whatever came of it.
     async fn stays(
         &self,
         flow: &Found,
         given: Map<String, Value>,
+        _printed: &Arc<Printed>,
     ) -> Result<(Both, Option<Arc<Ready>>), Failure> {
         Ok((self.both(flow, given).await?, None))
     }

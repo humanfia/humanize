@@ -13,7 +13,7 @@ use time::OffsetDateTime;
 use super::files::{aside, within};
 use super::{Ask, DaemonApp, Part, backups, workspace};
 use crate::backup::Kept;
-use crate::epic::strerror;
+use crate::epic::{numbered, strerror};
 use crate::rpc::{RpcError, RpcResult};
 use crate::store::artifacts::{catalog, media_type, verified};
 use crate::store::bundle::{self, Laying};
@@ -101,7 +101,7 @@ async fn artifacts(ask: Ask) -> RpcResult {
 }
 
 fn failed(why: &std::io::Error) -> RpcError {
-    RpcError::internal(sentence(&strerror(why)))
+    RpcError::internal(numbered(why))
 }
 
 async fn artifact(ask: Ask) -> RpcResult {

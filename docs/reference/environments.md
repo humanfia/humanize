@@ -54,7 +54,7 @@ The driver is any there is: the six above, and any other one installed as a pack
 
 Invalid specs stop `hmz run` with exit status 2 and a message that says what is wrong. Deprecated spellings fail the same way, with the current spelling in the message: `local@/x`, `docker@local/x`, and an unsaved ssh host written without brackets.
 
-A `LocalEnv` role uses the directory where the run started, or where `--flow-env` puts the flow, and takes no `-e`. A role declared `X | None = None` (or `NotRequired`) may be left without one.
+A `LocalEnv` role given no `-e` works where the flow runs: the directory where the run started, or the environment `--flow-env` names. Given one, it works there, held to what it declares as any other role is, and nothing else of the flow moves. A run picked up with `--resume` takes the `-e` of its own line, not those of the run it goes on from. A role declared `X | None = None` (or `NotRequired`) may be left without one.
 
 ### Driver-typed roles
 
@@ -62,7 +62,7 @@ A role typed as one driver's own environment type -- a `DriverEnv` subclass whos
 
 | Type | Driver | Pool type |
 | --- | --- | --- |
-| `LocalEnv` | any: where the flow runs | — |
+| `LocalEnv` | Any: where the flow runs, or what `-e` names | — |
 | `SshEnv` | `ssh` | `SshEnvPool[E]` |
 | `DockerEnv` | `docker` | `DockerEnvPool[E]` |
 | `SwarmEnv` | `swarm` | `SwarmEnvPool[E]` |
@@ -89,7 +89,7 @@ A flow naming a driver nobody installed, or two drivers at once, or a mixin or p
 
 | Driver | What a role gets | Created | Removed |
 | --- | --- | --- | --- |
-| `local` | A directory on the machine the daemon runs on, worked in directly. The directory must exist. The run's own workspace, which fills every `LocalEnv` role, is one too. | — | — |
+| `local` | A directory on the machine the daemon runs on, worked in directly. The directory must exist. The run's own workspace, which fills every `LocalEnv` role `-e` does not name unless `--flow-env` moves the flow, is one too. | — | — |
 | `ssh` | A directory on a host reached with the system `ssh`. Opened by the built-in `ssh` env driver package. | — | — |
 | `docker` | A container of its own on a docker daemon. The workdir is a directory of the daemon's host, mounted at the same path. | When the run opens its environments | When the run closes it |
 | `swarm` | A service of one task on a docker swarm, placed by the swarm's scheduler. The workdir must exist at the same path on every node. | When the run opens its environments | When the run closes it |

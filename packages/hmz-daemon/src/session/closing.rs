@@ -14,6 +14,7 @@ use crate::api::{Answering, Ask, DaemonApp, Handler, served};
 use crate::places::Places;
 use crate::rpc::catalog;
 use crate::store::secrets::Secrets;
+use crate::watch::notices::Notices;
 
 struct Daemon {
     app: Arc<DaemonApp>,
@@ -264,6 +265,55 @@ async fn req_daemon_020_a_client_too_far_behind_is_told_no_more_notices() {
     assert_eq!(hears(&mut client).await["error"]["code"], 410);
     says(&mut client, 5, "notices.subscribe", json!({})).await;
     assert!(hears(&mut client).await["result"]["sub"].is_string());
+}
+
+/// REQ-DAEMON-020; asyncapi.yaml, `NoticesEvent`: a notice made as a client falls behind is sent
+/// past none that dropped, which it would never hear of again, asking for those after that one.
+#[tokio::test]
+async fn req_daemon_020_a_client_behind_is_told_no_notice_past_one_it_missed() {
+    let daemon = Daemon::new();
+    let (session, client) = daemon.admits("", || ()).await;
+    let session = session.unwrap();
+    let mut client = BufReader::new(client);
+    for _ in 0..2 {
+        hears(&mut client).await;
+    }
+    let notices = daemon.app.part::<Notices>();
+    let asks = |questions: &[&str]| {
+        let pending = questions
+            .iter()
+            .map(|one| json!({"question": one, "mode": "ask", "role": "boss", "text": "which?"}));
+        let pending: Vec<Value> = pending.collect();
+        let status = json!({"state": "running", "epic": "e", "pending": pending, "ended": null});
+        notices.look(vec![(("/w".to_owned(), String::new()), status)]);
+    };
+    asks(&[]);
+    says(&mut client, 3, "notices.subscribe", json!({})).await;
+    hears(&mut client).await;
+    let much = || session.tell("epic.event", json!({"pad": "x".repeat(1 << 20)}));
+    much();
+    asks(&["q1"]);
+    // Until that one waits to be sent.
+    for _ in 0..100 {
+        tokio::task::yield_now().await;
+    }
+    asks(&["q1", "q2"]);
+    for _ in 0..70 {
+        much();
+    }
+    let mut heard = Vec::new();
+    loop {
+        let said = hears(&mut client).await;
+        if said["method"] == "notices.event" {
+            if said["params"].get("gone").is_some() {
+                break;
+            }
+            heard.push(said["params"]["notice"].clone());
+        }
+    }
+    let made = notices.since(0).0;
+    assert_eq!(made.len(), 2, "{made:?}");
+    assert!(made.starts_with(&heard), "{heard:?} of {made:?}");
 }
 
 /// REQ-DAEMON-020; asyncapi.yaml, `NoticesEvent` and `EpicEvent`: what ended a subscription is

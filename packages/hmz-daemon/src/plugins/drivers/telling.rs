@@ -11,7 +11,7 @@ use serde_json::json;
 use tokio::sync::{SemaphorePermit, watch};
 use tokio::time::Instant;
 
-use super::files::{Files, files, written};
+use super::files::{self, Files, written};
 use super::{Drivers, PREPARING, Stamp};
 use crate::plugins::DiscoveredPlugin;
 use crate::seam::Failure;
@@ -27,7 +27,8 @@ type Said = Result<Arc<DriverInfo>, Failure>;
 /// What came of asking one, and when.
 pub(super) struct Answer {
     at: Instant,
-    /// What its package was as it was asked, but for what is known to be written by its driver.
+    /// What its package was as it was asked, and as it was answered what its driver is taken to
+    /// have written meanwhile.
     pub of: Files,
     /// What was written there meanwhile, by its driver or whoever works on it.
     pub written: HashSet<PathBuf>,
@@ -36,16 +37,25 @@ pub(super) struct Answer {
 
 impl Answer {
     /// The answer of one asked as its package, at `root`, was of `files`. What was written there
-    /// as it was asked may be an edit, or the driver's own doing: that is what was written as it was
-    /// asked `before` too.
+    /// as it was asked may be an edit, or the driver's own doing. What was written as it was asked
+    /// `before` too is taken for that, or a driver that writes as it starts would be asked for ever,
+    /// but is looked at from here on: it may be whoever works on it who wrote it both times.
     pub fn now(
         root: &Path,
         mut files: Files,
         said: Result<DriverInfo, Failure>,
         before: &HashSet<PathBuf>,
     ) -> Self {
-        let written = written(root, &files);
-        files.retain(|at, _| !(before.contains(at) && written.contains(at)));
+        let now = files::files(root);
+        let written = written(&files, &now);
+        for at in written.intersection(before) {
+            match (files.get_mut(at), now.get(at)) {
+                (Some(was), Some(now)) => *was = *now,
+                (Some(_), None) => drop(files.remove(at)),
+                // One that was not there as it was asked is its driver's own.
+                (None, _) => {}
+            }
+        }
         Self {
             at: Instant::now(),
             of: files,
@@ -170,7 +180,7 @@ impl Drivers {
             begun,
             asked: Asked::default(),
         };
-        let files = files(&plugin.root);
+        let files = files::files(&plugin.root);
         let (own, plugin, asked) = (self.clone(), plugin.clone(), telling.asked.clone());
         tokio::spawn(async move {
             let greeted = AtomicBool::new(false);

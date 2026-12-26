@@ -15,6 +15,7 @@ use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 
+use crate::epic::{numbered, whole};
 use crate::places::make_private_dir;
 use crate::rpc::RpcError;
 use crate::seam::reach::{Clock, SystemClock};
@@ -108,8 +109,8 @@ fn unknown(handle: &str) -> RpcError {
     RpcError::not_found(format!("There is no file {handle}."))
 }
 
-fn failed(why: impl std::fmt::Display) -> RpcError {
-    RpcError::internal(format!("{why}."))
+fn failed(why: &io::Error) -> RpcError {
+    RpcError::internal(numbered(why))
 }
 
 /// A session, told apart from every other for as long as it is watched or calls.
@@ -139,7 +140,7 @@ impl FileStore {
             match DirBuilder::new().mode(0o700).create(&at) {
                 Ok(()) => return Ok(Scratch(at)),
                 Err(why) if why.kind() == ErrorKind::AlreadyExists => {}
-                Err(why) => return Err(why),
+                Err(why) => return Err(io::Error::new(why.kind(), whole(&why, &at))),
             }
         }
     }
@@ -259,7 +260,8 @@ impl FileStore {
             return Err(RpcError::new(413, why));
         }
         // At its place rather than appended: what a write that failed left is written over.
-        file.write_all_at(&data, *written).map_err(failed)?;
+        file.write_all_at(&data, *written)
+            .map_err(|why| failed(&why))?;
         *written += data.len() as u64;
         Ok(*written)
     }
@@ -286,7 +288,7 @@ impl FileStore {
                 Ok(0) => break,
                 Ok(more) => read += more,
                 Err(why) if why.kind() == ErrorKind::Interrupted => {}
-                Err(why) => return Err(failed(why)),
+                Err(why) => return Err(failed(&why)),
             }
         }
         let ends = read < data.len() || offset.saturating_add(read as u64) >= *size;

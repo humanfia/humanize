@@ -286,6 +286,10 @@ fn req_daemon_042_flows_change_once_no_epic_is_going() {
             let why = "An epic is running: flows change once none is.";
             refused(&said, 409, why);
         }
+        let elsewhere = json!({ "name": "theirs", "workspace": "beside" });
+        let said = home.client().call("flowverses.remove", elsewhere);
+        let why = "Say the workspace as a whole path, not beside.";
+        refused(&said, 400, why);
         let more = home.at(going);
         put(&more.join("hmz.toml"), VERSE);
         let mut other = home.client();
@@ -549,7 +553,7 @@ struct Waiting {
     url: String,
 }
 
-fn until(what: &str, holds: impl Fn() -> bool) {
+fn until(what: &str, mut holds: impl FnMut() -> bool) {
     let last = Instant::now() + Duration::from_secs(10);
     while !holds() {
         assert!(Instant::now() < last, "{what}");
@@ -901,9 +905,13 @@ fn req_daemon_045_a_fetch_ends_with_the_daemon_that_is_killed() {
         json!({ "url": home.url, "name": "theirs" }),
     );
     home.asks(&mut client, "flowverses.fetch", json!({ "name": "theirs" }));
-    let git = || std::fs::read_to_string(&home.asked).unwrap_or_default();
-    until("git was not named", || git().ends_with('\n'));
-    let at = PathBuf::from("/proc").join(git().trim()).join("cmdline");
+    // It is written again and again, so what was read whole is what is gone by.
+    let mut git = String::new();
+    until("git was not named", || {
+        git = std::fs::read_to_string(&home.asked).unwrap_or_default();
+        git.ends_with('\n')
+    });
+    let at = PathBuf::from("/proc").join(git.trim()).join("cmdline");
     daemon.kill();
     // One that has ended says nothing of itself, whoever has yet to wait for it.
     until("git goes on", || {

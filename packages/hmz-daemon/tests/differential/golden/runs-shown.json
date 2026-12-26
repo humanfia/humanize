@@ -504,7 +504,7 @@
      }
     ],
     "asking": [],
-    "at": "<root>/data/hmz/epics/<root>-state-hmz-nofolder-tmpabcdefgh/<stamp 9>",
+    "at": "<root>/data/hmz/epics/<root>-state-hmz-nofolder-<folder 1>/<stamp 9>",
     "backed": {},
     "backup": [],
     "barred": "",
@@ -544,7 +544,7 @@
     "used": [
      "box=local/x"
     ],
-    "workspace": "<root>/state/hmz/nofolder/tmpabcdefgh"
+    "workspace": "<root>/state/hmz/nofolder/<folder 1>"
    },
    "session": "test"
   },
@@ -886,13 +886,13 @@
    "mode": "0o644",
    "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2, \"ai\": true}\n"
   },
-  "data/hmz/epics/<root>-state-hmz-nofolder-tmpabcdefgh/.picking": {
+  "data/hmz/epics/<root>-state-hmz-nofolder-<folder 1>/.picking": {
    "mode": "0o600",
    "text": ""
   },
-  "data/hmz/epics/<root>-state-hmz-nofolder-tmpabcdefgh/<stamp 9>/epic.jsonl": {
+  "data/hmz/epics/<root>-state-hmz-nofolder-<folder 1>/<stamp 9>/epic.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/state/hmz/nofolder/tmpabcdefgh\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/state/hmz/nofolder/<folder 1>\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
   }
  },
  "told": []
