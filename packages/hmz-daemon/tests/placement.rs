@@ -152,6 +152,13 @@ fn a_role_given_none_falls_to_a_machine_opted_in() {
         (Some("ssh"), "gpu-a", "ssh@gpu-a/srv/work"),
         (Some("prod"), "gpu-a", "ssh@gpu-a/srv/work"),
         (Some("nowhere"), "gpu-a", "ssh@gpu-a/srv/work"),
+        // An `@` of a workdir is the workdir's.
+        (
+            Some("ssh@gpu-a/x/b@wanted"),
+            "gpu-a",
+            "ssh@gpu-a/x/b@wanted",
+        ),
+        (Some("ssh/x@wanted/y"), "gpu-a", "ssh@gpu-a/srv/work"),
     ] {
         role.default_env = default.map(str::to_owned);
         let found = place_env(&role, &all, None, None).unwrap();

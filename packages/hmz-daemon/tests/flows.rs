@@ -11,9 +11,10 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use common::{IsolatedEnv, RpcClient, contract, double};
+use hmz_daemon::flow_names::known::Here;
 use hmz_daemon::flow_names::serving::{Admission, Installed, Resumable, Serving, Start, Whose};
 use hmz_daemon::flow_names::shelves::{Held, Manifest, OnDisk, Shelves, Verse};
-use hmz_daemon::placement::Nous;
+use hmz_daemon::placement::{Nous, read_flow_env};
 use hmz_daemon::places::Places;
 use hmz_daemon::rpc::{RpcError, RpcResult};
 use hmz_daemon::seam::Failure;
@@ -83,6 +84,18 @@ impl Home {
 
     fn workspace(&self) -> &str {
         self.env.workspace.to_str().unwrap()
+    }
+
+    fn places(&self) -> Places {
+        let root = self.env.tmp.path();
+        let at = |name: &str| root.join(name).join("hmz");
+        Places {
+            config: at("config"),
+            data: at("data"),
+            state: at("state"),
+            cache: at("cache"),
+            machine: at("runtime"),
+        }
     }
 
     /// Installs Humanize's own env drivers, and one of somebody's.
@@ -733,15 +746,7 @@ struct Served {
 impl Served {
     fn new() -> Self {
         let home = Home::new();
-        let root = home.env.tmp.path();
-        let at = |name: &str| root.join(name).join("hmz");
-        let places = Places {
-            config: at("config"),
-            data: at("data"),
-            state: at("state"),
-            cache: at("cache"),
-            machine: at("runtime"),
-        };
+        let places = home.places();
         let asked = Mutex::default();
         let declared = Arc::new(Declared {
             spec: spec(),
@@ -1149,6 +1154,35 @@ async fn a_flow_env_on_another_driver_is_refused() {
     assert_eq!(why(check("local/srv").await), (400, expected.to_owned()));
     check("docker@box/srv").await.unwrap();
     check("").await.unwrap();
+}
+
+/// REQ-DAEMON-010: an environment is `<driver>[@<machine>][/<workdir>]`, so an `@` after the first
+/// `/` is the workdir's own and names no machine.
+#[test]
+fn an_at_sign_in_a_workdir_names_no_machine() {
+    let home = Home::new();
+    home.installs_envs();
+    writes(
+        &home.env.settings_toml(),
+        "[machines.ssh.lab]\nhost = \"lab.example\"\n",
+    );
+    let known = Here::new(&home.places(), &home.env.workspace);
+    let read = |given: &str| {
+        let read = read_flow_env(&known, given).unwrap().unwrap();
+        (read.driver, read.provider, read.workdir)
+    };
+    let as_said = |driver: &str, name: &str, workdir: &str| {
+        (driver.to_owned(), name.to_owned(), workdir.to_owned())
+    };
+    assert_eq!(read("local/srv/a@b"), as_said("local", "", "/srv/a@b"));
+    assert_eq!(read("local/@lab/x"), as_said("local", "", "/@lab/x"));
+    assert_eq!(read("ssh@lab/srv/a@b"), as_said("ssh", "lab", "/srv/a@b"));
+    assert_eq!(
+        read("ssh@[me@far.example]/~/a@b"),
+        as_said("ssh", "[me@far.example]", "~/a@b")
+    );
+    let why = read_flow_env(&known, "ssh/srv/a@lab").unwrap_err();
+    assert!(why.contains("ssh has nothing on this machine"), "{why}");
 }
 
 /// REQ-DAEMON-001: what is not put in place yet is refused, never answered as though done.
