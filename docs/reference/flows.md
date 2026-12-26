@@ -55,6 +55,7 @@ def flow(
     hidden: bool = False,
     resumable: bool = False,
     pools: type[EnvPoolCollection] | None = None,
+    env: type[LocalEnv] | None = None,
 ) -> Callable[[Callable[..., Coroutine[Any, Any, Any]]], Flow]
 
 def load(ref: str) -> Flow
@@ -79,6 +80,7 @@ Arguments of `flow`:
 | `envs` | `None` | Environment roles, as an `EnvCollection` subclass. `None` reads them off the function. |
 | `params` | `None` | Configuration parameters, as a `FlowParams` subclass. `None` reads them off the function, or `FlowParams` where it takes none. |
 | `pools` | `None` | Pools the flow acquires environments from as it goes, as an `EnvPoolCollection` subclass. See [Pools](#pools). |
+| `env` | `None` | What the flow needs where it runs itself, as a `LocalEnv` subclass with mixins and amounts. A run that gives no `--flow-env` goes to a machine saved with `auto = true` that will do, or to this one. |
 | `name` | `None` | The flow's own name, shown where its entry point names none. `None` uses the function name. |
 | `description` | `None` | One-line summary. `None` uses the first line of the docstring. |
 | `hidden` | `False` | Mark a helper flow: a module imported outside any flow's directory never stands for it. Flow lists show only the entry points `hmz.toml` declares. |
@@ -122,17 +124,19 @@ class Flow(Protocol):
     expected_envs: type[EnvCollection]
     expected_params: type[FlowParams]
     expected_pools: type[EnvPoolCollection] | None
+    expected_flow_env: type[LocalEnv] | None
     resumable: bool
 
     async def __call__(
         self,
         task: str,
         *,
-        agents: AgentCollection,
-        envs: EnvCollection,
+        agents: Mapping[str, Agent | Sequence[Agent]],
+        envs: Mapping[str, Env],
         params: FlowParams,
         budget: Budget | None = None,
-        pools: EnvPoolCollection | None = None,
+        pools: Mapping[str, EnvPool[Any]] | None = None,
+        flow_env: Env | None = None,
     ) -> Any
 ```
 
@@ -143,10 +147,11 @@ class Flow(Protocol):
 | `expected_envs` | Declared environments. |
 | `expected_params` | Declared parameters. |
 | `expected_pools` | Declared pools, or `None` for a flow that declares none. |
+| `expected_flow_env` | What the flow declares with `env=`, or `None`. |
 | `resumable` | Whether an interrupted run can resume. |
-| `__call__` | Calls the flow from another flow and returns its result. `params` is an instance of its `FlowParams` subclass. `budget` adds a call-specific limit on top of the caller's remaining budget. `pools` passes pools the caller was handed to a flow that declares pools. |
+| `__call__` | Calls the flow from another flow and returns its result. `params` is an instance of its `FlowParams` subclass. `budget` adds a call-specific limit on top of the caller's remaining budget. `pools` passes pools the caller was handed to a flow that declares pools. `flow_env` is the environment the called flow's `LocalEnv` roles and default environment are, one handed out in this epic; `None` keeps the caller's. |
 
-Passed roles must cover what the flow declares. An omitted `Outworlder` or `LocalEnv` role gets the run's own person or workspace. The call raises `RequirementError` (before anything runs), `ParamsError`, `FlowDepthExceeded` (beyond 64 nested calls), or any exception the flow raises, unwrapped. When a run resumes, a nested call resumes too if it is made by the same caller with the same ref, task, agents, environments and params.
+Passed roles must cover what the flow declares. An omitted `Outworlder` role gets the run's own person, and an omitted `LocalEnv` role the environment the called flow runs in. The call raises `RequirementError` (before anything runs), `ParamsError`, `FlowDepthExceeded` (beyond 64 nested calls), or any exception the flow raises, unwrapped. When a run resumes, a nested call resumes too if it is made by the same caller with the same ref, task, agents, environments and params.
 
 ### FlowContext
 
@@ -159,6 +164,19 @@ Passed roles must cover what the flow declares. An omitted `Outworlder` or `Loca
 | `state` | `FlowState` or `None` | State kept across runs, or `None` if the flow is not resumable. |
 | `usage` | `Usage` | Total usage of this call and its child calls so far. |
 | `progress(done, total=None)` | method | Reports how far along this call is: `done` of `total`, in units the flow picks, shown beside the call while it runs. Omitting `total` keeps the total last reported; nothing is kept. |
+| `artifacts` | `Artifacts` | What keeps files with the epic, see below. |
+
+### Artifacts
+
+```python
+class Artifacts(Protocol):
+    def add(self, name: str, data: bytes) -> None
+```
+
+`ctx.artifacts.add` keeps one file with the epic, under a name whoever lists the epic's files
+reads. `/` separates the parts of a name. The same contents added twice are kept once. An epic
+keeps at most 256 files of 64 MiB each, and 256 MiB of different contents in all; one more, or a
+name with a control character in it, raises `FlowRuntimeError`.
 
 ### FlowState
 
@@ -181,7 +199,7 @@ Guides: [Agent roles](../builder/agents.md), [Sessions and turns](../builder/tur
 | `Outworlder` | The human user as an agent role. See [The person](#the-person). |
 | `HarnessKind` | String enum of coding agent CLIs. |
 | `HARNESS_AGENTS` | Mapping from each `HarnessKind` to its harness-typed role class. |
-| `REFLECTIVE_MODES` | Mapping from each `HarnessKind` to the `ReflectiveTool` modes its harness takes: `cli` for all but `litellm`, `mcp` for those that take tools. See [Tools](#tools). |
+| `REFLECTIVE_MODES` | Mapping from each `HarnessKind` to the `ReflectiveTool` modes its harness takes: `mcp` for all, and `cli` for all but `litellm`. See [Tools](#tools). |
 
 ### Agent
 
@@ -190,6 +208,7 @@ class Agent(Protocol):
     permission: ClassVar[Permission] = Permission()
     skills: ClassVar[tuple[str, ...]] = ()
     tools: ClassVar[tuple[ReflectiveTool, ...]] = ()
+    default_agent: ClassVar[str | None] = None
 
     effort: str
     harness: HarnessKind
@@ -231,6 +250,7 @@ Class attributes set on a role:
 | `permission` | Access required by the role. The supplied agent must grant at least this, and sessions run with this exact permission. |
 | `skills` | Skills given to the role's sessions: a skill name in the flow's `skills/` directory, or a git URL, which gives every skill of the repository, or the one named after `#<skill>`. |
 | `tools` | Flow functions the agent reaches (`ReflectiveTool`), each named once: `mcp`-mode ones offered as tools, `cli`-mode ones placed on the agent's PATH. Every mode must be in `REFLECTIVE_MODES` for the harness filling the role. Setting `clis`, `_clis` or `_tools`, names no longer read, raises `FlowDefinitionError`. |
+| `default_agent` | The agent the flow suggests for the role, as `-a` takes it. A start that gives none for a required role is refused, and is told this one. |
 
 Properties and methods:
 
@@ -297,21 +317,21 @@ Use a harness-typed role to require a specific CLI and all mixins in its row. Pa
 
 | Type | `HarnessKind` | Value | Mixins |
 | --- | --- | --- | --- |
-| `ClaudeCodeAgent` | `CLAUDE` | `claude` | `GoalCommand`, `LoopCommand`, `Steering`, `PermissionRequestHook`, `SubagentStartHook`, `SubagentStopHook`, `AskUserHook`, `Fork`, `BlockingPreToolUseHook` |
-| `CodexAgent` | `CODEX` | `codex` | `GoalCommand`, `Steering`, `PermissionRequestHook`, `SubagentStartHook`, `SubagentStopHook`, `AskUserHook`, `Fork` |
+| `ClaudeCodeAgent` | `CLAUDE` | `claude` | `GoalCommand`, `LoopCommand`, `Steering`, `PermissionRequestHook`, `SubagentStartHook`, `SubagentStopHook`, `AskUserHook`, `Fork`, `BlockingPreToolUseHook`, `Memory` |
+| `CodexAgent` | `CODEX` | `codex` | `GoalCommand`, `Steering`, `PermissionRequestHook`, `SubagentStartHook`, `SubagentStopHook`, `AskUserHook`, `Fork`, `Memory` |
 | `CursorAgent` | `CURSOR_AGENT` | `cursor-agent` | `SubagentStartHook`, `SubagentStopHook` |
 | `OpenCodeAgent` | `OPENCODE` | `opencode` | `ForkInPlace` |
 | `MiMoCodeAgent` | `MIMO` | `mimo` | `ForkInPlace` |
 | `MiniMaxCodeAgent` | `MCODE` | `mcode` | `SubagentStartHook`, `SubagentStopHook` |
-| `QwenCodeAgent` | `QWEN` | `qwen` | `ForkInPlace`, `BlockingPreToolUseHook` |
+| `QwenCodeAgent` | `QWEN` | `qwen` | `ForkInPlace`, `BlockingPreToolUseHook`, `Memory` |
 | `KimiCodeAgent` | `KIMI` | `kimi` | `GoalCommand`, `Steering`, `PermissionRequestHook`, `AskUserHook`, `Fork` |
-| `GrokBuildAgent` | `GROK` | `grok` | `ForkInPlace` |
+| `GrokBuildAgent` | `GROK` | `grok` | `ForkInPlace`, `Memory` |
 | `PiAgent` | `PI` | `pi` | `Steering`, `AskUserHook`, `ForkInPlace` |
 | `OhMyPiAgent` | `OMP` | `omp` | `Steering`, `AskUserHook`, `ForkInPlace` |
 | `AntigravityAgent` | `AGY` | `agy` | none |
 | `DeepSeekHarnessAgent` | `DSH` | `dsh` | `GoalCommand` |
 | `DevinAgent` | `DEVIN` | `devin` | none |
-| `LiteLLMAgent` | `LITELLM` | `litellm` | `Fork`. Direct model call with no CLI or tools; ignores the default environment, and `env` on turns must be `None`. |
+| `LiteLLMAgent` | `LITELLM` | `litellm` | `Fork`. Direct model call with no CLI, whose only tools are the role's `mcp`-mode `tools`; ignores the default environment, and `env` on turns must be `None`. |
 | `AcpAgent` | `ACP` | `acp` | `ForkInPlace`. Custom CLI driven over the Agent Client Protocol; it forks only if it offers forking. |
 
 When a `GrokBuildAgent` role declares `mcp`-mode `tools`, taking the first turn of a fork, running a turn with `network=False`, or running an agent set up with web search off or another setting only `grok -p` takes raises `HarnessUnrecoverable` naming which. Turns with `output_schema` or a permission that cannot write the workdir run with the tools. When an `AcpAgent` role declares `mcp`-mode `tools` and the CLI says in its handshake that it starts no MCP server over stdio (`"stdio": false` in its `mcpCapabilities`), the turn raises `HarnessUnrecoverable`.
@@ -418,7 +438,7 @@ Guides: [Environment roles](../builder/environments.md), [Worktrees, clones and 
 | --- | --- |
 | `EnvCollection` | Base class for declaring environment roles, read as `AgentCollection` is. |
 | `Env` | A working directory on a machine. Also a context manager: `with env:` makes it the default environment. |
-| `LocalEnv` | An `Env` bound automatically to the run's starting workspace. Cannot be passed with `-e`. |
+| `LocalEnv` | The environment the flow itself runs in: the run's starting workspace, or where `--flow-env` puts the flow. Filled by the run, and refused on `-e`. |
 | `EnvDriverKind` | An env driver's id: a `str` subclass taking any `[a-z][a-z0-9-]*`, with Humanize's own six as constants. |
 | `DriverEnv`, `DriverEnvPool[E]` | An environment or pool type bound to the driver its `driver` class attribute names. See [Driver-typed roles](environments.md#driver-typed-roles). |
 | `Machine` | The machine an `Env` is on, without its working directory. Opaque: compare two to tell whether two environments are on one machine. |
@@ -432,6 +452,8 @@ Guides: [Environment roles](../builder/environments.md), [Worktrees, clones and 
 
 ```python
 class Env(Protocol):
+    default_env: ClassVar[str | None] = None
+
     available: bool
     machine: Machine
     workdir: PurePosixPath
@@ -445,8 +467,9 @@ def current_env() -> Env
 
 | Member | Meaning |
 | --- | --- |
+| `default_env` | Set on a role: a driver (`ssh`) or a saved machine (`ssh@gpu-box`, with a `/<workdir>` or without) the flow prefers, among the machines saved with `auto = true`, where nobody names one. |
 | `available` | Whether the machine was reachable and the workdir existed when last checked. |
-| `machine` | The machine the environment is on. Two are `==` exactly when they are the same machine: environments derived on one machine share it, and each container is a machine of its own. The workspace's is this machine. |
+| `machine` | The machine the environment is on. Two are `==` exactly when they are the same machine: environments derived on one machine share it, and each container is a machine of its own. The workspace's is this machine, or the one `--flow-env` names. |
 | `workdir` | Working directory path (absolute or `~/...`). |
 | `release` | Lets go of an environment the flow made: returns an acquired one to its pool, removes a temporary copy or scratch directory, and leaves a subdirectory or worktree in place. Releasing twice does nothing. Raises `CapabilityNotGranted` on an environment the flow was handed. |
 | `__enter__`, `__exit__` | `with env:` makes this the default environment until the block is left, and returns it. Blocks nest; leaving one restores the default it found. The block holds in its `contextvars` context: tasks started inside see it, other tasks do not. |
@@ -796,6 +819,7 @@ All flow exceptions inherit from `FlowException` and take a single message argum
 | Class | Base | Raised when |
 | --- | --- | --- |
 | `EnvError` | `FlowException` | Base class for environment failures. |
+| `EnvCommandFailed` | `EnvError` | A command run with `check=True` exited with another status than 0. Its `returncode`, `stdout` and `stderr` are attributes. |
 | `EnvUnavailable` | `EnvError` | The machine is unreachable or `workdir` is missing. |
 | `EnvConnectionError` | `EnvError`, `ConnectionError` | Connection to a remote environment failed or dropped. |
 | `EnvCommandTimeout` | `EnvError`, `TimeoutError` | `exec` exceeded `timeout` and was killed. Partial output is on `stdout` and `stderr`. |

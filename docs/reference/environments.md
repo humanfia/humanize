@@ -54,7 +54,7 @@ The driver is any there is: the six above, and any other one installed as a pack
 
 Invalid specs stop `hmz run` with exit status 2 and a message that says what is wrong. Deprecated spellings fail the same way, with the current spelling in the message: `local@/x`, `docker@local/x`, and an unsaved ssh host written without brackets.
 
-A `LocalEnv` role uses the directory where the run started and takes no `-e`. A role declared `X | None = None` (or `NotRequired`) may be left without one.
+A `LocalEnv` role uses the directory where the run started, or where `--flow-env` puts the flow, and takes no `-e`. A role declared `X | None = None` (or `NotRequired`) may be left without one.
 
 ### Driver-typed roles
 
@@ -62,7 +62,7 @@ A role typed as one driver's own environment type -- a `DriverEnv` subclass whos
 
 | Type | Driver | Pool type |
 | --- | --- | --- |
-| `LocalEnv` | `local` | — |
+| `LocalEnv` | any: where the flow runs | — |
 | `SshEnv` | `ssh` | `SshEnvPool[E]` |
 | `DockerEnv` | `docker` | `DockerEnvPool[E]` |
 | `SwarmEnv` | `swarm` | `SwarmEnvPool[E]` |
