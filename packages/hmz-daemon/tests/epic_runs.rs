@@ -892,6 +892,24 @@ fn a_check_asks_its_flow_and_its_driver_side_by_side() {
     assert_eq!(lines(&started).len(), 2, "{:?}", lines(&started));
 }
 
+/// A runner has asked which Python there is before anything is started in it.
+#[test]
+fn a_runner_asks_for_python_as_it_comes_up() {
+    let env = IsolatedEnv::new();
+    let (python, asked) = (env.tmp.path().join("python3"), env.tmp.path().join("asked"));
+    let says = format!("#!/bin/sh\n{}\nexit 1\n", notes("python", &asked));
+    std::fs::write(&python, says).unwrap();
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(&python, mode).unwrap();
+    let mut command = env.cmd();
+    command.arg("run").env("HMZ_PYTHON", &python);
+    let daemon = env.spawns(command);
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    client.does("epic.attach", json!({"workspace": env.workspace}));
+    assert!(noted(&asked, "python", daemon.0.id(), false) > 0);
+}
+
 /// What a flow refuses is told before anything of the driver, and without waiting for it; and the
 /// start leaves no process behind that is still to say hello.
 #[test]

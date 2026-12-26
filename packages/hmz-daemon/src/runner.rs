@@ -204,6 +204,8 @@ async fn carries(
         run: None,
     };
     telemetry::start(places);
+    // The first epic waits for it, and it is asked but once.
+    drop(tokio::task::spawn_blocking(crate::plugins::python));
     // One process of each driver, whether for a turn or to say what it is, until this one ends.
     let drivers = Drivers::of(owner, None);
     let shelf = Shelf::new(places, drivers.clone());
