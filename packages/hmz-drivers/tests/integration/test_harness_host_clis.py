@@ -124,6 +124,29 @@ def test_a_new_turn_says_its_prompt_whatever_the_one_before_it_said(
     assert again["session"] == first["session"]
 
 
+def test_a_session_moved_to_other_variables_is_fenced_for_them(
+    owner: Owner, work: Path
+) -> None:
+    """REQ-HRNDRV-008, REQ-HRNDRV-025."""
+
+    def there(name: str) -> dict[str, Any]:
+        said = {"ANTHROPIC_BASE_URL": f"https://{name}.example"}
+        return placement(work, harness={"kind": "auto", "env_vars": said})
+
+    closed = {"preset": "workspace-write", "network": False}
+    asked = opening(work, agent=claude(), permission=closed, placement=there("one"))
+    owner.call("session.open", **asked)
+
+    def fence() -> str:
+        return json.dumps(owner.call("session.fence", session_id="s1"))
+
+    assert "one.example" in fence()
+    moved = owner.call("session.move", session_id="s1", placement=there("two"))
+    assert moved == {"renamed": False}
+    assert "two.example" in fence()
+    assert "one.example" not in fence()
+
+
 def test_a_first_turn_interrupted_is_gone_on_with(
     owner: Owner, work: Path, tmp_path: Path
 ) -> None:

@@ -348,11 +348,18 @@ class Session:
         there = was.harness.kind, was.harness.on
         same = was.machine == placement.machine and was.workdir == placement.workdir
         if same and (named or there == (placement.harness.kind, placement.harness.on)):
+            now = agent.settled(
+                self._permission,
+                placement,
+                self.hung,
+                self.machine,
+                base=self.engine.config,
+            )
             if there != (placement.harness.kind, placement.harness.on):
                 landing.landed(
                     agent,
                     placement,
-                    self.engine.config,
+                    now,
                     self._machines,
                     cancelled,
                     hung=self.hung,
@@ -360,6 +367,8 @@ class Session:
                     follows=True,
                 )
             if was.harness.env_vars != placement.harness.env_vars:
+                # Where its account is reached, which its fence lets it to, may be one of them.
+                self.engine.reconfigure(now)
                 self.engine.env_vars = dict(placement.harness.env_vars)
                 self.conversation.starts_again()
             self.placement = placement
