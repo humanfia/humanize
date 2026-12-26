@@ -23,8 +23,8 @@ from typing import TYPE_CHECKING, Any
 from playwright.sync_api import expect
 
 from hmz.tui.flows.menu import Flows
-from tests.e2e.docs import shots
-from tests.e2e.docs.conftest import MODEL
+from tests.e2e.docs import disguise, shots
+from tests.e2e.docs.conftest import HOST, MODEL
 from tests.e2e.web.doubles_browser import go
 from tests.support.doubles_tui import on, onto, opens, shows
 
@@ -163,7 +163,9 @@ def _moved(world: World, remote: Path, name: str) -> None:
             text = one.read_text()
             for path in (str(world.workspace.resolve()), str(world.workspace)):
                 text = text.replace(path, _THERE)
-            one.write_text(text.replace('"studio"', f'"{_AWAY}"'))
+            # It is called what this one is: by its real name, which the daemon asks for.
+            text = disguise.text(text).replace(f'"{HOST}"', f'"{_AWAY}"')
+            one.write_text(text)
     _git(clone, "add", "-A")
     _git(clone, "commit", "-q", "-m", f"Back up epic {name} (end)")
     _git(clone, "push", "-q", "origin", "HEAD:refs/heads/main")

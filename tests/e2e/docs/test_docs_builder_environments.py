@@ -204,7 +204,9 @@ def test_a_machine_without_bash_is_refused_for_the_mixin(
         if one not in ("/bin", "/usr/bin")
     ]
     monkeypatch.setenv("PATH", os.pathsep.join([*kept, str(tools)]))
-    shots.cli(_exec(f"reports={_REPORTS}"), f"{_PAGE}-missing", columns=104)
+    world.anew()
+    said = shots.cli(_exec(f"reports={_REPORTS}"), f"{_PAGE}-missing", columns=104)
+    assert "needs bash on the machine's PATH" in " ".join(said.split()), said
 
 
 def test_the_app_asks_where_each_role_works(world: World) -> None:

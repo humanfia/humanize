@@ -44,6 +44,7 @@ import contextlib
 import dataclasses
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -59,7 +60,7 @@ import psutil
 import pytest
 
 import hmz.sdk._internal.places as _hmz_places
-from tests.e2e.docs import shots
+from tests.e2e.docs import disguise, shots
 from tests.e2e.web.doubles_browser import Wire, opened
 from tests.support import daemons
 from tests.support.doubles_core import AGENT, CLAUDE, MODEL
@@ -96,12 +97,14 @@ __all__ = [
     "keeps_quiet",
     "manifest",
     "official",
+    "printed",
+    "pytested",
     "write_flow",
 ]
 
 #: Who the pictures are of: the person, their machine and their project.
 USER = "alex"
-HOST = "studio"
+HOST = disguise.HOST
 PROJECT = "shop"
 
 
@@ -193,15 +196,53 @@ def write_flow(at: Path, source: str, **said: Any) -> None:
     (at / "hmz.toml").write_text(manifest(at.name, source, **said))
 
 
+#: The docs' pages, which a scene may read what it runs from.
+_PAGES = Path(__file__).resolve().parents[3] / "docs"
+
+
+def printed(page: str, name: str) -> str:
+    """The code a page of the docs prints under a name: a file's, or its own first words.
+
+    Args:
+      page: The page, as `tutorials/review-loop`.
+      name: What its block is labelled, as a path in `[...]`, or what its first line says.
+    """
+    blocks = re.findall(
+        r"^```\w+(?: \[([^]\n]+)\])?\n(.*?)^```$",
+        (_PAGES / f"{page}.md").read_text(),
+        re.MULTILINE | re.DOTALL,
+    )
+    found = [
+        said
+        for label, said in blocks
+        if name == label or name in said.partition("\n")[0]
+    ]
+    assert len(found) == 1, f"{page} prints {len(found)} blocks under {name!r}"
+    return found[0]
+
+
+def pytested(world: World, *argv: str) -> str:
+    """What pytest says of tests in the project, run there as the page says to.
+
+    Whether they pass is for the scene to read out of it.
+    """
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *argv],
+        cwd=world.workspace,
+        # Wide enough that its summary is not cut short.
+        env={**os.environ, "COLUMNS": "140"},
+        capture_output=True,
+        text=True,
+        timeout=240,
+        check=False,
+    ).stdout
+
+
 def finds_flows(world: World) -> None:
     """Has pytest import the project's flows by name, as the pages that test one say to."""
     with (world.workspace / "pyproject.toml").open("a") as project:
         project.write('\n[tool.pytest.ini_options]\npythonpath = [".hmz/flows"]\n')
 
-
-#: What the machine is said to have: its CPUs, and its memory in bytes.
-_CPUS = 8
-_MEMORY = 16 * 1024**3
 
 #: What the stand-in agent answers where nothing is scripted for what it was told.
 _DONE = "Done."
@@ -454,18 +495,19 @@ def _stage(_temporary: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[_Stage
     stage = _Stage(base, base / USER, base / USER / PROJECT, base / "bin")
     for one in (stage.workspace, stage.bin, base / "site"):
         one.mkdir(parents=True)
-    # Every Python started from here -- `hmz`, a stand-in, a daemon -- is on this machine
-    # too, and says so by its name: told the made-up one as this process is.
+    # Every Python started from here -- `hmz`, a stand-in -- is told the made-up machine, as
+    # this process is. The daemon asks the system, which nothing here answers for: what it
+    # says of the machine is put right as a picture is drawn (`disguise.py`).
     (base / "site" / "sitecustomize.py").write_text(
         f"import os, socket\nsocket.gethostname = lambda: {HOST!r}\n"
-        f"os.cpu_count = lambda: {_CPUS}\n"
+        f"os.cpu_count = lambda: {disguise.CPUS}\n"
     )
     monkeypatch.setattr(socket, "gethostname", lambda: HOST)
     # And what the machine is made of, which an environment says of itself.
     memory = psutil.virtual_memory()
-    monkeypatch.setattr(os, "cpu_count", lambda: _CPUS)
+    monkeypatch.setattr(os, "cpu_count", lambda: disguise.CPUS)
     monkeypatch.setattr(
-        psutil, "virtual_memory", lambda: memory._replace(total=_MEMORY)
+        psutil, "virtual_memory", lambda: memory._replace(total=disguise.MEMORY)
     )
     monkeypatch.setenv("PYTHONPATH", str(base / "site"))
     for name in ("USER", "LOGNAME"):
@@ -711,8 +753,8 @@ class World:
             dark=dark,
             locale=locale,
             user_agent=shots.APP if desktop else None,
-            # What lets a picture's light and dark side be taken at one instant.
-            init=shots.GATE,
+            # What says the made-up machine, and lets a picture's two sides be taken at once.
+            init=shots.INIT,
             routed=wire.routes if wire else None,
         ) as page:
             # Its sidebar has read what the project holds: no picture is of it loading. On a
@@ -1035,6 +1077,18 @@ class World:
             else:
                 at.parent.mkdir(parents=True, exist_ok=True)
                 at.write_text(content)
+
+    def anew(self) -> None:
+        """Ends this machine's daemon, for the next that reaches it to start another.
+
+        One has the environment it was started with: what a scene sets in its own, or puts on
+        `PATH`, is heard of by the next. Before anything of the scene's runs in it.
+        """
+        running = _hmz_places.machine() / "daemon.json"
+        with contextlib.suppress(FileNotFoundError, psutil.NoSuchProcess):
+            one = psutil.Process(json.loads(running.read_text())["pid"])
+            one.terminate()
+            one.wait(PATIENCE)
 
     def committed(self, message: str, files: Mapping[str, str | None]) -> None:
         """Changes files of the project and commits them, as its person would have."""

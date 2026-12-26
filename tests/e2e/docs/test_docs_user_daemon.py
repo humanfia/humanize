@@ -55,7 +55,9 @@ def test_the_commands(world: World) -> None:
 
 
 def test_a_second_daemon_is_refused(world: World) -> None:
-    shots.cli(["hmz", "ctl", "run"], f"{_PAGE}-already")
+    # Somebody talks to the first for as long: one nobody does ends by itself.
+    with world.session():
+        shots.cli(["hmz", "ctl", "run"], f"{_PAGE}-already")
 
 
 def _interrupts(after: float) -> threading.Thread:
@@ -83,7 +85,7 @@ def _interrupts(after: float) -> threading.Thread:
 def test_a_daemon_is_served_with_a_listener(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A machine of its own, where no daemon runs yet: the world's is held by the test.
+    # A machine of its own, where no daemon runs yet: the world's runs beside it.
     other = world.home.parent / "t"
     other.mkdir()
     monkeypatch.setenv("TMPDIR", str(other))

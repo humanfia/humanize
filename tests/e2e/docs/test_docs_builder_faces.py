@@ -17,7 +17,7 @@ from hmz.tui.flows.menu import Flows
 from hmz.tui.pick.flowsetup import Configures
 from hmz.tui.pick.form import Confirms
 from tests.e2e.docs import shots
-from tests.e2e.docs.conftest import MODEL, flow_files
+from tests.e2e.docs.conftest import MODEL, flow_files, printed, pytested
 from tests.e2e.web.doubles_browser import go
 from tests.support.doubles_tui import on, onto, shows
 
@@ -238,6 +238,17 @@ async def _budgeted(pilot: Pilot[None]) -> None:
     await on(pilot, Confirms)
     await pilot.press("enter")
     await shows(pilot, "Flow set up; `/flow @local/gate <task>` starts it.")
+
+
+def test_the_flow_is_tested_with_a_driver_of_its_person(world: World) -> None:
+    """The page's own test, on the stand-in agent. No picture is of it."""
+    _own(world)
+    world.says(_WORK)
+    (world.workspace / "tests" / "test_gate.py").write_text(
+        printed("builder/faces", "# tests/test_gate.py")
+    )
+    said = pytested(world, "tests/test_gate.py")
+    assert "1 passed" in said, said
 
 
 def test_the_face_asks_in_the_app(world: World) -> None:

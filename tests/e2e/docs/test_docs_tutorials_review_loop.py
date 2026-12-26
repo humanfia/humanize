@@ -1,7 +1,7 @@
 """The pictures of `docs/tutorials/review-loop.md`: an actor and a reviewer, in a loop.
 
-The page's own flow is staged in the project as the page prints it, run from the command line
-and looked at in the app. Run it by naming it:
+The page's own flow is staged in the project as the page prints it, tested as the page tests
+it, run from the command line and looked at in the app. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_tutorials_review_loop.py`.
 
 The reviewer's second verdict is stood in for here, and only here: the stand-in agent answers a
@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from tests.e2e.docs import shots
-from tests.e2e.docs.conftest import AGENT, write_flow
+from tests.e2e.docs.conftest import AGENT, printed, pytested, write_flow
 from tests.e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -215,6 +215,34 @@ def _reviewed_twice(world: World) -> Generator[None]:
     finally:
         over.set()
         watching.join()
+
+
+def test_the_test_fails_then_passes(world: World) -> None:
+    """As the page has its reader do it: the test first, and then the loop. No picture of it."""
+    page = "tutorials/review-loop"
+    flow = world.workspace / ".hmz" / "flows" / "review_loop"
+    tests = world.workspace / ".hmz" / "tests"
+    for one in (flow, tests):
+        one.mkdir(parents=True)
+    stub = printed(page, ".hmz/flows/review_loop/__init__.py")
+    (flow / "__init__.py").write_text(stub)
+    (flow / "hmz.toml").write_text(printed(page, ".hmz/flows/review_loop/hmz.toml"))
+    (tests / "test_review_loop.py").write_text(
+        printed(page, "# .hmz/tests/test_review_loop.py")
+    )
+    line = ("-o", "pythonpath=.hmz/flows", ".hmz/tests")
+    red = pytested(world, *line)
+    for one in ("approved - assert False is True", "rounds - assert 0 == 2"):
+        assert one in red, red
+    assert "2 failed" in red, red
+    # The loop takes the place of the stub's one function, which the flow follows.
+    loop = printed(page, "async def reviewed(")
+    begins, ends = stub.index("async def reviewed("), stub.index("@flow(")
+    whole = f"{stub[:begins]}{loop}\n\n{stub[ends:]}"
+    assert whole == _FLOW, "the scenes run another flow than the page's"
+    (flow / "__init__.py").write_text(whole)
+    green = pytested(world, *line)
+    assert "2 passed" in green, green
 
 
 def test_the_flow_is_run_from_the_command_line(world: World) -> None:

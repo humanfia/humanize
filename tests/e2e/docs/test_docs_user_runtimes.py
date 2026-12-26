@@ -54,9 +54,9 @@ _IMAGE = "shop-dev:latest"
 _TASK = "Add a discount code to checkout"
 
 #: `ssh -G`, which reads the person's own config and reaches nothing, answered for the
-#: made-up hosts: the real `ssh` would read the config of whoever runs the suite. A host named
-#: in `FAKE_DOWN` does not answer, as one switched off does not. Anything else is the anchor
-#: tests' stand-in, which runs it here.
+#: made-up hosts: the real `ssh` would read the config of whoever runs the suite. The host
+#: named in the file `down` beside it does not answer, as one switched off does not. Anything
+#: else is the anchor tests' stand-in, which runs it here.
 _SSH = """#!{python}
 import os, sys
 HOSTS = {{"gpu-box": "10.0.0.12", "build-1": "10.0.0.20", "staging": "10.0.0.31"}}
@@ -65,7 +65,11 @@ if "-G" in sys.argv[1:]:
     print("user alex")
     print("port 22")
     sys.exit(0)
-down = os.environ.get("FAKE_DOWN", "")
+try:
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "down")) as said:
+        down = said.read()
+except FileNotFoundError:
+    down = ""
 if down and down in sys.argv[1:]:
     sys.stderr.write(
         "ssh: connect to host " + HOSTS[down] + " port 22: Operation timed out\\n"
@@ -178,6 +182,7 @@ def far(world: World, monkeypatch: pytest.MonkeyPatch) -> Fakes:
     )
     (world.home / ".ssh").mkdir()
     (world.home / ".ssh" / "config").write_text(_CONFIG)
+    world.anew()
     return made
 
 
@@ -331,17 +336,16 @@ async def test_the_runtimes_in_the_terminal_interface(world: World, far: Fakes) 
         reel.save()
 
 
-def test_a_role_lands_on_the_runtime_fallen_back_to(
-    world: World, far: Fakes, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_role_lands_on_the_runtime_fallen_back_to(world: World, far: Fakes) -> None:
     _saved(world)
     flow = world.workspace / ".hmz" / "flows" / "on_box"
     flow.mkdir(parents=True)
     write_flow(flow, _ON_BOX)
     world.says({"discount": {**_WORK, "after": 0.8}})
-    monkeypatch.setenv("FAKE_DOWN", _HOST)
+    # Told by a file: the daemon is running by now, and hears of no variable set here.
+    (far.bin / "down").write_text(_HOST)
     reel = shots.Reel(f"{_PAGE}-exec")
-    reel.cli(
+    said = reel.cli(
         [
             "hmz",
             "run",
@@ -357,6 +361,8 @@ def test_a_role_lands_on_the_runtime_fallen_back_to(
         ],
         rows=14,
     )
+    # Wrapped at the terminal's edge, wherever that falls.
+    assert f"usingssh:{_SPARE}" in re.sub(r"\s", "", said), said
     reel.save()
 
 

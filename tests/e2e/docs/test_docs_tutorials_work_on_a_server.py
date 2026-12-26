@@ -204,6 +204,8 @@ def far(world: World, monkeypatch: pytest.MonkeyPatch) -> Fakes:
     )
     (world.home / ".ssh").mkdir()
     (world.home / ".ssh" / "config").write_text(_CONFIG)
+    # Its `PATH` and its `ssh` are the daemon's as well, which has those it was started with.
+    world.anew()
     return made
 
 

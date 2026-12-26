@@ -83,7 +83,15 @@ uv run pytest tests/e2e/docs/test_docs_<page>.py
 The pictures are drawn in a Mac's fonts, so take those to commit on a Mac, and commit the
 generated light and dark SVGs under `docs/public/shots/` with the scenes that made them. The
 scenes run on Linux too, which checks that they still agree with the product: give them
-another directory to write to, as `HMZ_SHOTS_TO=<directory>`, and commit none of those.
+another directory to write to, as `HMZ_SHOTS_TO=<directory>`, without which they refuse to
+write anything there, and commit none of those.
+
+Ai-chan runs on Linux alone, so the scenes of `docs/user/ai-chan.md` are skipped on a Mac: her
+pictures cannot be taken anew until she runs there.
+
+The daemon says what its real machine is called and has. The pictures say `studio`, 8 CPUs and
+16 GiB instead (`tests/e2e/docs/disguise.py`), and one that still names the real machine is not
+written.
 
 Name a picture `<page>-<what>`, lower case with dashes, such as `chat-new`. A still is held to
 200 kB and a reel to 500 kB, the most the commit hook lets a file be, each of its two files by
