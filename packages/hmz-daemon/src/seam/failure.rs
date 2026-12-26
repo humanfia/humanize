@@ -4,6 +4,7 @@ use std::fmt;
 
 use hmz_wire::Fault;
 use serde_json::{Map, Value};
+use tokio::task::JoinError;
 
 use crate::rpc::RpcError;
 
@@ -18,6 +19,8 @@ pub struct Failure {
     pub fields: Box<Map<String, Value>>,
     /// The code a client is refused with, where what failed is a start or a call of its own.
     pub code: Option<i64>,
+    /// Whether it came of a panic, which its hook has reported: nothing reports it once more.
+    pub told: bool,
 }
 
 impl Failure {
@@ -27,6 +30,19 @@ impl Failure {
             message: message.into(),
             fields: Box::default(),
             code: None,
+            told: false,
+        }
+    }
+
+    /// What a task that gave no answer fails with. One that panicked is not quoted: what a panic
+    /// says may be anything of the user's.
+    pub fn unanswered(why: &JoinError) -> Self {
+        if !why.is_panic() {
+            return Self::new("InternalError", why.to_string());
+        }
+        Self {
+            told: true,
+            ..Self::new("InternalError", "The daemon went wrong on the way.")
         }
     }
 
@@ -93,6 +109,7 @@ impl From<Fault> for Failure {
             message: fault.message,
             fields: Box::new(fields),
             code: None,
+            told: false,
         }
     }
 }

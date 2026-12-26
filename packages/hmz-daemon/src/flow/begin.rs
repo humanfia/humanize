@@ -12,7 +12,7 @@ use tokio::sync::{Notify, OnceCell};
 
 use super::budget;
 use super::epic::{Agent, Epic, Outside};
-use super::failing::{failure, unanswered};
+use super::failing::failure;
 use super::held::View;
 use super::mixins;
 use super::pools::{Pool, PoolView};
@@ -364,7 +364,9 @@ impl Epic {
             });
             brings.await.clone()
         });
-        brings.await.unwrap_or_else(|why| Err(unanswered(&why)))
+        brings
+            .await
+            .unwrap_or_else(|why| Err(Failure::unanswered(&why)))
     }
 
     /// Finds a call in what the epic picked up holds, or writes a new one down: its number

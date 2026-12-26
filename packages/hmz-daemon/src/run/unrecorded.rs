@@ -1,8 +1,10 @@
-//! How a run and a chat end whose record cannot be made, told from one that is refused.
+//! How a run and a chat end whose record cannot be made, or that panic, told from one that is
+//! refused.
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant, SystemTime};
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -13,16 +15,17 @@ use crate::backup::Backups;
 use crate::chat::Chat;
 use crate::envs::Environments;
 use crate::epic::Making;
-use crate::host::Host;
+use crate::harness::{Harnesses, Means};
+use crate::host::{Done, Host};
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::agent::AgentDriver;
 use crate::seam::fake::{FakeAgent, FakeAgents, FakeClock};
-use crate::seam::reach::{Agents, Driving, Parts};
+use crate::seam::reach::{Agents, Clock, Driving, Parts};
 use crate::seam::record::{EpicBegins, Records};
 use crate::seam::run::{ChatSpec, Chatting, EpicSpec, Outworlder, Person, Running, Runs};
 
-/// A machine a file stands on in the place of the directory its records are kept in.
+/// A machine with a workspace, and the double of a harness.
 struct Machine {
     _root: tempfile::TempDir,
     places: Places,
@@ -35,10 +38,9 @@ impl Machine {
         let at = root.path().canonicalize().unwrap();
         let (places, workspace) = (Places::under(&at), at.join("work"));
         std::fs::create_dir_all(&workspace).unwrap();
-        for kept in [places.epics_dir(), places.chats_dir()] {
-            std::fs::create_dir_all(kept.parent().unwrap()).unwrap();
-            std::fs::write(kept, "").unwrap();
-        }
+        std::fs::create_dir_all(&places.config).unwrap();
+        // Else a chat has one more conversation, for its title.
+        std::fs::write(places.settings_toml(), "[chat]\ntitles = false\n").unwrap();
         // Known by its manifest alone: none of it is started.
         let known = places.harnessdrivers_dir().join("double");
         std::fs::create_dir_all(&known).unwrap();
@@ -51,8 +53,18 @@ impl Machine {
         }
     }
 
+    /// The same, a file in the place of each directory its records are kept in.
+    fn unkept() -> Self {
+        let me = Self::new();
+        for kept in [me.places.epics_dir(), me.places.chats_dir()] {
+            std::fs::create_dir_all(kept.parent().unwrap()).unwrap();
+            std::fs::write(kept, "").unwrap();
+        }
+        me
+    }
+
     /// How a chat of these agents answers its start, and how it is said to have ended.
-    async fn chats(&self, agents: Arc<dyn Agents>) -> ((Option<i64>, String), Value) {
+    async fn chats(&self, agents: Arc<dyn Agents>) -> (Done, Value) {
         let owner = hmz_wire::env::Owner {
             pid: std::process::id().into(),
             started: String::new(),
@@ -73,8 +85,7 @@ impl Machine {
         });
         let id = host.attach("", "test", heard, false, None).unwrap();
         let said = json!({"do": "chat.start", "agent": "double/m:high", "task": "hi"});
-        let no = host.asked(&id, said.as_object().unwrap().clone()).await;
-        let no = no.expect_err("nothing keeps it");
+        let started = host.asked(&id, said.as_object().unwrap().clone()).await;
         let ended = async {
             loop {
                 let one: Value = told.recv().await.expect("the host is there");
@@ -84,8 +95,7 @@ impl Machine {
             }
         };
         let ended = tokio::time::timeout(Duration::from_secs(20), ended).await;
-        let ended = ended.unwrap_or_else(|_| panic!("no end is said: {}", no.why));
-        ((no.code, no.why), ended)
+        (started, ended.expect("its end is said"))
     }
 }
 
@@ -122,7 +132,63 @@ impl Agents for Unopened {
 /// A chat whose record cannot be made: why its start was refused, and how it ended.
 pub(crate) async fn crashes() -> ((Option<i64>, String), Value) {
     let agents = Arc::new(FakeAgents(FakeAgent::new("ada", [])));
-    Machine::new().chats(agents).await
+    let (started, ended) = Machine::unkept().chats(agents).await;
+    let no = started.expect_err("nothing keeps it");
+    ((no.code, no.why), ended)
+}
+
+/// A clock that panics as it is read the second time: a session reads it once as it is opened,
+/// and then as it takes its first turn.
+struct Breaks {
+    read: AtomicUsize,
+    over: &'static str,
+}
+
+#[async_trait]
+impl Clock for Breaks {
+    fn now(&self) -> Instant {
+        let read = self.read.fetch_add(1, Ordering::SeqCst);
+        assert_ne!(read, 1, "{}", self.over);
+        Instant::now()
+    }
+    fn wall(&self) -> SystemTime {
+        SystemTime::now()
+    }
+    async fn sleep(&self, _: Duration) {
+        std::future::pending().await
+    }
+}
+
+/// A chat whose first turn panics over a secret: how it ended.
+pub(crate) async fn panics() -> Value {
+    let machine = Machine::new();
+    let owner = hmz_wire::harness::Owner {
+        pid: std::process::id().into(),
+        started: String::new(),
+        run: None,
+    };
+    let clock = Breaks {
+        read: AtomicUsize::new(0),
+        over: "a secret",
+    };
+    let means = Means {
+        clock: Arc::new(clock),
+        ..Means::default()
+    };
+    let agents = Harnesses::new(machine.places.clone(), owner, means);
+    let (started, ended) = machine.chats(Arc::new(agents)).await;
+    assert!(started.is_ok(), "it had begun");
+    ended
+}
+
+/// REQ-DAEMON-016: a chat whose first turn panics crashed, as one that went wrong otherwise did.
+#[tokio::test]
+async fn a_chat_whose_first_turn_panics_crashed() {
+    let ended = panics().await;
+    assert_eq!(ended["how"], json!("crashed"), "{ended}");
+    let why = ended["why"].as_str().unwrap();
+    assert!(why.starts_with("The turn was lost: "), "{ended}");
+    assert!(!why.contains("a secret"), "{ended}");
 }
 
 /// REQ-DAEMON-016: a chat whose record cannot be made crashed: nobody refused it anything. Its
@@ -143,8 +209,20 @@ async fn a_chat_refused_its_agent_is_refused() {
     for (no, code) in [(missing, 400), (held, 409)] {
         let (said, ended) = Machine::new().chats(Arc::new(Unopened(no.clone()))).await;
         assert_eq!(ended["how"], json!("refused"), "{ended}");
-        assert_eq!(said, (Some(code), no.message));
+        let said = said.expect_err("it has no agent");
+        assert_eq!((said.code, said.why), (Some(code), no.message));
     }
+}
+
+/// REQ-DAEMON-028: every client is told that a run that panicked crashed.
+#[tokio::test]
+async fn a_run_that_panicked_crashed() {
+    let house = House::new("", "", true);
+    let mut one = house.attaches();
+    one.starts(json!({})).await.unwrap();
+    house.run(0).ends(Err(Failure::new("Panicked", "it broke")));
+    let ended = one.hears("ended").await;
+    assert_eq!(ended["how"], json!("crashed"), "{ended}");
 }
 
 /// REQ-DAEMON-028: every client is told that a run whose record cannot be made crashed.

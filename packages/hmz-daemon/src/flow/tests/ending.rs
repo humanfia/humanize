@@ -13,7 +13,7 @@ use crate::epic::{Making, events, journal};
 use crate::flow::calls::away;
 use crate::seam::Failure;
 use crate::seam::fake::{FakeAgent, Takes};
-use crate::seam::record::Ending;
+use crate::seam::record::{Ending, Record};
 use crate::seam::run::Outcome;
 use crate::session::lock;
 
@@ -566,4 +566,31 @@ async fn a_panic_on_the_way_says_nothing_of_what_it_was_over() {
     let why = why.unwrap_err();
     assert_eq!(why.kind, "InternalError");
     assert!(!why.message.contains("a secret"), "{why}");
+}
+
+/// A panic while the record is made has been reported by its hook, and the failure it ends the
+/// epic with says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_panic_over_the_record_is_told_of_once() {
+    let mut bench = Bench::new(json!({}));
+    bench.launch.task = "panics".to_owned();
+    let ran = bench.runs(|_: Wire| async { panic!("its flow is never run") });
+    let why = ran.await.unwrap_err();
+    assert!(why.told, "{why}");
+    assert!(!why.message.contains("over the record"), "{why}");
+}
+
+/// REQ-DAEMON-037: an epic whose journal cannot be made has a record all the same, which is told
+/// of: what is done at the end of one that has a record is done of it too.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_epic_whose_journal_cannot_be_made_is_told_of() {
+    let mut bench = Bench::new(json!({"resumable": true}));
+    bench.launch.task = "unjournaled".to_owned();
+    let ran = bench.runs(|_: Wire| async { panic!("its flow is never run") });
+    let why = ran.await.unwrap_err();
+    assert!(why.message.contains("The journal of the epic"), "{why}");
+    assert!(matches!(bench.record().ended(), Some(Ending::Failed(_))));
+    let at = bench.record().path().to_string_lossy().into_owned();
+    let began = ("began".to_owned(), at);
+    assert!(bench.told.all().contains(&began));
 }

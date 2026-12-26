@@ -300,6 +300,7 @@ impl Running for Reported {
         // With what it was made of itself, whatever else is going. The host reports it once more,
         // which is not sent: a chat's crash is told of by nobody else.
         if let Err(why) = &ran
+            && !why.told
             && ending(Err(why.clone())).how == "crashed"
         {
             let doing = [("doing", "a flow")];

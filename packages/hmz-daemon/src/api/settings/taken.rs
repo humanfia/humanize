@@ -6,13 +6,14 @@ use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use super::remembered::{SetUp, agent};
-use super::{APPEARANCES, KINDS, LANGUAGES, LOOK, key, preferences, refs, refused};
+use super::{APPEARANCES, LANGUAGES, LOOK, key, refs, refused};
 use crate::chat::assistant;
 use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::store::backups::{self, Target};
 use crate::store::document::as_table;
 use crate::store::machines::spelled;
+use crate::watch::notices::{KINDS, preferences};
 
 /// A value as a sentence names it: text as it is.
 fn said(value: &Value) -> String {

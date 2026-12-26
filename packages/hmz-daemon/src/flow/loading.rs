@@ -7,7 +7,6 @@ use async_trait::async_trait;
 use hmz_wire::flow::ErrorKind;
 
 use super::epic::{Epic, Loaded};
-use super::failing::unanswered;
 use super::journal::Past;
 use super::resolving::Installed;
 use super::roles::{agents_serve, are_given};
@@ -131,7 +130,9 @@ impl Engine for Epics {
         let me = self.clone();
         // A task of its own: given up, what it opens is opened all the same, and closed.
         let loads = tokio::spawn(async move { me.loads(launch, outworlder).await });
-        let loaded = loads.await.unwrap_or_else(|why| Err(unanswered(&why)))?;
+        let loaded = loads
+            .await
+            .unwrap_or_else(|why| Err(Failure::unanswered(&why)))?;
         Ok(loaded)
     }
 }

@@ -301,17 +301,20 @@ async fn an_epic_that_crashes_is_reported_with_what_it_was_made_of() {
     assert_eq!(made_of(&flow(&sent)), "codex/gpt:high");
 }
 
-/// What a process does that holds three epics, one that fails as flows may, one whose flow raises
-/// an exception of its own and one that panics, and a chat that goes wrong.
+/// What a process does that holds four epics, one that fails as flows may, one whose flow raises
+/// an exception of its own, one that panics and one that ends with what a panic came to, and two
+/// chats: one that goes wrong, and one whose first turn panics.
 pub(super) async fn crashes() {
     let house = House::new("", "", true);
     let mut client = house.attaches();
     let raised = failed("no such thing", "");
     let panics = Failure::new("Panicked", "a secret");
-    for (at, why) in [Failure::new("HarnessThrottled", "wait"), raised, panics]
-        .into_iter()
-        .enumerate()
-    {
+    let told = Failure {
+        told: true,
+        ..Failure::new("InternalError", "told of already")
+    };
+    let throttled = Failure::new("HarnessThrottled", "wait");
+    for (at, why) in [throttled, raised, panics, told].into_iter().enumerate() {
         client.starts(json!({})).await.unwrap();
         while lock(&house.stage.loaded).len() == at {
             tokio::time::sleep(Duration::from_millis(1)).await;
@@ -320,13 +323,14 @@ pub(super) async fn crashes() {
         client.hears("ended").await;
     }
     crate::run::unrecorded::crashes().await;
+    crate::run::unrecorded::panics().await;
     panic!("the end");
 }
 
 /// `effects.yaml`, `observability.endpoints`: an epic whose flow crashed is reported once it has
 /// ended, with what was being done and of what, and so is a chat that did; one that failed as a
-/// flow may is not. One that panicked is reported by its panic alone, and what that was put
-/// together from by nothing.
+/// flow may is not. One that panicked is reported by its panic alone, as is a chat whose first
+/// turn did, and what a panic was put together from by nothing.
 #[tokio::test]
 async fn an_epic_that_crashes_is_reported() {
     let sent = process("enable_sentry = true\n", "crashes").await;
@@ -336,7 +340,9 @@ async fn an_epic_that_crashes_is_reported() {
         panic!("{names:?}");
     };
     assert!(chat.starts_with("The record cannot be made"), "{chat}");
-    assert_eq!(sent.len(), 4);
+    // The two that panicked are both said without a word of what they panicked with.
+    assert_eq!(sent.len(), 5);
+    assert!(!format!("{sent:?}").contains("a secret"));
     let crash = |name: &str| {
         let is = |one: &&Vec<Value>| one[2]["exception"]["values"][0]["value"] == name;
         sent.iter().find(is).unwrap()[2].clone()
