@@ -42,6 +42,8 @@ pub mod failure;
 pub mod fake;
 #[cfg(any(test, feature = "fakes"))]
 mod fake_files;
+#[cfg(any(test, feature = "fakes"))]
+mod fake_session;
 #[cfg(test)]
 mod fake_tests;
 pub mod fence;

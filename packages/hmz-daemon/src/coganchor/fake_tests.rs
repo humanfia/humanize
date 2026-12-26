@@ -137,8 +137,27 @@ async fn commands_do_as_the_script_says() {
     far.cuts();
     assert_eq!(running.wait().await, Status::Lost);
     assert!(is_gone(&tunnel.receive().await.unwrap_err()));
+    assert!(is_gone(&anchor.stat("/").await.unwrap_err()));
+    let again = Anchor::open(&session, "ssh://far", &[("/", "/")], None);
+    assert!(again.await.unwrap().stat("/").await.is_ok());
+    session.close();
     let why = session.call("fence.able", serde_json::json!({})).await;
     assert!(is_gone(&why.unwrap_err()));
+}
+
+#[tokio::test]
+async fn a_signal_ends_a_command_only_where_it_would() {
+    let far = echoes();
+    let (_session, anchor) = opened(&far).await;
+    let running = anchor.start(Start::new(["cat"], "/")).await.unwrap();
+    for signal in [0, libc::SIGCONT, libc::SIGWINCH] {
+        running.signal(signal).await.unwrap();
+    }
+    running.write(b"still here").await.unwrap();
+    let said = (Stream::Out, b"still here".to_vec());
+    assert_eq!(running.read().await, Some(said));
+    running.signal(libc::SIGINT).await.unwrap();
+    assert_eq!(running.wait().await, Status::Signaled(libc::SIGINT));
 }
 
 // What it wrote is held at a mebibyte unread and let go on at half, and never held once killed.
@@ -271,21 +290,59 @@ impl Answers for Counts {
     }
 }
 
-#[tokio::test]
-async fn a_worker_is_answered_until_its_callbacks_are_closed() {
-    let far = echoes();
-    let (session, anchor) = opened(&far).await;
-    let counts = Arc::new(Counts(AtomicUsize::new(0)));
-    let callbacks = session.answers(counts).await.unwrap();
-    let starting = Starting {
+fn starting(callbacks: &str) -> Starting {
+    Starting {
         target: "ssh://far".into(),
         token: None,
         argv: vec!["worker".into()],
         cwd: None,
         env: None,
         fence: serde_json::json!({}),
-        callbacks: callbacks.clone(),
-    };
+        callbacks: callbacks.to_owned(),
+    }
+}
+
+// As the controller has it: one connection ends, and the session is served over another.
+#[tokio::test]
+async fn what_was_of_a_connection_cut_is_gone() {
+    let far = echoes();
+    let (session, _anchor) = opened(&far).await;
+    let counts = || Arc::new(Counts(AtomicUsize::new(0)));
+    let old = session.answers(counts()).await.unwrap();
+    for _ in 0..2 {
+        far.cuts();
+        assert!(far.asks(&old, "", "flow", "x").await.is_err());
+        let why = Worker::start(&session, starting(&old)).await.err().unwrap();
+        assert!(is_gone(&why), "{why}");
+        let callbacks = session.answers(counts()).await.unwrap();
+        let worker = Worker::start(&session, starting(&callbacks)).await;
+        let worker = worker.unwrap();
+        let said = far.asks(&callbacks, worker.id(), "flow", "x").await;
+        assert!(said.unwrap().is_some());
+    }
+}
+
+#[tokio::test]
+async fn a_worker_is_stopped_once() {
+    let far = echoes();
+    let (session, _anchor) = opened(&far).await;
+    let counts = Arc::new(Counts(AtomicUsize::new(0)));
+    let callbacks = session.answers(counts).await.unwrap();
+    let worker = Worker::start(&session, starting(&callbacks)).await.unwrap();
+    worker.stop().await.unwrap();
+    worker.stop().await.unwrap();
+    let params = serde_json::json!({ "flow": worker.id() });
+    let why = session.call("flows.stop", params).await.unwrap_err();
+    assert_eq!((why.code, is_gone(&why)), (Some(404), false));
+}
+
+#[tokio::test]
+async fn a_worker_is_answered_until_its_callbacks_are_closed() {
+    let far = echoes();
+    let (session, anchor) = opened(&far).await;
+    let counts = Arc::new(Counts(AtomicUsize::new(0)));
+    let callbacks = session.answers(counts).await.unwrap();
+    let starting = starting(&callbacks);
     let worker = Worker::start(&session, starting).await.unwrap();
     let said = far.asks(&callbacks, worker.id(), "flow", "x").await;
     assert_eq!(said.unwrap(), Some(format!("{} flow 1", worker.id())));
