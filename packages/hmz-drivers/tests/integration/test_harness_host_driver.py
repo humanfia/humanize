@@ -370,6 +370,31 @@ def test_what_claude_code_logged_is_read_back(work: Path) -> None:
         assert len(owner.call("tally.parse", rows=[{}, rows[0]])["entries"]) == 2
 
 
+def test_a_trace_longer_than_a_line_goes_as_a_blob(work: Path) -> None:
+    """REQ-HRNDRV-023: what is no string goes so too, as the JSON of what was there."""
+    home = work.parent / "claude"
+    log = _logged(home, work)
+    asked, answered = log.read_text().splitlines()
+    said = "mended " * 500
+    rows = [
+        answered.replace('"m1"', f'"m{at}"').replace('"mended"', f'"{at} {said}"')
+        for at in range(6000)
+    ]
+    log.write_text("\n".join([asked, *rows, ""]))
+    of = {"home": str(home), "workspace": str(work)}
+    with Owner(BUILTIN / "claude") as owner:
+        told = owner.raw(
+            "traces.collect", {**of, "sessions": None, "window": [0, 4_000_000_000]}
+        ).result()
+        assert set(told["sessions"]) == {"$blob"}
+        assert told["sessions"]["$blob"]["size"] > 16_777_216
+        (trace,) = owner.whole(told["sessions"])
+    assert trace["ident"] == "0b1c"
+    texts = [one["args"].get("text", "") for one in trace["actions"]]
+    began = [one.split()[0] for one in texts if "mended" in one]
+    assert began == [str(at) for at in range(6000)]
+
+
 def test_the_skills_of_a_workspace(work: Path) -> None:
     """REQ-HRNDRV-008."""
     at = work / ".agents" / "skills" / "roofing"
