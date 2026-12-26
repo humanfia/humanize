@@ -2,6 +2,7 @@
 //! the same of it, through [`check`].
 
 use std::path::{Path, PathBuf};
+use std::pin::{Pin, pin};
 use std::sync::{Arc, OnceLock};
 
 use hmz_wire::flow::FlowSpec;
@@ -96,6 +97,23 @@ fn object(said: Option<&Value>) -> Map<String, Value> {
     said.and_then(Value::as_object).cloned().unwrap_or_default()
 }
 
+/// Waits for the first of two alone, the second going on meanwhile: with what that came to, where
+/// it was over by then.
+pub async fn beside<T, U>(
+    first: impl Future<Output = T>,
+    mut second: Pin<&mut impl Future<Output = U>>,
+) -> (T, Option<U>) {
+    let mut first = pin!(first);
+    let mut over = None;
+    loop {
+        tokio::select! {
+            biased;
+            first = &mut first => return (first, over),
+            second = &mut second, if over.is_none() => over = Some(second),
+        }
+    }
+}
+
 /// A flow that cannot be found, loaded or called so, as a start is refused.
 fn turned_down(why: Failure) -> Failure {
     match why.code {
@@ -139,19 +157,30 @@ impl Admission {
         let found = found.map_err(turned_down)?;
         let params = object(said.get("params"));
         let declares = &grounds.declares;
-        let asked = if starts {
-            declares.stays(&found, params).await
-        } else {
-            declares
-                .again(&found, params)
-                .await
-                .map(|both| (both, None))
+        let asked = async {
+            if starts {
+                return declares.stays(&found, params).await;
+            }
+            let both = declares.again(&found, params).await;
+            both.map(|both| (both, None))
         };
-        let ((spec, params), ready) = asked.map_err(turned_down)?;
+        // Beside each other, as both start processes. What the flow refuses is told first, and does
+        // not wait for the drivers: one not up yet is let go of with the reading.
+        // Read once: a nous written meanwhile is the next run's.
+        let leads = roots(said.get("agents"));
+        let (asked, book) = {
+            let mut book = pin!(grounds.books.read(&leads));
+            let (asked, read) = beside(asked, book.as_mut()).await;
+            let asked = asked.map_err(turned_down)?;
+            let read = match read {
+                Some(read) => read,
+                None => book.await,
+            };
+            (asked, read?)
+        };
+        let ((spec, params), ready) = asked;
         let settings = Settings::read(&grounds.places);
         let machines = Machines::of(&settings.held);
-        // Read once: a nous written meanwhile is the next run's.
-        let book = grounds.books.read(&roots(said.get("agents"))).await?;
         let binding = Binding {
             workspace,
             named: &named,

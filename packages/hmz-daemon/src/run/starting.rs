@@ -1,11 +1,13 @@
 //! `epic.start`: an epic checked here, where a client is told of all that is wrong with it at
 //! once, and then started by its host.
 
+use std::future::pending;
 use std::path::Path;
+use std::pin::pin;
 
 use serde_json::{Map, Value, json};
 
-use super::admission::{Grounds, check, conflict};
+use super::admission::{Grounds, beside, check, conflict};
 use super::remembering::{Setup, remembers};
 use super::setting::Settings;
 use super::specs::parse_envs;
@@ -78,12 +80,22 @@ pub async fn start(ask: Ask) -> RpcResult {
     let strict = json!({"strict_cost_caps": true});
     hosted.starts_epics(if known { &settings.held } else { &strict })?;
     let grounds = parts::checking(&ask.app, workspace);
-    let setup = checks(&grounds, workspace, &said).await?;
+    let checked = said.clone();
     said.insert("do".into(), json!("start"));
     if !attempt.is_empty() {
         said.insert("attempt".into(), json!(attempt));
     }
-    let mut answer = hosted.ask(sub.client(), said).await?;
+    let client = sub.client();
+    let meant = said.clone();
+    // Kept until the start is answered, or refused here.
+    let mut ready = pin!(async {
+        hosted.readies(client, &meant).await;
+        pending::<()>().await;
+    });
+    let setup = checks(&grounds, workspace, &checked);
+    let setup = beside(setup, ready.as_mut()).await.0?;
+    let started = hosted.ask(client, said);
+    let mut answer = beside(started, ready).await.0?;
     if let Some(setup) = setup {
         setup.write(places, workspace).map_err(|why| {
             let run = &answer["run"];

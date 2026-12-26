@@ -11,6 +11,7 @@ use tokio::sync::{Semaphore, mpsc, watch};
 use super::bench::{Bench, flow};
 use super::doubles::Book;
 use super::epic::Epics;
+use super::readied::Readied;
 use crate::host::{Done, Host};
 use crate::places::Places;
 use crate::seam::Failure;
@@ -142,6 +143,9 @@ impl Runs for Made {
     fn chat(&self, _: ChatSpec, _: Arc<dyn Person>) -> Result<Arc<dyn Chatting>, Failure> {
         unreachable!("no chat is started here")
     }
+    async fn readies(&self, spec: EpicSpec) {
+        self.0.readies(spec).await;
+    }
     async fn epic(
         &self,
         spec: EpicSpec,
@@ -231,6 +235,7 @@ impl House {
         let runs = Made(Epics {
             grounds: bench.grounds(&places),
             engine: stage.clone(),
+            readied: Readied::default(),
         });
         let workspace = root.path().canonicalize().unwrap();
         let workspace = workspace.to_string_lossy();

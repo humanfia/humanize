@@ -435,65 +435,162 @@ fn a_flow_that_names_python_is_not_run_on_that_of_humanize() {
     assert_eq!(ended["how"], "done", "{ended}");
 }
 
+/// Has the worker of the flow of a test, and what it keeps, be outside the flow's directory, which
+/// is then as it was. `before` is run in a shell first. Answers where that is.
+fn apart(env: &IsolatedEnv, before: &str) -> PathBuf {
+    let (flow, own) = (env.workspace.join("tasked"), env.tmp.path().join("own"));
+    std::fs::create_dir(&own).unwrap();
+    for one in ["flow_worker.py", "spec.json", "params.json"] {
+        std::fs::rename(flow.join(one), own.join(one)).unwrap();
+    }
+    let worker = own.join("flow_worker.py");
+    runs_after(&flow, before, &format!("python3 '{}'", worker.display()));
+    own
+}
+
+/// Has a package run some lines of shell, and then its program.
+fn runs_after(package: &Path, before: &str, program: &str) {
+    let manifest = package.join("hmz.toml");
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    let line = text.lines().find(|one| one.starts_with("command = "));
+    let runs = json!(["/bin/sh", "-c", format!("{before}\nexec {program}")]);
+    let text = text.replace(line.unwrap(), &format!("command = {runs}"));
+    std::fs::write(manifest, text).unwrap();
+}
+
+/// What `flows.check` is asked for a start.
+fn checking(env: &IsolatedEnv, start: &Value) -> Value {
+    let mut asked = start.clone();
+    let check = asked.as_object_mut().unwrap();
+    check.retain(|name, _| name != "sub" && name != "task");
+    check.insert("workspace".into(), json!(env.workspace));
+    asked
+}
+
+fn lines(at: &Path) -> Vec<String> {
+    let all = std::fs::read_to_string(at).unwrap_or_default();
+    all.lines().map(str::to_owned).collect()
+}
+
+/// How many epics are recorded.
+fn recorded(env: &IsolatedEnv) -> usize {
+    let all = walkdir::WalkDir::new(env.data.join("hmz/epics")).into_iter();
+    let all = all.filter_map(Result::ok);
+    all.filter(|one| one.file_name() == "epic.jsonl").count()
+}
+
 /// A start that follows its check asks the flow what it declares but once more, in the worker it
-/// runs in. What has changed since is seen there, and a start refused for it leaves no record.
+/// runs in. What has changed since is seen, and a start refused for it leaves no record.
 #[test]
 fn a_start_after_its_check_starts_the_worker_it_runs_in_alone() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
-    let workspace = env.workspace.to_string_lossy().into_owned();
-    let at = json!({"workspace": workspace});
+    let at = json!({"workspace": env.workspace});
     let sub = client.does("epic.attach", at)["sub"].clone();
     let start = tasked(&env, &sub, "return");
-    let mut asked = start.clone();
-    let check = asked.as_object_mut().unwrap();
-    check.retain(|name, _| name != "sub" && name != "task");
-    check.insert("workspace".into(), json!(workspace));
-    // The worker keeps what it keeps beside itself, and so not where its flow is.
-    let (flow, own) = (env.workspace.join("tasked"), env.tmp.path().join("own"));
-    std::fs::create_dir(&own).unwrap();
-    for one in ["flow_worker.py", "spec.json", "params.json"] {
-        std::fs::rename(flow.join(one), own.join(one)).unwrap();
-    }
-    let manifest = std::fs::read_to_string(flow.join("hmz.toml")).unwrap();
-    let runs = own.join("flow_worker.py").to_string_lossy().into_owned();
-    let manifest = manifest.replace("\"flow_worker.py\"", &json!(runs).to_string());
-    std::fs::write(flow.join("hmz.toml"), &manifest).unwrap();
-    let started = || {
-        let all = std::fs::read_to_string(own.join("workers"));
-        all.unwrap_or_default().lines().count()
-    };
+    let asked = checking(&env, &start);
+    let own = apart(&env, "");
+    let started = || lines(&own.join("workers")).len();
     client.does("flows.check", asked.clone());
     assert_eq!(started(), 1);
     client.does("epic.start", start.clone());
     assert_eq!(hears(&mut client, "ended")["how"], "done");
-    assert_eq!(started(), 2);
-    let kept = || {
-        let all = walkdir::WalkDir::new(env.data.join("hmz/epics")).into_iter();
-        let all = all.filter_map(Result::ok);
-        all.filter(|one| one.file_name() == "epic.jsonl").count()
-    };
-    assert_eq!(kept(), 1);
+    assert_eq!((started(), recorded(&env)), (2, 1));
 
     let was = std::fs::read_to_string(own.join("spec.json")).unwrap();
     let now = was.replace("\"name\":\"worker\"", "\"name\":\"other\"");
     assert_ne!(was, now);
-    // How many are started: one for the check, and one that finds what was changed.
-    for (in_the_flow, whose) in [(false, "the run's own"), (true, "the daemon's")] {
+    for in_the_flow in [false, true] {
         std::fs::write(own.join("spec.json"), &was).unwrap();
         client.does("flows.check", asked.clone());
         let before = started();
         std::fs::write(own.join("spec.json"), &now).unwrap();
         if in_the_flow {
-            std::fs::write(flow.join("hmz.toml"), format!("{manifest}# It is.\n")).unwrap();
+            std::fs::write(env.workspace.join("tasked/new.py"), "").unwrap();
         }
         let said = client.call("epic.start", start.clone());
-        assert_eq!(said["error"]["code"], 409, "{whose}: {said}");
+        assert_eq!(said["error"]["code"], 409, "{in_the_flow}: {said}");
         let why = said["error"]["message"].as_str().unwrap();
-        assert!(why.contains("worker"), "{whose}: {said}");
-        assert_eq!(started(), before + 1, "{whose}");
+        assert!(why.contains("worker"), "{in_the_flow}: {said}");
+        // Where the daemon can see it, it asks the flow again, and else the run's own worker tells.
+        if !in_the_flow {
+            assert_eq!(started(), before + 1);
+        }
+        assert_eq!(recorded(&env), 1);
     }
-    assert_eq!(kept(), 1);
+}
+
+/// All a start asks of a flow and of a harness driver is asked side by side, by the daemon that
+/// checks it and by the runner that is to run it: each of the four goes on once all are there.
+#[test]
+fn a_start_starts_all_it_asks_side_by_side() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let at = json!({"workspace": env.workspace});
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    let start = tasked(&env, &sub, "return");
+    let started = env.tmp.path().join("started");
+    let meets = |kind: &str| {
+        let at = started.display();
+        format!(
+            "echo \"{kind} $PPID\" >> '{at}'; n=0\n\
+             until [ $(wc -l < '{at}') -ge 4 ]; do\n\
+             n=$((n + 1)); [ $n -lt 400 ] || exit 3; sleep 0.05; done"
+        )
+    };
+    apart(&env, &meets("worker"));
+    let driver = env.data.join("hmz/harnessdrivers/double");
+    runs_after(&driver, &meets("driver"), "python3 harness_driver.py");
+    client.does("epic.start", start);
+    assert_eq!(hears(&mut client, "ended")["how"], "done");
+    let mut all = lines(&started);
+    all.sort();
+    let kinds: Vec<&str> = all.iter().map(|one| &one[..6]).collect();
+    assert_eq!(kinds, ["driver", "driver", "worker", "worker"], "{all:?}");
+    all.dedup();
+    assert_eq!(all.len(), 4, "one of each by the daemon and by the runner");
+}
+
+/// What a flow refuses is told before anything of the driver, and without waiting for it; and the
+/// start leaves no process behind, neither the daemon's nor its runner's.
+#[test]
+fn a_start_its_flow_refuses_leaves_no_process() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let at = json!({"workspace": env.workspace});
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    let start = tasked(&env, &sub, "return");
+    let pids = env.tmp.path().join("pids");
+    let keeps = format!("echo $$ >> '{}'", pids.display());
+    // No answer comes before both of the driver are there, which never say hello.
+    let both = format!(
+        "{keeps}; n=0; until [ $(wc -l < '{}') -ge 4 ] || [ $n -ge 400 ]; do\n\
+         n=$((n + 1)); sleep 0.05; done",
+        pids.display()
+    );
+    let own = apart(&env, &both);
+    let driver = env.data.join("hmz/harnessdrivers/double");
+    runs_after(&driver, &keeps, "sleep 600");
+    std::fs::write(own.join("spec.json"), "{}").unwrap();
+    let began = Instant::now();
+    let said = client.call("epic.start", start);
+    let why = said["error"]["message"].as_str().unwrap();
+    assert!(why.contains("flow.describe"), "{said}");
+    assert!(began.elapsed().as_secs() < 30, "it waits for the driver");
+    let all = lines(&pids);
+    assert_eq!(all.len(), 4, "{all:?}");
+    let until = Instant::now() + Duration::from_secs(30);
+    for pid in all {
+        while is_there(pid.parse().unwrap()) {
+            assert!(Instant::now() < until, "a process is left behind");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    assert_eq!(recorded(&env), 0);
 }
