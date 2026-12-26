@@ -65,7 +65,9 @@ def test_version_is_the_installed_one(capsys: pytest.CaptureFixture[str]) -> Non
 def test_help_names_every_command(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--help"]) == 0
     out = capsys.readouterr().out
-    assert out.startswith("Usage: hmz [COMMAND] [ARGS...]\n       hmz --version\n")
+    assert out.startswith(
+        "Usage: hmz [OPTIONS] [COMMAND] [ARGS...]\n       hmz --version\n"
+    )
     # Each once, in a column as wide as the longest name, its summary beside it -- and under
     # it where the summary is longer than the line.
     wide = max(len(name) for name in summaries())
@@ -183,7 +185,7 @@ def test_bare_hmz_prints_help_and_does_not_open_tui(
 ) -> None:
     assert main([]) == 0
     out = capsys.readouterr().out
-    assert out.startswith("Usage: hmz [COMMAND] [ARGS...]\n")
+    assert out.startswith("Usage: hmz [OPTIONS] [COMMAND] [ARGS...]\n")
     attach.assert_not_called()
 
 
