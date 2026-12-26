@@ -168,6 +168,7 @@ async fn what_is_told_early_is_followed_from_its_first() {
 
 // Another controller counts its names from the start again: what an older one named is refused,
 // and never taken for what the newer one named the same.
+// REQ-COGANCHOR-012
 #[tokio::test]
 async fn a_handle_ends_with_its_connection() {
     let far = Scripted::new();
@@ -193,6 +194,12 @@ async fn a_handle_ends_with_its_connection() {
         wire.answers(&asked, json!({ "exec": "exec-2", "sub": "sub-3" }))
             .await;
         let exec = call.await.unwrap().unwrap()["exec"].clone();
+        // A grant is what a worker names to its machine, and never named to the controller.
+        let call = calls(&session, "flows.grant_scope", json!({}));
+        let asked = wire.next().await.unwrap();
+        let granted = json!({ "grant": "grant-7", "edge": "edge-1", "scope": "s" });
+        wire.answers(&asked, granted.clone()).await;
+        assert_eq!(call.await.unwrap().unwrap(), granted);
         let mut told = session.follow(exec.as_str().unwrap());
         drop(wire);
         assert_eq!(told.recv().await, Some(("closed".into(), json!({}))));

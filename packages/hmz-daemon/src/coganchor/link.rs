@@ -24,8 +24,9 @@ const EARLY: usize = 256;
 const FLOW_LINE: usize = 65_536;
 
 /// The parameters and answers that name something of one connection's, which is gone with it.
-/// A callbacks handle is not among them: no controller gives one another gave.
-const HANDLES: [&str; 7] = ["anchor", "exec", "flow", "grant", "sub", "tunnel", "turn"];
+/// A callbacks handle is not among them, for no controller gives one another gave; nor is a
+/// grant, which a worker names to its own machine.
+const HANDLES: [&str; 6] = ["anchor", "exec", "flow", "sub", "tunnel", "turn"];
 
 /// A connection, which closes once it is dropped.
 pub struct Link {
