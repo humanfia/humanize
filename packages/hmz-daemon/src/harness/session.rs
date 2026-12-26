@@ -515,6 +515,10 @@ impl AgentSession for Talk {
         Ok(renamed)
     }
 
+    fn placement(&self) -> Option<Placement> {
+        Some(self.placement())
+    }
+
     async fn natives(&self) -> Vec<NativeCommand> {
         let Ok(live) = self.current().opens().await else {
             return Vec::new();

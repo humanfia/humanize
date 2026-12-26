@@ -188,6 +188,7 @@ impl crate::seam::agent::Watch for Hush {
     async fn waiting(&self, _: &Arc<dyn crate::seam::agent::AgentSession>) -> Vec<String> {
         Vec::new()
     }
+    async fn may_begin(&self, _: &Arc<dyn crate::seam::agent::AgentSession>) {}
 }
 
 impl crate::seam::run::Told for Hush {

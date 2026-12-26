@@ -6,6 +6,7 @@
 A task is what to do: `return`, `raise`, `fail`, `print`, which writes to its standard error
 too, or `wait` until it is given up, once `waiting` is there; `catch` waits so too, and returns
 as it is given up. Its agent `worker` is told `echo <task>` first: its answer is the value.
+At `works` it is told `wait` instead, which leaves its turn open.
 
 Every call it takes is kept in `heard.jsonl`, and each time it starts its pid in `workers`.
 Where these are there, as when its flow is imported or once it is told to stop:
@@ -102,7 +103,7 @@ def main() -> None:
         turn = {
             "agent": agent,
             "session": session,
-            "prompt": f"echo {run['task']}",
+            "prompt": "wait" if run["task"] == "works" else f"echo {run['task']}",
             "default_env": call["default_env"]["env"],
         }
         if (HERE / "efforts").exists():

@@ -4,9 +4,8 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
-use super::{By, Done, Host, No};
-use crate::desk::{Tells, outside};
-use crate::seam::env::EnvDriver;
+use super::{By, Done, Host, No, members};
+use crate::desk::{Machine, Tells, Working, outside};
 use crate::session::lock;
 
 impl Host {
@@ -37,6 +36,13 @@ impl Host {
     pub(super) async fn env_asked(&self, by: &By, method: &str, said: &Map<String, Value>) -> Done {
         let done = self.desk.asked(&by.client, &by.name, method, said).await;
         done.map_err(No::from)
+    }
+
+    /// The machine an environment listed here is on, for the daemon to ask its other hosts who
+    /// works there.
+    pub fn env_on(&self, env: &str) -> Done {
+        let on = self.desk.machine(env)?;
+        Ok(members(json!({ "on": on })))
     }
 
     /// Does one `hosts.env.*` on an environment of the run going here, attaching nobody.
@@ -83,22 +89,11 @@ impl Tells for Host {
         state.frontends.values().any(|one| one.client == client)
     }
 
-    fn working_at(&self, run: u64, driver: &dyn EnvDriver) -> Option<String> {
-        let state = lock(&self.state);
-        let shown = [state.current, state.stopping];
-        let run = shown.contains(&Some(run)).then(|| state.held.get(&run))??;
-        let works_there = |one: &&super::runs::Seat| {
-            let at = one.about.placement.as_ref().map(|at| &at.wire);
-            one.working
-                && at.is_some_and(|at| {
-                    (
-                        at.driver.as_str(),
-                        at.provider.as_str(),
-                        at.workdir.as_str(),
-                    ) == (driver.driver(), driver.provider(), driver.workdir())
-                })
-        };
-        let seat = run.seats.iter().find(works_there)?;
-        Some(seat.about.role.clone())
+    fn holds(&self, hold: &str, on: Option<Machine>) -> Vec<Working> {
+        Self::holds(self, hold, on)
+    }
+
+    fn unholds(&self, hold: &str) {
+        Self::unholds(self, hold);
     }
 }

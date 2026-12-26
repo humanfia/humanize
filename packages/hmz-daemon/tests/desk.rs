@@ -15,6 +15,8 @@ mod grepping;
 mod machine;
 #[path = "desk/outsiders.rs"]
 mod outsiders;
+#[path = "desk/partial.rs"]
+mod partial;
 #[path = "desk/repositories.rs"]
 mod repositories;
 #[path = "desk/running.rs"]

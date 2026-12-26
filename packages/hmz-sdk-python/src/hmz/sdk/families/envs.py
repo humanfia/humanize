@@ -625,7 +625,8 @@ class EnvGit:
 
         Raises:
           hmz.sdk.Refused: `<role> is working here; stop it first` while a session working
-            in the environment has a turn open.
+            in the environment has a turn open, of whichever epic or chat; or why it
+            cannot be told whether one has.
         """
         self._ask("env.git.rewind", ref=ref, idem=idem)
 

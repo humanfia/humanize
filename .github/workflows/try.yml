@@ -1,0 +1,37 @@
+# One command of one unit on one runner. Lives on branches `try/**` only and is never merged.
+name: try
+on:
+  push:
+    branches: ["try/**"]
+permissions: {}
+concurrency:
+  group: try-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+          enable-cache: false
+      - name: Set up
+        run: |
+          (uv sync -q --frozen --all-extras) & a=$!
+          (sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends bubblewrap tcsh zsh ripgrep >/dev/null) & b=$!
+          wait $a
+          wait $b
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 >/dev/null || true
+      - name: Command
+        env:
+          FORCE_COLOR: "0"
+          PYTHONFAULTHANDLER: "1"
+          CARGO_TERM_COLOR: never
+          CARGO_INCREMENTAL: "0"
+        run: bash .github/try.sh

@@ -16,6 +16,7 @@ mod chats;
 #[cfg(test)]
 mod closing;
 mod desk;
+mod holds;
 mod lines;
 mod questions;
 mod runs;
@@ -42,6 +43,7 @@ use asides::Asides;
 pub use board::{Board, Whose};
 use bus::Frontend;
 pub use bus::{Heard, Since};
+use holds::Holds;
 use lines::{Given, Line};
 use questions::{Mounted, Question};
 use runs::Run;
@@ -204,6 +206,7 @@ struct State {
     folding: Vec<lines::Waiting>,
 
     asides: Asides,
+    holds: Holds,
 
     /// Since when a chat has been between turns with nobody attached.
     alone: Option<Instant>,
@@ -260,6 +263,7 @@ impl Host {
             handed: false,
             folding: Vec::new(),
             asides: Asides::default(),
+            holds: Holds::default(),
             alone: None,
             folded: false,
             closed: false,
