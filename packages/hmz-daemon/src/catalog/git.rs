@@ -332,6 +332,64 @@ pub mod tests {
     }
 
     #[test]
+    fn a_clone_keeps_one_made_meanwhile_and_takes_the_place_of_what_is_none() {
+        let root = tempfile::tempdir().unwrap();
+        let theirs = Repository::new(&root.path().join("theirs"));
+        let commit = theirs.commit();
+        let to = root.path().join("clone");
+        fs::create_dir(&to).unwrap();
+        fs::write(to.join("none"), "").unwrap();
+        clone(&theirs.url(), &to, None).unwrap();
+        assert_eq!(standing(&to), commit);
+        assert!(!to.join("none").exists());
+        // As another process has made one by the time this one is done.
+        fs::write(to.join("theirs"), "").unwrap();
+        theirs.commit();
+        clone(&theirs.url(), &to, None).unwrap();
+        assert_eq!(standing(&to), commit);
+        assert!(to.join("theirs").exists());
+        assert_eq!(root.path().read_dir().unwrap().count(), 2);
+    }
+
+    /// A clone, by its name in the temporary directory of a process that finds no git.
+    const LEFT: &str = "clone-without-git";
+
+    /// No test of its own: what the next one runs where there is no git.
+    #[test]
+    fn a_machine_without_git() {
+        let at = std::env::temp_dir().join(LEFT);
+        if !at.exists() {
+            return;
+        }
+        let none = "git is not installed here, and this is a git repository";
+        assert_eq!(refresh(&at, "file:///x", None).unwrap_err(), none);
+        assert_eq!(clone("file:///x", &at.join("in"), None).unwrap_err(), none);
+        assert_eq!((standing(&at), is_edited(&at)), (String::new(), false));
+        fs::write(at.join("done"), "").unwrap();
+    }
+
+    #[test]
+    fn without_git_a_fetch_says_so_and_a_clone_is_told_nothing_of() {
+        let root = tempfile::tempdir().unwrap();
+        let left = Repository::new(&root.path().join(LEFT));
+        left.write("a", "1");
+        left.commit();
+        left.write("a", "2");
+        assert!(!standing(&left.0).is_empty() && is_edited(&left.0));
+        let ran = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "catalog::git::tests::a_machine_without_git"])
+            .env("TMPDIR", root.path())
+            .env("PATH", root.path())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&ran.stdout);
+        assert!(
+            ran.status.success() && left.0.join("done").exists(),
+            "{said}"
+        );
+    }
+
+    #[test]
     fn a_checkout_is_kept_by_its_commit() {
         let root = tempfile::tempdir().unwrap();
         let under = root.path().join("pinned");
