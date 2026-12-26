@@ -65,7 +65,7 @@ impl Process {
             .args(&launch.args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(crate::lifecycle::outliving());
+            .stderr(Stdio::inherit());
         if let Some(cwd) = &launch.cwd {
             command.current_dir(cwd);
         }
