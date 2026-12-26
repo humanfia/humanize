@@ -958,16 +958,16 @@ fn req_daemon_001_a_chat_is_got_with_what_was_said_in_it() {
     }
     assert_eq!(home.written(&chat), before);
 
-    // Carried on, it is read again.
+    // Carried on, it is read again, both conversations of it.
     let mut again = Chat::resume(&home, &chat, "echo three");
     again.between();
     again.ends();
     let said = got(json!({"chat": chat, "trace": true}));
-    let all: Vec<&str> = asked(&said["trace"])
-        .into_iter()
-        .flat_map(|one| one.2)
-        .collect();
-    assert_eq!(all, ["echo one", "echo two", "echo three"]);
+    let prompts = |at: usize| asked(&said["trace"])[at].2.clone();
+    assert_eq!(asked(&said["trace"]).len(), 2);
+    // The harness goes on in a conversation that begins with what was said in the last one.
+    assert_eq!(prompts(0), ["echo one", "echo two"]);
+    assert_eq!(prompts(1), ["echo one", "echo two", "echo three"]);
     let none = home
         .client()
         .call("chat.get", json!({"chat": "none", "trace": true}));

@@ -1155,7 +1155,10 @@ fn req_daemon_019_figures_are_read_of_the_logs_and_priced() {
         one["seq"] = json!(seq + 1);
         runner.tells(&tag, one);
     }
+    // Figures change each second, so that what they never come to is waited for no longer.
+    let over = Instant::now() + Duration::from_secs(30);
     let said = until(&mut client, &sub, |one| {
+        assert!(Instant::now() < over, "the logs are not counted: {one}");
         one["type"] == "figures" && one["spending"].as_array().is_some_and(|one| one.len() == 2)
     });
     let said = said.last().unwrap();
