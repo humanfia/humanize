@@ -389,6 +389,7 @@ impl OpensEnvs for Envs {
                 "nowhere cannot be reached",
             ));
         }
+        assert_ne!(spec, "panics", "its driver is broken");
         if spec == "broken" {
             return Err(Failure::new("InternalError", "its driver went wrong"));
         }

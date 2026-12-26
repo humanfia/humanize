@@ -1,11 +1,12 @@
 //! One epic as a host drives it: its flow run once it has begun, and all it made let go of.
 
+use std::panic::{AssertUnwindSafe, resume_unwind};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
-use futures_util::future::join_all;
+use futures_util::future::{FutureExt as _, join_all};
 use hmz_wire::Fault;
 use hmz_wire::flow::{ErrorKind, FlowRunResult, WorkerCall, method};
 use serde_json::{Map, Value, json};
@@ -413,16 +414,20 @@ impl Running for Flowing {
         // A task of its own: whoever waits may go, and the worker is still ended, and what the
         // calls made still let go of.
         let ran = tokio::spawn(async move {
-            let ran = if self.epic.stopping.is_cancelled() {
-                Ok(Outcome::Stopped)
-            } else {
-                self.runs(told).await
+            let runs = async {
+                if self.epic.stopping.is_cancelled() {
+                    Ok(Outcome::Stopped)
+                } else {
+                    self.runs(told).await
+                }
             };
+            // One that panics lets go of what it was given too.
+            let ran = AssertUnwindSafe(runs).catch_unwind().await;
             if let Some(ready) = &self.epic.launch.admitted.ready {
                 ready.lets_go();
             }
             self.closes_given().await;
-            ran
+            ran.unwrap_or_else(|why| resume_unwind(why))
         });
         let ran = ran.await;
         drop(abandoned);

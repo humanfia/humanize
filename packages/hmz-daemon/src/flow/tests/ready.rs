@@ -118,6 +118,23 @@ async fn an_epic_that_is_stopped_waits_for_no_worker_it_never_used() {
     gone(&bench).await;
 }
 
+/// REQ-DAEMON-014: nor does the worker of one that panics before it took it stay.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_epic_that_panics_keeps_no_worker() {
+    let mut bench = Bench::new(json!({"envs": [env("panics", &[], json!({}))]}));
+    let flow = bench.launch.flow.at.clone();
+    let serves = tokio::spawn(async move { answers().serves(&flow).await });
+    bench.launch.admitted.ready = Some(asked(&bench).await);
+    // Held on to, as a host holds the run it shows.
+    let running = bench.loads().await.unwrap();
+    let why = running.clone().run(bench.told.clone()).await.unwrap_err();
+    assert_eq!(why.kind.as_str(), "InternalError");
+    assert!(why.message.contains("its driver is broken"), "{why}");
+    gone(&bench).await;
+    serves.await.unwrap();
+    until("it is not counted", || bench.workers.gone().is_some()).await;
+}
+
 /// All it printed as its flow was loaded is told, in order, and what it prints after.
 #[tokio::test(flavor = "multi_thread")]
 async fn all_that_is_printed_as_a_flow_is_loaded_is_told() {
