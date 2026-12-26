@@ -273,10 +273,9 @@ MEANT = {
     r".*/said/(python|machine)": "who made it, which is no Python",
     r"/files/.*/manifest\.json/text": "the same, as it is kept",
 }
-HOST = "driver.info of the Python host of the built-in drivers"
 
 
-@case(drives=True, differs=MEANT, due=HOST)
+@case(drives=True, differs=MEANT)
 def bundled(on: Side) -> None:
     name = bundling(on)
     client = on.start()
