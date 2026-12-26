@@ -26,7 +26,7 @@ program is `talker`, or whose package is, where there is one `~/.talker/packaged
 `~/.talker/missing` has something it needs be missing. While there is one `~/.talker/plain` it lists
 neither `/model` nor `/effort`, and while there is one `~/.talker/unread` it cannot say what
 sessions it had. While there is one `~/.talker/down` every turn fails before its conversation is
-named.
+named, and while there is one `~/.talker/deaf` no turn that begins takes a word.
 
 A copy of it under another id keeps its home and what it is told by that id.
 """
@@ -266,6 +266,8 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
 def start(number: object, params: dict[str, Any]) -> dict[str, Any]:
     session = base.sessions[params["session_id"]]
     whose = (params["session_id"], params["turn_id"])
+    if (HOME / "deaf").exists():
+        base.deaf.add(whose)
     try:
         if session["carries"] and (HOME / "missing").exists():
             why = "nothing of it is kept"
