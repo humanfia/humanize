@@ -172,7 +172,10 @@ impl Desk {
         let env = self.env(said)?;
         let top = env.top().await?;
         let paths = paths(said)?;
-        let ran = env.git(&top, script, &paths).await?;
+        let ran = {
+            let _turn = env.changing.lock().await;
+            env.git(&top, script, &paths).await?
+        };
         if ran.status == 0 || ran.status == IN_PART {
             let one = (paths.len() == 1).then(|| paths[0]);
             self.used(&env, by, what, one);

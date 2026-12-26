@@ -653,6 +653,43 @@ async fn a_discard_loses_nothing_in_a_directory_where_a_file_was() {
     }
 }
 
+/// A repository staged where a file was is let be, though somebody unstages it as the discard runs,
+/// upon which git would put the file back in its place.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_discard_and_an_unstage_at_once_come_one_after_the_other() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path();
+    repository(work);
+    put(work, ".gitattributes", "slow filter=slow\n");
+    put(work, "slow", "kept\n");
+    put(work, "vendor", "was\n");
+    git(work, &["add", "-A"]);
+    git(work, &["commit", "-qm", "first"]);
+    git(work, &["config", "filter.slow.smudge", "sleep 1; cat"]);
+    std::fs::remove_file(work.join("vendor")).unwrap();
+    put(work, "vendor/file", "theirs\n");
+    let vendor = work.join("vendor");
+    repository(&vendor);
+    git(&vendor, &["add", "-A"]);
+    git(&vendor, &["commit", "-qm", "theirs"]);
+    git(work, &["add", "vendor"]);
+    put(work, "slow", "lost\n");
+    let (_doing, alice) = going(Machine::at(work)).await;
+    let bob = alice.beside("bob");
+    tokio::join!(
+        alice.asks("env.git.discard", json!({"paths": ["slow", "vendor"]})),
+        async {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let said = json!({"paths": ["vendor"]});
+            bob.asks("env.git.unstage", said).await
+        },
+    );
+    let held = |name: &str| std::fs::read_to_string(work.join(name)).unwrap();
+    assert_eq!(held("slow"), "kept\n");
+    assert_eq!(held("vendor/file"), "theirs\n");
+    assert!(vendor.join(".git/HEAD").exists());
+}
+
 /// What was discarded before git would not go on is told, as it is gone.
 #[tokio::test]
 async fn a_discard_that_ends_early_is_told() {
