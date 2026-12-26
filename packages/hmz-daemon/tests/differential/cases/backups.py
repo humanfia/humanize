@@ -12,21 +12,16 @@ from records import Record, began
 
 from . import case
 from .chat import AGENT, standin
-from .epic import attached
-from .runs import DONE, ONE, SPENT, TWO
+from .epic import attached, rests
+from .runs import DONE, KEPT, ONE, SPENT, TWO, made_by
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from sides import Side
 
-GIT = {
-    r"/calls/\d+/found/.*manifest.json/(python|machine)": "who made it, which is no Python",
-    r"/files/.*/manifest\.json/text": "the same, as it is kept",
-}
-#: How an epic is told of and kept, which the cases of `epic` hold both to.
-EPIC = dict.fromkeys(
-    (r"/told/.*", r"/files/data/hmz/epics/.*"), "the epic, and not its backups"
+GIT = KEPT | made_by(
+    r"/calls/\d+/found/<host>/<root>-project/<stamp \d+>/manifest\.json"
 )
 
 #: A flow that takes a turn in a session, closes it, and ends as it is told to.
@@ -148,7 +143,7 @@ def backed(record: Path) -> list[list[object]]:
     return sorted([one[n] for n in named] for one in said if one["event"] == "backed")
 
 
-@case(drives=True, differs=EPIC)
+@case(drives=True)
 def as_it_runs(on: Side) -> None:
     """An epic goes to each target as its policies say, whether it is done or fails."""
     on.program("claude", standin())
@@ -179,8 +174,22 @@ def as_it_runs(on: Side) -> None:
             assert time.monotonic() < until, went
             time.sleep(0.05)
         on.says("backed", went)
+        rests(client, sub)
     for name, at in held.items():
         on.says(name, git(at, "log", "--format=%s %an", "main").splitlines())
+    # Whether the calls are told of once more as a run ends is a matter of time.
+    on.kept[:] = [one for one in on.kept if one.get("told", {}).get("type") != "calls"]
+    on.stop()
+    for record in (on.data / "hmz/epics").glob("*/*/epic.jsonl"):
+        last(record)
+
+
+def last(record: Path) -> None:
+    """Puts how each backup went after all else: when one is over is a matter of time."""
+    said = record.read_text().splitlines(keepends=True)
+    backed = [one for one in said if json.loads(one)["event"] == "backed"]
+    backed.sort(key=lambda one: json.loads(one)["to"])
+    record.write_text("".join([one for one in said if one not in backed] + backed))
 
 
 @case()

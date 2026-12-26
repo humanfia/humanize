@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import functools
 import itertools
+import os
 import re
 import socket
 import subprocess
@@ -98,6 +99,9 @@ class _Settles:
         runs_on = PYTHON if on.side == "rust" else ORACLE / ".venv/bin/python"
         self._version = _version(runs_on)
         self._own.append((str(REPO), "<repo>"))
+        here = os.uname()
+        machine = f"{here.sysname}-{here.release}-{here.machine}"
+        self._own.append((machine, "<machine>"))
         self._own.sort(key=lambda one: -len(one[0]))
         self._named = [
             *(("agent", one) for one in names),

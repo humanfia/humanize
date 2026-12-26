@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from sides import PATIENCE, REPO
 
-from . import case
+from . import case, puts
 from .chat import AGENT, standin
 from .epic import attached, rests
 
@@ -318,8 +318,17 @@ def cli_killed(on: Side) -> None:
 
 # In Python the driver is the daemon itself, and it is the CLI that is killed.
 APART = {
-    r"/told/0/records(/\d+/text)?": (
-        "REQ-HRNDRV-027: lost, and the next says anew what it cannot hold"
+    r"/told/0/records/\d+/text": (
+        "REQ-HRNDRV-027: the harness is lost with the driver that is killed, and not killed",
+        puts(
+            (
+                (
+                    r"^(\w+) was killed rather than answered "
+                    r"\(the machine it runs on may be out of memory\);"
+                ),
+                r"\1 lost the connection;",
+            )
+        ),
     )
 }
 

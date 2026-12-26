@@ -28,16 +28,20 @@ FAMILIES = {
 }  # fmt: skip
 HELD = ("session.",)
 
-#: What is meant to differ, and what the Rust daemon says there.
-MEANT = {
+#: What is meant to differ in what each case asks, and what the Rust daemon says there.
+_IDEM = {
     r"/calls/\d+/found/[\w.]+/idem: (empty|long)": (
         "REQ-DAEMON-003: an idem key is of 1 to 64 characters",
         r"-32602 [\w.]+ takes idem as 1 to 64 characters\.",
     ),
+}
+_SINCE = {
     r"/calls/\d+/found/epic\.attach/since: (empty|of others)": (
         "REQ-DAEMON-002: a `since` without its epoch and seq is bad params",
         r"-32602 epic\.attach takes since as \{epoch, seq\}\.",
     ),
+}
+_READ = {
     r"/calls/\d+/found/files\.write/data: odd": (
         "REQ-DAEMON-002: bytes that are no base64 are bad params",
         r"-32602 data is not base64\.",
@@ -48,11 +52,17 @@ MEANT = {
     ),
     r"/calls/\d+/found/flows\.check/flow_env: odd": (
         "openrpc.json: a check refuses with what a start does, which reads flow_env first",
-        r"400 -e 'flow_env=no such/': 'no such' is not a driver; .*",
+        (
+            r"400 -e 'flow_env=no such/': 'no such' is not a driver; "
+            "one of apple-container, docker, local, slurm, ssh, swarm"
+        ),
     ),
     r"/calls/\d+/found/paths\.list/env: odd": (
         "openrpc.json: `paths.list` refuses with `NotFound` alone",
-        r"404 -e 'workspace=no such/\\n/~': expected <role>=.*",
+        (
+            r"404 -e 'workspace=no such/\\n/~': expected "
+            r"<role>=<driver>\[@<provider>\]\[/<workdir>\]"
+        ),
     ),
 }
 
@@ -260,16 +270,16 @@ def asks(on: Side, asked: str) -> None:
     on.says("refused", everything)
 
 
-@case(drives=True, differs=MEANT)
+@case(drives=True, differs=_IDEM | _SINCE)
 def of_talk(on: Side) -> None:
     asks(on, "talk")
 
 
-@case(drives=True, differs=MEANT)
+@case(drives=True, differs=_IDEM)
 def of_places(on: Side) -> None:
     asks(on, "places")
 
 
-@case(drives=True, differs=MEANT)
+@case(drives=True, differs=_IDEM | _READ)
 def of_the_rest(on: Side) -> None:
     asks(on, "rest")
