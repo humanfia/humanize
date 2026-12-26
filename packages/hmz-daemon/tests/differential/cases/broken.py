@@ -16,6 +16,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
+from shutting import small
 from sides import PATIENCE, Elsewhere
 
 from . import UNREAD, case
@@ -574,10 +575,6 @@ def read_only(on: Side) -> None:
     tidies(on)
 
 
-#: How large a disk may be that is filled here: one made for it, and no other.
-_SMALL = 1 << 30
-
-
 @case(drives=True, differs=UNREAD)
 def full(on: Side) -> None:
     """A disk that fills while a flowverse, a flow or a driver is brought to it.
@@ -585,9 +582,7 @@ def full(on: Side) -> None:
     Asked of one side after the other, as they would fill one disk for each other: recorded, and
     that against Rust.
     """
-    disk = os.statvfs(on.root)
-    if disk.f_blocks * disk.f_frsize > _SMALL:
-        raise Elsewhere("the homes are on no small disk of their own")
+    small(on)
     there, url = theirs(on)
     held, one = on.root / "srv/flows", on.root / "one"
     package(one, "env", "one", 'dependencies = ["some"]')
