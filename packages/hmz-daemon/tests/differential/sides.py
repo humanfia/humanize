@@ -283,6 +283,12 @@ class Side:
                     }  # fmt: skip
                 else:
                     sub["records"].append(message)
+        for sub in subs.values():
+            # Python goes on saying a conversation open for as long as no garbage is collected.
+            held = sub["stands"].get("sessions")
+            ends = any(one.get("type") == "ended" for one in sub["records"])
+            if self.side == "python" and held is not None and ends:
+                held["open"] = []
         files = {
             f"{base.name}/{at.relative_to(base)}": self._read(at)
             for base in (self.config, self.data)

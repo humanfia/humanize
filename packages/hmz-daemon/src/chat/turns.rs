@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use super::changing::KEPT_NOUS;
 use super::shifting::runs_at;
 use super::talk::{Chat, State};
+use super::telling::{Telling, fails};
 use super::titling::{self, Untitled};
 use super::{ASSISTANT, Kind, canonical, preferred, remember, resolve, runs, shell};
 use crate::epic::{Had, SESSIONS, read_chat, where_kept};
@@ -140,7 +141,7 @@ impl Chat {
             carry_on: kept,
             sessions: record.path().join(SESSIONS),
             memory: None,
-            watch: told,
+            watch: Arc::new(Telling(told)),
             record,
         };
         let session = driver.open(opening).await?;
@@ -432,7 +433,13 @@ impl Chat {
                     carrying = false;
                     continue;
                 }
-                Err(why) => format!("That turn could not be taken: {why}"),
+                Err(why) => {
+                    let told = lock(&self.state).told.clone();
+                    if let Some(told) = told {
+                        fails(&told, &session, &why.message);
+                    }
+                    format!("That turn could not be taken: {why}")
+                }
             };
             (opening, carrying) = (false, false);
             let answered = ahead(&std::mem::take(&mut unkept), &answered);

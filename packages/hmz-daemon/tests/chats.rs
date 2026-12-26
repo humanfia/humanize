@@ -1031,6 +1031,49 @@ fn req_daemon_001_a_move_that_cannot_be_says_where_the_chat_is() {
     }
 }
 
+/// REQ-DAEMON-016: an assistant is not put where the runtime says its machines cannot fence, held
+/// there to anything: refused before that machine is brought up, and nothing is kept of the chat.
+#[test]
+fn req_daemon_016_a_machine_that_cannot_fence_holds_no_permission() {
+    let home = Home::set("[chat]\ntitles = false\n[runtimes.double.a]\nunfenced = true\n");
+    let from = common::double("env");
+    let installed = json!({ "source": from });
+    home.client().does("envdrivers.install", installed);
+    let there = home.env.workspace.join("there");
+    std::fs::create_dir(&there).unwrap();
+    let env = format!("double@a{}", there.display());
+    let why = "double@a: talker cannot be held to its permission there: that runtime says its \
+               machines cannot fence";
+    let given = |permission: &str| {
+        json!({
+            "workspace": home.workspace(), "agent": "talker/m:high", "task": "echo one",
+            "env": env, "permission": permission,
+        })
+    };
+    let heard = home.env.data.join("hmz/envdrivers/double/heard.jsonl");
+    let opened = || {
+        let heard = std::fs::read_to_string(&heard).unwrap();
+        heard.contains("env.open")
+    };
+    for permission in ["read-only", "workspace-write"] {
+        let said = home.client().call("chat.start", given(permission));
+        assert_eq!(refused(&said), (400, why.to_owned()));
+    }
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    let moved = chat.calls("chat.move", json!({ "env": env }));
+    let stays = format!("The chat stays where it was: {why}");
+    assert_eq!(refused(&moved), (409, stays));
+    assert!(!opened());
+    let kept = home.client().does("chat.list", json!({}));
+    assert_eq!(kept["total"], json!(1), "{kept}");
+
+    // Held to nothing, it needs nothing of that machine.
+    let mut chat = Chat::with(&home, given("danger-full-access"));
+    assert_eq!(chat.between(), "one");
+    assert!(opened());
+}
+
 /// REQ-DAEMON-001: an account nobody saved is no account to carry a chat on as.
 #[test]
 fn req_daemon_001_an_account_nobody_saved_is_refused() {

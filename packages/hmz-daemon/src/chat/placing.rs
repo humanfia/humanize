@@ -42,7 +42,17 @@ impl Place {
     pub fn rooted(&self, places: &Places) -> bool {
         let own = discover_plugins(places, Kind::Env).remove(&self.0.driver);
         let own = own.is_some_and(|one| one.origin == "builtin");
-        !own || self.0.workdir == "~" || self.0.workdir.trim_matches('/').is_empty()
+        !own || rooted(&self.0.workdir)
+    }
+
+    /// Its directory, as it was said.
+    pub fn workdir(&self) -> &str {
+        &self.0.workdir
+    }
+
+    /// The machine it is on, without where on it.
+    pub fn runtime(&self) -> String {
+        runtime(&self.0.driver, &self.0.provider)
     }
 
     /// Reads one, refused in the words `-e` refuses it with.
@@ -65,6 +75,27 @@ impl Place {
     }
 }
 
+/// Whether a directory of another machine is `/`, or may be: `~` is the home of who signs in there.
+pub fn rooted(workdir: &str) -> bool {
+    let mut at = Vec::new();
+    for one in Path::new(workdir).components() {
+        match one {
+            Component::Normal(name) => at.push(name),
+            Component::ParentDir => drop(at.pop()),
+            _ => {}
+        }
+    }
+    at.is_empty() || (at.len() == 1 && at[0] == "~")
+}
+
+/// A machine, as `-e` spells one.
+pub fn runtime(driver: &str, provider: &str) -> String {
+    match provider {
+        "" => driver.to_owned(),
+        provider => format!("{driver}@{provider}"),
+    }
+}
+
 /// Reads an environment a client names, spelled again as `-e` writes it.
 pub fn env_spec(places: &Places, said: Option<&Value>) -> Result<String, String> {
     let said = said.and_then(Value::as_str).map_or("", str::trim);
@@ -80,4 +111,21 @@ pub fn absolute(at: &Path) -> PathBuf {
     at.components()
         .filter(|one| *one != Component::CurDir)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_directory_that_may_be_the_root_is_told() {
+        for at in ["/", "//", "/.", "/a/..", "~", "~/.", "/../"] {
+            assert!(rooted(at), "{at}");
+        }
+        for at in ["/a", "~/a", "~nobody", "/a/../b"] {
+            assert!(!rooted(at), "{at}");
+        }
+        let said = [runtime("ssh", "lab"), runtime("double", "")];
+        assert_eq!(said, ["ssh@lab", "double"]);
+    }
 }
