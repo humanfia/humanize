@@ -1,8 +1,9 @@
 //! What a permission holds of a harness on another machine, where nothing there may fence it.
 
+use std::collections::HashMap;
 use std::path::{Component, Path};
 
-use hmz_wire::harness::{ErrorKind, Permission, Placement, Preset};
+use hmz_wire::harness::{Access, ErrorKind, Permission, Placement, Preset};
 
 use crate::seam::Failure;
 
@@ -22,13 +23,18 @@ pub fn rooted(workdir: &str) -> bool {
 /// Whether a permission holds something of what works at a directory of another machine, None
 /// being one made there later, which is never `/`.
 pub fn holds(permission: &Permission, workdir: Option<&str>) -> bool {
-    let held = match permission.preset {
-        Preset::DangerFullAccess => false,
+    let everywhere = match permission.preset {
+        Preset::DangerFullAccess => Access::Write,
         // It writes where it works, which at `/` is everywhere.
-        Preset::WorkspaceWrite => !workdir.is_some_and(rooted),
-        Preset::ReadOnly => true,
+        Preset::WorkspaceWrite if workdir.is_some_and(rooted) => Access::Write,
+        Preset::WorkspaceWrite | Preset::ReadOnly => Access::Read,
     };
-    held || !permission.network
+    // Of two rules for one path the later decides, and of two paths the deeper one for what is
+    // below it. A path spelled in two ways is taken for two, which can only hold more.
+    let mut rules = HashMap::from([("/", everywhere)]);
+    let granular = permission.granular.iter().flatten();
+    rules.extend(granular.map(|one| (one.path.as_str(), one.access)));
+    !permission.network || rules.values().any(|one| *one != Access::Write)
 }
 
 /// A machine, as `-e` spells one.
@@ -60,6 +66,8 @@ pub(super) fn held(harness: &str, permission: &Permission, at: &Placement) -> Re
 
 #[cfg(test)]
 mod tests {
+    use hmz_wire::harness::Grant;
+
     use super::*;
 
     #[test]
@@ -72,5 +80,50 @@ mod tests {
         }
         let said = [runtime("ssh", "lab"), runtime("double", "")];
         assert_eq!(said, ["ssh@lab", "double"]);
+    }
+
+    #[test]
+    fn a_rule_that_grants_less_than_writing_holds_something() {
+        use Access::{None as Never, Read, Write};
+        let (free, own, read) = (
+            Preset::DangerFullAccess,
+            Preset::WorkspaceWrite,
+            Preset::ReadOnly,
+        );
+        let table: [(Preset, &str, &[(&str, Access)], bool); 14] = [
+            (free, "/a", &[], false),
+            (free, "/a", &[("~/.ssh", Never)], true),
+            (free, "/a", &[("/etc", Read)], true),
+            (free, "/a", &[("/etc", Write)], false),
+            (free, "/a", &[("/", Read)], true),
+            (free, "/a", &[("/", Read), ("/", Write)], false),
+            // The deeper path decides, whatever comes after it.
+            (free, "/a", &[("/etc", Never), ("/", Write)], true),
+            (free, "/a", &[("/etc", Never), ("/etc", Write)], false),
+            (own, "/a", &[], true),
+            (own, "/", &[], false),
+            (own, "/", &[("~/.ssh", Never)], true),
+            (own, "/", &[(".", Read)], true),
+            (read, "/", &[], true),
+            (read, "/a", &[("/", Write)], false),
+        ];
+        for (preset, workdir, rules, held) in table {
+            let rules = rules.iter().map(|(path, access)| Grant {
+                path: (*path).to_owned(),
+                access: *access,
+            });
+            let mut permission = Permission {
+                preset,
+                network: true,
+                granular: Some(rules.collect()),
+            };
+            assert_eq!(
+                holds(&permission, Some(workdir)),
+                held,
+                "{workdir}: {permission:?}"
+            );
+            permission.network = false;
+            assert!(holds(&permission, Some(workdir)));
+        }
     }
 }
