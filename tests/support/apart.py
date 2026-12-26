@@ -117,15 +117,27 @@ class Apart:
         return [cast("tuple[int, str, str]", tuple(json.loads(one))) for one in lines]
 
 
+@dataclass(frozen=True)
+class Held:
+    """A socket that leads off a machine: which program holds it, how it was run, and where to."""
+
+    program: str
+    command: str
+    #: Its two ends, each an address and a port.
+    here: str
+    to: str
+
+
 class Watch:
     """The sockets of a machine that lead off it, and the programs that hold them, as they come."""
 
-    def __init__(self, machine: Apart) -> None:
+    def __init__(self, machine: Apart, asked: Path) -> None:
         self._machine = machine
+        self._asked = asked
         self._over = threading.Event()
         self._thread = threading.Thread(target=self._looks, daemon=True)
-        #: The name of the program holding each, by the socket's own number.
-        self.held: dict[str, str] = {}
+        #: Each, by the socket's own number.
+        self.held: dict[str, Held] = {}
 
     def __enter__(self) -> Self:
         self._thread.start()
@@ -135,14 +147,25 @@ class Watch:
         self._over.set()
         self._thread.join()
 
+    def told(self) -> str:
+        """All that were found, a line for each, and what each asked the proxy for."""
+        asked = dict(one.split(" ", 1) for one in _reads(self._asked).splitlines())
+        return "\n".join(
+            f"{one.program} to {one.to}, asking {asked.get(one.here, 'no proxy')}: "
+            f"{one.command}"
+            for one in self.held.values()
+        )
+
     def _looks(self) -> None:
         while not self._over.wait(0.01):
-            new = self._leading() - self.held.keys()
+            leading = self._leading()
+            new = {one: at for one, at in leading.items() if one not in self.held}
             if new:
                 self.held.update(self._holders(new))
 
-    def _leading(self) -> set[str]:
-        found: set[str] = set()
+    def _leading(self) -> dict[str, tuple[str, str]]:
+        """The two ends of each, by the socket's own number."""
+        found: dict[str, tuple[str, str]] = {}
         at = Path(f"/proc/{self._machine.holder.pid}/net")
         for kind in ("tcp", "tcp6", "udp", "udp6"):
             for line in _reads(at / kind).splitlines()[1:]:
@@ -150,18 +173,23 @@ class Watch:
                 here, there = (_address(one.partition(":")[0]) for one in parts[1:3])
                 # One of no address yet is bound to every one, and is none that only listens here.
                 if parts[9] != "0" and not (near(here) or near(there)):
-                    found.add(parts[9])
+                    ports = (int(one.partition(":")[2], 16) for one in parts[1:3])
+                    ends = zip((here, there), ports, strict=True)
+                    own, other = (f"{at}:{port}" for at, port in ends)
+                    found[parts[9]] = own, f"{kind} {other}"
         return found
 
     @staticmethod
-    def _holders(sockets: set[str]) -> dict[str, str]:
-        found: dict[str, str] = {}
+    def _holders(sockets: dict[str, tuple[str, str]]) -> dict[str, Held]:
+        found: dict[str, Held] = {}
         for one in Path("/proc").glob("[0-9]*"):
             with contextlib.suppress(OSError):
                 for held in (one / "fd").iterdir():
                     said = held.readlink().name
                     if said[8:-1] in sockets and said.startswith("socket:["):
-                        found[said[8:-1]] = (one / "exe").readlink().name
+                        run = _reads(one / "cmdline").replace("\0", " ").strip()
+                        program = (one / "exe").readlink().name
+                        found[said[8:-1]] = Held(program, run, *sockets[said[8:-1]])
         return found
 
 
@@ -169,7 +197,11 @@ class Between:
     """The two machines, and what runs on them until they are left."""
 
     def __init__(self, at: Path, run: Path) -> None:
+        from tests.support.homes import quieted
+
         self._started: list[subprocess.Popen[bytes]] = []
+        #: What was asked of the proxy: who by, an address and a port, and its first line.
+        self.asked = at / "asked"
         alone = ["unshare", "--user", "--map-root-user", "--net", "sleep", "infinity"]
         self.first = Apart(at / "first", self._starts(alone))
         self._waits(self.first)
@@ -209,10 +241,9 @@ class Between:
                 "HMZ_TEST_REACHED": str(at / f"{name}.reached"),
             }
             (run / name[0]).mkdir(mode=0o700)
-            settings = machine.home / "config" / "hmz" / "settings.toml"
-            settings.parent.mkdir(parents=True)
-            # Which a terminal interface would ask of whoever has not said.
-            settings.write_text("enable_sentry = false\n")
+            # A daemon looks for a newer release and newer flows as it starts, which it may, and
+            # which would lead off the machine beside the route.
+            quieted(machine.home)
         _certified(at)
         meets = [sys.executable, "-P", __file__, str(at)]
         self.runs(self.first, *meets)
@@ -389,13 +420,15 @@ def _meets(at: Path) -> None:
     ports: list[int] = []
     threading.Thread(target=_tracks, args=(ports, at), daemon=True).start()
 
-    def carries(asks: socket.socket) -> None:
+    def carries(asks: socket.socket, by: str) -> None:
         with asks, contextlib.suppress(OSError):
             head = b""
             while not head.endswith(b"\r\n\r\n"):
                 if not (more := asks.recv(1)):
                     return
                 head += more
+            with (at / "asked").open("a") as asked:
+                asked.write(f"{by} {head.splitlines()[0].decode()}\n")
             if not head.startswith(f"CONNECT {TRACKER}:443 ".encode()):
                 asks.sendall(b"HTTP/1.1 502 There is nobody\r\n\r\n")
                 return
@@ -407,8 +440,9 @@ def _meets(at: Path) -> None:
 
     with socket.create_server((FIRST, _PROXY)) as listens:
         while True:
-            asks, _ = listens.accept()
-            threading.Thread(target=carries, args=(asks,), daemon=True).start()
+            asks, by = listens.accept()
+            told = (asks, f"{by[0]}:{by[1]}")
+            threading.Thread(target=carries, args=told, daemon=True).start()
 
 
 if __name__ == "__main__":
