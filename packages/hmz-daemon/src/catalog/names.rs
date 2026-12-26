@@ -49,7 +49,7 @@ pub fn plain(url: &str) -> String {
 
 /// A path as a person writes one: `~/x` under the home directory.
 pub fn tilded(at: &Path) -> String {
-    let home = std::env::home_dir().filter(|home| home.is_absolute());
+    let home = crate::places::home().filter(|home| home.is_absolute());
     match home.as_deref().and_then(|home| at.strip_prefix(home).ok()) {
         Some(rest) if !rest.as_os_str().is_empty() => format!("~/{}", rest.display()),
         _ => at.display().to_string(),

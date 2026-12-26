@@ -23,7 +23,7 @@ pub fn platform() -> String {
 ///
 /// Asking the Python package may take as long as starting an interpreter.
 pub fn find(settings: &Value) -> Result<PathBuf, String> {
-    let home = env::var_os("HOME").map(PathBuf::from);
+    let home = crate::places::home();
     let own = env::current_exe().ok();
     let nearest = named(settings, home.as_deref()).or_else(|| beside(own.as_deref()?.parent()?));
     let found = nearest.or_else(packaged).or_else(|| {

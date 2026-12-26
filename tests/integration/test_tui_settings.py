@@ -3,24 +3,28 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import sys
+import threading
 import tomllib
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from textual.widgets import OptionList
+from textual.widgets import Button, OptionList
 
 from hmz.sdk.client import Client
 from hmz.tui import Humanize
 from hmz.tui._internal.model.machines import Runtime
 from hmz.tui._internal.places import config
 from hmz.tui.dropdown import Dropdown
+from hmz.tui.pick import machines
 from hmz.tui.pick.agents import Agent, Catalogue, Clis
 from hmz.tui.pick.envdrivers import EnvDrivers, Installing
 from hmz.tui.pick.runtimes import Hosts, Runtiming
 from hmz.tui.settings import PAGES, Adjusts
 from tests.support.doubles_tui import (
     MODEL,
+    PATIENCE,
     RUNS,
     SIZE,
     leaves,
@@ -36,6 +40,7 @@ from tests.support.doubles_tui import (
     trail,
     typed,
     until,
+    worked,
 )
 from tests.support.records import Epic
 
@@ -601,6 +606,37 @@ async def test_a_driver_nobody_wrote_a_form_for_gets_one_from_its_schema(
     }
 
 
+async def test_the_runtimes_page_moves_no_button_once_the_drivers_are_read(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said = threading.Event()
+    read = inspect.getattr_static(machines, "_drivers_of")
+
+    def held(daemon: str) -> dict[str, dict[str, Any]]:
+        assert said.wait(PATIENCE), "the drivers were never let be read"
+        return read(daemon)
+
+    monkeypatch.setattr(machines, "_drivers_of", held)
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        try:
+            page = await into_settings(pilot, "runtimes")
+            aimed = page.query_one("#act-drivers", Button).region
+            assert aimed.width
+            # Nothing is known to discover yet, so there is nothing to import from.
+            unable = [str(one.id) for one in page.query(Button) if one.disabled]
+        finally:
+            said.set()
+        await worked(pilot, "drivers")
+        await pilot.pause()
+
+        # Where Env drivers stood as the pointer was brought to it is where it is pressed.
+        await pilot.click(offset=(aimed.x + aimed.width // 2, aimed.y))
+        await on(pilot, EnvDrivers)
+        assert unable == ["act-imports"]
+        assert not page.query_one("#act-imports", Button).disabled
+
+
 async def test_an_env_driver_is_installed_and_removed_from_its_page(
     workspace: Path, tmp_path: Path
 ) -> None:
@@ -615,16 +651,6 @@ async def test_an_env_driver_is_installed_and_removed_from_its_page(
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await into_settings(pilot, "runtimes")
-
-        # Import joins the actions once the drivers have said which discover, moving
-        # the ones after it: a click before then can land on it instead. It is there before it is
-        # laid out, and only then are they where they stay.
-        def moved() -> bool:
-            imports = app.screen.query("#act-imports")
-            after = app.screen.query_one("#act-drivers").region.x
-            return bool(imports) and 0 < imports.first().region.right <= after
-
-        await until(pilot, moved, "Import")
         await pilot.click("#act-drivers")
         await on(pilot, EnvDrivers)
         await shows(pilot, "Env drivers", "docker", "builtin · Docker ·")

@@ -305,6 +305,23 @@ fn req_daemon_031_a_question_of_a_chat_is_answered() {
     assert_eq!(chat.hears("result")["text"], json!("answered blue"));
 }
 
+/// REQ-DAEMON-031: what the assistant asked goes with the turn it asked in: once that is stopped
+/// nobody is left to answer, and the next line said starts a turn.
+#[test]
+fn req_daemon_031_a_question_goes_with_its_turn() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "ask Which?|red|blue");
+    let asked = chat.until("question", |one| one["type"] == "asked");
+    let given = chat.slot();
+    chat.client.does("chat.stop", given);
+    let back = chat.until("question taken back", |one| one["type"] == "withdrawn");
+    assert_eq!(back["question"], asked["question"], "{back}");
+    assert_eq!(back["why"], json!("over"), "{back}");
+    chat.between();
+    chat.say("echo on with it");
+    assert_eq!(chat.hears("result")["text"], json!("on with it"));
+}
+
 /// REQ-DAEMON-032: a line said during a turn is given to it where its harness takes lines, and a
 /// turn stopped leaves the chat between turns.
 #[test]
