@@ -877,9 +877,9 @@
        ],
        "driver": "local",
        "facts": {
-        "cpu": 16,
-        "gpu_count": 0,
-        "gpu_memory": 0,
+        "cpu": "<int>",
+        "gpu_count": "<int>",
+        "gpu_memory": "<int>",
         "memory": "<int>"
        },
        "id": "7:local@<root>/project",

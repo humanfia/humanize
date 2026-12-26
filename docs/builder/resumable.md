@@ -181,42 +181,61 @@ See [The Python SDK](sdk.md).
 
 ## Test a resumable flow
 
-Pass a `journal` path and `resume` to `run_fake`. Run the flow once so it fails partway through, then run it again with `resume=True` on the same journal.
+Move the rounds out of the flow, into a function that takes the agent and the state:
 
 ```python
-# test_in_rounds.py
-from pathlib import Path
+async def rounds_on(task: str, coder: Agent, state: MutableMapping[str, Any], rounds: int) -> int:
+    """Works on the task in rounds, from the one after the last that the state has."""
+    done = state["done"] if "done" in state else 0
+    session = state["session"] if "session" in state else await coder.spawn()
+    for n in range(done + 1, rounds + 1):
+        prompt = f"{task}\n\nThis is round {n} of {rounds}."
+        await coder.run(prompt, session=session)
+        state["session"] = session  # the conversation as it stands now
+        state["done"] = n  # on disk before this line returns
+    return rounds
+```
+
+It needs `from collections.abc import MutableMapping` and `from typing import Any`, and the flow is then `return await rounds_on(task, agents["coder"], ctx.state, params.rounds)`. A dict stands in for the state: run the function so that it fails partway through, then call it again with the same dict.
+
+```python
+# tests/test_in_rounds.py
+import asyncio
 
 import pytest
 
-from hmz.sdk import fakes
+from hmz.flows import HarnessError
+from in_rounds import rounds_on
 
 
-async def test_in_rounds_picks_up_at_round_three(tmp_path: Path) -> None:
-    asked: list[str] = []
+class Coder:
+    """Stands in for the agent: its third turn fails."""
 
-    def coder(prompt: str, **_: object) -> str:
-        asked.append(prompt.splitlines()[-1])
-        if len(asked) == 3:
-            raise RuntimeError("killed")  # the first run dies in round 3
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    async def spawn(self) -> object:
+        return object()
+
+    async def run(self, prompt: str, *, session: object) -> str:
+        self.asked.append(prompt.splitlines()[-1])
+        if len(self.asked) == 3:
+            raise HarnessError("killed")
         return "ok"
 
-    async def run(*, resume: bool) -> int:
-        return await fakes.run_fake(
-            "./.hmz/flows/in_rounds",
-            "add a coupon",
-            agents={"coder": coder},
-            journal=tmp_path / "resume.jsonl",
-            resume=resume,
-        )
 
-    with pytest.raises(RuntimeError):
-        await run(resume=False)
-    assert await run(resume=True) == 4
-    assert asked[3:] == ["This is round 3 of 4.", "This is round 4 of 4."]
+def test_in_rounds_picks_up_at_round_three() -> None:
+    coder, state = Coder(), {}
+
+    with pytest.raises(HarnessError):
+        asyncio.run(rounds_on("add a coupon", coder, state, 4))
+    assert state["done"] == 2
+
+    assert asyncio.run(rounds_on("add a coupon", coder, state, 4)) == 4
+    assert coder.asked[3:] == ["This is round 3 of 4.", "This is round 4 of 4."]
 ```
 
-An `async def` test needs pytest-asyncio with `asyncio_mode = "auto"`. See [Test a flow](testing.md).
+A dict takes any value, and gives back what was put in it. `ctx.state` takes only what [can be saved](#make-a-flow-resumable), and a session it gives back is a new one: to test those, run the whole flow with a small budget, then again with `resume=True`. See [Test a flow](testing.md).
 
 ## Good to know
 
