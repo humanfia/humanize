@@ -19,6 +19,8 @@ use serde_json::{Value, json};
 use common::{DaemonGuard, IsolatedEnv, RpcClient, double, flows};
 
 const DIED: &str = "the runner running this died\n";
+/// What a driver prints once its runner is gone.
+const LAST: &str = "the last word of a driver\n";
 
 struct Home {
     daemon: Option<DaemonGuard>,
@@ -176,6 +178,8 @@ fn req_daemon_026_what_a_killed_runner_held_has_failed() {
     let at = epic.path().to_owned();
     drop(epic);
 
+    let lingers = home.places().data.join("harnessdrivers/double/lingers");
+    std::fs::write(&lingers, LAST).unwrap();
     kills(pid);
     let gone = json!({"type": "gone", "why": "the host went away"});
     assert_eq!(told(&mut client, "gone"), gone);
@@ -184,11 +188,15 @@ fn req_daemon_026_what_a_killed_runner_held_has_failed() {
     assert_eq!(epic::read_chat(&chat).unwrap().unwrap().how, "failed");
     let log = std::fs::read_to_string(at.join("host.log")).unwrap();
     assert_eq!(log, DIED);
-    let log = std::fs::read_to_string(chat.join("host.log")).unwrap();
-    assert!(
-        log.ends_with(DIED) && log.matches(DIED).count() == 1,
-        "{log}"
-    );
+    // Its driver outlives it, and what that prints is kept beside the chat still, after the line.
+    std::fs::remove_file(lingers).unwrap();
+    let mut log = String::new();
+    waits("its driver's last word", || {
+        log = std::fs::read_to_string(chat.join("host.log")).unwrap();
+        log.contains(LAST)
+    });
+    let said: Vec<_> = log.split(DIED).collect();
+    assert!(said.len() == 2 && said[1].contains(LAST), "{log}");
     assert_eq!(ends(&at.join(epic::JOURNAL)), 1);
     assert_eq!(ends(&chat.join(epic::CHATTED)), 1);
 }
