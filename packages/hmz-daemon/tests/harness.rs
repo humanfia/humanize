@@ -3,11 +3,15 @@
 
 mod common;
 
+use std::path::Path;
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use common::drivers::Driver;
+use common::flows::{leaves, tasked};
+use common::pythons::script;
 use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
 
 /// One chat with the double, in a home of its own.
@@ -24,11 +28,20 @@ struct Chat {
 }
 
 fn home() -> (IsolatedEnv, DaemonGuard, RpcClient) {
-    let env = IsolatedEnv::new();
+    home_of(IsolatedEnv::new(), |_| {})
+}
+
+/// A home as `sets` has its daemon started.
+fn home_of(
+    env: IsolatedEnv,
+    sets: impl FnOnce(&mut Command),
+) -> (IsolatedEnv, DaemonGuard, RpcClient) {
     // A conversation of its own titles a chat, whose turn would be among those heard.
     std::fs::create_dir_all(env.settings_toml().parent().unwrap()).unwrap();
     std::fs::write(env.settings_toml(), "[chat]\ntitles = false\n").unwrap();
-    let daemon = env.spawn_foreground();
+    let mut command = env.cmd();
+    sets(&mut command);
+    let daemon = env.spawns(command);
     let mut client = RpcClient::connect(&env.sock());
     assert!(client.hello().get("result").is_some());
     let source = json!({"source": double("harness")});
@@ -311,4 +324,111 @@ fn req_daemon_043_a_turn_whose_driver_dies_goes_on_elsewhere() {
     chat.between();
     // It lost its driver twice before that.
     assert_eq!(chat.heard("turn.start").len(), 2);
+}
+
+/// Why what the driver `needs` depends on cannot be installed.
+const UNINSTALLED: &str = "the harness driver needs cannot be loaded: uv could not install what \
+                           needs depends on: there is no toy";
+
+/// A home with the double, and with `needs`, a driver of format 0 whose dependencies cannot be
+/// installed. The Python that would host it is a double too, which answers every call that has to
+/// install them first with that.
+fn uninstallable() -> (IsolatedEnv, DaemonGuard, RpcClient) {
+    let env = IsolatedEnv::new();
+    let root = env.tmp.path().canonicalize().unwrap();
+    let own = |name: &str| root.join("own").join(name);
+    let said = json!({
+        "hmz.flows": own("flows"), "hmz.drivers": own("drivers"),
+        "hmz.harnessdrivers": own("harnessdrivers"), "hmz.envdrivers": own("envdrivers"),
+        "version": "3.12.7", "implementation": "cpython", "platform": "linux-x86_64",
+    });
+    let asked = root.join("answers.json");
+    std::fs::write(&asked, said.to_string()).unwrap();
+    let host = double("driver").join("driver.py");
+    let text = format!(
+        "case \"$1\" in\n-*Pc) cat '{}' ;;\n*) exec python3 '{}' ;;\nesac",
+        asked.display(),
+        host.display()
+    );
+    let python = root.join("python");
+    script(&python, &text);
+
+    let at = env.data.join("hmz/harnessdrivers/needs");
+    std::fs::create_dir_all(&at).unwrap();
+    let manifest = "format = \"0\"\ntype = \"harness-driver\"\nid = \"needs\"\nname = \"Needs\"\n\
+                    dependencies = [\"toy\"]\ndriver.object = \"the_driver:Driver\"\n";
+    std::fs::write(at.join("hmz.toml"), manifest).unwrap();
+    let refuses = json!({ "refuse": ["HarnessUnrecoverable", UNINSTALLED] });
+    let says: serde_json::Map<_, _> = INSTALLING
+        .iter()
+        .map(|one| ((*one).to_owned(), refuses.clone()))
+        .collect();
+    std::fs::write(at.join("says.json"), Value::from(says).to_string()).unwrap();
+    home_of(env, |command| {
+        command.env("HMZ_PYTHON", &python);
+    })
+}
+
+/// What a driver installs what it depends on for, where that is not there yet.
+const INSTALLING: [&str; 4] = [
+    "driver.prepare",
+    "driver.info",
+    "agent.check",
+    "session.open",
+];
+
+/// How often `needs` tried to install what it depends on.
+fn installs(data: &Path) -> usize {
+    let heard = std::fs::read_to_string(data.join("hmz/harnessdrivers/needs/heard"));
+    let heard = heard.unwrap_or_default();
+    let tries = heard.lines().filter_map(|one| one.split_once(' '));
+    tries.filter(|one| INSTALLING.contains(&one.1)).count()
+}
+
+/// REQ-DAEMON-016, REQ-DAEMON-012: what a harness driver depends on is tried to be installed once
+/// for each agent made: a start refused for it is refused as the first try fails.
+#[test]
+fn req_daemon_016_an_install_that_fails_is_tried_once() {
+    let (env, _daemon, mut client) = uninstallable();
+    let sub = json!({"workspace": env.workspace, "slot": ""});
+    let sub = client.does("epic.attach", sub)["sub"].clone();
+    let mut start = tasked(&env, &sub, "return");
+    start["agents"] = json!({"worker": "needs/m"});
+    let said = client.call("epic.start", start);
+    let why = said["error"]["message"].as_str().unwrap_or_default();
+    assert!(why.contains(UNINSTALLED), "{said}");
+    assert_eq!(installs(&env.data), 1);
+
+    let given = json!({"workspace": env.workspace, "agent": "needs/m", "task": "echo a"});
+    let said = client.call("chat.start", given);
+    let why = said["error"]["message"].as_str().unwrap_or_default();
+    assert_eq!(why, format!("needs/m: {UNINSTALLED}"), "{said}");
+    assert_eq!(installs(&env.data), 2);
+    // The host the chat was to have goes on without it.
+    for one in client.does("hosts.list", json!({}))["held"]
+        .as_array()
+        .unwrap()
+    {
+        let slot = json!({"workspace": env.workspace, "slot": one["slot"]});
+        client.does("hosts.stop", slot);
+    }
+    leaves(&env, &mut client);
+}
+
+/// REQ-DAEMON-043, REQ-DAEMON-016: a turn that comes to a harness whose dependencies cannot be
+/// installed tries it once and goes on past it.
+#[test]
+fn req_daemon_043_a_turn_goes_past_an_install_that_fails_once() {
+    let (env, daemon, client) = uninstallable();
+    let behind =
+        "[chat]\ntitles = false\n[nous.\"double/m:high\"]\nthen = [\"needs/m\", \"double/n\"]\n";
+    std::fs::write(env.settings_toml(), behind).unwrap();
+    let mut chat = Chat::started((env, daemon, client), "echo hello");
+    assert_eq!(chat.hears("result"), "hello");
+    chat.between();
+    let had = installs(&chat.env.data);
+    let fails = json!({"fail": "HarnessRefused", "why": "no", "data": {"fault": "refused"}});
+    chat.say(&format!("do {}", json!([[fails], [{"answer": "there"}]])));
+    assert_eq!(chat.hears("result"), "there");
+    assert_eq!(installs(&chat.env.data) - had, 1);
 }

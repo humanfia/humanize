@@ -8,12 +8,14 @@ use anyhow::Context as _;
 use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
+use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
 use k256::schnorr::{Signature, SigningKey, VerifyingKey};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::sync::broadcast;
 use tokio::task::JoinSet;
+use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::p2p::dialing::{dialed, dialed_at_last};
@@ -35,6 +37,9 @@ pub const KIND: u64 = 29333;
 
 /// How long until what may have been lost is said again, and until a relay that went is dialed.
 const AGAIN_AFTER: Duration = Duration::from_secs(5);
+/// How often a relay that is listened to is asked whether it is there, which it has as long to
+/// answer: a connection that died without a word says nothing of it, here or ever.
+const PINGS: Duration = Duration::from_secs(20);
 /// How many answers stand.
 const STANDING: usize = 16;
 
@@ -192,10 +197,14 @@ async fn serve_relay(
                 sent = socket.send(Message::text(event)).await;
             }
         }
+        let mut pings = tokio::time::interval_at(Instant::now() + PINGS, PINGS);
+        let mut is_asked = false;
         while sent.is_ok() {
             tokio::select! {
                 frame = socket.next() => {
                     let Some(Ok(frame)) = frame else { break };
+                    // Whatever it says, it is there.
+                    is_asked = false;
                     let Some((event_id, blob)) = told(frame, &pubkey) else {
                         continue;
                     };
@@ -208,6 +217,13 @@ async fn serve_relay(
                             standing.say(json!(["EVENT", event]).to_string());
                         }
                     });
+                }
+                _ = pings.tick() => {
+                    if is_asked {
+                        break;
+                    }
+                    is_asked = true;
+                    sent = socket.send(Message::Ping(Bytes::new())).await;
                 }
                 event = says.recv() => match event {
                     Ok(event) => sent = socket.send(Message::text(event)).await,

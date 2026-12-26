@@ -44,6 +44,29 @@ async fn req_daemon_043_a_failed_attempt_is_made_again() {
     assert_eq!(*lock(&landed), 1);
 }
 
+/// REQ-DAEMON-043: a nous walked again says where each of its steps goes, the route it came from
+/// included.
+#[tokio::test]
+async fn req_daemon_043_a_nous_walked_again_says_where_it_goes() {
+    let steps = [take(HERE), wait(0), take(HERE), take(HERE)];
+    let mut book = book(&[(HERE, &steps)]);
+    let (name, goes) = ("deep".to_owned(), 1);
+    book.again = Some(Again::Nous {
+        name,
+        taken: 1,
+        goes,
+    });
+    let bench = Bench::new().walked(book);
+    let session = bench.session().await;
+    let fails = || [failing("refused")];
+    let prompt = does(json!([fails(), fails(), [{"say": "done"}]]));
+    assert_eq!(bench.turn(&session, &prompt).await, text("done"));
+    let onward = "double was refused the credentials (that account needs signing in again); \
+                  carrying on as double/m:high";
+    let again = "deep failed; walking it again in 0s (1 of 1)";
+    assert_eq!(bench.said("notice"), [again, onward, onward]);
+}
+
 /// REQ-DAEMON-043: a turn goes on elsewhere in a conversation of its own, and the next begins
 /// where its nous does.
 #[tokio::test]

@@ -356,16 +356,27 @@ async fn a_side_conversation_about_nothing_is_refused() {
     let closed = alice.asks("unaside", json!({"side": "s1"})).await;
     assert_eq!(closed, no("no aside s1 is open"));
 
-    let (_, held) = Making {
+    let (making, held) = Making {
         unopened: Some(Failure::new("HarnessNotFound", "no fake here")),
         ..Making::default()
     }
     .held();
     let alice = held.client("alice");
-    let cwd = held.root.path().to_str().unwrap();
-    let said = alice.asks("aside", json!({"runs": "fake/model:high", "cwd": cwd}));
-    assert_eq!(said.await, no("no fake here"));
-    assert_eq!(scratches(&held), Vec::<PathBuf>::new());
+    let cwd = held.root.path().canonicalize().unwrap();
+    let gone = cwd.join("gone");
+    let nowhere = format!("there is no directory {} on this machine", gone.display());
+    for (at, (cwd, why)) in [(&cwd, "no fake here"), (&gone, &*nowhere)]
+        .into_iter()
+        .enumerate()
+    {
+        let said = alice.asks("aside", json!({"runs": "fake/model:high", "cwd": cwd}));
+        assert_eq!(said.await, no(why));
+        assert_eq!(scratches(&held), Vec::<PathBuf>::new());
+        assert!(
+            making.agent(at).is_closed(),
+            "the agent is left open: {why}"
+        );
+    }
 
     // A process with nothing to open an agent with says that it cannot.
     let held = Held::new(Flows::default());

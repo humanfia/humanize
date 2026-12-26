@@ -149,9 +149,12 @@ impl Epic {
         Ok(Up { env, used, lacks })
     }
 
+    /// Closes one that is not to be used, to its end though whoever waits for that is gone: a stop
+    /// comes while it does, or another role is refused.
     async fn closes(&self, env: &Arc<dyn EnvDriver>) {
-        lock(&self.brought).retain(|one| !Arc::ptr_eq(one, env));
-        env.close().await;
+        let env = env.clone();
+        lock(&self.brought).retain(|one| !Arc::ptr_eq(one, &env));
+        let _ = self.reaps(async move { env.close().await }).await;
     }
 
     /// What it runs with. Nothing asks before its flow is run.

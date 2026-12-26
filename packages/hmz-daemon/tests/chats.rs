@@ -99,17 +99,22 @@ fn req_daemon_032_a_conversation_lost_with_its_process_is_a_new_one() {
     assert_eq!(count(&home.written(&chat.chat), "opened"), 2);
 }
 
-/// REQ-DAEMON-032: what is said once that process has gone is taken in the new conversation.
+/// REQ-DAEMON-032: what is said once that process has gone is taken in the new conversation, also
+/// where only the turn itself finds that there is nothing to go on with.
 #[test]
 fn req_daemon_032_a_conversation_lost_between_turns_takes_what_is_said() {
-    let home = Home::new();
-    home.told("sole");
-    let mut chat = Chat::start(&home, "leave");
-    assert_eq!(chat.between(), "gone");
-    left(&home);
-    chat.say("echo two");
-    assert_eq!(chat.between(), format!("{NOT_KEPT}\n\ntwo"));
-    assert_eq!(home.prompts(), ["leave", "echo two"]);
+    let twice = ["leave", "echo two", "echo two"];
+    for (found, prompts) in [("sole", &["leave", "echo two"][..]), ("missing", &twice)] {
+        let home = Home::new();
+        home.told(found);
+        let mut chat = Chat::start(&home, "leave");
+        assert_eq!(chat.between(), "gone");
+        left(&home);
+        chat.say("echo two");
+        assert_eq!(chat.between(), format!("{NOT_KEPT}\n\ntwo"));
+        assert_eq!(chat.answered("recall"), "echo two");
+        assert_eq!(home.prompts()[..prompts.len()], *prompts);
+    }
 }
 
 /// Has the chat's harness go once it has answered, and waits until it has.
@@ -1490,6 +1495,37 @@ fn req_daemon_016_a_machine_that_cannot_fence_holds_no_permission() {
     let mut chat = Chat::with(&home, given("danger-full-access"));
     assert_eq!(chat.between(), "one");
     assert!(opened());
+}
+
+/// REQ-DAEMON-012: a chat in `local/<directory>` works on a machine of whichever package is `local`,
+/// as an epic does, and not in that directory here behind the back of another's.
+#[test]
+fn req_daemon_012_a_chat_is_opened_by_whichever_package_is_local() {
+    let home = Home::new();
+    let from = common::double("env");
+    let at = home.env.data.join("hmz/envdrivers/local");
+    std::fs::create_dir_all(&at).unwrap();
+    for name in ["env_driver.py", "env_exec.py"] {
+        std::fs::copy(from.join(name), at.join(name)).unwrap();
+    }
+    let manifest = std::fs::read_to_string(from.join("hmz.toml")).unwrap();
+    let manifest = manifest.replace("id = \"double\"", "id = \"local\"");
+    std::fs::write(at.join("hmz.toml"), manifest).unwrap();
+    let there = home.env.workspace.join("there");
+    std::fs::create_dir(&there).unwrap();
+    let mut chat = Chat::with(
+        &home,
+        json!({
+            "workspace": home.workspace(), "agent": "talker/m:high", "task": "echo one",
+            "env": format!("local{}", there.display()), "permission": "danger-full-access",
+        }),
+    );
+    assert_eq!(chat.between(), "one");
+    let heard = std::fs::read_to_string(at.join("heard.jsonl")).unwrap_or_default();
+    assert!(
+        heard.contains("env.open"),
+        "it was asked for no machine: {heard}"
+    );
 }
 
 /// REQ-DAEMON-001: an account nobody saved is no account to carry a chat on as.
