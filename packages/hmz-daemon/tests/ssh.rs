@@ -145,7 +145,8 @@ async fn works(lab: &Lab, env: &Arc<dyn EnvDriver>, work: &Path, target: &str) {
     assert_eq!(anchor.workspace.as_deref(), work.to_str());
 
     let far = lab.far.to_str().unwrap();
-    let ran = runs(env, "echo $HOME; pwd; echo no >&2; exit 3").await;
+    // By no link: that a Mac's `/tmp` is one is left out of where a program is told it is.
+    let ran = runs(env, "echo $HOME; pwd -P; echo no >&2; exit 3").await;
     let whole = format!("{far}\n{}\n", work.display());
     assert_eq!(ran, (3, whole, "no\n".to_owned()));
     let argv = Command::Argv(vec!["printenv".into(), "NAMED".into()]);

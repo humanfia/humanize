@@ -87,8 +87,10 @@ const NEVER: [&str; 12] = [
 
 const VERSE: &str = "format = \"0\"\ntype = \"flowverse\"\nname = \"Theirs\"\nflows = \".\"\n";
 
-/// Humanize's own flowverse, which a daemon fetches as it starts, is nowhere.
-const NOWHERE: &str = "[url \"file:///nowhere/\"]\n\tinsteadOf = https://github.com/humanfia/\n";
+/// Humanize's own flowverse, which a daemon fetches as it starts, is nowhere. And no helper of the
+/// machine's own is asked: that of a Mac is the keychain, which may wait for somebody to unlock it.
+const NOWHERE: &str = "[credential]\n\thelper =\n\
+                       [url \"file:///nowhere/\"]\n\tinsteadOf = https://github.com/humanfia/\n";
 
 fn put(at: &Path, text: &str) {
     std::fs::create_dir_all(at.parent().unwrap()).unwrap();

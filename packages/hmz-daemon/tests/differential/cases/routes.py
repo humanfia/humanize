@@ -10,7 +10,10 @@ time limit shorter than that, so that it is given up instead, and nothing here w
 from __future__ import annotations
 
 import json
+import sys
 from typing import TYPE_CHECKING, Any
+
+from sides import Elsewhere
 
 from . import case
 from .chat import listens, standin
@@ -310,6 +313,10 @@ def nested(on: Side) -> None:
 @case(drives=True, differs=NAMED)
 def two_accounts(on: Side) -> None:
     """An account that fails is gone on from as the next, at the same model."""
+    if sys.platform == "darwin":
+        raise Elsewhere(
+            "a turn as an account needs a program's paths answered, which a Mac cannot"
+        )
     among = ["claude@first/m", "claude@second/m", "claude@third/m"]
     on.settings(limited(*among[:2]) + f"[nous.v]\ngraph = {json.dumps(among)}\n")
     client, sub = flowed(on)

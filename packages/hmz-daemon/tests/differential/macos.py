@@ -6,7 +6,6 @@ met on a Mac by all but these.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import sys
@@ -16,8 +15,9 @@ HERE = sys.platform == "darwin"
 
 #: What only Landlock, which most goldens were recorded under, has said of a fence.
 _NO_TERMINALS = "Landlock holds this fence without pseudo-terminals"
-#: What a record says of the file its lock is, with none of the handles Linux has of a file.
-_HELD = re.compile(r'("held": \{"ino": (\d+))\}')
+#: The handle Linux has of a file, as a record says it of the file its lock is.
+_HANDLE = re.compile(r', (\\*)"handle\1": \1"[^"\\]*:<hex \d+>\1"')
+_HEX = re.compile(r"<hex (\d+)>")
 
 _PATHS = (
     "a Mac cannot answer a program's paths, and asks nothing as an account that takes it",
@@ -32,6 +32,7 @@ _STORES = (
     "the fence of a Mac makes each store it protects that is missing",
     r'.*"name": "\.hmz".*"name": "Library".*',
 )
+_OWN = "a Mac answers no path of a CLI's, whose sessions stay in its own home"
 _SCREENS = "a terminal of a Mac is /dev/ttysNNN"
 
 #: By case, a pattern of where to why, and of what is there on a Mac.
@@ -56,6 +57,18 @@ _MEANT: dict[str, dict[str, tuple[str, str]]] = {
     "desk-searched-in-no-repository": {
         "/calls/[456]/found/matches": (_LATIN, r'.*"b:1:c\.txt".*"latin".*'),
         "/calls/12/found/error/message": (_WORDS, "grep: parentheses not balanced"),
+    },
+    **{
+        f"whole-unforked-{how}": {
+            r"/files/.*/sessions/mcode/v2/sessions/.*/messages\.jsonl": (
+                _OWN,
+                "<absent>",
+            )
+        }
+        for how in ("cli-killed", "driver-killed", "given-up")
+    },
+    "worked-derives": {
+        "/told/0/records/2/result/45/1/1": ("a Mac's wc pads what it counts", " +1")
     },
     "worked-terminals": {
         f"/calls/22/found/{at}": (
@@ -91,33 +104,53 @@ def as_recorded(said: Any) -> Any:
         case list():
             return [as_recorded(one) for one in said]
         case str():
-            said = said.replace('"backend": "seatbelt"', '"backend": "landlock"')
-            return _HELD.sub(_handled, said)
+            return said.replace('"backend": "seatbelt"', '"backend": "landlock"')
     return said
 
 
-def _handled(held: re.Match[str]) -> str:
-    handle = hashlib.sha256(held[2].encode()).hexdigest()[:16]
-    return f'{held[1]}, "handle": "1:{handle}"}}'
+def _unhandled(golden: Any) -> Any:
+    """What was recorded, without the handles of files."""
+    match golden:
+        case dict():
+            named = {one: _unhandled(value) for one, value in golden.items()}
+            if isinstance(held := named.get("held"), dict):
+                held.pop("handle", None)
+            return named
+        case list():
+            return [_unhandled(one) for one in golden]
+        case str():
+            return _HANDLE.sub("", golden)
+    return golden
 
 
 def recorded(golden: dict[str, Any]) -> dict[str, Any]:
-    """A golden, without what Landlock alone says, and numbered as it is without."""
+    """A golden, without what Linux alone says, and numbered as it is without."""
     without: set[int] = set()
     for sub in golden["told"]:
-        gone = {
-            one["seq"]
-            for one in sub["records"]
-            if one.get("kind") == "notice" and one["text"].startswith(_NO_TERMINALS)
-        }
-        kept = [one for one in sub["records"] if one.get("seq") not in gone]
-        for one in kept:
-            if isinstance(one.get("seq"), int):
-                one["seq"] -= sum(seq < one["seq"] for seq in gone)
+        gone: set[int] = set()
+        kept, last = [], 0
+        for one in sub["records"]:
+            seq = one.get("seq")
+            if not isinstance(seq, int):
+                kept.append(one)
+                continue
+            if seq <= last:
+                # Told again from there, or another run's, which are numbered from the start.
+                gone = {before for before in gone if before < seq}
+            last = seq
+            if one.get("kind") == "notice" and one["text"].startswith(_NO_TERMINALS):
+                gone.add(seq)
+                without.add(seq)
+                continue
+            kept.append({**one, "seq": seq - len(gone)})
         sub["records"] = kept
-        without |= gone
     for call in golden["calls"]:
         since = call.get("params", {}).get("since")
         if isinstance(since, dict) and isinstance(since.get("seq"), int):
             since["seq"] -= sum(seq <= since["seq"] for seq in without)
-    return golden
+    said = json.dumps(_unhandled(golden))
+    # Those left are the first, the second and so on, as they were.
+    left = sorted({int(one) for one in _HEX.findall(said)})
+    return json.loads(
+        _HEX.sub(lambda one: f"<hex {left.index(int(one[1])) + 1}>", said)
+    )

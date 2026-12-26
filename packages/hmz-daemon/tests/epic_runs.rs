@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use common::flows::{hears, leaves, tasked, waits};
-use common::pythons::{installed, python, ran, script, works};
+use common::pythons::{as_this_one, installed, python, ran, script, works};
 use common::{IsolatedEnv, RpcClient};
 
 /// Where an epic is kept, by its name.
@@ -577,10 +577,14 @@ fn worker(bin: &Path) {
     script(&bin.join("hmz-flowrt-worker"), &works(bin));
 }
 
-/// Starts an epic of a flow by a daemon whose `PATH` begins with a directory. Answers how it ended,
-/// or why it did not start.
+/// Starts an epic of a flow by a daemon whose `PATH` begins with a directory, and holds the Python
+/// this test has: that of macOS itself is too old for the doubles. Answers how it ended, or why it
+/// did not start.
 fn ends(env: &IsolatedEnv, on_path: &Path, mut command: Command, runs: &str) -> Value {
-    let path = format!("{}:/usr/local/bin:/usr/bin:/bin", on_path.display());
+    let pythons = env.tmp.path().join("pythons");
+    script(&pythons.join("python3"), &as_this_one("python3 \"$@\""));
+    let path = [on_path, &pythons].map(|one| one.display().to_string());
+    let path = format!("{}:/usr/local/bin:/usr/bin:/bin", path.join(":"));
     // A shell that says nothing of the environment to take.
     command.env("PATH", path).env("SHELL", "/usr/bin/false");
     let _daemon = env.spawns(command);
