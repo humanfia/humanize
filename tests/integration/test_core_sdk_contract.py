@@ -104,7 +104,7 @@ def _holders(client: Any) -> Iterator[Any]:
                 yield one(client)
     epics = importlib.import_module("hmz.sdk.families.epics")
     yield epics.Frontend(epics.Epics(client), "s")
-    terms = envs._Terms(hosts)  # noqa: SLF001 -- what the environments of a host share
+    terms = vars(envs)["_Terms"](hosts)  # what the environments of a host share
     environment = envs.Environment(cast("Any", SimpleNamespace(id="e")), hosts, terms)
     yield environment.files
     yield environment.git

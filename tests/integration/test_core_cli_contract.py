@@ -35,7 +35,8 @@ _SCHEMAS = {
     for path in sorted((CLI / "schemas").glob("*.schema.json"))
 }
 
-_REGISTRY: Registry[Any] = Registry().with_resources(
+_NONE: Registry[Any] = Registry()
+_REGISTRY = _NONE.with_resources(
     (name, Resource.from_contents(schema))
     for schema in _SCHEMAS.values()
     for name in ([schema["$id"]] if "$id" in schema else [])
@@ -43,7 +44,7 @@ _REGISTRY: Registry[Any] = Registry().with_resources(
 
 #: The commands that read a line of their own, which `hmz help --json` lists no arguments of.
 #: Several of them change this machine, so that none is ever given a line it takes but these.
-OWN = {
+OWN: dict[str, list[list[str]]] = {
     "version": [[], ["--json"]],
     "doctor": [[], ["--json"]],
     "update": [],
@@ -69,9 +70,9 @@ type Runs = Callable[..., Said]
 
 
 def conforms(document: Any, name: str) -> None:
-    Draft202012Validator(_SCHEMAS[f"{name}.schema.json"], registry=_REGISTRY).validate(
-        document
-    )
+    schema = _SCHEMAS[f"{name}.schema.json"]
+    held: Any = Draft202012Validator(schema, registry=_REGISTRY)
+    held.validate(document)
 
 
 @pytest.fixture
@@ -91,7 +92,8 @@ def runs(
             status = main(list(argv))
         except SystemExit as ended:
             status = ended.code if isinstance(ended.code, int) else 1
-        return Said(status or 0, *capsys.readouterr())
+        said = capsys.readouterr()
+        return Said(status or 0, said.out, said.err)
 
     for name in ("gone", "lost"):
         assert ran("remote", "add", name, f"unix:{tmp_path}/{name}.sock").status == 0
@@ -145,7 +147,7 @@ def test_a_line_that_cannot_be_read_ends_with_2_and_says_why(
     runs: Runs, commands: dict[tuple[str, ...], list[dict[str, Any]]]
 ) -> None:
     """REQ-CLI-002."""
-    wrong = [("--unknown-flag",), ("nosuch",)]
+    wrong: list[tuple[str, ...]] = [("--unknown-flag",), ("nosuch",)]
     for words in commands:
         wrong.append((*words, "--unknown-flag"))
         if words not in _leaves(commands):

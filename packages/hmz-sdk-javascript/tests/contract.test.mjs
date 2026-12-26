@@ -44,7 +44,7 @@ test('REQ-SDKJS-001: what is declared is what is exported, by name, kind and typ
   assert.equal(readFileSync(new URL(types, PACKAGE), 'utf8'), DECLARED)
 })
 
-test('REQ-SDKJS-002: the writes are the methods of the daemon that take a key', () => {
+test('REQ-SDKJS-002, INV-SDKJS-002: the writes are the methods of the daemon that take a key', () => {
   const { methods } = JSON.parse(text('protocol/daemon/openrpc.json'))
   const keyed = methods.filter(({ params }) => params.some(({ name }) => name === 'idem'))
   assert.ok(keyed.length > 50)

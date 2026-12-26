@@ -1,9 +1,11 @@
-//! What a `p2p` listener does with its carriers as it is told to end (REQ-CON-006). The listener
-//! is this program, started again, and its peers meet it by files: no public host is met.
+//! What a `p2p` listener does with its carriers: whom it lets through (REQ-CON-005, INV-CON-002),
+//! and what becomes of them as it is told to end (REQ-CON-006). The listener is this program,
+//! started again, and its peers meet it by files: no public host is met.
 
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -96,6 +98,8 @@ struct Listener {
     child: Child,
     at: tempfile::TempDir,
     secret: Secret,
+    /// How many connections the daemon took.
+    taken: Arc<AtomicUsize>,
 }
 
 impl Drop for Listener {
@@ -120,8 +124,11 @@ impl Listener {
         std::fs::write(secrets, kept.to_string()).unwrap();
 
         let daemon = UnixListener::bind(at.path().join("run/hmz/ingress.sock")).unwrap();
+        let taken = Arc::new(AtomicUsize::new(0));
+        let counts = Arc::clone(&taken);
         tokio::spawn(async move {
             while let Ok((mut peer, _)) = daemon.accept().await {
+                counts.fetch_add(1, Ordering::SeqCst);
                 tokio::spawn(async move {
                     let (reads, mut writes) = peer.split();
                     let mut lines = BufReader::new(reads).lines();
@@ -143,7 +150,12 @@ impl Listener {
             .env("XDG_CONFIG_HOME", at.path().join("config"))
             .spawn()
             .unwrap();
-        Self { child, at, secret }
+        Self {
+            child,
+            at,
+            secret,
+            taken,
+        }
     }
 
     fn meet(&self) -> PathBuf {
@@ -188,10 +200,35 @@ async fn attached(at: PathBuf, secret: Secret) -> Peer {
     for _ in 0..2 {
         peer.read_line(&mut said).await.unwrap();
     }
-    assert!(said.ends_with("\na line\n"), "{said}");
+    let preamble = r#"{"trusted":false,"device":"peer-1"}"#;
+    assert_eq!(said, format!("{preamble}\na line\n"));
     peer
 }
 
+/// REQ-CON-005, INV-CON-002: a peer that found the machine and holds none of its secrets is let go,
+/// and the daemon hears nothing of it; one that does is said to be who it is before all else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn req_con_005_a_peer_with_another_secret_reaches_no_daemon() {
+    let listener = Listener::begun();
+    let media: Vec<Arc<dyn Medium>> = vec![Arc::new(Files(listener.meet(), None))];
+    let within = Duration::from_secs(20);
+    let channel = dial(
+        listener.secret.clone(),
+        IceServers::none(),
+        Some(media),
+        within,
+    )
+    .await
+    .unwrap();
+    let shaken = tokio::time::timeout(within, psk::dial(channel, &Secret::generate()));
+    assert!(shaken.await.expect("it is told").is_err());
+    assert_eq!(listener.taken.load(Ordering::SeqCst), 0);
+
+    attached(listener.meet(), listener.secret.clone()).await;
+    assert_eq!(listener.taken.load(Ordering::SeqCst), 1);
+}
+
+/// REQ-CON-006.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn told_to_end_it_closes_every_carrier() {
     for signal in [Signal::SIGTERM, Signal::SIGINT] {

@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 use common::{DaemonGuard, IsolatedEnv, RpcClient, contract, double};
@@ -1155,5 +1156,25 @@ fn req_daemon_024_broken_settings_are_kept() {
             "{method} {params}: {why}"
         );
         assert_eq!(home.kept(), broken);
+    }
+    // Nor is one that is no text, or may not be read, taken for one that is not there.
+    let at = home.env.settings_toml();
+    let may = |mode| {
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    for (kept, mode) in [
+        (&b"details = true\n# \xff\n"[..], 0o600),
+        (b"details = true\n", 0),
+    ] {
+        std::fs::write(&at, kept).unwrap();
+        may(mode);
+        if mode == 0 && std::fs::read(&at).is_ok() {
+            eprintln!("not asked: whoever runs this may read anything");
+            return;
+        }
+        let (_, why) = home.refused("settings.set", json!({ "details": false }));
+        may(0o600);
+        assert!(why.contains("settings.toml cannot be read"), "{why}");
+        assert_eq!(std::fs::read(&at).unwrap(), kept);
     }
 }

@@ -529,9 +529,9 @@ async fn req_con_003_004_006_tcp_tls_psk_preamble_lifecycle_and_signals() {
     assert_eq!(status.code(), Some(0));
 }
 
-/// REQ-CON-005, REQ-CON-006: P2P connector starts cleanly, respects secrets, and exits 0 on SIGTERM.
+/// REQ-CON-006: a P2P connector with no secret waits, and exits 0 on SIGTERM.
 #[tokio::test]
-async fn req_con_005_006_p2p_connector_lifecycle_and_sigterm() {
+async fn req_con_006_p2p_connector_lifecycle_and_sigterm() {
     let tmp = TempDir::new().unwrap();
     let data_dir = tmp.path().join("data");
     let config_dir = tmp.path().join("config");

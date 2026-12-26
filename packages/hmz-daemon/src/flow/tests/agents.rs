@@ -179,7 +179,7 @@ async fn a_session_is_opened_with_what_its_role_is_granted() {
     ran.await.unwrap();
 }
 
-/// A turn as it is asked for: its env, its harness's, its effort, its commands.
+/// REQ-FLOW-006: a turn as it is asked for: its env, its harness's, its effort, its commands.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_works_where_and_how_it_is_asked_to() {
     let bench = Bench::with(

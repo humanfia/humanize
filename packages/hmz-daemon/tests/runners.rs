@@ -4,6 +4,7 @@
 mod common;
 
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -59,6 +60,28 @@ impl Home {
             .map(|one| one.path())
             .filter(|one| one.extension().is_some_and(|kind| kind == "json"))
             .collect()
+    }
+
+    /// The state each record says, every one as runner-record.schema.json has it.
+    fn stated(&self) -> Vec<Value> {
+        let schema = include_str!("../../../protocol/daemon/schemas/runner-record.schema.json");
+        let schema: Value = serde_json::from_str(schema).unwrap();
+        let schema = jsonschema::validator_for(&schema).unwrap();
+        let mut stated: Vec<Value> = self
+            .records()
+            .iter()
+            .map(|at| {
+                let text = std::fs::read_to_string(at).unwrap();
+                let said: Value = serde_json::from_str(&text).unwrap();
+                assert!(schema.is_valid(&said), "{text}");
+                let mode = std::fs::metadata(at).unwrap().permissions().mode();
+                assert_eq!(mode & 0o777, 0o600);
+                assert_eq!(said["workspace"], json!(self.workspace()));
+                json!([said["slot"], said["pid"], said["state"], said["status"]])
+            })
+            .collect();
+        stated.sort_by_key(ToString::to_string);
+        stated
     }
 
     fn restarts(&mut self) {
@@ -761,7 +784,7 @@ fn req_daemon_026_a_runner_is_killed() {
     assert_ne!(again["pid"], json!(pid));
 }
 
-/// REQ-DAEMON-026: what a runner left while no daemon ran is found by the next.
+/// REQ-DAEMON-026, INV-DAEMON-002: what a runner left while no daemon ran is found by the next.
 #[test]
 fn req_daemon_026_a_runner_ends_while_no_daemon_runs() {
     let mut home = Home::new();
@@ -771,11 +794,14 @@ fn req_daemon_026_a_runner_ends_while_no_daemon_runs() {
         let at = json!({"workspace": workspace, "slot": slot});
         client.does("hosts.open", at)["pid"].as_i64().unwrap()
     });
+    let runs = |at: usize, slot: &str| json!([slot, slots[at], "running", null]);
+    assert_eq!(home.stated(), [runs(0, ""), runs(1, "exec:")]);
     home.daemon.take();
     let ended = nix::unistd::Pid::from_raw(slots[0] as i32);
     nix::sys::signal::kill(ended, nix::sys::signal::Signal::SIGTERM).unwrap();
     waits("its end", || nix::sys::signal::kill(ended, None).is_err());
-    assert_eq!(home.records().len(), 2);
+    let left = json!(["", slots[0], "ended", 0]);
+    assert_eq!(home.stated(), [left, runs(1, "exec:")]);
     home.restarts();
     let mut client = home.client();
     waits("the other's dialling", || {

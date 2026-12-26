@@ -97,6 +97,7 @@ async fn a_call_is_told_by_its_number_in_the_journal() {
     ran.await.unwrap();
 }
 
+/// REQ-FLOW-021.
 #[tokio::test(flavor = "multi_thread")]
 async fn flows_called_too_deep_are_refused() {
     let bench = Bench::new(json!({}));
@@ -122,7 +123,7 @@ async fn flows_called_too_deep_are_refused() {
     ran.await.unwrap();
 }
 
-/// What a caller was granted is the most a callee may be handed.
+/// REQ-FLOW-021: what a caller was granted is the most a callee may be handed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_callee_is_handed_no_more_than_its_caller_holds() {
     let bench = Bench::with(

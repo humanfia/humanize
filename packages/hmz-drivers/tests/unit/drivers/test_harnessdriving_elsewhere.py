@@ -274,6 +274,7 @@ def _without(package: Path, *mixins: str) -> None:
 def test_the_cli_a_machine_has_is_driven_there_and_the_machine_asked_once(
     host: _Host, asking: _Asking
 ) -> None:
+    """REQ-FLOW-004."""
     tool: dict[str, Any] = {"name": "note", "about": "Notes.", "takes": {}}
     one, two = host.opens(SHADOW), host.opens(SHADOW, tools=[tool])
 
@@ -284,6 +285,7 @@ def test_the_cli_a_machine_has_is_driven_there_and_the_machine_asked_once(
 def test_a_harness_is_here_where_the_machine_has_none(
     host: _Host, asking: _Asking
 ) -> None:
+    """REQ-FLOW-004."""
     asking.returncode = 69
 
     assert runs(host.opens(SHADOW)) == IN_MIRROR
@@ -293,6 +295,7 @@ def test_a_harness_is_here_where_the_machine_has_none(
 def test_a_harness_is_here_for_a_hook_that_gates_tools(
     host: _Host, asking: _Asking, hook: str
 ) -> None:
+    """REQ-FLOW-004."""
     assert runs(host.opens(SHADOW, hooks=[hook])) == IN_MIRROR
     assert not asking.asked
 
@@ -372,6 +375,7 @@ def test_a_hook_that_gates_tools_refuses_a_harness_asked_to_run_on_its_env(
 def test_a_machine_without_the_cli_is_refused_where_it_was_asked_for(
     host: _Host, asking: _Asking
 ) -> None:
+    """REQ-FLOW-005."""
     asking.returncode = 69
 
     said = refusal(lambda: host.opens(SHADOW, ENV), "HarnessNotInstalled")
@@ -465,6 +469,7 @@ def test_a_question_given_up_on_is_taken_down_once_it_has_started(
 
 
 def test_a_harness_is_put_on_another_environment_s_machine(host: _Host) -> None:
+    """REQ-FLOW-006."""
     assert runs(host.opens(SHADOW, GPU)) == AFAR
     assert runs(host.opens(SHADOW, HERE)) == IN_MIRROR
 
@@ -622,6 +627,7 @@ def test_a_cli_apart_from_its_work_is_refused_such_a_project(
 def test_a_cli_beside_its_work_is_not_asked_about_its_project(
     host: _Host, asking: _Asking, written: list[str], tmp_path: Path
 ) -> None:
+    """REQ-FLOW-005."""
     del asking, written
     assert runs(host.opens(SHADOW, ENV)) == NATIVE
     here = host.opens(None, workdir=str(tmp_path))

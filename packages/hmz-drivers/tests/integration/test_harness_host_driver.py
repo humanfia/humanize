@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.drivers.manifest import HarnessDriver, read
+from tests.support import doubles_core
 from tests.support.harness_owner import BUILTIN, ROOT, SCRIPTED, Owner
 from tests.support.harness_talk import Talk, agent, allowed, homed
 
@@ -56,7 +57,8 @@ def test_every_harness_of_humanize_s_says_what_it_is(work: Path, name: str) -> N
     with Owner(BUILTIN / name) as owner:
         owner.call("driver.prepare")
         said = owner.call("driver.info")
-        assert set(said["profile"]["aliases"]) <= set(manifest.names)
+        assert said["profile"]["name"] == manifest.id
+        assert set(said["profile"]["aliases"]) == set(manifest.names)
         # What it says it lacks is refused, and what it has answers.
         window = {"home": str(work), "workspace": None, "sessions": None}
         asked: dict[str, tuple[Any, dict[str, Any]]] = {
@@ -70,6 +72,14 @@ def test_every_harness_of_humanize_s_says_what_it_is(work: Path, name: str) -> N
                 {"home": str(work), "workspace": str(work)},
             ),
         }
+        # Asked only where there is none: what there is reaches for its CLI.
+        account = {"cli": manifest.id, "name": "mine", "env": {}}
+        for method, field, params in (
+            ("account.check", "accounts", {"account": account}),
+            ("models.list", "models", {"account": None}),
+        ):
+            if not said[field]:
+                asked[method] = (None, params)
         for method, (has, params) in asked.items():
             call = owner.start(method, **params)
             if has:
@@ -171,6 +181,19 @@ def test_an_agent_is_checked_with_no_session_and_no_prompt(work: Path) -> None:
             assert why.kind == "HarnessUnrecoverable"
             assert why.message.startswith(f"worker={spelled}: ")
         assert not owner.of("turn.event")
+
+
+def test_an_agent_is_checked_with_no_cli_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-HRNDRV-020."""
+    doubles_core.install(tmp_path, monkeypatch)
+    (tmp_path / "home").mkdir()
+    one = agent(harness="claude", model=doubles_core.MODEL, effort="low")
+    with Owner(BUILTIN / "claude") as owner:
+        said = owner.call("agent.check", **checking(agent=one, probe=True))
+        assert said["counting"] == "exact"
+    assert doubles_core.started(tmp_path) == []
 
 
 def test_a_grant_nothing_here_could_hold(work: Path) -> None:

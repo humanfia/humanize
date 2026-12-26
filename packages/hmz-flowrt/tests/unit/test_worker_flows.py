@@ -14,6 +14,7 @@ from tests.support.core.doubles_callback import (
     Ask,
     Daemon,
     Failed,
+    Refused,
     Worker,
     handle,
     package,
@@ -440,8 +441,6 @@ async def inner(task, *, {NOTHING}):
 
     def begins(ask: Ask) -> Any:
         if "digest" in ask.params:
-            from tests.support.core.doubles_callback import Refused
-
             raise Refused("FlowDepthExceeded", "too deep")
         return daemon.model.answers(ask)
 
@@ -747,6 +746,35 @@ def test_state_takes_what_json_holds_and_nothing_else(tmp_path: Path) -> None:
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
         assert started(daemon, at).result() == {"value": [9, 0]}
         assert not daemon.seen("state.set", "state.delete")
+
+
+def test_a_state_the_daemon_could_not_write_is_not_kept(tmp_path: Path) -> None:
+    """REQ-FLOW-023: the assignment, or the removal, raises why."""
+    at = package(
+        tmp_path / "demo",
+        STATE
+        + """
+    ctx.state["n"] = 1
+    said = []
+    for change in (lambda: ctx.state.__setitem__("n", 2), lambda: ctx.state.__delitem__("n")):
+        try:
+            change()
+        except FlowRuntimeError as why:
+            said.append(str(why))
+    return said, ctx.state["n"]
+""",
+    )
+
+    def full(_: Ask) -> Any:
+        raise Refused("FlowRuntimeError", "no space left")
+
+    def sets(ask: Ask) -> Any:
+        return full(ask) if ask.params["value"] == "2" else {}
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        daemon.on["state.set"], daemon.on["state.delete"] = sets, full
+        said = started(daemon, at).result()
+        assert said == {"value": [["no space left"] * 2, 1]}
 
 
 def random_json(dice: random.Random, depth: int = 0) -> Any:

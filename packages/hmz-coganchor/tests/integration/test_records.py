@@ -43,6 +43,7 @@ def test_a_record_is_as_its_schema_states(runtime: Path, kind: str) -> None:
     schema: dict[str, Any] = json.loads(
         (SCHEMAS / f"{kind}-record.schema.json").read_text()
     )
+    held: Any = Draft202012Validator(schema)
     record = runtime / ("r.json" if kind == "controller" else f"hmz/{kind}.json")
     began = time.time()
     started = subprocess.Popen(
@@ -61,7 +62,7 @@ def test_a_record_is_as_its_schema_states(runtime: Path, kind: str) -> None:
             assert time.time() < began + 30, f"no {record.name} was written"
             time.sleep(0.02)
         said = json.loads(record.read_text())
-        Draft202012Validator(schema).validate(said)
+        held.validate(said)
         assert record.stat().st_mode & 0o777 == 0o600
         # What it says is so: a process that runs, started just now, behind that socket.
         os.kill(said["pid"], 0)

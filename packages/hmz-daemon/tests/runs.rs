@@ -336,6 +336,42 @@ fn a_bundle_holds_no_credential() {
     assert_eq!(said, SECRET.as_bytes());
 }
 
+/// REQ-DAEMON-036: what a run is read by stays as it is, though an account holds the same words.
+#[test]
+fn a_bundle_says_what_ran_whatever_an_account_holds() {
+    let home = Home::new();
+    let names = [
+        "tidy-and-sweep",
+        "one/model-of-many",
+        "highest-there-is",
+        "work-of-mine",
+    ];
+    let [flow, model, effort, account] = names;
+    let held = json!({"A": flow, "B": model, "C": effort, "D": account, "E": SECRET});
+    home.account("logger", account, held);
+    let agent = json!({
+        "agent": "builder", "name": "NeiKos496", "backend": "logger",
+        "model": model, "effort": effort, "provider": account,
+    });
+    home.epic_of(
+        ONE,
+        json!({"flow": flow, "task": SECRET, "agents": [agent]}),
+    );
+    let home = home.started();
+
+    let (_, bytes) = bundled(&mut home.client(), ONE, false);
+    let held = unpacked(&bytes);
+    let (_, said) = held
+        .iter()
+        .find(|(name, _)| name.ends_with("/epic.jsonl"))
+        .unwrap();
+    let began: Value =
+        serde_json::from_slice(said.split(|one| *one == b'\n').next().unwrap()).unwrap();
+    assert_eq!(began["flow"], flow);
+    assert_eq!(began["agents"], json!([agent]));
+    assert_eq!(began["task"], "[redacted]");
+}
+
 /// REQ-DAEMON-036: where a harness logs is what its driver says as it is now, however it came to
 /// be another.
 #[test]

@@ -276,6 +276,7 @@ def test_what_a_flow_never_ends_keeps_neither_its_answer_nor_the_worker(
         f"""
 import threading
 from hmz.flows._internal import serving
+assert serving._LEFT == 30
 serving._LEFT = 0.3
 async def stubborn():
     while True:
@@ -306,6 +307,7 @@ def test_a_task_that_caught_a_cancel_and_went_on_is_waited_for_and_left(
         tmp_path,
         """
 from hmz.flows._internal import serving
+assert serving._LEFT == 30
 serving._LEFT = 1.0
 async def polls():
     for _ in range(2):

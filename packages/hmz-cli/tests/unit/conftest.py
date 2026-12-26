@@ -28,7 +28,8 @@ def colourless(monkeypatch: pytest.MonkeyPatch) -> None:
 def conforms() -> Callable[[Any, str], None]:
     """Holds a document to a schema of `protocol/cli/schemas`, named as its file is."""
     schemas = Path(__file__).resolve().parents[4] / "protocol" / "cli" / "schemas"
-    registry: Registry[Any] = Registry().with_resources(
+    none: Registry[Any] = Registry()
+    registry = none.with_resources(
         (schema["$id"], Resource.from_contents(schema))
         for schema in (json.loads(one.read_text()) for one in schemas.glob("*.json"))
         if "$id" in schema
@@ -36,6 +37,7 @@ def conforms() -> Callable[[Any, str], None]:
 
     def holds(document: Any, name: str) -> None:
         schema = json.loads((schemas / f"{name}.schema.json").read_text())
-        Draft202012Validator(schema, registry=registry).validate(document)
+        held: Any = Draft202012Validator(schema, registry=registry)
+        held.validate(document)
 
     return holds
