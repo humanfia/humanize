@@ -398,7 +398,7 @@ impl Hand {
         } else {
             let n = self.dice.among(1, 8);
             let value = json!({"n": n});
-            (json!({"value": value}), value.to_string(), n % 2 == 0)
+            (json!({"value": value}), value.to_string(), n.is_multiple_of(2))
         };
         let mut given = given;
         given["question"] = json!(question);
