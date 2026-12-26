@@ -227,6 +227,48 @@ fn every_line_an_epic_writes_is_one_of_its_schema() {
     assert_eq!(lines(&epic.path().join("resume.jsonl"), &JOURNAL).len(), 1);
 }
 
+/// INV-DAEMON-002: each call has a record of its own, however many one epic makes: two that shared
+/// one would each be written into the other's.
+#[test]
+fn no_two_calls_of_an_epic_share_a_record() {
+    let machine = Machine::new();
+    let epic = machine.epic(machine.begins()).unwrap();
+    // As many as nearly always had two alike, while three random bytes alone told them apart.
+    for _ in 0..10_000 {
+        let called = epic.called("local:g", "", false).unwrap();
+        called.called("local:g", "", false).unwrap();
+    }
+    let made = fs::read_dir(epic.path()).unwrap();
+    let made = made.filter(|one| {
+        let name = one.as_ref().unwrap().file_name();
+        name.to_string_lossy().starts_with("epic.local-g_")
+    });
+    assert_eq!(made.count(), 20_000);
+}
+
+/// INV-DAEMON-002: nor does one share a record with a call of the epic it goes on from, whose
+/// records stay where they are.
+#[test]
+fn an_epic_going_on_has_no_record_of_a_call_made_before() {
+    let machine = Machine::new();
+    let epic = machine.epic(machine.begins()).unwrap();
+    let called = epic.called("local:g", "", false).unwrap();
+    called.end(Ending::Done).unwrap();
+    fs::write(epic.path().join("resume.jsonl"), format!("{HEADER}{CALL}")).unwrap();
+    epic.end(Ending::Stopped).unwrap();
+    let held = |at: &Path| {
+        let names = fs::read_dir(at).unwrap();
+        names
+            .map(|one| one.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name.starts_with("epic."))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(held(epic.path()).len(), 2);
+    let next = machine.resumes(epic.path()).unwrap();
+    assert_ne!(next.path(), epic.path());
+    assert_eq!(held(next.path()), ["epic.jsonl"]);
+}
+
 /// REQ-DAEMON-029, scenario "Two clients at once".
 #[test]
 fn one_epic_alone_goes_on_from_another() {
