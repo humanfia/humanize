@@ -26,13 +26,13 @@ import sys
 import tempfile
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.sdk._internal import where
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
     from hmz.sdk._internal.reach.link import Link
 
@@ -550,8 +550,9 @@ def _spawns(said: Sequence[str], seconds: float) -> None:
     # The daemon's directory is in the temporary directory, which the process started has to
     # find where this one did.
     env = {**os.environ, "TMPDIR": tempfile.gettempdir()}
+    # A program that has Python inside it says itself here, and runs nothing for the daemon.
     if (
-        sys.executable
+        Path(sys.executable or "").name.lower().startswith("python")
         and not env.get("HMZ_PYTHON")
         and binary == daemon_bin.installed()
     ):

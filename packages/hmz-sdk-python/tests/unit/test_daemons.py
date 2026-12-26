@@ -67,13 +67,20 @@ os.write(int(sys.argv[3]), b"listening\\n")
 
 
 @pytest.mark.parametrize(
-    ("beside", "named"), [(True, None), (True, "/opt/python3"), (False, None)]
+    ("beside", "named", "runs"),
+    [
+        (True, None, "python3"),
+        (True, "/opt/python3", "python3"),
+        (False, None, "python3"),
+        # A program with Python inside it, which can run nothing for the daemon.
+        (True, None, "serves-apps"),
+    ],
 )
 def test_the_daemon_installed_with_it_is_handed_the_python_it_runs_on(
-    tmp_path: Path, beside: bool, named: str | None
+    tmp_path: Path, beside: bool, named: str | None, runs: str
 ) -> None:
     """REQ-DAEMON-018: one installed for this user alone finds no `python3` beside itself."""
-    python = tmp_path / "bin" / "python3"
+    python = tmp_path / "bin" / runs
     on_path = tmp_path / "path"
     for made in (python.parent, on_path):
         made.mkdir()
@@ -96,5 +103,5 @@ def test_the_daemon_installed_with_it_is_handed_the_python_it_runs_on(
         env=env | ({"HMZ_PYTHON": named} if named else {}),
         check=True,
     )
-    handed = (named or str(python)) if beside else None
+    handed = (named or str(python)) if beside and runs == "python3" else None
     assert (tmp_path / "handed").read_text() == repr(handed)
