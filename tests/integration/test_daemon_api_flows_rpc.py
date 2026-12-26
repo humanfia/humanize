@@ -8,6 +8,7 @@ a directory listed, and notices followed, dropped and taken up again from the la
 from __future__ import annotations
 
 import contextlib
+import os
 import shlex
 import threading
 from typing import TYPE_CHECKING, Any
@@ -24,7 +25,7 @@ from hmz.sdk._internal.rpc import (
     RpcError,
 )
 from tests.support.doubles_core import AGENT, MODEL, declare, install, started
-from tests.support.doubles_daemon import PATIENCE, dialed, until, written
+from tests.support.doubles_daemon import dialed, until, written
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -58,7 +59,7 @@ class Client:
     def notices(self, count: int) -> list[dict[str, Any]]:
         """Waits for `count` notices in all to have been sent, and answers them."""
         with self.heard:
-            assert self.heard.wait_for(lambda: len(self.told) >= count, PATIENCE)
+            assert self.heard.wait_for(lambda: len(self.told) >= count, 10)
             return list(self.told)
 
     def close(self) -> None:
@@ -268,6 +269,64 @@ def test_flows_are_read_with_no_workspace_and_for_one_since_removed(
         missing = client.refused(method, workspace=str(gone), flow="goal")
         assert missing.code == Code.NOT_FOUND
         assert missing.message == f"There is no directory {gone}."
+
+
+#: A flow whose param, and what it writes down as it runs, are of a module beside it.
+_EDITED = """
+from pathlib import Path
+
+from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
+
+from .words import SIZE
+
+
+class Params(FlowParams):
+    size: int = SIZE
+
+
+@flow(agents=AgentCollection, envs=EnvCollection, params=Params)
+async def edited(task, *, agents, envs, params, ctx):
+    \"\"\"It is number 1.\"\"\"
+    Path("ran").write_text(f"{SIZE} {params.size}")
+"""
+
+
+def test_a_flow_edited_between_two_questions_is_asked_as_it_is_now(
+    client: Client, project: Path
+) -> None:
+    at = project / "edited"
+    written(project, "edited", _EDITED)
+    manifest = at / "hmz.toml"
+    said = manifest.read_text().splitlines()
+    # Described by its function alone.
+    kept = [one for one in said if not one.startswith("description")]
+    manifest.write_text("\n".join(kept))
+
+    def edits(number: int) -> None:
+        # Of one length and one time each, as two edits within a second are.
+        for name, text in (
+            ("words.py", f"SIZE = {number}\n"),
+            ("__init__.py", _EDITED.replace("number 1", f"number {number}")),
+        ):
+            (at / name).write_text(text)
+            os.utime(at / name, (1_000_000_000, 1_000_000_000))
+
+    named = {"workspace": str(project), "flow": "./edited"}
+    for number in (1, 2, 3):
+        edits(number)
+        got = client.call("flows.get", workspace=str(project), name="./edited")
+        assert got["description"] == f"It is number {number}."
+        assert got["params"]["properties"]["size"]["default"] == number
+        assert client.call("flows.params", **named, params={})["params"] == {
+            "size": number
+        }
+        checked = client.call("flows.check", **named, budget={"cost": 1})
+        assert checked["declared"]["description"] == f"It is number {number}."
+
+    # What a check was told is not gone by once the flow is another.
+    edits(4)
+    Hmz(project).run("./edited", "x", budget={"cost": 1}).run()
+    assert (project / "ran").read_text() == "4 4"
 
 
 def test_a_line_checks_as_hmz_run_would_without_starting_anything(

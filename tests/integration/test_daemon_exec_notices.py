@@ -51,12 +51,12 @@ def test_an_epic_of_hmz_run_is_noticed_though_its_host_went_as_it_ended(
 
     assert ran.returncode == status, ran.stderr
     # Its host goes once it sees itself idle, a moment after: nobody is left to ask.
-    assert until(lambda: not client.call("hosts.list", {}, timeout=30)["held"])
+    assert until(lambda: not client.call("hosts.list", {}, timeout=30)["held"], 10)
 
     def noticed() -> list[dict[str, Any]]:
         return client.call("notices.list", {"after": before}, timeout=30)["notices"]
 
-    assert until(noticed)
+    assert until(noticed, 10)
     (made,) = noticed()
     assert made["kind"] == kind
     assert made["slot"].startswith("exec:")

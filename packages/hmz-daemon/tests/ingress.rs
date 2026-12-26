@@ -5,7 +5,7 @@ mod common;
 
 use std::io::{BufRead, Read, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -73,6 +73,49 @@ fn logging(env: &IsolatedEnv) -> (DaemonGuard, Arc<Mutex<String>>) {
         std::thread::sleep(Duration::from_millis(20));
     }
     (daemon, log)
+}
+
+/// Ends a daemon as the system would have it end.
+fn stops(daemon: &DaemonGuard) {
+    let pid = nix::unistd::Pid::from_raw(daemon.0.id().try_into().unwrap());
+    nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGTERM).unwrap();
+}
+
+/// Has whoever reads the secrets next wait for what [`reading`] writes them.
+fn held_up(env: &IsolatedEnv) {
+    let beside = file(env).with_extension("pipe");
+    nix::unistd::mkfifo(&beside, nix::sys::stat::Mode::S_IRWXU).unwrap();
+    std::fs::rename(beside, file(env)).unwrap();
+}
+
+/// The other end of what the daemon reads its secrets from, once it is reading them.
+fn reading(env: &IsolatedEnv) -> std::fs::File {
+    let mut opens = std::fs::OpenOptions::new();
+    let opens = opens.write(true).custom_flags(libc::O_NONBLOCK);
+    let mut held = None;
+    eventually("the daemon reads its secrets", || {
+        held = opens.open(file(env)).ok();
+        held.is_some()
+    });
+    held.unwrap()
+}
+
+/// A daemon whose log nobody takes any more: what it writes to, and what may read it.
+fn stuck(env: &IsolatedEnv) -> (DaemonGuard, std::fs::File, std::io::PipeReader) {
+    let (takes, log) = std::io::pipe().unwrap();
+    let mut filled = std::fs::File::from(std::os::fd::OwnedFd::from(log.try_clone().unwrap()));
+    let daemon = env.spawn_logging(env.cmd(), Stdio::from(log));
+    let waits = |waits: bool| {
+        let flag = if waits { 0 } else { libc::O_NONBLOCK };
+        // SAFETY: sets a flag of a pipe held here.
+        let set = unsafe { libc::fcntl(filled.as_raw_fd(), libc::F_SETFL, flag) };
+        assert_eq!(set, 0);
+    };
+    waits(false);
+    while (&filled).write(b".").is_ok() {}
+    waits(true);
+    filled.flush().unwrap();
+    (daemon, filled, takes)
 }
 
 fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
@@ -583,20 +626,8 @@ fn req_daemon_004_a_crowd_awaiting_admission_is_turned_away() {
 #[test]
 fn req_daemon_004_a_log_that_is_stuck_holds_nobody_up() {
     let env = IsolatedEnv::new();
-    let (_held, log) = std::io::pipe().unwrap();
-    let mut filled = std::fs::File::from(std::os::fd::OwnedFd::from(log.try_clone().unwrap()));
-    let _daemon = env.spawn_logging(env.cmd(), Stdio::from(log));
-    let mut client = local(&env);
-    client.does("secrets.generate", json!({"name": "phone"}));
-    let waits = |waits: bool| {
-        let flag = if waits { 0 } else { libc::O_NONBLOCK };
-        // SAFETY: sets a flag of a pipe held here.
-        let set = unsafe { libc::fcntl(filled.as_raw_fd(), libc::F_SETFL, flag) };
-        assert_eq!(set, 0);
-    };
-    waits(false);
-    while (&filled).write(b".").is_ok() {}
-    waits(true);
+    let _held = stuck(&env);
+    local(&env).does("secrets.generate", json!({"name": "phone"}));
 
     let mut silent = UnixStream::connect(env.ingress_sock()).unwrap();
     let since = Instant::now();
@@ -611,7 +642,82 @@ fn req_daemon_004_a_log_that_is_stuck_holds_nobody_up() {
         .unwrap();
     assert_eq!(silent.read(&mut [0; 8]).unwrap(), 0, "it was answered");
     assert!(since.elapsed() >= Duration::from_secs(25));
-    filled.flush().unwrap();
+}
+
+/// asyncapi.yaml, server `ingress`: an admission is logged. One yet to be written as the daemon is
+/// told to stop is written before it goes, and where nobody takes it the daemon goes all the same.
+#[test]
+fn req_daemon_004_an_admission_yet_to_be_logged_is_as_the_daemon_stops() {
+    for is_taken in [true, false] {
+        let env = IsolatedEnv::new();
+        let (mut daemon, filled, mut takes) = stuck(&env);
+        drop(filled);
+        local(&env).does("secrets.generate", json!({"name": "phone"}));
+        let mut phone = device(&env, "phone");
+        assert!(phone.hello().get("result").is_some());
+        stops(&daemon);
+        assert!(closed(&mut phone));
+        if is_taken {
+            let mut log = String::new();
+            takes.read_to_string(&mut log).unwrap();
+            assert!(
+                log.contains("phone was admitted over ingress.sock"),
+                "{log}"
+            );
+        }
+        assert!(daemon.ends().success());
+
+        let _daemon = env.spawn_foreground();
+        let used = local(&env).does("secrets.list", json!({}))[0]["used"].clone();
+        assert!(used.is_string(), "a session was admitted under it");
+        assert!(device_says_hello(&env, "phone"));
+    }
+}
+
+/// REQ-DAEMON-023: a daemon told to stop while it lets a client in goes, whichever of its looks at
+/// the secrets it waits in. The client is closed unanswered, and is said to be neither admitted
+/// nor refused; the next daemon finds the secret as it was, and admits it.
+#[test]
+fn req_daemon_023_a_daemon_stops_while_it_lets_a_client_in() {
+    for looks in 0..3 {
+        let env = IsolatedEnv::new();
+        let (mut daemon, log) = logging(&env);
+        local(&env).does("secrets.generate", json!({"name": "phone"}));
+        let mut kept: Value = serde_json::from_slice(&std::fs::read(file(&env)).unwrap()).unwrap();
+        if looks == 2 {
+            // Used within the minute: that it is again is not written, and it is looked at once more.
+            kept["phone"]["used"] = kept["phone"]["created"].clone();
+        }
+        let (used, kept) = (kept["phone"]["used"].clone(), kept.to_string());
+        held_up(&env);
+        let mut phone = device(&env, "phone");
+        for _ in 0..looks {
+            let mut one = reading(&env);
+            // The next look is at another, so that none is told what was meant for the one before.
+            held_up(&env);
+            one.write_all(kept.as_bytes()).unwrap();
+        }
+        let _reads = reading(&env);
+        let since = Instant::now();
+        stops(&daemon);
+        assert!(closed(&mut phone), "after {looks} looks");
+        assert!(daemon.ends().success());
+        assert!(since.elapsed() < Duration::from_secs(10));
+        let said = log.lock().unwrap().clone();
+        assert!(
+            !said.contains("admitted") && !said.contains("refused"),
+            "{said}"
+        );
+
+        std::fs::remove_file(file(&env)).unwrap();
+        std::fs::write(file(&env), &kept).unwrap();
+        let _daemon = env.spawn_foreground();
+        let listed = local(&env).does("secrets.list", json!({}));
+        assert_eq!(listed[0]["used"], used, "after {looks} looks: {listed}");
+        assert!(device_says_hello(&env, "phone"));
+        let listed = local(&env).does("secrets.list", json!({}));
+        assert!(listed[0]["used"].is_string(), "{listed}");
+    }
 }
 
 /// REQ-DAEMON-004: no first line but the preamble of a held secret is ever answered.
