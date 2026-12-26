@@ -611,6 +611,9 @@ impl Told for Telling {
         let mut state = lock(&self.host.state);
         state.snap_run();
         state.wakes();
+        drop(state);
+        // From now on a chat has where it works, which a first turn may be over before a poll finds.
+        self.host.lists_envs();
     }
 
     fn noticed(&self, text: &str) {
