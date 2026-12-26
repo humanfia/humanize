@@ -1,6 +1,7 @@
 //! Which machine an `-e` puts an environment on, and which it may move to.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use serde_json::Value;
 
@@ -28,7 +29,7 @@ pub enum Chosen {
     /// This machine, worked in directly.
     Here,
     Driver {
-        plugin: DiscoveredPlugin,
+        plugin: Arc<DiscoveredPlugin>,
         config: hmz_wire::env::Config,
         address: Option<String>,
     },
@@ -160,7 +161,7 @@ impl Spec {
             }
         };
         Ok(Chosen::Driver {
-            plugin,
+            plugin: Arc::new(plugin),
             config,
             address,
         })

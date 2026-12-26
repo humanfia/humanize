@@ -87,7 +87,7 @@ impl Environments {
         let workdir = paths::tidy(&spec.workdir).map_err(unavailable)?;
         let bringing = Bringing {
             host: Host {
-                plugin: Arc::new(plugin),
+                plugin,
                 drivers: self.drivers.clone(),
             },
             provider: spec.provider.clone(),

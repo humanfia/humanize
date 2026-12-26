@@ -24,6 +24,7 @@ use tokio::process::{ChildStdin, Command};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 type Said = (String, Value);
+type Hears = (UnboundedSender<Said>, Option<UnboundedReceiver<Said>>);
 
 #[derive(Default)]
 pub struct Double {
@@ -72,7 +73,7 @@ struct Session {
     pending: Mutex<HashMap<String, Vec<u8>>>,
     running: Mutex<HashMap<String, Arc<Running>>>,
     /// What each command said, and who hears it from now on.
-    heard: Mutex<HashMap<String, (UnboundedSender<Said>, Option<UnboundedReceiver<Said>>)>>,
+    heard: Mutex<HashMap<String, Hears>>,
 }
 
 impl Double {

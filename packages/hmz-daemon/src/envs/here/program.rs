@@ -115,16 +115,16 @@ impl Execs {
 
     /// Becomes the program, at the first of its paths there is one, or says why it does not.
     fn now(&self) -> io::Error {
-        let mut why = None;
+        let (mut why, mut last) = (None, Errno::ENOENT);
         for path in &self.paths {
             // SAFETY: every pointer is to a text that ends with a null, and each array ends with
             // a null pointer.
             unsafe { libc::execve(path.as_ptr(), self.argv.at.as_ptr(), self.env.at.as_ptr()) };
-            let last = Errno::last();
+            last = Errno::last();
             if why.is_none() && ![Errno::ENOENT, Errno::ENOTDIR].contains(&last) {
                 why = Some(last);
             }
         }
-        why.unwrap_or(Errno::ENOENT).into()
+        why.unwrap_or(last).into()
     }
 }
