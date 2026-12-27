@@ -51,9 +51,8 @@ const GRACE: Duration = Duration::from_secs(60);
 const RETOUCH: Duration = Duration::from_secs(3600);
 /// How long what is over as it goes is waited for.
 const LEAVING: Duration = Duration::from_secs(5);
-/// How long the driver processes are given to end once the link has closed: less than the start of
-/// another runner waits for this one's record, and more than one of a harness has before it is
-/// killed.
+/// How long the driver processes are given to end once the link has closed: more than one of a
+/// harness has before it is killed.
 const CLOSING: Duration = Duration::from_secs(22);
 /// How long the workers that are still there after that are waited for: each is being killed by then,
 /// which it is stopped for first, and nobody would end one that this left stopped. More than that
@@ -61,6 +60,11 @@ const CLOSING: Duration = Duration::from_secs(22);
 const KILLING: Duration = Duration::from_secs(8);
 /// How long a backup still going is let finish, which nothing else waits on, before it is given up.
 const BACKING: Duration = Duration::from_secs(15);
+/// How long one whose link closed may still hold its record, which the start of the next one waits
+/// for: its drivers and then its workers end meanwhile, and beside them its backups.
+pub(crate) const HOLDING: Duration = Duration::from_secs(CLOSING.as_secs() + KILLING.as_secs());
+const _: () = assert!(BACKING.as_secs() <= HOLDING.as_secs());
+const _: () = assert!(LEAVING.as_secs() <= HOLDING.as_secs());
 
 /// Makes the runs of this process.
 struct Runner {

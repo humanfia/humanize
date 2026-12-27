@@ -273,6 +273,25 @@ fn req_daemon_025_a_runner_on_its_way_out_is_waited_out() {
     assert_eq!(home.records().len(), 1);
 }
 
+/// REQ-DAEMON-025: one on its way out is waited out for as long as it may take: 30 seconds, where
+/// one of its workers goes on until it is killed.
+#[test]
+fn req_daemon_025_a_runner_that_takes_its_time_on_its_way_out_is_waited_out() {
+    let home = Home::new();
+    let workspace = home.workspace();
+    let going = std::fs::File::create(home.lock("")).unwrap();
+    going.lock().unwrap();
+    let mut client = home.client();
+    let opens = std::thread::spawn(move || {
+        client.does("hosts.open", json!({ "workspace": workspace }))["pid"].clone()
+    });
+    std::thread::sleep(Duration::from_secs(30));
+    assert!(!opens.is_finished(), "it is held still");
+    drop(going);
+    assert!(opens.join().unwrap().is_u64());
+    assert_eq!(home.records().len(), 1);
+}
+
 /// REQ-DAEMON-025: a runner that finds its record held, which it was not as it was started, ends;
 /// whoever opened its host is answered with another, started once that let go.
 #[cfg(target_os = "linux")]
