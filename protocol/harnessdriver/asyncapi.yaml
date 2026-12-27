@@ -63,6 +63,8 @@ channels:
         $ref: '#/components/messages/TurnUsage'
       turnProcess:
         $ref: '#/components/messages/TurnProcess'
+      turnPrinted:
+        $ref: '#/components/messages/TurnPrinted'
 
 operations:
   serveCall:
@@ -109,6 +111,7 @@ operations:
       - $ref: '#/channels/rpc/messages/turnEvent'
       - $ref: '#/channels/rpc/messages/turnUsage'
       - $ref: '#/channels/rpc/messages/turnProcess'
+      - $ref: '#/channels/rpc/messages/turnPrinted'
 
 components:
   messages:
@@ -203,3 +206,15 @@ components:
               session_id: { $ref: './openrpc.json#/components/schemas/Id' }
               turn_id: { $ref: './openrpc.json#/components/schemas/Id' }
               pid: { type: integer, minimum: 1 }
+    TurnPrinted:
+      name: turn.printed
+      summary: A line a session's CLI wrote to its standard error; none of a turn follows its turn's response.
+      payload:
+        type: object
+        required: [jsonrpc, method, params]
+        additionalProperties: false
+        properties:
+          jsonrpc: { const: '2.0' }
+          method: { const: turn.printed }
+          params:
+            $ref: './openrpc.json#/components/schemas/Printed'

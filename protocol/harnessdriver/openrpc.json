@@ -2303,6 +2303,44 @@
           }
         }
       ]
+    },
+    {
+      "name": "turn.printed",
+      "summary": "Driver to owner: a line a session's CLI wrote to its standard error.",
+      "description": "Whole lines, in the order written, after credentials were struck out. A driver may send none. A CLI's answer and its protocol are never sent so, nor is what the driver logs, nor what a CLI writes that was started for no session, as for models.list. A line of a CLI that serves several sessions is sent once, for the one it was started for. What the driver writes to its own standard error is unchanged.",
+      "params": [
+        {
+          "name": "session_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "turn_id",
+          "required": true,
+          "schema": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "The turn the session was running as the line was read; null where it ran none, as while the CLI starts before a turn or stays open after one."
+        },
+        {
+          "name": "text",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "maxLength": 65600
+          },
+          "description": "One line without its LF or CR LF, bytes that are no UTF-8 replaced by U+FFFD; it may be empty. At most 65536 characters of the line, then `... (<n> more characters)` where it was cut; or `... (<n> lines left out)`, in place of lines that waited too long."
+        }
+      ]
     }
   ],
   "components": {
@@ -4253,6 +4291,35 @@
           "why": {
             "type": "string",
             "description": "Why the CLI refuses the permission; else empty."
+          }
+        }
+      },
+      "Printed": {
+        "type": "object",
+        "description": "A line a session's CLI wrote to its standard error.",
+        "required": [
+          "session_id",
+          "turn_id",
+          "text"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "session_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "turn_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65600
           }
         }
       }
