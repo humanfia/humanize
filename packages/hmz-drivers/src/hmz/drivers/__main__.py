@@ -26,7 +26,7 @@ from hmz.flows.wire import (
     Fault,
 )
 
-from ._internal.compiled import keeps_own, keeps_workers
+from ._internal.compiled import keeps_none_of, keeps_own, keeps_workers
 from ._internal.hello import Hello
 from ._internal.peer import Peer
 
@@ -83,6 +83,7 @@ class _Host:
         except (OSError, ValueError) as why:
             said = f"There is no driver at {hello.plugin.root}: {why}"
             raise Fault(INVALID_PARAMS, "InvalidParams", said) from None
+        keeps_none_of(hello.plugin.root)
         # Each imports what its drivers stand on, which is much, and nothing of the other's.
         if kind == "harness-driver":
             from .harnessdriving.serving import Harness
@@ -163,7 +164,7 @@ def main() -> int:
     logging.basicConfig(
         level=logging.INFO, format="%(levelname)s %(name)s: %(message)s"
     )
-    # Before any driver is imported: nothing is written into what was installed.
+    # Before any driver is imported: what is compiled is kept of the installation alone.
     keeps_own()
     host = _Host()
     host.peer.reading()
