@@ -540,7 +540,7 @@ class Panel:
         chance = self.chance
         tops = {one.partition("/")[0] for one in self.ours.index() if "/" in one}
         tops = sorted(tops - {"sub"})
-        if not tops:
+        if not tops or (self.ours.at / ".gitignore").is_dir():
             return
         top, is_link = chance.choice(tops), chance.random() < 0.3
 

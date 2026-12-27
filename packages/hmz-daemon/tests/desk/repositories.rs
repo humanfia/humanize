@@ -1090,6 +1090,15 @@ async fn a_discard_puts_back_what_is_assumed_to_be_unchanged() {
             "{name}"
         );
     }
+    // So is a repository that is tracked as one, of which git makes the directory.
+    let head = git(work, &["rev-parse", "HEAD"]);
+    let entry = format!("160000,{},theirs", head.trim());
+    git(work, &["update-index", "--add", "--cacheinfo", &entry]);
+    git(work, &["update-index", "--assume-unchanged", "theirs"]);
+    put(work, "theirs", "lost\n");
+    let paths = json!({"paths": ["theirs"]});
+    client.asks("env.git.discard", paths).await;
+    assert!(work.join("theirs").is_dir());
 }
 
 /// Where git will not remove what is new, or say what that is, what is changed is put back all the

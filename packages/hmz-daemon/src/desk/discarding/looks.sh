@@ -32,12 +32,10 @@ fi
   cd "$0" || exit
   tab=$(printf "\t")
   for one do
-    case $one in
-      (//) printf "//\0"; continue ;;
-      (?" 160000"*) continue ;;
-      ("h "*) printf "h\0%s\0" "${one#*"$tab"}" ;;
-    esac
-    one=${one#*"$tab"}
+    [ "$one" != // ] || { printf "//\0"; continue; }
+    said=$one one=${one#*"$tab"}
+    case $said in ("h "*) printf "h\0%s\0" "$one" ;; esac
+    case $said in (?" 160000"*) continue ;; esac
     [ ! -d "./$one" ] || [ -L "./$one" ] || printf "d\0%s\0" "$one"
   done' "$root" || exit
 # `git diff-files` would name what was only written anew as it was, too.
