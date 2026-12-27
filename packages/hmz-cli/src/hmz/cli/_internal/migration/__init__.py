@@ -873,7 +873,7 @@ def _undeleted(one: Item) -> Reason:
 
 def _undeletable(one: Item) -> Reason:
     """Why an original stays that cannot be deleted: it may hold what no copy does."""
-    if not _is_copied(one, []):
+    if not _is_copied(one, _lost(one) or []):
         return Reason.COPY_MISSING
     if not _is_whole(one) and one.cleanup is not Cleanup.REMOVING:
         return Reason.SOURCE_CHANGED
@@ -912,13 +912,14 @@ def _cleanup(
     if pending:
         say("Verified copies are in place. The following earlier paths can be removed:")
         _show(pending, say)
-        for one in pending:
-            if one.action is Action.SETTINGS and (lost := _lost(one)):
-                told[one.source] = lost
-                say(
-                    f"{str(one.target)!r} no longer has some of these settings, which "
-                    f"cleanup deletes for good: {', '.join(lost)}."
-                )
+    for one in (*pending, *(one for one, _ in shut)):
+        if one.action is Action.SETTINGS and (lost := _lost(one)):
+            told[one.source] = lost
+            say(
+                f"{str(one.target)!r} no longer has some of the settings of "
+                f"{str(one.source)!r}, which cleanup deletes for good: {', '.join(lost)}."
+            )
+    if pending:
         say("Cleanup also removes earlier directories that these deletions empty.")
     if pending or shut:
         say(

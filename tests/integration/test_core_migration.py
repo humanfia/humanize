@@ -833,6 +833,28 @@ def test_an_original_that_can_be_deleted_later_is_offered_then(
     assert receipt() == "cleaned"
 
 
+def test_earlier_settings_that_cannot_be_deleted_are_offered_later_though_some_are_gone_since(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """And those are named before the advice to delete the earlier ones by hand."""
+    settings = put(home / ".hmz/settings.yaml", "a: 1\nb: 2\n")
+    settings.parent.chmod(0o555)
+    try:
+        assert migration(monkeypatch, "yes\n")[0] == 0
+        put(config() / "settings.toml", "a = 1\n")
+        _, told = migration(monkeypatch, "")
+    finally:
+        settings.parent.chmod(0o755)
+    assert told.index("deletes for good: b.") < told.index("by hand")
+    assert receipt() == "copied"
+
+    _, told = migration(monkeypatch, "yes\n")
+
+    assert "deletes for good: b." in told
+    assert not settings.exists()
+    assert receipt() == "cleaned"
+
+
 def test_an_original_deleted_by_hand_ends_the_migration(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
