@@ -20,6 +20,7 @@ from hmz.tui.dropdown import Dropdown
 from hmz.tui.pick import machines
 from hmz.tui.pick.agents import Agent, Catalogue, Clis
 from hmz.tui.pick.envdrivers import EnvDrivers, Installing
+from hmz.tui.pick.form import Confirms
 from hmz.tui.pick.runtimes import Discovering, Hosts, Runtiming
 from hmz.tui.settings import PAGES, Adjusts
 from tests.support.doubles_tui import (
@@ -830,3 +831,57 @@ async def test_a_role_is_placed_on_a_runtime_of_a_driver_added_on_the_way(
         await pilot.click("#act-done")
         await until(pilot, lambda: bool(placed), "the role to be placed")
     assert placed == ["toy@toybox/srv"]
+
+
+@pytest.mark.parametrize("asks", ["runtime", "driver", "settings"])
+async def test_a_sheet_that_is_saved_closes_though_it_asks_whether_to_save(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch, asks: str
+) -> None:
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        let = asyncio.Event()
+        read = asyncio.to_thread
+        writes = {"_sets_runtime", "_rpc", "_writes"}
+
+        async def late(asked: Callable[..., Any], *said: Any, **given: Any) -> Any:
+            if asked.__name__ not in writes or not sent or let.is_set():
+                return await read(asked, *said, **given)
+            sent.append(asked.__name__)
+            await let.wait()
+            return {"said": "installed"} if asked.__name__ == "_rpc" else None
+
+        sent: list[str] = []
+        sheet: Any
+        if asks == "runtime":
+            sheet = await adds(pilot, "docker")
+        else:
+            sheet = await into_settings(pilot, "runtimes")
+        if asks == "driver":
+            await pilot.click("#act-drivers")
+            await on(pilot, EnvDrivers)
+            await pilot.click("#act-add")
+            sheet = await on(pilot, Installing)
+            sheet._typed_in["source"] = "@toy/toy"  # noqa: SLF001
+        await until(
+            pilot,
+            lambda: all(one.is_finished for one in app.workers if one.node is sheet),
+            "all to be read",
+        )
+        under = app.screen_stack[-2]
+        monkeypatch.setattr("asyncio.to_thread", late)
+        sheet._holding = lambda: True  # noqa: SLF001
+        sent.append("")
+        if asks == "settings":
+            sheet.applied()
+        else:
+            sheet.action_done()
+        await until(pilot, lambda: len(sent) == 2, "it to be sent")
+        # As a step of the way across the top does, which leaves what is between.
+        sheet.closes()
+        await on(pilot, Confirms)
+
+        let.set()
+
+        await until(pilot, lambda: sheet not in app.screen_stack, "it to close")
+        await until(pilot, lambda: app.screen is under, "the sheet under it")
+        assert len(sent) == 2

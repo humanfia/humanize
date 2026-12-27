@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import textwrap
 from functools import partial
+from itertools import pairwise
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, cast, runtime_checkable
 from weakref import WeakKeyDictionary
 
 from rich.cells import cell_len
 from rich.markup import escape
-from textual import on, work
+from textual import events, on, work
 from textual.await_complete import AwaitComplete
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
@@ -34,7 +35,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from typing import ClassVar
 
-    from textual import events
     from textual.app import App, ComposeResult
     from textual.screen import Screen
     from textual.widgets.button import ButtonVariant
@@ -351,6 +351,9 @@ class Sheet[T](ModalScreen[T | None]):
     #: underneath this one -- which is a crash on the first start, where the question about
     #: reporting is the only thing on the stack.
     _answered = False
+    #: What it answered with, in a tuple of its own, while something not opened from it is still
+    #: over it: only the screen on top can close, so this one closes once that has gone.
+    _late: tuple[Any] | None = None
     #: And whether a walk out of a row of this sheet is already open. The same two presses on
     #: a row that opens something rather than answering are two walks started, one stacked on
     #: the other -- and the second is answered by somebody who thought they were answering the
@@ -728,6 +731,13 @@ class Sheet[T](ModalScreen[T | None]):
             self.call_after_refresh(self._climbs_on)
         else:
             del _CLIMBS[showing]
+
+    @on(events.ScreenResume)
+    def _closes_answered(self) -> None:
+        """Closes every sheet that has answered and waited for one over it to go or to mount."""
+        for one in reversed(self._interface().screen_stack):
+            if isinstance(one, Sheet):
+                cast("Sheet[Any]", one)._closes_late()  # noqa: SLF001
 
     def _climbs_on(self) -> None:
         """Leaves on the walk back, where this is still the menu on top; else ends the walk."""
@@ -1555,9 +1565,10 @@ class Sheet[T](ModalScreen[T | None]):
         is the one that counts, and the flag goes down when what it opened comes back.
 
         Returns:
-          True where one is already open, which is a press to ignore.
+          True where one is already open, which is a press to ignore, as is any on a sheet that
+          has answered.
         """
-        if self._walking:
+        if self._walking or self._answered:
             return True
         self._walking = True
         return False
@@ -1574,17 +1585,54 @@ class Sheet[T](ModalScreen[T | None]):
         the second pops the sheet underneath this one. On the first start, where the question
         about reporting is the only thing over the interface, that second pop is a crash.
 
+        An answer that was waited for may come with something else over the sheet by then. What
+        was opened from the sheet goes with it, unanswered: it was about what is answered now.
+        Anything else, as a question the interface puts itself, is somebody's to answer first,
+        and the sheet closes after it.
+
         Args:
           result: What the sheet is answered with.
 
         Returns:
           The waiting, as Textual's own does -- and a waiting on nothing for a second answer,
-          there being nothing left to pop.
+          there being nothing left to pop, and for one that closes later.
         """
         if self._answered:
             return AwaitComplete()
         self._answered = True
+        self._late = (result,)
+        return self._closes_late()
+
+    def _closes_late(self) -> AwaitComplete:
+        """Closes with what was answered, unless that was done or something is over it still."""
+        stack = self._interface().screen_stack
+        if self._late is None or self not in stack:
+            return AwaitComplete()
+        over = stack[stack.index(self) + 1 :]
+        for under, one in pairwise([self, *over]):
+            # One not mounted yet cannot go: Textual would wait for it, and for no key again.
+            # It resumes once it is, as one does that something over it has left.
+            if not (
+                isinstance(under, Sheet) and under.opened_it(one) and one.is_mounted
+            ):
+                return AwaitComplete()
+        for one in reversed(over):
+            sheet = cast("Sheet[Any]", one) if isinstance(one, Sheet) else None
+            if sheet is not None and sheet._late is not None:  # noqa: SLF001
+                sheet._closes_late()  # noqa: SLF001
+            else:
+                one.dismiss(None)
+        (result,), self._late = self._late, None
         return super().dismiss(result)
+
+    def opened_it(self, over: Screen[Any]) -> bool:
+        """Whether the screen right over this sheet was opened from it.
+
+        Args:
+          over: That screen.
+        """
+        del over
+        return self._walking
 
     def _fill(self) -> None:
         """Puts the choices up, which each sheet says for itself."""

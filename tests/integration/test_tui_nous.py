@@ -10,6 +10,7 @@ from textual.widgets import OptionList
 
 from hmz.sdk import Hmz
 from hmz.tui import Humanize
+from hmz.tui.pick.form import Confirms
 from hmz.tui.pick.nous import GraphForm, NodeForm, NousForm
 from hmz.tui.settings import Adjusts
 from tests.support.doubles_tui import (
@@ -24,6 +25,7 @@ from tests.support.doubles_tui import (
     shows,
     stand_in,
     typed,
+    until,
     worked,
 )
 
@@ -313,6 +315,25 @@ async def test_a_concrete_nous_the_daemon_cannot_read_is_refused_in_its_words(
         await on(pilot, NousForm)
 
 
+async def into_form(
+    pilot: Pilot[None], asks: type[NousForm | GraphForm | NodeForm]
+) -> tuple[Any, Any]:
+    """Opens the forms of `smart` down to one of a kind: it, and the sheet right under it."""
+    virtual_and_one_naming_it()
+    graph = written("smart").graph
+    assert graph is not None
+    under: Any = await into_nous(pilot)
+    await opens(pilot, "smart")
+    form: Any = await on(pilot, NousForm)
+    for row, opening in (("graph", GraphForm), (f"node:{graph.start}", NodeForm)):
+        if isinstance(form, asks):
+            break
+        under = form
+        await opens(pilot, row)
+        form = await on(pilot, opening)
+    return form, under
+
+
 @pytest.mark.parametrize("closed", [False, True], ids=["interface", "form"])
 @pytest.mark.parametrize("taken", [False, True], ids=["refused", "taken"])
 @pytest.mark.parametrize("asks", [NousForm, GraphForm, NodeForm])
@@ -325,20 +346,9 @@ async def test_a_check_answered_as_its_form_goes_changes_nothing(
     closed: bool,
 ) -> None:
     """The daemon is asked as a form is answered, which can be left before it has said."""
-    virtual_and_one_naming_it()
-    graph = written("smart").graph
-    assert graph is not None
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
-        under: Any = await into_nous(pilot)
-        await opens(pilot, "smart")
-        form: Any = await on(pilot, NousForm)
-        for row, opening in (("graph", GraphForm), (f"node:{graph.start}", NodeForm)):
-            if isinstance(form, asks):
-                break
-            under = form
-            await opens(pilot, row)
-            form = await on(pilot, opening)
+        form, under = await into_form(pilot, asks)
         read, held, answered = asyncio.to_thread, asyncio.Event(), asyncio.Event()
 
         async def late(asked: Callable[..., Any], *said: Any) -> Any:
@@ -364,4 +374,119 @@ async def test_a_check_answered_as_its_form_goes_changes_nothing(
             await pilot.pause()
             assert app.screen is under
             await leaves(pilot)
+    assert answered.is_set()
+
+
+#: What the question whether to save is answered with, by the keys that do.
+STAY, SAVE, DISCARD = ("escape",), ("enter",), ("down", "enter")
+
+
+@pytest.mark.parametrize(
+    ("taken", "before", "after"),
+    [
+        pytest.param(True, (), (), id="taken-under-it"),
+        pytest.param(True, STAY, (), id="stays-then-taken"),
+        pytest.param(True, SAVE, (), id="saves-then-taken"),
+        pytest.param(True, DISCARD, (), id="discards-then-taken"),
+        pytest.param(False, (), DISCARD, id="refused-then-discards"),
+        pytest.param(False, (), STAY, id="refused-then-stays"),
+        pytest.param(False, STAY, (), id="stays-then-refused"),
+    ],
+)
+@pytest.mark.parametrize("asks", [NousForm, GraphForm, NodeForm])
+async def test_a_form_checked_under_the_question_whether_to_save_is_left_once(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    asks: type[NousForm | GraphForm | NodeForm],
+    before: tuple[str, ...],
+    after: tuple[str, ...],
+    *,
+    taken: bool,
+) -> None:
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        form, under = await into_form(pilot, asks)
+        answers = asyncio.Event()
+        read = asyncio.to_thread
+
+        async def late(asked: Callable[..., Any], *said: Any) -> Any:
+            called: Any = getattr(asked, "func", asked)
+            if called.__name__ not in ("check", "graph"):
+                return await read(asked, *said)
+            checked = await read(asked, *said) if taken else (None, "It is refused.")
+            await answers.wait()
+            return checked
+
+        monkeypatch.setattr("asyncio.to_thread", late)
+        form.changed()
+        form.action_done()
+        await pilot.press("escape")
+        await on(pilot, Confirms)
+        if before:
+            await pilot.press(*before)
+            left = under if before == DISCARD else form
+            await until(pilot, lambda: app.screen is left, "the question to go")
+
+        answers.set()
+
+        if not taken:
+            if after:
+                await until(pilot, lambda: "It is refused." in noted(form), "it")
+                assert isinstance(app.screen, Confirms)
+                await pilot.press(*after)
+            if after != DISCARD:
+                await on(pilot, asks)
+                await shows(pilot, "It is refused.")
+                await pilot.press("escape")
+                await on(pilot, Confirms)
+                await pilot.press(*DISCARD)
+        await until(pilot, lambda: app.screen is under, "the form to close")
+        assert form not in app.screen_stack
+        # One press leaves the sheet under it, which nothing answered meanwhile.
+        await until(
+            pilot,
+            lambda: all(one.is_finished for one in app.workers if one.node is form),
+            "nothing to be left waiting",
+        )
+        assert app.screen is under
+        await leaves(pilot, saving=False)
+
+
+def noted(form: NousForm | GraphForm | NodeForm) -> str:
+    """What a form says under its rows."""
+    return str(form.query_one("#tuning").render())
+
+
+@pytest.mark.parametrize("taken", [False, True], ids=["refused", "taken"])
+@pytest.mark.parametrize("asks", [NousForm, GraphForm, NodeForm])
+async def test_the_interface_is_left_with_a_check_under_the_question_whether_to_save(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    asks: type[NousForm | GraphForm | NodeForm],
+    *,
+    taken: bool,
+) -> None:
+    app = Humanize()
+    answered = asyncio.Event()
+    async with app.run_test(size=SIZE) as pilot:
+        form, _ = await into_form(pilot, asks)
+        read, held = asyncio.to_thread, asyncio.Event()
+
+        async def late(asked: Callable[..., Any], *said: Any) -> Any:
+            called: Any = getattr(asked, "func", asked)
+            if called.__name__ not in ("check", "graph"):
+                return await read(asked, *said)
+            checked = await read(asked, *said) if taken else (None, "It is refused.")
+            held.set()
+            while form.query("#choices"):  # noqa: ASYNC110 -- nothing says it
+                await asyncio.sleep(0)
+            answered.set()
+            return checked
+
+        monkeypatch.setattr("asyncio.to_thread", late)
+        form.changed()
+        form.action_done()
+        await asyncio.wait_for(held.wait(), PATIENCE)
+        await pilot.press("escape")
+        await on(pilot, Confirms)
     assert answered.is_set()

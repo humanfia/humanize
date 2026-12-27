@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import os
 import shlex
-from typing import TYPE_CHECKING, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from rich.markup import escape
-from textual import on, work
+from textual import on
 from textual.widgets import Button, Label, OptionList
 from textual.widgets.option_list import Option
 
@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from typing import ClassVar
 
     from textual import events
+    from textual.screen import Screen
 
 __all__ = [
     "_OPENS_ONTO",
@@ -116,21 +117,38 @@ class Drafts[T](Sheet[T]):
             return
         self.asks_to_save()
 
-    @work
-    async def asks_to_save(self) -> None:
-        """Puts the question up, and does what it is answered with.
+    def asks_to_save(self) -> None:
+        """Puts the question up, for :meth:`_told_to_save` to do what it is answered with.
 
         A walk back along the way across the top stops here, whatever is answered: it was a
         click on somewhere else, and this is a question about here.
         """
+        if self._answered:
+            return  # on its way out with everything held, so there is nothing to ask about
         showing = self._interface()
         _CLIMBS.pop(showing, None)
-        said = await showing.push_screen_wait(Confirms())
+        showing.push_screen(Confirms(), self._told_to_save)
+
+    def _told_to_save(self, said: str | None) -> None:
+        """Saves what is held, drops it, or stays, which is what a third answer is for.
+
+        Args:
+          said: What the question was answered with.
+        """
+        if self._answered:
+            return  # what was sent before the question was taken meanwhile
         if said == _KEEP:
             self.applied()
         elif said == _DROP:
             self.dismiss(None)
-        # And anything else is staying here, which is what a third answer is for.
+
+    def opened_it(self, over: Screen[Any]) -> bool:
+        """Whether the screen right over this menu is its question, or was opened from a row.
+
+        Args:
+          over: That screen.
+        """
+        return isinstance(over, Confirms) or super().opened_it(over)
 
 
 #: The three kinds of row a form is made of: one written into, one whose values are dropped

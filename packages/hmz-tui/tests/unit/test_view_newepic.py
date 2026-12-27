@@ -9,6 +9,7 @@ from textual.app import App
 from textual.widgets import OptionList
 
 from hmz.tui import humanfia
+from hmz.tui.pick.questions import Installs
 from hmz.tui.views.newepic import VIEWS, Draft, NewEpic
 
 if TYPE_CHECKING:
@@ -431,3 +432,29 @@ async def test_with_no_flow_installed_it_says_so_and_starts_nothing() -> None:
 
         assert "Install a flow first, from Flows." in _said(page)
         assert not opened.started
+
+
+async def test_an_epic_started_under_a_question_of_the_interface_closes_the_page_after_it() -> (
+    None
+):
+    opened = Opened(Daemon())
+    async with _Stands().run_test(size=(100, 40)) as pilot:
+        page = await opened.ready(pilot)
+        said: list[str | None] = []
+        started = opened._starts  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+        async def asked(folder: str, start: dict[str, Any]) -> None:
+            await pilot.app.push_screen(Installs("box"), said.append)
+            await started(folder, start)
+
+        page._starts = asked  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        await _started(pilot, opened)
+        await pilot.pause()
+        assert isinstance(pilot.app.screen, Installs)
+        assert not said
+
+        await pilot.press("enter")
+
+        await _settled(pilot, lambda: len(pilot.app.screen_stack) == 1)
+        assert said == ["yes"]
+        assert len(opened.started) == 1
