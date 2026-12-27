@@ -5,7 +5,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -220,21 +220,30 @@ fn req_daemon_042_a_switch_is_never_seen_half_done() {
     };
     assert!(install("v1.0.0").get("result").is_some());
     let done = AtomicBool::new(false);
+    let found = AtomicUsize::new(0);
     std::thread::scope(|scope| {
         let looks = scope.spawn(|| {
             let mut seen = std::collections::BTreeSet::new();
             while !done.load(Ordering::Relaxed) {
                 seen.insert(std::fs::read_to_string(at.join("version")).unwrap());
                 assert!(at.join("hmz.toml").is_file());
+                found.store(seen.len(), Ordering::Relaxed);
             }
-            seen
         });
-        for n in 0..10 {
+        // Ten times, and on until who looks has found both, which a busy machine may keep from it.
+        let until = Instant::now() + Duration::from_secs(60);
+        for n in 0.. {
+            let has_both = found.load(Ordering::Relaxed) == 2;
+            if n % 2 == 0 && n >= 10 && (has_both || looks.is_finished()) {
+                break;
+            }
+            assert!(Instant::now() < until, "only one was found");
             let said = install(["v2.0.0", "v1.0.0"][n % 2]);
             assert!(said.get("result").is_some(), "{said}");
         }
         done.store(true, Ordering::Relaxed);
-        assert_eq!(looks.join().unwrap().len(), 2);
+        looks.join().unwrap();
+        assert_eq!(found.load(Ordering::Relaxed), 2);
     });
 
     // A version whose skill cannot be had.

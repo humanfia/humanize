@@ -57,6 +57,8 @@ pub struct Hand {
     count: u64,
     /// What it did and was answered, for a sequence that fails.
     log: Vec<String>,
+    /// The call it waits for the answer of, as it was noted.
+    waits: Option<String>,
     began: Instant,
     /// Whether its daemon goes nowhere, which keeps what it answered a call only while it is there.
     pub steady: bool,
@@ -85,6 +87,7 @@ impl Hand {
             past: Vec::new(),
             count: 0,
             log: Vec::new(),
+            waits: None,
             began: Instant::now(),
             steady: true,
         };
@@ -185,6 +188,7 @@ impl Hand {
 
     fn sends(&mut self, method: &str, params: &Value) -> u64 {
         self.notes(format!("{method} {params}"));
+        self.waits = self.log.last().cloned();
         self.wire.sends(method, params)
     }
 
@@ -193,7 +197,10 @@ impl Hand {
         let until = Instant::now() + PATIENCE;
         loop {
             let left = until.saturating_duration_since(Instant::now());
-            let said = self.wire.next(left).ok()?;
+            let Ok(said) = self.wire.next(left) else {
+                self.waits = None;
+                return None;
+            };
             let Some(said) = said else {
                 panic!("{method} was not answered");
             };
@@ -203,6 +210,7 @@ impl Hand {
             }
             assert_eq!(said["id"], id, "answered twice, or another: {said}");
             self.notes(format!("= {said}"));
+            self.waits = None;
             if let Some(result) = said.get("result") {
                 return Some(Ok(result.clone()));
             }
@@ -331,7 +339,12 @@ impl Hand {
             if watch.is_gone() {
                 watch.returns();
             }
-            watch.until("one let go of", |one| one.is_gone() || is_alone(one));
+            // For as long as it is told more: what puts the other behind is still under way.
+            let told = watch.records().count();
+            let goes_on = |one: &Self| one.records().count() > told;
+            watch.until("one let go of", |one| {
+                one.is_gone() || is_alone(one) || goes_on(one)
+            });
         }
         self.shuts(false);
         self.until("its being let go of", Self::is_gone);
@@ -464,7 +477,10 @@ impl Drop for Hand {
         if std::thread::panicking() {
             let from = self.log.len().saturating_sub(400);
             let log = self.log[from..].join("\n");
-            eprintln!("--- {}\n{log}", self.name);
+            // What it waits for may have been asked long before the first of those.
+            let waits = self.waits.iter().map(|one| format!("\nit waits for {one}"));
+            let waits: String = waits.collect();
+            eprintln!("--- {}{waits}\n{log}", self.name);
         }
     }
 }

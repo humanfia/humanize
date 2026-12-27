@@ -208,7 +208,7 @@ impl RpcClient {
     fn connect(socket: &Path) -> Self {
         let stream = UnixStream::connect(socket).unwrap();
         stream
-            .set_read_timeout(Some(Duration::from_secs(15)))
+            .set_read_timeout(Some(Duration::from_secs(60)))
             .unwrap();
         let writer = stream.try_clone().unwrap();
         Self {

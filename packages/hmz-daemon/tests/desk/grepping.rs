@@ -314,7 +314,40 @@ async fn a_grep_of_short_options_finds_the_same() {
     }
 }
 
-/// What it finds in a line of megabytes, as a bundle for the web is one of, is told as soon.
+/// A shell that reads the first half of a file's line, a byte at a time as any does what comes by a
+/// pipe: however busy the machine is, this is how long that takes there.
+struct Shell([std::process::Child; 2]);
+
+impl Shell {
+    fn reads(at: &Path) -> Self {
+        use std::process::{Command, Stdio};
+
+        let half = std::fs::metadata(at).unwrap().len() / 2;
+        let mut gives = Command::new("head");
+        let gives = gives.args(["-c", &half.to_string()]).arg(at);
+        let mut gives = gives.stdout(Stdio::piped()).spawn().unwrap();
+        let mut reads = Command::new("/bin/sh");
+        let reads = reads.args(["-c", "IFS= read -r line; exit 0"]);
+        let reads = reads.stdin(gives.stdout.take().unwrap());
+        Self([reads.spawn().unwrap(), gives])
+    }
+
+    fn is_done(&mut self) -> bool {
+        self.0[0].try_wait().unwrap().is_some()
+    }
+}
+
+impl Drop for Shell {
+    fn drop(&mut self) {
+        for one in &mut self.0 {
+            let _ = one.kill();
+            let _ = one.wait();
+        }
+    }
+}
+
+/// What it finds in a line of megabytes, as a bundle for the web is one of, is told as soon: no shell
+/// reads that line on its way.
 #[tokio::test]
 async fn a_long_line_is_told_at_once_by_a_grep_of_short_options() {
     let root = tempfile::tempdir().unwrap();
@@ -322,15 +355,15 @@ async fn a_long_line_is_told_at_once_by_a_grep_of_short_options() {
     put(
         &work,
         "a/app.js",
-        format!("needle {}\n", "x".repeat(8 << 20)),
+        format!("needle {}\n", "x".repeat(24 << 20)),
     );
     put(&work, "b.txt", "one\na needle\n");
     let tools = root.path().join("tools");
     let machine = of_short_options(&work, &tools);
     let (_doing, client) = going(machine).await;
-    let within = std::time::Duration::from_secs(10);
-    let asked = client.asks("env.search", json!({"query": "needle"}));
-    let answer = tokio::time::timeout(within, asked).await.unwrap();
+    let mut shell = Shell::reads(&work.join("a/app.js"));
+    let answer = client.asks("env.search", json!({"query": "needle"})).await;
+    assert!(!shell.is_done(), "a shell reads half of the line meanwhile");
     let text = format!("needle {}", "x".repeat(993));
     let wanted = [
         ("a/app.js".to_owned(), 1, 1, text),
@@ -338,8 +371,9 @@ async fn a_long_line_is_told_at_once_by_a_grep_of_short_options() {
     ];
     assert_eq!(found(&answer), wanted);
     let asks = json!({"env": "repo", "pattern": "needle"});
-    let asked = client.outside("grep", asks);
-    let answer = tokio::time::timeout(within, asked).await.unwrap();
+    let mut shell = Shell::reads(&work.join("a/app.js"));
+    let answer = client.outside("grep", asks).await;
+    assert!(!shell.is_done(), "a shell reads half of the line meanwhile");
     let mut lines = answer["matches"].as_array().unwrap().clone();
     lines.sort_by_key(|one| one["path"].to_string());
     assert_eq!(

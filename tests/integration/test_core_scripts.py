@@ -439,7 +439,6 @@ UNITS = {
             "{program}": "env",
             # What is put before a script, or is one, and is read where it is kept.
             "$closed": "",
-            "$closes": "",
             "$entries": "",
             "$is_free": "",
             "$is_home": "",

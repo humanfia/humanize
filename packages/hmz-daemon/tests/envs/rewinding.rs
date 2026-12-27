@@ -19,7 +19,7 @@ use proptest::prelude::*;
 use crate::common::partial::Partial;
 use crate::common::pythons::script;
 use crate::controller::{Double, Over};
-use crate::home::{Home, soon};
+use crate::home::{Home, rewound};
 
 mod spared;
 mod told;
@@ -621,6 +621,9 @@ fn found(program: &str) -> Option<PathBuf> {
         .find(|one| one.is_file())
 }
 
+/// What a script says to have all of a rewind be killed.
+const KILLS: &str = "kill -KILL 0";
+
 /// A repository on a machine whose programs may be others than they are here.
 struct Afar {
     tree: Tree,
@@ -637,7 +640,11 @@ impl Afar {
         let at = home.work();
         *double.state.lock().unwrap() = Some(at.with_file_name("theirs"));
         asks(&at, &["init", "-q", "-b", "main"]);
-        let env = soon(home.envs.open(&home.spec("b"))).await.unwrap();
+        // For long, as the machine may be busy with everything that is tested beside this.
+        let within = std::time::Duration::from_secs(60);
+        let spec = home.spec("b");
+        let opened = tokio::time::timeout(within, home.envs.open(&spec)).await;
+        let env = opened.expect("it is reached").unwrap();
         let tree = Tree { home, at };
         Self { tree, double, env }
     }
@@ -647,8 +654,11 @@ impl Afar {
         let bin = self.tree.at.with_file_name("bin");
         fs::create_dir_all(&bin).unwrap();
         let real = found(program).unwrap();
+        // Who is to be killed is written down first, for `mends`.
+        let group = self.killed();
+        let kills = format!("{{ ps -o pgid= -p $$ >'{}'; {KILLS}; }}", group.display());
         let said = text.replace("$0", real.to_str().unwrap());
-        script(&bin.join(program), &said);
+        script(&bin.join(program), &said.replace(KILLS, &kills));
         let path = std::env::var("PATH").unwrap();
         *self.double.path.lock().unwrap() = Some(format!("{}:{path}", bin.display()));
     }
@@ -668,8 +678,24 @@ impl Afar {
         true
     }
 
-    /// Has every program there be what it is here.
+    fn killed(&self) -> PathBuf {
+        self.tree.at.with_file_name("killed")
+    }
+
+    /// Has every program there be what it is here, once nobody is left whom one there killed. A Mac
+    /// says nothing to one that another of its group is just starting, which goes on and does what
+    /// is told to the next.
     fn mends(&self) {
+        if let Ok(group) = fs::read_to_string(self.killed()) {
+            fs::remove_file(self.killed()).unwrap();
+            let group = Pid::from_raw(group.trim().parse().unwrap());
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            // One that ended and that nobody has reaped yet is still told on Linux, which told all.
+            while cfg!(not(target_os = "linux")) && killpg(group, Signal::SIGKILL).is_ok() {
+                assert!(std::time::Instant::now() < until, "{group} goes on");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
         *self.double.path.lock().unwrap() = None;
     }
 }
@@ -709,15 +735,21 @@ impl Drop for Group {
     }
 }
 
-/// A find that says nothing of a directory it cannot read but that it failed, as a Mac's does.
+/// A find that says nothing of a directory it cannot read, where told to begin there, but that it
+/// failed, as a Mac's does.
 const SILENT: &str = r#"
-at=
+many=0 at= failed=0
 for one do
   shift
-  case $at$one in -* | "(") at=x; set -- "$@" "(" -type d ! -readable ")" -o ;; esac
+  case $at$one in
+    -* | "(") at=x ;;
+    x*) ;;
+    *) if [ -d "$one" ] && [ ! -r "$one" ]; then failed=1; continue; fi; many=1 ;;
+  esac
   set -- "$@" "$one"
 done
-exec '$0' "$@""#;
+[ "$many" = 1 ] || exit 1
+'$0' "$@" && exit "$failed""#;
 
 /// An awk that takes no comparison printed as it stands, as a Mac's does not: only in parentheses.
 const OF_A_MAC: &str = "\
@@ -1145,7 +1177,8 @@ async fn req_daemon_034_a_rewind_under_way_has_the_repository_to_itself() {
             }
             fs::remove_file(tree.at.join(".git/pid")).unwrap();
         };
-        let (said, ()) = soon(async { tokio::join!(afar.env.rewind("HEAD", false), other) }).await;
+        let (said, ()) =
+            rewound(async { tokio::join!(afar.env.rewind("HEAD", false), other) }).await;
         assert_eq!(said.is_err(), is_robbed, "{said:?}");
         let loose = if is_robbed { Some("two\n") } else { None };
         assert_eq!(tree.reads("loose").as_deref(), loose);
@@ -1235,7 +1268,8 @@ async fn a_lock_says_whose_it_is_without_hard_links() {
             assert!(!adds.output().unwrap().status.success());
             killpg(Pid::from_raw(pid), Signal::SIGKILL).unwrap();
         };
-        let (said, ()) = soon(async { tokio::join!(afar.env.rewind("HEAD", false), kills) }).await;
+        let (said, ()) =
+            rewound(async { tokio::join!(afar.env.rewind("HEAD", false), kills) }).await;
         said.unwrap_err();
         afar.has("git", "exec '$0' \"$@\"");
         fs::remove_file(tree.at.join(".git/pid")).unwrap();
@@ -1329,7 +1363,8 @@ async fn a_lock_taken_since_is_left_to_whom_it_is() {
             tree.puts(".git/index.lock", "");
             fs::remove_file(tree.at.join(".git/pid")).unwrap();
         };
-        let (said, ()) = soon(async { tokio::join!(afar.env.rewind("HEAD", false), other) }).await;
+        let (said, ()) =
+            rewound(async { tokio::join!(afar.env.rewind("HEAD", false), other) }).await;
         let why = said.unwrap_err().to_string();
         assert!(why.contains("another git is at work"), "{why}");
         assert_eq!(tree.reads(".git/index.lock").as_deref(), Some(""));
@@ -1484,7 +1519,7 @@ async fn a_rewind_is_there_while_its_git_is() {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
     };
-    let (said, ()) = soon(async { tokio::join!(afar.env.rewind("HEAD", false), other) }).await;
+    let (said, ()) = rewound(async { tokio::join!(afar.env.rewind("HEAD", false), other) }).await;
     said.unwrap_err();
     afar.mends();
     afar.env.rewind("HEAD", false).await.unwrap();

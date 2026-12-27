@@ -22,11 +22,13 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from pathlib import Path
 
 CODES = {
     "Cancelled": -32800,
     "MethodNotFound": -32601,
+    "InternalError": -32603,
     "EnvError": 500,
     "EnvUnavailable": 503,
     "EnvConnectionError": 503,
@@ -117,12 +119,16 @@ def answers(number: object, method: str, params: dict) -> None:
     try:
         tell({"id": number, "result": serve(number, method, params)})
     except RefusedError as why:
-        error = {
-            "code": CODES[why.kind],
-            "message": str(why),
-            "data": {"kind": why.kind},
-        }
-        tell({"id": number, "error": error})
+        refuses(number, why)
+    except Exception as why:  # noqa: BLE001 -- whatever it is, the call is answered
+        traceback.print_exc()
+        refuses(number, RefusedError("InternalError", f"{type(why).__name__}: {why}"))
+
+
+def refuses(number: object, why: RefusedError) -> None:
+    data = {"kind": why.kind}
+    error = {"code": CODES[why.kind], "message": str(why), "data": data}
+    tell({"id": number, "error": error})
 
 
 def main() -> None:

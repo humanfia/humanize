@@ -16,20 +16,13 @@ ref=$1 fetches=$2 asked_as=${3:-}
 [ -n "$fetches" ] || export $shut
 # Runs $1 in a shell that has the names in $2, some at a time.
 each_of() { xargs -0 -n 1000 sh -c "$1" sh <"$2"; }
-# Names the directories in "$@", and in those, that this user cannot read, for where a find failed: a
-# Mac's has no word of such a one but that. So each directory it does tell of is looked through for
-# them. One may be named twice, and a `.git` is not.
+# Names the directories in "$@" that this user cannot read, for where a find that began at them
+# failed: a Mac's has no word of such a one but that. Another has named it by then.
 closed='
-  for in do
-    for one in "$in" "$in"/* "$in"/.[!.]* "$in"/..?*; do
-      [ "${one##*/}" != .git ] && [ -d "$one" ] && [ ! -L "$one" ] && [ ! -r "$one" ] || continue
-      printf "%s\0" "$one"
-    done
+  for one do
+    [ ! -d "$one" ] || [ -L "$one" ] || [ -r "$one" ] || printf "%s\0" "$one"
   done'
-closes='
-  sh -c "$closed" sh "$@"
-  find "$@" -name .git -prune -o -type d -exec sh -c "$closed" sh {} + 2>/dev/null || :'
-export closed closes
+export closed
 # Gives back their mode to the directories $1 names, which were read-only. One that cannot have it
 # holds up nothing.
 shuts() {
@@ -355,7 +348,7 @@ leaves() {
   export only id
   each_of '
     for one do shift; set -- "$@" "./$one"; done
-    find "$@" -name .git -prune -o -print0 2>/dev/null || eval "$closes"' "$1" >"$part.inside"
+    find "$@" -name .git -prune -o -print0 2>/dev/null || eval "$closed"' "$1" >"$part.inside"
   keeps "$part.raw" each_of '
     for one do
       mode=100644
@@ -377,11 +370,8 @@ tells() {
 finds() {
   each_of '
     for one do shift; case $one in */) set -- "$@" "./${one%/}" ;; esac; done
-    [ $# = 0 ] || find "$@" \( -type s -o -type p -o \
-      -type d \( ! -user "$user" -o ! -perm -700 \) \) -print0 || {
-      eval "$closes"
-      exit 1
-    }' "$part.going"
+    [ $# = 0 ] || exec find "$@" \( -type s -o -type p -o \
+      -type d \( ! -user "$user" -o ! -perm -700 \) \) -print0' "$part.going"
 }
 # Says which of the names in $1 this user cannot look into, or cannot remove: git would end half
 # way at it, each time.
@@ -493,7 +483,7 @@ flows() {
   done >"$part.going"
   keeps "$part.inside" each_of '
     for one do shift; case $one in */) set -- "$@" "./${one%/}" ;; esac; done
-    [ $# = 0 ] || find "$@" -name .git -prune -o -name "$hmz" -prune -print0 2>/dev/null || eval "$closes"
+    [ $# = 0 ] || find "$@" -name .git -prune -o -name "$hmz" -prune -print0 2>/dev/null || eval "$closed"
     ' "$part.going"
   keeps "$part.hidden" each_of '
     for one do

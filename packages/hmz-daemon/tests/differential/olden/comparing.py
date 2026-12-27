@@ -49,8 +49,14 @@ MEANT = (
         "",
     ),
     (re.compile(r"\bparams=.*? is not an? (\w+) or a mapping"), r"params are no \1"),
-    # The directories of a pool are named by what the daemon calls the pool.
-    (re.compile(r"\b(hmz-pool-[\w-]+?)-(?:<stamp(?: \d+)?>-)?\d+-<hex(?: \d+)?>"), r"\1"),
+    # The directories of a pool are named by what the daemon calls the pool, which for the one here
+    # is by the epic too, whose own four of hexadecimal are what a name of forty has room for.
+    (
+        re.compile(
+            r"\b(hmz-pool-[\w-]+?)-(?:<stamp(?: \d+)?>-[0-9a-f]+|\d+)-<hex(?: \d+)?>"
+        ),
+        r"\1",
+    ),
     # What the roles of a run nothing can pick up remember goes with it, wherever that was.
     (
         re.compile(
