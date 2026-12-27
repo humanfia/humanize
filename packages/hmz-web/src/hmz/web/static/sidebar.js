@@ -154,7 +154,7 @@ export function mountSidebar(root, context, where) {
   poll('flowverses.list', {}, 60000, (answer) => {
     const count = answer ? answer.updates.length : 0
     updates.hidden = !count
-    updates.textContent = String(count)
+    if (updates.textContent !== String(count)) updates.textContent = String(count)
     updates.title = count ? t('{n} flows have a newer version', { n: count }) : ''
   })
   const bar = daemonBar()
