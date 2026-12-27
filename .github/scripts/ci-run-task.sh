@@ -745,61 +745,88 @@ cmd_report() {
   total_start="$(date +%s)"
 
   local -a tasks=("${@%$'\r'}")
-  local at lanes=()
+  local at started rc lane lanes=() is_going=1
   if ((at_once == 1)); then
-    for at in "${!tasks[@]}"; do reports_task "$at"; done
+    for at in "${!tasks[@]}"; do
+      echo "::group::${tasks[at]}"
+      started="$(date +%s)"
+      set +e
+      runs_task "${tasks[at]}" 2>&1 | tee "$log_dir/$at.log"
+      rc="${PIPESTATUS[0]}"
+      set -e
+      tells_task "$at" "$rc" "$(($(date +%s) - started))"
+    done
   else
     # The first is what the others need: nothing runs beside it.
-    reports_task 0
+    takes_tasks 0
+    tells_ended
     for ((at = 0; at < at_once; at++)); do
-      takes_tasks </dev/null &
+      takes_tasks "${!tasks[@]}" </dev/null &
       lanes+=("$!")
     done
-    wait "${lanes[@]}"
+    # They are told of from here alone, so that a lane that is killed holds up no other.
+    while ((is_going)); do
+      is_going=0
+      for lane in "${lanes[@]}"; do
+        ! kill -0 "$lane" 2>/dev/null || is_going=1
+      done
+      tells_ended
+      ((is_going == 0)) || sleep 1
+    done
+    for at in "${!tasks[@]}"; do
+      if [[ ! -e "$log_dir/$at.told" ]]; then
+        echo "nobody was left to say how it ended" >>"$log_dir/$at.log"
+        echo "::group::${tasks[at]}"
+        cat "$log_dir/$at.log"
+        tells_task "$at" 1 0
+      fi
+    done
   fi
   [[ ! -e "$log_dir/failed" ]]
 }
 
-# Runs, one after another, those tasks that nobody else has taken, in the order they are named in.
+# Runs those of these tasks that nobody else has taken, one after another, and leaves how each ended.
 takes_tasks() {
-  local at
+  local at started rc
+  for at in "$@"; do
+    mkdir "$log_dir/$at.taken" 2>/dev/null || continue
+    echo "Running ${tasks[at]}"
+    started="$(date +%s)"
+    rc=0
+    # In a shell that has its own output alone: whoever reads this one's waits for nothing left behind.
+    runs_task "${tasks[at]}" >"$log_dir/$at.log" 2>&1 &
+    wait "$!" || rc=$?
+    echo "$rc $(($(date +%s) - started))" >"$log_dir/$at.ending"
+    mv "$log_dir/$at.ending" "$log_dir/$at.ended"
+  done
+}
+
+# Prints each task that has ended since, whole, and tells the report of it.
+tells_ended() {
+  local at rc seconds
   for at in "${!tasks[@]}"; do
-    if ((at > 0)) && mkdir "$log_dir/$at.taken" 2>/dev/null; then
-      reports_task "$at"
+    if [[ -e "$log_dir/$at.ended" && ! -e "$log_dir/$at.told" ]]; then
+      read -r rc seconds <"$log_dir/$at.ended"
+      echo "::group::${tasks[at]}"
+      cat "$log_dir/$at.log"
+      tells_task "$at" "$rc" "$seconds"
     fi
   done
 }
 
-# Runs one task and tells the report of it. Beside others it is printed once it has ended, whole.
-reports_task() {
-  local at="$1" task="${tasks[$1]}" log_file="$log_dir/$1.log" started rc status=passed log_tail=""
-  started="$(date +%s)"
-  if ((at_once == 1)); then
-    echo "::group::$task"
-    set +e
-    runs_task "$task" 2>&1 | tee "$log_file"
-    rc="${PIPESTATUS[0]}"
-    set -e
-  else
-    echo "Running $task"
-    set +e
-    runs_task "$task" >"$log_file" 2>&1
-    rc=$?
-    set -e
-    until mkdir "$log_dir/printing" 2>/dev/null; do sleep 0.1; done
-    echo "::group::$task"
-    cat "$log_file"
-  fi
+# Ends what is printed of a task, and writes the report with it.
+tells_task() {
+  local at="$1" rc="$2" seconds="$3" status=passed log_tail=""
   echo "::endgroup::"
   if ((rc != 0)); then
     status=failed
     touch "$log_dir/failed"
-    echo "::error::Task $task failed on $runtime_id with exit code $rc"
-    log_tail="$(tail -n 60 "$log_file" 2>/dev/null | tail -c 4000 || true)"
+    echo "::error::Task ${tasks[at]} failed on $runtime_id with exit code $rc"
+    log_tail="$(tail -n 60 "$log_dir/$at.log" 2>/dev/null | tail -c 4000 || true)"
   fi
-  tells_report "$at" "$task" "$status" "$rc" "$(($(date +%s) - started))" "$log_tail" \
+  tells_report "$at" "${tasks[at]}" "$status" "$rc" "$seconds" "$log_tail" \
     "$runtime_id" "$os_name" "$(($(date +%s) - total_start))" "$log_dir" "$out_path"
-  ((at_once == 1)) || rmdir "$log_dir/printing"
+  touch "$log_dir/$at.told"
 }
 
 # Writes the report anew after each task, and at once whole: a job whose time is over sends what is

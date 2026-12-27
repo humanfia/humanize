@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -523,6 +524,53 @@ def test_tasks_run_at_once_are_each_reported_by_itself(tmp_path: Path) -> None:
     # Each is printed whole, whatever ran beside it.
     assert "::group::__test/meets/a/b\na is here\na met b\n::endgroup::\n" in printed
     assert "::group::__test/meets/b/a\nb is here\nb met a\n::endgroup::\n" in printed
+
+
+def _lanes(of: int) -> list[int]:
+    """The shells of a report that run its tasks, those that have not ended."""
+    said = subprocess.run(
+        ["ps", "-A", "-ww", "-o", "pid=,ppid=,stat=,args="],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    rows = [line.split(None, 3) for line in said.splitlines()]
+    return [
+        int(pid)
+        for pid, parent, state, args in rows
+        if int(parent) == of and str(RUN_TASK) in args and state[0] != "Z"
+    ]
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_a_task_whose_lane_is_killed_is_reported_as_failed(tmp_path: Path) -> None:
+    """What nobody could tell of has not passed, and keeps no other from being told of."""
+    tasks = ("__test/first", "__test/meets/a/nobody", "__test/pass", "__test/pass")
+    ran = _reports(tmp_path, "--at-once", "2", *tasks)
+    try:
+        until = time.monotonic() + 15
+        # The other has nothing left to run, and ends.
+        while not (tmp_path / "is.a").exists() or len(lanes := _lanes(ran.pid)) != 1:
+            assert time.monotonic() < until, "there was never one lane left"
+            time.sleep(0.1)
+        os.kill(lanes[0], signal.SIGKILL)
+        # Ended before what it ran has, or could have been told of.
+        printed, _ = ran.communicate(timeout=10)
+    finally:
+        (tmp_path / "is.nobody").touch()
+        ran.kill()
+    assert ran.returncode == 1, printed
+    said = json.loads((tmp_path / "out.json").read_text())
+    assert said["status"] == "failed"
+    assert [one["id"] for one in said["tasks"]] == list(tasks)
+    assert [one["status"] for one in said["tasks"]] == [
+        "passed",
+        "failed",
+        "passed",
+        "passed",
+    ]
+    assert "nobody was left to say" in said["tasks"][1]["log_tail"]
+    assert "::error::Task __test/meets/a/nobody failed on one" in printed
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
