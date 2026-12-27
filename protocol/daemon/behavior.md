@@ -1116,7 +1116,7 @@ WHEN the daemon starts `git` for a repository the user named by its URL, be it a
 
 ### Requirement: REQ-DAEMON-053 No sign-in for a host only a flow names
 
-WHEN it starts `git` for a repository that REQ-DAEMON-070 lists, the daemon SHALL do so without `GIT_ASKPASS`, `SSH_ASKPASS`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN` and `GIT_CONFIG_COUNT`, with `core.askPass` empty, and with `GH_TOKEN` and `GITHUB_TOKEN` only where the host is `github.com` or below `ghe.com`.
+WHEN it has `git` started for a repository that REQ-DAEMON-070 lists, the daemon SHALL hand on none of its own `GIT_ASKPASS`, `SSH_ASKPASS`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_PARAMETERS`, `DISPLAY`, `WAYLAND_DISPLAY` and `XAUTHORITY`, have `core.askPass` empty, and hand on `GH_TOKEN` and `GITHUB_TOKEN` only where the host is `github.com` or below `ghe.com`.
 
 #### Scenario: A server that asks for a password
 - **GIVEN** `GIT_ASKPASS`, or `core.askPass` in the user's git configuration, naming a program that answers any question with a token, no credential helper, and a flow that names a skill at `https://elsewhere.example/skills`, whose server asks for a password
@@ -1430,7 +1430,7 @@ WHERE `HOME` is unset or empty, WHEN the daemon starts a process, the daemon SHA
 
 ### Requirement: REQ-DAEMON-070 What somebody else than the user named
 
-The daemon SHALL start `git` as REQ-DAEMON-053 says, whoever asks for it, for the repository of: a skill that a role of a flow names; what a ref of a flowverse that was fetched, or that a project's `.hmz/flows` names, names; what a flow that runs names by a `git+` URL; what a ref in a repository fetched as a driver names; and a flowverse that a project's `.hmz/flows` names by a `git+` URL.
+The daemon SHALL start `git`, or the `uv` that does, as REQ-DAEMON-053 says, whoever asks for it, for the repository of: a skill that a role of a flow names; what a ref of a flowverse that was fetched, or that a project's `.hmz/flows` names, names; what a flow that runs names by a `git+` URL; what a ref in a repository fetched as a driver names; what a dependency of a driver names by a `git+` URL; and a flowverse that a project's `.hmz/flows` names by a `git+` URL.
 
 #### Scenario: A flow that another flow calls
 - **GIVEN** `GIT_ASKPASS` naming a program that answers any question with a token, no credential helper, and a flow that calls another as `git+https://elsewhere.example/flow`, whose server asks for a password
@@ -1449,6 +1449,11 @@ The daemon SHALL start `git` as REQ-DAEMON-053 says, whoever asks for it, for th
 
 #### Scenario: A driver behind a ref
 - **GIVEN** `GIT_ASKPASS` naming a program that answers any question with a token, no credential helper, and a repository at `https://team.example/driver` that holds a ref to a driver at `git+https://elsewhere.example/driver`, whose server asks for a password
+- **WHEN** a client calls `envdrivers.install` with the source `git+https://team.example/driver`
+- **THEN** the daemon answers `400`, installs nothing, and `elsewhere.example` got no token
+
+#### Scenario: A dependency of a driver
+- **GIVEN** `GIT_ASKPASS` naming a program that answers any question with a token, no credential helper, and a repository at `https://team.example/driver` that holds a driver with the dependency `dep @ git+https://elsewhere.example/dep`, whose server asks for a password
 - **WHEN** a client calls `envdrivers.install` with the source `git+https://team.example/driver`
 - **THEN** the daemon answers `400`, installs nothing, and `elsewhere.example` got no token
 
