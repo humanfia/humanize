@@ -21,6 +21,7 @@ use crate::seam::record::Records;
 use crate::seam::run::{EpicSpec, Outworlder, Person, Running, Runs};
 
 mod landing;
+mod naming;
 mod saying;
 mod turning;
 
