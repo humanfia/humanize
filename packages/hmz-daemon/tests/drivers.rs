@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use common::pythons::script;
 use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
 
 /// Which Python the interpreter of these tests says it is.
@@ -36,17 +37,15 @@ impl Home {
             "platform": "linux-x86_64",
         });
         put(&home.at("answers.json"), &said.to_string());
-        let script = format!(
-            "#!/bin/sh\ncase \"$1\" in\n\
+        let says = format!(
+            "case \"$1\" in\n\
              -*Pc) echo \"$1 ${{PYTHONDONTWRITEBYTECODE-unset}}\" >> '{}'; cat '{}' ;;\n\
              *) exec python3 '{}' ;;\nesac\n",
             home.at("asked").display(),
             home.at("answers.json").display(),
             double("driver").join("driver.py").display()
         );
-        put(&home.at("python"), &script);
-        let runs = std::fs::Permissions::from_mode(0o755);
-        std::fs::set_permissions(home.at("python"), runs).unwrap();
+        script(&home.at("python"), &says);
         home.starts();
         home
     }
@@ -967,14 +966,12 @@ fn req_daemon_047_a_driver_is_installed_over_ssh_by_a_key_an_agent_holds() {
     git(&repository, &["add", "--all"]);
     git(&repository, &["commit", "--quiet", "-m", "x"]);
     // The host is this one, which lets in whoever has the agent.
-    let script = format!(
-        "#!/bin/sh\nenv > '{}'\n[ \"$SSH_AUTH_SOCK\" = /of/SSH_AUTH_SOCK ] || exit 255\n\
+    let says = format!(
+        "env > '{}'\n[ \"$SSH_AUTH_SOCK\" = /of/SSH_AUTH_SOCK ] || exit 255\n\
          for asked; do :; done\nexec sh -c \"$asked\"\n",
         home.at("told").display()
     );
-    put(&home.at("ssh"), &script);
-    let runs = std::fs::Permissions::from_mode(0o755);
-    std::fs::set_permissions(home.at("ssh"), runs).unwrap();
+    script(&home.at("ssh"), &says);
     let mut command = home.env.cmd();
     command
         .env_remove("GIT_SSH")

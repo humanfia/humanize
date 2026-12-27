@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use common::flows::{leaves, tasked};
+use common::pythons::script;
 use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
 
 /// What every git is told that reaches a repository, whoever named it.
@@ -110,11 +111,6 @@ fn put(at: &Path, text: &str) {
     std::fs::write(at, text).unwrap();
 }
 
-fn runnable(at: &Path, text: &str) {
-    put(at, text);
-    std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-
 fn git(at: &Path, all: &[&str]) {
     let done = Command::new("git")
         .args(["-c", "user.name=t", "-c", "user.email=t@t.test"])
@@ -184,11 +180,11 @@ impl Home {
         let path = std::env::var("PATH").unwrap();
         std::fs::create_dir_all(self.at("told")).unwrap();
         let says = format!(
-            "#!/bin/sh\n(echo \"asked $*\"; env) > '{0}/.told'$$\nmv '{0}/.told'$$ '{0}/told'$$\n\
+            "(echo \"asked $*\"; env) > '{0}/.told'$$\nmv '{0}/.told'$$ '{0}/told'$$\n\
              PATH='{path}'\nexec git \"$@\"\n",
             self.at("told").display()
         );
-        runnable(&self.at("programs/git"), &says);
+        script(&self.at("programs/git"), &says);
         let programs = self.at("programs");
         let path = format!("{}:{path}", programs.display());
         self.given.insert("PATH".into(), path);
@@ -341,8 +337,8 @@ fn a_git_is_told_by_who_named_its_repository() {
         home.given.insert(name.into(), value.into());
     }
     // The host is this one, whichever is named: what git would have run there is run here.
-    let ssh = "#!/bin/sh\nfor asked; do :; done\nexec sh -c \"$asked\"\n";
-    runnable(&home.at("ssh"), ssh);
+    let ssh = "for asked; do :; done\nexec sh -c \"$asked\"\n";
+    script(&home.at("ssh"), ssh);
     put(&home.at("gitconfig"), &format!("{NOWHERE}{BY_SSH}"));
     let set = |name: &str, at: &Path| (name.to_owned(), at.display().to_string());
     home.given.extend([
@@ -593,8 +589,8 @@ fn req_daemon_053_a_server_a_flow_names_gets_no_password() {
     // Whatever it is asked, it says the same.
     let says = |name: &str| {
         let marks = home.at("asked").join(name);
-        let says = format!("#!/bin/sh\necho x >> '{}'\necho token\n", marks.display());
-        runnable(&home.at(name), &says);
+        let says = format!("echo x >> '{}'\necho token\n", marks.display());
+        script(&home.at(name), &says);
         home.at(name).display().to_string()
     };
     let configured = says("configured");
@@ -651,9 +647,9 @@ fn req_daemon_053_a_private_skill_on_github_is_fetched_by_its_token() {
         let mut home = Home::new();
         home.skills("srv/me/private");
         let host = Host::of(&home);
-        let says = "#!/bin/sh\necho username=x\n\
+        let says = "echo username=x\n\
                     echo \"password=$GH_TOKEN$GH_ENTERPRISE_TOKEN\"\n";
-        runnable(&home.at("helper"), says);
+        script(&home.at("helper"), says);
         let settings = format!(
             "{NOWHERE}{}{}[credential]\n\thelper = {}\n",
             host.stands_for("github.com"),
@@ -851,8 +847,8 @@ fn inv_daemon_001_no_hook_a_fetched_repository_holds_is_run() {
     ];
     let holds = |at: &Path| {
         for name in hooks {
-            let says = format!("#!/bin/sh\necho {name} >> '{}'\n", ran.display());
-            runnable(&at.join(".hooks").join(name), &says);
+            let says = format!("echo {name} >> '{}'\n", ran.display());
+            script(&at.join(".hooks").join(name), &says);
         }
         commits(at);
     };

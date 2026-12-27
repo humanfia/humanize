@@ -6,13 +6,13 @@ mod common;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use serde_json::{Value, json};
 
+use common::pythons::script;
 use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
 
 const EPIC: &str = "20260101T000000.000000Z-abcdef";
@@ -68,12 +68,8 @@ fn interpreter(env: &IsolatedEnv, dateparser: &str) -> PathBuf {
     }
     fs::write(modules.join("dateparser.py"), dateparser).unwrap();
     let program = env.tmp.path().join("python3");
-    let says = format!(
-        "#!/bin/sh\nPYTHONPATH={} exec python3 \"$@\"\n",
-        modules.display()
-    );
-    fs::write(&program, says).unwrap();
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let says = format!("PYTHONPATH={} exec python3 \"$@\"", modules.display());
+    script(&program, &says);
     program
 }
 

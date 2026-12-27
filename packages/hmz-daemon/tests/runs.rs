@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use common::double;
-use common::pythons::python;
+use common::pythons::{python, script};
 use written::{Home, Member, archive, bundled, carried, lines, sent, unpacked};
 
 const ONE: &str = "20260102T000000.000Z-aaaaaa";
@@ -550,10 +550,7 @@ fn files_left_out_of_a_bundle_are_said_to_be() {
     }
     // Its program, which is on nobody's PATH.
     let program = home.env.tmp.path().join(".local/bin/quiet");
-    fs::create_dir_all(program.parent().unwrap()).unwrap();
-    let script = b"#!/bin/sh\necho\necho \" quiet 1.2.3\"\necho more\n";
-    fs::write(&program, script).unwrap();
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    script(&program, "echo\necho \" quiet 1.2.3\"\necho more");
     // An account that says a part of what its model is called, which is no secret.
     home.account("logger", "work", json!({"LOGGER_MODEL": "frontier-large"}));
     let agent = json!({
@@ -628,9 +625,10 @@ fn files_left_out_of_a_bundle_are_said_to_be() {
     }]);
     assert_eq!(manifest["called"], called);
     assert_eq!(manifest["agents"][0]["model"], "vendor/frontier-large");
+    let sha256 = hex::encode(Sha256::digest(fs::read(&program).unwrap()));
     let quiet = json!({
         "command": "quiet", "executable": program.canonicalize().unwrap(),
-        "version": "quiet 1.2.3", "sha256": hex::encode(Sha256::digest(script)), "logs": false,
+        "version": "quiet 1.2.3", "sha256": sha256, "logs": false,
     });
     assert_eq!(manifest["backends"]["quiet"], quiet);
     let none = json!({"command": "nobody", "executable": "", "version": "", "sha256": ""});

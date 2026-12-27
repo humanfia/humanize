@@ -1,11 +1,11 @@
 //! What a machine says of itself, and what goes with whichever environment of it is let go of.
 
-use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
 use hmz_daemon::seam::env::Hardware;
 use hmz_daemon::seam::reach::{Controller, Envs};
 
+use crate::common::pythons::script;
 use crate::controller::{Double, Over};
 use crate::far::{machines, there};
 use crate::home::{Home, is_gone, says, soon};
@@ -35,9 +35,8 @@ async fn whether_a_machine_can_fence_is_said_where_it_is() {
 async fn a_machine_has_the_gpus_it_lets_be_seen() {
     let bin = tempfile::TempDir::new().unwrap();
     let smi = bin.path().join("nvidia-smi");
-    let says = "#!/bin/sh\necho '0, GPU-a, 100'\necho '1, GPU-b, 200'\necho '2, GPU-c, 300'\n";
-    std::fs::write(&smi, says).unwrap();
-    std::fs::set_permissions(&smi, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let says = "echo '0, GPU-a, 100'\necho '1, GPU-b, 200'\necho '2, GPU-c, 300'\n";
+    script(&smi, says);
     for (visible, gpus) in [(None, 3), (Some("1,2"), 2), (Some(""), 0)] {
         let double = Arc::<Double>::default();
         let path = format!("{}:/usr/bin:/bin", bin.path().display());
@@ -64,8 +63,7 @@ async fn told(programs: &[(&str, &str)], resources: &str) -> Hardware {
             "" => "exit 1".to_owned(),
             says => format!("echo '{says}'"),
         };
-        std::fs::write(&at, format!("#!/bin/sh\n{does}\n")).unwrap();
-        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
+        script(&at, &does);
     }
     let double = Arc::<Double>::default();
     *double.path.lock().unwrap() = Some(format!("{}:/usr/bin:/bin", bin.path().display()));

@@ -9,7 +9,7 @@ use super::common::flows::leaves;
 use super::refs::{WITHHELD, hosts};
 use super::{
     ANSWERS, BY_SSH, EVERY, GITHUB, HOMES, Home, Host, NEVER, NOWHERE, RpcClient, SETTINGS, VERSE,
-    WHOSE, commits, driver, flow, put, refers, runnable, wrong,
+    WHOSE, commits, driver, flow, put, refers, script, wrong,
 };
 
 /// A user who signs in by a program that answers any question alone, the host of what they name,
@@ -19,7 +19,7 @@ fn signs_in() -> (Home, Host, Host) {
     let (team, other, stands) = hosts(&home);
     put(&home.env.config.join("git/config"), &stands);
     let says = home.at("says");
-    runnable(&says, "#!/bin/sh\necho token\n");
+    script(&says, "echo token\n");
     home.given = [team.trusted()].into();
     for name in ["GIT_ASKPASS", "SSH_ASKPASS"] {
         home.given.insert(name.into(), says.display().to_string());
@@ -92,7 +92,7 @@ fn req_daemon_070_a_private_flow_that_another_calls_runs_by_a_saved_sign_in() {
     let mut home = Home::new();
     let (team, other, stands) = hosts(&home);
     let helper = home.at("helper");
-    runnable(&helper, "#!/bin/sh\necho username=x\necho password=token\n");
+    script(&helper, "echo username=x\necho password=token\n");
     let helps = format!("[credential]\n\thelper = {}\n", helper.display());
     let at = home.env.config.join("git/config");
     put(&at, &format!("{stands}{helps}"));
@@ -198,8 +198,8 @@ fn req_daemon_070_a_git_for_what_somebody_else_named_is_told_by_its_host() {
         home.given.insert(name.into(), value.into());
     }
     // The host is this one, whichever is named: what git would have run there is run here.
-    let ssh = "#!/bin/sh\nfor asked; do :; done\nexec sh -c \"$asked\"\n";
-    runnable(&home.at("ssh"), ssh);
+    let ssh = "for asked; do :; done\nexec sh -c \"$asked\"\n";
+    script(&home.at("ssh"), ssh);
     put(&home.at("gitconfig"), &format!("{NOWHERE}{BY_SSH}"));
     for (name, at) in [
         ("GIT_SSH_COMMAND", home.at("ssh")),
@@ -332,7 +332,7 @@ fn req_daemon_070_a_dependency_of_a_driver_is_not_the_users() {
         daemon.kill();
     }
     let helper = home.at("helper");
-    runnable(&helper, "#!/bin/sh\necho username=x\necho password=token\n");
+    script(&helper, "echo username=x\necho password=token\n");
     let helps = format!("{stands}[credential]\n\thelper = {}\n", helper.display());
     put(&configured, &helps);
     let (_daemon, mut client) = home.starts();
@@ -384,10 +384,10 @@ fn req_daemon_070_what_installs_dependencies_is_told_by_their_hosts() {
     home.given.insert("XDG_CACHE_HOME".into(), cache);
     let told = home.at("told-uv");
     let says = format!(
-        "#!/bin/sh\nenv > '{}'\nwhile [ \"$1\" != --target ]; do shift; done\nmkdir -p \"$2\"\n",
+        "env > '{}'\nwhile [ \"$1\" != --target ]; do shift; done\nmkdir -p \"$2\"\n",
         told.display()
     );
-    runnable(&home.at("programs/uv"), &says);
+    script(&home.at("programs/uv"), &says);
     let path = std::env::var("PATH").unwrap();
     let path = format!("{}:{path}", home.at("programs").display());
     home.given.insert("PATH".into(), path);
@@ -472,7 +472,7 @@ fn req_daemon_053_a_skill_that_is_not_fetched_again_is_told_in_the_log() {
     let configured = home.env.config.join("git/config");
     let stands = std::fs::read_to_string(&configured).unwrap();
     let helper = home.at("helper");
-    runnable(&helper, "#!/bin/sh\necho username=x\necho password=token\n");
+    script(&helper, "echo username=x\necho password=token\n");
     let helps = format!("{stands}[credential]\n\thelper = {}\n", helper.display());
     put(&configured, &helps);
     let url = ["https://elsewhere.example/skills#one".to_owned()];
@@ -621,14 +621,14 @@ fn req_daemon_053_what_is_stored_apart_is_asked_of_github_alone() {
     // of its own, as a machine that has git-lfs may have it run for all its users.
     let asked = home.at("asked");
     let smudges = format!(
-        "#!/bin/sh\nurl=$(git config lfs.url || git config --blob HEAD:.lfsconfig lfs.url)\n\
+        "url=$(git config lfs.url || git config --blob HEAD:.lfsconfig lfs.url)\n\
          printf 'url=%s\\n\\n' \"$url\" | git credential fill | sed \"s|^|$url |\" >> '{}'\n\
          exec cat\n",
         asked.display()
     );
-    runnable(&home.at("smudges"), &smudges);
-    let helps = "#!/bin/sh\necho username=x\necho \"password=$GH_TOKEN\"\n";
-    runnable(&home.at("helper"), helps);
+    script(&home.at("smudges"), &smudges);
+    let helps = "echo username=x\necho \"password=$GH_TOKEN\"\n";
+    script(&home.at("helper"), helps);
     let settings = format!(
         "{NOWHERE}{}[credential]\n\thelper = {}\n[filter \"apart\"]\n\tsmudge = {}\n",
         host.stands_for("github.com"),
@@ -677,14 +677,14 @@ fn req_daemon_053_what_is_stored_apart_is_asked_over_ssh_by_its_repository() {
     // What git-lfs does where it is asked: a URL it is given is led on as one of git's is.
     let asked = home.at("asked");
     let smudges = format!(
-        "#!/bin/sh\nurl=$(git config lfs.url || git config --blob HEAD:.lfsconfig lfs.url)\n\
+        "url=$(git config lfs.url || git config --blob HEAD:.lfsconfig lfs.url)\n\
          git ls-remote --get-url \"$url\" >> '{}'\nexec cat\n",
         asked.display()
     );
-    runnable(&home.at("smudges"), &smudges);
+    script(&home.at("smudges"), &smudges);
     // The host is this one: what git would have run there is run here.
-    let ssh = "#!/bin/sh\nfor asked; do :; done\nexec sh -c \"$asked\"\n";
-    runnable(&home.at("ssh"), ssh);
+    let ssh = "for asked; do :; done\nexec sh -c \"$asked\"\n";
+    script(&home.at("ssh"), ssh);
     let ssh = home.at("ssh").display().to_string();
     let srv = home.at("srv").display().to_string();
     home.given = [

@@ -6,6 +6,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use crate::common::partial::{Partial, is_told_to_fetch_nothing, older};
+use crate::common::pythons::script;
 use crate::machine::Machine;
 use crate::running::going;
 use crate::{TOOLS, bare, bytes, put};
@@ -128,13 +129,10 @@ async fn the_hooks_of_a_commit_reach_what_they_did() {
         ""
     };
     for ((clone, machine), expected) in machines.into_iter().zip([newer, ""]) {
-        let hook = put(
-            &clone.at,
-            ".git/hooks/pre-commit",
-            "#!/bin/sh\nprintf %s \"${GIT_ALLOW_PROTOCOL-any}\" >.git/reached\n",
+        script(
+            &clone.at.join(".git/hooks/pre-commit"),
+            "printf %s \"${GIT_ALLOW_PROTOCOL-any}\" >.git/reached",
         );
-        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
-        std::fs::set_permissions(hook, mode).unwrap();
         let (_doing, client) = going(machine).await;
         let commits = async |message: &str| {
             put(&clone.at, "a", message);

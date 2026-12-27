@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use common::flows::{hears, leaves, tasked, waits};
+use common::pythons::script;
 use common::{DaemonGuard, IsolatedEnv, RpcClient};
 
 struct Home {
@@ -563,24 +564,21 @@ fn until(what: &str, mut holds: impl FnMut() -> bool) {
 
 impl Waiting {
     fn new(word: &str) -> Self {
-        use std::os::unix::fs::PermissionsExt;
         let env = IsolatedEnv::new();
         let root = env.tmp.path().canonicalize().unwrap();
         let repository = root.join("repository");
         put(&repository.join("hmz.toml"), VERSE);
         commit(&repository);
         let (bin, asked, goes) = (root.join("bin"), root.join("asked"), root.join("goes"));
-        put(
+        script(
             &bin.join("git"),
             &format!(
-                "#!/bin/sh\ncase \"$*\" in *github.com*) ;; *{word}*) for i in $(seq 1000); do [ -e {1} ] && \
+                "case \"$*\" in *github.com*) ;; *{word}*) for i in $(seq 1000); do [ -e {1} ] && \
                  break; echo $$ > {0}; sleep 0.02; done ;; esac\nPATH=${{PATH#*:}}; exec git \"$@\"\n",
                 asked.display(),
                 goes.display()
             ),
         );
-        let runs = std::fs::Permissions::from_mode(0o755);
-        std::fs::set_permissions(bin.join("git"), runs).unwrap();
         Self {
             path: format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
             url: format!("git+file://{}", repository.display()),

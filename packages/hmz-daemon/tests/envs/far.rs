@@ -1,6 +1,5 @@
 //! Environments of other machines, through a controller whose every target is this machine.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
@@ -15,6 +14,7 @@ use percent_encoding::percent_decode_str;
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 
+use crate::common::pythons::script;
 use crate::controller::{Double, Over, gone};
 use crate::home::{Home, ends, reads, says, soon};
 
@@ -545,9 +545,8 @@ async fn a_machine_lent_without_its_gpus_has_none() {
     let double = Arc::<Double>::default();
     let bin = tempfile::TempDir::new().unwrap();
     let smi = bin.path().join("nvidia-smi");
-    let two = "#!/bin/sh\necho 0, GPU-a, 24576\necho 1, GPU-b, 24576\n";
-    std::fs::write(&smi, two).unwrap();
-    std::fs::set_permissions(&smi, PermissionsExt::from_mode(0o755)).unwrap();
+    let two = "echo 0, GPU-a, 24576\necho 1, GPU-b, 24576\n";
+    script(&smi, two);
     let path = format!("{}:/usr/bin:/bin", bin.path().display());
     *double.path.lock().unwrap() = Some(path);
     let over: Arc<dyn Controller> = Arc::new(Over(double));

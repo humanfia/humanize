@@ -3,7 +3,6 @@
 
 use std::fs;
 use std::future::poll_fn;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command as Program;
 use std::sync::Arc;
@@ -14,6 +13,7 @@ use hmz_daemon::seam::env::{Command, EnvDriver};
 use hmz_daemon::seam::reach::{Controller, Envs};
 
 use crate::common::processes::APART;
+use crate::common::pythons::script;
 use crate::controller::{Double, Over};
 use crate::home::{Home, ends, gives_up, is_gone, soon};
 
@@ -46,11 +46,9 @@ async fn there() -> (Home, Arc<dyn EnvDriver>, Arc<Double>) {
 /// Has a program of the machine say the pid of the command it is run for, and go on for ever.
 fn stalls(home: &Home, double: &Double, program: &str) {
     let bin = home.work().with_file_name("bin");
-    fs::create_dir_all(&bin).unwrap();
     let pid = home.work().join("pid");
-    let said = format!("#!/bin/sh\n{LEADS} >'{}'\nexec sleep 60\n", pid.display());
-    fs::write(bin.join(program), said).unwrap();
-    fs::set_permissions(bin.join(program), fs::Permissions::from_mode(0o755)).unwrap();
+    let said = format!("{LEADS} >'{}'\nexec sleep 60", pid.display());
+    script(&bin.join(program), &said);
     let path = format!("{}:/usr/bin:/bin", bin.display());
     *double.path.lock().unwrap() = Some(path);
 }

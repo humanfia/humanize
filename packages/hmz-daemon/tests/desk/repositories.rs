@@ -7,6 +7,7 @@ use hmz_daemon::seam::env::{EnvDriver, Ran};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 
+use crate::common::pythons::script;
 use crate::golden::zoned;
 use crate::machine::Machine;
 use crate::running::{Client, going};
@@ -500,9 +501,7 @@ async fn two_commits_at_once_each_say_their_own() {
     put(work, "file", "one\n");
     git(work, &["add", "-A"]);
     git(work, &["commit", "-qm", "first"]);
-    let hook = put(work, ".git/hooks/commit-msg", "#!/bin/sh\nsleep 0.5\n");
-    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
-    std::fs::set_permissions(hook, mode).unwrap();
+    script(&work.join(".git/hooks/commit-msg"), "sleep 0.5");
     put(work, "file", "two\n");
     git(work, &["add", "-A"]);
     let (_doing, alice) = going(Machine::at(work)).await;
