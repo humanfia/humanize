@@ -21,7 +21,7 @@ fn loses(bench: &Bench, found: &str) {
 }
 
 /// Ends the process a harness is driven in.
-async fn kills(bench: &Bench, id: &str) {
+pub(super) async fn kills(bench: &Bench, id: &str) {
     let pid = std::fs::read_to_string(bench.package(id).join("pid")).unwrap();
     let pid = Pid::from_raw(pid.parse().unwrap());
     kill(pid, Signal::SIGKILL).unwrap();

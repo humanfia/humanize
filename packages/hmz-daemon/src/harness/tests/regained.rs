@@ -307,6 +307,50 @@ async fn req_hrndrv_028_nor_is_one_at_another_route() {
     assert!(!bench.said("notice").iter().any(anew));
 }
 
+/// REQ-HRNDRV-028, REQ-DAEMON-043: where the one so far is had at another route than the agent's own,
+/// a turn refused there fails, and no other route answers it with nothing of what was said; but
+/// goes on at the next once an attempt of it failed.
+#[tokio::test]
+async fn req_hrndrv_028_a_turn_is_refused_where_its_conversation_is() {
+    let steps = vec![take("other/n:low"), take("double/m:high")];
+    let bench = Bench::new().walked(Book {
+        roots: HashMap::from([("double/m:high", steps)]),
+        ..Book::default()
+    });
+    bench.installs("other", |said| said);
+    std::fs::write(bench.package("other").join("ran"), "env").unwrap();
+    let opening = Opening {
+        placement: afar("/work"),
+        ..bench.opening()
+    };
+    let session = bench.agent("double/m:high").await.open(opening).await;
+    let session = session.unwrap();
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    let had = session.id();
+    lost::kills(&bench, "other").await;
+    bench.hangs(HookKind::PreToolUse, unasked);
+    for _ in 0..2 {
+        let refused = bench.turn(&session, "echo b").await.unwrap_err();
+        assert_eq!(
+            (&*refused.kind, refused.lost),
+            ("UnsupportedOperation", None)
+        );
+        assert_eq!(session.id(), had);
+    }
+    assert_eq!(bench.prompts("double"), Vec::<String>::new());
+
+    bench.hooks.set(HookKind::PreToolUse, None);
+    assert_eq!(bench.turn(&session, "echo b").await, text("b"));
+    assert_eq!(session.id(), had);
+    let again = ("/work".to_owned(), had, true);
+    assert_eq!(
+        opened(&bench, "other")[1..],
+        [again.clone(), again.clone(), again]
+    );
+    let away = json!({"other": [failing("throttled")], "double": [{"say": "on"}]});
+    assert_eq!(bench.turn(&session, &does(away)).await, text("on"));
+}
+
 /// REQ-HRNDRV-017, REQ-HRNDRV-028: a conversation that is open again has a session that can be
 /// forked, and no other is given it.
 #[tokio::test]
