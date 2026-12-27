@@ -28,7 +28,7 @@ import { settle } from '../asking/card.js'
 import { artifactBytes, artifacts as fetchArtifacts, call, daemon, downloadArtifact, given, hash, idOf, refresh } from '../api.js'
 import { go, renamed } from '../app.js'
 import { confirming } from '../confirm.js'
-import { acting, ago, badge, flowName, pathText, empty, fill, h, headline, icon, lasting, patched, problem, progressOf, secondsOf, when } from '../dom.js'
+import { acting, ago, badge, flowName, pathText, empty, fill, h, headline, icon, lasting, patched, problem, progressOf, remembered, secondsOf, when } from '../dom.js'
 import { agentLabel } from '../chips/agent.js'
 import { envSaid, environmentChip } from '../chips/environment.js'
 import { modelFact } from '../chips/model.js'
@@ -46,6 +46,7 @@ import { archiving, retitling } from '../chat-actions.js'
 import { pathOf, worksIn } from '../chats.js'
 import { chatting as isChat, going as runOf, live, lookedAt, markOf, over, read as markRead, sessionsOf, took, watch, written } from '../epic.js'
 import { graph } from '../graph.js'
+import { afterPress, pressing } from '../press.js'
 import { bar, choice, dragged, keep, kept, menu, section as heading, sidePanel, submenu } from '../shell.js'
 import { epicMenu } from '../sidebar.js'
 import { copy, menuOn, toast } from '../ui.js'
@@ -481,7 +482,9 @@ export function mount(root, { parts, query }) {
   function drawGraph(detail, run, model) {
     region('main-kind', ['graph', shape], () => {
       // Which shape it is drawn in is picked on the strip of its views, never over it.
-      listed = h('div', { class: 'shape-list', 'data-hmz': 'agent-list' })
+      const holds = h('div', { class: 'shape-list', 'data-hmz': 'agent-list' })
+      listed = holds
+      listing = afterPress(holds, (...of) => fill(holds, listOf(...of)))
       fill(main, shape === 'graph' ? drawn_.node : h('div', { class: 'list-scroll' }, listed))
       for (const one of ['thread', 'thread-head', 'thread-ask', 'agent-list', 'graph-note']) drawn[one] = undefined
     })
@@ -491,7 +494,7 @@ export function mount(root, { parts, query }) {
     // Read once of the daemon each time it is opened, behind what was kept of it.
     const unread = !run && !traceFresh
     if (shape === 'list') {
-      region('agent-list', [model.agents.map(({ name, role, working, status, spec, said, sessions, tokens }) => [name, role, working, status, spec, said, tokens, sessions.map((one) => [one.key, one.about, one.working, one.turns.length])]), mode.focus], () => fill(listed, listOf(model, detail.name, mode.focus)))
+      region('agent-list', [model.agents.map(({ name, role, working, status, spec, said, sessions, tokens }) => [name, role, working, status, spec, said, tokens, sessions.map((one) => [one.key, one.about, one.working, one.turns.length])]), mode.focus], () => listing(model, detail.name, mode.focus))
       if (unread && !tracing && !traceError) readTrace()
       return
     }
@@ -552,6 +555,8 @@ export function mount(root, { parts, query }) {
   /** Whether the agents are drawn as a graph or as a list, as this browser last chose. */
   let shape = kept('hmz-shape', 'graph') === 'list' ? 'list' : 'graph'
   let listed = null
+  /** Draws the agents in it, once no press is on one. */
+  let listing = () => {}
 
   /** Who is a person in the epic in front, whose log is what is asked of them. */
   let persons = new Set()
@@ -888,7 +893,19 @@ export function mount(root, { parts, query }) {
 
   // ------------------------------------------------------------------ the panel beside it
 
+  /** The sections of the panel's first pane, as drawn: each by all it said as it was made. */
+  let sections = []
+  /** Whether the panel is to be drawn once the press down in it is over. */
+  let owed = false
+  const pressed = pressing(panel.node, () => {
+    const draws = owed && !left
+    owed = false
+    if (draws) draw()
+  })
+
   function drawPanel(detail, run, model, focus, chat) {
+    // What is pressed on is not put away under the press, which would then be no click.
+    if (pressed() && tab === 'epic') return void (owed = true)
     const going = Boolean(run && run.live)
     const standing = held() ? held().standing : {}
     const items = going && standing.board ? standing.board.items : null
@@ -915,14 +932,20 @@ export function mount(root, { parts, query }) {
         h('div', { class: 'panel-pane' }),
       )
       for (const one of Object.keys(drawn)) if (one.startsWith('panel-') && one !== 'panel-tabs') drawn[one] = undefined
+      sections = []
     })
     const pane = panel.body.querySelector('.panel-pane')
     if (tab === 'epic') {
       if (!chat) ensureArtifacts(detail.name, going)
       const figures = held() && held().figures
-      region('panel-run', [model.agents, model.handovers, focus, going, detail, run && run.ended, figures && figures.tally, figures && figures.lasting, standing.usage, standing.calls, run && run.offset, epicArtifacts.items, Math.floor(Date.now() / 1000)], () =>
-        fill(pane, overview(detail, run, model, focus, going, figures, standing, chat)),
-      )
+      region('panel-run', [model.agents, model.handovers, focus, going, detail, run && run.ended, figures && figures.tally, figures && figures.lasting, standing.usage, standing.calls, run && run.offset, epicArtifacts.items, going && Math.floor(Date.now() / 1000)], () => {
+        // A section that says what it said stays as it stands, whatever another now says: the
+        // focus, how far it is scrolled and what is opened out in it stay with it.
+        const next = overview(detail, run, model, focus, going, figures, standing, chat).map((one) => ({ key: one.outerHTML, make: () => one }))
+        const again = remembered(pane)
+        sections = patched(pane, sections, next)
+        again()
+      })
     } else if (tab === 'aside') {
       // Every session of the epic, under the agent that opened it: one the runs still hold asked
       // as it is, an earlier epic's carried on from where that epic kept it.

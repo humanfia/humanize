@@ -18,7 +18,7 @@ const MOST: usize = 1 << 20;
 /// Where a line found is cut, in characters.
 const LINE: usize = 400;
 
-const GREP: &str = include_str!("grep.sh");
+const GREP: &str = concat!(include_str!("each.sh"), include_str!("grep.sh"));
 const REAL: &str = include_str!("real.sh");
 /// Says where the working directory is, as a command run in it is told and with every link
 /// followed: what its machine alone knows of one said under `~`.

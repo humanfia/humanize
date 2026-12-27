@@ -427,3 +427,26 @@ fn req_daemon_030_a_line_said_before_its_turn_is_at_its_harness_goes_into_it() {
         assert!(!chat.seen.iter().any(|one| one["type"] == "refused"));
     }
 }
+
+/// REQ-DAEMON-030, "The turn ends as a line is handed over": a line still being put into a turn as
+/// that ends is the next turn's, though the chat is told to end meanwhile, which it then does.
+#[test]
+fn req_daemon_030_a_line_still_landing_is_taken_before_the_chat_ends() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "wait");
+    chat.hears("text");
+    let landing = home.told("landing");
+    chat.say("echo a word");
+    eventually("the line is at the harness", || {
+        let mut heard = home.heard().into_iter();
+        heard.find(|one| one["method"] == "turn.steer")
+    });
+    chat.calls("chat.stop", json!({}));
+    chat.between();
+    chat.say("");
+    std::fs::remove_file(landing).unwrap();
+    let ended = chat.until("end", |one| one["type"] == "ended");
+    assert_eq!(ended["how"], json!("stopped"), "{ended}");
+    assert_eq!(home.prompts(), ["wait", "echo a word"]);
+    assert!(!chat.seen.iter().any(|one| one["type"] == "dropped"));
+}

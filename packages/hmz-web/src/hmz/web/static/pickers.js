@@ -29,7 +29,8 @@ export function readHarnesses(from = '') {
   return call('harnessdrivers.list', {}, { on: from || undefined }).then(
     (answer) => {
       if (of !== daemon()) return
-      learnHarnesses(answer.harness_drivers)
+      // Names already known are drawn: written anew, they would go from under a press on them.
+      if (!learnHarnesses(answer.harness_drivers)) return
       for (const one of told) one()
       if (!globalThis.window) return
       named()

@@ -60,7 +60,7 @@ def told(case: cases.Case, side: str) -> object:
         with Side(side) as on:
             case.does(on)
             said = on.told()
-            if not are_shared(said):
+            if not are_shared(said, on):
                 said = macos.as_recorded(said) if macos.HERE else as_recorded(said)
                 said = settled(said, on)
                 # Days are counted back from the one it is, which was another as it began.

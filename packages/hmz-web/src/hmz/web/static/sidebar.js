@@ -23,6 +23,7 @@ import { chatting, markOf, sessionsOf } from './epic.js'
 import { notifying } from './notifications.js'
 import { missing, nameOf, workspaceAt } from './places.js'
 import { CHAT_SAID, chatState, epicHow, epicSaid, rowTitle, shortcut, wording } from './sidebar-rows.js'
+import { pressing } from './press.js'
 import { DEFAULTS, GROUPS, SHOWS, SORTS, WIDTHS, arranged, paged, shownFolders, toggled, viewOf, viewText, widthOf } from './sidebar-view.js'
 import { choice, dragged, keep, kept, menu, settleSidebar, submenu, toggleSidebar } from './shell.js'
 
@@ -153,7 +154,7 @@ export function mountSidebar(root, context, where) {
   poll('flowverses.list', {}, 60000, (answer) => {
     const count = answer ? answer.updates.length : 0
     updates.hidden = !count
-    updates.textContent = String(count)
+    if (updates.textContent !== String(count)) updates.textContent = String(count)
     updates.title = count ? t('{n} flows have a newer version', { n: count }) : ''
   })
   const bar = daemonBar()
@@ -236,8 +237,8 @@ export function mountSidebar(root, context, where) {
   let dry = false
   /** Whether the list is to be drawn again once the menu open in it has closed. */
   let stale = false
-  /** Whether a press is on the list: a finger or a button down on it and not yet up. */
-  let pressing = false
+  /** Whether a press is on the list: a finger or a button down on it, or its click still to come. */
+  const underPress = pressing(list, () => stale && data && draw())
   /** Which epics are opened out, by name, as this browser last left them. */
   const opened = new Set(JSON.parse(kept('hmz-opened', '[]') || '[]'))
   /** Which epics were folded here, the one in front among them. */
@@ -403,9 +404,10 @@ export function mountSidebar(root, context, where) {
   }
 
   function draw() {
-    // A menu open from the list, or at the pointer, acts on the rows it was opened over, as a
-    // title's field stands in its row: the list is drawn again once that is closed.
-    if (list.querySelector('.title-edit') || chain().some((one) => (one.anchor ? list.contains(one.anchor) : one.kind !== 'panel'))) {
+    // A row pressed on stands until its click, and a menu open from the list, or at the pointer,
+    // acts on the rows it was opened over, as a title's field stands in its row: the list is
+    // drawn again once that is over.
+    if (underPress() || list.querySelector('.title-edit') || chain().some((one) => (one.anchor ? list.contains(one.anchor) : one.kind !== 'panel'))) {
       stale = true
       return
     }
@@ -843,11 +845,8 @@ export function mountSidebar(root, context, where) {
   // A row pinned or marked, from wherever its menu was opened.
   window.addEventListener('hmz:list', () => data && draw())
   // What held a drawing back is gone: the menu closed, by whatever closed it, or the title's
-  // field done with. A press on the list that closed it is still on its way to a click, and the
-  // row under it stays until then.
-  window.addEventListener('pointerdown', (event) => (pressing = list.contains(event.target)), true)
-  for (const over of ['pointerup', 'pointercancel']) window.addEventListener(over, () => (pressing = false), true)
-  window.addEventListener('hmz:layers', () => stale && data && !pressing && draw())
+  // field done with.
+  window.addEventListener('hmz:layers', () => stale && data && draw())
   for (const ended of ['click', 'keyup']) document.addEventListener(ended, () => setTimeout(() => stale && data && draw()), true)
   // Another daemon's epics and workspaces: nothing of the last one's is drawn until they are read.
   window.addEventListener('hmz:daemon', () => {
