@@ -110,7 +110,7 @@ To fetch a private repository somebody else names, set up a sign-in kept for its
 - **Any other host**: set up a [git credential helper](https://git-scm.com/docs/gitcredentials) in a git configuration file.
 - Or have its author name it by an `ssh` URL, with a key the host knows.
 
-Then run `hmz flowverse fetch <name>` for a flowverse whose refs need it: what it found of them is kept until then. A skill fetched before stays as it is, with a warning in the log, until it can be fetched again.
+Then run `hmz flow source sync <name>` for a flowverse whose refs need it: what it found of them is kept until then. A skill fetched before stays as it is, with a warning in the log, until it can be fetched again.
 
 ## Harness homes
 
