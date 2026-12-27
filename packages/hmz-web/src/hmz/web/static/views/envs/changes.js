@@ -7,6 +7,7 @@
 
 import { empty, fill, h, icon, problem, svg } from '../../dom.js'
 import { t } from '../../i18n.js'
+import { afterPress } from '../../press.js'
 import { menuOf, menuOn } from '../../ui.js'
 import { bytesText, chosen, commitPlan, decoded, fullDate, groupsOf, hunks, LARGE, MEANING, moveOf, pathsOf, picked, placeOf, relative, rowsOf, sizeOf, subjectHint } from './changes_logic.js'
 import { splitter } from './split.js'
@@ -255,7 +256,7 @@ export async function mount(el, ctx) {
       seen = JSON.stringify(said)
       status = said
       groups = groupsOf(said.files || [])
-      rebuild()
+      listed()
       drawHead()
       drawCommit()
     }
@@ -283,7 +284,7 @@ export async function mount(el, ctx) {
     try {
       const said = await ctx.call('env.git.snapshots', {})
       snapshots = said.snapshots || []
-      drawSnapshots()
+      snapped()
     } catch (error) {
       failed(error, snapList)
     }
@@ -332,6 +333,10 @@ export async function mount(el, ctx) {
     list.hidden = rows.length === 0
     draw()
   }
+
+  /** What was read is drawn once no press is on a row, whose buttons would go from under it. */
+  const listed = afterPress(list, rebuild)
+  const snapped = afterPress(snapList, () => drawSnapshots())
 
   let framed = 0
   function draw() {
