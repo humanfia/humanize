@@ -283,7 +283,6 @@ async fn install(ask: Ask) -> RpcResult {
     changed(&ask, move |catalog| {
         let one = catalog.install(&flow, &version)?;
         let said = format!("{} {}", one.called(), one.version);
-        let said = [&[said][..], &one.stale].concat().join("; ");
         Ok(json!({ "said": said, "touched": [installed(&one)] }))
     })
     .await

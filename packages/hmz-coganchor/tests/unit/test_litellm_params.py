@@ -130,6 +130,8 @@ def test_a_model_of_bedrock_is_called_in_the_region_of_the_account(
     assert _sent("bedrock", model, AWS_PROFILE="p", AWS_REGION_NAME=region) == {
         "aws_profile_name": "p",
         "aws_region_name": region,
+        # litellm looks for no key of Bedrock's in the environment.
+        "api_key": "",
         **said,
     }
 
@@ -171,6 +173,46 @@ def test_an_answer_nobody_was_asked_for_is_the_one_its_way_fixes() -> None:
     sent = _sent("bedrock", "m", AWS_REGION_NAME="")
 
     assert sent["aws_region_name"] == "us-east-1"
+
+
+@pytest.mark.parametrize(
+    ("way", "model", "names"),
+    [
+        ("vertex", "vertex_ai/m", {"VERTEXAI_CREDENTIALS"}),
+        ("bedrock", "bedrock/converse/m", {"AWS_ROLE_NAME"}),
+        (
+            "bedrock",
+            "bedrock/claude_platform/m",
+            {"AWS_ROLE_NAME", "ANTHROPIC_AWS_API_KEY", "AWS_BEARER_TOKEN_BEDROCK"},
+        ),
+        ("azure", "azure/m", set[str]()),
+        ("openai-key", "openai/claude_platform/m", set[str]()),
+    ],
+)
+def test_what_no_call_sets_aside_is_named(
+    way: str, model: str, names: set[str]
+) -> None:
+    def outranks(provider: Provider | None, value: str = "x") -> set[str]:
+        said = (
+            litellm_params.outranking(provider, model, {name: value})
+            for name in (
+                "ANTHROPIC_AWS_API_KEY",
+                "AWS_BEARER_TOKEN_BEDROCK",
+                "AWS_ROLE_NAME",
+                "VERTEXAI_CREDENTIALS",
+            )
+        )
+        return {name for name in said if name}
+
+    assert outranks(_account(way)) == names
+    # litellm takes on a role of no name, and passes over everything else that is empty.
+    assert outranks(_account(way), "") == names & {"AWS_ROLE_NAME"}
+    assert outranks(None) == set()
+    # An account that has an address goes there, whichever way it names.
+    gateway = _account(
+        way, LITELLM_GATEWAY_URL="http://gateway", LITELLM_GATEWAY_KEY="key"
+    )
+    assert outranks(gateway) == set()
 
 
 def test_no_account_says_nothing_of_where_a_turn_goes() -> None:

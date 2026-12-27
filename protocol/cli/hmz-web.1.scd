@@ -8,7 +8,7 @@ hmz-web - serve the browser web interface on loopback
 
 *hmz web* [*--host* _ADDR_] [*--port* _PORT_] [*--origin* _ORIGIN_]
 \[*--allow-host* _HOST_] [*--no-open*] [*--attached*] [*-w* _DIR_]
-\[*--no-color*] [*-q* | *-v*]
+\[*-t* *local*] [*--no-color*] [*-q* | *-v*]
 
 # DESCRIPTION
 
@@ -82,6 +82,10 @@ standard input ends or cannot be read. Stopping it stops no epic.
 	Initial workspace directory offered by the UI (current directory by
 	default).
 
+*-t*, *--target* *local*
+	The controller to serve: *local*, this machine's, as without the option.
+	Any other name is refused with 1, and nothing is served.
+
 *--no-color*, *-q*, *--quiet*, *-v*, *--verbose*
 	As every command takes them (see *hmz*(1)).
 
@@ -95,7 +99,8 @@ standard input ends or cannot be read. Stopping it stops no epic.
 	written.
 
 *1*
-	Incompatible controller protocol version, or no port can be bound.
+	Incompatible controller protocol version, no port can be bound, or
+	*-t* names another controller than *local*.
 
 *2*
 	Usage error.

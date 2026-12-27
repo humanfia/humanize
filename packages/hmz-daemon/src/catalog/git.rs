@@ -17,7 +17,7 @@ use super::digest::blake2b;
 use super::names::plain;
 use super::placing::{Holding, Turn, keeps_private, put, unmoved};
 use super::program::{run, told, wanted};
-use super::source::{host_of, protects_skills, unprotected};
+use super::source::{host_of, protects_skills};
 use crate::epic::whole;
 use crate::lifecycle::apart;
 
@@ -32,6 +32,11 @@ const OVER: Duration = Duration::from_secs(3600);
 
 /// What a repository is fetched over, also where its host sends git on to elsewhere.
 const ROADS: &str = "https:ssh:file";
+
+/// Those that nothing protects and that a server may send git on to.
+const BARE: [&str; 3] = ["http", "ftp", "ftps"];
+/// What keeps git from fetching a part of a repository from where its server says it is.
+const WHOLLY: [&str; 2] = ["transfer.bundleURI=false", "fetch.uriProtocols="];
 
 /// What a git at work in a repository that was fetched is told first. Where the user's settings have
 /// it look for hooks among a repository's own files, whoever may push there would run what they
@@ -82,10 +87,10 @@ const TOLD: [&str; 28] = [
     "PASSWORD_STORE_DIR",
     "GH_CONFIG_DIR",
 ];
-/// A token of GitHub's own, told for a skill only where GitHub has the repository.
+/// A token of GitHub's own, told for what an author named only where GitHub has the repository.
 const GITHUB: [&str; 2] = ["GH_TOKEN", "GITHUB_TOKEN"];
 /// What answers whatever host asks, and what it needs to ask its user: told for a repository the
-/// user named, and never for one the author of a flow did.
+/// user named, and never for one the author of a flow or a flowverse did.
 const ANSWERS: [&str; 7] = [
     "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN",
@@ -100,33 +105,48 @@ const ANSWERS: [&str; 7] = [
 const SETTINGS: &str = "GIT_CONFIG_COUNT";
 const SETTING: [&str; 2] = ["GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"];
 
+/// Who named a repository.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Named {
+    ByUser,
+    /// By a ref of a flowverse that was fetched.
+    ByAuthor,
+}
+
 /// Who named the repository a git is started for, which says how much of a sign-in it is told.
 #[derive(Clone, Copy)]
 enum By<'a> {
     User,
-    /// The author of a flow, for its skills, by this URL; and what says that a git is at work in
-    /// the clone of it.
-    Flow(&'a str, Option<BorrowedFd<'a>>),
+    /// The author of a flow, for its skills, or of a flowverse, by this URL; and what says that a
+    /// git is at work in the clone of it.
+    Author(&'a str, Option<BorrowedFd<'a>>),
 }
 
-impl By<'_> {
+impl<'a> By<'a> {
+    fn of(named: Named, url: &'a str) -> Self {
+        match named {
+            Named::ByUser => Self::User,
+            Named::ByAuthor => Self::Author(url, None),
+        }
+    }
+
     fn git(self) -> Command {
         let mut command = Command::new("git");
         apart(&mut command);
         let mut names = TOLD.to_vec();
         match self {
             Self::User => names.extend(GITHUB.iter().chain(&ANSWERS)),
-            Self::Flow(url, _) if is_github(url) => names.extend(GITHUB),
-            Self::Flow(..) => {}
+            Self::Author(url, _) if is_github(url) => names.extend(GITHUB),
+            Self::Author(..) => {}
         }
         // Never a prompt for a password nobody is there to type.
         told(&mut command, &names).env("GIT_TERMINAL_PROMPT", "0");
         match self {
             Self::User => command.envs(settings()),
             // A program to ask that the user's settings name answers whatever host asks as well.
-            Self::Flow(..) => command.args(["-c", "core.askPass="]),
+            Self::Author(..) => command.args(["-c", "core.askPass="]),
         };
-        if let Self::Flow(_, Some(works)) = self {
+        if let Self::Author(_, Some(works)) = self {
             holds(&mut command, works);
         }
         command
@@ -178,25 +198,28 @@ pub fn git_told() -> Command {
 }
 
 fn git(words: &[&OsStr]) -> Result<String, String> {
-    within(PATIENCE, words)
-}
-
-fn within(patience: Duration, words: &[&OsStr]) -> Result<String, String> {
-    said(By::User, patience, words)
+    said(By::User, PATIENCE, words)
 }
 
 fn said(by: By<'_>, patience: Duration, words: &[&OsStr]) -> Result<String, String> {
     let named = words.get(if words[0] == "-C" { 2 } else { 0 });
     let named = named.and_then(|one| one.to_str()).unwrap_or("");
-    let mut command = by.git();
-    let command = command
-        .args(OWN)
-        .args(words)
-        .env("GIT_ALLOW_PROTOCOL", ROADS);
-    let ran = run(command, patience).map_err(|why| match why.kind() {
-        ErrorKind::NotFound => "git is not installed here, and this is a git repository".to_owned(),
-        _ => whole(&why, Path::new("git")),
-    })?;
+    let runs = |command: &mut Command| {
+        run(command, patience).map_err(|why| match why.kind() {
+            ErrorKind::NotFound => {
+                "git is not installed here, and this is a git repository".to_owned()
+            }
+            _ => whole(&why, Path::new("git")),
+        })
+    };
+    let strictly = [("GIT_ALLOW_PROTOCOL", ROADS)];
+    let mut ran = runs(by.git().args(OWN).args(words).envs(strictly))?;
+    if ran.well == Some(false) && is_mirrored(&ran.err, words) {
+        let at = if words[0] == "-C" { &words[..2] } else { &[] };
+        let asks = ["config", "--get-regexp", r"^protocol\.(.*\.)?allow$"];
+        let set = runs(by.git().args(at).args(asks))?.out;
+        ran = runs(by.git().args(OWN).args(mirrored(&set)).args(words))?;
+    }
     match ran.well {
         None => Err(format!(
             "git {named} took longer than {}s",
@@ -204,37 +227,44 @@ fn said(by: By<'_>, patience: Duration, words: &[&OsStr]) -> Result<String, Stri
         )),
         Some(true) => Ok(ran.out),
         Some(false) if ran.err.trim().is_empty() => Err(format!("git {named} failed")),
-        Some(false) => Err(sent_on(&ran.err).unwrap_or_else(|| signed_out(ran.err.trim()))),
+        Some(false) => Err(signed_out(ran.err.trim())),
     }
 }
 
-/// How it is said that git was to ask another place than the one named, by a scheme it may not.
-const SENT_ON: &str = "an insteadOf in your git configuration sends it on, and ";
-
-/// What there is to say where git may not ask by the scheme of a URL. That of the one it was given
-/// is seen to before, so that the user's own configuration made another of it.
-fn sent_on(said: &str) -> Option<String> {
-    let (_, said) = said.split_once("transport '")?;
-    let (scheme, _) = said.split_once("' not allowed")?;
-    Some(format!("{SENT_ON}{}", unprotected(scheme)))
+/// Whether git was to ask by a scheme it may not, which none of what it was given is of: its user's
+/// own configuration has it ask another place.
+fn is_mirrored(said: &str, words: &[&OsStr]) -> bool {
+    let is_refused = said.split_once("transport '");
+    let is_refused = is_refused.is_some_and(|(_, rest)| rest.contains("' not allowed"));
+    let mut given = words.iter().filter_map(|one| one.to_str());
+    is_refused && given.all(|one| protects_skills(one).is_ok())
 }
 
-/// Whether what went wrong stays so until the user's git is configured otherwise.
-pub fn is_sent_on(why: &str) -> bool {
-    why.contains(SENT_ON)
+/// What a git is told where its user's own configuration has it ask by another scheme than [`ROADS`],
+/// by what that has `set` of those it may. It may by one of [`BARE`], unless it is never to, at the
+/// address it starts from alone, and not at one a server names.
+fn mirrored(set: &str) -> Vec<String> {
+    let is_never = |key: &str| {
+        let mut all = set.lines().filter_map(|line| line.split_once(' '));
+        let last = all.rfind(|(one, _)| *one == key);
+        last.map(|(_, said)| said.eq_ignore_ascii_case("never"))
+    };
+    let may = |scheme: &&str| {
+        let of_it = is_never(&format!("protocol.{scheme}.allow"));
+        !of_it
+            .or_else(|| is_never("protocol.allow"))
+            .unwrap_or(false)
+    };
+    let may = BARE.into_iter().filter(may);
+    let may = may.map(|scheme| format!("protocol.{scheme}.allow=user"));
+    let all = may.chain(WHOLLY.map(str::to_owned));
+    all.flat_map(|one| ["-c".to_owned(), one]).collect()
 }
 
-/// Whether what went wrong is for the user to see to: that, a file of theirs in the way, or a lock
-/// that a git holds or left.
+/// Whether what went wrong is for the user to see to: a file of theirs in the way, or a lock that a
+/// git holds or left.
 pub fn is_theirs(why: &str) -> bool {
-    is_sent_on(why) || why.starts_with(IN_THE_WAY) || why.contains(".lock': File exists")
-}
-
-/// Why a repository cannot be fetched as the user's git is configured, before it is tried.
-pub fn unreachable(url: &str) -> Option<String> {
-    let asked = git(&words(&["ls-remote", "--get-url", "--", url])).ok()?;
-    let why = protects_skills(asked.trim()).err()?;
-    Some(format!("{SENT_ON}{why}"))
+    why.starts_with(IN_THE_WAY) || why.contains(".lock': File exists")
 }
 
 /// What git said, without what signs the URLs in it.
@@ -502,17 +532,16 @@ pub fn clone(url: &str, to: &Path, of: Option<&str>) -> Result<(), String> {
 }
 
 /// Has the clone of a repository of skills that a flow names at a path, taken on to what it says
-/// now where it can be reached. What is answered is why it was not, where that is for the user to
-/// mend.
-pub fn skills(url: &str, to: &Path) -> Result<Option<String>, String> {
+/// now where it can be reached.
+pub fn skills(url: &str, to: &Path) -> Result<(), String> {
     if is_clone(to) {
         let works = at_work(to);
-        let by = By::Flow(url, works.as_ref().map(AsFd::as_fd));
+        let by = By::Author(url, works.as_ref().map(AsFd::as_fd));
         // One here already is what a flow works by where the repository cannot be reached.
-        let why = refreshed(by, to, "origin", None).err();
-        return Ok(why.filter(|why| is_sent_on(why)));
+        let _ = refreshed(by, to, "origin", None);
+        return Ok(());
     }
-    cloned(By::Flow(url, None), url, to, None).map(|()| None)
+    cloned(By::Author(url, None), url, to, None)
 }
 
 /// Says that a git is at work in a clone, to every process here, for as long as what is answered is
@@ -571,8 +600,9 @@ fn cloned(by: By<'_>, url: &str, to: &Path, of: Option<&str>) -> Result<(), Stri
 }
 
 /// Every tag of a repository, by name, and the commit each is at.
-pub fn tags(url: &str) -> Result<Vec<(String, String)>, String> {
-    let said = git(&words(&["ls-remote", "--tags", "--", url]))?;
+pub fn tags(named: Named, url: &str) -> Result<Vec<(String, String)>, String> {
+    let by = By::of(named, url);
+    let said = said(by, PATIENCE, &words(&["ls-remote", "--tags", "--", url]))?;
     let mut found = BTreeMap::new();
     for line in said.lines() {
         let Some((commit, name)) = line.split_once("\trefs/tags/") else {
@@ -610,12 +640,12 @@ pub fn kept(under: &Path, url: &str, commit: &str) -> Option<PathBuf> {
 }
 
 /// A checkout of a repository at the commit `of` is at now, kept under `under` and made once.
-pub fn pinned(under: &Path, url: &str, of: Option<&str>) -> Result<PathBuf, String> {
-    pins_within(CHECKING_OUT, (under, url, of))
+pub fn pinned(named: Named, under: &Path, url: &str, of: Option<&str>) -> Result<PathBuf, String> {
+    pins_within((By::of(named, url), CHECKING_OUT), (under, url, of))
 }
 
 fn pins_within(
-    patience: Duration,
+    how: (By<'_>, Duration),
     (under, url, of): (&Path, &str, Option<&str>),
 ) -> Result<PathBuf, String> {
     let shown = plain(url);
@@ -623,8 +653,9 @@ fn pins_within(
     let _turn = Turn::at(&kept)?;
     let commit = match of {
         Some(of) if is_commit(of) => Some(of.to_owned()),
-        _ => stands_at(patience, url, of)
-            .map_err(|why| format!("{shown} could not be reached: {why}"))?,
+        _ => {
+            stands_at(how, url, of).map_err(|why| format!("{shown} could not be reached: {why}"))?
+        }
     };
     let there = commit.as_ref().map(|commit| kept.join(commit));
     if let Some(there) = there.filter(|there| is_clone(there)) {
@@ -632,22 +663,27 @@ fn pins_within(
     }
     let named = of.map(|of| format!("@{of}")).unwrap_or_default();
     let of = commit.as_deref().or(of).unwrap_or("HEAD");
-    checkout(patience, &kept, url, of)
+    checkout(how, &kept, url, of)
         .map_err(|why| format!("{shown}{named} could not be fetched: {why}"))
 }
 
-fn checkout(patience: Duration, kept: &Path, url: &str, of: &str) -> Result<PathBuf, String> {
+fn checkout(
+    (by, patience): (By<'_>, Duration),
+    kept: &Path,
+    url: &str,
+    of: &str,
+) -> Result<PathBuf, String> {
     let holding = Holding::beside(&kept.join("clone"), patience * 5)?;
     let made = holding.0.join("clone");
     let said = ["clone", "--quiet", "--no-checkout", "--", url];
     let mut said = words(&said);
     said.push(made.as_os_str());
-    within(patience, &said)?;
+    self::said(by, patience, &said)?;
     keeps_private(&made)?;
     // Forced, or git says by nothing but words that there was a file it could not write.
     let said = ["checkout", "--quiet", "--force", "--detach", of, "--"];
-    within(patience, &at(&made, &said))?;
-    let commit = within(patience, &at(&made, &["rev-parse", "HEAD"]))?;
+    self::said(by, patience, &at(&made, &said))?;
+    let commit = self::said(by, patience, &at(&made, &["rev-parse", "HEAD"]))?;
     let at = kept.join(commit.trim());
     match fs::rename(&made, &at) {
         // Another process made the same meanwhile.
@@ -657,13 +693,17 @@ fn checkout(patience: Duration, kept: &Path, url: &str, of: &str) -> Result<Path
 }
 
 /// The commit a ref of a repository is at, or None where it has none of that name.
-fn stands_at(patience: Duration, url: &str, of: Option<&str>) -> Result<Option<String>, String> {
+fn stands_at(
+    (by, patience): (By<'_>, Duration),
+    url: &str,
+    of: Option<&str>,
+) -> Result<Option<String>, String> {
     let of = of.unwrap_or("HEAD");
     // Every ref whose last parts are these is answered with, so that the one meant is looked for,
     // a branch before a tag, as a clone of it takes a name.
     // The commit of an annotated tag has a name of its own, which its tag's does not match.
     let peeled = format!("{of}^{{}}");
-    let said = within(patience, &words(&["ls-remote", "--", url, of, &peeled]))?;
+    let said = said(by, patience, &words(&["ls-remote", "--", url, of, &peeled]))?;
     let lines = said.lines().filter_map(|line| line.split_once('\t'));
     let lines: BTreeMap<&str, &str> = lines.map(|(commit, name)| (name, commit)).collect();
     let mut named = ["", "refs/", "refs/heads/", "refs/tags/"]
@@ -761,7 +801,7 @@ pub mod tests {
             (third, "3".to_owned())
         );
         assert_eq!(
-            tags(&theirs.url()).unwrap(),
+            tags(Named::ByUser, &theirs.url()).unwrap(),
             [("v1".to_owned(), first.clone())]
         );
         assert_eq!(standing(root.path()), "");
@@ -1203,7 +1243,7 @@ pub mod tests {
         let root = tempfile::tempdir().unwrap();
         let (theirs, to) = of_skills(root.path());
         let (url, here) = (theirs.url(), at_work(&to).unwrap());
-        let mut git = By::Flow(&url, Some(here.as_fd())).git();
+        let mut git = By::Author(&url, Some(here.as_fd())).git();
         git.args(["-c", "alias.waits=!exec sleep 60", "waits"]);
         let mut git = git.process_group(0).spawn().unwrap();
         drop(here);
@@ -1260,6 +1300,30 @@ pub mod tests {
         }
     }
 
+    /// REQ-DAEMON-047: what is itself named by a scheme nothing protects is not asked, as an earlier
+    /// release may have kept one that a flowverse is asked for the tags of. An address that the
+    /// user's own configuration made of a name (REQ-DAEMON-058) is another matter.
+    #[test]
+    fn a_name_nothing_protects_is_no_mirror() {
+        let refused = "fatal: transport 'http' not allowed";
+        let is = |said, named| is_mirrored(said, &words(&["ls-remote", "--tags", "--", named]));
+        assert!(is(refused, "https://github.com/me/flows"));
+        assert!(is(refused, "/srv/flows"));
+        assert!(!is(
+            "fatal: repository not found",
+            "https://github.com/me/flows"
+        ));
+        for named in ["http://h/x", "HTTP://h/x", "git://h/x", "ext::x"] {
+            assert!(!is(refused, named), "{named}");
+        }
+        let host = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        host.set_nonblocking(true).unwrap();
+        let url = format!("http://{}/x", host.local_addr().unwrap());
+        let why = tags(Named::ByAuthor, &url).unwrap_err();
+        assert!(why.contains("'http' not allowed"), "{why}");
+        assert_eq!(host.accept().unwrap_err().kind(), ErrorKind::WouldBlock);
+    }
+
     #[test]
     fn what_cannot_be_cloned_leaves_nothing() {
         let root = tempfile::tempdir().unwrap();
@@ -1267,7 +1331,7 @@ pub mod tests {
         let url = format!("file://{}/none", root.path().display());
         clone(&url, &to, None).unwrap_err();
         assert_eq!(to.parent().unwrap().read_dir().unwrap().count(), 0);
-        let why = pinned(root.path(), &url, None).unwrap_err();
+        let why = pinned(Named::ByUser, root.path(), &url, None).unwrap_err();
         assert!(
             why.starts_with(&format!("{url} could not be reached: ")),
             "{why}"
@@ -1339,7 +1403,7 @@ pub mod tests {
         let theirs = Repository::new(&root.path().join("theirs"));
         theirs.write("a", "1");
         let first = theirs.commit();
-        let at = pinned(&under, &theirs.url(), None).unwrap();
+        let at = pinned(Named::ByUser, &under, &theirs.url(), None).unwrap();
         assert!(at.ends_with(&first));
         assert_eq!(kept(&under, &theirs.url(), &first), Some(at.clone()));
         let mode = std::os::unix::fs::PermissionsExt::mode(&at.metadata().unwrap().permissions());
@@ -1349,7 +1413,7 @@ pub mod tests {
         let second = theirs.commit();
         assert_eq!(kept(&under, &theirs.url(), &second), None);
         assert!(
-            pinned(&under, &theirs.url(), Some("main"))
+            pinned(Named::ByUser, &under, &theirs.url(), Some("main"))
                 .unwrap()
                 .ends_with(&second)
         );
@@ -1365,7 +1429,7 @@ pub mod tests {
             ("feat/main", &third),
             ("v1", &third),
         ] {
-            let at = pinned(&under, &theirs.url(), Some(of)).unwrap();
+            let at = pinned(Named::ByUser, &under, &theirs.url(), Some(of)).unwrap();
             assert!(at.ends_with(commit), "{of}");
         }
         // A branch before a tag of its name, as git's own clone takes it.
@@ -1374,13 +1438,13 @@ pub mod tests {
         theirs.git(&["tag", "both", &third]);
         theirs.git(&["tag", "-a", "-m", "x", "again", &third]);
         for of in ["both", "again"] {
-            let at = pinned(&under, &theirs.url(), Some(of)).unwrap();
+            let at = pinned(Named::ByUser, &under, &theirs.url(), Some(of)).unwrap();
             assert!(at.ends_with(&first), "{of}");
         }
-        pinned(&under, &theirs.url(), Some("none")).unwrap_err();
+        pinned(Named::ByUser, &under, &theirs.url(), Some("none")).unwrap_err();
         // Kept already, so that nothing is asked of a repository that is gone.
         fs::remove_dir_all(&theirs.0).unwrap();
-        let again = pinned(&under, &theirs.url(), Some(&first)).unwrap();
+        let again = pinned(Named::ByUser, &under, &theirs.url(), Some(&first)).unwrap();
         assert!(again.join("mark").is_file());
         assert_eq!(kept(&under, &theirs.url(), "../x"), None);
     }
@@ -1431,7 +1495,7 @@ pub mod tests {
             let (under, to, theirs) = of(&at);
             let url = Repository(theirs).url();
             for why in [
-                pinned(&under, &url, None).unwrap_err(),
+                pinned(Named::ByUser, &under, &url, None).unwrap_err(),
                 clone(&url, &to, None).unwrap_err(),
             ] {
                 assert!(why.contains("unable to write file large"), "{why}");
@@ -1453,7 +1517,7 @@ pub mod tests {
         assert!(!left.iter().any(|one| one.is_dir()), "{left:?}");
         assert!(!to.exists());
         // Once there is room, the same commit is checked out whole.
-        let at = pinned(&under, &theirs.url(), None).unwrap();
+        let at = pinned(Named::ByUser, &under, &theirs.url(), None).unwrap();
         assert_eq!(at.file_name().unwrap().to_str(), Some(commit.as_str()));
         assert_eq!(fs::read_to_string(at.join("large")).unwrap(), large());
         let stands = Repository(at);
@@ -1472,7 +1536,7 @@ pub mod tests {
         let commit = "a".repeat(40);
         for (of, slow) in [(None, "ls-remote"), (Some(commit.as_str()), "clone")] {
             let given = (root.path(), url.as_str(), of);
-            let why = pins_within(Duration::from_secs(1), given).unwrap_err();
+            let why = pins_within((By::User, Duration::from_secs(1)), given).unwrap_err();
             let end = format!(": git {slow} took longer than 1s");
             assert!(why.ends_with(&end), "{why}");
         }

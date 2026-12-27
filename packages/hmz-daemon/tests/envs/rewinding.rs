@@ -1,6 +1,5 @@
-//! REQ-DAEMON-034: what git ignores as a rewind is asked for, the `.hmz/` at the top and that of the
-//! workspace are there after it as they were, whatever the rules, the files and the names of the
-//! commit rewound to.
+//! REQ-DAEMON-034, REQ-DAEMON-065: what git ignores as a rewind is asked for, and every `.hmz/`, are
+//! there after it as they were, whatever the rules, the files and the names of the commit rewound to.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -23,6 +22,7 @@ use crate::home::{Home, soon};
 
 mod spared;
 mod told;
+mod workspaces;
 
 /// A repository, and the home of the environments opened in it.
 struct Tree {
@@ -273,11 +273,11 @@ async fn req_daemon_034_what_is_ignored_where_a_file_was_is_left() {
             tree.puts(name, "a/\nb/x\n");
         }
         tree.commits();
-        let mine = ["a/x", "b/x", "c/.hmz/x"];
+        let mine = ["a/x", "b/x", "b/.hmz/x", "c/.hmz/x"];
         for name in mine {
             tree.puts(name, "mine\n");
         }
-        for name in ["b/y", "c/y", "b/.hmz/x"] {
+        for name in ["b/y", "c/y"] {
             tree.puts(name, "mine\n");
         }
         if is_repository {
@@ -289,7 +289,7 @@ async fn req_daemon_034_what_is_ignored_where_a_file_was_is_left() {
         for name in mine {
             assert_eq!(tree.reads(name).as_deref(), Some("mine\n"), "{name}");
         }
-        for name in ["b/y", "c/y", "b/.hmz"] {
+        for name in ["b/y", "c/y"] {
             assert!(!tree.at.join(name).exists(), "{name} is there");
         }
         assert_eq!(tree.at.join("a/.git").exists(), is_repository);
@@ -317,8 +317,10 @@ async fn an_empty_ignored_directory_gives_way_to_a_file() {
     assert_eq!(tree.git(&["status", "--porcelain"]), "");
 }
 
-/// A workspace may be any directory of its repository, and has its `.hmz/` in it. That one and the
-/// one at the top are left alone, and any other is files as others are.
+/// A workspace may be any directory of its repository, and has its `.hmz/` in it. That one, the one at
+/// the top and any other are left alone, and what is named like it is files as others are.
+///
+/// REQ-DAEMON-065, REQ-DAEMON-066.
 #[tokio::test]
 async fn req_daemon_034_the_hmz_of_a_workspace_is_left() {
     for sub in ["sub", "a [1]*?", "-dash", "a\nb", "\u{e9} \"q\"\\", " "] {
@@ -340,7 +342,11 @@ async fn req_daemon_034_the_hmz_of_a_workspace_is_left() {
             let kept = env.snapshot(Some("kept")).await.unwrap();
             let named = tree.names(&["ls-tree", "-rz", "--name-only", &kept]);
             let is_named = |name: &str| named.contains(&PathBuf::from(name));
-            assert!(is_named("other/.hmz/new"), "{named:?}");
+            assert!(!is_named("other/.hmz/new"), "{named:?}");
+            assert_eq!(
+                tree.has(&kept, Path::new("other/.hmz/told")),
+                Some("one\n".into())
+            );
             assert!(!is_named(".hmz/new"), "{named:?}");
             assert!(!is_named(&within(".hmz/flows/new/f")), "{named:?}");
 
@@ -349,14 +355,17 @@ async fn req_daemon_034_the_hmz_of_a_workspace_is_left() {
                 ".hmz/new",
                 &within(".hmz/flows/told/f"),
                 &within(".hmz/flows/new/f"),
+                "other/.hmz/told",
+                "other/.hmz/new",
+                "other/.hmz/later",
+                &within("deeper/.hmz/f"),
             ];
-            let others = ["other/.hmz/later", &within("deeper/.hmz/f"), &within("hmz")];
+            let others = ["other/.hmzs/f", "other/a.hmz", &within("hmz")];
             tree.git(&["add", &format!("./{}", within(".hmz"))]);
-            for (to, told, new) in [(&*kept, "two\n", Some("two\n")), ("HEAD", "one\n", None)] {
+            for to in [&*kept, "HEAD"] {
                 for name in left.iter().chain(&others) {
                     tree.puts(name, "mine\n");
                 }
-                tree.puts("other/.hmz/told", "mine\n");
                 env.rewind(to, fetches).await.unwrap();
                 for name in left {
                     assert_eq!(tree.reads(name).as_deref(), Some("mine\n"), "{name:?}");
@@ -364,8 +373,6 @@ async fn req_daemon_034_the_hmz_of_a_workspace_is_left() {
                 for name in others {
                     assert!(!tree.at.join(name).exists(), "{name:?} is there");
                 }
-                assert_eq!(tree.reads("other/.hmz/told").as_deref(), Some(told));
-                assert_eq!(tree.reads("other/.hmz/new").as_deref(), new);
                 assert_eq!(tree.reads(&within("a")).as_deref(), Some("a\n"));
                 assert_eq!(tree.git(&["diff", "--cached", "--name-only"]), "");
             }
@@ -708,7 +715,14 @@ impl Drop for Group {
 async fn is_whole_the_second_time(by: Signal, (lane, lanes): (usize, usize)) {
     let afar = Afar::new().await;
     let tree = &afar.tree;
-    for name in ["a", "settings", "dist/one", "dist/two", "d\u{e9}/one"] {
+    for name in [
+        "a",
+        "settings",
+        "dist/one",
+        "dist/two",
+        "d\u{e9}/one",
+        "c/.hmz/told",
+    ] {
         tree.puts(name, "one\n");
     }
     tree.commits();
@@ -724,6 +738,9 @@ async fn is_whole_the_second_time(by: Signal, (lane, lanes): (usize, usize)) {
         "settings",
         "d\u{e9}/one",
         ".hmz/f",
+        "b/.hmz/flows/f",
+        "c/.hmz/told",
+        "c/.hmz/new",
     ];
     for name in ignored.iter().chain(&["loose"]) {
         tree.puts(name, "mine\n");
@@ -787,7 +804,8 @@ async fn is_whole_the_second_time(by: Signal, (lane, lanes): (usize, usize)) {
         }
         assert!(!tree.at.join("loose").exists() && !tree.at.join(".gitignore").exists());
         let said = tree.git(&["-c", "core.quotePath=false", "diff", "HEAD", "--name-only"]);
-        assert_eq!(said, "dist/one\nd\u{e9}/one\nsettings\n", "{step}");
+        let differ = "c/.hmz/told\ndist/one\nd\u{e9}/one\nsettings\n";
+        assert_eq!(said, differ, "{step}");
         assert_eq!(tree.git(&["diff", "--cached", "--name-only"]), "", "{step}");
         assert!(tree.is_tidy(), "{step}");
         if lasts {
@@ -1603,7 +1621,7 @@ enum Does {
 }
 
 const NAMES: &[&str] = &[
-    "a", "b", "A", "x.log", "[b]", "-d e", "n\nl", "\u{e9}", "q\"\\t", ".hmz", ".env",
+    "a", "b", "A", "x.log", "[b]", "-d e", "n\nl", "\u{e9}", "q\"\\t", ".hmz", ".HMZ", ".env",
 ];
 
 /// Where the workspace may be.
@@ -1693,9 +1711,10 @@ impl Tree {
     }
 }
 
-/// Whether a file is in the `.hmz/` at the top, or in that of the workspace.
+/// Whether a file is in a `.hmz/`, whosever it is, or is at the top or in the workspace by that name.
 fn is_hmz(from: &str, name: &Path) -> bool {
-    name.starts_with(".hmz") || name.starts_with(Path::new(from).join(".hmz"))
+    let is_within = name.parent().unwrap().iter().any(|one| one == ".hmz");
+    is_within || name == Path::new(".hmz") || name == Path::new(from).join(".hmz")
 }
 
 /// Whether one of the two is the other, or is in it.
@@ -1704,7 +1723,7 @@ fn cross(one: &Path, other: &Path) -> bool {
 }
 
 /// Over trees of any names, rules and files, worked in from any directory: a snapshot records every
-/// file that is not ignored nor in such a `.hmz/`; and after a rewind what was either is there byte
+/// file that is not ignored nor in a `.hmz/`, and of one that is what the index has; and after a rewind what was either is there byte
 /// for byte, every file of the commit that is in the way of none of it is as the commit has it, and what
 /// neither has is gone, unless the commit's own rules ignore it.
 #[test]
@@ -1760,8 +1779,13 @@ fn req_daemon_034_nothing_ignored_is_lost_in_any_tree() {
                 env.snapshot(Some("kept")).await.unwrap()
             });
             let ignored = spelled(tree.names(&["ls-files", "-zio", "--exclude-standard"]));
-            let from = if from.is_empty() { "" } else { mine };
             let kept = of_commit(&to);
+            let staged = of_commit(&format!("{to}^2"));
+            let from = if from.is_empty() { "" } else { mine };
+            for (name, theirs) in kept.iter().filter(|one| is_hmz(from, one.0)) {
+                let was = staged.get(name).and_then(|name| tree.has(&format!("{to}^2"), name));
+                prop_assert_eq!(tree.has(&to, theirs), was, "{:?}", name);
+            }
             for (name, held) in holds() {
                 if !ignored.contains(&name) && !is_hmz(from, &name) {
                     let has = kept.get(&name).and_then(|name| tree.has(&to, name));
@@ -1775,9 +1799,14 @@ fn req_daemon_034_nothing_ignored_is_lost_in_any_tree() {
         };
         tree.does(&now, "now");
         let from = stands();
-        let mine = if from.is_empty() { "" } else { mine };
         let ignored = spelled(tree.names(&["ls-files", "-zio", "--exclude-standard"]));
         let before = holds();
+        let mine = if from.is_empty() { "" } else { mine };
+        // Each `.hmz` that is a directory, though it be empty.
+        let homes = walkdir::WalkDir::new(&tree.at).into_iter().map(Result::unwrap);
+        let homes = homes.filter(|one| one.file_type().is_dir());
+        let homes = homes.map(|one| one_way(one.path().strip_prefix(&tree.at).unwrap()));
+        let homes: Vec<_> = homes.filter(|one| one.ends_with(".hmz")).collect();
         let spared: Vec<&PathBuf> = before
             .keys()
             .filter(|one| is_hmz(mine, one) || ignored.contains(one))
@@ -1796,7 +1825,7 @@ fn req_daemon_034_nothing_ignored_is_lost_in_any_tree() {
         }
         let named = of_commit(&to);
         for (name, theirs) in &named {
-            if is_hmz(mine, name) || spared.iter().any(|one| cross(one, name)) {
+            if is_hmz(mine, name) || homes.iter().any(|one| cross(one, name)) || spared.iter().any(|one| cross(one, name)) {
                 continue;
             }
             let held = after.get(name).map(|one| one.0.clone());

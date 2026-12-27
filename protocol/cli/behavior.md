@@ -193,6 +193,21 @@ The commands that `hmz` takes, and the options of each, SHALL be those that the 
 - **WHEN** each is looked for in the synopses of the pages
 - **THEN** each is found
 
+#### Scenario: A target given to a command on the registry
+- **GIVEN** a registry without a target named `nosuch`
+- **WHEN** the user runs `hmz remote list -t nosuch`
+- **THEN** it writes what `hmz remote list` writes, and exits with 0
+
+#### Scenario: Another controller named to the web interface
+- **WHEN** the user runs `hmz web -t nosuch`
+- **THEN** it exits with 1, and standard error names `nosuch`
+- **AND** nothing is served
+
+#### Scenario: An epic started without a task
+- **GIVEN** a flow `demo` that is installed
+- **WHEN** the user runs `hmz run start demo`
+- **THEN** an epic of `demo` starts, and its task is empty
+
 ### Requirement: REQ-CLI-015 One writer of the settings at a time
 
 WHEN it writes `settings.toml`, the CLI SHALL hold an exclusive lock on `.settings.toml.lock` beside it, for which it waits at most 30 seconds, from reading the file to replacing it as a whole.

@@ -18,6 +18,7 @@ use anyhow::{Context, bail, ensure};
 
 use crate::lifecycle::{apart, logs, signals};
 use crate::places;
+use crate::plugins::{FILLED_IN, NAMED};
 
 /// How long the shell is given: a profile that hangs, or asks something, holds up no daemon.
 const ANSWERING: Duration = Duration::from_secs(5);
@@ -120,9 +121,11 @@ fn settled(mut taken: Environment, own: &Environment) -> Environment {
         // The machine directory is under it, wherever a profile says temporary files go.
         taken.insert("TMPDIR".into(), places::temporary().into());
     }
-    if let Some(python) = own.get(OsStr::new("HMZ_PYTHON")) {
-        taken.insert("HMZ_PYTHON".into(), python.clone());
+    if let Some(python) = own.get(OsStr::new(NAMED)) {
+        taken.insert(NAMED.into(), python.clone());
     }
+    // Whoever started this process said that, and it was taken from them already.
+    taken.remove(OsStr::new(FILLED_IN));
     for name in SHELLS {
         taken.remove(OsStr::new(name));
     }

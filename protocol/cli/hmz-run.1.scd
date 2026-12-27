@@ -10,7 +10,7 @@ hmz-run - run, follow, and manage flows
 \[*-p* _PARAMS_]... [*--profile-flow*] [*--profile-environment*] [*--resume*]
 \[*--backup* _TARGET_]... [*--json*] [*--no-color*] [*--*] _TASK_
 
-*hmz run start* _REF_ _TASK_ [*-a* _AGENTS_]... [*-e* _ENVS_]...
+*hmz run start* _REF_ [_TASK_] [*-a* _AGENTS_]... [*-e* _ENVS_]...
 \[*--flow-env* _SPEC_] [*-p* _PARAMS_]... [*--profile-flow*]
 \[*--profile-environment*] [*--resume* | *--resume-from* _EPIC_]
 \[*--backup* _TARGET_]... [*--no-backup*] [*--remember*] [*--scratch*] [*--away*]
@@ -135,6 +135,7 @@ number. A second *SIGINT* forces the epic and exits within 5 seconds.
 	Starts the flow _REF_ names as a new epic on the target controller in
 	*-w*/*--workspace* (current directory by default), and returns as soon as it
 	has started; with *--follow*, writes the epic as *attach* does until it ends.
+	Without _TASK_, the epic's task is empty.
 
 *list*
 	Lists matching epics newest first: name, status, flow, start time and task.

@@ -839,7 +839,8 @@ fn req_daemon_018_the_python_beside_the_hmz_on_path() {
         command.env("PATH", path).env_remove("HMZ_PYTHON");
     });
     let python = at("tool/bin/python3");
-    assert_eq!(value(&all, "HMZ_PYTHON"), python.to_str());
+    assert_eq!(value(&all, "HMZ_PYTHON_FOUND"), python.to_str());
+    assert_eq!(value(&all, "HMZ_PYTHON"), None);
 
     let mut command = env.cmd();
     command.arg("run").env("HMZ_PYTHON", "/usr/bin/false");
@@ -847,6 +848,39 @@ fn req_daemon_018_the_python_beside_the_hmz_on_path() {
     let mut daemon = DaemonGuard(command.spawn().unwrap());
     daemon.comes_up(&env.sock());
     local(&env).does("hosts.list", json!({}));
+}
+
+/// REQ-DAEMON-057, REQ-DAEMON-018: a runner is told which Python is gone by as one that was filled
+/// in, and has `HMZ_PYTHON` as whoever started the daemon set it, or not at all.
+#[test]
+fn req_daemon_057_a_runner_is_told_of_a_python_as_one_filled_in() {
+    let env = IsolatedEnv::new();
+    let (stub, release) = python(&env);
+    std::fs::write(release, "0.0.0").unwrap();
+    let (named, found) = (env.tmp.path().join("named"), env.tmp.path().join("found"));
+    for one in [&named, &found] {
+        std::fs::copy(&stub, one).unwrap();
+    }
+    let (named, found) = (named.to_str().unwrap(), found.to_str().unwrap());
+    for (user, filled, gone_by) in [
+        (None, Some(found), found),
+        (Some(""), Some(found), found),
+        (Some(named), None, named),
+        (Some(named), Some(found), named),
+        // One that does not answer is still the one: the runner looks for no other.
+        (None, Some("/usr/bin/false"), "/usr/bin/false"),
+    ] {
+        let all = taken(&env, Path::new("/usr/bin/false"), |command| {
+            for (name, value) in [("HMZ_PYTHON", user), ("HMZ_PYTHON_FOUND", filled)] {
+                match value {
+                    Some(value) => command.env(name, value),
+                    None => command.env_remove(name),
+                };
+            }
+        });
+        assert_eq!(value(&all, "HMZ_PYTHON"), user, "{filled:?}");
+        assert_eq!(value(&all, "HMZ_PYTHON_FOUND"), Some(gone_by), "{user:?}");
+    }
 }
 
 /// Has a program started in a session of its own, which has no terminal.
@@ -894,7 +928,7 @@ fn value<'a>(all: &'a [String], name: &str) -> Option<&'a str> {
 fn req_daemon_015_run_takes_the_login_environment() {
     let env = IsolatedEnv::new();
     let profile = "echo noise\nexport FROM='the profile' MANY='a\nb=c'\n\
-        export PATH=/of/the/profile:beside:/usr/bin\nexport XDG_CONFIG_HOME=/elsewhere HMZ_PYTHON=/no\n\
+        export PATH=/of/the/profile:beside:/usr/bin\nexport XDG_CONFIG_HOME=/elsewhere HMZ_PYTHON=/no HMZ_PYTHON_FOUND=/no\n\
         export HUMANIZE_HOME=/elsewhere XDG_RUNTIME_DIR=/elsewhere TMPDIR=/tmp\n";
     std::fs::write(env.tmp.path().join(".bash_profile"), profile).unwrap();
     let python = "/usr/bin/true";
@@ -915,6 +949,8 @@ fn req_daemon_015_run_takes_the_login_environment() {
     let runtime = env.runtime().to_string_lossy();
     assert_eq!(value(&all, "XDG_RUNTIME_DIR"), Some(&*runtime));
     assert_eq!(value(&all, "HMZ_PYTHON"), Some(python));
+    // Its own of that too, which was none, and the one named has no package of Humanize's.
+    assert_eq!(value(&all, "HMZ_PYTHON_FOUND"), None);
     for one in ["HUMANIZE_HOME", "PWD", "OLDPWD", "SHLVL", "_"] {
         assert_eq!(value(&all, one), None, "{one}");
     }

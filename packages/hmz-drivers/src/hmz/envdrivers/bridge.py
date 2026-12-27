@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import quote
 
+from hmz.drivers._internal.compiled import keeps_none_of, keeps_own
 from hmz.flows import EnvError
 
 from . import CanExec
@@ -174,6 +175,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return FAILED
     if site:
         put_last(site)
+    keeps_none_of(Path(package))
     try:
         return asyncio.run(_bridged(Path(package), handle, command))
     except (Exception, SystemExit) as error:  # noqa: BLE001 -- however a driver fails to run it
@@ -187,8 +189,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    from hmz.drivers._internal.compiled import keeps_own
-
-    # Before the driver is imported: nothing is written into what was installed.
+    # Before the driver is imported: what is compiled is kept of the installation alone.
     keeps_own()
     sys.exit(main())

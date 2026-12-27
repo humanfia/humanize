@@ -29,7 +29,8 @@ An empty value counts as unset.
 | --- | --- | --- | --- |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | an absolute path | `~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache` | Where Humanize keeps its settings, data, state and cache, each in a `hmz` folder. A relative path counts as unset. See [Files on disk](files.md). |
 | `HUMANIZE_HOME` | a path | unset | Names an earlier home to review with `hmz migrate`. Relative paths use the current directory. See [Files on disk](files.md#moving-from-hmz). |
-| `HMZ_PYTHON` | an absolute path | unset | The Python the daemon runs Python flows and drivers on. See [Flows and drivers](daemon.md#flows-and-drivers). |
+| `HMZ_PYTHON` | an absolute path | unset | The Python the daemon runs Python flows and drivers on. Coding agents, terminals and `!` commands have it as you set it. See [Flows and drivers](daemon.md#flows-and-drivers). |
+| `HMZ_PYTHON_FOUND` | an absolute path | unset | Set by Humanize, not by you: the Python used where `HMZ_PYTHON` is unset. Nothing that runs under the daemon but its own hosts has it. |
 
 Humanize reads no other variable of its own. What earlier releases read from a `HUMANIZE_*` variable is now a key of `settings.toml`, and Humanize hands its own programs what they need on their command line:
 
@@ -84,9 +85,9 @@ The app reads no `HUMANIZE_HMZ`: the `hmz` it runs in place of the one it finds 
 | `DOCKER_HOST` | The Docker daemon for a container target with no endpoint of its own. For a target with an endpoint, `docker` runs without `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_TLS`, `DOCKER_TLS_VERIFY`, and `DOCKER_CERT_PATH`. |
 | `GIT_SSH_COMMAND`, `GIT_SSH` | When neither is set, the `git` that backs up epics runs `ssh` with `BatchMode=yes` and `ConnectTimeout=20`. |
 | `SSH_AUTH_SOCK`, `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `GIT_SSL_CAINFO` | Handed to the `git` that fetches flowverses, flows, drivers and skills and that backs up: the SSH agent that holds your key, your proxies, in capitals or in small letters, and the certificates you trust. |
-| `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `XDG_RUNTIME_DIR`, `XDG_CACHE_HOME`, `DBUS_SESSION_BUS_ADDRESS`, `GNUPGHOME`, `PASSWORD_STORE_DIR`, `GH_CONFIG_DIR` | Handed to the same `git`: where its settings are, and where your credential helpers find a sign-in you saved. |
-| `GH_TOKEN`, `GITHUB_TOKEN` | Handed to the same `git`; for the skills a flow names, only where their repository is on `github.com` or below `ghe.com`. |
-| `GIT_ASKPASS`, `SSH_ASKPASS`, `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>` | Handed to the same `git`, but never for the skills a flow names: they answer whatever host asks, and the author of the flow chose that one. A `core.askPass` in your git configuration is not used for those skills either. |
+| `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `XDG_RUNTIME_DIR`, `XDG_CACHE_HOME`, `DBUS_SESSION_BUS_ADDRESS`, `GNUPGHOME`, `PASSWORD_STORE_DIR`, `GH_CONFIG_DIR` | Handed to the same `git`: where its settings are, and where your credential helpers find a sign-in you saved. An `insteadOf` in those settings may send a flowverse, a flow, a driver or a skill to a mirror over any scheme those settings allow, plain `http` included; a server that redirects `git` to plain `http` is refused. |
+| `GH_TOKEN`, `GITHUB_TOKEN` | Handed to the same `git`; for the skills a flow names and for what a ref of a fetched flowverse names, only where the repository is on `github.com` or below `ghe.com`. |
+| `GIT_ASKPASS`, `SSH_ASKPASS`, `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>` | Handed to the same `git`, but never for the skills a flow names, nor for the flows and drivers that a ref of a fetched flowverse names: they answer whatever host asks, and the author of the flow or the flowverse chose that one. A `core.askPass` in your git configuration is not used for those either. For a private repository behind a ref, save the sign-in with a credential helper (`gh auth login`, `git credential approve`), use `ssh`, or name the flow by its own `git+` URL. A flowverse on this machine is your own: what the refs of a directory or an archive here name gets all of these. |
 | `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL` | Whose the commits of a backup are. |
 | `CUDA_VISIBLE_DEVICES` | Narrows the GPUs a local or `ssh` environment reports, read on the machine the environment is on: a comma-separated list of indices or `GPU-` UUID prefixes. Set but empty means no GPU. Unset means every GPU `nvidia-smi` lists. |
 | `WSL_DISTRO_NAME` | Set by WSL. When present, the daemon reports itself as running in that distribution, and translates a Windows path given for a `.hmzepic` file to [import](../user/export.md) with `wslpath -u`. No other path is translated. |
@@ -160,7 +161,7 @@ See [The sandbox](../user/sandbox.md).
 
 ### Removed under an account
 
-When a turn runs under an [account](../user/accounts.md), Humanize strips the variables below before applying the account's own variables. A key exported in your shell profile never overrides the account. A turn without an account keeps your shell's variables.
+When a turn runs under an [account](../user/accounts.md), Humanize strips the variables below before applying the account's own variables. A key exported in your shell profile never overrides the account, and an address exported there, such as `OPENAI_BASE_URL`, never leads the account's key elsewhere. To send an account's turns to a proxy, put the address into the account: with a [gateway method](../user/gateways.md), or with the method `env` as another `NAME=VALUE` line. A turn without an account keeps your shell's variables.
 
 ```text
 claude
@@ -237,8 +238,8 @@ pi
 omp
   ABLITERATION_API_KEY AIAND_API_KEY AIMLAPI_API_KEY AI_GATEWAY_API_KEY
   ALIBABA_CODING_PLAN_API_KEY ALIBABA_TOKEN_PLAN_API_KEY ANTHROPIC_API_KEY
-  ANTHROPIC_FOUNDRY_API_KEY ANTHROPIC_OAUTH_TOKEN AWS_ACCESS_KEY_ID AWS_BEARER_TOKEN_BEDROCK
-  AWS_PROFILE AWS_REGION AWS_SECRET_ACCESS_KEY AZURE_OPENAI_API_KEY
+  ANTHROPIC_BASE_URL ANTHROPIC_FOUNDRY_API_KEY ANTHROPIC_OAUTH_TOKEN AWS_ACCESS_KEY_ID
+  AWS_BEARER_TOKEN_BEDROCK AWS_PROFILE AWS_REGION AWS_SECRET_ACCESS_KEY AZURE_OPENAI_API_KEY
   BAILIAN_TOKEN_PLAN_API_KEY BASETEN_API_KEY BIGMODEL_API_KEY CEREBRAS_API_KEY
   CHARM_HYPER_API_KEY CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CODE_USE_FOUNDRY CLINE_API_KEY
   CLOUDFLARE_AI_GATEWAY_API_KEY COMMAND_CODE_API_KEY COPILOT_GITHUB_TOKEN COREWEAVE_API_KEY
@@ -255,9 +256,9 @@ omp
   QWEN_OAUTH_TOKEN QWEN_PORTAL_API_KEY SAKANA_API_KEY SILICONFLOW_API_KEY
   SILICONFLOW_CN_API_KEY SYNTHETIC_API_KEY TOGETHER_API_KEY UMANS_AI_CODING_PLAN_API_KEY
   VENICE_API_KEY VERCEL_AI_GATEWAY_API_KEY VLLM_API_KEY WAFER_SERVERLESS_API_KEY
-  WANDB_API_KEY XAI_API_KEY XAI_OAUTH_TOKEN XIAOMI_API_KEY XIAOMI_TOKEN_PLAN_AMS_API_KEY
-  XIAOMI_TOKEN_PLAN_CN_API_KEY XIAOMI_TOKEN_PLAN_SGP_API_KEY YOLO_AUTO_API_KEY ZAI_API_KEY
-  ZENMUX_API_KEY ZHIPU_API_KEY
+  WANDB_API_KEY XAI_API_KEY XAI_BASE_URL XAI_OAUTH_TOKEN XIAOMI_API_KEY
+  XIAOMI_TOKEN_PLAN_AMS_API_KEY XIAOMI_TOKEN_PLAN_CN_API_KEY XIAOMI_TOKEN_PLAN_SGP_API_KEY
+  YOLO_AUTO_API_KEY ZAI_API_KEY ZENMUX_API_KEY ZHIPU_API_KEY
 
 qwen
   ANTHROPIC_API_KEY ANTHROPIC_BASE_URL ANTHROPIC_MODEL BAILIAN_CODING_PLAN_API_KEY
@@ -272,17 +273,17 @@ opencode
   AZURE_API_KEY AZURE_RESOURCE_NAME DEEPSEEK_API_KEY GEMINI_API_KEY GITHUB_TOKEN
   GOOGLE_API_KEY GOOGLE_CLOUD_LOCATION GOOGLE_CLOUD_PROJECT GOOGLE_GENERATIVE_AI_API_KEY
   GOOGLE_VERTEX_LOCATION GOOGLE_VERTEX_PROJECT GROK_CODE_XAI_API_KEY MISTRAL_API_KEY
-  OPENAI_API_KEY OPENCODE_API_KEY OPENCODE_AUTH_CONTENT OPENCODE_CONFIG_CONTENT
-  OPENCODE_GATEWAY_KEY OPENCODE_GATEWAY_MODEL OPENCODE_GATEWAY_NPM OPENCODE_GATEWAY_URL
-  OPENCODE_WELLKNOWN OPENROUTER_API_KEY XAI_API_KEY
+  OPENAI_API_BASE OPENAI_API_KEY OPENAI_BASE_URL OPENCODE_API_KEY OPENCODE_AUTH_CONTENT
+  OPENCODE_CONFIG_CONTENT OPENCODE_GATEWAY_KEY OPENCODE_GATEWAY_MODEL OPENCODE_GATEWAY_NPM
+  OPENCODE_GATEWAY_URL OPENCODE_WELLKNOWN OPENROUTER_API_KEY XAI_API_KEY
 
 mimo
   ANTHROPIC_API_KEY ANTHROPIC_BASE_URL AWS_BEARER_TOKEN_BEDROCK AWS_PROFILE AWS_REGION
   AZURE_API_KEY AZURE_RESOURCE_NAME DEEPSEEK_API_KEY GOOGLE_CLOUD_PROJECT
   GOOGLE_GENERATIVE_AI_API_KEY GOOGLE_VERTEX_LOCATION GROK_CODE_XAI_API_KEY
   MIMOCODE_AUTH_CONTENT MIMOCODE_CONFIG_CONTENT MIMO_API_KEY MIMO_GATEWAY_API
-  MIMO_GATEWAY_KEY MIMO_GATEWAY_MODEL MIMO_GATEWAY_URL OPENAI_API_KEY OPENROUTER_API_KEY
-  XAI_API_KEY XIAOMI_API_KEY
+  MIMO_GATEWAY_KEY MIMO_GATEWAY_MODEL MIMO_GATEWAY_URL OPENAI_API_BASE OPENAI_API_KEY
+  OPENAI_BASE_URL OPENROUTER_API_KEY XAI_API_KEY XIAOMI_API_KEY
 
 cursor-agent
   CURSOR_API_BASE_URL CURSOR_API_ENDPOINT CURSOR_API_KEY CURSOR_API_URL CURSOR_AUTH_TOKEN
@@ -309,7 +310,16 @@ litellm
   OPENAI_API_KEY OPENROUTER_API_KEY VERTEXAI_LOCATION VERTEXAI_PROJECT XAI_API_KEY
 ```
 
-`litellm` is a model called from its driver's own process, not a CLI: nothing is stripped, and the account's key, address and other answers are passed with each call instead. A turn under an account fails while `USE_LITELLM_PROXY` is `true`, which would send every call to a proxy.
+`litellm` is a model called from its driver's own process, not a CLI: nothing is stripped, and the account's key, address and other answers are passed with each call instead. An account's key is sent alone: `OPENAI_ORGANIZATION`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`, `OPENAI_CUSTOM_HEADERS`, `AZURE_OPENAI_AD_TOKEN` and an Azure sign-in (`AZURE_CLIENT_ID`, `AZURE_USERNAME`, `AZURE_PASSWORD`) are not used under one, and a `bedrock` account signs in as its AWS profile whatever `AWS_BEARER_TOKEN_BEDROCK` holds. A few variables LiteLLM puts before any account, so a turn under an account fails, and names the variable, before anything is sent while one of these is set (`AWS_ROLE_NAME` even if it is empty):
+
+| Variable | Accounts it stops |
+| --- | --- |
+| `USE_LITELLM_PROXY`, at `true` | all: it would send every call to a proxy |
+| `AWS_ROLE_NAME` | `bedrock` |
+| `ANTHROPIC_AWS_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK` | `bedrock`, for a model spelled `bedrock/claude_platform/...` |
+| `VERTEXAI_CREDENTIALS` | `vertex`: name the file in `GOOGLE_APPLICATION_CREDENTIALS` instead |
+
+Unset the variable, or use no account to run as it says.
 
 ## Set by Humanize
 

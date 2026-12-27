@@ -78,7 +78,7 @@ Click **More options** on a row, or right-click it, for more actions:
 
 ![The More options menu of the account work: Refresh models, Copy to for each other CLI the key can run, and Remove](/shots/user-accounts-menu.svg)
 
-**Copy to** appears only for CLIs that accept the same credentials; for example, an Anthropic API key also works with Pi or OpenCode. Subscription sign-ins live in a single CLI's store and cannot be copied. The **Local** row offers only **Refresh models**.
+**Copy to** appears only for CLIs that accept the same credentials; for example, an Anthropic API key also works with Pi or OpenCode. A copy of an account with an address keeps that address, so choose a model that the address serves. Not every copy that is offered can run: OpenCode and MiMo Code cannot use the key of a Qwen `coding-plan` or `token-plan` account under these variables. Subscription sign-ins live in a single CLI's store and cannot be copied. The **Local** row offers only **Refresh models**.
 
 ## In the terminal
 
@@ -163,7 +163,7 @@ See [Agents and harnesses](../reference/agents.md) for the methods each CLI supp
 - Account names must start with a letter or digit and contain only letters, digits, `.`, `-`, and `_`. Names must be unique within each CLI.
 - Accounts are stored in `$XDG_DATA_HOME/hmz/providers/<cli>/<name>/`, normally `~/.local/share/hmz/providers/<cli>/<name>/`.
 - Running under an account swaps only the credentials. The CLI keeps its sessions, settings, and skills.
-- During a turn under an account, Humanize unsets other credential variables from your shell, such as a stray `ANTHROPIC_API_KEY`.
+- During a turn under an account, Humanize unsets other credential variables from your shell, such as a stray `ANTHROPIC_API_KEY`, and the addresses that would lead the account's key elsewhere, such as `OPENAI_BASE_URL`. An address the account itself sets is kept.
 - You can add a key account before installing its CLI. The account works once you install the CLI.
 - On macOS, a turn or a sign-in under a named account fails for a CLI that stores credential files, which is every built-in CLI except `dsh`, `omp`, `qwen` and `litellm`. The error is `coganchor cog: nothing could supervise it: answering a program's paths needs Linux on x86-64 or aarch64`. Use Local on macOS, or run on Linux.
 - On Linux, turns that mirror a workspace and named-account turns or sign-ins that redirect credential files can fail with `cannot start the supervisor in this PID namespace`. If `/proc/self/status` has no `NSpid` field, use Linux 4.1 or later with `CONFIG_PID_NS` enabled. If `/proc` is unreadable or belongs to another PID namespace, mount procfs at `/proc` for the cog's PID namespace or run Humanize outside the container or sandbox that created that namespace.

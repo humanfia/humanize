@@ -44,9 +44,11 @@ impl Pins {
         // One that is let go of is given up.
         let given_up = CancellationToken::new();
         let _held = given_up.clone().drop_guard();
-        offloaded(&given_up, move || git::pinned(&under, &url, rev.as_deref()))
-            .await
-            .map_err(|why| Failure::new("FlowNotFound", why))
+        offloaded(&given_up, move || {
+            git::pinned(git::Named::ByUser, &under, &url, rev.as_deref())
+        })
+        .await
+        .map_err(|why| Failure::new("FlowNotFound", why))
     }
 }
 

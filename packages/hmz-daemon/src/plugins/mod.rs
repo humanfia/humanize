@@ -20,7 +20,7 @@ use serde_json::Value;
 pub use driven::{Unusable, Wanted, is_unprepared};
 pub use process::Process;
 pub use programs::{WORKS, started};
-pub use python::{NAMED, Python, find as python};
+pub use python::{FILLED_IN, NAMED, Python, fills_in, find as python, takes_filled_in};
 pub use shipped::{lacks, missing_envs};
 
 use crate::catalog::manifest::{self, Manifest, ORDERLESS};

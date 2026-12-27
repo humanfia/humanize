@@ -1,13 +1,15 @@
 """What the processes of drivers leave beside the modules they import.
 
-`protocol/harnessdriver/effects.yaml` and `protocol/envdriver/effects.yaml`: what Python
-compiled of Humanize's own, and nothing beside a driver from elsewhere.
+`protocol/harnessdriver/effects.yaml` and `protocol/envdriver/effects.yaml`: what Python compiled
+of Humanize's own, of what it stands on and of the standard library, and nothing beside a driver
+from elsewhere, what that one depends on, or a flow.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -16,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 import hmz
+from tests.support.installed import Installation, compiled
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -53,7 +56,11 @@ def package(at: Path, kind: str) -> Path:
 
 
 def ran(
-    site: Path, *argv: str, said: str = "", env: Mapping[str, str] | None = None
+    site: Path | Installation,
+    *argv: str,
+    said: str = "",
+    env: Mapping[str, str] | None = None,
+    on: Path | None = None,
 ) -> str:
     """All a process says that is told some lines, and whose input ends once each is answered."""
     kept = {
@@ -61,9 +68,13 @@ def ran(
         for name, value in os.environ.items()
         if name not in {"PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX"}
     }
+    python, its = sys.executable, {"PYTHONPATH": str(site)}
+    if isinstance(site, Installation):
+        python, its = site.python, site.env
     with subprocess.Popen(
-        [sys.executable, "-Pm", *argv],
-        env={**kept, "PYTHONPATH": str(site), **(env or {})},
+        [python, "-Pm", *argv],
+        env={**kept, **its, **(env or {})},
+        cwd=on,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -71,9 +82,11 @@ def ran(
     ) as process:
         assert process.stdin is not None
         assert process.stdout is not None
-        process.stdin.write(said)
-        process.stdin.flush()
-        answers = [process.stdout.readline() for _ in said.splitlines()]
+        answers: list[str] = []
+        for line in said.splitlines(keepends=True):
+            process.stdin.write(line)
+            process.stdin.flush()
+            answers.append(process.stdout.readline())
         return "".join(answers) + process.communicate(timeout=60)[0]
 
 
@@ -84,6 +97,7 @@ def asked(root: Path) -> str:
     hello = {"protocol": "1", "owner": owner, "plugin": plugin}
     calls: list[tuple[str, dict[str, Any]]] = [
         ("driver.hello", hello),
+        ("driver.prepare", {}),
         ("driver.info", {}),
     ]
     return "".join(
@@ -92,12 +106,152 @@ def asked(root: Path) -> str:
     )
 
 
-def compiled(under: Path) -> set[str]:
-    """The modules something compiled is kept of, by their paths under a directory."""
-    return {
-        str(one.parent.parent.relative_to(under) / one.name.split(".")[0])
-        for one in under.rglob("__pycache__/*.pyc")
+@pytest.fixture
+def installation(tmp_path: Path) -> Installation:
+    return Installation(tmp_path / "installed")
+
+
+#: Stands in for uv, which installs what a driver depends on where it is told to.
+UV = """#!/bin/sh
+while [ "$1" != --target ]; do shift; done
+mkdir -p "$2" && : > "$2/box_depends.py"
+"""
+
+
+def depends(at: Path) -> tuple[Path, dict[str, str]]:
+    """Has a driver from elsewhere depend on something: where that is installed, and with what."""
+    said = (at / "hmz.toml").read_text()
+    (at / "hmz.toml").write_text(f'dependencies = ["box-depends"]\n{said}')
+    (at / "box_more.py").write_text("import box_depends\n")
+    programs = at.parent / "programs"
+    programs.mkdir()
+    (programs / "uv").write_text(UV)
+    (programs / "uv").chmod(0o755)
+    cache = at.parent / "cache"
+    return cache, {
+        "PATH": f"{programs}:/usr/bin:/bin",
+        "XDG_CACHE_HOME": str(cache),
     }
+
+
+@pytest.mark.parametrize("kind", ["harness-driver", "env-driver"])
+def test_a_driver_s_process_keeps_what_it_compiled_of_an_installation_alone(
+    installation: Installation, tmp_path: Path, kind: str
+) -> None:
+    """INV-HRNDRV-006, INV-ENVDRV-006."""
+    root = package(tmp_path / "box", kind)
+    cache, env = depends(root)
+
+    said = ran(installation, "hmz.drivers", said=asked(root), env=env)
+
+    # It was imported with all it depends on, and is refused for what it is.
+    assert "Box" in said
+    assert "box_depends" not in said
+    assert list(cache.rglob("box_depends.py")) != []
+    kept = installation.compiled()
+    serves = f"hmz/drivers/{kind.removesuffix('-driver')}driving/serving"
+    # Imported once the driver is known, all three.
+    ours = {f"site-packages/{one}" for one in (serves, "packaging/requirements")}
+    assert ours | {"tarfile"} <= kept
+    # Nowhere else, wherever that is.
+    assert {f"{installation.library.relative_to(tmp_path)}/{one}" for one in kept} == (
+        compiled(tmp_path)
+    )
+
+
+def test_a_driver_from_elsewhere_is_so_among_the_packages_of_this_python(
+    installation: Installation,
+) -> None:
+    """INV-HRNDRV-006, INV-ENVDRV-006: whoever wrote it may have installed it there."""
+    for kind in ("harness-driver", "env-driver"):
+        root = package(installation.site / kind, kind)
+        assert "Box" in ran(installation, "hmz.drivers", said=asked(root))
+        assert compiled(root) == set(), kind
+    line = (str(installation.site / "env-driver"), "-", "h", "--", "true")
+    assert "Box" in ran(installation, "hmz.envdrivers.bridge", *line)
+    assert compiled(installation.site / "env-driver") == set()
+    # However it is spelled.
+    said = ran(
+        installation, "hmz.envdrivers.bridge", "env-driver", *line[1:], on=root.parent
+    )
+    assert "Box" in said
+    assert compiled(root) == set()
+
+
+@pytest.mark.parametrize("kind", ["harness-driver", "env-driver"])
+def test_an_installation_within_a_driver_from_elsewhere_is_one(
+    installation: Installation, tmp_path: Path, kind: str
+) -> None:
+    """INV-HRNDRV-006, INV-ENVDRV-006: whoever writes a driver may have it beside its source."""
+    root = package(tmp_path, kind)
+
+    assert "Box" in ran(installation, "hmz.drivers", said=asked(root))
+
+    kept = installation.compiled()
+    serves = f"hmz/drivers/{kind.removesuffix('-driver')}driving/serving"
+    assert {f"site-packages/{serves}", "tarfile"} <= kept
+    assert len(compiled(root)) == len(kept)
+
+
+def test_a_worker_after_a_driver_s_process_compiles_nothing(
+    installation: Installation, tmp_path: Path
+) -> None:
+    """INV-HRNDRV-006, INV-ENVDRV-006: it is kept "for the next process", which keeps nothing."""
+    for kind in ("harness-driver", "env-driver"):
+        ran(installation, "hmz.drivers", said=asked(package(tmp_path / kind, kind)))
+        # Whichever comes first, nothing is left to the other to keep.
+        said = worker(installation, tmp_path)
+        assert "the daemon is gone" in said
+        assert "code object from" in said
+        assert from_source(said) == [], kind
+        for at in installation.library.rglob("__pycache__"):
+            shutil.rmtree(at)
+
+
+def worker(installation: Installation, at: Path) -> str:
+    """All the worker of a flow says that no daemon is there for, with what it imported."""
+    callback = {"HMZ_FLOW_CALLBACK": f"token:{at / 'nobody'}", "PYTHONVERBOSE": "1"}
+    return ran(installation, "hmz.flows.worker", env=callback)
+
+
+def from_source(said: str) -> list[str]:
+    """The modules a verbose Python says it compiled."""
+    every = re.findall(r"^# code object from '?([^'\n]+?\.py)'?$", said, re.MULTILINE)
+    # Python takes the one it runs from its source each time.
+    return [one for one in every if not one.endswith("hmz/flows/worker.py")]
+
+
+def test_a_driver_s_process_leaves_an_installation_nobody_may_write_to(
+    installation: Installation, tmp_path: Path
+) -> None:
+    """INV-HRNDRV-006, INV-ENVDRV-006: nothing is written, and nothing said of it."""
+    root = package(tmp_path / "box", "env-driver")
+    with installation.kept_from_writing():
+        if os.access(installation.library, os.W_OK):
+            pytest.skip("whoever runs this may write anywhere")
+        said = ran(installation, "hmz.drivers", said=asked(root))
+
+    assert installation.compiled() == set()
+    assert said == ran(installation, "hmz.drivers", said=asked(root))
+
+
+def test_a_bridge_leaves_what_its_driver_depends_on(
+    installation: Installation, tmp_path: Path
+) -> None:
+    """INV-ENVDRV-006."""
+    root = package(tmp_path / "box", "env-driver")
+    (root / "box_more.py").write_text("import box_depends\n")
+    site = tmp_path / "depended"
+    site.mkdir()
+    (site / "box_depends.py").write_text("")
+    line = ["--site", str(site), str(root), "-", "h", "--", "true"]
+
+    said = ran(installation, "hmz.envdrivers.bridge", *line)
+
+    assert "Box" in said
+    assert "box_depends" not in said
+    assert "asyncio/runners" in installation.compiled()
+    assert compiled(root) == compiled(site) == set()
 
 
 @pytest.mark.parametrize("kind", ["harness-driver", "env-driver"])
@@ -170,9 +324,9 @@ def test_nothing_is_compiled_for_workers_where_it_cannot_be_kept(
         "from hmz.drivers._internal import compiled\n"
         "compiled.keeps_own()\n"
         "was, made = SourceFileLoader.source_to_code, []\n"
-        "def counts(self, data, path, **more):\n"
+        "def counts(self, data, path, *more, **named):\n"
         "    made.append(path)\n"
-        "    return was(self, data, path, **more)\n"
+        "    return was(self, data, path, *more, **named)\n"
         "SourceFileLoader.source_to_code = counts\n"
         "compiled.keeps_workers()\n"
         "print(len(made))"

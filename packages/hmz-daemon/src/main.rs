@@ -12,7 +12,7 @@ use clap::{Parser, Subcommand};
 use hmz_daemon::api::workspace;
 use hmz_daemon::lifecycle::telemetry;
 use hmz_daemon::places::Places;
-use hmz_daemon::{lifecycle, reach, runner, server};
+use hmz_daemon::{lifecycle, plugins, reach, runner, server};
 
 #[derive(Parser)]
 #[command(
@@ -119,7 +119,10 @@ fn main() -> ExitCode {
     let command = Cli::parse().command;
     lifecycle::leaves_no_core();
     // SAFETY: nothing has started another thread.
-    unsafe { reach::path_kept_absolute() };
+    unsafe {
+        plugins::takes_filled_in();
+        reach::path_kept_absolute();
+    }
     let mut telling = Telling(None);
     let said = match command {
         Commands::Run => {

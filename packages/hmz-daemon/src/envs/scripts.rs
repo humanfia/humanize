@@ -28,7 +28,18 @@ nl='
 top=$($git rev-parse --show-toplevel && echo x) || exit 3
 top=${top%x}; top=${top%"$nl"}
 [ -n "$top" ] || { echo "$PWD is not in a git worktree" >&2; exit 3; }
-under=$($git rev-parse --show-prefix)
+under=$($git rev-parse --show-prefix && echo x)
+under=${under%x}; under=${under%"$nl"}
+folds=$($git config --bool core.ignorecase) || folds=
+# Whether $1 is the `.hmz` at the top or that of where this is run, for an sh that is given it.
+is_home='
+  small() {
+    if [ "$folds" = true ]; then printf %s "$1" | LC_ALL=C tr A-Z a-z; else printf %s "$1"; fi
+  }
+  is_home() { case $(small "$1") in .hmz | "$(small "$under.hmz")") ;; *) return 1 ;; esac; }'
+hmz=.hmz
+[ "$folds" != true ] || hmz='.[hH][mM][zZ]'
+export folds hmz under
 cd -- "$top"
 "#,
             include_str!("partial.sh"),
@@ -183,9 +194,10 @@ rm -rf -- "$gone"
 /// so that a split index finds what it shares, and with its time, by which git knows a file that
 /// changed as the index was written. The commits are Humanize's, whoever the repository
 /// says commits, and never signed. A file git was told not to look at, or that is there though a
-/// sparse checkout leaves it out, is recorded as any other is. The `.hmz/` at the top and that of the workspace are left
-/// out: any other is files as others are. What the index names and a partial clone left out is named
-/// all the same, as the clone itself names it.
+/// sparse checkout leaves it out, is recorded as any other is. Of a directory `.hmz` or a link to one,
+/// wherever it is, and of whatever has that name at the top or where this is run, no more is recorded
+/// than the index has. What the index names and a partial clone left out is named all
+/// the same, as the clone itself names it.
 pub const SNAPSHOT: &str = concat!(
     to_top!(),
     include_str!("looking.sh"),
@@ -207,17 +219,31 @@ on=${head:+-p $head}
 if is_partial; then unheld=--missing-ok; else unheld=; fi
 staged=$(GIT_INDEX_FILE=$held $git write-tree $unheld)
 kept=$($git commit-tree --no-gpg-sign $on -m "hmz: the index at snapshot $1" "$staged")
-# As patterns from their first byte on: git refuses to leave out by its name what it ignores.
-own=$(printf '%s' "$under" | LC_ALL=C sed 's/[][*?\\]/\\&/g; 1s/^[^\\]/\\&/')[.]hmz
-out=exclude,glob
-# In whichever case, where names are the same in each. Git folds no letter of a pattern that has a
-# backslash before it.
-if [ "$($git config --bool core.ignorecase)" = true ]; then
-  out=$out,icase own=$(printf '%s' "$own" | LC_ALL=C tr ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz)
-fi
+# In whichever case, where names are the same in each.
+as=glob
+[ "$folds" != true ] || as=$as,icase
+named() { GIT_INDEX_FILE=$held $git ls-files -s -z -- ":($as)**/[.]hmz" "$@"; }
 looks "$held" "$held"
-GIT_INDEX_FILE=$held $sees -c advice.addEmbeddedRepo=false add -A -- . \
-  ":($out)[.]hmz" ":($out)[.]hmz/**" ":($out)$own" ":($out)$own/**"
+# With what is in them, which goes from an index that is given a file or a link of the name.
+named ":($as)**/[.]hmz/**" >"$held.was"
+# As a pattern from its first byte on: git refuses to leave out by its name what it ignores.
+GIT_INDEX_FILE=$held $sees -c advice.addEmbeddedRepo=false add -A -- . ":(exclude,$as)**/[.]hmz/**"
+named >"$held.is"
+# The name itself is of a file that is as others are, or of what is left out: as the index had it then.
+back() {
+  xargs -0 -n 1000 sh -c "$is_home"'
+    tab=$(printf "\t") mode=$1; shift
+    for one do
+      name=${one#*"$tab"}; rest=$name/ at=
+      while case ${rest%%/*} in $hmz) false ;; esac; do at=$at${rest%%/*}/ rest=${rest#*/}; done
+      at=$at${rest%%/*}
+      [ -d "./$at" ] || is_home "$at" || continue
+      if [ -n "$mode" ]; then one=${one#* }; one="$mode ${one%% *}$tab$name"; fi
+      printf "%s\0" "$one"
+    done' sh "$1" <"$2"
+}
+{ back 0 "$held.is"; back "" "$held.was"; } >"$held.back"
+GIT_INDEX_FILE=$held $git update-index -z --index-info <"$held.back"
 tree=$(GIT_INDEX_FILE=$held $git write-tree $unheld)
 snap=$($git commit-tree --no-gpg-sign $on -p "$kept" -m "hmz: snapshot $1" "$tree")
 $git update-ref -m "hmz: snapshot $1" "$ref" "$snap"
@@ -235,8 +261,9 @@ printf '%s\n' "$ref"
 /// a detached `HEAD` cannot be and is refused before anything is done; and the index put back. A
 /// merge, cherry-pick or revert under way is forgotten.
 ///
-/// What git ignores as this is called, the `.hmz/` at the top and that of the workspace are neither
-/// written nor removed, be it that the commit has a file there: the index then says that it differs.
+/// What git ignores as this is called, every directory `.hmz` or link to one, wherever it is, and
+/// whatever has that name at the top or where this is run are neither written nor removed, be it that
+/// the commit has a file there: the index then says that it differs.
 ///
 /// Where `$2` is empty nothing is fetched, and nothing at all done where a partial clone left out
 /// what would be written.
