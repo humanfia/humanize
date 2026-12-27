@@ -390,10 +390,16 @@ impl RpcClient {
         serde_json::from_str(&self.read_text()).unwrap()
     }
 
-    /// The next message as it is written.
+    /// The next message as it is written, which there is to be one of: it is waited for as an answer
+    /// is, unless the test has set a limit of its own.
     pub fn read_text(&mut self) -> String {
+        let limit = self.writer.read_timeout().unwrap();
+        if limit == Some(QUIET) {
+            self.writer.set_read_timeout(Some(ANSWERED)).unwrap();
+        }
         let mut line = String::new();
         let n = self.reader.read_line(&mut line).unwrap();
+        self.writer.set_read_timeout(limit).unwrap();
         assert!(n > 0, "unexpected EOF from daemon");
         line
     }

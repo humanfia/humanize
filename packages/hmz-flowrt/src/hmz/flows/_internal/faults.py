@@ -25,7 +25,7 @@ from hmz.flows.wire import Fault
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-__all__ = ["Held", "errors_of", "fault_of", "raised_from", "words"]
+__all__ = ["Held", "errors_of", "fault_of", "plainly", "raised_from", "words"]
 
 #: The most characters of an error's message; a longer one goes whole in its data.
 _LONGEST = 8192
@@ -99,6 +99,20 @@ def words(error: BaseException) -> str:
         return str(error)
     except BaseException:  # noqa: BLE001 -- the end of a run is said all the same
         return ""
+
+
+def plainly(error: BaseException) -> str:
+    """An exception as an agent is told it: its class, and what it says.
+
+    One without a message is told by what Python prints last of it: its whole name, or a note.
+    """
+    name, said = type(error).__name__, words(error).strip()
+    if not said:
+        try:
+            said = traceback.format_exception_only(error)[-1].strip()
+        except BaseException:  # noqa: BLE001 -- a class of a flow's own may fail at that too
+            return name
+    return f"{name}: {said}" if said != name else name
 
 
 def _named(error: BaseException) -> str:

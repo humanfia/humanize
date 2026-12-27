@@ -1,12 +1,17 @@
 //! The peer against the framing and call rules of the four JSON-RPC wires it carries.
 
+use std::io;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
-use hmz_wire::peer::{CallError, Nothing};
+use hmz_wire::peer::{CallError, Closed, Nothing};
 use hmz_wire::{Call, Fault, Peer, PeerConfig, Serve, fault::code};
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, DuplexStream, duplex};
+use tokio::io::{
+    AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, DuplexStream, duplex,
+};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
@@ -493,4 +498,112 @@ async fn an_end_that_closed_lets_go_of_what_served_it() {
         let gone = timeout(SOON, goes).await;
         assert!(gone.is_ok(), "it is held for good, theirs: {theirs}");
     }
+}
+
+/// A pipe nobody reads any more, which says so once it is written to.
+struct Broken(mpsc::UnboundedSender<()>);
+
+impl AsyncWrite for Broken {
+    fn poll_write(self: Pin<&mut Self>, _: &mut Context<'_>, _: &[u8]) -> Poll<io::Result<usize>> {
+        let _ = self.0.send(());
+        Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()))
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+}
+
+/// An end that has written to one that is gone, and what is left to read of that one.
+async fn unwritable() -> (DuplexStream, Peer, mpsc::UnboundedReceiver<Call>) {
+    let (theirs, from) = duplex(1 << 16);
+    let (calls, handed) = mpsc::unbounded_channel();
+    let (broke, mut breaks) = mpsc::unbounded_channel();
+    let serve = Arc::new(Handed(calls));
+    let peer = Peer::new(from, Broken(broke), PeerConfig::SESSION, serve);
+    peer.notify("lost", json!({})).unwrap();
+    breaks.recv().await.unwrap();
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    (theirs, peer, handed)
+}
+
+/// REQ-DAEMON-039: what a runner says last is what its notice is made of.
+#[tokio::test(start_paused = true)]
+async fn what_an_end_said_last_is_taken_by_one_that_cannot_write_to_it() {
+    let (mut theirs, peer, mut handed) = unwritable().await;
+    // Whoever has something to ask looks for another by that, and is refused by this one.
+    assert!(peer.is_closed());
+    let unsent = peer.call("status", json!({})).await;
+    assert_eq!(unsent, Err(CallError::Unsent));
+    assert_eq!(peer.notify("lost", json!({})), Err(Closed));
+    let last = concat!(
+        r#"{"jsonrpc":"2.0","id":1,"method":"unanswerable"}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","method":"went","params":{"how":"done"}}"#,
+        "\n",
+    );
+    theirs.write_all(last.as_bytes()).await.unwrap();
+    drop(theirs);
+    let last = handed.recv().await.expect("it is taken");
+    assert_eq!(
+        (&*last.method, &last.params["how"]),
+        ("went", &json!("done"))
+    );
+    // At its end, and not after a while.
+    timeout(Duration::from_millis(1), peer.closed())
+        .await
+        .unwrap();
+    assert_eq!(peer.why().as_deref(), Some("broken pipe"));
+    drop(last);
+    assert!(handed.recv().await.is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_call_waits_no_longer_on_an_end_that_takes_nothing() {
+    for answered in [true, false] {
+        let (mut theirs, from) = duplex(1 << 16);
+        let (to, taken) = duplex(1 << 16);
+        let peer = Peer::new(from, to, PeerConfig::SESSION, Arc::new(Nothing));
+        let mut asked = peer.request("status", json!({})).unwrap();
+        let mut taken = BufReader::new(taken);
+        assert_eq!(said(&mut taken).await["method"], "status");
+        drop(taken);
+        peer.notify("lost", json!({})).unwrap();
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        if answered {
+            let answer = json!({"jsonrpc": "2.0", "id": asked.id(), "result": 7});
+            let answer = format!("{answer}\n");
+            theirs.write_all(answer.as_bytes()).await.unwrap();
+        }
+        let outcome = timeout(Duration::from_millis(1_100), asked.wait()).await;
+        let expected = if answered {
+            Ok(json!(7))
+        } else {
+            Err(CallError::Closed)
+        };
+        assert_eq!(outcome.unwrap(), expected);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_end_that_takes_nothing_is_closed_soon_and_at_once_where_that_is_asked() {
+    let (_theirs, peer, _handed) = unwritable().await;
+    timeout(Duration::from_millis(1_100), peer.closed())
+        .await
+        .unwrap();
+    let (_theirs, peer, _handed) = unwritable().await;
+    let closes = timeout(Duration::from_millis(1), peer.closed()).await;
+    assert!(closes.is_err(), "what it said last is not read");
+    peer.close();
+    timeout(Duration::from_millis(1), peer.closed())
+        .await
+        .unwrap();
 }

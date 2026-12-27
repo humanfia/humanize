@@ -18,6 +18,9 @@ Where these are there, as when its flow is imported or once it is told to stop:
 - `efforts`: it keeps its agent as it is told of it in `agent.json`, asks for a turn at an effort
   first, and keeps what is answered in `effort.json`.
 - `places`: it keeps in `placed.json` what its call is given: `envs` by role, and `default_env`.
+- `calls.json`: it calls each flow there first, and keeps what each is answered with in
+  `called.json`: its `flow`, and the roles of its own whose environments that is given as its
+  `flow_env` and, by role, as its `envs`.
 - `keeps`: it keeps its session in `kept.json`, which the next epic carries on.
 - `deaf`: it does not say that its flow was given up, for as long as this is there.
 """
@@ -84,6 +87,38 @@ def main() -> None:
     def asks(method: str, params: dict) -> dict:
         return answer(method, params)["result"]
 
+    def calls(within: dict) -> None:
+        """Begins a call of each flow it is to call, and ends those that began."""
+        heard = []
+        for one in json.loads((HERE / "calls.json").read_text()):
+            given = {
+                name: within["envs"][own]["env"]
+                for name, own in one.get("envs", {}).items()
+            }
+            put = (
+                {"flow_env": within["envs"][one["flow_env"]]["env"]}
+                if "flow_env" in one
+                else {}
+            )
+            said = answer(
+                "call.begin",
+                {
+                    "parent": within["call"],
+                    "flow": one["flow"],
+                    "task": "called",
+                    "digest": f"called {len(heard)}",
+                    "agents": {},
+                    "envs": given,
+                    "pools": {},
+                    "default_env": within["default_env"]["env"],
+                    **put,
+                },
+            )
+            heard.append(said)
+            if "result" in said:
+                asks("call.end", {"call": said["result"]["call"], "ok": True})
+        (HERE / "called.json").write_text(json.dumps(heard))
+
     def works(run: dict) -> dict:
         """Does the task of a `flow.run`, and gives what it is answered with, if it is yet."""
         spec = json.loads((HERE / "spec.json").read_text())
@@ -103,6 +138,8 @@ def main() -> None:
         if (HERE / "places").exists():
             said = {name: call[name] for name in ("envs", "default_env")}
             (HERE / "placed.json").write_text(json.dumps(said))
+        if (HERE / "calls.json").exists():
+            calls(call)
         agent = call["agents"]["worker"]["agent"]
         kept = HERE / "kept.json"
         opens = {"kept": json.loads(kept.read_text())} if kept.exists() else {}

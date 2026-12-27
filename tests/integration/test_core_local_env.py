@@ -169,11 +169,16 @@ def test_req_daemon_013_a_local_env_role_is_held_to_what_it_declares(
 
 @pytest.fixture
 def drivers(tmp_path: Path) -> None:
-    """Two env drivers, of which `cpus` lists what it serves of a machine, not `silent`."""
+    """Env drivers that list what they serve of a machine, but for `silent`: it serves none."""
     said = (DOUBLE / "hmz.toml").read_text()
     all_of_it = 'env-mixins = ["cpu", "memory", "gpu", "image"]'
     assert all_of_it in said
-    for name, serves in (("cpus", 'env-mixins = ["cpu"]'), ("silent", "")):
+    listed = {
+        "cpus": 'env-mixins = ["cpu"]',
+        "silent": "",
+        "images": 'env-mixins = ["image"]',
+    }
+    for name, serves in listed.items():
         at = tmp_path / "drivers" / name
         shutil.copytree(DOUBLE, at, ignore=shutil.ignore_patterns("__pycache__"))
         manifest = said.replace(all_of_it, serves).replace('"double"', f'"{name}"')
@@ -198,13 +203,15 @@ def test_req_daemon_011_a_role_goes_nowhere_that_says_it_lacks_a_mixin_of_it(
     out = tmp_path / "out.json"
     line = ("-f", f"{named}:{entry}", "-p", f"out={out},budget.duration=60")
     option, role = given
-    went = hmz_run(*line, option, f"{role}cpus{there}", "go")
-    assert went.returncode != 0
-    says = "'box' needs ImageEnvMixin, which a cpus environment does not support"
-    assert says in went.stderr
-    assert not out.exists()
-    # One that does not say what it serves is not known to lack it.
-    went = hmz_run(*line, option, f"{role}silent{there}", "go")
+    for driver in ("cpus", "silent"):
+        went = hmz_run(*line, option, f"{role}{driver}{there}", "go")
+        assert went.returncode != 0
+        says = (
+            f"'box' needs ImageEnvMixin, which a {driver} environment does not support"
+        )
+        assert says in went.stderr
+        assert not out.exists()
+    went = hmz_run(*line, option, f"{role}images{there}", "go")
     assert went.returncode == 0, went.stderr
     assert out.read_text() == str(there)
 

@@ -54,14 +54,7 @@ impl Home {
 
     /// The code and words a call is refused with.
     fn refused(&mut self, method: &str, given: &Value) -> (i64, String) {
-        let asked = json!({"jsonrpc": "2.0", "id": 999, "method": method, "params": given});
-        self.client.send_raw(&asked.to_string());
-        let said = loop {
-            let said = self.client.read_json();
-            if said["id"] == 999 {
-                break said;
-            }
-        };
+        let said = self.client.call(method, given.clone());
         let error = &said["error"];
         assert!(error.is_object(), "{method} {given}: {said}");
         let why = error["message"].as_str().unwrap().to_owned();

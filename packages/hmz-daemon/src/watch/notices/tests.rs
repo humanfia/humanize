@@ -5,6 +5,8 @@ use proptest::prelude::*;
 
 use super::*;
 
+mod leaving;
+
 /// A clock that stands where it is put, in milliseconds since the epoch.
 struct Stood(Mutex<u64>);
 

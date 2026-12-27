@@ -79,6 +79,31 @@ pub fn is_of_a_machine(mixin: &str) -> bool {
     MACHINE_MIXINS.iter().any(|one| one.1 == mixin)
 }
 
+/// What of a machine an env driver serves, as its package says it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Serves {
+    /// The machine mixins it lists, by the names of their classes.
+    pub listed: Vec<String>,
+    /// Whether it is a package of Python that does not say. The contract has that mean none, and
+    /// those there are go on running where somebody names them: only what comes to a machine by
+    /// itself goes by the list alone.
+    pub unsaid: bool,
+}
+
+impl Serves {
+    /// Which machine mixins of those a role declares it is known not to serve, as they are said.
+    /// Every other mixin depends on the machine, and is known once that is reached.
+    pub fn lacks(&self, declared: &[String]) -> Option<String> {
+        let known = declared.iter().filter(|one| is_of_a_machine(one));
+        let lacking: BTreeSet<&str> = known
+            .filter(|one| !self.unsaid && !self.listed.contains(one))
+            .map(String::as_str)
+            .collect();
+        let lacking: Vec<&str> = lacking.into_iter().collect();
+        (!lacking.is_empty()).then(|| lacking.join(", "))
+    }
+}
+
 /// The machine mixins of the `LocalEnv` roles of a flow that nobody gives an environment, by the
 /// names of their classes: where the flow itself is put has to serve them.
 pub fn left_to_the_flow(spec: &FlowSpec, is_given: impl Fn(&str) -> bool) -> BTreeSet<String> {
@@ -127,15 +152,16 @@ impl PluginManifest {
         Some(all.iter().filter_map(Value::as_str).collect())
     }
 
-    /// The machine mixins a role on it may be declared with, by the names of their classes, where
-    /// this is an env driver's. One that lists none at all is not known to lack any, and so is
-    /// held to nothing before it is asked for a machine.
-    pub fn machine_mixins(&self) -> Vec<String> {
+    /// What of a machine it serves, where this is an env driver's.
+    pub fn serves(&self) -> Serves {
         let words = self.words("env-mixins");
-        let known = MACHINE_MIXINS
-            .iter()
-            .filter(|one| words.as_ref().is_none_or(|all| all.contains(&one.0)));
-        known.map(|one| one.1.to_owned()).collect()
+        let unsaid = words.is_none() && self.format == "0";
+        let words = words.unwrap_or_default();
+        let listed = MACHINE_MIXINS.iter().filter(|one| words.contains(&one.0));
+        Serves {
+            listed: listed.map(|one| one.1.to_owned()).collect(),
+            unsaid,
+        }
     }
 
     /// The entry points of a flow, by key.

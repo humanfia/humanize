@@ -14,6 +14,7 @@ from tests.support.core.doubles_callback import (
     Refused,
     Worker,
     package,
+    seeded,
     started,
     usage,
     value,
@@ -40,6 +41,34 @@ def nothing(): return None
 def fails(): raise ValueError("no such row")
 def wordless(): raise ValueError
 def spaced(): raise ValueError(" x \\n")
+class Own(Exception): ...
+class Mute(Exception):
+    def __str__(self): raise RuntimeError
+def own(): raise Own
+def mute(): raise Mute("x")
+class Nth(pydantic.BaseModel):
+    n: int
+def drawn(n):
+    import random
+    dice = random.Random(n)
+    texts = "", " ", "x", " x ", "a\\nb", "\\n", "Own", "ValueError"
+    text = dice.choice(texts)
+    class Inner(Own): ...
+    kind = dice.choice((ValueError, KeyError, OSError, asyncio.QueueEmpty, Own, Inner, None))
+    if kind is None:
+        error = ExceptionGroup(text, [ValueError(one) for one in dice.sample(texts, 2)])
+    else:
+        error = kind(*dice.choice(((), (text,), (text, 3))))
+    for _ in range(dice.choice((0, 0, 1, 2))):
+        error.add_note(dice.choice(texts))
+    return error
+def raises(nth: Nth):
+    # What the Python daemon told an agent, word for word.
+    import traceback
+    why = drawn(nth.n)
+    said = str(why).strip() or traceback.format_exception_only(why)[-1].strip()
+    FILED.append(f"{type(why).__name__}: {said}" if said != type(why).__name__ else said)
+    raise why
 def leaves(): raise SystemExit(4)
 async def waits(): await asyncio.sleep(3600)
 class Slow(pydantic.BaseModel):
@@ -64,6 +93,9 @@ class Coder(Agent, SteeringAgentMixin, ForkAgentMixin, GoalCommandAgentMixin,
         ReflectiveTool("fails", "Fails.", fails),
         ReflectiveTool("wordless", "Fails without a word.", wordless),
         ReflectiveTool("spaced", "Fails with blanks around its words.", spaced),
+        ReflectiveTool("own", "Fails as only a flow does.", own),
+        ReflectiveTool("mute", "Fails, and fails to say it.", mute),
+        ReflectiveTool("raises", "Fails somehow.", raises, Nth),
         ReflectiveTool("leaves", "Leaves.", leaves),
         ReflectiveTool("waits", "Waits.", waits),
         ReflectiveTool("tix", "Files tickets.", mode="cli", commands=(
@@ -1092,6 +1124,25 @@ return FILED
         return said
 
 
+def test_an_agent_reads_of_a_tool_that_raised_what_it_did_of_python(
+    tmp_path: Path,
+) -> None:
+    """REQ-FLOW-026: 200 random exceptions, of the flow's own and not, with and without notes."""
+    seed, dice = seeded()
+    read: list[str] = []
+
+    def serves(daemon: Daemon, session: str, worker: Worker) -> None:
+        del worker
+        for _ in range(200):
+            given = {"n": dice.randrange(1 << 32)}
+            asked = {"session": session, "tool": "raises", "arguments": given}
+            said = daemon.call("tool.call", **asked).result()
+            assert said["failed"], given
+            read.append(said["text"])
+
+    assert _served(tmp_path, serves) == read, seed
+
+
 def test_an_agent_reads_what_a_tool_of_the_flow_answers(tmp_path: Path) -> None:
     """REQ-FLOW-026."""
 
@@ -1109,6 +1160,11 @@ def test_an_agent_reads_what_a_tool_of_the_flow_answers(tmp_path: Path) -> None:
         assert used("fails") == {"text": "ValueError: no such row", "failed": True}
         assert used("wordless") == {"text": "ValueError", "failed": True}
         assert used("spaced") == {"text": "ValueError: x", "failed": True}
+        # By its whole name, where that is all there is to say.
+        text = used("own")["text"]
+        assert text.startswith("Own: ")
+        assert text.endswith(".Own")
+        assert used("mute")["text"].startswith("Mute: ")
         assert used("leaves") == {"text": "SystemExit: 4", "failed": True}
         refused = used("file", title=3)
         assert refused["failed"]
