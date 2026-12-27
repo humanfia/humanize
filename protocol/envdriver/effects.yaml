@@ -6,8 +6,10 @@
 # plugin.root of driver.hello and the site its host derives from it -- {uv:index} a package
 # index uv's own configuration (uv.toml, UV_INDEX_URL) names, {rpc:source} the `source`
 # a driver's `discover` is given, {settings:runtimes} a runtime's endpoint, as settings.toml
-# keeps it, {rpc:runtime} one `runtimes.check` is given unsaved, and {python:hmz} each
-# directory Humanize's own Python packages are imported from.
+# keeps it, {rpc:runtime} one `runtimes.check` is given unsaved, {python:hmz} each
+# directory Humanize's own Python packages are imported from, {python:site} the one the
+# packages of the Python this process runs on are installed in, and {python:stdlib} the one of
+# its standard library.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 # These are the effects of hmz.envdrivers itself and of what a driver calls of it, run in the
 # processes that import a driver: hmz's Python driver host, one process per package for each
@@ -41,6 +43,8 @@ filesystem:
     - ${XDG_CACHE_HOME}/hmz/envdrivers/**  # a driver's dependencies, by `uv`
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache
     - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module of Humanize's own, for the next process; never of a driver's from elsewhere
+    - "{python:site}/**/__pycache__/**"  # the same of what Humanize stands on, as Python leaves it, where this user may write there
+    - "{python:stdlib}/**/__pycache__/**"  # the same of the standard library
     - ${XDG_RUNTIME_DIR}/hmz/.{arg:driver}.{arg:runtime}.lock  # sharing.held: opened to append, nothing written, flock'd
     - ${TMPDIR}/hmz-{uid}/.{arg:driver}.{arg:runtime}.lock
     - ${TMPDIR}/hmz.*/**  # used by hmz's built-in docker and apple-container drivers: a container's private mirror and the --cidfile docker or container writes; used by hmz's built-in swarm and slurm drivers: the mirror of a service or a job
@@ -50,6 +54,8 @@ filesystem:
     - ${XDG_CACHE_HOME}/hmz/envdrivers/**  # a driver's dependencies, by `uv`, renamed into place whole
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`
     - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module of Humanize's own, for the next process; never of a driver's from elsewhere
+    - "{python:site}/**/__pycache__/**"  # the same of what Humanize stands on, as Python leaves it, where this user may write there
+    - "{python:stdlib}/**/__pycache__/**"  # the same of the standard library
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: check's ssh ControlPath directory, mode 0700
     - ${TMPDIR}/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: the same, where XDG_RUNTIME_DIR is not set
     - /tmp/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: the same, where XDG_RUNTIME_DIR leaves too short a socket path

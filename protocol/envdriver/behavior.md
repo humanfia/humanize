@@ -401,3 +401,9 @@ The `env.sweep` method SHALL NOT take down a sandbox whose labels name another u
 - **Verification:** `contract`
 
 The env drivers of Humanize's own SHALL start through their own shell scripts, on whichever machine a script runs, only programs declared in `protocol/envdriver/effects.yaml`.
+
+### Invariant: INV-ENVDRV-006 Where compiled modules are left
+- **Category:** `security`
+- **Verification:** `contract`
+
+The driver host SHALL leave compiled Python modules only beside the modules of Humanize, of the standard library and of the packages of the Python it runs on, and none beside a driver from elsewhere, what such a driver depends on, or a flow.
