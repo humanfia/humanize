@@ -757,13 +757,14 @@ class Panel:
                     for one in topmost(named)
                 ),
             ]
-        parts, at_once = (
+        ways = [
             [lambda one, part=part: one.does(part) for part in every]
             for every in (some, whole)
-        )
+            if every
+        ]
         if why is None:
-            return [parts, *([at_once] if at_once else [])]
-        return [parts[:many] for many in range(len(parts) + 1)]
+            return ways
+        return [way[:many] for way in ways for many in range(len(way) + 1)]
 
     def _same(self, what: str, other: Repository) -> None:
         ours, plain = self.ours.stands(), other.stands()

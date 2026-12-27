@@ -154,7 +154,7 @@ async fn a_search_with_rg_is_told_the_same_files() {
         "rg",
         format!(
             "#!/bin/sh\n\
-             case \" $* \" in *' --invert-match '*) exit ;; *' --no-config '*) exec cat ;; esac\n\
+             case \" $* \" in *' --invert-match '*) exit ;; *' --files '*|*' --text '*) exec cat ;; esac\n\
              {{ [ -z \"$RIPGREP_CONFIG_PATH\" ] || cat \"$RIPGREP_CONFIG_PATH\"\n\
              printf '%s\\n' \"$@\"; }} >>'{}'\n",
             told.display()
@@ -275,6 +275,52 @@ fn with_rg(work: &Path, tools: &Path) -> Option<Machine> {
     let machine = bare(work, tools, TOOLS);
     std::os::unix::fs::symlink(rg, tools.join("rg")).unwrap();
     Some(machine)
+}
+
+/// What the user's settings of rg ask for changes nothing of what is searched, with a glob or without
+/// one, in a repository or outside one.
+#[tokio::test]
+async fn a_search_heeds_no_settings_of_rg() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    put(&work, "b.txt", "needle\nhay\n");
+    put(&work, "deep/er/a.js", "needle\n");
+    let Some(mut machine) = with_rg(&work, &root.path().join("tools")) else {
+        return;
+    };
+    let settings = root.path().join("settings");
+    let named = settings.to_string_lossy().into_owned();
+    machine.env.push(("RIPGREP_CONFIG_PATH".to_owned(), named));
+    let (_doing, client) = going(machine).await;
+    for is_git in [false, true] {
+        if is_git {
+            repository(&work);
+            put(&work, ".gitignore", "dist/\n*.log\n");
+            put(&work, "dist/gen.js", "needle\n");
+            put(&work, "ignored.log", "needle\n");
+        }
+        for one in [
+            "--no-ignore",
+            "--no-ignore-vcs",
+            "-uu",
+            "--glob=!*.txt",
+            "--max-depth=1",
+            "--invert-match",
+            "--no-such-setting",
+        ] {
+            std::fs::write(&settings, format!("{one}\n")).unwrap();
+            for asked in [
+                json!({"query": "needle"}),
+                json!({"query": "needle", "glob": "*"}),
+            ] {
+                let said = client.asks("env.search", asked.clone()).await;
+                let lines = found(&said);
+                let lines: Vec<_> = lines.iter().map(|one| (one.0.as_str(), one.1)).collect();
+                let case = format!("{one}, {asked}, in a repository: {is_git}");
+                assert_eq!(lines, [("b.txt", 1), ("deep/er/a.js", 1)], "{case}");
+            }
+        }
+    }
 }
 
 /// What a glob finds in a repository is what `rg` 14.1.1 found for the script this one stands in
