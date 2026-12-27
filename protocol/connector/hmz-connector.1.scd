@@ -116,6 +116,8 @@ and both survive *hmz ctl* restarts.
 *HOME*, *PATH*, *SHELL*, *WSL_DISTRO_NAME*
 	Base directory for default XDG paths and locating *ssh*, *wsl.exe*, and
 	*hmz* when starting the local daemon on demand.
+	Where *HOME* is unset, the home of the user's entry in _/etc/passwd_
+	counts; an empty one, and none, is _/_.
 
 *HMZ_PYTHON*
 	Optional Python executable path used by *stdio* when starting the local

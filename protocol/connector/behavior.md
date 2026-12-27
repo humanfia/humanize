@@ -143,6 +143,30 @@ WHEN `hmz-connector stdio` starts this machine's daemon, the connector SHALL sta
 - **WHEN** `hmz-connector stdio` is started
 - **THEN** the daemon is started with that `hmz`
 
+### Requirement: REQ-CON-010 The home where HOME is unset
+
+WHERE `HOME` is unset, WHEN `hmz-connector` looks for its configuration or data directory in the home, `hmz-connector` SHALL take the home that `/etc/passwd` has of the user it runs as.
+
+#### Scenario: A listener without HOME
+- **GIVEN** a user whose home in `/etc/passwd` is `/home/dana`, and a secret in `/home/dana/.local/share/hmz/secrets.json`
+- **WHEN** that user starts `hmz-connector tcp 127.0.0.1:0` with `HOME` and every XDG variable unset
+- **THEN** the connector binds a port and announces it on `stdout`
+
+#### Scenario: HOME set
+- **GIVEN** the same user, and a secret in `/srv/other/.local/share/hmz/secrets.json` alone
+- **WHEN** that user starts `hmz-connector tcp 127.0.0.1:0` with `HOME` as `/srv/other` and every XDG variable unset
+- **THEN** the connector binds a port and announces it on `stdout`
+
+#### Scenario: An empty home
+- **GIVEN** a user whose home in `/etc/passwd` is empty, or `HOME` set but empty
+- **WHEN** `hmz-connector` looks for `secrets.json` with `XDG_DATA_HOME` unset
+- **THEN** it reads `/.local/share/hmz/secrets.json`
+
+#### Scenario: A user without an entry
+- **GIVEN** a user number that `/etc/passwd` does not have, and `HOME` unset
+- **WHEN** `hmz-connector` looks for `secrets.json` with `XDG_DATA_HOME` unset
+- **THEN** it reads `/.local/share/hmz/secrets.json`
+
 ## Invariants
 
 ### Invariant: INV-CON-001 Stdout framing integrity
