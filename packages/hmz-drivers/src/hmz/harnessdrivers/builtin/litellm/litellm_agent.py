@@ -107,6 +107,10 @@ class _LiteLLM(Protocol):
 
     def supports_response_schema(self, model: str) -> bool: ...
 
+    def get_model_info(
+        self, model: str, custom_llm_provider: str
+    ) -> Mapping[str, object]: ...
+
     @property
     def model_cost(self) -> Mapping[str, object]: ...
 
@@ -494,7 +498,14 @@ class LiteLLMSession(SessionBase):
                     f"{_PROXIED} has litellm send every call to a proxy, and the account "
                     f"{provider.name!r} goes to its own provider; unset it, or use no account"
                 )
-            if name := litellm_params.outranking(provider, model, os.environ):
+            if name := litellm_params.outranking(
+                provider,
+                model,
+                os.environ,
+                responses=_responding(module, model),
+                profile=_profiled(provider.env.get("AWS_PROFILE", "")),
+                boto=_boto_keyed(),
+            ):
                 raise ValueError(  # noqa: TRY301 -- the same
                     f"{name} has litellm sign in as it names, and not as the account "
                     f"{provider.name!r}; unset it, or use no account"
@@ -669,6 +680,51 @@ _BESIDE: Mapping[str, object] = {
 
 #: The versions of Azure's API that are called as OpenAI's own is.
 _UNDATED = frozenset({"v1", "latest", "preview"})
+
+
+def _responding(module: _LiteLLM, model: str) -> bool:
+    """Whether litellm calls a model of Bedrock through OpenAI's Responses API.
+
+    Where its spelling or the catalogue asks for that, and the catalogue says that the model is
+    served so: litellm translates the call of any other into one of Bedrock's own.
+    """
+    provider, _, rest = model.partition("/")
+    if provider != "bedrock":
+        return False
+    if not rest.startswith("responses/"):
+        try:
+            known = module.get_model_info(rest, custom_llm_provider=provider)
+        except Exception:  # noqa: BLE001 -- how litellm says that it does not know the model
+            return False
+        if known.get("mode") != "responses":
+            return False
+    named = rest.replace("responses/", "").removeprefix("chat_completions/")
+    return any(
+        "/v1/responses" in _listed(_mapping(held).get("supported_endpoints"))
+        for held in map(module.model_cost.get, (named, f"{provider}/{named}"))
+    )
+
+
+def _profiled(name: str) -> frozenset[str] | None:
+    """What an AWS profile holds, by name, or None where boto3 finds no such profile."""
+    if not name:
+        return None
+    try:
+        session = importlib.import_module("botocore.session")
+        return frozenset(session.Session(profile=name).get_scoped_config())
+    except Exception:  # noqa: BLE001 -- a turn under it fails on the same, and says so
+        return None
+
+
+def _boto_keyed() -> bool:
+    """Whether the file `BOTO_CONFIG` names holds keys that boto3 would sign in with."""
+    if "BOTO_CONFIG" not in os.environ:
+        return False  # boto3 looks at files of the machine's own then, which no variable names
+    try:
+        held = importlib.import_module("botocore.credentials")
+        return held.BotoProvider().load() is not None
+    except Exception:  # noqa: BLE001 -- a turn that needs the file fails on the same
+        return False
 
 
 def _only(held: object) -> property:
