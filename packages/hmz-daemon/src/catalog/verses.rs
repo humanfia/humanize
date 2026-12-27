@@ -62,6 +62,15 @@ impl Flowverse {
         self.source.as_ref().map_or("", Source::kind)
     }
 
+    /// Who named what its refs do: one on this machine is its user's own, and what was fetched is its
+    /// author's.
+    pub fn refers(&self) -> git::Named {
+        match self.kind() {
+            "path" => git::Named::ByUser,
+            _ => git::Named::ByAuthor,
+        }
+    }
+
     /// Whether anything is written into its clone that fetching it again takes back.
     pub fn is_edited(&self) -> bool {
         self.fetched && self.kind() == "git" && git::is_edited(&self.at)
@@ -253,8 +262,7 @@ impl Catalog {
         }
     }
 
-    /// Why one lists nothing, or "" where nothing is wrong: one not fetched yet has nothing wrong
-    /// but where the user's git may not fetch it.
+    /// Why one lists nothing, or "" where nothing is wrong: one not fetched yet has nothing wrong.
     pub fn problem(&self, one: &Flowverse) -> String {
         if one.is_mine() {
             return String::new();
@@ -266,10 +274,7 @@ impl Catalog {
             return format!("there is nothing at {}", one.at.display());
         }
         if !one.fetched {
-            return match &one.source {
-                Some(Source::Git(of)) => git::unreachable(&of.url).unwrap_or_default(),
-                _ => String::new(),
-            };
+            return String::new();
         }
         self.described(one).err().unwrap_or_default()
     }
@@ -358,7 +363,7 @@ impl Catalog {
             let _ = fs::remove_file(tags);
         } else {
             self.fetched(&one, git::refresh_unasked)?;
-            tags::renews(&tags);
+            tags::renews(&tags, one.refers());
         }
         Ok(self.flowverse(name).unwrap_or(one))
     }
