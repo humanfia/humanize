@@ -36,6 +36,8 @@ pub struct Machine {
     pub serves: Vec<&'static str>,
     /// Laid over what a program is given.
     pub env: Vec<(String, String)>,
+    /// What `/bin/sh` is there, where it is not this machine's own.
+    pub shell: Vec<String>,
     /// Whether its terminals are [`Typed`], and its programs what `answers` says.
     pub typed: bool,
     pub ptys: Mutex<Vec<Arc<Typed>>>,
@@ -64,6 +66,7 @@ impl Machine {
             home: workdir.to_owned(),
             serves: EVERYTHING.to_vec(),
             env: Vec::new(),
+            shell: Vec::new(),
             typed: false,
             ptys: Mutex::default(),
             answers: Mutex::default(),
@@ -245,10 +248,13 @@ impl EnvDriver for Machine {
         _env: &[(String, Option<String>)],
     ) -> Result<Ran, Failure> {
         self.answering().await;
-        let argv = match command {
+        let mut argv = match command {
             Command::Argv(argv) => argv,
             Command::Script(script) => vec!["bash".to_owned(), "-c".to_owned(), script],
         };
+        if argv[0] == "/bin/sh" && !self.shell.is_empty() {
+            argv.splice(..1, self.shell.iter().cloned());
+        }
         self.ran.lock().unwrap().push(argv.clone());
         self.limits.lock().unwrap().push(limit);
         if let Some(ran) = self.answers.lock().unwrap().clone() {

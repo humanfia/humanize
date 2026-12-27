@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use hmz_connector::net::Secret;
 use hmz_connector::net::psk::{self, Secured};
 use nix::libc;
+use nix::sys::socket::{setsockopt, sockopt};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UnixListener, UnixStream};
@@ -373,6 +374,110 @@ async fn req_con_001_nothing_is_carried_to_standard_output_once_the_input_ended(
     assert!(said.is_empty(), "{said:?}");
     let after = talking.await.unwrap();
     assert!(after < Duration::from_secs(5), "over after {after:?}");
+}
+
+/// REQ-CON-001: a client closes the standard input of its connector and tells it to end at once: what
+/// it said before comes to the daemon, over whatever route.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn req_con_001_what_a_client_said_last_comes_though_it_told_its_connector_to_end() {
+    let at = TempDir::new().unwrap();
+    let path = at.path().join("daemon.sock");
+    let listener = UnixListener::bind(&path).unwrap();
+    let child = stdio(&format!("unix:{}", path.display()), None);
+    let (daemon, _) = listener.accept().await.unwrap();
+    says_and_leaves(child, daemon).await;
+
+    let listening = Listening::begun(256);
+    let route = format!("tcp://{}", listening.to);
+    let secret = listening.secret.clone();
+    let opening = tokio::task::spawn_blocking(move || stdio(&route, Some(&secret)));
+    let daemon = timeout(LONG, listening.reached()).await.unwrap();
+    says_and_leaves(opening.await.unwrap(), daemon).await;
+}
+
+async fn says_and_leaves(mut child: Child, mut daemon: UnixStream) {
+    let pid = child.id() as libc::pid_t;
+    // SAFETY: plain system calls, on a process that is there until it is waited for.
+    let signal = |one| assert_eq!(unsafe { libc::kill(pid, one) }, 0);
+    let last = pattern(60_000);
+    // It is told before it could read anything.
+    signal(libc::SIGSTOP);
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(&last).unwrap();
+    drop(stdin);
+    signal(libc::SIGTERM);
+    signal(libc::SIGCONT);
+    let mut heard = Vec::new();
+    timeout(LONG, daemon.read_to_end(&mut heard))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(heard.len(), last.len());
+    assert!(heard == last);
+    drop(daemon);
+    ends(&mut child, Duration::from_secs(2)).await;
+}
+
+/// REQ-CON-001: likewise where the client leaves its standard output open and unread, and the daemon
+/// hears nothing more until what it says itself is taken.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn req_con_001_what_a_client_said_last_comes_past_what_it_left_unread() {
+    leaves_a_daemon_that_waits(1 << 20, false).await;
+}
+
+/// REQ-CON-001: one that goes on reading, however slowly, is told all of that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn req_con_001_a_client_that_told_its_connector_to_end_may_read_slowly() {
+    leaves_a_daemon_that_waits(160 << 10, true).await;
+}
+
+/// Has a client say more than there is room for on the way and tell its connector to end, while the
+/// daemon has `answers` bytes to say and reads nothing before they are taken.
+async fn leaves_a_daemon_that_waits(answers: usize, client_reads: bool) {
+    let at = TempDir::new().unwrap();
+    let path = at.path().join("daemon.sock");
+    let listener = UnixListener::bind(&path).unwrap();
+    let mut child = stdio(&format!("unix:{}", path.display()), None);
+    let (mut daemon, _) = listener.accept().await.unwrap();
+    setsockopt(&daemon, sockopt::SndBuf, &4096).unwrap();
+
+    let (mut stdin, mut stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    let (read, all_read) = tokio::sync::oneshot::channel();
+    let reading = tokio::task::spawn_blocking(move || {
+        let mut said = vec![0; if client_reads { answers } else { 0 }];
+        for some in said.chunks_mut(16 << 10) {
+            std::thread::sleep(Duration::from_millis(100));
+            if stdout.read_exact(some).is_err() {
+                break;
+            }
+        }
+        let _ = read.send(());
+        (said, stdout)
+    });
+    let last = pattern(512 << 10);
+    let said = last.clone();
+    let saying = tokio::task::spawn_blocking(move || stdin.write_all(&said));
+    // SAFETY: a plain system call, on a process that is there until it is waited for.
+    assert_eq!(
+        unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) },
+        0
+    );
+
+    let mut heard = Vec::new();
+    let hearing = async {
+        daemon.write_all(&pattern(answers)).await.unwrap();
+        all_read.await.unwrap();
+        daemon.read_to_end(&mut heard).await.unwrap();
+    };
+    timeout(LONG, hearing).await.unwrap();
+    assert_eq!(heard.len(), last.len());
+    assert!(heard == last);
+    saying.await.unwrap().unwrap();
+    // Open until here, though nothing more is read of it.
+    let (told, _stdout) = reading.await.unwrap();
+    assert!(!client_reads || told == pattern(answers));
+    drop(daemon);
+    ends(&mut child, Duration::from_secs(2)).await;
 }
 
 /// REQ-CON-001, REQ-CON-003: a daemon killed amid a frame ends the carrier at both programs, once

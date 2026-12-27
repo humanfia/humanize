@@ -423,6 +423,7 @@ jobs:
                 needs_static_caches: false,
                 needs_debug_bins: false,
                 needs_bwrap: false,
+                needs_coganchor: false,
                 run_unit: true,
                 run_int: true,
                 run_js: true,
@@ -480,10 +481,11 @@ jobs:
               + (if hit("rust-hmz-daemon") then
                    [item("hmz-daemon"; "hmz-daemon"; {
                      timeout: 30, needs_uv: true, needs_rust: true,
-                     rust_cache_key: "daemon-native", needs_bwrap: true
+                     rust_cache_key: "daemon-native", needs_bwrap: true, needs_coganchor: true
                    }),
-                   item("hmz-daemon/lint"; "hmz-daemon/lint"; {
-                     needs_rust: true, rust_cache_key: "daemon-lint"
+                   item("hmz-daemon/alone"; "hmz-daemon/alone"; {
+                     timeout: 30, needs_uv: true, needs_rust: true,
+                     rust_cache_key: "daemon-alone", needs_bwrap: true, needs_coganchor: true
                    }),
                    item("hmz-daemon/differential"; "hmz-daemon/differential"; {
                      timeout: 20, needs_uv: true, needs_debug_bins: true, needs_bwrap: true
@@ -628,17 +630,17 @@ jobs:
       # Kept as soon as it is there: a check that fails keeps nothing at its end.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: coganchor-native
-        if: ${{ matrix.task == 'hmz-daemon' }}
+        if: ${{ matrix.needs_coganchor }}
         with:
           path: target/debug/coganchor
           key: coganchor-debug-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**') }}
 
       - name: Build the coganchor that the daemon's tests run
-        if: ${{ matrix.task == 'hmz-daemon' && steps.coganchor-native.outputs.cache-hit != 'true' }}
+        if: ${{ matrix.needs_coganchor && steps.coganchor-native.outputs.cache-hit != 'true' }}
         run: cargo build --locked -p coganchor
 
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ matrix.task == 'hmz-daemon' && steps.coganchor-native.outputs.cache-hit != 'true' }}
+        if: ${{ matrix.needs_coganchor && steps.coganchor-native.outputs.cache-hit != 'true' }}
         with:
           path: target/debug/coganchor
           key: ${{ steps.coganchor-native.outputs.cache-primary-key }}
@@ -658,7 +660,7 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends bubblewrap ksh scdoc tcsh zsh
 
       - name: Install ripgrep
-        if: ${{ matrix.task == 'hmz-daemon' || matrix.task == 'hmz-daemon/differential' }}
+        if: ${{ startsWith(matrix.task, 'hmz-daemon') }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends ripgrep

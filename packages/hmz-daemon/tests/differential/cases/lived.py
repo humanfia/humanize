@@ -139,6 +139,14 @@ def hosts(on: Side) -> dict[str, str]:
     return called
 
 
+def written(at: Path) -> int | None:
+    """When it was written last, or nothing where it was put in its place since it was found."""
+    try:
+        return at.stat().st_mtime_ns
+    except FileNotFoundError:
+        return None
+
+
 def rested(on: Side) -> None:
     """Waits for the runners to have written down that they ended, some time after their daemon.
 
@@ -147,9 +155,7 @@ def rested(on: Side) -> None:
     was, since = None, time.monotonic()
     until = since + 20
     while time.monotonic() < until:
-        now = {
-            str(at): at.stat().st_mtime_ns for at in things(on.runtime / "hmz/hosts")
-        }
+        now = {str(at): written(at) for at in things(on.runtime / "hmz/hosts")}
         if now != was:
             was, since = now, time.monotonic()
         elif time.monotonic() > since + 1.5:

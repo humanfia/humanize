@@ -491,9 +491,17 @@ def test_ci_run_task_report_mode_runs_all_tasks_and_feeds_analyze(
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="only Linux has them stashed")
-@pytest.mark.parametrize("task", ["hmz-connector", "hmz-coganchor", "hmz-daemon"])
+@pytest.mark.parametrize(
+    ("task", "status"),
+    [
+        ("hmz-connector", 101),
+        ("hmz-coganchor", 101),
+        ("hmz-daemon", 101),
+        ("hmz-daemon/alone", 1),
+    ],
+)
 def test_a_task_that_fails_leaves_no_native_build_to_those_after_it(
-    tmp_path: Path, task: str
+    tmp_path: Path, task: str, status: int
 ) -> None:
     programs = ("coganchor", "hmz-connector", "hmz-daemon")
     workspace, stash = tmp_path / "workspace", tmp_path / "temp/musl-debug-bins"
@@ -531,7 +539,7 @@ def test_a_task_that_fails_leaves_no_native_build_to_those_after_it(
     )
     assert proc.returncode == 1, proc.stderr
     said = json.loads(out.read_text())["tasks"]
-    assert [one["exit_code"] for one in said] == [101, 0], proc.stdout
+    assert [one["exit_code"] for one in said] == [status, 0], proc.stdout
     assert [(built / one).read_text() for one in programs] == ["static"] * 3
 
 

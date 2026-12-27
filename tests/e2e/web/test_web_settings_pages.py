@@ -473,7 +473,7 @@ def test_what_is_pressed_as_the_harnesses_are_named_again_is_done(
         item = page.get_by_role("menuitem", name="Copy to Pi")
         settled(item)
         item.hover()
-        named = {"id": "pi", "name": called, "aliases": []}
+        named: dict[str, object] = {"id": "pi", "name": called, "aliases": []}
         wire.faked["harnessdrivers.list"] = lambda _: {
             "result": {"harness_drivers": [named]}
         }

@@ -5,6 +5,7 @@
 //! name: given whole to the driver, it may lead out of the working directory, as a flow's may
 //! not. What `hosts.env.*` does is held inside it.
 
+mod discarding;
 mod files;
 mod git;
 pub(crate) mod outside;
@@ -334,7 +335,7 @@ impl Desk {
             "git.log" => self.git_log(said).await,
             "git.stage" => self.git_changes(by, said, git::STAGE, "staged").await,
             "git.unstage" => self.git_changes(by, said, git::UNSTAGE, "unstaged").await,
-            "git.discard" => self.git_changes(by, said, git::DISCARD, "discarded").await,
+            "git.discard" => self.git_discard(by, said).await,
             "git.commit" => self.git_commit(by, said).await,
             "git.snapshots" => self.git_snapshots(said).await,
             "git.rewind" => self.git_rewind(by, said).await,

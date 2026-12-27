@@ -244,27 +244,40 @@ task_pkg_coganchor_py() {
 
 # How many test executables of the daemon run at once, and which of them take the longest.
 SIDE_BY_SIDE=4
+LONGEST=(hmz-daemon/lib hmz-daemon/epic_backups hmz-daemon/epic_runs)
 # The seconds each has, well over what the longest takes and under what the job has.
 EACH_WITHIN=900
-LONGEST=(hmz-daemon/lib hmz-daemon/epic_backups hmz-daemon/envs hmz-daemon/epic_runs)
-# Those that need the machine for themselves: one floods a client until 64 MiB wait for it, in a minute.
-ALONE=(hmz-daemon/many_hands)
+# Those that are run with nothing beside them: `envs` keeps every core busy for as long as all the others
+# take, and `many_hands` floods a client until 64 MiB wait for it, in a minute.
+ALONE=(envs many_hands)
 
-task_daemon_lint() {
-  cargo fmt --check -p hmz-wire -p hmz-daemon
-  cargo clippy --locked -p hmz-wire -p hmz-daemon --all-targets -- -D warnings
-}
-
-# Every test but those that are scripts of `tests/differential`, which `hmz-daemon/differential` runs.
-task_pkg_daemon() {
-  trap restore_musl_debug_bins EXIT
-  # Its tests run the `coganchor` beside the daemon, whichever build of it is there.
+# The daemon's tests run the `coganchor` beside it, whichever build of it is there.
+readies_daemon_tests() {
   [[ -x target/debug/coganchor ]] || cargo build --locked -p coganchor
   ensure_linux_userns_open
+}
+
+# The lint, which is soon done, and after it what is to have the machine for itself.
+task_daemon_alone() {
+  local status=0
+  trap restore_musl_debug_bins EXIT
+  readies_daemon_tests
+  cargo fmt --check -p hmz-wire -p hmz-daemon || status=1
+  cargo clippy --locked -p hmz-wire -p hmz-daemon --all-targets -- -D warnings || status=1
+  leaving_nothing limited "$EACH_WITHIN" \
+    cargo test --locked --no-fail-fast -p hmz-daemon "${ALONE[@]/#/--test=}" || status=1
+  return "$status"
+}
+
+# Every test but those of `hmz-daemon/alone`, and those that are scripts of `tests/differential`, which
+# `hmz-daemon/differential` runs.
+task_pkg_daemon() {
+  trap restore_musl_debug_bins EXIT
+  readies_daemon_tests
   # They mostly wait for processes, so several executables run beside each other.
   leaving_nothing python3 .github/scripts/side_by_side.py --jobs "$SIDE_BY_SIDE" \
     --limit "$EACH_WITHIN" \
-    "${LONGEST[@]/#/--first=}" "${ALONE[@]/#/--alone=}" \
+    "${LONGEST[@]/#/--first=}" "${ALONE[@]/#/--without=hmz-daemon/}" \
     --without hmz-daemon/golden --without hmz-daemon/chance hmz-wire hmz-daemon
 }
 
@@ -586,7 +599,7 @@ dispatch_task() {
     hmz-coganchor) task_pkg_coganchor ;;
     hmz-coganchor-py) task_pkg_coganchor_py ;;
     hmz-daemon) task_pkg_daemon ;;
-    hmz-daemon/lint) task_daemon_lint ;;
+    hmz-daemon/alone) task_daemon_alone ;;
     hmz-daemon/differential) task_daemon_differential ;;
     hmz-drivers) task_pkg_drivers ;;
     integration/*) task_topic "${task#integration/}" ;;

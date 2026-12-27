@@ -1,5 +1,6 @@
 //! Stdio connector (`hmz-connector stdio [--route ROUTE]`).
 
+use std::cell::Cell;
 use std::os::fd::IntoRawFd;
 use std::path::Path;
 use std::process::Stdio;
@@ -14,6 +15,7 @@ use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpStream, UnixStream};
 use tokio::process::Command;
+use tokio::time::Instant;
 
 use crate::ingress::{PARTING, parts};
 use crate::net::p2p::IceServers;
@@ -28,12 +30,14 @@ use crate::settings;
 const BANNER: &[u8] = b"{\"hmz\":\"stdio/1\"}\n";
 const MAX_SECRET_LINE: usize = 4096;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
-/// How long the last of a session has to go out, and the other side to hear that it ended. A client
-/// kills a connector it told to end after five seconds.
-const CLOSE_TIMEOUT: Duration = Duration::from_secs(4);
-/// How long after SIGTERM, or after nobody reads the standard output any more, the standard input is
-/// read to its end.
-const LAST_WORDS: Duration = Duration::from_millis(500);
+/// How long a session may take to end, from when its client was seen to leave until the other side
+/// has heard of it. A client kills a connector it told to end after five seconds.
+const LEAVING: Duration = Duration::from_secs(4);
+/// How much of that may pass while the client still says something: the rest is for closing.
+const LAST_WORDS: Duration = Duration::from_secs(3);
+/// How long a client that leaves may say nothing, its standard input still open, before what it said
+/// is taken for all.
+const SILENCE: Duration = Duration::from_millis(500);
 /// `hmz` gives the daemon 10 seconds of its own, and says so where it took longer.
 const DAEMON_START_TIMEOUT: Duration = Duration::from_secs(30);
 /// What a line on standard error that says why begins with, `hmz`'s own too.
@@ -190,18 +194,82 @@ async fn ensure_local_daemon() -> anyhow::Result<UnixStream> {
     }
 }
 
+/// What is known of the client of a session.
+struct Client {
+    /// Since when it has said nothing: `None` while something of it is on its way.
+    silent: Cell<Option<Instant>>,
+    /// When it was seen to leave: it told this process to end, or reads no more.
+    left: Cell<Option<Instant>>,
+    /// Where SIGTERM is heard of, which ends this process no more by itself.
+    told: UnixStream,
+}
+
+impl Client {
+    fn new() -> std::io::Result<Self> {
+        let (told, tells) = UnixStream::pair()?;
+        TOLD.store(tells.into_std()?.into_raw_fd(), Ordering::Relaxed);
+        Ok(Self {
+            silent: Cell::new(Some(Instant::now())),
+            left: Cell::new(None),
+            told,
+        })
+    }
+
+    /// Until SIGTERM, and then until it falls silent: a client closes the standard input and sends
+    /// one, and what it said last may be still in between.
+    async fn tells_to_end(&self) {
+        let _ = self.told.readable().await;
+        self.falls_silent().await;
+    }
+
+    /// As it leaves: waits until it has said nothing for [`SILENCE`], or [`LAST_WORDS`] are over.
+    async fn falls_silent(&self) {
+        let left = self.left.get().unwrap_or_else(Instant::now);
+        self.left.set(Some(left));
+        loop {
+            let now = Instant::now();
+            let since = self.silent.get().map_or(now, |since| since.max(left));
+            let until = (since + SILENCE).min(left + LAST_WORDS);
+            if until <= now {
+                return;
+            }
+            tokio::time::sleep_until(until).await;
+        }
+    }
+
+    /// Until SIGTERM, and then until something of it has stood on its way for a while: a daemon with
+    /// much to say hears nothing more before that is taken.
+    async fn stands_still(&self) {
+        let _ = self.told.readable().await;
+        loop {
+            tokio::time::sleep(SILENCE).await;
+            if self.silent.get().is_none() {
+                return;
+            }
+        }
+    }
+
+    /// Waits for what closes its session, for as long as it leaves it.
+    async fn waits(&self, closes: impl Future) {
+        let left = self.left.get().unwrap_or_else(Instant::now);
+        let _ = tokio::time::timeout_at(left + LEAVING, closes).await;
+    }
+}
+
 /// Carries the session over `stream`, and lets the other side hear and say the last of it.
 async fn carries<S>(stream: S) -> anyhow::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let (reads, writes) = tokio::io::split(splice_stdio(stream).await?);
-    let _ = tokio::time::timeout(CLOSE_TIMEOUT, parts(reads, writes)).await;
+    let client = Client::new()?;
+    let (reads, writes) = tokio::io::split(splice_stdio(stream, &client).await?);
+    client.waits(parts(reads, writes)).await;
     Ok(())
 }
 
-/// Splices the standard streams to `stream` until either ends, and gives it back.
-async fn splice_stdio<S>(stream: S) -> anyhow::Result<S>
+/// Splices the standard streams to `stream` until either ends, or the client told this process to and
+/// said its last, and gives it back.
+async fn splice_stdio<S>(stream: S, client: &Client) -> anyhow::Result<S>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -215,10 +283,12 @@ where
     let in_to_remote = async {
         let mut buf = [0u8; 16 * 1024];
         loop {
+            client.silent.set(Some(Instant::now()));
             let n = stdin.read(&mut buf).await?;
             if n == 0 {
                 break;
             }
+            client.silent.set(None);
             let sends = async {
                 sw.write_all(&buf[..n]).await?;
                 sw.flush().await
@@ -227,6 +297,7 @@ where
                 // What the daemon said last may be on its way out still, which ends as that has
                 // gone; one that is there and only reads no more has half-closed.
                 tracing::debug!("the daemon takes no more: {why}");
+                client.silent.set(Some(Instant::now()));
                 tokio::time::sleep(PARTING).await;
                 break;
             }
@@ -245,10 +316,17 @@ where
                 stdout.write_all(&buf[..n]).await?;
                 stdout.flush().await
             };
-            if let Err(why) = passes.await {
-                // A client that reads no more may have said something before it left.
+            let passed = tokio::select! {
+                passed = passes => passed,
+                () = client.stands_still() => Err(std::io::ErrorKind::TimedOut.into()),
+            };
+            if let Err(why) = passed {
+                // A client that reads no more may have something to say before it is gone.
                 let reads_on = async { while let Ok(1..) = sr.read(&mut buf).await {} };
-                let _ = tokio::time::timeout(LAST_WORDS, reads_on).await;
+                tokio::select! {
+                    () = reads_on => {}
+                    () = client.falls_silent() => {}
+                }
                 return Err(why);
             }
         }
@@ -266,6 +344,7 @@ where
                 tracing::debug!("stdio remote->stdout ended: {e}");
             }
         }
+        () = client.tells_to_end() => {}
     }
     Ok(sr.unsplit(sw))
 }
@@ -333,14 +412,19 @@ async fn run_inner(
                 p2p_racing::dial(secret.clone(), ice, Some(media), HANDSHAKE_TIMEOUT).await?;
             // The system tells a peer of tcp that this end is gone; here nothing does after it.
             let closed = channel.closed();
+            let client = Client::new()?;
             let carried = async {
-                let tls = tokio::time::timeout(HANDSHAKE_TIMEOUT, psk::dial(channel, &secret))
-                    .await
-                    .map_err(|_| anyhow!("P2P TLS-PSK handshake timed out"))??;
-                splice_stdio(tls).await.map(drop)
+                let shaken = tokio::time::timeout(HANDSHAKE_TIMEOUT, psk::dial(channel, &secret));
+                let tls = tokio::select! {
+                    shaken = shaken => {
+                        shaken.map_err(|_| anyhow!("P2P TLS-PSK handshake timed out"))??
+                    }
+                    () = client.tells_to_end() => return Ok(()),
+                };
+                splice_stdio(tls, &client).await.map(drop)
             };
-            let carried = until_told(carried).await;
-            let _ = tokio::time::timeout(CLOSE_TIMEOUT, closed).await;
+            let carried = carried.await;
+            client.waits(closed).await;
             carried?;
             Ok(0)
         }
@@ -407,18 +491,6 @@ extern "C" fn handle_sigterm(_: nix::libc::c_int) {
         nix::libc::write(told, [0_u8].as_ptr().cast(), 1);
     }
     Errno::set_raw(before);
-}
-
-/// Carries a session until it ends, or a little longer than SIGTERM: a client closes the standard
-/// input and sends one, and what it said last may be still in between.
-async fn until_told(carried: impl Future<Output = anyhow::Result<()>>) -> anyhow::Result<()> {
-    let (mut told, tells) = UnixStream::pair()?;
-    TOLD.store(tells.into_std()?.into_raw_fd(), Ordering::Relaxed);
-    tokio::pin!(carried);
-    tokio::select! {
-        carried = &mut carried => carried,
-        _ = told.read_u8() => tokio::time::timeout(LAST_WORDS, carried).await.unwrap_or(Ok(())),
-    }
 }
 
 fn install_signal_handlers() -> nix::Result<()> {

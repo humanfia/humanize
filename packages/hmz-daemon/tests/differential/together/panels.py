@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 #: some that are beneath others.
 NAMES = (
     "a", "b", "a/x", "d/x", "d/y", "d/e/z", "d", "sp ace", "\xe9", "-f", "*", "?", ":(top)q",
-    "new\nline", "a.log", "d/i.log", 'tab\t"q"', "sub/s", "sub/a",
+    "new\nline", "two\nlines/x", "a.log", "d/i.log", 'tab\t"q"', "sub/s", "sub/a",
 )  # fmt: skip
 KEEPS = "sub/.keep"
 NESTED = (("a", "a/x"), ("d", "d/x", "d/e/z"), ("sub/s", "sub/a", "d/i.log"))
@@ -60,6 +60,8 @@ class Repository:
 
     def __init__(self, at: Path, env: dict[str, str]) -> None:
         self.at, self._env = at, env
+        #: What each discard found new as it looked, or None where it was refused.
+        self._looked: dict[int, set[str] | None] = {}
 
     def git(
         self, *args: str, check: bool = True, **env: str
@@ -105,7 +107,17 @@ class Repository:
     def copied(self, to: Path) -> Repository:
         shutil.rmtree(to, ignore_errors=True)
         shutil.copytree(self.at, to, symlinks=True)
-        return Repository(to, self._env)
+        copy = Repository(to, self._env)
+        copy.refreshes()
+        return copy
+
+    def refreshes(self) -> None:
+        """Has the index know the times of the files, as `git status` at a shell does.
+
+        Git writes a file anew whose times it does not know, though it shows it as unchanged: where
+        its ends of lines are not those it is to have, that is a change nobody asked for.
+        """
+        self.git("update-index", "-q", "--refresh", check=False)
 
     def files(self) -> Tree:
         """Every file there, by its path: its kind and what it holds; and the repositories."""
@@ -176,28 +188,97 @@ class Repository:
                 "commit", "-q", *amends, "-m", request["message"], check=False
             )
             return done.returncode == 0
-        named = request.get("named", paths)
-        if not request.get("late") and self.is_lost(paths, named):
-            return False
-        for path in paths:
-            if self.git("ls-files", "--", path).stdout:
-                back = self.git("checkout", "-q", "--", path, check=False)
-                if back.returncode:
-                    return False
-            if self.git("clean", "-fdq", "--", path, check=False).returncode:
-                return False
-        # It says so of a repository that it lets be.
-        left = self.git("ls-files", "-o", "--exclude-standard", "-z", "--", *paths)
-        return b"/\0" not in left.stdout
+        return self.discards(request)
 
-    def is_lost(self, paths: Names, named: Names) -> bool:
-        """Whether git, putting these back, takes what nobody named out of its way."""
-        if any(self.is_in_the_way(one, named) for one in paths):
+    def discards(self, request: dict[str, Any]) -> bool:
+        """What is changed is put back, and then what is new goes: all of it, or a part."""
+        paths, part = request["paths"], request.get("part")
+        if part in (None, "looks"):
+            new = None if self.is_refused(request) else self.new(paths)
+            self._looked[request.get("key", 0)] = new
+            if part:
+                return new is not None
+        new = self._looked[request.get("key", 0)]
+        if new is None:
+            return False
+        if part in (None, "back"):
+            back = self.back(paths)
+            for path in paths:
+                if any(beneath(one, [path]) for one in back):
+                    done = self.git("checkout", "-q", "--", path, check=False)
+                    if done.returncode:
+                        return False
+            if part:
+                return True
+        # What git ignores by the rules there were, or by those put back, stays.
+        now = self.new(paths)
+        these = [one for one in now & new if not one.endswith("/")]
+        if now <= new:
+            these = topmost(paths)
+        if these and self.git("clean", "-fdq", "--", *these, check=False).returncode:
+            return False
+        # It says so of a repository that it lets be.
+        return not any(one.endswith("/") for one in now & new)
+
+    def new(self, paths: Names) -> set[str]:
+        """What is new there, and of the repositories the directories, with a slash."""
+        # Told of a directory and of what is in it, git says nothing of a repository.
+        said = self.git(
+            "ls-files", "-o", "--exclude-standard", "-z", "--", *topmost(paths)
+        )
+        return set(said.stdout.decode().split("\0")[:-1])
+
+    def is_refused(self, request: dict[str, Any]) -> bool:
+        paths = request["paths"]
+        unmerged = self.git("ls-files", "-u", "-z").stdout.decode().split("\0")[:-1]
+        if any(beneath(one.partition("\t")[2], paths) for one in unmerged):
             return True
+        return not request.get("late") and self.is_lost(paths)
+
+    def is_lost(self, paths: Names) -> bool:
+        """Whether git, putting these back, takes what nobody named out of its way."""
+        ways = filter(None, map(self.in_the_way, paths))
+        if any(not beneath(one, paths) for one in ways):
+            return True
+        back = self.back(paths)
+        # What is new may be ignored by the rules that are put back.
+        rules_change = any(Path(one).name == ".gitignore" for one in back)
+        for way in filter(None, map(self.in_the_way, back)):
+            if (rules_change or self.ignores(way)) and way not in bare(paths):
+                return True
         there = self.replaces(paths)
         return any(
-            beneath(one, there) and not self.may_go(one, named) for one in self.files()
+            beneath(one, there)
+            and not self.may_go(one, paths, rules_change=rules_change)
+            for one in self.files()
         )
+
+    def back(self, paths: Names) -> set[str]:
+        """What is put back.
+
+        That is what git shows as changed, be it only the ends of its lines, and what it is told to
+        take for unchanged.
+        """
+        said = self.git(
+            "status", "--porcelain", "-z", "--no-renames", "-uno", "--", *paths
+        )
+        lines = said.stdout.decode().split("\0")[:-1]
+        back = {one[3:] for one in lines if one[1] != " "}
+        entries = self.git("ls-files", "-v", "-z", "--", *paths).stdout.decode()
+        return back | {one[2:] for one in entries.split("\0") if one[:2] == "h "}
+
+    def ignores(self, path: str) -> bool:
+        # It knows no literal pathspecs, but takes a name for no pattern: just for magic, but for
+        # the directory before it.
+        said = subprocess.run(
+            ["git", "check-ignore", "-q", "--no-index", "--", f"./{path}"],
+            cwd=self.at, env=self._env, check=False, capture_output=True,
+        )  # fmt: skip
+        beyond = (
+            b"beyond a symbolic link" in said.stderr or b"in submodule" in said.stderr
+        )
+        assert said.returncode in (0, 1) or beyond, (path, said.stderr)
+        return said.returncode == 0
 
     def replaces(self, paths: Names) -> list[str]:
         """The files of the index beneath these paths where a directory is now."""
@@ -211,12 +292,13 @@ class Repository:
             and not (self.at / path).is_symlink()
         ]
 
-    def may_go(self, path: str, named: Names) -> bool:
+    def may_go(self, path: str, named: Names, *, rules_change: bool = False) -> bool:
         """Whether a discard of what is named may take a file there is, or change it.
 
         What is tracked it puts back. What is new goes where it is named, or a directory it is in
         is, which the name of a file that was there before is not; what is ignored goes only from
-        where such a file was, where it is named in there; and a repository never goes.
+        where such a file was, where it is named in there, or from where a directory was, named
+        itself; and a repository never goes.
         """
         index = self.index()
         if path in index:
@@ -235,25 +317,35 @@ class Repository:
             for one in named
             if beneath(path, [one]) and (one == path or one.rstrip("/") not in index)
         ]
-        ignores = self.git("check-ignore", "-q", "--no-index", "--", path, check=False)
-        if ignores.returncode == 0:
+        if rules_change or self.ignores(path):
+            if path in bare(named) and any(beneath(one, [path]) for one in index):
+                return True
             return any(
                 one != to and beneath(one, [to]) for one in covers for to in index
             )
         return bool(covers)
 
-    def is_in_the_way(self, path: str, named: Names) -> bool:
-        """Whether something nobody named is where a directory above a path is to be."""
-        for above in list(Path(path).parents)[:-1]:
+    def in_the_way(self, path: str) -> str | None:
+        """What is where a directory above a path is to be."""
+        for above in reversed(list(Path(path).parents)[:-1]):
             at = self.at / above
-            if (at.is_symlink() or at.is_file()) and not beneath(str(above), named):
-                return True
-        return False
+            if at.is_symlink() or at.is_file():
+                return str(above)
+        return None
+
+
+def bare(names: Names) -> list[str]:
+    return [one.rstrip("/") for one in names]
 
 
 def beneath(path: str, names: Names) -> bool:
-    names = [one.rstrip("/") for one in names]
-    return any(path == one or path.startswith(one + "/") for one in names)
+    return any(one in (".", path) or path.startswith(one + "/") for one in bare(names))
+
+
+def topmost(names: Names) -> list[str]:
+    """Those that are in no other of them."""
+    some = sorted(set(bare(names)))
+    return [one for one in some if not beneath(one, [to for to in some if to != one])]
 
 
 def merged(one: list[Part], other: list[Part]) -> Iterator[list[Part]]:
@@ -344,6 +436,29 @@ class Panel:
 
         return does
 
+    def rules(self) -> Callable[[Repository], object]:
+        """Other rules of what is ignored, or none."""
+        chance = self.chance
+        name = chance.choice(("", "", "d/", "sub/")) + ".gitignore"
+        lines = ["*.log", "!i.log", "/d", "e/", ".gitignore", "sub/*", *self._names]
+        lines += self.ours.new(["."])
+        some = [*chance.sample(lines, chance.choice((0, 1, 2))), ""]
+        text = None if chance.random() < 0.3 else "\n".join(some)
+        self.did.append(f"  rules {name!r} {text!r}")
+
+        def does(one: Repository) -> object:
+            try:
+                if text is None:
+                    (one.at / name).unlink()
+                else:
+                    (one.at / name).parent.mkdir(exist_ok=True)
+                    (one.at / name).write_bytes(text.encode())
+            except OSError as why:
+                return why.errno
+            return None
+
+        return does
+
     def shells(self) -> None:
         chance = self.chance
         branch = chance.choice(self._branches)
@@ -378,8 +493,12 @@ class Panel:
         paths += [one["orig"] for one in said["files"] if "orig" in one]
         paths += [path.rpartition("/")[0] for path in paths if "/" in path]
         some = chance.sample(paths, min(len(paths), chance.choice((1, 1, 1, 2, 4))))
+        # What is ignored is lost, if ever, by a discard of all there is and its rules.
+        rules = [path for path in paths if Path(path).name == ".gitignore"]
+        if rules and chance.random() < 0.6:
+            return {"does": "discard", "paths": chance.choice((["."], [*rules, *some]))}
         if not some or chance.random() < 0.1:
-            some.append(chance.choice(self._names))
+            some.append(chance.choice((".", *self._names)))
         return {"does": does, "paths": some}
 
     def _sends(self, who: int, request: dict[str, Any]) -> Callable[[], str | None]:
@@ -400,11 +519,111 @@ class Panel:
 
         return answers
 
-    def one(self) -> None:
+    def assumes(self) -> None:
+        """Git is told to take a file for unchanged, which is changed then, and discarded."""
+        tracked = [one for one in self.ours.index() if (self.ours.at / one).is_file()]
+        if not tracked:
+            return
+        name = self.chance.choice(tracked)
+        told = ("update-index", "--assume-unchanged", "--", name)
+        self.both(
+            f"assumes {name!r}", lambda one: one.git(*told, check=False).returncode
+        )
+        self.both(
+            "changes it",
+            lambda one: (one.at / name).write_bytes(b"changed otherwise\n"),
+        )
+        some = {name, name.rpartition("/")[0] or name, "."}
+        by = self.chance.choice(sorted(some))
+        self.one({"does": "discard", "paths": [by]})
+
+    def hides(self) -> None:
+        """A new file, ignored by the rules there are now or by those a discard puts back."""
+        chance = self.chance
+        name = chance.choice(("", "d/", "new/")) + chance.choice(("mine", "mine.log"))
+        rules = None if name.endswith(".log") and chance.random() < 0.5 else "mine\n"
+
+        def does(one: Repository) -> object:
+            try:
+                (one.at / name).parent.mkdir(exist_ok=True)
+                (one.at / name).write_bytes(b"mine\n")
+                (one.at / ".gitignore").unlink(missing_ok=True)
+                if rules:
+                    (one.at / ".gitignore").write_text(rules)
+            except OSError as why:
+                return why.errno
+            return None
+
+        self.both(f"hides {name!r} by {rules!r}", does)
+        above = name.rpartition("/")[0] or "."
+        by = chance.choice((["."], [".gitignore", above], [".gitignore", name]))
+        self.one({"does": "discard", "paths": by})
+
+    def ends_lines(self) -> None:
+        """A file has other ends of lines than it is to have, and else is as it was."""
+        chance = self.chance
+        tracked = [
+            one for one in self.ours.index()
+            if (self.ours.at / one).is_file() and not (self.ours.at / one).is_symlink()
+        ]  # fmt: skip
+        if not tracked or (self.ours.at / ".gitattributes").is_dir():
+            return
+        name, end = chance.choice(tracked), chance.choice((b"\n", b"\r\n"))
+        rule = chance.choice(("* text eol=crlf\n", "* text eol=lf\n", None))
+        setting = ("core.autocrlf", chance.choice(("true", "input", "false")))
+
+        def does(one: Repository) -> None:
+            if rule:
+                (one.at / ".gitattributes").write_text(rule)
+            else:
+                one.git("config", *setting)
+            one.git("checkout", "-q", "--", name, check=False)
+            at = one.at / name
+            if at.is_symlink() or not at.is_file():
+                return
+            lines = at.read_bytes().replace(b"\r\n", b"\n")
+            at.write_bytes(lines.replace(b"\n", end))
+
+        self.both(f"ends the lines of {name!r} by {end!r}, {rule or setting}", does)
+        self.one({"does": "discard", "paths": [chance.choice((name, "."))]})
+
+    def bars(self) -> None:
+        """An ignored file or a link stands where a tracked directory was."""
+        chance = self.chance
+        tops = {one.partition("/")[0] for one in self.ours.index() if "/" in one}
+        tops = sorted(tops - {"sub"})
+        if not tops or (self.ours.at / ".gitignore").is_dir():
+            return
+        top, is_link = chance.choice(tops), chance.random() < 0.3
+
+        def does(one: Repository) -> None:
+            at = one.at / top
+            if at.is_dir() and not at.is_symlink():
+                shutil.rmtree(at)
+            at.unlink(missing_ok=True)
+            if is_link:
+                at.symlink_to("b")
+            else:
+                at.write_bytes(b"mine\n")
+            (one.at / ".gitignore").write_text(f"/{top}\n")
+
+        self.both(f"bars {top!r} by a {'link' if is_link else 'file'}", does)
+        if chance.random() < 0.6:
+            staged = ("add", "--", ".gitignore")
+            self.both(
+                "stages the rules",
+                lambda one: one.git(*staged, check=False).returncode,
+            )
+        by = chance.choice((["."], [".", "b"], [".", top], [top]))
+        self.one({"does": "discard", "paths": by})
+
+    def one(self, request: dict[str, Any] | None = None) -> None:
         """One request, by itself."""
-        request = self.requests()
+        request = request or self.requests()
         files, index = self.ours.files(), self.ours.index()
         named = request["paths"] if request["does"] == "discard" else []
+        for one in (self.ours, self.plain):
+            one.refreshes()
         kept = [one for one in files if not named or not self.ours.may_go(one, named)]
         why = self._sends(self.chance.randrange(2), request)()
         did = self.plain.does(request)
@@ -415,6 +634,19 @@ class Panel:
         now, paths = self.ours.files(), request.get("paths", [])
         lost = [one for one in kept if now.get(one) != files[one]]
         assert not lost, f"nobody named {lost}"
+        # Nor is anything lost that is ignored now, but for what rules that were new, and went, let
+        # be new.
+        gone = [one for one in files if one not in now and one not in index]
+        if named and not any(Path(one).name == ".gitignore" for one in gone):
+            lost = [
+                one for one in gone
+                if one not in bare(named) and self.ours.ignores(one)
+                and not any(
+                    beneath(one, [by]) and by != to and beneath(by, [to])
+                    for by in bare(named) for to in index
+                )
+            ]  # fmt: skip
+            assert not lost, f"ignored, and nobody named {lost}"
         if request["does"] != "commit":
             staged = self.ours.index()
             lost = [
@@ -432,11 +664,14 @@ class Panel:
         no order need leave all of it so, but one leaves each file, each entry of the index and
         `HEAD` as they are, or none of the two touched it.
         """
-        edit = self.edits() if self.chance.random() < 0.4 else None
+        edit = self.chance.choices((None, self.edits, self.rules), (60, 30, 10))[0]
+        edit = edit and edit()
         requests = [self.requests() for _ in range(1 if edit else 2)]
         for one in requests:
             if "paths" in one:
                 del one["paths"][2:]
+        for one in (self.ours, self.plain):
+            one.refreshes()
         answers = [self._sends(who, one) for who, one in enumerate(requests)]
         if edit:
             edit(self.ours)
@@ -476,14 +711,22 @@ class Panel:
     def _parts(request: dict[str, Any], why: str | None) -> list[list[Part]]:
         """What is done of a request, as far as it may have come.
 
-        Each path is discarded by itself, so another may come between two of them. One that finds
-        another at work is refused, and has changed nothing from there on; but `git add` says so
-        too of a path it passes over, and adds the rest.
+        A discard looks, puts back what is changed and then removes what is new, and git does each
+        path by itself, so another may come between. One that finds another at work is refused, and
+        has changed nothing from there on; but `git add` says so too of a path it passes over, and
+        adds the rest.
         """
         some = [request]
         if request["does"] == "discard":
-            named = request["paths"]
-            some = [{**request, "paths": [one], "named": named} for one in named]
+            request, named = {**request, "key": id(request)}, request["paths"]
+            some = [
+                {**request, "part": "looks"},
+                *({**request, "part": "back", "paths": [one]} for one in named),
+                *(
+                    {**request, "part": "clean", "paths": [one]}
+                    for one in topmost(named)
+                ),
+            ]
         parts = [lambda one, part=part: one.does(part) for part in some]
         some = [parts[:many] for many in range(len(parts) + 1)]
         return some[-1:] if why is None else some
@@ -605,10 +848,24 @@ def _steps(panel: Panel, beside: Path) -> None:
         panel.both("commits", lambda one: one.git(*first, check=False).returncode)
     for _ in range(chance.randint(5, 20)):
         does = chance.choices(
-            ("edits", "one", "two", "shells", "told"), (30, 40, 10, 12, 8)
+            (
+                "edits",
+                "rules",
+                "one",
+                "two",
+                "shells",
+                "told",
+                "hides",
+                "assumes",
+                "bars",
+                "ends_lines",
+            ),
+            (30, 10, 40, 10, 12, 8, 5, 4, 4, 5),
         )[0]
-        if does == "edits":
-            panel.both("edits", panel.edits())
+        if does in ("edits", "rules"):
+            panel.both(does, getattr(panel, does)())
+            if does == "rules" and chance.random() < 0.5:
+                panel.one()
         elif does == "two":
             panel.two(beside)
         else:

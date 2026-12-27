@@ -89,6 +89,12 @@ async fn nothing_is_fetched_to_show_or_change_a_partial_clone() {
              put them back: `git diff`, run there, fetches it"
         );
         assert_eq!(clone.reads("a"), "mine\n");
+        clone.git(&["update-index", "--assume-unchanged", "a"]);
+        let named = json!({"paths": ["a"]});
+        let refused = client.refused("env.git.discard", named).await;
+        assert!(refused.contains("is without what a were in"), "{refused}");
+        assert_eq!(clone.reads("a"), "mine\n");
+        clone.git(&["update-index", "--no-assume-unchanged", "a"]);
         let refused = client
             .refused("env.git.commit", json!({"message": "four"}))
             .await;
