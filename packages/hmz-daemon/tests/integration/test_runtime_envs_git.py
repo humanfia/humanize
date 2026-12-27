@@ -459,13 +459,14 @@ def test_rg_is_told_which_files_quick_open_lists(
 
     _searched_and_listed(repo, loop)
     inside = told.read_text().splitlines()
-    assert {"--hidden", "--no-ignore-dot", "!.git"} <= set(inside)
+    assert {"--hidden", "--no-ignore-dot", "--no-follow", "!.git"} <= set(inside)
     assert not {"--no-ignore", "!node_modules"} & set(inside)
 
     (tmp_path / "bare").mkdir()
     _searched_and_listed(tmp_path / "bare", loop)
     outside = told.read_text().splitlines()
     assert {"--hidden", "!.git", "--no-ignore", "!node_modules"} <= set(outside)
+    assert "--no-follow" in outside
 
 
 def test_grep_finds_a_file_whose_path_has_a_colon(
@@ -565,7 +566,8 @@ def test_rg_refuses_a_query_or_a_glob_it_cannot_read(
         )
 
 
-#: A grep that knows no long option and skips no binary file for `-I`, as BusyBox's does.
+#: A grep that knows no long option, skips no binary file for `-I` and searches what a link
+#: leads to, as BusyBox's does.
 _SHORT = """#!/bin/sh
 known=
 for one do
@@ -573,12 +575,25 @@ for one do
     case $one in
       -e|--) known=1 ;;
       --*) echo "grep: unrecognized option: ${one#--}" >&2; exit 2 ;;
-      -*) one=$(printf %s "$one" | tr I a) ;;
+      -*) one=$(printf %s "$one" | tr rI Ra) ;;
     esac
   fi
   set -- "$@" "$one"; shift
 done
 exec {grep} "$@"
+"""
+
+#: A grep that knows every option and searches what a link leads to, as GNU's did before 2.12.
+_OLD = """#!/bin/sh
+[ "$1" != --version ] || { echo "grep (GNU grep) 2.5.1"; exit; }
+first=$(printf %s "$1" | sed "s/^-r/-R/"); shift
+exec {grep} "$first" "$@"
+"""
+
+#: A grep that puts what `GREP_OPTIONS` says before its own arguments, as GNU's did before 3.6.
+_TOLD = """#!/bin/sh
+[ "$1" != --version ] || { echo "grep (GNU grep) 3.4"; exit; }
+exec {grep} $GREP_OPTIONS "$@"
 """
 
 
@@ -642,6 +657,140 @@ def test_a_grep_of_short_options_only_searches_for_a_host(short: Path) -> None:
     with pytest.raises(envs.EnvRefusal) as refused:
         grep(pattern="(")
     assert refused.value.code == 400
+
+
+@pytest.fixture(params=["gnu", "old", "told", "short", "busybox"])
+def any_grep(
+    request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    """A workdir on a machine with neither rg nor git, for each kind of grep it may have."""
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    busybox = shutil.which("busybox")
+    if request.param == "busybox" and busybox is None:
+        pytest.skip("needs busybox")
+    if request.param in ("gnu", "told") and "(GNU grep)" not in _said(
+        "grep", "--version"
+    ):
+        pytest.skip("needs GNU grep")
+    for name in ("sh", "head", "find", "tr", "cmp", "sed", "grep"):
+        found = busybox if request.param == "busybox" else shutil.which(name)
+        assert found is not None
+        (tools / name).symlink_to(found)
+    if request.param == "told":
+        monkeypatch.setenv("GREP_OPTIONS", "-R")
+    if stands_in := {"old": _OLD, "told": _TOLD, "short": _SHORT}.get(request.param):
+        (tools / "grep").unlink()
+        (tools / "grep").write_text(
+            stands_in.replace("{grep}", str(shutil.which("grep")))
+        )
+        (tools / "grep").chmod(0o755)
+    monkeypatch.setenv("PATH", str(tools))
+    (tmp_path / "work").mkdir()
+    return tmp_path / "work"
+
+
+def _said(*argv: str) -> str:
+    return subprocess.run(argv, capture_output=True, text=True, check=False).stdout
+
+
+def test_a_search_stays_in_the_workdir_whichever_grep_there_is(
+    any_grep: Path, loop: asyncio.AbstractEventLoop
+) -> None:
+    work = any_grep
+    outside = work.parent / "outside"
+    (outside / "deep").mkdir(parents=True)
+    (outside / "x").write_text("needle of another\n")
+    (outside / "deep" / "y").write_text("needle of another\n")
+    (work / "sub").mkdir()
+    (work / "a.txt").write_text("one\nthe needle: 1:2\n")
+    (work / "sub" / "b.txt").write_text("a needle {}\n")
+    (work / "sub" / "file").symlink_to("../../outside/x")
+    (work / "file").symlink_to(outside / "x")
+    (work / "dir").symlink_to("../outside")
+    (work / "gone").symlink_to("nowhere")
+    (work / "inner").symlink_to("sub")
+    box = {"box": cast("Any", Local(work))}
+
+    def grep(**said: Any) -> dict[str, Any]:
+        found = asyncio.run(envs.carried("hosts.env.grep", box, {"env": "box", **said}))
+        matches = cast("list[dict[str, Any]]", found["matches"])
+        return {**found, "matches": sorted(matches, key=lambda one: one["path"])}
+
+    mine = {"path": "a.txt", "line": 2, "text": "the needle: 1:2"}
+    below = {"path": "sub/b.txt", "line": 1, "text": "a needle {}"}
+    assert grep(pattern="ne+dle") == {"matches": [mine, below], "more": False}
+    assert grep(pattern="ne+dle", path="sub")["matches"] == [below]
+    assert grep(pattern=r"[{][}]")["matches"] == [below]
+    # A link that is itself what is asked for, and stays in the workdir, is gone through.
+    assert grep(pattern="ne+dle", path="inner")["matches"] == [
+        {**below, "path": "inner/b.txt"}
+    ]
+    assert grep(pattern="absent") == {"matches": [], "more": False}
+    cut = grep(pattern="ne+dle", limit=1)
+    assert (len(cut["matches"]), cut["more"]) == (1, True)
+    for path in ("dir", "file", "sub/file"):
+        with pytest.raises(envs.EnvRefusal) as refused:
+            grep(pattern="needle", path=path)
+        assert refused.value.code == 400
+    with pytest.raises(envs.EnvRefusal) as refused:
+        grep(pattern="wor(")
+    assert refused.value.code == 400
+
+    made = desk.Desk(post=_nothing, record=_nothing, guard=_nothing)
+    (env,) = made.refresh(
+        1, Holding(loop, [Held("work", "here", None, Browsing(work))]), going=True
+    )
+    for more in ({}, {"glob": "*.txt"}, {"glob": "*"}):
+        said = {"env": env["id"], "query": "needle", **more}
+        found = made.asked("c1", "ada", "env.search", said)
+        assert {(one["path"], one["line"]) for one in found["matches"]} == {
+            ("a.txt", 2),
+            ("sub/b.txt", 1),
+        }
+
+
+@pytest.mark.parametrize("any_grep", ["gnu", "old"], indirect=True)
+def test_a_grep_that_can_skip_binary_files_is_given_many_at_once(
+    any_grep: Path, loop: asyncio.AbstractEventLoop
+) -> None:
+    work, tools = any_grep, any_grep.parent / "tools"
+    started = work.parent / "started"
+    started.touch()
+    for name in ("tr", "cmp", "grep"):
+        real = tools / f"{name}.real"
+        (tools / name).rename(real)
+        (tools / name).write_text(
+            f'#!/bin/sh\necho {name} >>"{started}"\nexec "{real}" "$@"\n'
+        )
+        (tools / name).chmod(0o755)
+    for one in range(300):
+        (work / f"{one}.txt").write_text("a Needle here\n")
+    (work / "picture").write_bytes(b"\0a needle\n")
+    made = desk.Desk(post=_nothing, record=_nothing, guard=_nothing)
+    (env,) = made.refresh(
+        1, Holding(loop, [Held("work", "here", None, Browsing(work))]), going=True
+    )
+
+    found = made.asked("c1", "ada", "env.search", {"env": env["id"], "query": "needle"})
+    assert {(one["path"], one["line"]) for one in found["matches"]} == {
+        (f"{one}.txt", 1) for one in range(300)
+    }
+    assert len(started.read_text().splitlines()) < 10
+
+
+def test_a_path_that_reads_as_an_option_is_searched_as_a_path(
+    any_grep: Path,
+) -> None:
+    work = any_grep
+    (work / "-name").mkdir()
+    (work / "-name" / "a").write_text("needle\n")
+    said = {"env": "box", "pattern": "needle", "path": "-name"}
+    box = {"box": cast("Any", Local(work))}
+
+    assert asyncio.run(envs.carried("hosts.env.grep", box, said))["matches"] == [
+        {"path": "-name/a", "line": 1, "text": "needle"}
+    ]
 
 
 def test_quick_open_outside_a_repository_prunes_what_nobody_opens(
