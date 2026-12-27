@@ -772,6 +772,8 @@ async fn a_machine_that_traces_nothing_leaves_a_conversation_where_its_cli_has_i
         let linked = json!({"lodges": "skills"});
         says_of_itself(&bench, "linked", linked);
         says_of_itself(&bench, "told", json!({"told": true}));
+        // And this one of neither: it needs a supervisor.
+        says_of_itself(&bench, "double", json!({"told": false}));
         let is_there = does.is_some();
         let far = FakeController::new(move |_| does.clone().unwrap_or(Does::Echoes));
         if !is_there {

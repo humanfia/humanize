@@ -819,6 +819,10 @@ async fn a_search_ends_once_it_has_enough() {
             "rg" => {
                 "case \" $* \" in *' --files-with-matches '*) printf 'a.txt\\0' ;; esac".to_owned()
             }
+            // One whose -r is known to go through no link, whatever is this machine's own.
+            "grep" => "[ \"$1\" != --version ] || { echo 'grep (GNU grep) 3.4'; exit; }\n\
+                 PATH=/usr/bin:/bin exec grep \"$@\""
+                .to_owned(),
             one => format!("PATH=/usr/bin:/bin exec {one} \"$@\""),
         };
         stands_in(

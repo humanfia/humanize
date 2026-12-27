@@ -16,7 +16,9 @@ if [ -d "./$2" ]; then
 fi
 asks
 if [ -n "$named" ] && { [ -n "$stays" ] || [ "$at" != . ]; }; then
-  { grep -rnIsHE --null -e "$1" -- "$at"; echo "$?" >&2; } | head -n "$3"
+  # A link that is asked for itself is gone through, which a Mac's does not do where it recurses.
+  case $at in .) within=-r ;; *) within= ;; esac
+  { grep $within -nIsHE --null -e "$1" -- "$at"; echo "$?" >&2; } | head -n "$3"
 elif echo | grep -E -e "$1" >/dev/null; [ "$?" -lt 2 ]; then
   most=$3
   # A file is said as it was asked for, by a name find would read as an option were it a dash's.

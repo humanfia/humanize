@@ -21,15 +21,22 @@ ADDRESSES = ("ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "XAI_BASE_URL")
 
 KEYS = ("ANTHROPIC_API_KEY", "ANTHROPIC_OAUTH_TOKEN", "OPENAI_API_KEY", "XAI_API_KEY")
 
+#: Those that read an account's own file only where a supervisor answers for it, and what each says
+#: where there is none. OpenCode is asked its version first, and does not pass on why it said none.
+SUPERVISED = {
+    "opencode": "Cannot determine the installed OpenCode version",
+    "mimo": "nothing could supervise it",
+}
 
-def _started(
+
+def _asked(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     harness: str,
     model: str,
     account: dict[str, Any] | None,
-) -> dict[str, str | None]:
-    """The addresses and keys the CLI of a turn was started with, every address exported."""
+) -> tuple[list[dict[str, str | None]], str]:
+    """The addresses and keys of each start of the CLI, every address exported, and its refusal."""
     held = doubles_agents.standins(tmp_path, monkeypatch, *ADDRESSES, *KEYS)
     held.install(harness, "note()\nsys.exit(1)")
     for name in ADDRESSES:
@@ -41,10 +48,21 @@ def _started(
     asks = agent(harness=harness, model=model, effort="", account=named, memory=True)
     with Owner(BUILTIN / harness) as owner:
         why = Talk(owner, tmp_path, agent=asks).start(prompt="hello").refused()
-    calls = held.calls(harness)
+    return [one.env for one in held.calls(harness)], str(why)
+
+
+def _started(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    harness: str,
+    model: str,
+    account: dict[str, Any] | None,
+) -> dict[str, str | None]:
+    """The addresses and keys the CLI of a turn was started with."""
+    calls, why = _asked(tmp_path, monkeypatch, harness, model, account)
     assert calls, why
-    assert all(one.env == calls[-1].env for one in calls)
-    return calls[-1].env
+    assert all(one == calls[-1] for one in calls)
+    return calls[-1]
 
 
 @pytest.mark.parametrize(
@@ -97,9 +115,15 @@ def test_an_account_s_key_is_led_to_no_other_address(
     way: str,
     key: str,
     without: str,
+    supervises: bool,
 ) -> None:
-    """REQ-HRNDRV-040."""
+    """REQ-HRNDRV-040: led to none at all where nothing supervises what reads it so."""
     account = {"way": way, "env": {key: "sk-of-the-account"}}
+    if harness in SUPERVISED and not supervises:
+        calls, why = _asked(tmp_path, monkeypatch, harness, model, account)
+        assert SUPERVISED[harness] in why
+        assert not calls
+        return
     env = _started(tmp_path, monkeypatch, harness, model, account)
 
     assert env[key] == "sk-of-the-account"

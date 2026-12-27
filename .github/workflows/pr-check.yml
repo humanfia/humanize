@@ -219,6 +219,7 @@ jobs:
               - protocol/daemon/schemas/epic-record.schema.json
               - tests/integration/*_daemon*.py
               - tests/support/doubles_ssh.py
+              - tests/support/loopback.py
             integration-tui:
               - *blackbox
               - packages/hmz-cli/src/hmz/cli/**
@@ -662,11 +663,12 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends bubblewrap ksh scdoc tcsh zsh
 
-      - name: Install ripgrep
+      # The awk is a Mac's own, by which what a machine is sent is read here as well.
+      - name: Install ripgrep and the one true awk
         if: ${{ startsWith(matrix.task, 'hmz-daemon') }}
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends ripgrep
+          sudo apt-get install -y -qq --no-install-recommends original-awk ripgrep
 
       - name: Run check
         env:

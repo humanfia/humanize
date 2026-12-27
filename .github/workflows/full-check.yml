@@ -463,7 +463,7 @@ jobs:
           set -euo pipefail
           packages=()
           if [[ "$NEEDS_BWRAP" == true ]]; then
-            packages+=(bubblewrap ksh ripgrep scdoc tcsh zsh)
+            packages+=(bubblewrap ksh original-awk ripgrep scdoc tcsh zsh)
           fi
           if [[ "$NEEDS_KERNELS" == true ]]; then
             packages+=(busybox-static cpio file jq musl-tools qemu-system-x86)

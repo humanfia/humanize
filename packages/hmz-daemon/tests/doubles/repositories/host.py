@@ -15,7 +15,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from socketserver import BaseRequestHandler, ThreadingTCPServer
+from socketserver import BaseRequestHandler, TCPServer, ThreadingTCPServer
 from typing import Any
 
 #: Whoever signs in as `x` or as `token`.
@@ -91,7 +91,16 @@ class Asked(BaseHTTPRequestHandler):
         self.do_GET()
 
 
-class Protected(ThreadingHTTPServer):
+class Bound(ThreadingHTTPServer):
+    """Does not ask DNS what the loopback is called, which takes 35 seconds on a CI runner's Mac."""
+
+    def server_bind(self) -> None:
+        TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name, self.server_port = str(host), int(port)
+
+
+class Protected(Bound):
     def finish_request(self, request: Any, client_address: Any) -> None:
         # Shaken hands with here, in the thread of this one alone.
         with trusts.wrap_socket(request, server_side=True) as shaken:
@@ -117,7 +126,7 @@ class Own(BaseRequestHandler):
 
 trusts = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 trusts.load_cert_chain(sys.argv[2], sys.argv[3])
-plain = ThreadingHTTPServer(("127.0.0.1", 0), Asked)
+plain = Bound(("127.0.0.1", 0), Asked)
 secure = Protected(("127.0.0.1", 0), Asked)
 own = ThreadingTCPServer(("127.0.0.1", 0), Own)
 for one in (plain, own):
