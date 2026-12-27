@@ -14,6 +14,8 @@ struct Row {
     is_edited: bool,
     cut: Option<Cut>,
     to: To,
+    /// Whether what is in doubt is removed, and not touched.
+    is_removed: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -104,23 +106,21 @@ fn wanted(kind: &str, row: Row, now: Option<&String>) -> Option<Option<String>> 
     }
 }
 
-/// Has a rewind to the first commit be cut off as it has written the files.
-async fn cuts(afar: &Afar, kinds: &[&str], cut: Cut, first: &str) {
-    let half = |kind: &&str| {
+/// Has a rewind to the first commit be cut off as it has written the files, these of them half way.
+async fn cuts(afar: &Afar, halves: &[&str], end: End) {
+    let half = |name: &&str| {
         format!(
-            "[ $(($(wc -c <{kind}))) -lt 9000 ] || {{ head -c 7000 <{kind} >.git/cut; cat .git/cut >{kind}; }}\n"
+            "[ $(($(wc -c <{name}))) -lt 9000 ] || {{ head -c 7000 <{name} >.git/cut; cat .git/cut >{name}; }}\n"
         )
     };
-    let after = match cut.is_half {
-        true => kinds.iter().map(half).collect(),
-        false => ":".to_owned(),
-    };
-    if cut.end == End::Known {
-        is_killed_at(afar, "-u", Some(&after));
+    let after: String = halves.iter().map(half).collect();
+    let after = if after.is_empty() { ":" } else { &after };
+    if end == End::Known {
+        is_killed_at(afar, "-u", Some(after));
     } else {
-        is_down(afar, &after);
+        is_down(afar, after);
     }
-    afar.env.rewind(first, false).await.unwrap_err();
+    afar.env.rewind("first", false).await.unwrap_err();
     afar.mends();
 }
 
@@ -137,102 +137,150 @@ async fn cuts_another(afar: &Afar) {
     afar.mends();
 }
 
-async fn passes(kinds: &[&str], row: Row, is_removed: bool) {
+/// A file, and the row it is of.
+struct One {
+    name: String,
+    kind: &'static str,
+    row: Row,
+}
+
+impl One {
+    fn has(&self) -> Option<String> {
+        has(self.kind, self.row)
+    }
+}
+
+/// Goes through the rows at once in one repository, each with files of its own there, of these kinds.
+/// Only what is as the rewind begins that is cut off is the same for all: whether they were edited.
+async fn passes(kinds: &[&'static str], rows: &[Row]) {
     let afar = Afar::new().await;
     let tree = &afar.tree;
-    let told = format!("{kinds:?}, {row:?}, {is_removed}");
-    let all = |said: &str| kinds.iter().for_each(|kind| tree.puts(kind, said));
-    let there = || -> Vec<_> { kinds.iter().map(|kind| tree.reads(kind)).collect() };
-    all(&first());
-    if kinds.contains(&STEADY) {
-        tree.puts(STEADY, LAST);
+    let Row {
+        is_edited, cut, to, ..
+    } = rows[0];
+    let end = cut.map(|cut| cut.end);
+    let mut all = Vec::new();
+    for (nth, row) in rows.iter().enumerate() {
+        for kind in kinds {
+            // Each in a directory of its own, as one that is ignored or a submodule is as a whole.
+            let name = match kind.split_once('/') {
+                Some((within, name)) => format!("{within}{nth}/{name}"),
+                None => format!("{kind}{nth}"),
+            };
+            let row = *row;
+            all.push(One { name, kind, row });
+        }
+    }
+    let puts = |one: &One, said: &str| tree.puts(&one.name, said);
+    let there = || -> Vec<_> { all.iter().map(|one| tree.reads(&one.name)).collect() };
+    let long = first();
+    for one in &all {
+        puts(one, if one.kind == STEADY { LAST } else { &long });
     }
     tree.puts("other", "first\n");
     tree.commits();
-    for kind in kinds {
-        if is_in_last(kind) {
-            tree.puts(kind, LAST);
+    for one in &all {
+        if is_in_last(one.kind) {
+            puts(one, LAST);
         } else {
-            tree.git(&["rm", "-q", kind]);
+            tree.git(&["rm", "-q", &one.name]);
         }
     }
     tree.puts("other", LAST);
     tree.commits();
-    if kinds.contains(&WITHIN) {
-        tree.links("sub");
-        tree.git(&["reset", "-q", "--soft", "HEAD~2"]);
+    let within: Vec<_> = all.iter().filter(|one| one.kind == WITHIN).collect();
+    for one in &within {
+        tree.links(one.name.split_once('/').unwrap().0);
+    }
+    if !within.is_empty() {
+        let many = format!("HEAD~{}", within.len() + 1);
+        tree.git(&["reset", "-q", "--soft", &many]);
         tree.git(&["commit", "-qm", "last"]);
     }
     tree.git(&["update-ref", "refs/heads/first", "HEAD~1"]);
     tree.git(&["update-ref", "refs/heads/last", "HEAD"]);
-    tree.puts(".git/info/exclude", "i/\n");
-    for (kind, mark) in [
-        (ASSUMED, "--assume-unchanged"),
-        (STEADY, "--assume-unchanged"),
-        (SKIPPED, "--skip-worktree"),
+    tree.puts(".git/info/exclude", "i[0-9]*/\n");
+    for (kinds, mark) in [
+        (&[ASSUMED, STEADY][..], "--assume-unchanged"),
+        (&[SKIPPED], "--skip-worktree"),
     ] {
-        if kinds.contains(&kind) {
-            tree.git(&["update-index", mark, kind]);
+        let marked = all.iter().filter(|one| kinds.contains(&one.kind));
+        let mut args = vec!["update-index", mark];
+        args.extend(marked.map(|one| one.name.as_str()));
+        if args.len() > 2 {
+            tree.git(&args);
         }
     }
-    if row.is_edited {
-        let edited = kinds.iter().filter(|kind| is_in_last(kind));
-        edited.for_each(|kind| tree.puts(kind, RECORDED));
+    if is_edited {
+        let edited = all.iter().filter(|one| is_in_last(one.kind));
+        edited.for_each(|one| puts(one, RECORDED));
     }
     let kept = afar.env.snapshot(Some("kept")).await.unwrap();
-    if row.is_edited {
-        all(MINE);
+    if is_edited {
+        all.iter().for_each(|one| puts(one, MINE));
     }
-    if let Some(cut) = row.cut {
-        cuts(&afar, kinds, cut, "first").await;
-        assert_eq!(
-            tree.reads(PLAIN).unwrap().len(),
-            if cut.is_half { 7000 } else { 18000 }
-        );
-        if cut.since != Since::Untouched {
-            if cut.end != End::Known {
-                tokio::time::sleep(Duration::from_millis(1100)).await;
-            }
-            all(if cut.since == Since::Own {
-                SINCE
-            } else {
-                SHORTER
-            });
+    if let Some(end) = end {
+        let is_half = |one: &&One| one.row.cut.unwrap().is_half;
+        let halves = all.iter().filter(is_half).map(|one| one.name.as_str());
+        cuts(&afar, &halves.collect::<Vec<_>>(), end).await;
+        for one in all.iter().filter(|one| one.kind == PLAIN) {
+            let many = if is_half(&one) { 7000 } else { 18000 };
+            assert_eq!(tree.reads(&one.name).unwrap().len(), many);
         }
-        if cut.end == End::OfAnother {
+        // What comes right after a rewind was seen to end is told from what that wrote.
+        if end != End::Known {
+            tokio::time::sleep(Duration::from_millis(1100)).await;
+        }
+        for one in &all {
+            match one.row.cut.unwrap().since {
+                Since::Untouched => {}
+                Since::Own => puts(one, SINCE),
+                Since::Shorter => puts(one, SHORTER),
+            }
+        }
+        if end == End::OfAnother {
             cuts_another(&afar).await;
         }
     }
 
     let now = there();
-    let mut held: Vec<_> = kinds
+    let mut held: Vec<_> = all
         .iter()
         .zip(&now)
-        .map(|(kind, now)| wanted(kind, row, now.as_ref()))
+        .map(|(one, now)| wanted(one.kind, one.row, now.as_ref()))
         .collect();
-    let (to, at) = match row.to {
+    let (to, at) = match to {
         To::First => ("first", "first"),
         To::Last => ("last", "last"),
         To::Snapshot => (kept.as_str(), "last"),
     };
-    if held.contains(&None) {
+    let told = format!("{kinds:?}, {:?}", rows[0]);
+    let doubts = all.iter().zip(&held).filter(|(_, held)| held.is_none());
+    let mut doubts: Vec<_> = doubts.map(|(one, _)| one.name.as_str()).collect();
+    doubts.sort();
+    if !doubts.is_empty() {
+        // The first of them, and how many more: with those done and no other it goes on below, so
+        // they are all there are.
+        let mut names = doubts[..doubts.len().min(5)].join(", ");
+        if doubts.len() > 5 {
+            names += &format!(" and {} more", doubts.len() - 5);
+        }
         for _ in 0..2 {
             let why = afar.env.rewind(to, false).await.unwrap_err().to_string();
             assert!(why.contains("nothing was rewound"), "{told}: {why}");
             assert!(why.contains("remove") && why.contains("`touch`"), "{why}");
-            for (kind, held) in kinds.iter().zip(&held) {
-                assert_eq!(why.contains(kind), held.is_none(), "{told}: {kind}: {why}");
-            }
+            let is_named = why.contains(&format!(": {names} may be yours"));
+            assert!(is_named, "{told}: {names}: {why}");
             assert_eq!(there(), now, "{told}");
         }
-        for ((kind, now), held) in kinds.iter().zip(&now).zip(&mut held) {
+        for ((one, now), held) in all.iter().zip(&now).zip(&mut held) {
             if held.is_some() {
                 continue;
             }
-            let at = tree.at.join(kind);
-            if is_removed {
+            let at = tree.at.join(&one.name);
+            if one.row.is_removed {
                 fs::remove_file(at).unwrap();
-                *held = Some(has(kind, row));
+                *held = Some(one.has());
             } else {
                 let file = fs::File::options().write(true).open(at).unwrap();
                 file.set_modified(std::time::SystemTime::now()).unwrap();
@@ -242,16 +290,17 @@ async fn passes(kinds: &[&str], row: Row, is_removed: bool) {
     }
     // And again, as one that is whole leaves nothing in doubt.
     for is_again in [false, true] {
-        for (kind, held) in kinds.iter().zip(&mut held) {
-            if is_again && row.to == To::First && !is_in_last(kind) {
+        for (one, held) in all.iter().zip(&mut held) {
+            if is_again && one.row.to == To::First && !is_in_last(one.kind) {
                 // It is tracked by now, and no longer ignored.
-                *held = Some(has(kind, row));
+                *held = Some(one.has());
             }
         }
         let said = afar.env.rewind(to, false).await;
         assert!(said.is_ok(), "{told}: {said:?}");
-        for ((kind, held), now) in kinds.iter().zip(&held).zip(there()) {
-            assert!(held.as_ref() == Some(&now), "{told}: {kind} is {now:.20?}");
+        for ((one, held), now) in all.iter().zip(&held).zip(there()) {
+            let One { name, row, .. } = one;
+            assert!(held.as_ref() == Some(&now), "{row:?}: {name} is {now:.20?}");
         }
         let heads = ["HEAD", at].map(|one| tree.git(&["rev-parse", one]));
         assert_eq!(heads[0], heads[1], "{told}");
@@ -260,59 +309,99 @@ async fn passes(kinds: &[&str], row: Row, is_removed: bool) {
     afar.env.close().await;
 }
 
-/// Each row there is, to one of the three: where nothing is ignored, and where all there is may be in
-/// doubt.
-async fn passes_all(to: To) {
-    tokio::join!(
-        passes_rows(&[PLAIN, ASSUMED, STEADY], to),
-        passes_rows(&[PLAIN, SKIPPED, IGNORED, WITHIN], to),
-    );
-}
-
-async fn passes_rows(kinds: &[&str], to: To) {
-    use End::*;
+/// The rows of one of the three to rewind to after a rewind that ended like this, or none.
+fn rows(is_edited: bool, end: Option<End>, to: To) -> Vec<Row> {
     use Since::*;
-    let mut cuts = vec![None];
-    for end in [Known, Unknown, OfAnother] {
-        for (is_half, since) in [
-            (false, Untouched),
-            (true, Untouched),
-            (false, Own),
-            (false, Shorter),
-        ] {
-            cuts.push(Some(Cut {
-                is_half,
-                since,
-                end,
-            }));
+    let row = |cut, is_removed| Row {
+        is_edited,
+        cut,
+        to,
+        is_removed,
+    };
+    let Some(end) = end else {
+        return vec![row(None, false)];
+    };
+    let mut rows = Vec::new();
+    for (is_half, since) in [
+        (false, Untouched),
+        (true, Untouched),
+        (false, Own),
+        (false, Shorter),
+    ] {
+        let cut = Some(Cut {
+            is_half,
+            since,
+            end,
+        });
+        rows.push(row(cut, false));
+        if !is_edited && end != End::Known && since != Own {
+            rows.push(row(cut, true));
         }
     }
-    for is_edited in [false, true] {
-        for cut in &cuts {
-            let cut = *cut;
-            let row = Row { is_edited, cut, to };
-            passes(kinds, row, false).await;
-            let is_told = |cut: Cut| cut.end == Known || cut.since == Own;
-            if !is_edited && !cut.is_none_or(is_told) {
-                passes(kinds, row, true).await;
+    rows
+}
+
+/// Where nothing is ignored, and where all there is may be in doubt.
+const SETS: [&[&str]; 2] = [
+    &[PLAIN, ASSUMED, STEADY],
+    &[PLAIN, SKIPPED, IGNORED, WITHIN],
+];
+
+macro_rules! table {
+    ($($name:ident: $end:expr, $to:expr;)*) => {
+        $(
+            #[tokio::test]
+            async fn $name() {
+                let [clean, edited] = [false, true].map(|is_edited| rows(is_edited, $end, $to));
+                tokio::join!(
+                    passes(SETS[0], &clean),
+                    passes(SETS[1], &clean),
+                    passes(SETS[0], &edited),
+                    passes(SETS[1], &edited),
+                );
+                println!("{} rows", SETS.len() * (clean.len() + edited.len()));
             }
+        )*
+
+        /// None is without a test, nor in two.
+        #[test]
+        fn every_row_of_the_table_is_gone_through() {
+            let mut all = Vec::new();
+            $(for is_edited in [false, true] {
+                all.extend(rows(is_edited, $end, $to));
+            })*
+            let mut all: Vec<_> = all.iter().map(|row| format!("{row:?}")).collect();
+            println!("{} rows", SETS.len() * all.len());
+            assert_eq!(SETS.len() * all.len(), 192);
+            all.sort();
+            all.dedup();
+            assert_eq!(SETS.len() * all.len(), 192);
         }
-    }
+    };
 }
 
-#[tokio::test]
-async fn req_daemon_034_a_file_is_the_commits_or_its_owners_after_a_rewind_was_cut_off() {
-    passes_all(To::Last).await;
-}
-
-#[tokio::test]
-async fn req_daemon_034_a_file_is_the_commits_or_its_owners_where_the_same_is_asked_for_again() {
-    passes_all(To::First).await;
-}
-
-#[tokio::test]
-async fn req_daemon_034_a_file_is_the_snapshots_or_its_owners_after_a_rewind_was_cut_off() {
-    passes_all(To::Snapshot).await;
+table! {
+    req_daemon_034_a_file_is_the_commits_or_its_owners: None, To::Last;
+    req_daemon_034_a_file_is_the_commits_or_its_owners_after_a_rewind_was_cut_off:
+        Some(End::Known), To::Last;
+    req_daemon_034_a_file_is_the_commits_or_its_owners_after_one_nobody_saw_end:
+        Some(End::Unknown), To::Last;
+    req_daemon_034_a_file_is_the_commits_or_its_owners_after_two_were_cut_off:
+        Some(End::OfAnother), To::Last;
+    req_daemon_034_a_file_is_an_older_commits_or_its_owners: None, To::First;
+    req_daemon_034_a_file_is_the_commits_or_its_owners_where_the_same_is_asked_for_again:
+        Some(End::Known), To::First;
+    req_daemon_034_a_file_is_the_commits_or_its_owners_where_nobody_saw_the_same_end:
+        Some(End::Unknown), To::First;
+    req_daemon_034_a_file_is_the_commits_or_its_owners_where_two_of_the_same_were_cut_off:
+        Some(End::OfAnother), To::First;
+    req_daemon_034_a_file_is_the_snapshots_or_its_owners: None, To::Snapshot;
+    req_daemon_034_a_file_is_the_snapshots_or_its_owners_after_a_rewind_was_cut_off:
+        Some(End::Known), To::Snapshot;
+    req_daemon_034_a_file_is_the_snapshots_or_its_owners_after_one_nobody_saw_end:
+        Some(End::Unknown), To::Snapshot;
+    req_daemon_034_a_file_is_the_snapshots_or_its_owners_after_two_were_cut_off:
+        Some(End::OfAnother), To::Snapshot;
 }
 
 /// Though nothing is ignored, and the rewind ended half way by itself.
