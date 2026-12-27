@@ -39,6 +39,8 @@ const RETRIED: Duration = Duration::from_secs(60);
 const RETRIES: u32 = 20;
 /// How long a runner that let its record go is given to be gone itself.
 const EXITING: Duration = Duration::from_secs(1);
+/// How long what a dead runner left is killed again, until nothing of it is there.
+const KILLING: Duration = Duration::from_secs(5);
 /// How long a runner whose link closed is given to end, after which it is let be.
 const ENDING: Duration = Duration::from_secs(60);
 
@@ -594,12 +596,38 @@ async fn kills_left(pid: i32) {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    // SAFETY: plain system calls on numbers; a group of nobody's is refused.
-    unsafe {
-        if pid != libc::getpgid(0) {
-            libc::killpg(pid, libc::SIGKILL);
+    // SAFETY: a plain system call.
+    if pid == unsafe { libc::getpgid(0) } {
+        return;
+    }
+    // SAFETY: as above; a group of nobody's is refused.
+    let kills = || unsafe { libc::killpg(pid, libc::SIGKILL) } == 0;
+    if cfg!(target_os = "linux") {
+        // Nobody comes to a group there as it is signalled, and one that nobody reaps stays in it.
+        kills();
+    } else if !kills_all(kills, || exists(pid)).await {
+        logs(format_args!(
+            "something of the group {pid} of a dead runner goes on"
+        ));
+    }
+}
+
+/// Kills a group until there is nobody in it. A system that looks up who is in one before it
+/// signals each, as macOS does, says nothing to who is started between the two. False where some
+/// are left though they were told for so long.
+async fn kills_all(kills: impl Fn() -> bool, is_anothers: impl Fn() -> bool) -> bool {
+    let until = Instant::now() + KILLING;
+    while kills() {
+        if Instant::now() > until {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        // Its number is given again once nobody is in it.
+        if is_anothers() {
+            break;
         }
     }
+    true
 }
 
 /// Whether a process of a number runs. One that ended and that nobody has reaped does not.
@@ -683,4 +711,31 @@ async fn line(from: OwnedFd) -> std::io::Result<String> {
     let mut said = Vec::new();
     from.read_until(b'\n', &mut said).await?;
     Ok(String::from_utf8_lossy(&said).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    /// REQ-DAEMON-026: one that came to a group as it was killed is killed after, however many come
+    /// so one after another; one that does not end is not waited for in vain; and what is told is
+    /// never another's group.
+    #[tokio::test(start_paused = true)]
+    async fn who_comes_to_a_group_as_it_is_killed_is_killed_too() {
+        // How many times somebody is there, when the number is another's, and how often it is told.
+        for (comes, anothers, told) in [(0, 100, 1), (1, 100, 2), (7, 100, 8), (7, 3, 3)] {
+            let times = Cell::new(0);
+            let kills = || {
+                times.set(times.get() + 1);
+                times.get() <= comes
+            };
+            assert!(kills_all(kills, || times.get() >= anothers).await);
+            assert_eq!(times.get(), told, "{comes}");
+        }
+        let began = Instant::now();
+        assert!(!kills_all(|| true, || false).await);
+        assert!(began.elapsed() < KILLING * 2);
+    }
 }
