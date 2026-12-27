@@ -259,6 +259,7 @@ jobs:
               - packages/hmz-coganchor/src/**
               - packages/hmz-connector/src/**
               - packages/hmz-desktop/src-tauri/src/**
+              - packages/hmz-desktop/src-tauri/tauri.conf.json
               - tools/cli_reference.py
               - tools/daemon_wheel.py
               - tools/protocol_versions.py
