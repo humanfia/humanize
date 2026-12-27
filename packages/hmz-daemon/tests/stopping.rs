@@ -213,8 +213,11 @@ fn req_daemon_064_one_that_is_going_is_waited_for() {
     assert_eq!(first.0.try_wait().unwrap(), None);
     let (status, said) = readied(env.cmd());
     assert_eq!((status, said.as_str()), (Some(0), "listening\n"));
-    let first = first.0.try_wait().unwrap();
-    assert_eq!(first.and_then(|one| one.code()), Some(0));
+    // Its lock is the last that it lets go of: what is left is the end of its process.
+    let since = Instant::now();
+    assert_eq!(first.ends().code(), Some(0));
+    let took = since.elapsed();
+    assert!(took < Duration::from_secs(5), "{took:?}");
     client(&env).does("hosts.list", json!({}));
 }
 
