@@ -47,10 +47,10 @@ fn log(home: &Path, ident: &str, parent: Option<&str>, actions: Vec<Value>) {
 
 /// A `dateparser` that keeps what it is asked, and reads three wordings.
 const DATEPARSER: &str = r#"
-import datetime, json, pathlib, sys
+import datetime, json, os, pathlib, sys
 SAID = {"1 janvier 2026": 0, "Jan 1 2026 00:00:50 UTC": 50, "an hour ago": 9e8}
 def parse(text, settings=None):
-    heard = {"text": text, "settings": settings, "argv": sys.argv}
+    heard = {"text": text, "settings": settings, "argv": sys.argv, "pid": os.getpid()}
     with pathlib.Path(__file__).with_name("heard.jsonl").open("a") as to:
         to.write(json.dumps(heard) + "\n")
     if text in SAID:
@@ -74,6 +74,14 @@ fn interpreter(env: &IsolatedEnv, dateparser: &str) -> PathBuf {
 }
 
 impl Home {
+    /// What its `dateparser` was asked.
+    fn heard(&self) -> Vec<Value> {
+        let heard = self.env.tmp.path().join("python/heard.jsonl");
+        let heard = fs::read_to_string(heard).unwrap();
+        let heard = heard.lines().map(serde_json::from_str);
+        heard.collect::<Result<_, _>>().unwrap()
+    }
+
     fn new() -> Self {
         let env = IsolatedEnv::new();
         let python = interpreter(&env, DATEPARSER);
@@ -364,18 +372,33 @@ fn a_time_is_read_in_any_wording() {
         format!("Cannot parse time: {odd}.")
     );
 
-    let heard = home.env.tmp.path().join("python/heard.jsonl");
-    let heard = fs::read_to_string(heard).unwrap();
-    let heard: Vec<Value> = heard
-        .lines()
-        .map(|one| serde_json::from_str(one).unwrap())
-        .collect();
+    let heard = home.heard();
     let texts: Vec<&Value> = heard.iter().map(|one| &one["text"]).collect();
     assert_eq!(texts, ["1 janvier 2026", "Jan 1 2026 00:00:50 UTC", odd]);
     for one in heard {
         assert_eq!(one["settings"], json!({"RETURN_AS_TIMEZONE_AWARE": true}));
         assert_eq!(one["argv"], json!(["-c"]));
     }
+}
+
+/// REQ-DAEMON-038: "A time that cannot be read", and one said better at once: both are read by one
+/// interpreter, which has loaded every language that dateparser knows by then.
+#[test]
+fn what_is_asked_next_needs_no_interpreter_of_its_own() {
+    let home = Home::new();
+    let mut client = home.client();
+    let said = client.call("runs.traced", json!({"name": EPIC, "start": "sometime"}));
+    assert_eq!(said["error"]["message"], "Cannot parse time: sometime.");
+    let asked =
+        json!({"name": EPIC, "keep": false, "start": "1 janvier 2026", "end": "an hour ago"});
+    client.does("runs.traced", asked);
+    let heard = home.heard();
+    let texts: Vec<&Value> = heard.iter().map(|one| &one["text"]).collect();
+    assert_eq!(texts, ["sometime", "1 janvier 2026", "an hour ago"]);
+    assert!(
+        heard.iter().all(|one| one["pid"] == heard[0]["pid"]),
+        "{heard:?}"
+    );
 }
 
 /// REQ-DAEMON-038: where no interpreter reads times, the answer says so, and not that the time is
