@@ -25,6 +25,7 @@ from hmz.runtime.envdriving import (
     remove,
     site,
 )
+from hmz.runtime.envdriving.loaded import loaded
 from hmz.runtime.flowing import verses
 from hmz.runtime.flowing.index import fetched, index
 from hmz.runtime.flowing.manifest import (
@@ -386,6 +387,19 @@ def test_req_daemon_071_a_dependency_naming_a_variable_is_used_only_where_it_is_
 
     at.mkdir(parents=True)
     assert prepared(said) == at
+
+
+def test_what_signs_a_dependency_that_is_not_installed_is_not_shown(home: Path) -> None:
+    del home
+    at = "h.example/d-1-py3-none-any.whl"
+    depends = ("six", f"d @ https://me:hun@ter2@{at}")
+    _package(finding.user() / "toy", dependencies=depends)
+    (toy,) = drivers().drivers
+
+    with pytest.raises(OSError, match="not installed") as refused:
+        loaded(toy, prepare=False)
+
+    assert f"depends on six, d @ https://***@{at}, which are" in str(refused.value)
 
 
 def test_a_failed_dependency_install_installs_nothing(

@@ -244,6 +244,7 @@ env:
     - HOME  # /tmp, in an env's container
     - NVIDIA_VISIBLE_DEVICES
     - SSH_ASKPASS_REQUIRE
+    - GIT_ASKPASS  # empty, for the git that `uv` starts for a driver's dependencies: whatever its version, it asks no program
     - GIT_CONFIG_COUNT  # for the git that `uv` starts for a driver's dependencies: one setting, in place of any given so
     - GIT_CONFIG_KEY_0  # core.askPass
     - GIT_CONFIG_VALUE_0  # empty

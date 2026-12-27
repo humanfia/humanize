@@ -28,8 +28,8 @@ import sys
 import uuid
 from typing import TYPE_CHECKING
 
-from hmz.daemon._internal.model.verses import plain
 from hmz.daemon._internal.places import cache
+from hmz.runtime.flowing.manifest import shown
 
 from .finding import DIRECTORIES, Driver
 
@@ -83,7 +83,7 @@ def _names_no_variable(said: EnvDriver | HarnessDriver) -> None:
     for one in said.dependencies:
         if "${" in (Requirement(one).url or ""):
             raise OSError(
-                f"{said.id} depends on what cannot be installed: {plain(one)!r} may name no "
+                f"{said.id} depends on what cannot be installed: {shown(one)!r} may name no "
                 "variable of the environment"
             )
 
@@ -106,8 +106,10 @@ def _around(said: EnvDriver | HarnessDriver) -> tuple[dict[str, str], str]:
         return dict(os.environ), ""
     of_git = [url.removeprefix("git+") for url in urls if url.startswith("git+")]
     github = bool(of_git) and all(is_github(one) for one in of_git)
-    # In place of `-c core.askPass=`, which is nothing `uv` could be given for its git.
+    # In place of `-c core.askPass=`, which is nothing `uv` could be given for its git. One
+    # before 2.31 takes no setting so, and asks nobody by an empty `GIT_ASKPASS`.
     asks_nobody = {
+        "GIT_ASKPASS": "",
         "GIT_CONFIG_COUNT": "1",
         "GIT_CONFIG_KEY_0": "core.askPass",
         "GIT_CONFIG_VALUE_0": "",
@@ -137,7 +139,7 @@ def prepared(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
     uv = shutil.which("uv")
     if uv is None:
         raise OSError(
-            f"{said.id} depends on {', '.join(map(plain, said.dependencies))}, and installing them "
+            f"{said.id} depends on {', '.join(map(shown, said.dependencies))}, and installing them "
             "takes uv, which is not on PATH"
         )
     around, unsigned = _around(said)
