@@ -38,6 +38,7 @@ fn req_daemon_053_a_git_for_what_a_ref_names_is_told_by_its_host() {
         ("elsewhere", "ssh://git@host.example", false),
         ("github", "https://github.com", true),
         ("company", "https://acme.ghe.com", true),
+        ("parent", "https://ghe.com", false),
         ("key", "ssh://git@github.com", false),
         ("like", "ssh://git@github.com.example", false),
         ("login", "ssh://github.com@host.example", false),

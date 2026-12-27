@@ -102,7 +102,8 @@ const NOWHERE: &str = "[credential]\n\thelper =\n\
 /// GitHub's own hosts over https, asked over ssh: with no more than that of a test's own, none can
 /// be asked over https.
 const BY_SSH: &str = "[url \"ssh://git@github.com/\"]\n\tinsteadOf = https://github.com/\n\
-                      [url \"ssh://git@acme.ghe.com:22/\"]\n\tinsteadOf = https://acme.ghe.com/\n";
+                      [url \"ssh://git@acme.ghe.com:22/\"]\n\tinsteadOf = https://acme.ghe.com/\n\
+                      [url \"ssh://git@ghe.com/\"]\n\tinsteadOf = https://ghe.com/\n";
 
 fn put(at: &Path, text: &str) {
     std::fs::create_dir_all(at.parent().unwrap()).unwrap();
@@ -363,6 +364,7 @@ fn a_git_is_told_by_who_named_its_repository() {
         ("skills-elsewhere", "ssh://git@host.example", false),
         ("skills-github", "https://github.com", true),
         ("skills-company", "https://acme.ghe.com", true),
+        ("skills-parent", "https://ghe.com", false),
         // What signs in to these is a key, and what is stored apart may be at any host.
         ("skills-key", "ssh://git@github.com", false),
         ("skills-port", "ssh://git@acme.ghe.com:22", false),
