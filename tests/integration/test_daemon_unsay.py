@@ -110,6 +110,8 @@ def test_epic_unsay_over_daemon_rpc_withdraws_queued_line_and_refuses_unknown(
         assert gone_err.value.code == 409
         assert "no waiting line matches" in str(gone_err.value)
 
+        # Said to be running before its record is there: one stopped by then may leave none.
+        assert until(lambda: epics(workspace))
         link.asked({"do": "stop"})
         (epic,) = epics(workspace)
         assert until(lambda: "ended" in {one["event"] for one in lines(epic / JOURNAL)})
