@@ -346,6 +346,7 @@ subprocess:
     - rg  # a search, where it is there
     - sha256sum  # the digest of a file too large to hold
     - shasum  # the same, where there is no sha256sum
+    - stat  # when a file was last changed: the lock on a repository's index, and what a rewind that was killed had written
     - sysctl  # on a Mac: its processors and memory; looked for in /usr/sbin too
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock
