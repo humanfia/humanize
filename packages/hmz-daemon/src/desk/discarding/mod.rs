@@ -17,7 +17,11 @@ use named::{Named, as_said, ways};
 
 mod named;
 
-const LOOKS: &str = include_str!("looks.sh");
+const LOOKS: &str = concat!(include_str!("changes.sh"), include_str!("looks.sh"));
+const CHANGES: &str = concat!(
+    include_str!("changes.sh"),
+    "changes \"$@\" && printf '//\\0'"
+);
 const WITHIN: &str = include_str!("within.sh");
 /// Says what it removes, by which it is known whether it did anything.
 const CLEANS: &str = "g clean -f -d -- \"$@\"";
@@ -120,14 +124,21 @@ async fn discards(env: &Env, top: &str, named: &Named, did: &mut bool) -> Result
     let said = env.gits(top, LOOKS, &args).await?;
     let [barred, entries, changed, ignored, new] = lists(&said)?;
     // Git puts nothing back of a directory in which a file is in conflict.
-    if let Some(one) = of_kind(&changed, |kind| kind == "U").next() {
-        return Err(failed(format!("error: path '{one}' is unmerged")));
+    if let Some(one) = changed.iter().find(|one| is_unmerged(one)) {
+        return Err(failed(format!(
+            "error: path '{}' is unmerged",
+            path_of(one)
+        )));
     }
+    let changed: Vec<&str> = in_the_worktree(&changed).collect();
     if let Some(way) = barred.first() {
         return Err(in_the_way(way, named.beneath(way).unwrap_or_default()));
     }
-    let assumed = of_kind(&entries, |kind| kind == "h");
-    let back: Vec<&str> = of_kind(&changed, |_| true).chain(assumed).collect();
+    let assumed = of_kind(&entries, "h");
+    let back: Vec<&str> = changed.iter().copied().chain(assumed).collect();
+    // What was named by a name that is not its own is not found by it.
+    let found: BTreeSet<&str> = back.iter().chain(&new).flat_map(|one| ways(one)).collect();
+    sayable(named.all().filter(|one| !found.contains(one)))?;
     let rules_change = back
         .iter()
         .any(|one| one.rsplit('/').next() == Some(".gitignore"));
@@ -139,21 +150,26 @@ async fn discards(env: &Env, top: &str, named: &Named, did: &mut bool) -> Result
             return Err(in_the_way(way, one));
         }
     }
-    let stand: BTreeSet<&str> = of_kind(&entries, |kind| kind == "d").collect();
+    let stand: BTreeSet<&str> = of_kind(&entries, "d").collect();
+    // These are named to git one by one; what is new is, where other rules may have some of it stay.
+    sayable(stand.iter().copied())?;
+    sayable(new.iter().copied().filter(|_| rules_change))?;
     if !stand.is_empty() {
         looks_within(env, top, named, &stand, rules_change).await?;
     }
     let back: BTreeSet<&str> = back.iter().flat_map(|one| named.of(one)).collect();
     let back: Vec<&str> = back.into_iter().map(as_said).collect();
     if !back.is_empty() {
+        if let Err(why) = env.gits(top, RESTORES, &back).await {
+            *did = is_less_changed(env, top, &paths, &changed).await;
+            return Err(why);
+        }
         *did = true;
-        env.gits(top, RESTORES, &back).await?;
     }
     let left = cleans(env, top, &paths, &new.into_iter().collect(), did).await?;
     if left.is_empty() {
         return Ok(());
     }
-    *did = true;
     Err(failed(format!(
         "left as it is, being a repository of its own: {}",
         left.join(", ")
@@ -178,6 +194,7 @@ async fn cleans(
     let loads = if others.is_empty() {
         vec![paths.to_vec()]
     } else {
+        sayable(new.iter().copied())?;
         loads(new)
     };
     for load in loads {
@@ -205,11 +222,53 @@ fn loads(names: Vec<&str>) -> Vec<Vec<&str>> {
     loads
 }
 
-/// The paths of a list of pairs, each of a kind and a path.
-fn of_kind<'a>(list: &[&'a str], is_it: fn(&str) -> bool) -> impl Iterator<Item = &'a str> {
+/// The paths of this kind in a list of pairs, each of a kind and a path.
+fn of_kind<'a>(list: &[&'a str], kind: &str) -> impl Iterator<Item = &'a str> {
     let (pairs, _) = list.as_chunks::<2>();
-    pairs
+    let some = pairs.iter().filter(move |[one, _]| *one == kind);
+    some.map(|[_, path]| *path)
+}
+
+/// Whether a line of git's status, two letters and a path, is of a file in conflict.
+fn is_unmerged(line: &str) -> bool {
+    matches!(
+        line.as_bytes(),
+        [b'U', _, ..] | [_, b'U', ..] | [b'A', b'A', ..] | [b'D', b'D', ..]
+    )
+}
+
+/// The paths that git's status says are not as the index has them.
+fn in_the_worktree<'a>(lines: &[&'a str]) -> impl Iterator<Item = &'a str> {
+    let some = lines
         .iter()
-        .filter(move |[kind, _]| is_it(kind))
-        .map(|[_, path]| *path)
+        .filter(|one| one.as_bytes().get(1) != Some(&b' '));
+    some.map(|one| path_of(one))
+}
+
+fn path_of(line: &str) -> &str {
+    line.get(3..).unwrap_or_default()
+}
+
+/// Whether something of what was changed is so no more, as far as it can be known.
+async fn is_less_changed(env: &Env, top: &str, paths: &[&str], before: &[&str]) -> bool {
+    let Ok(said) = env.gits(top, CHANGES, paths).await else {
+        return false;
+    };
+    let Ok([now]) = lists(&said) else {
+        return false;
+    };
+    let now: BTreeSet<&str> = in_the_worktree(&now).collect();
+    before.iter().any(|one| !now.contains(one))
+}
+
+/// Refuses a name that is not UTF-8 and so cannot be said to its machine, where git would find
+/// nothing by what it is said as and answer for it all the same.
+fn sayable<'a>(mut names: impl Iterator<Item = &'a str>) -> Result<(), Failure> {
+    match names.find(|one| one.contains(char::REPLACEMENT_CHARACTER)) {
+        Some(one) => Err(failed(format!(
+            "{one} is a name that is not UTF-8, which cannot be said to git from here: move it \
+             away, or discard it there"
+        ))),
+        None => Ok(()),
+    }
 }

@@ -785,7 +785,7 @@ async fn a_discard_goes_by_no_list_that_git_did_not_end() {
     machine.env = vec![("PATH".to_owned(), format!("{}:{path}", tools.display()))];
     let (_doing, client) = going(machine).await;
     let named = json!({"paths": ["file", "file/new"]});
-    for fails in ["-s", "--name-status", "-o", "-i"] {
+    for fails in ["-s", "status", "-o", "-i"] {
         let script = format!(
             "for one do [ \"$one\" != {fails} ] || exit 1; done\nPATH='{path}'; exec git \"$@\""
         );
@@ -1028,6 +1028,211 @@ async fn a_discard_takes_rules_that_are_the_same_for_the_same() {
     client.asks("env.git.discard", paths).await;
     let holds = std::fs::read_to_string(work.join("file")).unwrap();
     assert_eq!(holds, "kept\n");
+}
+
+/// What `git status` shows as changed is put back, be it the same to git once it is cleaned.
+#[tokio::test]
+async fn a_discard_puts_back_the_ends_of_lines_and_what_a_filter_changes() {
+    let root = tempfile::tempdir().unwrap();
+    let filter = [("filter.no.clean", "tr -d x"), ("filter.no.smudge", "cat")];
+    for (n, (rules, config, was, now)) in [
+        ("*.bat text eol=crlf\n", &[][..], "a\r\nb\r\n", "a\nb\n"),
+        ("", &[("core.autocrlf", "true")], "a\r\nb\r\n", "a\nb\n"),
+        ("", &[("core.autocrlf", "input")], "a\nb\n", "a\r\nb\r\n"),
+        ("*.bat filter=no\n", &filter, "ab\n", "abxx\n"),
+        ("*.bat ident\n", &[], "ab $Id$\n", "ab $Id: of another $\n"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for by in ["run.bat", "."] {
+            let work = root.path().join(format!("{n}{}", by.len()));
+            std::fs::create_dir(&work).unwrap();
+            repository(&work);
+            for (name, value) in config {
+                git(&work, &["config", name, value]);
+            }
+            put(&work, ".gitattributes", rules);
+            put(&work, "run.bat", was);
+            git(&work, &["add", "-A"]);
+            git(&work, &["commit", "-qm", "first"]);
+            std::fs::remove_file(work.join("run.bat")).unwrap();
+            git(&work, &["checkout", "-q", "--", "run.bat"]);
+            let was = std::fs::read(work.join("run.bat")).unwrap();
+            put(&work, "run.bat", now);
+            let (_doing, client) = going(Machine::at(&work)).await;
+            client.asks("env.git.discard", json!({"paths": [by]})).await;
+            assert_eq!(
+                std::fs::read(work.join("run.bat")).unwrap(),
+                was,
+                "{n} {by}"
+            );
+            assert_eq!(git(&work, &["status", "--porcelain"]), "", "{n} {by}");
+        }
+    }
+}
+
+/// A machine with git may have no xargs.
+#[tokio::test]
+async fn a_discard_needs_no_xargs() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    committed(
+        &work,
+        &[
+            ("file", "kept\n"),
+            ("other", "kept\n"),
+            ("new\nline", "kept\n"),
+        ],
+    );
+    put(&work, "file", "lost\n");
+    for name in ["other", "new\nline"] {
+        std::fs::remove_file(work.join(name)).unwrap();
+        put(&work, &format!("{name}/new"), "mine\n");
+    }
+    let tools: Vec<&str> = TOOLS
+        .iter()
+        .copied()
+        .filter(|one| *one != "xargs")
+        .collect();
+    let machine = bare(&work, &root.path().join("tools"), &tools);
+    let (_doing, client) = going(machine).await;
+    let holds = |name: &str| std::fs::read_to_string(work.join(name)).unwrap();
+    client
+        .asks("env.git.discard", json!({"paths": ["file"]}))
+        .await;
+    assert_eq!(holds("file"), "kept\n");
+    for name in ["other", "new\nline"] {
+        let paths = json!({"paths": [name]});
+        let no = client.refused("env.git.discard", paths).await;
+        assert!(no.contains(&format!("{name} is a directory now")), "{no}");
+        let within = format!("{name}/new");
+        assert_eq!(holds(&within), "mine\n");
+        client
+            .asks("env.git.discard", json!({"paths": [name, within]}))
+            .await;
+        assert_eq!(holds(name), "kept\n");
+    }
+    std::fs::remove_file(work.join("other")).unwrap();
+    std::fs::create_dir(work.join("other")).unwrap();
+    repository(&work.join("other"));
+    git(
+        &work.join("other"),
+        &["commit", "-q", "--allow-empty", "-m", "theirs"],
+    );
+    let paths = json!({"paths": ["."]});
+    let no = client.refused("env.git.discard", paths).await;
+    assert!(no.contains("the repository other would be lost"), "{no}");
+    assert!(work.join("other/.git/HEAD").exists());
+}
+
+/// A discard is told of where something was put back, and not where git would put back nothing.
+#[tokio::test]
+async fn a_discard_that_did_nothing_is_not_told() {
+    let root = tempfile::tempdir().unwrap();
+    let path = std::env::var("PATH").unwrap();
+    let halfway = "for one do [ \"$one\" != restore ] || \
+                   { git checkout -q -- one; echo 'stopped halfway' >&2; exit 1; }; done";
+    for (n, (does, why)) in [("", "index.lock"), (halfway, "stopped halfway")]
+        .into_iter()
+        .enumerate()
+    {
+        let root = root.path().join(n.to_string());
+        let (work, tools) = (root.join("work"), root.join("tools"));
+        std::fs::create_dir_all(&tools).unwrap();
+        committed(&work, &[("one", "kept\n"), ("two", "kept\n")]);
+        for name in ["one", "two"] {
+            put(&work, name, "lost\n");
+        }
+        if does.is_empty() {
+            put(&work, ".git/index.lock", "");
+        }
+        let mut machine = Machine::at(&work);
+        machine.env = vec![("PATH".to_owned(), format!("{}:{path}", tools.display()))];
+        stands_in(
+            &tools,
+            "git",
+            &format!("PATH='{path}'; {does}\nexec git \"$@\""),
+        );
+        let (_doing, client) = going(machine).await;
+        let no = client
+            .refused("env.git.discard", json!({"paths": ["."]}))
+            .await;
+        assert!(no.contains(why), "{no}");
+        let kept = std::fs::read_to_string(work.join("one")).unwrap() == "kept\n";
+        assert_eq!(kept, !does.is_empty(), "{why}");
+        // Whatever was told of it is heard before the answer to what is asked next.
+        client.asks("env.git.status", json!({})).await;
+        let is_told = client.heard().iter().any(|one| one["what"] == "discarded");
+        assert_eq!(is_told, kept, "{why}");
+    }
+}
+
+/// A name that is no UTF-8 cannot be said to its machine: a discard that would have to is refused by
+/// that name before anything is done, and any other takes the file as git does.
+#[cfg(not(target_os = "macos"))]
+#[tokio::test]
+async fn a_discard_answers_for_no_name_it_cannot_say() {
+    use std::os::unix::ffi::OsStrExt;
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path();
+    let odd = work.join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
+    committed(work, &[(".gitignore", "*.z\n"), ("file", "kept\n")]);
+    std::fs::write(&odd, "kept\n").unwrap();
+    git(work, &["add", "-A"]);
+    git(work, &["commit", "-qm", "second"]);
+    let holds = |name: &str| std::fs::read_to_string(work.join(name)).unwrap();
+    let (_doing, client) = going(Machine::at(work)).await;
+    let refuses = async |paths: &[&str]| {
+        let paths = json!({ "paths": paths });
+        let no = client.refused("env.git.discard", paths).await;
+        assert!(no.contains("caf\u{fffd}") && no.contains("UTF-8"), "{no}");
+    };
+
+    put(work, "file", "lost\n");
+    std::fs::write(&odd, "lost\n").unwrap();
+    refuses(&["file", "caf\u{fffd}"]).await;
+    assert_eq!(
+        (holds("file").as_str(), std::fs::read(&odd).unwrap()),
+        ("lost\n", b"lost\n".to_vec())
+    );
+    client
+        .asks("env.git.discard", json!({"paths": ["."]}))
+        .await;
+    assert_eq!(
+        (holds("file").as_str(), std::fs::read(&odd).unwrap()),
+        ("kept\n", b"kept\n".to_vec())
+    );
+
+    put(work, "file", "lost\n");
+    std::fs::remove_file(&odd).unwrap();
+    std::fs::create_dir(&odd).unwrap();
+    std::fs::write(odd.join("new"), "mine\n").unwrap();
+    refuses(&["."]).await;
+    assert_eq!(holds("file"), "lost\n");
+    std::fs::remove_dir_all(&odd).unwrap();
+    client
+        .asks("env.git.discard", json!({"paths": ["."]}))
+        .await;
+
+    // Each new file is named to git where one beside it is to stay.
+    put(work, "file", "lost\n");
+    put(work, ".gitignore", "*.q\n");
+    put(work, "new/k.q", "mine\n");
+    let new = work
+        .join("new")
+        .join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
+    std::fs::write(&new, "mine\n").unwrap();
+    refuses(&["."]).await;
+    assert_eq!(holds("file") + &holds(".gitignore"), "lost\n*.q\n");
+    assert!(new.exists());
+    client
+        .asks("env.git.discard", json!({"paths": [".gitignore"]}))
+        .await;
+    client
+        .asks("env.git.discard", json!({"paths": ["."]}))
+        .await;
+    assert!(!new.exists() && !work.join("new/k.q").exists());
 }
 
 /// An absolute path leads there through whatever links it goes, as it does for git; but what it
