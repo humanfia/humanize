@@ -133,7 +133,7 @@ impl Hand {
                     said["sub"].as_str().unwrap().clone_into(&mut self.sub);
                     let view = View::new(since.clone());
                     self.views.insert(self.sub.clone(), view);
-                    if self.reads("live", |one| one.view().is_live() || one.is_gone()) {
+                    if self.catches_up() {
                         return;
                     }
                     self.connects();
@@ -289,6 +289,19 @@ impl Hand {
             match self.wire.next(left) {
                 Ok(Some(said)) => self.told(&said),
                 Ok(None) => panic!("{} was never told of {what}", self.name),
+                Err(Closed) => return false,
+            }
+        }
+        true
+    }
+
+    /// Takes in what was ever said until it is told what goes on now, and gives up only where it is
+    /// told nothing: all of it may be tens of megabytes. False where its daemon went.
+    fn catches_up(&mut self) -> bool {
+        while !(self.view().is_live() || self.is_gone()) {
+            match self.wire.next(PATIENCE) {
+                Ok(Some(said)) => self.told(&said),
+                Ok(None) => panic!("{} was never told of live", self.name),
                 Err(Closed) => return false,
             }
         }
