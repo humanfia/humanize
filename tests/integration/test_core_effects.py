@@ -51,6 +51,10 @@ _UNSET = re.compile(r"\bunset(?: -v)?((?: [A-Z][A-Z0-9_]*)+)")
 #: the shell named the directory by.
 GONE = {"PWD", "OLDPWD"}
 
+#: The one use of it before that: in the words of a refusal, by which nothing is decided. A shell
+#: has set it by itself as it starts.
+REFUSED = 'echo "$PWD is not in a git worktree" >&2; exit 3'
+
 _TEST_BUILD = re.compile(r"#\[cfg\((?:test|all\(test\b.*)\)\]")
 _REMARK = re.compile(r"\s//.*")
 _MODULE = re.compile(r"(?:pub(?:\([^)]*\))? )?mod (\w+);")
@@ -187,7 +191,7 @@ def _named_in_shell(
       elsewhere: The names in small letters that the scripts beside it set, which the program may
         put together with this one as it runs.
     """
-    before, said = _uncommented(before), _uncommented(source)
+    before, said = _uncommented(before), _uncommented(source).replace(REFUSED, "")
     exported: set[str] = set()
     for one in _EXPORT.finditer(said):
         own = _set_in(f"{before}\n{said[: one.end()]}")
@@ -371,7 +375,7 @@ def _named(paths: list[Path]) -> Iterator[tuple[Path, Named]]:
     """The variables each source names: a script's in each string it is put into."""
     texts = {path: path.read_text() for path in paths}
     scripts = [
-        pieces
+        (path, pieces)
         for path, text in texts.items()
         if path.suffix == ".rs"
         for pieces in _scripts(text, path)
@@ -381,14 +385,16 @@ def _named(paths: list[Path]) -> Iterator[tuple[Path, Named]]:
         if path.suffix == ".sh":
             beside.setdefault(path.parent, set()).update(_set_in(_uncommented(text)))
     whole: dict[Path, list[Named]] = {}
-    for pieces in scripts:
+    for path, pieces in scripts:
         own = {name for one in pieces for name in _set_in(_uncommented(one.said))}
         for at, piece in enumerate(pieces):
+            before = "\n".join(one.said for one in pieces[:at])
             if piece.file:
-                before = "\n".join(one.said for one in pieces[:at])
                 near = own | beside.get(piece.file.parent, set())
                 found = _named_in_shell(piece.said, before, near)
                 whole.setdefault(piece.file, []).append(found)
+            else:
+                yield path, _named_in_shell(piece.said, before, own)
     for path, text in texts.items():
         if path.suffix == ".sh" and path not in whole:
             whole[path] = [_named_in_shell(text, "", beside[path.parent])]
@@ -479,6 +485,7 @@ def test_a_script_is_let_off_its_own_names_and_what_a_shell_writes() -> None:
     """
     nothing: tuple[set[str], set[str]] = (set(), set())
     for script in (
+        REFUSED,
         "one=1; export one; sh -c 'echo $one'",
         "read -r _ one two <x; export one two=2",
         "for one in a b; do export one; done",
@@ -494,6 +501,8 @@ def test_a_script_is_let_off_its_own_names_and_what_a_shell_writes() -> None:
         ("echo ${one:-}\n# one=1", set[str](), {"one"}),
         ("awk -v one=1 '{}'; echo $one", set[str](), {"one"}),
         ("at=$PWD\ncd /", set[str](), {"PWD"}),
+        ('echo "$PWD is not in a git worktree"', set[str](), {"PWD"}),
+        (f"{REFUSED}; at=$PWD", set[str](), {"PWD"}),
         ("at=$(cd / && pwd)/$PWD", set[str](), {"PWD"}),
         ("goes() {\n  cd /\n}\necho $OLDPWD", set[str](), {"OLDPWD"}),
         ("cd /\nPWD_TOO=1; echo $HOME", {"PWD_TOO"}, {"HOME"}),

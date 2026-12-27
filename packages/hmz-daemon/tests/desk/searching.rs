@@ -359,6 +359,7 @@ async fn a_glob_is_read_by_a_real_rg() {
 async fn req_daemon_063_a_glob_brings_back_no_ignored_file() {
     let root = tempfile::tempdir().unwrap();
     let work = root.path().join("work");
+    std::fs::create_dir(&work).unwrap();
     repository(&work);
     put(&work, ".gitignore", "dist/\nodd*.js\n");
     for name in ["src/a.js", "dist/a.js"] {
