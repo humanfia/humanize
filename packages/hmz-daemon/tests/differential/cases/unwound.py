@@ -100,11 +100,13 @@ def _is_another(said: dict[str, Any]) -> bool:
 
 
 def _without(said: Any) -> object:
-    """What was heard or told of the first conversation alone, and of the epic."""
+    """What was heard or told of the first conversation alone, and of the epic after it."""
+    left = [one for one in said if not _is_another(one)]
+    before = max(
+        (one.get("seq", 0) for one in left if one.get("type") != "ended"), default=0
+    )
     return [
-        one | {"seq": 9} if one.get("type") == "ended" else one
-        for one in said
-        if not _is_another(one)
+        one | {"seq": before + 1} if one.get("type") == "ended" else one for one in left
     ]
 
 

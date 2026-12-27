@@ -860,10 +860,10 @@
      "duration": "<int>"
     },
     "envs": {
-     "repo": "local/srv"
+     "repo": "local/usr"
     },
     "flow": "@local/one",
-    "flow_env": "local/srv",
+    "flow_env": "local/usr",
     "workspace": "<root>/project"
    },
    "session": "test"

@@ -9,15 +9,15 @@ mod common;
 
 use std::fs;
 use std::io::Read;
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use common::flows::{hears, leaves, tasked};
+use common::pythons::script;
 use common::{DaemonGuard, IsolatedEnv, RpcClient, double, processes};
 
 const NUMBER: u32 = 20500;
@@ -29,11 +29,6 @@ const BASES: [&str; 5] = [
     "XDG_CACHE_HOME",
     "XDG_RUNTIME_DIR",
 ];
-
-fn script(at: &Path, text: &str) {
-    fs::write(at, format!("#!/bin/sh\n{text}\n")).unwrap();
-    fs::set_permissions(at, fs::Permissions::from_mode(0o755)).unwrap();
-}
 
 fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
     let until = Instant::now() + Duration::from_secs(30);
@@ -577,7 +572,12 @@ fn req_daemon_069_everything_started_has_the_home_that_was_found() {
         assert_eq!(system.runners_home(&mut client), found);
 
         let attached = client.does("epic.attach", json!({"workspace": env.workspace}));
-        client.does("epic.start", tasked(env, &attached["sub"], "wait"));
+        let epic = tasked(env, &attached["sub"], "wait");
+        // Of a harness that keeps its sessions at home unless it is supervised: whether this
+        // machine can is asked of coganchor.
+        let double = env.data.join("hmz/harnessdrivers/double");
+        fs::write(double.join("profile.json"), r#"{"told": false}"#).unwrap();
+        client.does("epic.start", epic);
         common::flows::waits(env);
         let all = processes::those_of(&env.tmp.path().to_string_lossy());
         let of = |what: &str| {

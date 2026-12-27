@@ -487,7 +487,7 @@ def checked_whole(on: Side) -> None:
         {"flow": "@local/one:none"},
         {"flow": str(on.project / ".hmz/flows/one")},
         # Last, as Rust checks two of these to the end, and each such names an agent.
-        {"envs": {"repo": "local/srv"}, "flow_env": "local/srv"},
+        {"envs": {"repo": "local/usr"}, "flow_env": "local/usr"},
         {"envs": {"repo": "local"}, "flow_env": None},
         {"envs": {"repo": f"local{on.root}/gone"}},
         {"envs": {"repo": "ssh@lab/srv"}},

@@ -27,6 +27,12 @@ ORACLE = REPO / "target/oracle"
 RUST = Path(os.environ.get("HMZ_DAEMON", REPO / "target/debug/hmz-daemon"))
 PYTHON = Path(os.environ.get("HMZ_PYTHON", REPO / ".venv/bin/python3"))
 HAS_PYTHON = PYTHON.exists()
+#: What stand-ins are run by: the system's own, which a fence lets a coding agent read wherever this
+#: repository is. A Mac's own is a shim, which asks Xcode which it is and writes that down, and
+#: each file it compiles in the home: there it is the one this is run by.
+SYSTEMS = "/usr/bin/python3"
+if sys.platform == "darwin":
+    SYSTEMS = str(Path(getattr(sys, "_base_executable", sys.executable)).resolve())
 #: Where every home is made: out of the temporary directory, which an agent's fence lets it write
 #: and Humanize's own directories may not be in, and short, for the sockets under it.
 HOMES = Path(os.environ.get("HMZ_TEST_HOMES", Path.home() / ".cache/hd"))
@@ -413,8 +419,7 @@ class Side:
     def program(self, name: str, source: str) -> None:
         """Puts a Python program on PATH, a stand-in of a coding agent's."""
         at = self.bin / name
-        # The system's own, which a fence lets a coding agent read wherever this repository is.
-        at.write_text(f"#!/usr/bin/python3\n{source}")
+        at.write_text(f"#!{SYSTEMS}\n{source}")
         at.chmod(0o755)
 
     def fences(self) -> None:
