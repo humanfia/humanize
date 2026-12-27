@@ -71,6 +71,7 @@ env:
     - TMP
     - HOME
     - PATH
+    - SHELL  # on the far side of a stdio carrier: the login shell its profile is read by
     - DISPLAY
     - WAYLAND_DISPLAY
     - BROWSER  # by Python's webbrowser module

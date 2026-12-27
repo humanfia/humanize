@@ -71,6 +71,14 @@ class _LiteLLM(types.ModuleType):
         return self.schemas
 
 
+class _Wires:
+    """`BaseOpenAILLM`, which has no transport to give: OpenAI's client makes its own then."""
+
+    @staticmethod
+    def _get_sync_http_client() -> None:
+        return None
+
+
 @pytest.fixture
 def litellm(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _LiteLLM:
     """The stand-in, importable as `litellm`, with a home of the test's own."""
@@ -80,6 +88,10 @@ def litellm(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _LiteLLM:
     held = _LiteLLM()
     held.chunks = _answer("Hello", " there")
     monkeypatch.setitem(sys.modules, "litellm", held)
+    # The one module of it that is imported by name, whether the real one was loaded before or not.
+    common = types.ModuleType("litellm.llms.openai.common_utils")
+    vars(common)["BaseOpenAILLM"] = _Wires
+    monkeypatch.setitem(sys.modules, common.__name__, common)
     return held
 
 

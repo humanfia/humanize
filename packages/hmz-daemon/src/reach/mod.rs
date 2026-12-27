@@ -3,5 +3,6 @@
 
 mod login;
 
+#[cfg(target_os = "linux")]
 pub(crate) use login::answered;
 pub use login::{home_kept, path_kept_absolute, takes_login};

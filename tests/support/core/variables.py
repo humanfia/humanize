@@ -2,12 +2,15 @@
 
 Read from the text, by what names one there. Not seen, and so to be looked at by hand:
 
-- in Rust, a name put together as it runs (`format!`), handed on by an argument, looked for among
-  all the variables by how it begins, in an array that is neither a constant nor gone over by a
-  `for`, or given to `envs` other than written out there; `$PWD` in a script that is no constant;
-  and that one named by a constant or in an array is set, and not only asked for;
-- in Python, one looked for among all the variables, one handed on in keywords (`**more`), and one
-  asked of an environment that a function is handed under a name no copy has.
+- in Rust, a name put together as it runs (`format!`), handed on by an argument but the first,
+  looked for among all the variables by how it begins, in an array that is neither a constant nor
+  gone over where it stands, or given to `envs` other than written out there; `$PWD` in a script
+  that is no constant; and that one named by a constant or in an array is set, and not only asked
+  for;
+- in Python, one looked for among all the variables, one handed on in keywords (`**more`), one
+  asked of an environment that a function is handed under a name no copy has, one in small letters
+  in a shell's script, and a script of one line that is no word of a command beginning a shell;
+- in Node, one asked of anything but `process.env` where it stands.
 """
 
 from __future__ import annotations
@@ -27,8 +30,8 @@ ROOT = Path(__file__).resolve().parents[3]
 #: What has a program read a variable its source does not name.
 IMPLIED = {"from_default_env": "RUST_LOG", "Builder::from_env": "RUST_LOG"}
 
-#: What is a shell's own, and in no environment.
-SHELL = {"IFS", "PPID"}
+#: What is a shell's own, and in no environment: the last three as it completes a line.
+SHELL = {"IFS", "PPID", "COMPREPLY", "COMP_CWORD", "COMP_WORDS"}
 
 #: What a script takes away.
 _UNSET = re.compile(r"\bunset(?: -v)?((?: [A-Z][A-Z0-9_]*)+)")
@@ -44,7 +47,6 @@ REFUSED = 'echo "$PWD is not in a git worktree" >&2; exit 3'
 _TEST_BUILD = re.compile(r"#\[cfg\((?:test|all\(test\b.*)\)\]")
 _REMARK = re.compile(r"\s//.*")
 _MODULE = re.compile(r"(?:pub(?:\([^)]*\))? )?mod (\w+);")
-_ASKED = re.compile(r"\b(?:var|var_os)\(\s*\"([A-Z][A-Z0-9_]*)\"")
 _SET = re.compile(
     r"\b(?:set_var|remove_var|env|env_remove|env\w*\s*\.(?:insert|remove))"
     r"\(\s*\"([A-Z][A-Z0-9_]*)\""
@@ -57,12 +59,35 @@ _ARRAY = re.compile(
     r"\b(?:const|static) \w+: &?(?:'static )?\[&(?:'static )?str(?:; \w+)?\] =\s*&?\[([^\]]*)\]"
     r"|\bfor \w+ in &?\[([^\]]*)\]"
 )
+#: One gone over where it stands, by what looks each up in an environment.
+_OVER = (
+    r"\[([^\[\]]*)\]\s*\."
+    r"(?:map\(\s*(?:{askers})\b|(?:map|iter|into_iter)\([^;]*?\b(?:env\.|(?:{askers})\())"
+)
 _PAIRS = re.compile(r"\benvs\(\s*&?\[(.*?)\]\s*\)", re.DOTALL)
 #: A name within one of those. One that ends in `_` is the beginning of several.
 _ITEM = re.compile(r"\"([A-Z][A-Z0-9_]*[A-Z0-9])\"")
-_ENVIRON = re.compile(r"(?:os\.)?environ")
+#: What takes the name of a variable first: a function, or a closure under a name of its own.
+_FUNCTION = re.compile(
+    r"^([ \t]*)(pub(?:\([^)]*\))? )?(?:async )?fn (\w+)(?:<[^(]*>)?\(\s*(?:&self,\s*)?(\w+):"
+    r"(.*?)^\1\}",
+    re.MULTILINE | re.DOTALL,
+)
+_CLOSURE = re.compile(
+    r"^([ \t]*)let (\w+) = (?:move )?\|(\w+)[^|]*\|(.*?);$", re.MULTILINE | re.DOTALL
+)
+#: The environment, or what an agent of a harness adds to it, which a driver lays its own over.
+_ENVIRON = re.compile(r"(?:os\.)?environ|(?:super\(\)|self)\._?environment\(\)")
+_BUILDS = {"environment", "_environment"}
 #: What a source calls its copies of the environment, each with the function that makes it.
 type Copies = set[tuple[str, ast.AST]]
+
+#: What a program of Node's does with a variable: by its name, or by what a constant says.
+_NODE = re.compile(
+    r"(?P<deletes>\bdelete )?\bprocess\.env"
+    r"(?:\.(?P<name>\w+)|\[[\"'](?P<said>\w+)[\"']\]|\[(?P<key>[^\]]+)\])"
+    r"(?P<sets>\s*=(?!=))?"
+)
 
 #: A word of a shell's, and the names an `export` is given, each with what it is set to or not.
 _WORD = r"(?:\"[^\"]*\"|'[^']*'|[^\s;)\"'])*"
@@ -139,9 +164,40 @@ def built(source: str) -> tuple[str, set[str]]:
     return "\n".join(kept), tested
 
 
-def named_in_rust(source: str) -> Named:
-    """The variables Rust source names, what only a test build holds left out."""
+def _askers(said: str, known: Collection[str] = ()) -> tuple[set[str], set[str]]:
+    """What in Rust source asks for the variable it is given the name of, and which of it is public.
+
+    Args:
+      said: The source.
+      known: What asks so elsewhere.
+    """
+    helpers = [
+        (name, bool(public), given, body)
+        for _, public, name, given, body in _FUNCTION.findall(said)
+    ]
+    helpers += [
+        (name, False, given, body) for _, name, given, body in _CLOSURE.findall(said)
+    ]
+    found = {"var", "var_os", *known}
+    while more := {
+        name
+        for name, _, given, body in helpers
+        if name not in found
+        and re.search(rf"\b(?:{'|'.join(found)})\(\s*&?{given}\b", body)
+    }:
+        found |= more
+    return found, {name for name, public, *_ in helpers if public and name in found}
+
+
+def named_in_rust(source: str, known: Collection[str] = ()) -> Named:
+    """The variables Rust source names, what only a test build holds left out.
+
+    Args:
+      source: What it says.
+      known: The functions of other sources that ask for a variable they are given the name of.
+    """
     said, _ = built(source)
+    askers = "|".join(_askers(said, known)[0])
     implied = {name for how, name in IMPLIED.items() if how in said}
     exported = {
         name
@@ -153,13 +209,39 @@ def named_in_rust(source: str) -> Named:
     changed = {*_SET.findall(said), *_BEFORE.findall(said), *exported, *given} - SHELL
     listed = {
         name
-        for one in _ARRAY.findall(said)
-        for held in one
+        for held in (
+            *(held for one in _ARRAY.findall(said) for held in one),
+            *re.findall(_OVER.format(askers=askers), said),
+        )
         for name in _ITEM.findall(held)
     }
     used = {*_USED.findall(said)} - SHELL - GONE
-    asked = {*_ASKED.findall(said), *_NAMED.findall(said), *implied}
+    asked = {
+        *re.findall(rf"\b(?:{askers})\(\s*&?\"([A-Z][A-Z0-9_]*)\"", said),
+        *_NAMED.findall(said),
+        *implied,
+    }
     return Named(changed, {*changed, *asked, *listed, *used})
+
+
+def named_in_node(source: str) -> Named:
+    """The variables a program of Node's asks its environment for, by name or by a constant."""
+    said = "\n".join(
+        line
+        for line in source.splitlines()
+        if not line.lstrip().startswith(("//", "*"))
+    )
+    constants = dict(re.findall(r"\bconst (\w+) = [\"'](\w+)[\"'];", said))
+    changed: set[str] = set()
+    found: set[str] = set()
+    for one in _NODE.finditer(said):
+        name = one["name"] or one["said"] or ""
+        if one["key"]:
+            name = constants.get(one["key"], f"<{one['key']}>")
+        found.add(name)
+        if one["deletes"] or one["sets"]:
+            changed.add(name)
+    return Named(changed, found)
 
 
 def _uncommented(source: str) -> str:
@@ -326,6 +408,11 @@ def _given(source: Source, node: ast.expr, copies: Copies) -> set[str] | None:
     return None
 
 
+def _builds(scope: ast.AST) -> bool:
+    """Whether a function is one that gives back what a turn's environment is to hold."""
+    return getattr(scope, "name", None) in _BUILDS
+
+
 def _copies(source: Source) -> Copies:
     """What a source calls its copies of the environment, and the copies of those."""
     made: list[tuple[ast.expr, ast.expr]] = []
@@ -337,7 +424,12 @@ def _copies(source: Source) -> Copies:
                 made.append((target, of))
             case _:
                 pass
-    copies: Copies = set()
+    copies: Copies = {
+        (node.value.id, scope)
+        for node in source.nodes
+        if isinstance(node, ast.Return) and isinstance(node.value, ast.Name)
+        if _builds(scope := source.within(node)[0])
+    }
     while (
         more := {
             (ast.unparse(target), source.within(target)[0])
@@ -348,6 +440,34 @@ def _copies(source: Source) -> Copies:
     ):
         copies |= more
     return copies
+
+
+def _in_scripts(source: Source) -> set[str]:
+    """The variables that a shell's scripts use which are strings of a Python source."""
+    remarks = {
+        id(node.value)
+        for node in source.nodes
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+    }
+    found: set[str] = set()
+    for node in source.nodes:
+        if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
+            continue
+        said = node.value
+        if id(node) in remarks or not _USED.search(said):
+            continue
+        if "\n" in said or _is_given_to_a_shell(source, node):
+            found |= {name for name in named_in_shell(said).all if name.isupper()}
+    return found
+
+
+def _is_given_to_a_shell(source: Source, node: ast.expr) -> bool:
+    """Whether a string is a word of a command that begins a shell."""
+    beside = source.parent(node)
+    return isinstance(beside, (ast.List, ast.Tuple)) and any(
+        isinstance(one, ast.Constant) and one.value in ("sh", "/bin/sh", "bash")
+        for one in beside.elts
+    )
 
 
 def named_in_python(source: Source, handed: Collection[str] = ()) -> Named:
@@ -361,7 +481,7 @@ def named_in_python(source: Source, handed: Collection[str] = ()) -> Named:
       handed: The functions in it whose environment is no process's own, which are passed over.
     """
     changed: set[str] = set()
-    found: set[str] = set()
+    found: set[str] = _in_scripts(source)
     copies = _copies(source)
     for node in source.nodes:
         if handed and {*handed} & {
@@ -370,6 +490,16 @@ def named_in_python(source: Source, handed: Collection[str] = ()) -> Named:
             continue
         if isinstance(node, ast.expr):
             changed |= _given(source, node, copies) or set()
+        match node:
+            case ast.Return(value=ast.expr() as of) if _builds(source.within(node)[0]):
+                changed |= _keys(source, of)
+            case (
+                ast.Assign(targets=[ast.Name() as target], value=of)
+                | ast.AnnAssign(target=ast.Name() as target, value=ast.expr() as of)
+            ) if (target.id, source.within(target)[0]) in copies:
+                changed |= _keys(source, of)
+            case _:
+                pass
         sets = False
         match node:
             case ast.Call(func=ast.Attribute(value=of, attr="update"), args=given):
@@ -408,12 +538,16 @@ READERS: dict[str, Callable[[str, Path], Named]] = {
     ".rs": lambda text, _: named_in_rust(text),
     ".py": lambda _, path: named_in_python(read(path)),
     ".sh": lambda text, _: named_in_shell(text),
+    ".cjs": lambda text, _: named_in_node(text),
 }
 
 
 def sources(package: str) -> Iterator[Path]:
     """The files a package's programs are built of, without the modules only a test build has."""
-    held = sorted((ROOT / "packages" / package / "src").rglob("*"))
+    root = ROOT / "packages" / package
+    # A Tauri app's is beside its pages.
+    within = root / "src-tauri/src" if (root / "src-tauri").is_dir() else root / "src"
+    held = sorted(within.rglob("*"))
     tested: set[Path] = set()
     for path in held:
         if path.suffix == ".rs":
@@ -447,6 +581,15 @@ def named(
     for path, text in texts.items():
         if path.suffix == ".sh":
             beside.setdefault(path.parent, set()).update(_set_in(_uncommented(text)))
+    rust = {
+        path: built(text)[0] for path, text in texts.items() if path.suffix == ".rs"
+    }
+    askers: set[str] = set()
+    while (
+        more := {name for said in rust.values() for name in _askers(said, askers)[1]}
+        - askers
+    ):
+        askers |= more
 
     def there(within: Path) -> set[str]:
         """What the scripts of a module set, and those of the module it is a part of."""
@@ -459,7 +602,11 @@ def named(
             before = "\n".join(one.said for one in pieces[:at])
             if piece.file:
                 near = own | there(piece.file.parent)
-                found = named_in_shell(piece.said, before, near)
+                found = (
+                    named_in_shell(piece.said, before, near)
+                    if piece.file.suffix not in READERS or piece.file.suffix == ".sh"
+                    else READERS[piece.file.suffix](piece.said, piece.file)
+                )
                 whole.setdefault(piece.file, []).append(found)
             else:
                 yield path, named_in_shell(piece.said, before, own)
@@ -468,6 +615,9 @@ def named(
             whole[path] = [named_in_shell(text, "", there(path.parent))]
         if passed := (handed or {}).get(path):
             yield path, named_in_python(read(path), passed)
+            continue
+        if path in rust:
+            yield path, named_in_rust(text, askers)
             continue
         for one in whole.get(path) or [READERS[path.suffix](text, path)]:
             yield path, one

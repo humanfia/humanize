@@ -13,6 +13,7 @@ use crate::api::workspace::resolved;
 use crate::harness::spec::{AUTO, parted};
 use crate::places::Places;
 use crate::rpc::RpcError;
+use crate::seam::flow::NamedBy;
 use crate::seam::money::lasting;
 use crate::seam::reach::Nous;
 use crate::store::settings::{read_settings_json, restored, update_settings};
@@ -108,7 +109,7 @@ pub async fn remembers(
     let unset = |why: String| RpcError::not_found(format!("{flow} cannot be set up: {why}"));
     let spec = match declared {
         Some(spec) => Ok(spec),
-        None => match grounds.flows.find(workspace, flow, None).await {
+        None => match grounds.flows.find(workspace, flow, NamedBy::User).await {
             Ok(found) => grounds.declares.describe(&found).await,
             Err(why) => Err(why),
         },

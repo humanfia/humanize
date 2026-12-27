@@ -37,6 +37,10 @@ impl Named {
         ways(path).filter(|one| self.0.contains(*one))
     }
 
+    pub(super) fn all(&self) -> impl Iterator<Item = &str> {
+        self.0.iter().map(String::as_str)
+    }
+
     /// Whether this is named itself, and not just a directory it is in.
     pub(super) fn has(&self, path: &str) -> bool {
         self.0.contains(path)

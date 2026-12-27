@@ -4,6 +4,8 @@
 mod common;
 #[path = "repositories/mirrors.rs"]
 mod mirrors;
+#[path = "repositories/others.rs"]
+mod others;
 #[path = "repositories/refs.rs"]
 mod refs;
 
@@ -206,12 +208,16 @@ impl Home {
         all.next().unwrap().unwrap().path()
     }
 
-    fn starts_by(&self, mut command: Command) -> (DaemonGuard, RpcClient) {
+    fn starts_by(&self, command: Command) -> (DaemonGuard, RpcClient) {
+        self.starts_saying(command, Stdio::null())
+    }
+
+    fn starts_saying(&self, mut command: Command, log: Stdio) -> (DaemonGuard, RpcClient) {
         for name in [&GITHUB[..], &ANSWERS, &WHOSE, &EVERY].concat() {
             command.env_remove(name);
         }
         command.envs(&self.given);
-        let daemon = self.env.spawn_logging(command, Stdio::null());
+        let daemon = self.env.spawn_logging(command, log);
         let mut client = RpcClient::connect(&self.env.sock());
         assert!(client.hello().get("result").is_some());
         (daemon, client)

@@ -90,6 +90,7 @@ env:
     - TMP
     - HOME
     - PATH
+    - SHELL  # on the far side of a stdio carrier: the login shell its profile is read by
     - SSLKEYLOGFILE  # by urllib3, under sentry-sdk
     - HTTP_PROXY  # by Python's urllib, for sentry-sdk: every variable whose name ends in _proxy, in any case; on macOS also the system's proxy settings
     - HTTPS_PROXY

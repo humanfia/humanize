@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import io
 import json
@@ -18,6 +19,7 @@ import pytest
 
 from hmz.cli import main
 from hmz.cli._internal import atomic
+from hmz.cli._internal.migration import migrate as migrates
 from hmz.sdk import Hmz
 from hmz.sdk._internal.model.machines import SPELLING
 from hmz.sdk._internal.places import config, data, state
@@ -180,6 +182,9 @@ def test_settings_another_program_writes_first_are_kept_and_so_are_the_earlier_o
         pytest.param("details = true\n", id="of another writer"),
         pytest.param("a = 'half", id="that cannot be read"),
         pytest.param("machines = 1\n", id="that are no settings"),
+        pytest.param(
+            "[[daemons]]\nname = 'new'\nroutes = ['ssh://new']\n", id="made anew"
+        ),
     ],
 )
 def test_earlier_settings_stay_where_the_new_ones_have_none_of_them(
@@ -187,7 +192,9 @@ def test_earlier_settings_stay_where_the_new_ones_have_none_of_them(
 ) -> None:
     """hmz-migrate(1): sources whose copies disappeared stay in place."""
     old = put(
-        home / ".hmz/settings.yaml", f"a: 1\n{named}: {{ssh: {{box: {{host: b}}}}}}\n"
+        home / ".hmz/settings.yaml",
+        f"a: 1\n{named}: {{ssh: {{box: {{host: b}}}}}}\n"
+        "daemons: [{name: far, routes: ['ssh://far']}]\n",
     )
     assert migration(monkeypatch, "yes\nno\n")[0] == 0
     put(config() / "settings.toml", now)
@@ -242,6 +249,132 @@ def test_settings_gone_since_they_were_converted_are_named_before_the_earlier_on
 
     assert not old.exists()
     assert (config() / "settings.toml").read_text() == now
+
+
+def test_an_entry_of_a_list_gone_since_is_named_by_its_name(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The saved daemons and the backup targets are lists of tables with a name each.
+
+    One whose routes are written otherwise by now is there, and a list of values is one value.
+    """
+    old = put(
+        home / ".hmz/settings.yaml",
+        "daemons: [{name: a, routes: ['ssh://a']}, {name: b, routes: ['ssh://b']}]\n"
+        "backup: {targets: [{name: one, path: /one}]}\nfallbacks: [x, y]\n",
+    )
+    assert migration(monkeypatch, "yes\nno\n")[0] == 0
+    put(
+        config() / "settings.toml",
+        "fallbacks = ['z']\n[[daemons]]\nname = 'b'\nroutes = ['ssh://me@b']\n",
+    )
+
+    _, told = migration(monkeypatch, "yes\n")
+
+    assert "cleanup deletes for good: daemons.a, backup." in told
+    assert not old.exists()
+
+
+@pytest.mark.parametrize(
+    "now",
+    [
+        pytest.param("details = true\n", id="some"),
+        pytest.param("other = 1\n", id="all"),
+        pytest.param("details = 'half", id="unreadable"),
+    ],
+)
+def test_settings_that_go_while_the_question_is_open_keep_the_earlier_ones(
+    home: Path, monkeypatch: pytest.MonkeyPatch, now: str
+) -> None:
+    old = put(home / ".hmz/settings.yaml", "details: true\nname: me\n")
+    assert migration(monkeypatch, "yes\nno\n")[0] == 0
+    said: list[str] = []
+
+    def ask(question: str) -> bool:
+        put(config() / "settings.toml", now)
+        return "Delete" in question
+
+    migrates(explicit=True, ask=ask, say=said.append)
+
+    told = "\n".join(said)
+    assert "no longer has" not in told
+    assert old.exists()
+    assert f"Kept {str(old)!r}. its verified copy is not all there any more, or" in told
+
+
+def test_settings_are_not_put_in_place_while_another_program_holds_them(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-CLI-015: one that stopped with them half-written is not written past.
+
+    What it goes on to write would take the place of the converted ones, and the earlier ones
+    may be deleted by then.
+    """
+    old = put(home / ".hmz/settings.yaml", "a: 1\n")
+    account = put(home / ".hmz/providers/one/key", "k")
+    monkeypatch.setattr("hmz.cli._internal.settings._PATIENCE", 0.05)
+    with Writer(config()) as writer:
+        result, told = migration(monkeypatch, "yes\nyes\n")
+
+        assert result == 1
+        assert "another program" in told
+        assert str(writer.path) in told
+        assert "Another Humanize migration" not in told
+        assert receipt() == "copying"
+        assert not writer.path.exists()
+        assert old.exists()
+        assert account.exists()
+
+    result, told = migration(monkeypatch, "yes\n")
+
+    assert result == 0
+    assert tomllib.loads((config() / "settings.toml").read_text())["a"] == 1
+    assert (data() / "providers/one/key").read_text() == "k"
+    assert not (home / ".hmz").exists()
+    assert not [*config().glob(".hmz-migrate-*"), *data().glob(".hmz-migrate-*")]
+
+
+def test_the_interface_does_not_open_over_settings_still_to_be_put_in_place(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It would make settings of its own there, which no migration replaces."""
+    put(home / ".hmz/settings.yaml", "a: 1\n")
+    opened: list[object] = []
+
+    def opens(humanize: object, **said: object) -> int:
+        opened.append(humanize)
+        return _opens(humanize, **said)
+
+    monkeypatch.setattr("hmz.cli.opens", opens)
+    monkeypatch.setattr("hmz.cli._internal.settings._PATIENCE", 0.05)
+    monkeypatch.setattr(sys, "stdin", Terminal("y\n"))
+    stderr = Terminal()
+    monkeypatch.setattr(sys, "stderr", stderr)
+    with Writer(config()):
+        assert main(["tui"]) == 1
+
+    assert "another program" in stderr.getvalue()
+    assert receipt() == "copying"
+    assert not opened
+
+
+def test_settings_are_converted_where_the_file_system_has_no_locks(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    put(home / ".hmz/settings.yaml", "a: 1\n")
+    taken = fcntl.flock
+    lock = config() / ".settings.toml.lock"
+
+    def refuses(fd: int, how: int) -> None:
+        if lock.exists() and os.fstat(fd).st_ino == lock.stat().st_ino:
+            raise OSError(errno.ENOLCK, "no locks")
+        taken(fd, how)
+
+    monkeypatch.setattr(fcntl, "flock", refuses)
+
+    assert migration(monkeypatch, "yes\nno\n")[0] == 0
+
+    assert (config() / "settings.toml").exists()
 
 
 def test_declining_the_automatic_offer_gives_one_hint(

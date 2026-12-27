@@ -79,6 +79,9 @@ network:
     - https://pypi.org:443/simple/**  # by `uv`, for a driver's dependencies
     - https://files.pythonhosted.org:443/**  # by `uv`
     - "https://{uv:index}"  # by `uv`: an index its own configuration names
+    - "git+https://{driver:dependency}"  # by `uv`: a dependency of a driver that names a repository or an archive
+    - "git+ssh://{driver:dependency}"
+    - "https://{driver:dependency}"
     - "docker://{settings:runtimes}"  # used by hmz's built-in swarm driver, by `docker`: a swarm's manager, and its nodes' daemons; used by hmz's built-in docker driver: a runtime's daemon, tcp://, ssh://, a context or a Unix socket
     - ssh://{settings:runtimes}:*  # used by hmz's built-in ssh driver: check, over ssh to a saved runtime's host
     - ssh://{rpc:runtime}:*  # used by hmz's built-in ssh driver: the same, for one runtimes.check is given unsaved
@@ -97,7 +100,11 @@ env:
     - HOME  # hmz's built-in apple-container driver: a `~/...` workdir read as this Mac's home; hmz's built-in ssh driver: ~ of an ssh config, as ssh reads it; used by hmz's built-in swarm driver: a `~/...` workdir and TLS directory; used by hmz's built-in docker driver: a ~/ workdir on docker's default here, and a TLS directory; used by hmz's built-in slurm driver: a workdir under ~/, and the state directory without XDG_STATE_HOME
     - PATH  # used by hmz's built-in swarm driver: where `docker` is; used by hmz's built-in docker driver: the same, and the front of it a daemon's ssh shim goes on; used by hmz's built-in slurm driver: where sbatch and squeue are found
     - DOCKER_HOST  # used by hmz's built-in docker and swarm drivers: whether docker's own daemon is on this machine
+    - CUDA_VISIBLE_DEVICES  # hmz's built-in ssh driver, on the ssh host: the GPUs it is left with
   write:
+    - GIT_CONFIG_COUNT  # for the git that `uv` starts for a driver's dependencies: one setting, in place of any given so
+    - GIT_CONFIG_KEY_0  # core.askPass
+    - GIT_CONFIG_VALUE_0  # empty
     - SSH_ASKPASS_REQUIRE  # used by hmz's built-in ssh driver: "never", in check's ssh only; used by hmz's built-in docker driver: "never", for the `docker` that checks a runtime
     - PATH  # used by hmz's built-in docker driver: an ssh shim first on it, for a daemon reached over ssh with options
     - DOCKER_HOST  # used by hmz's built-in docker driver: removed by `env -u`, for a daemon other than the default

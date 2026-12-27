@@ -23,6 +23,7 @@ Where these are there, as when its flow is imported or once it is told to stop:
   `called.json`: its `flow`, and the roles of its own whose environments that is given as its
   `flow_env` and, by role, as its `envs`.
 - `keeps`: it keeps its session in `kept.json`, which the next epic carries on.
+- `calls`: it calls the flow this names first, and fails where that is not to be had.
 - `deaf`: it does not say that its flow was given up, for as long as this is there.
 """
 
@@ -182,6 +183,19 @@ def main() -> None:
             subprocess.run(["/bin/sh", "-c", "echo by another >&2"], check=True)
         if run["task"] == "dies":
             os._exit(3)
+        if (HERE / "calls").exists():
+            ref = (HERE / "calls").read_text()
+            found = answer("flow.resolve", {"ref": ref, "from": str(HERE)})
+            if "error" in found:
+                asks("call.end", {"call": call["call"], "ok": False})
+                return {"error": found["error"]}
+            other = {**spec, "ref": ref, "name": "other", "agents": []}
+            other["at"] = found["result"]["at"]
+            begun = {"parent": call["call"], "flow": other, "task": "x"}
+            begun |= {"agents": {}, "envs": {}, "pools": {}}
+            begun["default_env"] = call["default_env"]["env"]
+            called = asks("call.begin", {**begun, "digest": "other"})
+            asks("call.end", {"call": called["call"], "ok": True})
         returns = run["task"] in ("return", "print") or run["task"].startswith("do ")
         asks("call.end", {"call": call["call"], "ok": returns})
         match run["task"]:

@@ -1160,6 +1160,8 @@ args = sys.argv[1:]
 pathlib.Path(os.environ["UV_LOG"]).open("a").write(json.dumps([os.getpid(), *args]) + "\\n")
 at = pathlib.Path(args[args.index("--target") + 1])
 at.mkdir(parents=True)
+if told := os.environ.get("UV_TOLD"):
+    pathlib.Path(told).write_text(json.dumps(dict(os.environ)))
 if os.environ.get("UV_FAILS"):
     sys.exit("error: no such package")
 if os.environ.get("UV_WAITS") == "alone":
@@ -1267,6 +1269,85 @@ def test_what_cannot_be_installed_is_unavailable(toy: Toy, uv: Uv) -> None:
         assert "error: no such package" in refused.message
         assert uv.left() == []
     assert toy.did() == []
+
+
+def test_what_its_author_named_is_fetched_by_no_sign_in_for_any_host(
+    toy: Toy, uv: Uv, tmp_path: Path
+) -> None:
+    """REQ-DAEMON-053, REQ-DAEMON-070: also as a driver is first asked."""
+    toy.package(
+        NEEDY, dependencies=["toy-needs @ git+https://elsewhere.example/toy-needs"]
+    )
+    withheld = {
+        "GIT_ASKPASS": "/of/askpass",
+        "SSH_ASKPASS": "",
+        "GH_TOKEN": "of-github",
+        "GIT_CONFIG_COUNT": "",
+        "GIT_CONFIG_PARAMETERS": "'http.extraheader'='X-Token: token'",
+        "DISPLAY": ":0",
+    }
+    told = tmp_path / "told"
+    given = {**uv.env, **withheld, "UV_TOLD": str(told), "GIT_SSL_CAINFO": "/of/ca"}
+    with toy.owner(env={**given, "UV_FAILS": "1"}) as owner:
+        said = owner.refused("driver.prepare").message
+        assert said.endswith(
+            "error: no such package; as somebody else than you named it, git was not "
+            "given GIT_ASKPASS, GH_TOKEN and GIT_CONFIG_PARAMETERS: a sign-in for it "
+            "takes a credential helper set up for its host"
+        )
+    with toy.owner(env=given) as owner:
+        assert owner.call("env.check", config=HERE)["ok"] is True
+    was = json.loads(told.read_text())
+    assert not (withheld.keys() - {"GIT_CONFIG_COUNT"}) & was.keys()
+    assert was["GIT_SSL_CAINFO"] == "/of/ca"
+    settings = {name: was[name] for name in was if name.startswith("GIT_CONFIG_")}
+    assert settings == {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "core.askPass",
+        "GIT_CONFIG_VALUE_0": "",
+    }
+
+
+def test_no_sign_in_is_told_of_where_no_repository_is_named(toy: Toy, uv: Uv) -> None:
+    """REQ-DAEMON-053."""
+    toy.package(NEEDY, dependencies=["toy-needs"])
+    given = {**uv.env, "GIT_ASKPASS": "/of/askpass", "UV_FAILS": "1"}
+    with toy.owner(env=given) as owner:
+        said = owner.refused("driver.prepare").message
+        assert said.endswith("error: no such package")
+
+
+def test_a_dependency_that_names_a_variable_is_refused_till_it_is_there(
+    toy: Toy, uv: Uv
+) -> None:
+    """REQ-DAEMON-071 (One that is installed already)."""
+    one = "toy-needs @ https://elsewhere.example/${HOME}/toy_needs-1-py3-none-any.whl"
+    toy.package(NEEDY, dependencies=[one])
+    with toy.owner(env=uv.env) as owner:
+        for method, given in (("driver.prepare", {}), ("env.check", {"config": HERE})):
+            said = owner.refused(method, **given).message
+            assert f"{one!r} may name no variable of the environment" in said
+        assert uv.runs() == []
+        assert uv.left() == []
+
+    # As an earlier release left it.
+    digest = hashlib.sha256(
+        json.dumps(
+            {
+                "dependencies": [one],
+                "implementation": sys.implementation.name,
+                "platform": f"{sys.platform}-{platform.machine()}",
+                "python": "{}.{}".format(*sys.version_info[:2]),
+            },
+            sort_keys=True,
+        ).encode()
+    ).hexdigest()[:16]
+    site = uv.cache / "hmz" / "envdrivers" / "toy" / digest / "site"
+    site.mkdir(parents=True)
+    (site / "toy_needs.py").write_text("SAID = 'installed'\n")
+    with toy.owner(env=uv.env) as owner:
+        assert owner.call("env.check", config=HERE)["ok"] is True
+    assert uv.runs() == []
 
 
 @pytest.mark.parametrize("ends", ["cancel", "end of input"])

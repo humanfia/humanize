@@ -2,6 +2,7 @@
 //! socket, scenario by scenario, asked of a node over its own control channel.
 
 use std::io::{BufRead as _, BufReader, ErrorKind, Read as _, Write as _};
+#[cfg(target_os = "linux")]
 use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _, PermissionsExt as _};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};

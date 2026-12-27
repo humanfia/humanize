@@ -125,6 +125,9 @@ filesystem:
     - ${AWS_SHARED_CREDENTIALS_FILE}
     - ${AWS_CREDENTIAL_FILE}
     - ${BOTO_CONFIG}
+    - /etc/boto.cfg  # by boto3 under litellm, where BOTO_CONFIG names none: a sign-in that is this machine's
+    - ${HOME}/.boto  # the same, this user's
+    - ${AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE}
     - "{dsh:skills}/**"  # used by hmz's built-in dsh driver: the skills it would load
     - "{codex:package}"  # used by hmz's built-in codex driver: whether its program and what runs beside it are there; never read past that
     - "{prompt:path}"  # used by hmz's built-in codex, opencode and mimo drivers: whether it is there; never read past that
@@ -230,6 +233,9 @@ network:
     - https://pypi.org:443/simple/**  # by `uv`, for a driver's dependencies
     - https://files.pythonhosted.org:443/**  # by `uv`
     - "https://{uv:index}"  # by `uv`: an index its own configuration names
+    - "git+https://{driver:dependency}"  # by `uv`: a dependency of a driver that names a repository or an archive
+    - "git+ssh://{driver:dependency}"
+    - "https://{driver:dependency}"
     - "https://{litellm:endpoint}"  # used by hmz's built-in litellm driver: a turn under no account
     - "http://{litellm:endpoint}"  # the same, where the environment names one without TLS
     - http://127.0.0.1:*  # used by hmz's built-in kimi driver: the server its own CLI runs here, through no proxy
@@ -342,8 +348,16 @@ env:
     - BOTO_CONFIG  # used by hmz's built-in litellm driver, by boto3; under such an account, whether its file holds keys of AWS, for the turn to be refused
     - AWS_CONTAINER_CREDENTIALS_FULL_URI  # used by hmz's built-in litellm driver, by boto3; under an account of an AWS profile that has no sign-in, whether it is set, for the turn to be refused
     - AWS_CONTAINER_CREDENTIALS_RELATIVE_URI  # the same
+    - AWS_CONTAINER_AUTHORIZATION_TOKEN  # used by hmz's built-in litellm driver, by boto3: sent to the container either of those names, and nowhere else
+    - AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE  # the same, of a file
+    - AWS_EC2_METADATA_SERVICE_ENDPOINT  # used by hmz's built-in litellm driver, by boto3; under an account of an AWS profile that has no sign-in, whether it names a server, for the turn to be refused
+    - AWS_EC2_METADATA_DISABLED  # used by hmz's built-in litellm driver, by boto3; under such an account, whether it is `true`, for the turn not to be refused for that server
+    - AWS_ENDPOINT_URL_STS  # used by hmz's built-in litellm driver, by boto3: where the role that an AWS profile names is taken on
     - USE_LITELLM_PROXY  # used by hmz's built-in litellm driver: under an account, whether it is `true`, for the turn to be refused; under none, by litellm
   write:
+    - GIT_CONFIG_COUNT  # for the git that `uv` starts for a driver's dependencies: one setting, in place of any given so
+    - GIT_CONFIG_KEY_0  # core.askPass
+    - GIT_CONFIG_VALUE_0  # empty
     # dynamic env var pattern: {account:variables} # the engine: set in a CLI from its account; every other of its kind removed
     - CLAUDE_CONFIG_DIR  # used by hmz's built-in claude driver: pointed at a virtual home
     - CLAUDE_SECURESTORAGE_CONFIG_DIR  # used by hmz's built-in claude driver: its credentials kept where the real home is

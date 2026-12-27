@@ -132,7 +132,7 @@ fn req_daemon_053_a_git_for_what_a_ref_names_is_told_by_its_host() {
 
 /// Two hosts, one of them of a flowverse `team` whose refs name a flow and a driver of the other,
 /// at a tag that is asked for and at one that is named; and what sends each host's name to it.
-fn hosts(home: &Home) -> (Host, Host, String) {
+pub fn hosts(home: &Home) -> (Host, Host, String) {
     let theirs = |name: &str| home.at("elsewhere").join(name);
     let team = home.at("srv/team");
     put(&team.join("hmz.toml"), VERSE);
@@ -158,6 +158,12 @@ fn hosts(home: &Home) -> (Host, Host, String) {
     let stands = stands.concat();
     (of_team, other, stands)
 }
+
+/// What is said of a repository somebody else named that could not be fetched, where the variables
+/// say of a user as [`req_daemon_053_a_host_a_ref_names_gets_no_password`] has them.
+pub const WITHHELD: &str = "; as somebody else than you named it, git was not given GIT_ASKPASS, \
+                            SSH_ASKPASS and GIT_CONFIG_COUNT: a sign-in for it takes a credential \
+                            helper set up for its host";
 
 const IDS: [&str; 2] = ["tagged", "named"];
 
@@ -202,6 +208,7 @@ fn req_daemon_053_a_host_a_ref_names_gets_no_password() {
             let why = why.unwrap_or_else(|| panic!("{id}: {listed}"));
             let why = why["why"].as_str().unwrap();
             assert!(why.contains("could not read Username"), "{why}");
+            assert_eq!(why.ends_with(WITHHELD), !is_configured, "{why}");
         }
         for id in IDS {
             let flow = json!({ "flow": format!("@team/{id}") });
@@ -210,8 +217,11 @@ fn req_daemon_053_a_host_a_ref_names_gets_no_password() {
                 let said = client.call(method, params);
                 assert_eq!(said["error"]["code"], 400, "{said}");
                 let why = said["error"]["message"].as_str().unwrap();
-                let is_said = ["could not read Username", "lists no"];
-                assert!(is_said.iter().any(|one| why.contains(one)), "{why}");
+                let of = why.split_once("https://elsewhere.example/");
+                assert!(of.is_some_and(|(_, of)| of.starts_with(id)), "{why}");
+                assert!(why.contains("could not read Username"), "{why}");
+                assert_eq!(why.contains("lists no"), id == "tagged", "{why}");
+                assert_eq!(why.ends_with(WITHHELD), !is_configured, "{why}");
             }
         }
         drop((daemon, client));

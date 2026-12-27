@@ -87,6 +87,9 @@ class Asked(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         self.do_GET()
 
+    def do_HEAD(self) -> None:
+        self.do_GET()
+
 
 class Protected(ThreadingHTTPServer):
     def finish_request(self, request: Any, client_address: Any) -> None:
