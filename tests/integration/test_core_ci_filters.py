@@ -538,6 +538,13 @@ def test_the_mac_runs_every_rust_test_and_lints_every_crate() -> None:
     assert "--target aarch64-apple-darwin" in lint
     assert "--all-targets -- -D warnings" in lint
     assert "cargo test --locked -p hmz-desktop" in desktop
+    # All with one profile, or what one has built another builds again.
+    alike = run.split("builds_for_this_mac() {", 1)[1].split("\n}\n", 1)[0]
+    assert "export CARGO_PROFILE_DEV_DEBUG=0" in alike
+    assert run.count("CARGO_PROFILE_") == 1
+    build = run.split("task_runtime_macos_build() {", 1)[1].split("\n}\n", 1)[0]
+    for one in (build, tests, desktop):
+        assert one.startswith("\n  builds_for_this_mac\n")
 
 
 def test_a_script_of_ci_is_not_changed_without_a_check() -> None:

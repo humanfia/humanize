@@ -557,9 +557,16 @@ MAC_LONGEST=(hmz-daemon/envs hmz-daemon/golden hmz-daemon/lib hmz-daemon/epic_ba
   hmz-connector/leaving)
 MAC_EACH_WITHIN=1200
 
+# What each of them has cargo build with, which is one thing or each builds all of it again. A backtrace
+# names its functions and no lines: those are a seventh of the work, and a panic says its own line.
+builds_for_this_mac() {
+  export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
+  export CARGO_PROFILE_DEV_DEBUG=0
+}
+
 # The tests of the crates, and with them the programs that they and the Python suites run.
 task_runtime_macos_build() {
-  export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
+  builds_for_this_mac
   cargo test --locked --no-run "${MAC_CRATES[@]/#/--package=}"
 }
 
@@ -572,7 +579,7 @@ task_runtime_macos_lint() {
 }
 
 task_runtime_macos_rust() {
-  export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
+  builds_for_this_mac
   # The runner is a machine somebody uses: no test finds their home, their keychain or a daemon
   # of theirs. In /private/tmp, for the length of a socket's path and as no link leads there.
   export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
@@ -591,7 +598,7 @@ task_runtime_macos_rust() {
 }
 
 task_runtime_macos_desktop() {
-  export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
+  builds_for_this_mac
   cargo test --locked -p hmz-desktop
 
   (
