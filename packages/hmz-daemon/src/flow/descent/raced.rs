@@ -157,8 +157,7 @@ fn one_in_a_group_of_its_own_leaves_none() {
 #[cfg(target_os = "linux")]
 #[test]
 fn one_whose_first_thread_has_ended_leaves_none() {
-    leaves_none(
-        "headless",
-        &["python3", "-c", &format!("{WRITES}{HEADLESS}")],
-    );
+    // Not the other way, which takes such a one to have ended on Linux, where only tests use it.
+    let runs = ["python3", "-c", &format!("{WRITES}{HEADLESS}")];
+    leaves_none_by(("listed", &HERE), "headless", &runs);
 }
