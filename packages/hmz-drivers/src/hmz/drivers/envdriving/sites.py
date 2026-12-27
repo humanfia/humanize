@@ -12,7 +12,7 @@ The same for a harness driver (:mod:`hmz.drivers.harnessdriving`), under `harnes
 instead. The manifest type determines the cache directory, so the two never share a site.
 
 What is to be fetched the author of a driver named, whoever named the driver: `uv` is told
-nothing by which the `git` it starts would sign in to whichever host asks (:func:`_told`).
+nothing by which a `git` it starts would sign in to whichever host asks (:func:`_told`).
 
 Apart from what copies packages into place, which is the daemon's, because what loads a
 driver asks only this of it.
@@ -27,6 +27,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import signal
 import subprocess
@@ -130,13 +131,13 @@ def prepared(
     named = [one for one in said.dependencies if "${" in _url(one)]
     if named:
         raise OSError(
-            f"{said.id} depends on what cannot be installed: {named[0]!r} may name no "
-            "variable of the environment"
+            f"{said.id} depends on what cannot be installed: {_plain(named[0])!r} may "
+            "name no variable of the environment"
         )
     uv = shutil.which("uv")
     if uv is None:
         raise OSError(
-            f"{said.id} depends on {', '.join(said.dependencies)}, and installing them "
+            f"{said.id} depends on {_plain(', '.join(said.dependencies))}, and installing them "
             "takes uv, which is not on PATH"
         )
     repositories = _repositories(said.dependencies)
@@ -159,7 +160,7 @@ def prepared(
                 ],
                 held.parent,
                 given_up,
-                _told(repositories),
+                _told(repositories) if any(map(_url, said.dependencies)) else None,
             )
         except subprocess.TimeoutExpired:
             raise OSError(
@@ -191,6 +192,11 @@ def _url(dependency: str) -> str:
     return Requirement(dependency).url or ""
 
 
+def _plain(said: str) -> str:
+    """What a dependency is, without what signs its URL."""
+    return re.sub(r"//[^/]+@", "//***@", said)
+
+
 def _repositories(dependencies: Sequence[str]) -> list[str]:
     """The URL of each repository that dependencies name."""
     return [url for url in map(_url, dependencies) if url.lower().startswith("git+")]
@@ -209,8 +215,10 @@ def _are_githubs(repositories: Sequence[str]) -> bool:
 
 
 def _told(repositories: Sequence[str]) -> dict[str, str]:
-    """The environment of an install: this one's, without what answers whichever host asks.
+    """The environment of an install in which a dependency is named by a URL.
 
+    It is this one's, without what answers whichever host asks. A URL that is no repository's may
+    bring in one that is. What an index has starts no `git`, and is installed in all of this one's.
     Whatever is kept for one host, as a credential helper or an ssh key has it, is there.
     One process fetches them all, so a token of GitHub's is there only if all are GitHub's.
     """
@@ -259,7 +267,10 @@ def _ends_with(parent: int) -> Callable[[], None] | None:
 
 
 def _run(
-    argv: Sequence[str], cwd: Path, given_up: Cancelled | None, env: dict[str, str]
+    argv: Sequence[str],
+    cwd: Path,
+    given_up: Cancelled | None,
+    env: dict[str, str] | None,
 ) -> subprocess.CompletedProcess[str]:
     """Runs an install to its end, or kills it and every process it started.
 
