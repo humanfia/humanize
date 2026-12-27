@@ -205,6 +205,7 @@ env:
     - GIT_CONFIG_COUNT  # how many of the next two there are; for the git that uv starts, one the daemon says itself in their place: core.askPass, empty
     # dynamic env var pattern: GIT_CONFIG_KEY_{n} # a setting of git's
     # dynamic env var pattern: GIT_CONFIG_VALUE_{n} # what it is set to
+    - GIT_CONFIG_PARAMETERS  # settings a git hands on to what it starts; as GIT_CONFIG_COUNT, never for a repository somebody else than the user named
     # dynamic env var pattern: {harness:home-var} # each harness's home variable, as its driver's profile names it
     # dynamic env var pattern: {account:variables} # the variables the ways in of each harness name, an account's `env`
   write:
