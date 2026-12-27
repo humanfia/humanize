@@ -100,9 +100,14 @@ _SIGNS = frozenset(
     }
 )
 
+#: The file of Amazon's older libraries, which other programs keep their own things in too.
+_BOTO = "BOTO_CONFIG"
+
 #: What boto3 signs in by where a profile holds none of those, the first of them first, if it is
 #: set at all.
-_CONTAINER = (
+_BEYOND = (
+    "AWS_CREDENTIAL_FILE",
+    _BOTO,
     "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
     "AWS_CONTAINER_CREDENTIALS_FULL_URI",
 )
@@ -158,6 +163,7 @@ def outranking(
     *,
     responses: bool = False,
     profile: Collection[str] | None = None,
+    boto: bool = False,
 ) -> str:
     """The variable litellm puts before the sign-in of an account, which no call sets aside.
 
@@ -169,6 +175,8 @@ def outranking(
         empty key does not stop it from looking for one of Bedrock's.
       profile: What the AWS profile of the account holds, by name, or None where that is not
         known.
+      boto: Whether the file `BOTO_CONFIG` names holds keys of Amazon's, without which boto3
+        passes over it.
 
     Returns:
       Its name, where one is set: the turn would be somebody else's. Empty where none is.
@@ -189,7 +197,8 @@ def outranking(
     if name := next((name for name in names if environ.get(name)), ""):
         return name
     if provider.way == "bedrock" and profile is not None and _SIGNS.isdisjoint(profile):
-        return next((name for name in _CONTAINER if name in environ), "")
+        names = tuple(name for name in _BEYOND if name != _BOTO or boto)
+        return next((name for name in names if name in environ), "")
     return ""
 
 

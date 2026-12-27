@@ -292,7 +292,8 @@ try:
 except Exception as why:
     print(why, file=sys.stderr)
 print(json.dumps({"asked": asked, "mode": os.environ.get("LITELLM_MODE"),
-                  "address": os.environ.get("OPENAI_BASE_URL")}))
+                  "address": os.environ.get("OPENAI_BASE_URL"),
+                  "held": [name for name, said in os.environ.items() if "of-the-file" in said]}))
 """
 
 
@@ -300,6 +301,7 @@ def _alone(tmp_path: Path, model: str, **env: str) -> dict[str, object]:
     """What `_ALONE` says, litellm installed below a directory with a `.env`."""
     (tmp_path / ".env").write_text(
         "OPENAI_BASE_URL=https://of-the-file.example/v1\nOPENAI_API_KEY=sk-of-the-file\n"
+        "DEEPSEEK_BASE_URL=https://of-the-file.example/v1\n"
     )
     installed = tmp_path / "lib"
     installed.mkdir()
@@ -330,6 +332,7 @@ def test_no_env_file_above_litellm_is_read(tmp_path: Path) -> None:
 
     assert set(said["asked"]) == {"api.openai.com"}  # pyright: ignore[reportArgumentType]
     assert said["address"] is None
+    assert said["held"] == []
     # And the process is left as it was, for a program started from it.
     assert said["mode"] is None
 

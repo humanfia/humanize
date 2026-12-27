@@ -504,6 +504,7 @@ class LiteLLMSession(SessionBase):
                 os.environ,
                 responses=_responding(module, model),
                 profile=_profiled(provider.env.get("AWS_PROFILE", "")),
+                boto=_boto_keyed(),
             ):
                 raise ValueError(  # noqa: TRY301 -- the same
                     f"{name} has litellm sign in as it names, and not as the account "
@@ -713,6 +714,17 @@ def _profiled(name: str) -> frozenset[str] | None:
         return frozenset(session.Session(profile=name).get_scoped_config())
     except Exception:  # noqa: BLE001 -- a turn under it fails on the same, and says so
         return None
+
+
+def _boto_keyed() -> bool:
+    """Whether the file `BOTO_CONFIG` names holds keys that boto3 would sign in with."""
+    if "BOTO_CONFIG" not in os.environ:
+        return False  # boto3 looks at files of the machine's own then, which no variable names
+    try:
+        held = importlib.import_module("botocore.credentials")
+        return held.BotoProvider().load() is not None
+    except Exception:  # noqa: BLE001 -- a turn that needs the file fails on the same
+        return False
 
 
 def _only(held: object) -> property:

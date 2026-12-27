@@ -187,6 +187,17 @@ _ASSUMED = """<AssumeRoleResponse><AssumeRoleResult><Credentials>
 </Credentials></AssumeRoleResult></AssumeRoleResponse>"""
 
 
+def _profile(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, said: str) -> None:
+    """Has the profile `mine` hold a region and what is said, and nothing else sign in."""
+    (tmp_path / "aws").write_text("[default]\naws_access_key_id = DEFAULTKEY\n")
+    config = tmp_path / "config"
+    config.write_text(f"[profile mine]\nregion = eu-west-1\n{said}\n")
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(config))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    # A machine of Amazon's own has a sign-in too, which no variable names.
+    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
+
+
 @pytest.fixture
 def container(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -221,13 +232,8 @@ def container(
     where = f"127.0.0.1:{server.server_port}"
 
     def named(variable: str, profile: str) -> list[str]:
-        (tmp_path / "aws").write_text("[default]\naws_access_key_id = DEFAULTKEY\n")
-        config = tmp_path / "config"
-        config.write_text(f"[profile mine]\nregion = eu-west-1\n{profile}\n")
-        monkeypatch.setenv("AWS_CONFIG_FILE", str(config))
+        _profile(monkeypatch, tmp_path, profile)
         monkeypatch.setenv("AWS_ENDPOINT_URL_STS", f"http://{where}")
-        # A machine of Amazon's own has a sign-in too, which no variable names.
-        monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
         fetcher = "botocore.utils.ContainerMetadataFetcher.IP_ADDRESS"
         monkeypatch.setattr(fetcher, where)
         said = "/mine" if variable.endswith("RELATIVE_URI") else f"http://{where}/mine"
@@ -289,6 +295,76 @@ def test_an_account_whose_profile_signs_in_goes_on_beside_a_container(
 
     (one,) = sent
     assert f"Credential={key}/" in one.headers["authorization"]
+
+
+#: What an older file with a sign-in of somebody else's holds, by the variable that names it.
+OLDER = {
+    "AWS_CREDENTIAL_FILE": f"AWSAccessKeyId=KEY-{OTHER}\nAWSSecretKey=fake\n",
+    "BOTO_CONFIG": (
+        f"[Credentials]\naws_access_key_id = KEY-{OTHER}\naws_secret_access_key = fake\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("model", [RUNTIME[0], MANTLE[0]])
+@pytest.mark.parametrize("variable", OLDER)
+def test_an_account_whose_profile_has_no_keys_is_not_signed_in_by_an_older_file(
+    monkeypatch: pytest.MonkeyPatch,
+    sent: list[httpx.Request],
+    tmp_path: Path,
+    variable: str,
+    model: str,
+) -> None:
+    """REQ-HRNDRV-041, REQ-HRNDRV-042: a variable litellm would sign in with instead."""
+    _profile(monkeypatch, tmp_path, "")
+    (tmp_path / "older").write_text(OLDER[variable])
+    monkeypatch.setenv(variable, str(tmp_path / "older"))
+
+    why = _takes(agent(monkeypatch, "bedrock", model))
+
+    assert variable in why
+    assert sent == []
+
+
+@pytest.mark.parametrize("variable", OLDER)
+def test_an_account_whose_profile_has_keys_goes_on_beside_an_older_file(
+    monkeypatch: pytest.MonkeyPatch,
+    sent: list[httpx.Request],
+    tmp_path: Path,
+    variable: str,
+) -> None:
+    """REQ-HRNDRV-041: the profile's own keys."""
+    _profile(
+        monkeypatch,
+        tmp_path,
+        "aws_access_key_id = OWNKEY\naws_secret_access_key = fake",
+    )
+    (tmp_path / "older").write_text(OLDER[variable])
+    monkeypatch.setenv(variable, str(tmp_path / "older"))
+
+    _takes(agent(monkeypatch, "bedrock", RUNTIME[0]))
+
+    (one,) = sent
+    assert "Credential=OWNKEY/" in one.headers["authorization"]
+
+
+@pytest.mark.parametrize(
+    "held", [None, "[Boto]\nproxy =\n[Credentials]\ngs_oauth2_refresh_token = fake\n"]
+)
+def test_an_older_file_without_keys_of_amazon_refuses_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, held: str | None
+) -> None:
+    """What gsutil keeps for Google is no reason to stop a turn, nor is a file not there."""
+    _profile(monkeypatch, tmp_path, "")
+    if held is not None:
+        (tmp_path / "older").write_text(held)
+    monkeypatch.setenv("BOTO_CONFIG", str(tmp_path / "older"))
+
+    why = _takes(agent(monkeypatch, "bedrock", RUNTIME[0]))
+
+    # Nothing else signs in here: it got as far as looking for that.
+    assert "Unable to locate credentials" in why
+    assert "BOTO_CONFIG" not in why
 
 
 # -------------------------------------------------------------------------------- a key's

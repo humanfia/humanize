@@ -233,20 +233,27 @@ def test_no_account_says_nothing_of_where_a_turn_goes() -> None:
         ({"role_arn", "web_identity_token_file"}, False),
     ],
 )
-def test_a_container_is_named_where_the_profile_has_no_sign_in(
+def test_what_boto3_goes_on_to_is_named_where_the_profile_has_no_sign_in(
     profile: set[str] | None, named: bool
 ) -> None:
     full = "AWS_CONTAINER_CREDENTIALS_FULL_URI"
     relative = "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"
 
-    def outranks(*names: str) -> str:
+    def outranks(*names: str, boto: bool = True) -> str:
         return litellm_params.outranking(
             _account("bedrock"),
             "bedrock/m",
             dict.fromkeys(names, ""),
             profile=profile,
+            boto=boto,
         )
 
+    older = "AWS_CREDENTIAL_FILE"
+    assert outranks(full, "BOTO_CONFIG", older) == (older if named else "")
+    assert outranks(full, "BOTO_CONFIG") == ("BOTO_CONFIG" if named else "")
+    # A file with no keys of Amazon's is passed over.
+    assert outranks(full, "BOTO_CONFIG", boto=False) == (full if named else "")
+    assert outranks("BOTO_CONFIG", boto=False) == ""
     # boto3 looks at the relative one first, and at each where it is set at all.
     assert outranks(full, relative) == (relative if named else "")
     assert outranks(full) == (full if named else "")
