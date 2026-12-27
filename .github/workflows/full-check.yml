@@ -252,22 +252,22 @@ jobs:
               tasks:
                 - runtime/macos-build
                 - runtime/macos-rust
-                - runtime/macos-desktop
-                - runtime/macos-lint
-                - hmz-flowrt
-                - hmz-sdk-python
-                - hmz-cli
-                - hmz-tui
-                - hmz-web-py
-                - hmz-coganchor-py
+                - integration/tui
                 - hmz-drivers
                 - integration/core
+                - runtime/macos-desktop
+                - runtime/macos-lint
                 - integration/daemon
-                - integration/tui
-                - integration/web
-                - integration/anchor
-                - integration/agents
+                - hmz-flowrt
+                - hmz-coganchor-py
+                - hmz-cli
                 - integration/reach
+                - integration/anchor
+                - hmz-tui
+                - integration/web
+                - hmz-sdk-python
+                - integration/agents
+                - hmz-web-py
             - id: windows-0
               os: windows-latest
               timeout: 35

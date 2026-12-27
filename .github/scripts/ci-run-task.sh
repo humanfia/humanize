@@ -3,12 +3,13 @@
 #
 # Usage:
 #   .github/scripts/ci-run-task.sh run <task>
-#   .github/scripts/ci-run-task.sh report --runtime <id> --os <os> --out <json> <task>...
+#   .github/scripts/ci-run-task.sh report --runtime <id> --os <os> --out <json> [--at-once <1-9>] <task>...
 #
 # In `run` mode, executes one atomic task and exits with its exit code.
 # In `report` mode, executes every task in order WITHOUT stopping on failure (`set +e`),
 # emits a structured JSON report at `--out`, and exits non-zero only after every task finishes
-# if at least one task failed.
+# if at least one task failed. With `--at-once` above 1 the first task runs by itself, and then so
+# many of the others at a time.
 
 set -euo pipefail
 
@@ -21,7 +22,12 @@ ASYNCAPI_VERSION="${ASYNCAPI:-6.3.1}"
 pytest_workers() {
   local cpus
   cpus="$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null || echo 2)"
-  echo $((2 * cpus))
+  # Beside other tasks, whose processes fill the machine too, no more than keep it busy.
+  if ((${CI_AT_ONCE:-1} > 1)); then
+    echo $((cpus + 1))
+  else
+    echo $((2 * cpus))
+  fi
 }
 
 # Restores stashed static musl debug binaries on Linux after any native cargo test overwrites them.
@@ -545,7 +551,7 @@ task_runtime_linux_landlock() {
 # The crates whose tests a Mac runs by themselves; `hmz-desktop` has a task of its own.
 MAC_CRATES=(coganchor hmz-connector hmz-wire hmz-daemon)
 # As above, of a Mac, whose job has no other machine: `envs` runs beside others here.
-MAC_SIDE_BY_SIDE=5
+MAC_SIDE_BY_SIDE=4
 MAC_LONGEST=(hmz-daemon/envs hmz-daemon/golden hmz-daemon/lib hmz-daemon/epic_backups
   hmz-daemon/epic_runs hmz-daemon/epic_admitted hmz-daemon/chats hmz-daemon/desk
   hmz-connector/leaving)
@@ -757,6 +763,7 @@ cmd_report() {
       tells_task "$at" "$rc" "$(($(date +%s) - started))"
     done
   else
+    export CI_AT_ONCE="$at_once"
     # The first is what the others need: nothing runs beside it.
     takes_tasks 0
     tells_ended
@@ -853,7 +860,7 @@ runs_task() (
   set -euo pipefail
   # The runner is one machine, and the job's own limit keeps nothing of what had run by then.
   if [[ "$(uname -s)" == Darwin && "$1" != __test/* ]]; then
-    limited "$([[ "$1" == runtime/* ]] && echo 2400 || echo 900)" "$0" run "$1"
+    limited 1800 "$0" run "$1"
   else
     watched_task "$1"
   fi
