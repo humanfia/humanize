@@ -28,6 +28,7 @@ from tests.support.doubles_tui import (
     OWN,
     SIZE,
     WRITES,
+    busy_as_it_opens,
     claude_logged,
     on,
     opened,
@@ -123,6 +124,23 @@ async def test_a_run_ended_is_listed_with_its_task_and_what_it_came_to(
         # Apart: an agent's name long enough wraps the row between the two, or within this.
         await wrapped(pilot, "1 session")
         assert listed(app) == [one.name for one in epics(workspace)]
+
+
+async def test_enter_opens_an_epic_read_before_the_interface_took_up_the_focus(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """And does not press the button an empty list has the focus on."""
+    with Epic(OWN, "elsewhere", workspace) as epic:
+        name = epic.path.name
+    busy_as_it_opens(monkeypatch, Epics, "epics")
+    async with Humanize().run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        await typed(pilot, "/epics")
+        await on(pilot, Epics)
+
+        await opens(pilot, name)
+
+        await on(pilot, Does)
 
 
 async def test_a_run_another_process_holds_is_listed_as_still_going(
@@ -365,7 +383,7 @@ async def test_an_epic_read_finishing_as_exomyth_is_left_draws_nothing(
 
     def held(daemon: str, name: str) -> object:
         reading.set()
-        release.wait(timeout=60)
+        release.wait()
         try:
             return laid_out(daemon, name)
         finally:

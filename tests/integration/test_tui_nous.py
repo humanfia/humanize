@@ -16,12 +16,14 @@ from hmz.tui.settings import Adjusts
 from tests.support.doubles_tui import (
     PATIENCE,
     SIZE,
+    busy_as_it_opens,
     leaves,
     on,
     onto,
     opened,
     opens,
     picks,
+    rows,
     shows,
     stand_in,
     typed,
@@ -112,6 +114,25 @@ async def test_every_nous_is_listed_with_its_envelope_and_its_graphs(
             "Concrete · 1 more go",
             "then smart",
         )
+
+
+async def test_enter_opens_a_nous_read_before_the_interface_took_up_the_focus(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """And not the form of a new one, off the button an empty list has the focus on."""
+    virtual_and_one_naming_it()
+    busy_as_it_opens(monkeypatch, Adjusts, "nous")
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await into_nous(pilot)
+
+        await opens(pilot, "smart")
+
+        await on(pilot, NousForm)
+        assert "choose" not in rows(app)
+        await opens(pilot, "graph")
+        await on(pilot, GraphForm)
+        assert rows(app) == ["start", "node:n1", "add"]
 
 
 async def test_a_concrete_nous_is_added_with_tries_and_a_then_chain(

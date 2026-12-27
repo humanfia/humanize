@@ -1000,7 +1000,7 @@ async def test_a_chat_cleared_as_it_is_gone_back_to_gives_way_to_a_new_one(
     def holds() -> None:
         if holding.is_set():
             begun.set()
-            assert goes.wait(60)
+            goes.wait()
 
     def reached(app: Humanize, slot: str, *there: Any) -> object:
         if at == "reached" and not begun.is_set():
@@ -1016,10 +1016,12 @@ async def test_a_chat_cleared_as_it_is_gone_back_to_gives_way_to_a_new_one(
     monkeypatch.setattr(interface_chats, "_rpc", asked)
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
-        await picked_as_it_folds(pilot, workspace, folding, holding)
-        await until(pilot, begun.is_set, "the chat to be gone back to")
-        await typed(pilot, "/clear")
-        goes.set()
+        try:
+            await picked_as_it_folds(pilot, workspace, folding, holding)
+            await until(pilot, begun.is_set, "the chat to be gone back to")
+            await typed(pilot, "/clear")
+        finally:
+            goes.set()
         # Whatever was asked of the hosts before the line is typed has been, and drawn.
         settled = threading.Event()
         app._requests.put(settled.set)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
