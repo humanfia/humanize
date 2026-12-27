@@ -709,6 +709,38 @@ impl Drop for Group {
     }
 }
 
+/// An awk that takes no comparison printed as it stands, as a Mac's does not: only in parentheses.
+const OF_A_MAC: &str = "\
+for one do
+  case $one in -*) continue ;; esac
+  if printf '%s\n' \"$one\" | grep -Eq 'print [^(\";}]*(==|!=|<=|>=|~)'; then
+    echo 'awk: syntax error' >&2; exit 2
+  fi
+done
+exec '$0' \"$@\"";
+
+/// A snapshot is taken and gone back to on a machine whose awk is a Mac's.
+#[tokio::test]
+async fn an_awk_of_a_mac_reads_every_program() {
+    let afar = Afar::new().await;
+    let tree = &afar.tree;
+    tree.puts("a", "one\n");
+    tree.puts(".hmz/told", "one\n");
+    tree.git(&["add", "-f", "."]);
+    tree.commits();
+    afar.has("awk", OF_A_MAC);
+    tree.puts("a", "two\n");
+    tree.puts("b", "two\n");
+    let kept = afar.env.snapshot(Some("kept")).await.unwrap();
+    tree.puts("a", "three\n");
+    tree.puts("c", "three\n");
+    afar.env.rewind(&kept, false).await.unwrap();
+    assert_eq!(tree.reads("a").as_deref(), Some("two\n"));
+    assert_eq!(tree.reads("b").as_deref(), Some("two\n"));
+    assert_eq!(tree.reads("c"), None);
+    afar.env.close().await;
+}
+
 /// Ended by a signal at the start of any program it runs, one it hears of or one it does not, a
 /// rewind asked for again does it all, and spares what the first was to: the rules put back by then
 /// may not.
