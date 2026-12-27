@@ -1,8 +1,9 @@
 # What a discard of the paths after `//` meets, each name ended by a NUL and each list by `//`, which
 # is said only of one git gave whole: of the names before `//`, those that are no directory; of the
 # entries of the index, the files where a directory is now, each after a `d`, those git is told to
-# take for unchanged, each after an `h`, and the repositories, each after an `s`; what is changed, as
-# `git status --porcelain` says it; what is ignored; and what is new. Nothing is changed here.
+# take for unchanged, each after an `h`, and the repositories, each after an `s`, or an `a` too where
+# it is told so of one that is there; what is changed, as `git status --porcelain` says it; what is
+# ignored; and what is new. Nothing is changed here.
 #
 # Git removes a file it cannot put back, so whether a partial clone is without any is looked at
 # first.
@@ -32,9 +33,14 @@ entries='
   for one do
     [ "$one" != // ] || { printf "//\0"; continue; }
     said=$one one=${one#*"$tab"}
-    case $said in ("h "*) printf "h\0%s\0" "$one" ;; esac
-    case $said in (?" 160000"*) printf "s\0%s\0" "$one"; continue ;; esac
-    [ ! -d "./$one" ] || [ -L "./$one" ] || printf "d\0%s\0" "$one"
+    is_there=
+    [ ! -d "./$one" ] || [ -L "./$one" ] || is_there=d
+    case $said in (?" 160000"*) printf "s\0%s\0" "$one"; is_there=${is_there:+a} ;; esac
+    case $is_there$said in
+      ("ah "*) printf "a\0%s\0" "$one" ;;
+      ("h "* | "dh "*) printf "h\0%s\0" "$one" ;;
+    esac
+    [ "$is_there" != d ] || printf "d\0%s\0" "$one"
   done'
 if command -v xargs >/dev/null 2>&1; then
   { g ls-files -v -s -z -- "$@" && printf '//\0'; } | xargs -0 sh -c 'cd "$0" && tab=$(printf "\t") || exit

@@ -14,18 +14,16 @@ use super::git::{failed, paths, printed};
 use super::{Answered, Desk, Env};
 use crate::seam::Failure;
 use named::{Named, as_said, ways};
+use others::{Submodules, around};
 
 mod named;
+mod others;
 
 const LOOKS: &str = concat!(include_str!("changes.sh"), include_str!("looks.sh"));
 const CHANGES: &str = concat!(
     include_str!("changes.sh"),
     "changes \"$@\" && printf '//\\0'"
 );
-/// What is changed as the panel shows it, with what is only within a repository tracked as one: git
-/// says nothing of what is new in one unless it is asked for what is new here too.
-const SHOWN: &str = "g status --porcelain -z --no-renames --untracked-files=normal -- \"$@\" && \
-                     printf '//\\0'";
 const WITHIN: &str = include_str!("within.sh");
 /// Says what it removes, by which it is known whether it did anything.
 const CLEANS: &str = "g clean -f -d -- \"$@\"";
@@ -145,7 +143,9 @@ async fn discards(env: &Env, top: &str, named: &Named, did: &mut bool) -> Result
         .collect();
     // What was named by a name that is not its own is not found by it.
     let found: BTreeSet<&str> = back.iter().chain(&new).flat_map(|one| ways(one)).collect();
-    sayable(named.all().filter(|one| !found.contains(one)))?;
+    let unknown = named.all().filter(|one| !found.contains(one));
+    let unknown: Vec<&str> = unknown.collect();
+    sayable(unknown.iter().copied())?;
     let rules_change = back
         .iter()
         .any(|one| one.rsplit('/').next() == Some(".gitignore"));
@@ -164,6 +164,8 @@ async fn discards(env: &Env, top: &str, named: &Named, did: &mut bool) -> Result
     if !stand.is_empty() {
         looks_within(env, top, named, &stand, rules_change).await?;
     }
+    let submodules = Submodules::new(env, top, &paths, &entries).await?;
+    let mut left = around(env, top, named, &unknown).await?;
     let covers: BTreeSet<&str> = back.iter().flat_map(|one| named.of(one)).collect();
     let covers: Vec<&str> = covers.into_iter().map(as_said).collect();
     if !covers.is_empty()
@@ -172,38 +174,18 @@ async fn discards(env: &Env, top: &str, named: &Named, did: &mut bool) -> Result
         *did = stands_otherwise(env, top, &paths, &changed).await;
         return Err(why);
     }
-    let within: BTreeSet<&str> = of_kind(&entries, "s").collect();
-    *did = back.iter().any(|one| !within.contains(one));
-    let mut left = still_changed(env, top, &paths, &within).await?;
-    *did |= back
-        .iter()
-        .any(|one| within.contains(one) && !left.iter().any(|it| it == one));
+    *did = back.iter().any(|one| !submodules.has(one));
+    let changed = submodules.changed(env, top, &paths).await?;
+    *did |= back.iter().any(|one| !changed.contains(*one));
+    left.extend(submodules.left(env, top, (named, &paths), &changed).await?);
     left.extend(cleans(env, top, &paths, &new.into_iter().collect(), did).await?);
     if left.is_empty() {
         return Ok(());
     }
     Err(failed(format!(
         "left as it is, being a repository of its own: {}",
-        left.join(", ")
+        left.into_iter().collect::<Vec<_>>().join(", ")
     )))
-}
-
-/// The repositories tracked as one that the panel goes on showing as changed: git puts back just the
-/// directory of one that is gone.
-async fn still_changed(
-    env: &Env,
-    top: &str,
-    paths: &[&str],
-    within: &BTreeSet<&str>,
-) -> Result<Vec<String>, Failure> {
-    if within.is_empty() {
-        return Ok(Vec::new());
-    }
-    let said = env.gits(top, SHOWN, paths).await?;
-    let [now] = lists(&said)?;
-    let left = in_the_worktree(&now).map(path_of);
-    let left = left.filter(|one| within.contains(one));
-    Ok(left.map(str::to_owned).collect())
 }
 
 /// Removes what is new now and was before, and says which of it are repositories, which stay.

@@ -229,13 +229,31 @@ class Repository:
             these = topmost(paths)
         if these and self.git("clean", "-fdq", "--", *these, check=False).returncode:
             return False
-        # It says so of a repository that it lets be, a tracked one too that is shown as changed.
-        index = self.index()
-        return not any(one.endswith("/") for one in now & new) and not any(
-            entry.startswith("160000")
-            for one in self.shown(paths, new="normal")
-            for entry in index.get(one, ())
+        # It says so of a repository that it lets be: a new one, a tracked one that is shown as
+        # changed, and one that something is named in.
+        return not (
+            any(one.endswith("/") for one in now & new)
+            or any(self.tracks(one) for one in self.shown(paths, new="normal"))
+            or any(self.is_within(one, paths) for one in paths)
         )
+
+    def tracks(self, path: str) -> bool:
+        """Whether this is tracked as a repository of its own."""
+        said = self.git("ls-files", "-s", "-z", "--", path).stdout.decode()
+        return any(
+            one.startswith("160000") and one.endswith(f"\t{path}")
+            for one in said.split("\0")
+        )
+
+    def is_within(self, path: str, named: Names) -> bool:
+        """Whether a path is in another repository, which is in nothing that is named."""
+        for above in map(str, list(Path(path).parents)[:-1]):
+            if beneath(above, named):
+                continue
+            new = self.git("ls-files", "-o", "-z", "--", above).stdout.decode()
+            if self.tracks(above) or f"{above}/" in new.split("\0"):
+                return True
+        return False
 
     def new(self, paths: Names) -> set[str]:
         """What is new there, and of the repositories the directories, with a slash."""

@@ -1207,20 +1207,13 @@ async fn a_discard_that_did_nothing_is_not_told() {
 #[tokio::test]
 async fn a_discard_leaves_a_submodule_to_itself_and_says_so() {
     let root = tempfile::tempdir().unwrap();
-    let theirs = root.path().join("theirs");
-    committed(&theirs, &[("file", "first\n")]);
-    let from = theirs.to_str().unwrap();
     for (n, (has_xargs, recurses)) in [(true, "false"), (true, "true"), (false, "true")]
         .into_iter()
         .enumerate()
     {
         let work = root.path().join(n.to_string());
-        committed(&work, &[("d/x", "kept\n")]);
-        for name in ["d/added", "d/edited", "d/moved", "d/gone", "d/same"] {
-            let adds = ["-c", "protocol.file.allow=always", "submodule", "add", "-q"];
-            git(&work, &[&adds[..], &["--", from, name]].concat());
-        }
-        git(&work, &["commit", "-qm", "with them"]);
+        let names = ["d/added", "d/edited", "d/moved", "d/gone", "d/same"];
+        with_submodules(root.path(), &work, &names);
         git(&work, &["config", "submodule.recurse", recurses]);
         let tools = TOOLS.iter().copied();
         let tools: Vec<&str> = tools.filter(|one| has_xargs || *one != "xargs").collect();
@@ -1271,6 +1264,155 @@ async fn a_discard_leaves_a_submodule_to_itself_and_says_so() {
             .asks("env.git.discard", json!({"paths": ["d/same"]}))
             .await;
     }
+}
+
+/// A repository with a file and, tracked as repositories of their own, these.
+fn with_submodules(root: &std::path::Path, work: &std::path::Path, names: &[&str]) {
+    let theirs = root.join("theirs");
+    if !theirs.exists() {
+        committed(&theirs, &[("file", "first\n")]);
+    }
+    committed(work, &[("d/x", "kept\n")]);
+    for name in names {
+        let adds = ["-c", "protocol.file.allow=always", "submodule", "add", "-q"];
+        git(
+            work,
+            &[&adds[..], &["--", theirs.to_str().unwrap(), name]].concat(),
+        );
+    }
+    git(work, &["commit", "-qm", "with them"]);
+}
+
+/// Where git cannot read a submodule, a discard of the directory it is in does nothing at all.
+#[tokio::test]
+async fn a_discard_beside_a_submodule_git_cannot_read_does_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    with_submodules(root.path(), &work, &["d/sub"]);
+    put(&work, "d/sub/.git", "gitdir: /nowhere\n");
+    put(&work, "d/x", "lost\n");
+    put(&work, "d/new", "mine\n");
+    let holds = |name: &str| std::fs::read_to_string(work.join(name)).unwrap();
+    let (_doing, client) = going(Machine::at(&work)).await;
+    let no = client
+        .refused("env.git.discard", json!({"paths": ["d"]}))
+        .await;
+    assert!(no.contains("/nowhere"), "{no}");
+    assert_eq!(
+        (holds("d/x"), holds("d/new")),
+        ("lost\n".into(), "mine\n".into())
+    );
+    client.refused("env.git.status", json!({})).await;
+    assert!(!client.heard().iter().any(|one| one["what"] == "discarded"));
+    // It is in nobody's way where it is not in what is named.
+    let paths = json!({"paths": ["d/x", "d/new"]});
+    client.asks("env.git.discard", paths).await;
+    assert_eq!(holds("d/x"), "kept\n");
+    assert!(!work.join("d/new").exists());
+}
+
+/// A submodule that git is told to say nothing of is not answered for as if it had been discarded
+/// where it is named itself; and a directory it is in is discarded without it, as git shows it.
+#[tokio::test]
+async fn a_discard_says_that_it_leaves_a_submodule_git_is_told_to_ignore() {
+    let root = tempfile::tempdir().unwrap();
+    for has_xargs in [true, false] {
+        let work = root.path().join(format!("work{has_xargs}"));
+        with_submodules(
+            root.path(),
+            &work,
+            &["d/ignored", "d/edited", "d/assumed", "d/gone"],
+        );
+        let second = ["commit", "-q", "--allow-empty", "-m", "second"];
+        git(&work.join("d/ignored"), &second);
+        git(&work.join("d/assumed"), &second);
+        put(&work, "d/edited/file", "theirs\n");
+        git(&work, &["config", "submodule.d/ignored.ignore", "all"]);
+        git(&work, &["config", "submodule.d/edited.ignore", "dirty"]);
+        for name in ["d/assumed", "d/gone"] {
+            git(&work, &["update-index", "--assume-unchanged", name]);
+        }
+        let tools = TOOLS.iter().copied();
+        let tools: Vec<&str> = tools.filter(|one| has_xargs || *one != "xargs").collect();
+        let machine = bare(
+            &work,
+            &root.path().join(format!("tools{has_xargs}")),
+            &tools,
+        );
+        let (_doing, client) = going(machine).await;
+        for name in ["d/ignored", "d/edited", "d/assumed"] {
+            let no = client
+                .refused("env.git.discard", json!({"paths": [name]}))
+                .await;
+            assert!(no.ends_with(&format!("of its own: {name}")), "{no}");
+        }
+        client.asks("env.git.status", json!({})).await;
+        assert!(!client.heard().iter().any(|one| one["what"] == "discarded"));
+
+        put(&work, "d/x", "lost\n");
+        client
+            .asks("env.git.discard", json!({"paths": ["d"]}))
+            .await;
+        assert_eq!(std::fs::read_to_string(work.join("d/x")).unwrap(), "kept\n");
+        // The directory of one that is gone is put back.
+        std::fs::remove_dir_all(work.join("d/gone")).unwrap();
+        client
+            .asks("env.git.discard", json!({"paths": ["d/gone"]}))
+            .await;
+        assert!(work.join("d/gone").is_dir());
+    }
+}
+
+/// What is within another repository, tracked as one or not, stays, and a discard that names it is
+/// refused by the name of that repository once the rest is done.
+#[tokio::test]
+async fn a_discard_answers_for_nothing_within_another_repository() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    with_submodules(root.path(), &work, &["d/sub", "d/empty"]);
+    git(&work, &["submodule", "--quiet", "deinit", "-f", "d/empty"]);
+    committed(&work.join("d/nest"), &[("deep/file", "theirs\n")]);
+    // No repository, whatever its name says.
+    std::fs::create_dir_all(work.join("d/none/.git")).unwrap();
+    for name in ["d/sub/file", "d/sub/new", "d/empty/new", "d/nest/deep/file"] {
+        put(&work, name, "theirs too\n");
+    }
+    let (_doing, client) = going(Machine::at(&work)).await;
+    let within = [
+        ("d/sub/file", "d/sub"),
+        ("d/sub/new", "d/sub"),
+        ("d/empty/new", "d/empty"),
+        ("d/nest/deep/file", "d/nest"),
+    ];
+    for (name, of) in within {
+        let no = client
+            .refused("env.git.discard", json!({"paths": [name]}))
+            .await;
+        assert!(no.ends_with(&format!("of its own: {of}")), "{no}");
+    }
+    client.asks("env.git.status", json!({})).await;
+    assert!(!client.heard().iter().any(|one| one["what"] == "discarded"));
+
+    put(&work, "d/x", "lost\n");
+    let no = client
+        .refused(
+            "env.git.discard",
+            json!({"paths": ["d/x", "d/sub/file", "d/sub/new"]}),
+        )
+        .await;
+    assert!(no.ends_with("of its own: d/sub"), "{no}");
+    assert_eq!(std::fs::read_to_string(work.join("d/x")).unwrap(), "kept\n");
+    for (name, _) in within {
+        let held = std::fs::read_to_string(work.join(name)).unwrap();
+        assert_eq!(held, "theirs too\n", "{name}");
+    }
+    put(&work, "d/none/file", "mine\n");
+    for path in ["d/none/file", "d/none/gone", "d/x"] {
+        client
+            .asks("env.git.discard", json!({"paths": [path]}))
+            .await;
+    }
+    assert!(!work.join("d/none/file").exists());
 }
 
 /// A name that is no UTF-8 cannot be said to its machine: a discard that would have to is refused by
