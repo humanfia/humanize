@@ -46,6 +46,10 @@ _DESKTOP_WAS = "ai.humanfia.humanize"
 _DESKTOP_NOW = "ai.humanfia.hmz"
 
 
+class SettingsHeldError(OSError):
+    """Another program has held the settings for longer than a writer of them waits."""
+
+
 class Phase(StrEnum):
     """The migration's durable checkpoints."""
 
@@ -128,7 +132,7 @@ _REASON_TEXT = {
     Reason.COPY_FAILED: "copy could not be verified",
     Reason.SOURCE_CHANGED: "source changed since it was verified",
     Reason.PARTLY_REMOVED: "original partly removed. Delete the remainder by hand",
-    Reason.COPY_MISSING: "its verified copy is not there any more",
+    Reason.COPY_MISSING: "its verified copy is not all there any more, or cannot be read",
     Reason.CLEANUP_FAILED: "source could not be removed",
 }
 
@@ -619,10 +623,16 @@ def _publish_settings(stage: Path, into: Path, inode: int | None) -> None:
 
     One that read "no file" before renames its own over what is there by then. The lock of the
     migration is always the first of the two: no writer of the settings takes that one.
+
+    Raises:
+      SettingsHeldError: Where one goes on holding it, which may be about to do that yet: the
+        original could be deleted by then, and what was converted would be nowhere.
     """
     from hmz.cli._internal.settings import locked
 
-    with locked(into):
+    with locked(into) as alone:
+        if not alone:
+            raise SettingsHeldError(f"another program is still writing {str(into)!r}")
         _publish_one(stage, into, inode)
 
 
@@ -670,6 +680,8 @@ def _publish(at: Path, record: Record, say: Callable[[str], None]) -> None:
                 _publish_settings(stage, into, one.inode)
             else:
                 _publish_one(stage, into, one.inode)
+        except SettingsHeldError:
+            raise
         except FileExistsError:
             _skip(one, Reason.EXISTS)
             say(f"Keeping {str(one.source)!r}. {str(into)!r} already exists.")
@@ -694,10 +706,11 @@ def _prune(one: Item) -> None:
         parent = parent.parent
 
 
-def _is_copied(one: Item) -> bool:
+def _is_copied(one: Item, told: list[str]) -> bool:
     """Whether what was copied is still at its destination.
 
-    It may have changed since. Settings of which nothing is left there are another file's.
+    It may have changed since. Settings of which nothing is left there are another file's, and
+    those that lack more than the user was told of (`told`) were changed while they were asked.
     """
     if one.target is None:
         return True
@@ -705,7 +718,10 @@ def _is_copied(one: Item) -> bool:
         one.source.resolve()
     ):
         return False
-    return one.action is not Action.SETTINGS or _lost(one) is not None
+    if one.action is not Action.SETTINGS:
+        return True
+    lost = _lost(one)
+    return lost is not None and set(lost) <= {*told}
 
 
 def _lost(one: Item) -> list[str] | None:
@@ -741,19 +757,40 @@ def _lost(one: Item) -> list[str] | None:
 
 
 def _paths(settings: dict[str, Any]) -> Iterator[tuple[str, ...]]:
-    """Each setting by the keys to it. A table that holds nothing is none."""
+    """Each setting by the keys to it, one of a list of tables by its name.
+
+    A table that holds nothing is none.
+    """
     for key, value in settings.items():
         if isinstance(value, dict):
             for path in _paths(cast("dict[str, Any]", value)):
                 yield key, *path
+        elif names := _names(value):
+            for name in names:
+                yield key, name
         else:
             yield (key,)
+
+
+def _names(value: object) -> list[str]:
+    """The names of a list of tables that have one each, as the saved daemons are kept."""
+    if not isinstance(value, list):
+        return []
+    entries = cast("list[object]", value)
+    names = [
+        cast("dict[str, object]", one).get("name")
+        for one in entries
+        if isinstance(one, dict)
+    ]
+    said = [name for name in names if isinstance(name, str)]
+    return said if len(said) == len(entries) else []
 
 
 def _cleanup(
     at: Path, record: Record, ask: Callable[[str], bool], say: Callable[[str], None]
 ) -> None:
     pending: list[Item] = []
+    told: dict[Path, list[str]] = {}
     for one in record.items:
         if (
             one.cleanup is Cleanup.REMOVED
@@ -770,6 +807,7 @@ def _cleanup(
         _show(pending, say)
         for one in pending:
             if one.action is Action.SETTINGS and (lost := _lost(one)):
+                told[one.source] = lost
                 say(
                     f"{str(one.target)!r} no longer has some of these settings, which "
                     f"cleanup deletes for good: {', '.join(lost)}."
@@ -798,7 +836,7 @@ def _cleanup(
         try:
             if one.reason in service and one.source not in earlier_units:
                 _skip(one, Reason.CURRENT_SERVICE)
-            elif not _is_copied(one):
+            elif not _is_copied(one, told.get(one.source, [])):
                 _skip(one, Reason.COPY_MISSING)
             elif remove(one.source, one.fingerprint, before_delete=removing):
                 one.cleanup = Cleanup.REMOVED
