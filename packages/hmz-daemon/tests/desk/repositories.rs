@@ -1297,7 +1297,8 @@ async fn a_discard_beside_a_submodule_git_cannot_read_does_nothing() {
     let no = client
         .refused("env.git.discard", json!({"paths": ["d"]}))
         .await;
-    assert!(no.contains("/nowhere"), "{no}");
+    // By which name it is said, and how, is each git's own.
+    assert!(no.contains("fatal: ") && no.contains("repository"), "{no}");
     assert_eq!(
         (holds("d/x"), holds("d/new")),
         ("lost\n".into(), "mine\n".into())
