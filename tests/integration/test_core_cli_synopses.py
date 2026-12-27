@@ -58,6 +58,11 @@ BESIDE: dict[tuple[str, ...], set[str]] = {
 UNSAID: dict[tuple[str, ...], set[str]] = {
     # Its help is that of the line the SDK reads, which writes nothing in colour.
     ("run",): {"--no-color"},
+    # The help is that of `hmz-connector`, and `hmz` takes these off the line before it.
+    **{
+        one: {"--no-color", "-q", "--quiet", "-v", "--verbose"}
+        for one in sorted(PASSED_ON)
+    },
 }
 
 #: The commands whose line is read with a word fewer than their synopsis names: two say
