@@ -90,10 +90,12 @@ test('of an epic going, only what its clock says is drawn anew', async (t) => {
     list().dispatchEvent(new Event('pointerdown'))
     tell({ type: 'opened', seq: 3, run: 1, key: 'a/2', agent: 'a', role: 'worker' })
     await second()
+    tell({ type: 'opened', seq: 4, run: 1, key: 'a/3', agent: 'a', role: 'worker' })
+    await second()
     assert.ok(agent() === was)
     dispatchEvent(new Event('pointerup'))
     await until(() => agent() !== was)
-    assert.ok(list().textContent.includes('2'))
+    assert.ok(list().textContent.includes('a/3'), list().textContent)
   })
 })
 
