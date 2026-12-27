@@ -167,6 +167,10 @@ network:
     - "git+https://{settings:backup}"  # each backup target
     - "git+ssh://{settings:backup}"  # the same, where its url is an ssh one
     - "https://{git:lfs}"  # by git-lfs, for a backup
+    # {git:mirror} where the user's own git configuration sends a repository named below on to
+    - "http://{git:mirror}"  # by git: never where a server sends it on to
+    - "git://{git:mirror}"
+    # dynamic outbound pattern: {git:helper}::{git:mirror} # by a remote helper of git's the user installed
   listen:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/ai-*.sock

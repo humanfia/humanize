@@ -1180,6 +1180,29 @@ WHEN a flow snapshots an environment in a git repository, the daemon SHALL recor
 - **WHEN** a flow calls `env.snapshot` in `a`
 - **THEN** the commit of the snapshot has no file of that name
 
+### Requirement: REQ-DAEMON-058 A mirror of the user's own
+
+WHERE the user's own git configuration has `git` ask another URL instead of that of a flowverse, a flow, a driver or a skill, the daemon SHALL fetch it from there, whatever the scheme of that URL. REQ-DAEMON-047 is of the URL it is named by.
+
+#### Scenario: A mirror over plain http
+- **GIVEN** a user whose git configuration has `url.http://mirror.example/.insteadOf` set to `https://github.com/`
+- **WHEN** a client calls `flowverses.add` with `git+https://github.com/me/flows`
+- **THEN** it is fetched from `mirror.example` and added
+
+#### Scenario: A skill behind the mirror
+- **GIVEN** the same user, and a flow with a role that names the skill `https://github.com/me/skills#one`
+- **WHEN** a client installs that flow
+- **THEN** it is installed with that skill, fetched from `mirror.example`
+
+### Requirement: REQ-DAEMON-059 No plain http by a redirect
+
+IF a server that `git` asks over `https` sends it on to another scheme, THEN the daemon SHALL fetch nothing from there, whatever the user's git configuration allows.
+
+#### Scenario: A server that sends git on to plain http
+- **GIVEN** a server that answers `https://example.com/flows` with a redirect to `http://example.com/flows`
+- **WHEN** a client calls `flowverses.add` with `git+https://example.com/flows`
+- **THEN** the daemon answers `400`, and nothing is asked of `example.com` over `http`
+
 ## Invariants
 
 ### Invariant: INV-DAEMON-001 Default-deny outbound effects
