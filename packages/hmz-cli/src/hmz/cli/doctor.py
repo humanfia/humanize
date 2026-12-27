@@ -105,12 +105,13 @@ def _check_storage() -> Check:
     """Which of the directories Humanize keeps its files in can be used, and which are not there."""
     from hmz.cli._internal import places
 
-    # Neither the cache directory nor what the first three would be made in: `effects.yaml`
-    # does not let this command look at them.
+    # Not what the first four would be made in, nor anything in the cache directory:
+    # `effects.yaml` does not let this command look at them.
     kept = {
         "config": places.config(),
         "data": places.data(),
         "state": places.state(),
+        "cache": places.cache(),
         "machine": places.machine_path(),
     }
     failed: list[str] = []
@@ -151,7 +152,6 @@ def _check_storage() -> Check:
         said.append(f"{', '.join(usable)} {noun} can be used")
     if absent:
         said.append(f"not there yet: {', '.join(absent)}")
-    said.append("cache not looked at")
     if open_to_others:
         said.insert(0, f"other users may write in the {', the '.join(open_to_others)}")
     if failed:

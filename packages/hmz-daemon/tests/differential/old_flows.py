@@ -15,7 +15,9 @@ rest. `show` writes out the source of one.
 A flow is run by `hmz run` of the side it is on, in a home of its own, with a stand-in for its
 agents. What is compared: the exit status, what `hmz run` wrote, the epic's record and journal,
 what each agent was told, and every file left. Where a run differs it is played again on both
-sides, and is a difference only where neither side ever does what the other did.
+sides, and is a difference only where neither side ever does what the other did. A budget that
+runs out on a busy machine ends a flow at a moment of no place, which looks like one:
+`--duration` gives them more seconds.
 
 Exit status: 0 where nothing differs, 1 where something does.
 """
@@ -37,6 +39,7 @@ from typing import TYPE_CHECKING, Any
 sys.path.insert(0, str(Path(__file__).parent))
 
 from olden import comparing, corpus, drawn, playing
+from olden.written import DURATION
 from sides import SIDES, UMASK
 
 if TYPE_CHECKING:
@@ -191,6 +194,12 @@ def main() -> int:
     parser.add_argument("--right", choices=SIDES, default="rust")
     parser.add_argument("--shard", default="1/1", help="the which of how many")
     parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument(
+        "--duration",
+        type=int,
+        default=DURATION,
+        help="the seconds the budget of each flow gives it, more where the machine is busy",
+    )
     parser.add_argument("--out", type=Path, help="where each result is written")
     asked = parser.parse_args()
     os.umask(UMASK)
@@ -203,6 +212,7 @@ def main() -> int:
         return 0
     nth, of = map(int, asked.shard.split("/"))
     flows = chosen(asked.what, asked.names)[nth - 1 :: of]
+    flows = [one.lasting(asked.duration) for one in flows]
     print(f"{len(flows)} flows", flush=True)
     began = time.monotonic()
     counts: collections.Counter[str] = collections.Counter()

@@ -394,6 +394,10 @@ class GPUEnvPoolMixin(Protocol):
 class CPUEnvMixin(Protocol):
     """Declares how many CPUs an environment must have for the role.
 
+    On an environment a flow is handed, `cpu_count`, `memory`, `gpu_count` and `gpu_memory` are
+    what its machine has, whether its role declares them or not: 1 CPU, and 0 of the others,
+    where that is not known.
+
     Attributes:
       cpu_count: The fewest logical CPUs the machine may have.
     """

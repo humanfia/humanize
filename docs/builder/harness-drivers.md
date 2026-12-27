@@ -255,7 +255,9 @@ says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
   a workspace, a chat or a command asks something of the driver, speaks JSON-RPC 2.0 with it
   over its standard input and output, and ends it with whatever asked. An agent's sessions are
   threads of that process. A process that dies fails the turns it had under way, and the next
-  call starts another. Its top-level module is imported from its own directory, and that directory and the site its
+  call starts another. One whose standard input ended has 20 seconds to end what it runs and go,
+  or 5 where it is the daemon that stops, and is then killed with its process group; a program it
+  started in a session of its own is not. Its top-level module is imported from its own directory, and that directory and the site its
   `dependencies` are installed into (with `uv pip install --target`, under
   `~/.cache/hmz/harnessdrivers/<id>/`) go last on the module path, after hmz's own: nothing a
   driver ships hides a module hmz imports. hmz's own drivers, modules of hmz named whole, put

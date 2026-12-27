@@ -253,8 +253,12 @@ impl Drop for Driving {
 }
 
 impl Driving {
-    /// Starts the process of a driver, and says hello to it.
-    pub async fn start(plugin: &DiscoveredPlugin, owner: &Owner) -> Result<Self, Failure> {
+    /// Starts the process of a driver, and says hello to it once `follows` has taken it.
+    pub async fn start(
+        plugin: &DiscoveredPlugin,
+        owner: &Owner,
+        follows: impl FnOnce(Arc<Process>) -> Result<(), Failure>,
+    ) -> Result<Self, Failure> {
         let blobs = Arc::new(Blobs::new(KEPT));
         let routes = Arc::<Routes>::default();
         let owning = Owning {
@@ -275,6 +279,7 @@ impl Driving {
             routes,
             greeted: AtomicBool::new(false),
         };
+        follows(driving.process.clone())?;
         let plugin = serde_json::from_value(Process::plugin(plugin));
         let hello = DriverHelloParams {
             protocol: Protocol::One,
@@ -296,11 +301,6 @@ impl Driving {
 
     pub fn is_closed(&self) -> bool {
         self.process.peer.is_closed()
-    }
-
-    /// Its process, for whoever is to see it end though nobody uses it any more.
-    pub fn process(&self) -> Arc<Process> {
-        self.process.clone()
     }
 
     pub async fn close(&self) {

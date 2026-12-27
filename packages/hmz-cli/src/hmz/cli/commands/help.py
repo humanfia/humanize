@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 __all__ = ["COMMANDS", "GROUPS", "REST", "USAGE", "grouped", "reading", "top"]
 
 #: The line `hmz` itself takes.
-USAGE: Final = ("hmz [OPTIONS] [COMMAND] [ARGS...]", "hmz --version")
+USAGE: Final = ("hmz [OPTIONS] [COMMAND] [ARGS...]", "hmz -V | --version")
 
 #: What the commands are about, and which are about it, in the order they are listed. This is
 #: the one place a command is put in a group; one named in none is listed under `REST`, so

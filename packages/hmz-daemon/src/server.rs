@@ -31,7 +31,8 @@ use crate::store::secrets;
 pub const TICK: Duration = Duration::from_millis(100);
 
 /// How long the calls still being carried out as the daemon stops are given to be given up, and the
-/// drivers it asked to end. One that takes longer goes on with that for nobody.
+/// drivers it asked to end. An env driver that takes longer goes on with that for nobody; one of a
+/// harness is killed.
 pub const STOPPING: Duration = Duration::from_secs(5);
 
 /// How long the hosts that were to close are given to take that in. One that hears nothing is left
@@ -142,10 +143,15 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
     let (workers, going) = (app.part::<Workers>(), app.part::<Going>());
     going.stops();
     let harnesses = app.part::<Drivers>();
-    let gone = async { tokio::join!(going.ended(), harnesses.close(), asked::closes(&app)) };
+    let gone = async { tokio::join!(going.ended(), asked::closes(&app)) };
     let told = closing.iter().map(|one| one.hears_to_close());
     let told = tokio::time::timeout(TELLING, join_all(told));
-    let _ = tokio::join!(workers.end(), tokio::time::timeout(patience, gone), told);
+    let _ = tokio::join!(
+        workers.end(),
+        harnesses.close_within(STOPPING),
+        tokio::time::timeout(patience, gone),
+        told
+    );
     let _ = tokio::task::spawn_blocking(move || app.part::<Log>().closes()).await;
     Ok(status)
 }

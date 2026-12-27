@@ -244,6 +244,30 @@ async fn none_that_hangs_as_it_ends_is_left_by_closing() {
     assert_eq!(left, [""; 0], "left running");
 }
 
+/// REQ-DAEMON-056: one that was asked to prepare its package, which no slot holds, is ended with the
+/// others where it hangs, whether or not it was given up before.
+#[tokio::test]
+async fn one_that_prepares_is_not_left_by_closing() {
+    for given_up in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let mut one = harness(root.path(), r#"{"driver.prepare": {"hang": 1}}"#);
+        let command = &mut one.manifest.exec.as_mut().unwrap().command;
+        let pid = lasting(root.path(), command);
+        let (pool, call) = (pool(None), CancellationToken::new());
+        let closes = async {
+            let asked = async || heard(root.path(), "driver.prepare") > 0;
+            until("it was not asked", asked).await;
+            if given_up {
+                call.cancel();
+            }
+            pool.close_within(Duration::from_secs(1)).await;
+            assert!(is_gone(&pid), "{given_up}");
+        };
+        let (prepared, ()) = tokio::join!(pool.prepare(&one, &call), closes);
+        assert!(prepared.is_err());
+    }
+}
+
 /// REQ-ENVDRV-020: an env driver whose input ended takes as long as it needs to go, whether what
 /// it was preparing is done or given up.
 #[tokio::test]

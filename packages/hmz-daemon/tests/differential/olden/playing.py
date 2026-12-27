@@ -114,7 +114,7 @@ def sampled(schema: dict[str, Any]) -> str:
     return {"array": "[]", "object": "{}"}.get(str(kind), "thing")
 
 
-def lines(said: dict[str, Any]) -> tuple[str, ...]:
+def lines(said: dict[str, Any], duration: int) -> tuple[str, ...]:
     """What a flow of these roles and params is given on its line."""
     given = []
     for one in said["agents"]:
@@ -130,7 +130,7 @@ def lines(said: dict[str, Any]) -> tuple[str, ...]:
     for name in params.get("required", []):
         given += ["-p", f"{name}={sampled(params['properties'][name])}"]
     # Whatever goes on without end comes to one by what it writes, which is no matter of time.
-    return (*given, "-p", "budget.duration=30,budget.output_tokens=100")
+    return (*given, "-p", f"budget.duration={duration},budget.output_tokens=100")
 
 
 def lays(on: Side, flow: Written) -> None:
@@ -267,8 +267,9 @@ def played(
         if given is None:
             described = client.call("flows.get", **there)
             told["described"] = described
-            untold = ("-p", "budget.duration=60")
-            given = untold if "error" in described else lines(described)
+            untold = ("-p", f"budget.duration={flow.duration}")
+            refused = "error" in described
+            given = untold if refused else lines(described, flow.duration)
         line = ("run", "-f", flow.flow, *given)
         began = time.monotonic()
         if after is not None:

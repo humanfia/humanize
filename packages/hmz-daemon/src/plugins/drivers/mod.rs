@@ -26,7 +26,7 @@ use tokio_util::sync::CancellationToken;
 use telling::{Answer, Telling};
 
 use super::finding::Driver;
-use super::{DiscoveredPlugin, Process};
+use super::{DiscoveredPlugin, Kind, Process};
 use crate::api::{DaemonApp, Part};
 use crate::catalog::manifest::FILE;
 use crate::catalog::program::{ENDING, GIVEN_UP};
@@ -68,7 +68,8 @@ pub struct Drivers(Arc<Pool>);
 struct Pool {
     owner: Owner,
     held: Mutex<HashMap<PathBuf, Arc<Slot>>>,
-    /// Every process that was started and may not have ended, held in a slot or not.
+    /// Every process of a harness driver that was started and may not have ended, held in a slot
+    /// or not.
     started: Mutex<Vec<Arc<Process>>>,
     /// What each driver says it is, or is still asked.
     told: Mutex<HashMap<PathBuf, Telling>>,
@@ -86,12 +87,30 @@ struct Pool {
 }
 
 impl Pool {
-    /// Has a process that was started be seen to its end.
-    fn follows(&self, process: Arc<Process>) {
+    /// Has a process that was just started be seen to its end. Once they were closed it is ended
+    /// here: nobody would later.
+    fn follows(&self, process: Arc<Process>) -> Result<(), Failure> {
         let mut started = lock(&self.started);
+        if self.over.is_cancelled() {
+            process.kill();
+            return Err(is_over());
+        }
         started.retain(|one| !one.has_ended());
         started.push(process);
+        Ok(())
     }
+
+    /// Has none be started from now on, and gives those that were.
+    fn ends(&self) -> Vec<Arc<Process>> {
+        let mut started = lock(&self.started);
+        self.over.cancel();
+        std::mem::take(&mut *started)
+    }
+}
+
+fn is_over() -> Failure {
+    let why = "The process that asks the drivers is ending.";
+    Failure::new(ErrorKind::Cancelled.as_str(), why)
 }
 
 /// What tells a package from itself as it was: which directory is there, and when its manifest was
@@ -309,13 +328,11 @@ impl Drivers {
                 drop(held.take());
                 let process = tokio::select! {
                     biased;
-                    () = self.0.over.cancelled() => {
-                        let why = "The process that asks the drivers is ending.";
-                        return Err(Failure::new(ErrorKind::Cancelled.as_str(), why));
+                    () = self.0.over.cancelled() => return Err(is_over()),
+                    process = Driving::start(plugin, &self.0.owner, |one| self.0.follows(one)) => {
+                        Arc::new(process?)
                     }
-                    process = Driving::start(plugin, &self.0.owner) => Arc::new(process?),
                 };
-                self.0.follows(process.process());
                 *held = Some((now, process.clone()));
                 process
             }
@@ -354,7 +371,12 @@ impl Drivers {
         plugin: &DiscoveredPlugin,
         cancelled: &CancellationToken,
     ) -> Result<(), String> {
-        let process = Process::start(plugin, Arc::new(Nothing))?;
+        let process = Arc::new(Process::start(plugin, Arc::new(Nothing))?);
+        // One of an env has the time it takes, whatever becomes of who asked.
+        if plugin.manifest.kind == Kind::Harness.as_str() {
+            let followed = self.0.follows(process.clone());
+            followed.map_err(|_| GIVEN_UP.to_owned())?;
+        }
         let mut own = Own {
             process: &process,
             greeted: false,
@@ -434,18 +456,14 @@ impl Drivers {
     /// Ends every process, whoever uses it, and starts none after. It waits as well for those that
     /// were ending already, which nobody would kill once this process is gone.
     pub async fn close(&self) {
-        self.0.over.cancel();
-        let started = std::mem::take(&mut *lock(&self.0.started));
-        let started = started.iter().map(|one| one.close_within(Process::ENDING));
-        futures_util::future::join_all(started).await;
-        // One that said hello just then is in its slot.
-        let held: Vec<_> = lock(&self.0.held).drain().map(|one| one.1).collect();
-        let ending = held.into_iter().map(|slot| async move {
-            let process = slot.process.lock().await.take();
-            if let Some((_, process)) = process {
-                process.close().await;
-            }
-        });
+        self.close_within(Process::ENDING).await;
+    }
+
+    /// As [`Self::close`] does, each killed once `patience` is over since its input was closed.
+    pub async fn close_within(&self, patience: Duration) {
+        let started = self.0.ends();
+        let ending = started.iter().map(|one| one.close_within(patience));
         futures_util::future::join_all(ending).await;
+        lock(&self.0.held).clear();
     }
 }
