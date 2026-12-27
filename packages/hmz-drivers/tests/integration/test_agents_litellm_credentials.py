@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self
 import pytest
 
 from hmz.coganchor.agents import Failed
+from hmz.harnessdrivers.builtin.litellm import litellm_agent
 from hmz.harnessdrivers.builtin.litellm.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,
@@ -136,7 +137,7 @@ def test_an_account_is_refused_where_a_variable_comes_before_its_profile(
 
 
 @pytest.mark.parametrize(
-    "variable", ["ANTHROPIC_AWS_API_KEY", "AWS_BEARER_TOKEN_BEDROCK", "AWS_ROLE_NAME"]
+    "variable", ["ANTHROPIC_AWS_API_KEY", "AWS_BEARER_TOKEN_BEDROCK"]
 )
 def test_a_variable_that_is_empty_refuses_nothing(
     monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request], variable: str
@@ -230,20 +231,49 @@ def test_an_account_s_key_is_sent_alone(
         assert sent[0].headers["api-key"] == KEY
 
 
-@pytest.mark.parametrize("version", ["2024-10-21", "v1", "preview", "latest"])
-def test_an_azure_account_goes_where_its_version_says(
-    monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request], version: str
-) -> None:
-    _takes(agent(monkeypatch, "azure", "gpt-4o", AZURE_API_VERSION=version))
+AZURE = "https://mine.openai.azure.com"
 
-    (one,) = sent
-    dated = version[0].isdigit()
-    assert one.url.path == (
-        "/openai/deployments/gpt-4o/chat/completions"
-        if dated
-        else "/openai/v1/chat/completions"
-    )
-    assert one.url.params.get("api-version") == (version if dated else None)
+
+@pytest.mark.parametrize(
+    ("way", "model", "env"),
+    [
+        ("openai-key", "gpt-4o", {}),
+        ("openai-gateway", "stand-in", {}),
+        *(
+            ("azure", model, {"AZURE_API_BASE": base, "AZURE_API_VERSION": version})
+            for model in ("gpt-4o", "gpt-5", "o3-pro")
+            for version in ("2024-10-21", "v1", "preview")
+            for base in (
+                AZURE,
+                f"{AZURE}/",
+                f"{AZURE}/openai/deployments/{model}",
+                "https://gateway.ai.cloudflare.com/v1/one/two/azure-openai/mine",
+            )
+        ),
+    ],
+)
+def test_a_key_sent_alone_is_sent_where_and_as_litellm_sends_it(
+    monkeypatch: pytest.MonkeyPatch,
+    sent: list[httpx.Request],
+    way: str,
+    model: str,
+    env: dict[str, str],
+) -> None:
+    """REQ-HRNDRV-043: nothing but the variables is left out."""
+    _takes(agent(monkeypatch, way, model, **env))
+    ours = [(str(one.url), one.content, one.headers.get("api-key")) for one in sent]
+    sent.clear()
+
+    def nothing(*_: object) -> dict[str, object]:
+        return {}
+
+    monkeypatch.setattr(litellm_agent, "_alone", nothing)
+    _takes(agent(monkeypatch, way, model, **env))
+
+    assert ours
+    assert ours == [
+        (str(one.url), one.content, one.headers.get("api-key")) for one in sent
+    ]
 
 
 def test_no_account_sends_the_organization_and_the_project_exported(
@@ -275,6 +305,7 @@ class _SignIn:
     """A sign-in, as Google's library holds what one of its files says."""
 
     token_state: ClassVar[_State] = _State.FRESH
+    expired = False
 
     def __init__(self, said: dict[str, str]) -> None:
         self.token = f"token-of-{said['client_id']}"

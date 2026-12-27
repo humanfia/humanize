@@ -7,7 +7,9 @@ that call is sent to, which credentials go with it and where they go is said her
 
 Where they go is said for every account, although litellm knows it for each provider: left
 unsaid, litellm takes it from a variable such as `OPENAI_BASE_URL`, and an account's key would
-go to whatever address the environment happens to name.
+go to whatever address the environment happens to name. So is that there is no key where an
+account signs in without one. What litellm puts before an account whatever a call says is told
+by :func:`outranking`.
 """
 
 from __future__ import annotations
@@ -18,11 +20,11 @@ from typing import TYPE_CHECKING
 from hmz.coganchor import backends
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from hmz.coganchor._internal.model.accounts import Provider, Way
 
-__all__ = ["credentials", "prefix", "spelled"]
+__all__ = ["credentials", "outranking", "prefix", "spelled"]
 
 #: The variables a gateway account -- somebody's OpenAI-compatible endpoint -- is made of,
 #: and which protocol of litellm's it speaks.
@@ -129,6 +131,33 @@ def spelled(model: str, provider: Provider | None) -> str:
     return model
 
 
+def outranking(
+    provider: Provider | None, model: str, environ: Mapping[str, str]
+) -> str:
+    """The variable litellm puts before the sign-in of an account, which no call sets aside.
+
+    Args:
+      provider: The account the turn runs under, or None for none.
+      model: The model the turn is sent to, as :func:`spelled` writes it.
+      environ: The environment litellm reads.
+
+    Returns:
+      Its name, where one is set: the turn would be somebody else's. Empty where none is.
+    """
+    if provider is None or provider.env.get(_URL):
+        return ""
+    names: tuple[str, ...] = ()
+    if provider.way == "vertex":
+        names = ("VERTEXAI_CREDENTIALS",)
+    elif provider.way == "bedrock":
+        # A role of no name is one litellm takes on all the same, and fails at.
+        if "AWS_ROLE_NAME" in environ:
+            return "AWS_ROLE_NAME"
+        if "/claude_platform/" in model:
+            names = ("ANTHROPIC_AWS_API_KEY", "AWS_BEARER_TOKEN_BEDROCK")
+    return next((name for name in names if environ.get(name)), "")
+
+
 def _gemini(model: str) -> str:
     """Where a Gemini model is called, in the version of the API litellm calls it by."""
     version = "v1beta" if _BETA.match(model.rsplit("/", 1)[-1].lower()) else "v1alpha"
@@ -232,8 +261,11 @@ def credentials(
             name: _held(provider, held, variable) for variable, name in _CLOUDS[way][1]
         }
         if way == "bedrock":
-            return named | _bedrock(
-                model.removeprefix("bedrock/"), named["aws_region_name"]
+            # An empty key, for litellm to look for none in `AWS_BEARER_TOKEN_BEDROCK`.
+            return (
+                named
+                | {"api_key": ""}
+                | _bedrock(model.removeprefix("bedrock/"), named["aws_region_name"])
             )
         if way == "vertex":
             return named | {"api_base": _vertex(named["vertex_location"], regions)}

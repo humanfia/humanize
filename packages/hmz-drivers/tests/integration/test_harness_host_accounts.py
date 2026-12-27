@@ -37,11 +37,12 @@ def _started(
     for name in KEYS:
         monkeypatch.setenv(name, "sk-exported")
     named = None if account is None else {"cli": harness, "name": "mine", **account}
-    asks = agent(harness=harness, model=model, effort="", account=named)
+    # Mimocode's own memory is kept out of a turn only where a run keeps its sessions.
+    asks = agent(harness=harness, model=model, effort="", account=named, memory=True)
     with Owner(BUILTIN / harness) as owner:
-        Talk(owner, tmp_path, agent=asks).start(prompt="hello").refused()
+        why = Talk(owner, tmp_path, agent=asks).start(prompt="hello").refused()
     calls = held.calls(harness)
-    assert calls
+    assert calls, why
     assert all(one.env == calls[-1].env for one in calls)
     return calls[-1].env
 
