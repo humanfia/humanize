@@ -2,7 +2,7 @@
 """Runs the tests of cargo packages as `cargo test` does, several of their executables at once.
 
     side_by_side.py [--jobs N] [--limit SECONDS] [--first NAME]... [--without NAME]...
-                    PACKAGE...
+                    [--apart DIRECTORY] PACKAGE...
 
 `cargo test` runs one executable after another, however little each asks of the machine. Here each
 is run where cargo runs it, and what it says is printed once it has ended, whole and by itself.
@@ -10,8 +10,10 @@ One that has not ended within the limit is ended with all it started, and has fa
 time is over tells the shell of its step alone, and nobody would say which of them hung.
 Those named `--first` are started first, in that order: the longest, for none to be left over at
 the end. Those named `--without` are not run, for whoever asks for that runs them elsewhere, and are
-said at the end. A name is `PACKAGE/TARGET`, as `hmz-daemon/golden`; the library of a package is
-`PACKAGE/lib`, and the documentation tests of all of them are `doc`.
+said at the end. With `--apart` each has in that directory a home, a runtime directory and a temporary
+one of its own: what there is one of on a machine is then one of each. A name is `PACKAGE/TARGET`,
+as `hmz-daemon/golden`; the library of a package is `PACKAGE/lib`, and the documentation tests of all
+of them are `doc`.
 
 Exit status: 0 where every one of them passed, 1 where any did not, 2 where a name is of none.
 Every one is run, whatever became of another.
@@ -22,6 +24,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import contextlib
+import itertools
 import json
 import os
 import signal
@@ -44,6 +47,7 @@ class Suite:
     name: str
     command: tuple[str, ...]
     at: Path
+    package: str = ""
 
 
 @dataclass(frozen=True)
@@ -74,7 +78,10 @@ def built(packages: list[str]) -> list[Suite]:
             name = "lib" if "lib" in target["kind"] else target["name"]
             if "bin" in target["kind"]:
                 name = f"bin-{name}"
-            found.append(Suite(f"{package}/{name}", (said["executable"],), at))
+            # `path+file:///where#name@version`, or without the name where the directory has it.
+            named = said["package_id"].partition("#")[2].rpartition("@")[0] or package
+            made = (said["executable"],)
+            found.append(Suite(f"{package}/{name}", made, at, named))
     # Of all at once: for one alone, cargo builds what they share with other features, again.
     command = [word if word != "--no-run" else "--doc" for word in command]
     command.remove("--message-format=json-render-diagnostics")
@@ -84,8 +91,10 @@ def built(packages: list[str]) -> list[Suite]:
 class Running:
     """Suites as they are run, and what each has said, for whoever ends this one to be told."""
 
-    def __init__(self, limit: float) -> None:
+    def __init__(self, limit: float, apart: Path | None = None) -> None:
         self.limit = limit
+        self.apart = apart
+        self.numbers = itertools.count()
         self.going: dict[int, tuple[Suite, IO[bytes]]] = {}
         # Held by whoever has one begin, or tells of one that ended.
         self.changing = threading.Lock()
@@ -99,8 +108,19 @@ class Running:
         if suite.command[0] != "cargo":
             env |= {
                 "CARGO_MANIFEST_DIR": str(suite.at),
-                "CARGO_PKG_NAME": suite.at.name,
+                "CARGO_PKG_NAME": suite.package,
             }
+        if self.apart:
+            # Short: a socket's path has a length it may not pass.
+            number = next(self.numbers)
+            for name, kind in (
+                ("HOME", "h"),
+                ("XDG_RUNTIME_DIR", "r"),
+                ("TMPDIR", "t"),
+            ):
+                own = self.apart / f"{kind}{number}"
+                own.mkdir(mode=0o700)
+                env[name] = str(own)
         with tempfile.TemporaryFile() as out:
             with self.changing:
                 prints(f"Running {suite.name}")
@@ -169,6 +189,7 @@ def main() -> int:
     asked.add_argument("--limit", type=float, default=900)
     asked.add_argument("--first", action="append", default=[])
     asked.add_argument("--without", action="append", default=[])
+    asked.add_argument("--apart", type=Path)
     asked.add_argument("packages", nargs="+")
     asked = asked.parse_args()
     suites = built(asked.packages)
@@ -182,7 +203,7 @@ def main() -> int:
     suites = [one for one in suites if one.name not in asked.without]
     first = {name: at for at, name in enumerate(asked.first)}
     suites.sort(key=lambda one: first.get(one.name, len(first)))
-    running = Running(asked.limit)
+    running = Running(asked.limit, asked.apart)
     for one in (signal.SIGTERM, signal.SIGINT):
         signal.signal(one, running.ends)
     began = time.monotonic()

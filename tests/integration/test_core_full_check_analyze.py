@@ -19,6 +19,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -488,6 +489,61 @@ def test_ci_run_task_report_mode_runs_all_tasks_and_feeds_analyze(
     res = harness.run(expected=expected, post_issue=False)
     assert res.returncode == 1
     assert "simulated failure output" in res.summary
+
+
+def _reports(at: Path, *asked: str) -> subprocess.Popen[str]:
+    """Starts a report into `out.json` of a directory, for tasks that meet in it."""
+    said = ("--runtime", "one", "--os", "macos-latest", "--out", str(at / "out.json"))
+    return subprocess.Popen(
+        ["bash", str(RUN_TASK), "report", *said, *asked],
+        env={
+            **os.environ,
+            "HOME": str(at),
+            "RUNNER_TEMP": str(at),
+            "CI_TEST_MEETS": str(at),
+        },
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_tasks_run_at_once_are_each_reported_by_itself(tmp_path: Path) -> None:
+    """The first is what the others need, and nothing runs beside it."""
+    tasks = ["first", "meets/a/b", "fail", "meets/b/a", "pass"]
+    ran = _reports(tmp_path, "--at-once", "2", *(f"__test/{one}" for one in tasks))
+    printed, _ = ran.communicate(timeout=60)
+    assert ran.returncode == 1, printed
+    said = json.loads((tmp_path / "out.json").read_text())
+    assert said["status"] == "failed"
+    assert [one["id"] for one in said["tasks"]] == [f"__test/{one}" for one in tasks]
+    assert [one["exit_code"] for one in said["tasks"]] == [0, 0, 42, 0, 0], printed
+    assert "simulated failure output" in said["tasks"][2]["log_tail"]
+    # Each is printed whole, whatever ran beside it.
+    assert "::group::__test/meets/a/b\na is here\na met b\n::endgroup::\n" in printed
+    assert "::group::__test/meets/b/a\nb is here\nb met a\n::endgroup::\n" in printed
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize("at_once", ["1", "2"])
+def test_a_report_cut_off_holds_what_had_ended(tmp_path: Path, at_once: str) -> None:
+    """A job whose time is over is ended as it stands, and its report is still sent."""
+    tasks = ("__test/first", "__test/pass", "__test/meets/a/nobody")
+    ran = _reports(tmp_path, "--at-once", at_once, *tasks)
+    out = tmp_path / "out.json"
+    try:
+        said: list[dict[str, Any]] = []
+        until = time.monotonic() + 30
+        while len(said) < 2:
+            assert time.monotonic() < until, f"{said} was reported"
+            time.sleep(0.05)
+            said = json.loads(out.read_text())["tasks"] if out.exists() else said
+    finally:
+        ran.kill()
+        (tmp_path / "is.nobody").touch()
+        ran.communicate(timeout=30)
+    assert [one["id"] for one in said] == list(tasks[:2])
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="only Linux has them stashed")
