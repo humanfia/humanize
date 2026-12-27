@@ -481,7 +481,10 @@ class NewChat(Screen[None]):
         # Under a list or a session opened meanwhile, which is not to close under its person:
         # the page is there for the next chat once that is.
         self._stands_ready()
-        self.query_one("#message", Input).value = ""
+        message = self.query_one("#message", Input)
+        if message.value.strip() == start.task:
+            # What was written since is the next chat's, and is kept.
+            message.value = ""
         self._says(said)
 
     def _stands_ready(self) -> None:
