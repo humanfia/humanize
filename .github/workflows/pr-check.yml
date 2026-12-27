@@ -273,6 +273,9 @@ jobs:
               - .github/scripts/ci-run-task.sh
               - .github/scripts/full-check-analyze.py
               - .github/scripts/limited.py
+              - .github/scripts/shared_directory.py
+              - .github/scripts/side_by_side.py
+              - .github/scripts/static-program.sh
             integration-anchor:
               - *blackbox
               - packages/hmz*/src/hmz/**
@@ -311,6 +314,8 @@ jobs:
               - protocol/coganchor/node.proto
               - packages/hmz-sdk-python/src/hmz/sdk/_internal/trust/**
             rust-hmz-daemon:
+              - .github/scripts/limited.py
+              - .github/scripts/side_by_side.py
               - packages/hmz-daemon/**
               - packages/hmz-flowrt/src/**
               - packages/hmz-wire/**

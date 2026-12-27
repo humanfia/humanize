@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import ast
 import re
+import subprocess
 import tomllib
 from functools import cache
 from pathlib import Path
@@ -482,6 +483,32 @@ def test_what_the_daemon_s_check_leaves_out_is_a_check_beside_it() -> None:
     body = run.split("task_daemon_differential() {", 1)[1].split("\n}\n", 1)[0]
     assert '"$scripts" --left golden' in body
     assert '"$scripts/chance"' in body
+
+
+def test_a_script_of_ci_is_not_changed_without_a_check() -> None:
+    """One that no filter names could be broken, and `merge-ready` pass."""
+    listed = subprocess.run(
+        ["git", "ls-files", ".github/scripts"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    assert ".github/scripts/ci-run-task.sh" in listed
+    filters = _filters()
+    core = [test.read_text() for test in HERE.glob("test_core_*.py")]
+    for script in listed:
+        by = {
+            name
+            for name, globs in filters.items()
+            if any(one.fullmatch(script) for one in globs)
+        }
+        assert by, f"a change to {script} would run nothing"
+        if any(Path(script).name in test for test in core):
+            assert "integration-core" in by, f"nor would one to {script} its tests"
+    # What the daemon's tests are run by is tried by running them.
+    runner = ".github/scripts/side_by_side.py"
+    assert any(one.fullmatch(runner) for one in filters["rust-hmz-daemon"])
 
 
 def test_no_check_is_merged_without() -> None:
