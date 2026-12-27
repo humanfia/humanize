@@ -6,6 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 use common::flows::{hears, leaves, tasked, waits};
+use common::pythons::script;
 use common::{IsolatedEnv, RpcClient};
 use serde_json::{Value, json};
 
@@ -361,8 +362,7 @@ fn paths_list_reaches_another_machine_through_the_controller() {
     let env = IsolatedEnv::new();
     ssh(&env);
     let program = env.tmp.path().join("coganchor");
-    std::fs::write(&program, "#!/bin/sh\necho 'coganchor: no way out' >&2\n").unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    script(&program, "echo 'coganchor: no way out' >&2");
     let settings = format!(
         "coganchor = {program:?}\n[machines.ssh.box]\nsandbox = {{ target = \"ssh://box\" }}\n"
     );

@@ -1,6 +1,5 @@
 //! Terminals, here and on another machine: each ends, says why, and goes with what it is of.
 
-use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -9,6 +8,7 @@ use hmz_daemon::seam::env::EnvDriver;
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 
+use crate::common::pythons::script;
 use crate::far::there;
 use crate::home::{ends, is_gone, reads, says, soon};
 use crate::local::here;
@@ -153,8 +153,7 @@ async fn a_terminal_goes_with_its_environment() {
 async fn a_terminal_of_no_program_is_the_login_shell() {
     let there = there("b").await;
     let shell = there.home.work().with_file_name("their-shell");
-    std::fs::write(&shell, "#!/bin/sh\necho \"it is $* in $(pwd).\"\n").unwrap();
-    std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
+    script(&shell, "echo \"it is $* in $(pwd).\"");
     let said = shell.to_str().unwrap().to_owned();
     there.double.says.lock().unwrap().insert("SHELL", said);
 

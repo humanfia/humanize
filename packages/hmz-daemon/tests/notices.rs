@@ -82,7 +82,7 @@ fn notice(client: &mut RpcClient, sub: &Value) -> Value {
 }
 
 fn quiet(client: &mut RpcClient) {
-    if let Some(said) = client.next() {
+    if let Some(said) = client.next_soon() {
         panic!("told of {said}");
     }
 }

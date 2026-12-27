@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use common::drivers::{self, Driver};
+use common::pythons::script;
 use common::{IsolatedEnv, RpcClient, contract, double};
 use hmz_daemon::catalog::Catalog;
 use hmz_daemon::epic::Making;
@@ -2602,11 +2603,10 @@ async fn one_clone_is_made_for_two_at_once() {
         let asked = root.path().join("asked");
         // It is told nothing but where git and what git needs is.
         let said = format!(
-            "#!/bin/sh\necho \" $* \" >> '{}'\nPATH=\"${{PATH#*:}}\" exec git \"$@\"\n",
+            "echo \" $* \" >> '{}'\nPATH=\"${{PATH#*:}}\" exec git \"$@\"\n",
             asked.display()
         );
-        writes(&git, &said);
-        fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
+        script(&git, &said);
         let done = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", NAME])
             .env("PATH", format!("{}:{path}", root.path().display()))
@@ -2679,11 +2679,10 @@ async fn req_daemon_047_a_named_flow_is_fetched_as_the_user_reaches_it() {
         let (ssh, told) = (root.path().join("ssh"), root.path().join("told"));
         // The host is this one: what git would have run there is run here.
         let said = format!(
-            "#!/bin/sh\nenv > '{}'\nfor asked; do :; done\nexec sh -c \"$asked\"\n",
+            "env > '{}'\nfor asked; do :; done\nexec sh -c \"$asked\"\n",
             told.display()
         );
-        writes(&ssh, &said);
-        fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
+        script(&ssh, &said);
         let mut again = Command::new(std::env::current_exe().unwrap());
         again.args(["--exact", NAME]).env("SSH_TOLD", &told);
         again.env("GIT_SSH_COMMAND", &ssh);

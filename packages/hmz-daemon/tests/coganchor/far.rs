@@ -17,6 +17,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{UnixListener, UnixStream};
 
+use crate::common::pythons;
 use crate::processes;
 
 /// How long anything here may take before it is a hang.
@@ -89,8 +90,7 @@ impl Home {
 
     pub fn script(&self, name: &str, does: &str) -> PathBuf {
         let at = self.root.path().join(name);
-        fs::write(&at, format!("#!/bin/sh\n{does}\n")).unwrap();
-        fs::set_permissions(&at, fs::Permissions::from_mode(0o755)).unwrap();
+        pythons::script(&at, does);
         at
     }
 

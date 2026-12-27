@@ -46,6 +46,10 @@ _PATIENCE = 10.0
 #: The calls of the chats that write nothing, which carry no `idem`.
 _CHAT_READS = frozenset({"chat.commands", "chat.list", "chat.harness.list"})
 
+#: The calls that open an environment or an agent, answered once that is open: an image is
+#: fetched for minutes, and the chat is there whether or not anybody waited for the answer.
+_CHAT_OPENS = frozenset({"chat.start", "chat.move"})
+
 #: What marks, in the list of chats, a session a harness had of its own: its id there is this, its
 #: harness and its session id.
 _HARNESS = "harness:"
@@ -100,11 +104,10 @@ def _chats(
     from hmz.tui._internal.model import Refused
 
     idem = None if method in _CHAT_READS else secrets.token_urlsafe(12)
+    patience = None if method in _CHAT_OPENS else _PATIENCE * 3
     if afar is not None:
         with remotes().client(afar[0]) as client:
-            answered: Any = client.call(
-                method, params, idem=idem, seconds=_PATIENCE * 3
-            )
+            answered: Any = client.call(method, params, idem=idem, seconds=patience)
         return dict(answered or {})
     from hmz.tui._internal import where
     from hmz.tui._internal.reach.link import dialed
@@ -117,7 +120,7 @@ def _chats(
         answered = peer.call(
             method,
             {**params, **({"idem": idem} if idem else {})},
-            timeout=_PATIENCE * 3,
+            timeout=patience,
         )
     except RpcError as why:
         raise Refused(why.message) from why

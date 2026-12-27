@@ -3,12 +3,12 @@
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
 use common::flows::{leaves, tasked};
+use common::pythons::script;
 use common::{DaemonGuard, IsolatedEnv, RpcClient};
 
 struct Home {
@@ -25,8 +25,7 @@ impl Home {
         std::fs::create_dir_all(env.settings_toml().parent().unwrap()).unwrap();
         std::fs::write(env.settings_toml(), settings).unwrap();
         let python = env.workspace.join("bare-python");
-        std::fs::write(&python, "#!/bin/sh\nexec python3 -I -S \"$@\"\n").unwrap();
-        std::fs::set_permissions(&python, PermissionsExt::from_mode(0o755)).unwrap();
+        script(&python, "exec python3 -I -S \"$@\"");
         // One of format 0, which is found by its manifest and runs on that Python.
         let old = env.data.join("hmz/harnessdrivers/old");
         std::fs::create_dir_all(&old).unwrap();

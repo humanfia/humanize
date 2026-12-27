@@ -393,15 +393,22 @@ impl RpcClient {
     /// The next message as it is written, which there is to be one of: it is waited for as an answer
     /// is, unless the test has set a limit of its own.
     pub fn read_text(&mut self) -> String {
-        let limit = self.writer.read_timeout().unwrap();
-        if limit == Some(QUIET) {
-            self.writer.set_read_timeout(Some(ANSWERED)).unwrap();
-        }
+        let limit = self.waits();
         let mut line = String::new();
         let n = self.reader.read_line(&mut line).unwrap();
         self.writer.set_read_timeout(limit).unwrap();
         assert!(n > 0, "unexpected EOF from daemon");
         line
+    }
+
+    /// Has what is read next be waited for as an answer is, unless the test has set a limit of its
+    /// own, and gives the limit there was.
+    fn waits(&mut self) -> Option<Duration> {
+        let limit = self.writer.read_timeout().unwrap();
+        if limit == Some(QUIET) {
+            self.writer.set_read_timeout(Some(ANSWERED)).unwrap();
+        }
+        limit
     }
 
     pub fn call(&mut self, method: &str, params: Value) -> Value {
@@ -429,8 +436,17 @@ impl RpcClient {
         }
     }
 
-    /// The next notification, or None where none comes for as long as this reads at all.
+    /// The next notification, which there is to be one of: it is waited for as an answer is, and is
+    /// None where none comes.
     pub fn next(&mut self) -> Option<Value> {
+        let limit = self.waits();
+        let said = self.next_soon();
+        self.writer.set_read_timeout(limit).unwrap();
+        said
+    }
+
+    /// The next notification, or None where nothing is told for a while.
+    pub fn next_soon(&mut self) -> Option<Value> {
         if let Some(told) = self.told.pop_front() {
             return Some(told);
         }

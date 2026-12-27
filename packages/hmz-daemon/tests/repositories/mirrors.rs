@@ -5,7 +5,7 @@ use std::process::Command;
 
 use serde_json::json;
 
-use super::{Home, Host, NOWHERE, VERSE, commits, driver, flow, git, put, refers, runnable, sends};
+use super::{Home, Host, NOWHERE, VERSE, commits, driver, flow, git, put, refers, script, sends};
 
 /// A git that asks whoever it can, and takes whatever a server would have it fetch besides.
 const LAX: &str = "[protocol]\n\tallow = always\n[protocol \"http\"]\n\tallow = always\n\
@@ -29,13 +29,13 @@ fn within(home: &Home, settings: &str) -> String {
 fn older(home: &Home, plain: &str) -> (String, String) {
     let path = std::env::var("PATH").unwrap();
     let says = format!(
-        "#!/bin/sh\nPATH='{path}'\ncase \" $* \" in\n\
+        "PATH='{path}'\ncase \" $* \" in\n\
          *' protocol.http.allow=user '*' protocol.http.allow=always '*) ;;\n*' protocol.http.allow=user '*)\n\
          for one; do case $one in https://github.com/*) at=${{one#https://github.com/}}/ ;; esac; done\n\
          echo \"fatal: Authentication failed for 'http://{plain}/$at'\" >&2; exit 128 ;;\n\
          esac\nexec git \"$@\"\n"
     );
-    runnable(&home.at("programs/git"), &says);
+    script(&home.at("programs/git"), &says);
     let path = format!("{}:{path}", home.at("programs").display());
     ("PATH".to_owned(), path)
 }
@@ -74,8 +74,8 @@ fn req_daemon_058_what_is_named_is_fetched_from_the_users_mirror() {
         repositories(&home, "github.com");
         let host = Host::of(&home);
         // As the helpers of git's are that sign in to a host of their own.
-        let helps = "#!/bin/sh\nexec git remote-http \"$1\" \"$2\"\n";
-        runnable(&home.at("programs/git-remote-mirror"), helps);
+        let helps = "exec git remote-http \"$1\" \"$2\"\n";
+        script(&home.at("programs/git-remote-mirror"), helps);
         let path = std::env::var("PATH").unwrap();
         let path = format!("{}:{path}", home.at("programs").display());
         home.given = [("PATH".to_owned(), path), host.trusted()].into();
@@ -244,12 +244,12 @@ fn req_daemon_058_a_mirror_that_lets_nobody_in_is_asked_once_more_at_most() {
     let calls = home.at("calls");
     std::fs::create_dir(&calls).unwrap();
     let says = format!(
-        "#!/bin/sh\ncase \" $* \" in *' --get-url '*|*' config '*) ;; *//example.com/*)\n\
+        "case \" $* \" in *' --get-url '*|*' config '*) ;; *//example.com/*)\n\
          {{ echo \" $* \"; env | grep -v '^_=' | sort; }} >'{0}'/$(ls '{0}' | wc -l) ;;\n\
          esac\nPATH='{path}' exec git \"$@\"\n",
         calls.display()
     );
-    runnable(&home.at("programs/git"), &says);
+    script(&home.at("programs/git"), &says);
     let path = format!("{}:{path}", home.at("programs").display());
     let given = [
         ("PATH", path.as_str()),
@@ -430,7 +430,7 @@ fn req_daemon_058_a_mirror_that_is_pushed_to_is_not_asked() {
     let pushes = sends(&host.plain, &named).replace("insteadOf", "pushInsteadOf");
     let others = sends(&host.plain, "github.com");
     let signs = home.at("signs");
-    runnable(&signs, "#!/bin/sh\necho username=x\necho password=token\n");
+    script(&signs, "echo username=x\necho password=token\n");
     let signs = format!("[credential]\n\thelper = {}\n", signs.display());
     configures(&home, &format!("{pushes}{others}{signs}"));
     home.given = [host.trusted()].into();

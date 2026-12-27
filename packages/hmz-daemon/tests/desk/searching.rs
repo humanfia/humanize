@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::common::pythons::script;
 use crate::machine::Machine;
 use crate::running::going;
 use crate::{TOOLS, UNCLOSED, b64, bare, git, hostile, put, repository};
@@ -149,19 +150,15 @@ async fn a_search_with_rg_is_told_the_same_files() {
     let tools = root.path().join("tools");
     let told = root.path().join("told");
     let machine = bare(&work, &tools, TOOLS);
-    let said = put(
-        &tools,
-        "rg",
-        format!(
-            "#!/bin/sh\n\
-             case \" $* \" in *' --invert-match '*) exit ;; *' --files '*|*' --text '*) exec cat ;; esac\n\
+    script(
+        &tools.join("rg"),
+        &format!(
+            "case \" $* \" in *' --invert-match '*) exit ;; *' --files '*|*' --text '*) exec cat ;; esac\n\
              {{ [ -z \"$RIPGREP_CONFIG_PATH\" ] || cat \"$RIPGREP_CONFIG_PATH\"\n\
              printf '%s\\n' \"$@\"; }} >>'{}'\n",
             told.display()
         ),
     );
-    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
-    std::fs::set_permissions(said, mode).unwrap();
     let (doing, client) = going(machine).await;
     let asked = json!({"query": "print", "glob": "*.py"});
     client.asks("env.search", asked.clone()).await;
@@ -759,12 +756,10 @@ async fn an_ignored_name_is_no_pattern() {
 }
 
 /// A program that stands in for one of a machine's tools.
-pub fn stands_in(tools: &Path, name: &str, script: &str) {
+pub fn stands_in(tools: &Path, name: &str, text: &str) {
     let at = tools.join(name);
     let _ = std::fs::remove_file(&at);
-    std::fs::write(&at, format!("#!/bin/sh\n{script}")).unwrap();
-    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
-    std::fs::set_permissions(at, mode).unwrap();
+    script(&at, text);
 }
 
 /// A `tr` that ends at a byte that is in no character, as a Mac's does, unless it is told that each

@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use common::pythons::script;
 use written::{Home, Written, bundled};
 
 const ONE: &str = "20260102T000000.000Z-aaaaaa";
@@ -334,8 +335,6 @@ fn nothing_behind_a_link_in_a_repository_is_touched() {
 /// and a target removed while a backup to it waited is said to be none.
 #[test]
 fn a_push_another_came_before_is_made_again() {
-    use std::os::unix::fs::PermissionsExt;
-
     let home = Home::new();
     let kept = repository(&home, "kept.git");
     home.settings(&target("own", &kept));
@@ -365,7 +364,7 @@ fn a_push_another_came_before_is_made_again() {
     let (first, shut) = (tmp.join("first"), tmp.join("shut"));
     std::fs::write(&shut, "").unwrap();
     let says = format!(
-        "#!/bin/sh\nPATH='{path}'\ncase \" $* \" in *' push '*) if mkdir '{}' 2>/dev/null; then\n\
+        "PATH='{path}'\ncase \" $* \" in *' push '*) if mkdir '{}' 2>/dev/null; then\n\
          while [ -e '{}' ]; do sleep 0.05; done\n\
          (unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; git -C '{}' push -q origin HEAD:main)\n\
          fi;; esac\nexec git \"$@\"\n",
@@ -373,9 +372,7 @@ fn a_push_another_came_before_is_made_again() {
         shut.display(),
         theirs.display()
     );
-    std::fs::write(programs.join("git"), says).unwrap();
-    let runs = std::fs::Permissions::from_mode(0o755);
-    std::fs::set_permissions(programs.join("git"), runs).unwrap();
+    script(&programs.join("git"), &says);
     let mut daemon = home.env.cmd();
     daemon.env("PATH", format!("{}:{path}", programs.display()));
     let _daemon = home.env.spawns(daemon);
@@ -408,8 +405,6 @@ fn a_push_another_came_before_is_made_again() {
 /// of what the daemon was told; and whose the commits are, for a backup, whose ssh asks nobody.
 #[test]
 fn git_is_told_nothing_but_what_reaches_a_repository() {
-    use std::os::unix::fs::PermissionsExt;
-
     // Where a sign-in of the user's is found among them, and settings of git's by variables.
     const TOLD: [&str; 32] = [
         "SSH_AUTH_SOCK",
@@ -490,12 +485,10 @@ fn git_is_told_nothing_but_what_reaches_a_repository() {
     let path = std::env::var("PATH").unwrap();
     // Each git leaves what it was asked and told in a file of its own.
     let says = format!(
-        "#!/bin/sh\nPATH='{path}'\n(echo \"asked $*\"; env) > '{}'/$$\nexec git \"$@\"\n",
+        "PATH='{path}'\n(echo \"asked $*\"; env) > '{}'/$$\nexec git \"$@\"\n",
         told.display()
     );
-    std::fs::write(programs.join("git"), says).unwrap();
-    let runs = std::fs::Permissions::from_mode(0o755);
-    std::fs::set_permissions(programs.join("git"), runs).unwrap();
+    script(&programs.join("git"), &says);
     let mut daemon = home.env.cmd();
     for name in ["GIT_SSH", "GIT_SSH_COMMAND"] {
         daemon.env_remove(name);
@@ -576,20 +569,17 @@ fn a_target_that_cannot_be_reached_is_said() {
 /// it said of it told without a credential.
 #[test]
 fn a_push_refused_twice_is_said() {
-    use std::os::unix::fs::PermissionsExt;
-
     let home = Home::new();
     let kept = repository(&home, "kept.git");
     let hook = kept.join("hooks/pre-receive");
     std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
     let pushed = home.env.tmp.path().join("pushed");
     let says = format!(
-        "#!/bin/sh\necho one >> '{}'\necho 'no push to https://me:hunter2hunter2@host/kept.git' >&2\n\
+        "echo one >> '{}'\necho 'no push to https://me:hunter2hunter2@host/kept.git' >&2\n\
          exit 1\n",
         pushed.display()
     );
-    std::fs::write(&hook, says).unwrap();
-    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    script(&hook, &says);
     home.settings(&target("own", &kept));
     let epic = home.epic(ONE);
     let home = home.started();
@@ -608,8 +598,6 @@ fn a_push_refused_twice_is_said() {
 /// REQ-DAEMON-037: a backup is seen through by a daemon nobody is left to serve, which then goes.
 #[test]
 fn a_backup_outlasts_whoever_asked_for_it() {
-    use std::os::unix::fs::PermissionsExt;
-
     let home = Home::new();
     let kept = repository(&home, "kept.git");
     home.settings(&target("own", &kept));
@@ -618,12 +606,9 @@ fn a_backup_outlasts_whoever_asked_for_it() {
     let slow = home.env.tmp.path().join("slow");
     std::fs::create_dir(&slow).unwrap();
     let path = std::env::var("PATH").unwrap();
-    let says = format!(
-        "#!/bin/sh\nPATH='{path}'\ncase \" $* \" in *' push '*) sleep 4;; esac\nexec git \"$@\"\n"
-    );
-    std::fs::write(slow.join("git"), says).unwrap();
-    let runs = std::fs::Permissions::from_mode(0o755);
-    std::fs::set_permissions(slow.join("git"), runs).unwrap();
+    let says =
+        format!("PATH='{path}'\ncase \" $* \" in *' push '*) sleep 4;; esac\nexec git \"$@\"\n");
+    script(&slow.join("git"), &says);
     let mut daemon = home.env.cmd();
     daemon.env("PATH", format!("{}:{path}", slow.display()));
     assert!(daemon.arg("daemon").status().unwrap().success());

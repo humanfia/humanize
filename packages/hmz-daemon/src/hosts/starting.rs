@@ -26,12 +26,11 @@ use crate::lifecycle::{apart, logs};
 use crate::places::{atomic_write, temporary};
 use crate::plugins;
 use crate::rpc::RpcError;
+use crate::runner::HOLDING;
 use crate::session::lock;
 
-/// How long a host is given to come up, and how long one that went may still hold its record
-/// while it backs its epics up.
+/// How long a host is given to come up, once the one before it has let its record go.
 const PATIENCE: Duration = Duration::from_secs(10);
-const BACKING: Duration = Duration::from_secs(15);
 /// How long after it failed to settle what a runner left it is tried again, first and at most.
 const RETRYING: Duration = Duration::from_secs(1);
 const RETRIED: Duration = Duration::from_secs(60);
@@ -211,7 +210,7 @@ impl Hosts {
             }
             state.waiting.insert(record.clone(), sends);
         }
-        let until = Instant::now() + PATIENCE + BACKING;
+        let until = Instant::now() + HOLDING + PATIENCE;
         let mut started = false;
         let said = loop {
             let tried = tokio::time::timeout(Duration::from_millis(100), &mut waiting).await;

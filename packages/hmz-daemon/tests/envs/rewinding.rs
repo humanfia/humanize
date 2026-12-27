@@ -17,6 +17,7 @@ use nix::unistd::Pid;
 use proptest::prelude::*;
 
 use crate::common::partial::Partial;
+use crate::common::pythons::script;
 use crate::controller::{Double, Over};
 use crate::home::{Home, soon};
 
@@ -642,13 +643,12 @@ impl Afar {
     }
 
     /// Has a program there be this script, in which `$0` is a name for what it is instead of.
-    fn has(&self, program: &str, script: &str) {
+    fn has(&self, program: &str, text: &str) {
         let bin = self.tree.at.with_file_name("bin");
         fs::create_dir_all(&bin).unwrap();
         let real = found(program).unwrap();
-        let said = script.replace("$0", real.to_str().unwrap());
-        fs::write(bin.join(program), format!("#!/bin/sh\n{said}\n")).unwrap();
-        fs::set_permissions(bin.join(program), fs::Permissions::from_mode(0o755)).unwrap();
+        let said = text.replace("$0", real.to_str().unwrap());
+        script(&bin.join(program), &said);
         let path = std::env::var("PATH").unwrap();
         *self.double.path.lock().unwrap() = Some(format!("{}:{path}", bin.display()));
     }
@@ -708,6 +708,16 @@ impl Drop for Group {
         self.ends();
     }
 }
+
+/// A find that says nothing of a directory it cannot read but that it failed, as a Mac's does.
+const SILENT: &str = r#"
+at=
+for one do
+  shift
+  case $at$one in -* | "(") at=x; set -- "$@" "(" -type d ! -readable ")" -o ;; esac
+  set -- "$@" "$one"
+done
+exec '$0' "$@""#;
 
 /// An awk that takes no comparison printed as it stands, as a Mac's does not: only in parentheses.
 const OF_A_MAC: &str = "\

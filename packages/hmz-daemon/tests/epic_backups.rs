@@ -4,13 +4,13 @@
 mod common;
 mod written;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use common::pythons::script;
 use common::{RpcClient, double};
 use written::{Home, lines};
 
@@ -120,14 +120,13 @@ impl Backed {
         );
         // Named by where it is, which is how it is told from what other tests run.
         let said = format!(
-            "#!/bin/sh\nwaits='touch \"$0\"; while [ -e \"$0\" ] && [ ! -e \"$1\" ]; do sleep 0.05; done'\n\
+            "waits='touch \"$0\"; while [ -e \"$0\" ] && [ ! -e \"$1\" ]; do sleep 0.05; done'\n\
              /bin/sh -c \"$waits\" {more} {go} &\nexec /bin/sh -c \"$waits\" {asked} {go}\n",
             more = self.at(&format!("{name}-more")).display(),
             asked = asked.display(),
             go = go.display()
         );
-        std::fs::write(&hook, said).unwrap();
-        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        script(&hook, &said);
     }
 
     /// Has a repository take no push at all: once there is a file `<name>-breed`, its hook starts
@@ -138,7 +137,7 @@ impl Backed {
         let of = |what: &str| self.at(&format!("{name}-{what}")).display().to_string();
         // So many at most that a machine bears them, if nothing ever ends them.
         let said = format!(
-            "#!/bin/sh\nmkfifo {fifo}\ntouch {asked}\nwhile [ ! -e {breed} ]; do sleep 0.05; done\n\
+            "mkfifo {fifo}\ntouch {asked}\nwhile [ ! -e {breed} ]; do sleep 0.05; done\n\
              n=0\nwhile [ $n -lt 3000 ]; do\n  cat {fifo} &\n  n=$((n + 1))\n  \
              [ $n -lt 20 ] || touch {more}\n  sleep 0.004\ndone\nexec cat {fifo}\n",
             fifo = of("fifo"),
@@ -146,8 +145,7 @@ impl Backed {
             breed = of("breed"),
             more = of("more"),
         );
-        std::fs::write(&hook, said).unwrap();
-        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        script(&hook, &said);
     }
 
     /// The commits a repository holds, the first first.

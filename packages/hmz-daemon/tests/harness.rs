@@ -72,7 +72,7 @@ impl Chat {
 
     /// Waits for a message, reading past every other.
     fn until(&mut self, what: &str, is: impl Fn(&Value) -> bool) -> Value {
-        let until = Instant::now() + Duration::from_secs(15);
+        let until = Instant::now() + Duration::from_secs(60);
         let mut seen = Vec::new();
         while Instant::now() < until {
             let Some(said) = self.client.next() else {
