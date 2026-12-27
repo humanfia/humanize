@@ -29,6 +29,19 @@ fn of_short_options(work: &Path, tools: &Path) -> Machine {
     machine
 }
 
+/// A machine whose tools are all BusyBox's, where there is one here.
+fn of_busybox(work: &Path, tools: &Path) -> Option<Machine> {
+    let busybox = Path::new("/usr/bin/busybox");
+    if !busybox.exists() {
+        return None;
+    }
+    let machine = bare(work, tools, &[]);
+    for name in TOOLS.iter().filter(|one| **one != "git").chain(&["awk"]) {
+        std::os::unix::fs::symlink(busybox, tools.join(name)).unwrap();
+    }
+    Some(machine)
+}
+
 /// A file outside is reached through no link in it, and each is said by its name, whatever is in
 /// that, by one grep as by another.
 #[tokio::test]
@@ -45,24 +58,35 @@ async fn any_grep_says_the_same_and_goes_through_no_link() {
         ("picture", "\0needle\n"),
         ("many", "needle 1\nneedle 2\nneedle 3\n"),
         ("none", "nothing\n"),
+        // What comes after text is no reason to pass over that.
+        ("log", &format!("needle\n{}\0\n", "text\n".repeat(600_000))),
     ] {
         put(&work, name, text);
     }
-    for (name, to) in [("file", "../private/x"), ("dir", "../private")] {
+    for (name, to) in [
+        ("file", "../private/x"),
+        ("dir", "../private"),
+        ("-inner", "many"),
+        ("below", "sub"),
+    ] {
         std::os::unix::fs::symlink(to, work.join(name)).unwrap();
     }
     let mut every = Vec::new();
-    for is_short in [false, true] {
-        let tools = root.path().join(format!("tools-{is_short}"));
-        let machine = if is_short {
-            of_short_options(&work, &tools)
-        } else {
-            bare(&work, &tools, TOOLS)
-        };
+    let tools = |name: &str| root.path().join(name);
+    let machines = [
+        Some(("knows much", bare(&work, &tools("much"), TOOLS))),
+        Some(("knows little", of_short_options(&work, &tools("little")))),
+        of_busybox(&work, &tools("busybox")).map(|one| ("is BusyBox's", one)),
+    ];
+    for (name, machine) in machines.into_iter().flatten() {
         let (_doing, client) = going(machine).await;
         let mut said = Vec::new();
         for (path, many) in [
-            (".", 7),
+            (".", 8),
+            // A link that is asked for itself, and leads to what is inside.
+            ("-inner", 3),
+            ("below", 2),
+            ("log", 1),
             ("sub", 2),
             ("sub/b:c.txt", 1),
             ("-dash", 1),
@@ -74,14 +98,14 @@ async fn any_grep_says_the_same_and_goes_through_no_link() {
             lines.sort_by_key(ToString::to_string);
             assert!(
                 lines.iter().all(|one| one["text"] != "needle of another"),
-                "{is_short}: {lines:?}"
+                "{name}: {lines:?}"
             );
-            assert!(lines.len() >= many, "{is_short} {path}: {lines:?}");
+            assert!(lines.len() >= many, "{name} {path}: {lines:?}");
             said.push(json!(lines));
         }
         let asks = json!({"env": "repo", "pattern": "ne+dle", "path": "many", "limit": 2});
         let answer = client.outside("grep", asks).await;
-        assert_eq!(answer["more"], true, "{is_short}");
+        assert_eq!(answer["more"], true, "{name}");
         said.push(answer);
         let answer = client.asks("env.search", json!({"query": "needle"})).await;
         said.push(json!(found(&answer)));
@@ -89,14 +113,44 @@ async fn any_grep_says_the_same_and_goes_through_no_link() {
 
         let asks = json!({"env": "repo", "pattern": "wor("});
         let no = client.outside("grep", asks).await;
-        assert_eq!(no["code"], 400, "{is_short}: {no}");
+        assert_eq!(no["code"], 400, "{name}: {no}");
         let asks = json!({"query": "wor(", "regex": true});
         let why = client.refused("env.search", asks).await;
         for why in [no["why"].as_str().unwrap(), &why] {
-            assert!(why.to_lowercase().contains(UNCLOSED), "{is_short}: {why}");
+            // BusyBox's has a word of its own for it.
+            let is_said = why.to_lowercase().contains(UNCLOSED) || why.contains("bad regex");
+            assert!(is_said, "{name}: {why}");
         }
     }
-    assert_eq!(every[0], every[1]);
+    for one in &every[1..] {
+        assert_eq!(&every[0], one);
+    }
+}
+
+/// One name of more lines than one costs no more than itself.
+#[tokio::test]
+async fn a_name_of_lines_leaves_the_other_files_searched_at_once() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    for n in 0..300 {
+        put(&work, &format!("{n}.txt"), "nothing\n");
+    }
+    put(&work, "of\nlines", "a needle\n");
+    let tools = root.path().join("tools");
+    let machine = of_short_options(&work, &tools);
+    let ran = root.path().join("ran");
+    let counted = format!("echo >>'{}'\n{OF_SHORT_OPTIONS}", ran.display());
+    std::fs::remove_file(tools.join("grep")).unwrap();
+    stands_in(&tools, "grep", &counted);
+    let (_doing, client) = going(machine).await;
+    let asks = json!({"env": "repo", "pattern": "needle"});
+    let found = client.outside("grep", asks).await["matches"].clone();
+    assert_eq!(
+        found,
+        json!([{"path": "lines", "line": 1, "text": "a needle"}])
+    );
+    let many = std::fs::read_to_string(&ran).unwrap().lines().count();
+    assert!(many < 20, "{many} times");
 }
 
 /// A grep that knows no long option, as BusyBox's, finds the same lines in the same files.
