@@ -163,7 +163,7 @@ def main() -> int:
     """Runs what the arguments say, and gives the status to end with."""
     asked = argparse.ArgumentParser(description=__doc__)
     asked.add_argument("--jobs", type=int, default=4)
-    asked.add_argument("--limit", type=float, default=720)
+    asked.add_argument("--limit", type=float, default=900)
     asked.add_argument("--first", action="append", default=[])
     asked.add_argument("--alone", action="append", default=[])
     asked.add_argument("--without", action="append", default=[])

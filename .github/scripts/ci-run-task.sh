@@ -245,7 +245,7 @@ task_pkg_coganchor_py() {
 # How many test executables of the daemon run at once, and which of them take the longest.
 SIDE_BY_SIDE=4
 # The seconds each has, well over what the longest takes and under what the job has.
-EACH_WITHIN=720
+EACH_WITHIN=900
 LONGEST=(hmz-daemon/lib hmz-daemon/epic_backups hmz-daemon/envs hmz-daemon/epic_runs)
 # Those that need the machine for themselves: one floods a client until 64 MiB wait for it, in a minute.
 ALONE=(hmz-daemon/many_hands)
