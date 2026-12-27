@@ -20,7 +20,7 @@ from hmz.tui._internal.model.agents import read_back
 from hmz.tui._internal.words import t
 from hmz.tui.chats import Resumes
 from hmz.tui.pick.aichan import AI_NEW, AiChanNew, AiChans, ai_chan, nous_named
-from hmz.tui.pick.calls import _UNREACHED, LOCAL_DAEMON, _rpc, remotes
+from hmz.tui.pick.calls import _OPENS, _UNREACHED, LOCAL_DAEMON, _rpc, remotes
 from hmz.tui.pick.runs import ran_of
 from hmz.tui.selecting import Transcript
 
@@ -45,10 +45,6 @@ _PATIENCE = 10.0
 
 #: The calls of the chats that write nothing, which carry no `idem`.
 _CHAT_READS = frozenset({"chat.commands", "chat.list", "chat.harness.list"})
-
-#: The calls that open an environment or an agent, answered once that is open: an image is
-#: fetched for minutes, and the chat is there whether or not anybody waited for the answer.
-_CHAT_OPENS = frozenset({"chat.start", "chat.move"})
 
 #: What marks, in the list of chats, a session a harness had of its own: its id there is this, its
 #: harness and its session id.
@@ -104,7 +100,7 @@ def _chats(
     from hmz.tui._internal.model import Refused
 
     idem = None if method in _CHAT_READS else secrets.token_urlsafe(12)
-    patience = None if method in _CHAT_OPENS else _PATIENCE * 3
+    patience = None if method in _OPENS else _PATIENCE * 3
     if afar is not None:
         with remotes().client(afar[0]) as client:
             answered: Any = client.call(method, params, idem=idem, seconds=patience)
@@ -251,11 +247,13 @@ class _Chats(_Hosts):
         self._said_by_you(task)
         self._starting = True
         self._mine = task
+        self._chat_slot = slot = self._slot
         self._asks(
             "chat.start",
-            self._chat_started,
-            refused=self._not_started,
-            slot=self._slot,
+            lambda answer: self._chat_started(answer, slot),
+            refused=lambda: self._chat_refused(slot),
+            late=True,
+            slot=slot,
             agent=agent,
             task=task,
             resume=None,
@@ -343,11 +341,15 @@ class _Chats(_Hosts):
         self._welcome()  # a cleared screen is a screen just opened, and one opens with this
         self._draw()
 
-    def _chat_asked(self, request: dict[str, Any]) -> dict[str, Any]:
-        """Asks the daemon holding this workspace's chats one thing, on the thread that asks.
+    def _chat_asked(
+        self, request: dict[str, Any], afar: tuple[str, str] | None = None
+    ) -> dict[str, Any]:
+        """Asks the daemon holding this workspace's chats one thing, off the screen's thread.
 
         Args:
           request: The method as `do`, and what it takes but the workspace.
+          afar: The daemon of another machine and its workspace whose chat it is, or None for
+            this machine's.
 
         Returns:
           What it answered.
@@ -358,7 +360,8 @@ class _Chats(_Hosts):
         # followed on another daemon.
         if method in _CHAT_NAMED:
             return _chats(None, method, said)
-        afar = None if method in ("chat.list", *_HARNESSED) else self._afar
+        if method in ("chat.list", *_HARNESSED):
+            afar = None
         workspace = afar[1] if afar is not None else str(Path.cwd())
         return _chats(afar, method, {"workspace": workspace, **said})
 
@@ -627,6 +630,10 @@ class _Chats(_Hosts):
             return
         if self._chat_id:
             self._continues(self._chat_id)
+        elif self._chat_slot:
+            # Opening still, and told of by no id until it is open: on its host already.
+            self._flow_shown = False
+            self._goes_to_chat("", self._chat_slot)
         else:
             self._flow_shown = False
             self._moves(where.chat(), None)

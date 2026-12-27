@@ -70,6 +70,10 @@ _FOLDER, _ENV, _MODEL, _EFFORT, _PERMISSION = (
     "permission",
 )
 
+#: How long the card telling that a chat did not start is up once the page is closed, in seconds:
+#: it is told nowhere else.
+_TOLD_LATE: Final = 20.0
+
 #: What marks, in the list, a chat and a session a harness had of its own.
 _CHAT, _SESSION = "chat ", "session "
 
@@ -429,18 +433,23 @@ class NewChat(Screen[None]):
             self._desk.starts(start)
             self.dismiss()
             return
-        self._starts_there(start)
-
-    @work(group="newchat-starts", exclusive=True)
-    async def _starts_there(self, start: Start) -> None:
-        """Starts a chat of another folder, which is read from an interface opened there."""
         self._starting = True
         self.query_one("#go", Static).update(t("Starting…"))
+        # The interface's rather than the page's, which may be closed before it has opened.
+        app = cast("App[None]", self.app)  # pyright: ignore[reportUnknownMemberType]
+        app.run_worker(self._starts_there(app, start), group="newchat-starts")
+
+    async def _starts_there(self, app: App[None], start: Start) -> None:
+        """Starts a chat of another folder, which is read from an interface opened there.
+
+        What comes of it once the page is closed is told in a card.
+        """
+        folder = self._folder
         try:
             await asyncio.to_thread(
                 self._desk.asks,
                 "chat.start",
-                workspace=self._folder,
+                workspace=folder,
                 agent=start.agent,
                 task=start.task,
                 permission=start.permission,
@@ -449,16 +458,26 @@ class NewChat(Screen[None]):
                 remember=True,
             )
         except Exception as why:  # noqa: BLE001 -- a refusal, or no daemon: said either way
+            if self not in app.screen_stack:
+                said = t(
+                    "The chat was not started in {folder}: {why}",
+                    folder=_homed(folder),
+                    why=why,
+                )
+                app.notify(escape(said), severity="error", timeout=_TOLD_LATE)
+                return
             self._starting = False
             self.query_one("#go", Static).update(f"{humanfia.SQUARE} {t('Start')}")
             self._says(str(why), bad=True)
             return
-        self._desk.says(
-            t(
-                "The chat was started in {folder}. Open hmz in that folder to read it.",
-                folder=_homed(self._folder),
-            )
+        said = t(
+            "The chat was started in {folder}. Open hmz in that folder to read it.",
+            folder=_homed(folder),
         )
+        if self not in app.screen_stack:
+            app.notify(escape(said))
+            return
+        self._desk.says(said)
         self.dismiss()
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
@@ -484,9 +503,11 @@ class NewChat(Screen[None]):
             self.dismiss()
 
     def action_back(self) -> None:
-        """Closes the page: one step back, to what was under it."""
-        if not self._starting:  # a chat being started is waited for, and then it closes
-            self.dismiss()
+        """Closes the page: one step back, to what was under it.
+
+        A chat being started goes on starting, for as long as its environment takes to open.
+        """
+        self.dismiss()
 
 
 def _head(text: str) -> Option:

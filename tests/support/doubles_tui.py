@@ -798,6 +798,7 @@ class Chats:
     Attributes:
       asked: Every call made, as `(method, params)`, oldest first.
       starting: Set to hold a `chat.start` until it is set, where it is not None.
+      only: The first message of the one start that is held, or "" for every one.
       refusing: Whether a held start is refused once let go.
     """
 
@@ -805,6 +806,7 @@ class Chats:
         self.asked: list[tuple[str, dict[str, Any]]] = []
         self.starting: threading.Event | None = None
         self.refusing = False
+        self.only = ""
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> Chats:
         """Watches every `chat.*` the interface asks from here on."""
@@ -812,15 +814,23 @@ class Chats:
         real = inspect.getattr_static(Humanize, "_chat_asked")
 
         # A function rather than this bound method, so that the interface is handed to it.
-        def asked(app: Humanize, request: dict[str, Any]) -> dict[str, Any]:
+        def asked(
+            app: Humanize,
+            request: dict[str, Any],
+            afar: tuple[str, str] | None = None,
+        ) -> dict[str, Any]:
             said = dict(request)
             method = str(said.pop("do"))
             self.asked.append((method, said))
-            if method == "chat.start" and self.starting is not None:
+            if (
+                method == "chat.start"
+                and self.starting is not None
+                and self.only in ("", said["task"])
+            ):
                 self.starting.wait(10)
                 if self.refusing:
                     raise RuntimeError("no room to start")
-            return real(app, request)
+            return real(app, request, afar)
 
         monkeypatch.setattr(Humanize, "_chat_asked", asked)
         return self
