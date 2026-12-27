@@ -6,10 +6,36 @@ use std::time::{Duration, Instant};
 
 #[cfg(target_os = "linux")]
 use super::HERE;
-use super::{ASKED, Descent, Here};
+use super::{ASKED, Descent, Here, Machine, Process};
 
 /// How often each kind is killed.
 const TIMES: u64 = 5;
+
+/// The machine this runs on, where time goes by this much slower: how long it may all take is for
+/// `scripted` to say, and other tests may have the machine meanwhile.
+struct Unhurried<'a>(&'a Here, Instant);
+
+impl Machine for Unhurried<'_> {
+    fn processes(&self) -> Option<Vec<Process>> {
+        self.0.processes()
+    }
+
+    fn says(&self, pid: i32, text: &str) -> bool {
+        self.0.says(pid, text)
+    }
+
+    fn sends(&self, one: &Process, signal: i32) -> bool {
+        self.0.sends(one, signal)
+    }
+
+    fn rests(&self, long: Duration) {
+        self.0.rests(long);
+    }
+
+    fn now(&self) -> Instant {
+        self.1 + self.1.elapsed() / 20
+    }
+}
 
 /// A shell that starts one after another, as a hook may.
 const SHELL: &str = "n=0; while [ $n -lt 150 ]; do
@@ -91,7 +117,8 @@ fn is_left_by(on: &Here, kind: &str, runs: &[&str], round: u64) -> Option<String
     std::thread::sleep(Duration::from_micros(round * 1997 % 20_000));
     // SAFETY: plain system calls.
     let own = unsafe { (libc::getpid(), libc::getpgid(0)) };
-    Descent::new(on, own, root.id().cast_signed(), None).ends();
+    let on = Unhurried(on, Instant::now());
+    Descent::new(&on, own, root.id().cast_signed(), None).ends();
     let written = || std::fs::metadata(&said).unwrap().len();
     let (left, before) = (there(home.path()), written());
     std::thread::sleep(Duration::from_millis(100));
