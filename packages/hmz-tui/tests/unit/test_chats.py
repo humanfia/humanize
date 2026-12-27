@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Any
+import contextlib
+from typing import TYPE_CHECKING, Any
 
+import pytest
+
+from hmz.tui._internal.reach import link, local
 from hmz.tui.chats import Archived, Deletes, Renames, Resumes
+from hmz.tui.interface import chats
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
 
 _ONE: dict[str, Any] = {"id": "c1", "title": "the  parser\nand more"}
 _LONG: dict[str, Any] = {"id": "c2", "title": "x" * 80}
@@ -61,3 +69,52 @@ async def test_a_title_holding_what_a_text_s_note_is_marked_with_is_asked_about_
         asked = app.screen.query_one("#asked", Label)
         assert str(asked.content) == "Delete fix @@todo parser?"
     assert Deletes.PRIMARY == "yes"
+
+
+class _Slow:
+    """A daemon that answers every call after a minute, to whoever waits for that long."""
+
+    def call(
+        self,
+        method: str,
+        params: object,
+        *,
+        idem: str | None = None,
+        seconds: float | None = None,
+        timeout: float | None = None,
+    ) -> dict[str, str]:
+        del params, idem
+        limit = seconds if timeout is None else timeout
+        if limit is not None and limit < 60:
+            msg = f"no answer to {method!r} in {limit}s"
+            raise TimeoutError(msg)
+        return {"slot": "chat:1", "chat": "c1"}
+
+    def close(self) -> None:
+        """Nothing is held open."""
+
+    @contextlib.contextmanager
+    def client(self, _daemon: str) -> Generator[_Slow]:
+        yield self
+
+
+@pytest.mark.parametrize("afar", [None, ("box", "/w")])
+def test_a_chat_that_is_slow_to_open_is_waited_for(
+    monkeypatch: pytest.MonkeyPatch, afar: tuple[str, str] | None
+) -> None:
+    slow = _Slow()
+
+    def dialed(at: object, *, kind: str) -> tuple[_Slow, dict[str, Any]]:
+        del at, kind
+        return slow, {}
+
+    monkeypatch.setattr(local, "start", lambda: None)
+    monkeypatch.setattr(link, "dialed", dialed)
+    monkeypatch.setattr(chats, "remotes", lambda: slow)
+
+    for method in ("chat.start", "chat.move"):
+        said = chats._chats(afar, method, {})  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        assert said["chat"] == "c1"
+    # What opens nothing is answered at once or not at all.
+    with pytest.raises(TimeoutError):
+        chats._chats(afar, "chat.say", {})  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]

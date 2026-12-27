@@ -18,8 +18,6 @@ use crate::session::lock;
 
 mod talker;
 
-/// How long a chat started is waited for until it has a name.
-const NAMING: Duration = Duration::from_secs(30);
 /// How long an environment a chat is moved to is waited for.
 const MOVING: Duration = Duration::from_secs(120);
 
@@ -197,35 +195,32 @@ impl Host {
         Ok(answer)
     }
 
-    /// A chat started, by its name once it has one; "" where it ended or was slow without. One
+    /// A chat started, by its name once it has one, however long its agent and its environment take
+    /// to open: there is nothing else to carry it on by. "" where it was stopped before that. One
     /// that was refused ended before its record was made, and its start is refused with why.
     async fn named(&self, number: u64) -> Result<String, No> {
         let mut spoke = lock(&self.state).spoke.subscribe();
-        let named = async {
-            loop {
-                if let Some(run) = lock(&self.state).held.get(&number) {
-                    if let Some(at) = run.driven.running().at() {
-                        let name = at.file_name().unwrap_or_default();
-                        return Ok(name.to_string_lossy().into_owned());
-                    }
-                    if !run.going {
-                        let Some(why) = run.failed.clone() else {
-                            return Ok(String::new());
-                        };
-                        let mut no = No::from(why);
-                        no.code.get_or_insert(400);
-                        let last = no.why.trim().lines().last().unwrap_or("it failed");
-                        no.why = last.to_owned();
-                        return Err(no);
-                    }
+        loop {
+            if let Some(run) = lock(&self.state).held.get(&number) {
+                if let Some(at) = run.driven.running().at() {
+                    let name = at.file_name().unwrap_or_default();
+                    return Ok(name.to_string_lossy().into_owned());
                 }
-                if spoke.changed().await.is_err() {
-                    return Ok(String::new());
+                if !run.going {
+                    let Some(why) = run.failed.clone() else {
+                        return Ok(String::new());
+                    };
+                    let mut no = No::from(why);
+                    no.code.get_or_insert(400);
+                    let last = no.why.trim().lines().last().unwrap_or("it failed");
+                    no.why = last.to_owned();
+                    return Err(no);
                 }
             }
-        };
-        let named = tokio::time::timeout(NAMING, named).await;
-        named.unwrap_or_else(|_| Ok(String::new()))
+            if spoke.changed().await.is_err() {
+                return Ok(String::new());
+            }
+        }
     }
 
     /// Says one line to the chat: the next message, an answer, or the end of it.
