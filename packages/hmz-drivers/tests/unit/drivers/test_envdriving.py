@@ -19,6 +19,7 @@ from hmz.drivers.envdriving import (
     finding,
     named,
 )
+from hmz.drivers.envdriving.loaded import loaded
 from hmz.drivers.manifest import (
     EnvDriver,
     ManifestError,
@@ -189,6 +190,37 @@ def test_a_ref_to_an_env_driver_holds_a_url() -> None:
     assert isinstance(said, Ref)
     assert said.of == "env-driver"
     assert said.source.kind == "path"
+
+
+@pytest.mark.parametrize(
+    ("depends", "shown"),
+    [
+        ("https://me:hun@ter2@h.example/d.whl y", "https://***@h.example/d.whl y"),
+        ("file://me:hunter2@h.example/d.whl", "file://***@h.example/d.whl"),
+    ],
+)
+def test_what_signs_a_dependency_that_is_refused_is_not_shown(
+    depends: str, shown: str
+) -> None:
+    with pytest.raises(ManifestError) as refused:
+        loads(_toml(dependencies=(f"dep @ {depends}",)))
+
+    assert f"'dep @ {shown}'" in str(refused.value)
+    assert "hun" not in str(refused.value)
+    assert "ter2" not in str(refused.value)
+
+
+def test_what_signs_a_dependency_that_is_not_installed_is_not_shown(home: Path) -> None:
+    del home
+    at = "h.example/d-1-py3-none-any.whl"
+    depends = ("six", f"d @ https://me:hun@ter2@{at}")
+    _package(finding.user() / "toy", dependencies=depends)
+    (toy,) = drivers().drivers
+
+    with pytest.raises(OSError, match="not installed") as refused:
+        loaded(toy, prepare=False)
+
+    assert f"depends on six, d @ https://***@{at}, which are" in str(refused.value)
 
 
 # ----------------------------------------------------------------------------- finding

@@ -10,6 +10,7 @@ use super::drivers::{Drivers, PREPARING};
 use super::finding::{Driver, Found};
 use super::site::site;
 use super::{PluginManifest, Python};
+use crate::catalog::names::plain;
 use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::seam::Failure;
@@ -164,7 +165,9 @@ impl Drivers {
             return Err(Unusable::Refused(why.clone()));
         }
         if is_unprepared(places, one, python) {
-            let (id, wanted) = (&manifest.id, manifest.dependencies.join(", "));
+            let id = &manifest.id;
+            let wanted: Vec<_> = manifest.dependencies.iter().map(|one| plain(one)).collect();
+            let wanted = wanted.join(", ");
             return Err(Unusable::Unready(format!(
                 "OSError: {id} depends on {wanted}, which are not installed: install it with hmz \
                  driver harness install, or drive it once"

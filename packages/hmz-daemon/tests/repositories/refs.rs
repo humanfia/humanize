@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::{
     ANSWERS, BY_SSH, EVERY, GITHUB, HOMES, Home, Host, NEVER, NOWHERE, SETTINGS, VERSE, WHOSE,
-    commits, driver, flow, git, put, refers, runnable, waits, wrong,
+    commits, driver, flow, git, is_led, put, refers, runnable, waits, wrong,
 };
 
 /// REQ-DAEMON-053 and `effects.yaml`, `env.read`: each git that is started for what a ref of a
@@ -63,9 +63,10 @@ fn req_daemon_053_a_git_for_what_a_ref_names_is_told_by_its_host() {
     let (daemon, mut client) = home.starts();
     let url = format!("git+ssh://git@host.example{}", verse.display());
     // Of what is asked of its repository, or of the checkout there is of it.
-    let checks = |name: &str, is_github: bool, asks: &[&str], is_alone: bool| {
+    let checks = |name: &str, host: &str, is_github: bool, asks: &[&str], is_alone: bool| {
         let told = home.told();
         let there = format!("/srv/{name}");
+        let at = home.at("srv").join(name).display().to_string();
         let is_of = |asked: &str| asked.contains(&there) || is_alone && asked.contains("/pinned/");
         let all: Vec<_> = told.iter().filter(|one| is_of(&one.asked)).collect();
         for ask in asks {
@@ -78,25 +79,25 @@ fn req_daemon_053_a_git_for_what_a_ref_names_is_told_by_its_host() {
             assert_eq!(wrong, [""; 0], "git {}", one.asked);
             let asked = &one.asked;
             assert!(asked.starts_with("-c core.askPass= "), "git {asked}");
-            assert_eq!(asked.contains("-c lfs.url="), is_github, "git {asked}");
+            assert!(is_led(one, host, &at, is_github), "git {asked}");
         }
     };
     client.does("flowverses.add", json!({ "url": url, "name": "named" }));
     home.told();
-    for (name, _, is_github) in hosts {
+    for (name, host, is_github) in hosts {
         // Asked for its tags again, as whatever is listed is.
         client.does("flowverses.fetch", json!({ "name": "named" }));
         client.does("flowverses.get", json!({ "name": "named" }));
-        checks(name, is_github, &[" ls-remote "], false);
+        checks(name, host, is_github, &[" ls-remote "], false);
     }
-    for (name, _, is_github) in hosts {
+    for (name, host, is_github) in hosts {
         let flow = format!("@named/{name}");
         client.does("flowverses.install", json!({ "flow": flow }));
         let asks = [" clone ", " checkout "];
-        checks(name, is_github, &asks, true);
+        checks(name, host, is_github, &asks, true);
         let source = format!("@named/{name}-driver");
         client.does("envdrivers.install", json!({ "source": source }));
-        checks(&format!("{name}-driver"), is_github, &asks, true);
+        checks(&format!("{name}-driver"), host, is_github, &asks, true);
     }
     drop((daemon, client));
     home.told();

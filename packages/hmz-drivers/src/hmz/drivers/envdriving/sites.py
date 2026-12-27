@@ -27,7 +27,6 @@ import hashlib
 import json
 import os
 import platform
-import re
 import shutil
 import signal
 import subprocess
@@ -38,6 +37,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from hmz.drivers._internal.places import cache
+from hmz.drivers.manifest import shown
 
 from .finding import DIRECTORIES, Driver
 
@@ -131,13 +131,13 @@ def prepared(
     named = [one for one in said.dependencies if "${" in _url(one)]
     if named:
         raise OSError(
-            f"{said.id} depends on what cannot be installed: {_plain(named[0])!r} may "
+            f"{said.id} depends on what cannot be installed: {shown(named[0])!r} may "
             "name no variable of the environment"
         )
     uv = shutil.which("uv")
     if uv is None:
         raise OSError(
-            f"{said.id} depends on {_plain(', '.join(said.dependencies))}, and installing them "
+            f"{said.id} depends on {', '.join(map(shown, said.dependencies))}, and installing them "
             "takes uv, which is not on PATH"
         )
     repositories = _repositories(said.dependencies)
@@ -192,11 +192,6 @@ def _url(dependency: str) -> str:
     return Requirement(dependency).url or ""
 
 
-def _plain(said: str) -> str:
-    """What a dependency is, without what signs its URL."""
-    return re.sub(r"//[^/]+@", "//***@", said)
-
-
 def _repositories(dependencies: Sequence[str]) -> list[str]:
     """The URL of each repository that dependencies name."""
     return [url for url in map(_url, dependencies) if url.lower().startswith("git+")]
@@ -230,8 +225,10 @@ def _told(repositories: Sequence[str]) -> dict[str, str]:
         for name, value in os.environ.items()
         if name not in left and not name.startswith(_SETTING)
     }
-    # A program to ask that the user's settings name answers any host as well.
+    # A program to ask that the user's settings name answers any host as well. A git before 2.31
+    # takes no setting so, and asks nobody by an empty `GIT_ASKPASS`.
     return kept | {
+        "GIT_ASKPASS": "",
         "GIT_CONFIG_COUNT": "1",
         "GIT_CONFIG_KEY_0": "core.askPass",
         "GIT_CONFIG_VALUE_0": "",
