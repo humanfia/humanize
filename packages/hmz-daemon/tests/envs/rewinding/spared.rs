@@ -17,6 +17,14 @@ impl Tree {
         self.git(&["status", "--porcelain"])
     }
 
+    /// The one list there is of what a rewind that was cut off was to leave alone.
+    fn told(&self) -> PathBuf {
+        let mut lists = self.beside();
+        lists.retain(|one| one.extension().is_some_and(|kind| kind == "kept"));
+        assert_eq!(lists.len(), 1, "{lists:?}");
+        lists.remove(0)
+    }
+
     fn is_there(&self, name: &str) -> bool {
         fs::symlink_metadata(self.at.join(name)).is_ok()
     }
@@ -466,24 +474,76 @@ async fn req_daemon_034_what_was_put_there_after_a_rewind_ended_is_spared() {
     }
 }
 
-/// A list of a killed rewind that never reached the disk holds up nothing.
+/// A list of which the disk has only the beginning, or nothing, as where the power went, does not
+/// tell all there is to spare: nothing is done until somebody has taken it away.
 #[tokio::test]
-async fn a_list_that_was_cut_off_is_no_hindrance() {
-    for said in ["", "4b825dc", "4b825dc 4b825dc"] {
-        for name in ["AbCdEf.kept", "AbCdEf.ended.kept"] {
-            let tree = Tree::new();
-            tree.puts("a", "one\n");
-            tree.puts(".gitignore", "*.env\n");
-            tree.commits();
-            tree.puts("a", "two\n");
-            tree.puts("my.env", "mine\n");
-            tree.puts(&format!(".git/index.hmz-rewind.{name}"), said);
-            tree.rewinds("", "HEAD", false).await.unwrap();
-            assert_eq!(tree.reads("a").as_deref(), Some("one\n"));
-            assert_eq!(tree.reads("my.env").as_deref(), Some("mine\n"));
-            assert!(tree.is_tidy());
-        }
+async fn req_daemon_034_nothing_is_done_by_a_list_that_was_cut_off() {
+    let afar = Afar::new().await;
+    let tree = &afar.tree;
+    tree.puts("a", "one\n");
+    tree.commits();
+    tree.puts("a", "two\n");
+    tree.puts("f", "two\n");
+    tree.puts(".gitignore", "*.env\n");
+    tree.commits();
+    tree.git(&["update-index", "--assume-unchanged", "f"]);
+    let mine = ["f", "my.env", "sub/my.env"];
+    for name in mine {
+        tree.puts(name, "mine\n");
     }
+    is_killed_at(&afar, "-u", Some(":"));
+    afar.env.rewind("HEAD~1", false).await.unwrap_err();
+    afar.mends();
+    // The rules that ignored them are gone by now.
+    assert!(!tree.is_there(".gitignore"));
+    let list = tree.told();
+    let whole = fs::read(&list).unwrap();
+    let before = list.to_str().unwrap().strip_suffix(".ended.kept").unwrap();
+    let zeros = [&whole[..whole.len() - 4], &[0; 4]].concat();
+    let mut cuts: Vec<_> = (0..whole.len() - 1)
+        .map(|at| whole[..at].to_vec())
+        .collect();
+    cuts.push(zeros);
+    let names = [".kept", ".ended.kept", ".seen.kept"];
+    for (nth, said) in cuts.iter().enumerate() {
+        fs::remove_file(tree.told()).unwrap();
+        fs::write(format!("{before}{}", names[nth % 3]), said).unwrap();
+        if !nth.is_multiple_of(5) && nth + 2 < cuts.len() {
+            continue;
+        }
+        let why = afar
+            .env
+            .rewind("HEAD", false)
+            .await
+            .unwrap_err()
+            .to_string();
+        let left = tree.told();
+        assert!(why.contains(left.to_str().unwrap()), "{why}");
+        assert!(why.contains("remove"), "{why}");
+        assert!(why.contains("nothing was rewound"), "{why}");
+        assert_eq!(&fs::read(&left).unwrap(), said);
+        for name in mine {
+            assert_eq!(tree.reads(name).as_deref(), Some("mine\n"), "{name}, {nth}");
+        }
+        assert!(!tree.is_there(".gitignore"));
+    }
+    // By all of it they are spared, and without it as the rules there are have it.
+    fs::remove_file(tree.told()).unwrap();
+    fs::write(format!("{before}.ended.kept"), &whole).unwrap();
+    afar.env.rewind("HEAD~1", false).await.unwrap();
+    for name in mine {
+        assert_eq!(tree.reads(name).as_deref(), Some("mine\n"), "{name}");
+    }
+    assert!(tree.is_tidy());
+    fs::write(format!("{before}.kept"), "").unwrap();
+    afar.env.rewind("HEAD", false).await.unwrap_err();
+    fs::remove_file(tree.told()).unwrap();
+    tree.puts(".gitignore", "*.env\n");
+    afar.env.rewind("HEAD", false).await.unwrap();
+    assert_eq!(tree.reads("a").as_deref(), Some("one\n"));
+    assert_eq!(tree.reads("my.env").as_deref(), Some("mine\n"));
+    assert!(tree.is_tidy());
+    afar.env.close().await;
 }
 
 /// One whose directory is ignored now, and is there with other files.
