@@ -1246,6 +1246,25 @@ WHERE the workdir is in a git repository, the daemon SHALL answer `env.search` w
 - **WHEN** a client calls `env.search` with the query `needle` and the glob `*.js`
 - **THEN** there are no matches
 
+### Requirement: REQ-DAEMON-056 No harness driver left by a daemon that stops
+
+IF a harness driver is still there 5 seconds after a daemon that stops has closed its standard input, THEN the daemon SHALL kill the process group of that driver and wait for its end before it exits.
+
+#### Scenario: A driver that hangs as it ends
+- **GIVEN** a harness driver the daemon asked for its models, which ignores the end of its standard input and `SIGTERM`
+- **WHEN** the daemon is sent `SIGTERM`
+- **THEN** once the daemon has exited, that driver process is not running
+
+#### Scenario: A driver that is still answering
+- **GIVEN** a harness driver that never answers the call the daemon made of it, and ignores the end of its standard input
+- **WHEN** the daemon is sent `SIGTERM`
+- **THEN** once the daemon has exited, that driver process is not running
+
+#### Scenario: An env driver that takes its time
+- **GIVEN** an env driver that takes 30 seconds to take down what it opened once its standard input ended
+- **WHEN** the daemon is sent `SIGTERM`
+- **THEN** the daemon exits without killing it, and it takes down what it opened
+
 ## Invariants
 
 ### Invariant: INV-DAEMON-001 Default-deny outbound effects
