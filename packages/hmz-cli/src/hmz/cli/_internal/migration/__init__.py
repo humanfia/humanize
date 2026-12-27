@@ -857,14 +857,27 @@ def _names(value: object) -> list[str]:
     return said if len(said) == len(entries) else []
 
 
-def _undeleted(one: Item) -> Reason:
-    """Why an original is there that could not be deleted: some of it may be gone."""
-    if one.cleanup is not Cleanup.REMOVING:
-        return Reason.CLEANUP_FAILED
+def _is_whole(one: Item) -> bool:
+    """Whether an original is still what was verified."""
     with contextlib.suppress(OSError, RecursionError):
-        if inspect_tree(one.source, verify=True).fingerprint == one.fingerprint:
-            return Reason.CLEANUP_FAILED
-    return Reason.PARTLY_REMOVED
+        return inspect_tree(one.source, verify=True).fingerprint == one.fingerprint
+    return False
+
+
+def _undeleted(one: Item) -> Reason:
+    """Why an original stays whose deletion failed: some of it may be gone."""
+    if one.cleanup is Cleanup.REMOVING and not _is_whole(one):
+        return Reason.PARTLY_REMOVED
+    return Reason.CLEANUP_FAILED
+
+
+def _undeletable(one: Item) -> Reason:
+    """Why an original stays that cannot be deleted: it may hold what no copy does."""
+    if not _is_copied(one, []):
+        return Reason.COPY_MISSING
+    if not _is_whole(one) and one.cleanup is not Cleanup.REMOVING:
+        return Reason.SOURCE_CHANGED
+    return _undeleted(one)
 
 
 def _cleanup(
@@ -872,6 +885,7 @@ def _cleanup(
 ) -> None:
     pending: list[Item] = []
     told: dict[Path, list[str]] = {}
+    service = {Reason.SERVICE, Reason.UNIT_LINK}
     for one in record.items:
         if (
             one.cleanup is Cleanup.REMOVED
@@ -880,15 +894,19 @@ def _cleanup(
         ):
             continue
         if os.path.lexists(one.source):
-            if (shut := closed(one.source)) is None:
+            shut = closed(one.source) if one.reason not in service else None
+            if shut is None:
                 pending.append(one)
                 continue
-            _skip(one, _undeleted(one))
+            _skip(one, _undeletable(one))
             one.cleanup = None
-            say(
-                f"Kept {str(one.source)!r}. It cannot be deleted, as nobody may write in "
-                f"{str(shut)!r}. Delete it by hand."
-            )
+            why = _REASON_TEXT[one.reason or Reason.CLEANUP_FAILED]
+            if one.reason is Reason.CLEANUP_FAILED:
+                why = (
+                    f"it cannot be deleted, as nobody may write in {str(shut)!r}. "
+                    "Delete it by hand"
+                )
+            say(f"Kept {str(one.source)!r}. {why}.")
         else:
             if one.cleanup is Cleanup.REMOVING:
                 _prune(one)
@@ -911,7 +929,6 @@ def _cleanup(
         if not ask("Delete these earlier paths? [y/N] "):
             say("Earlier paths kept. Run `hmz migrate` later to clean up.")
             return
-    service = {Reason.SERVICE, Reason.UNIT_LINK}
     earlier_units: set[Path] = (
         {one.source for one in _unit_items()}
         if any(one.reason in service for one in pending)
@@ -1057,11 +1074,19 @@ def _is_undecided(record: Record | None) -> bool:
     return record is None or record.phase in (Phase.PENDING, Phase.DECLINED)
 
 
-def _running(settings: Path) -> SettingsAwaitedError:
-    return SettingsAwaitedError(
-        "another Humanize migration, or a check for one, is running, and "
-        f"{_STILL.format(str(settings))}"
-    )
+def _refuse_running() -> None:
+    """Look what the one that holds the lock has come to, having been waited for.
+
+    Raises:
+      SettingsAwaitedError: Where it may yet put settings in place.
+    """
+    record = _record(state())
+    settings = _awaited(record) or (_convertible() if _is_undecided(record) else None)
+    if settings is not None:
+        raise SettingsAwaitedError(
+            "another Humanize migration, or a check for one, is running, and "
+            f"{_STILL.format(str(settings))}"
+        )
 
 
 def refuse_awaited() -> None:
@@ -1074,7 +1099,7 @@ def refuse_awaited() -> None:
     record = _record(state())
     if (settings := _awaited(record)) is not None:
         raise SettingsAwaitedError(_STILL.format(str(settings)))
-    if not _is_undecided(record) or (settings := _convertible()) is None:
+    if not _is_undecided(record) or _convertible() is None:
         return
     at = _receipt_dir(state(), lambda _: None, explicit=False)
     if at is None:
@@ -1084,8 +1109,8 @@ def refuse_awaited() -> None:
             # One that ended as this waited may have been interrupted.
             if (awaited := _awaited(existing)) is not None:
                 raise SettingsAwaitedError(_STILL.format(str(awaited)))
-    except BlockingIOError as why:
-        raise _running(settings) from why
+    except BlockingIOError:
+        _refuse_running()
 
 
 def _awaited(record: Record | None) -> Path | None:
@@ -1168,10 +1193,10 @@ def migrate(
             existing = held.enter_context(
                 _locked(at, patience=0 if explicit else _PATIENCE)
             )
-        except BlockingIOError as why:
-            if explicit or (settings := _convertible()) is None:
-                raise
-            raise _running(settings) from why
+        except BlockingIOError:
+            if not explicit:
+                _refuse_running()
+            raise
         record = existing or Record()
         if not explicit and not _offers(existing, homes):
             return

@@ -13,6 +13,7 @@ import tempfile
 import threading
 import tomllib
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -518,6 +519,29 @@ def test_the_interface_opens_wherever_no_migration_has_settings_to_put_in_place(
         assert ("unset `CI`" in told) == (place != "terminal")
 
 
+@pytest.mark.parametrize("place", PLACES)
+def test_the_interface_opens_once_a_running_migration_has_put_the_settings_in_place(
+    home: Path, monkeypatch: pytest.MonkeyPatch, place: str
+) -> None:
+    """Which goes on to ask of the cleanup, as long as nobody answers."""
+    put(home / ".hmz/settings.yaml", "a: 1\n")
+    interface = Interface(monkeypatch)
+    state().mkdir(parents=True)
+    now = [0.0]
+
+    def places(slept: float) -> None:
+        now[0] += slept
+        put(config() / "settings.toml", "a = 1\n")
+
+    clock = SimpleNamespace(monotonic=lambda: now[0], sleep=places)
+    monkeypatch.setattr("hmz.cli._internal.migration.time", clock)
+    with (state() / ".migration.lock").open("w") as at:
+        fcntl.flock(at, fcntl.LOCK_EX)
+        assert starts_in(place, monkeypatch, "")[0] == 0
+
+    assert interface.opened == 1
+
+
 #: What stops a migration at a start after the user agreed, by what is patched and how often it
 #: goes well before; then whether that start opens the interface, and whether the next one does.
 STOPS = {
@@ -743,6 +767,33 @@ def test_an_original_that_cannot_be_deleted_stays_whole_and_is_not_offered(
             data() / "ai/deep",
         ):
             one.chmod(0o755)
+
+
+@pytest.mark.parametrize("since", ["copy gone", "original changed"])
+def test_an_original_that_holds_what_no_copy_does_is_not_said_to_be_deleted_by_hand(
+    home: Path, monkeypatch: pytest.MonkeyPatch, since: str
+) -> None:
+    kept = put(home / ".hmz/ai/deep/one", "1").parent
+    put(home / ".hmz/history.jsonl", "past\n")
+    kept.chmod(0o555)
+    copied = data() / "ai"
+    try:
+        assert migration(monkeypatch, "yes\nno\n")[0] == 0
+        if since == "copy gone":
+            copied.rename(home / "elsewhere")
+        else:
+            put(kept.parent / "two", "2")
+        _, told = migration(monkeypatch, "yes\n")
+    finally:
+        kept.chmod(0o755)
+        for one in (copied / "deep", home / "elsewhere/deep"):
+            if one.exists():
+                one.chmod(0o755)
+
+    assert (kept / "one").read_text() == "1"
+    assert "by hand" not in told
+    assert ("not all there any more" in told) == (since == "copy gone")
+    assert ("changed since it was verified" in told) != (since == "copy gone")
 
 
 @pytest.mark.parametrize("some", [False, True])
