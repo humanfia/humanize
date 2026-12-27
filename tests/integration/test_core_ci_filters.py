@@ -551,7 +551,7 @@ def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
     ids = [str(r["id"]) for r in runtimes]
     assert len(ids) == len(set(ids)), f"duplicate runtime ids: {ids}"
 
-    allowed_runners = {"ubuntu-latest", "hmz-macos", "windows-latest"}
+    allowed_runners = {"ubuntu-latest", "macos-latest", "windows-latest"}
     for rt in runtimes:
         assert rt["os"] in allowed_runners, (
             f"unexpected runner {rt['os']} in {rt['id']}"

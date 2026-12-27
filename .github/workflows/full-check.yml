@@ -234,7 +234,7 @@ jobs:
               tasks:
                 - e2e/web-webkit-2-of-2
             - id: macos-0
-              os: hmz-macos
+              os: macos-latest
               timeout: 55
               fetch_depth: 1
               needs_uv: true
