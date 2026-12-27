@@ -121,6 +121,10 @@ and both survive *hmz ctl* restarts.
 	Optional Python executable path used by *stdio* when starting the local
 	*hmz ctl* daemon on demand.
 
+*HMZ_PYTHON_FOUND*
+	The same, as *hmz connector* and *hmz serve* fill it in where the user named
+	none. Used where *HMZ_PYTHON* is unset.
+
 *SSL_CERT_FILE*, *SSL_CERT_DIR*, *SSLKEYLOGFILE*
 	Certificate trust store and optional TLS key log for signaling media and
 	session TLS 1.3 External PSK.

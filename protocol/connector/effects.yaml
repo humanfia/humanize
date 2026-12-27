@@ -86,6 +86,7 @@ env:
     - SHELL
     - WSL_DISTRO_NAME
     - HMZ_PYTHON
+    - HMZ_PYTHON_FOUND
     - SSL_CERT_FILE
     - SSL_CERT_DIR
     - SSLKEYLOGFILE
@@ -99,7 +100,7 @@ env:
 subprocess:
   exec:
     - "{python}"  # stdio: starting this machine's daemon (`hmz ctl`) on demand when no `--route` is given
-    - hmz  # stdio: fallback to start local daemon when HMZ_PYTHON is unset
+    - hmz  # stdio: fallback to start local daemon when HMZ_PYTHON and HMZ_PYTHON_FOUND are unset
     - ssh  # stdio: when `--route ssh://...`
     - wsl.exe  # stdio: when `--route wsl[:<distro>]`
   ipc:

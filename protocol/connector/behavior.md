@@ -124,6 +124,25 @@ WHERE a proxy variable is set in small letters and not in capitals, the connecto
 - **WHEN** a connection of nostr, WebTorrent or IPFS is to be made
 - **THEN** it is refused, saying that only http and https proxies are supported, and none goes straight
 
+### Requirement: REQ-CON-009 Python that starts the daemon
+
+WHEN `hmz-connector stdio` starts this machine's daemon, the connector SHALL start it with the `hmz` of the Python `HMZ_PYTHON` names, where it is unset of the one `HMZ_PYTHON_FOUND` names or, where both are, with the `hmz` found on `PATH`.
+
+#### Scenario: Filled in by hmz connector
+- **GIVEN** `HMZ_PYTHON_FOUND` naming a Python with `hmz`, `HMZ_PYTHON` unset, no `hmz` on `PATH`, and no daemon running
+- **WHEN** `hmz-connector stdio` is started
+- **THEN** the daemon is started, with no `HMZ_PYTHON`
+
+#### Scenario: Named by the user
+- **GIVEN** `HMZ_PYTHON` and `HMZ_PYTHON_FOUND` naming two Pythons, each with `hmz`, and no daemon running
+- **WHEN** `hmz-connector stdio` is started
+- **THEN** the daemon is started with the `hmz` of the one `HMZ_PYTHON` names, and has `HMZ_PYTHON` as the user set it
+
+#### Scenario: Neither set
+- **GIVEN** neither variable set, an `hmz` on `PATH`, and no daemon running
+- **WHEN** `hmz-connector stdio` is started
+- **THEN** the daemon is started with that `hmz`
+
 ## Invariants
 
 ### Invariant: INV-CON-001 Stdout framing integrity
