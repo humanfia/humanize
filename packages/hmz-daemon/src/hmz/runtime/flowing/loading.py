@@ -67,6 +67,7 @@ from hmz.flows import (
 from .engine import FlowImpl, current
 from .finding import ENTRY, placed
 from .manifest import FILE, NAME, Flow, ManifestError, archived, opened, read
+from .signing import failed, told
 from .verses import pathed
 
 if TYPE_CHECKING:
@@ -1277,8 +1278,6 @@ def _asked(*said: str, theirs: str = "") -> str:
     Raises:
       OSError: If git is not there, or failed.
     """
-    from .verses import failed, told
-
     git, around = told(theirs) if theirs else (["git"], None)
     try:
         done = subprocess.run(

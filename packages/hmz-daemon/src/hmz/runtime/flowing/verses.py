@@ -82,6 +82,7 @@ from .manifest import (
 from .manifest import (
     Flowverse as Described,
 )
+from .signing import QUIET, failed, told
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -131,30 +132,6 @@ _PATIENCE = 60.0
 
 #: A commit written out, which a ref after `@` may be as well as a branch or a tag.
 _COMMIT = re.compile(r"[0-9a-f]{40}\Z")
-
-#: What git is run with: never a prompt for a password nobody is there to type.
-_QUIET = {"GIT_TERMINAL_PROMPT": "0"}
-
-#: What answers whichever host asks: handed on for a repository the user named, and never for
-#: one somebody else did. The last two are settings of git's own, one of which may be a password.
-_ANSWERS = (
-    "GIT_ASKPASS",
-    "SSH_ASKPASS",
-    "GH_ENTERPRISE_TOKEN",
-    "GITHUB_ENTERPRISE_TOKEN",
-)
-_SETTINGS = ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS")
-
-#: A token of GitHub's own, which for what somebody else named is there only where GitHub has it.
-_GITHUB = ("GH_TOKEN", "GITHUB_TOKEN")
-
-#: What such a program needs to ask its user, and each setting there is said to be by its number.
-_DISPLAY = ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY")
-_NUMBERED = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")
-
-#: What a URL says before its path: read as it is written, where `urlsplit` would leave
-#: characters out and so come to another host than git does.
-_NETLOC = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://([^/?#]+)/")
 
 #: The most an archive downloaded for a flowverse or a flow may weigh: far beyond any of them.
 _MOST_BYTES = 1 << 30
@@ -652,7 +629,7 @@ def refresh(
       ref: The branch, tag or commit to fetch, or None for the default branch.
       url: The repository to fetch from, defaulting to the clone's origin.
       theirs: The URL somebody else than the user named it by, or "" where the user did
-        (:func:`told`).
+        (:func:`.signing.told`).
 
     Raises:
       OSError: If git is not there, or the fetch failed. What git said is attached.
@@ -686,7 +663,7 @@ def clone(url: str, at: Path, ref: str | None = None, *, theirs: bool = False) -
       url: Where the repository is, as git takes it.
       at: The directory to clone into.
       ref: The branch or tag to clone, or None for the default branch.
-      theirs: Whether somebody else than the user named it (:func:`told`).
+      theirs: Whether somebody else than the user named it (:func:`.signing.told`).
 
     Raises:
       OSError: If git is not there, the clone failed, or what is in the way will not go.
@@ -791,91 +768,6 @@ class _HttpsOnly(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def told(theirs: str = "") -> tuple[list[str], dict[str, str]]:
-    """The `git` a repository is asked with, and the environment it is started in.
-
-    For a repository the user named, everything there is. For one somebody else named,
-    whatever answers any host that asks is left out, and a token of GitHub's is there only
-    where GitHub has the repository. What is kept for one host -- a credential helper, an
-    ssh key -- is there for either.
-
-    Args:
-      theirs: The URL somebody else than the user named the repository by, or "" for one the
-        user named.
-    """
-    if not theirs:
-        return ["git"], {**os.environ, **_QUIET}
-    # A program to ask that the user's settings name answers any host as well.
-    return ["git", "-c", "core.askPass="], narrowed(github=is_github(theirs))
-
-
-def narrowed(*, github: bool) -> dict[str, str]:
-    """The environment of a git started for what somebody else than the user named.
-
-    Args:
-      github: Whether GitHub has all it is started for.
-    """
-    left = {*_withheld(github=github), *_DISPLAY}
-    return {
-        name: value
-        for name, value in os.environ.items()
-        if name not in left and not name.startswith(_NUMBERED)
-    } | _QUIET
-
-
-def _withheld(*, github: bool) -> tuple[str, ...]:
-    return (*_ANSWERS, *(() if github else _GITHUB), *_SETTINGS)
-
-
-def unsigned(*, github: bool) -> str:
-    """What to say after why git failed for what somebody else than the user named.
-
-    The names of the variables with a sign-in that were not handed on, and what to do; "" where
-    none is set.
-
-    Args:
-      github: Whether GitHub has all it was started for.
-    """
-    names = [name for name in _withheld(github=github) if os.environ.get(name)]
-    if not names:
-        return ""
-    *most, last = names
-    listed = f"{', '.join(most)} and {last}" if most else last
-    return (
-        f"; as somebody else than you named it, git was not given {listed}: a sign-in for "
-        "it takes a credential helper set up for its host"
-    )
-
-
-def failed(said: str, theirs: str) -> OSError:
-    """What is raised where git failed: what it said, and what it was not given.
-
-    Args:
-      said: Why, as git says it.
-      theirs: The URL somebody else than the user named the repository by, or "".
-    """
-    return OSError(said + (unsigned(github=is_github(theirs)) if theirs else ""))
-
-
-def _host(url: str) -> str:
-    """The host git asks for a repository, in small letters, or "" for a path."""
-    if (found := _NETLOC.match(url)) is not None:
-        said = found[1]
-    else:
-        # `<user>@<host>:<path>`; one whose first `:` is after a `/` is a path.
-        said, colon, _ = url.partition(":")
-        if not colon or "://" in url or "/" in said:
-            return ""
-    _, at, host = said.partition("@")
-    return (host if at else said).partition(":")[0].lower()
-
-
-def is_github(url: str) -> bool:
-    """Whether a repository is on GitHub's own hosts, which a token of GitHub's is for."""
-    host = _host(url)
-    return host == "github.com" or host.endswith(".ghe.com")
-
-
 def _git(*said: str, theirs: str = "") -> None:
     """Runs one git command, and says what it said if it would not.
 
@@ -910,7 +802,7 @@ def _asked(*said: str) -> str:
             ["git", *said],
             capture_output=True,
             stdin=subprocess.DEVNULL,
-            env={**os.environ, **_QUIET},
+            env={**os.environ, **QUIET},
             text=True,
             check=False,
             timeout=_PATIENCE,
@@ -925,7 +817,7 @@ def tags(url: str, *, theirs: bool = False) -> list[tuple[str, str]]:
 
     Args:
       url: Where the repository is, as git takes it.
-      theirs: Whether somebody else than the user named it (:func:`told`).
+      theirs: Whether somebody else than the user named it (:func:`.signing.told`).
 
     Raises:
       OSError: If git is not there, or the repository could not be reached.

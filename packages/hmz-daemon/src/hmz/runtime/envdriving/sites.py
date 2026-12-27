@@ -90,12 +90,12 @@ def _around(said: EnvDriver | HarnessDriver) -> tuple[dict[str, str], str]:
     """What `uv` is started in, and what to say where it fails, for what a driver depends on.
 
     A driver's author names that, not the user, so the git `uv` starts for a `git+` URL is told
-    what any is of a repository somebody else named (:func:`hmz.runtime.flowing.verses.told`).
+    what any is of a repository somebody else named (:func:`hmz.runtime.flowing.signing.told`).
     One `uv` fetches them all, so a token of GitHub's is there only where GitHub has each.
     """
     from packaging.requirements import Requirement
 
-    from hmz.runtime.flowing.verses import is_github, narrowed, unsigned
+    from hmz.runtime.flowing.signing import is_github, narrowed, unsigned
 
     urls = [Requirement(one).url or "" for one in said.dependencies]
     of_git = [url.removeprefix("git+") for url in urls if url.startswith("git+")]
