@@ -54,28 +54,81 @@ def test_what_hangs_is_ended_with_all_it_started_and_named(tmp_path: Path) -> No
         time.sleep(0.05)
 
 
-def test_looking_at_what_hangs_has_a_bound_of_its_own(tmp_path: Path) -> None:
-    """A Mac tells what each process was at, a second or more for each of however many."""
-    looks = tmp_path / "sample"
-    looks.write_text('#!/bin/sh\necho "looked at $1"; sleep 1\n')
-    looks.chmod(0o755)
-    many = "for n in 1 2 3 4 5 6 7 8 9; do sleep 60 & done; wait"
+def _looked_at(
+    tmp_path: Path, looks: str, script: str, *, within: int = 20
+) -> subprocess.CompletedProcess[str]:
+    """Runs what hangs for a second, on a machine whose `sample` is `looks`."""
+    sample = tmp_path / "sample"
+    sample.write_text(f"#!/bin/sh\n{looks}\n")
+    sample.chmod(0o755)
     asks = (
         "import sys; from pathlib import Path; import limited; "
-        f"limited.SAMPLER = Path({str(looks)!r}); limited.LOOKS_WITHIN = 2; "
-        f"sys.argv = ['limited.py', '1', 'sh', '-c', {many!r}]; sys.exit(limited.main())"
+        f"limited.SAMPLER = Path({str(sample)!r}); limited.LOOKS_WITHIN = {within}; "
+        f"sys.argv = ['limited.py', '1', 'sh', '-c', {script!r}]; sys.exit(limited.main())"
     )
     ran = subprocess.run(
         [sys.executable, "-c", asks],
         check=False,
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=50,
         env=os.environ | {"PYTHONPATH": str(LIMITED.parent)},
     )
     assert ran.returncode == 124, ran.stderr
+    return ran
+
+
+def test_looking_at_what_hangs_has_a_bound_of_its_own(tmp_path: Path) -> None:
+    """A Mac tells what each process was at, a second or more for each of however many."""
+    many = "for n in 1 2 3 4 5 6 7 8 9; do sleep 60 & done; wait"
+    ran = _looked_at(tmp_path, 'echo "looked at $1"; sleep 1', many, within=2)
     assert 1 <= ran.stdout.count("looked at ") <= 3
     assert "of its processes were not looked at" in ran.stdout
+
+
+#: What `sample` prints of one process: much, most of it which libraries are loaded.
+SAMPLED = """\
+echo "Call graph:"
+for n in $(seq 400); do echo "    + $n of $1 start (in dyld)"; done
+echo "Binary Images:"
+for n in $(seq 400); do echo "    0x$n library $n"; done"""
+
+
+def test_what_hangs_has_its_own_words_last_whatever_is_said_of_its_processes(
+    tmp_path: Path,
+) -> None:
+    """The report of a task keeps the end of its log alone."""
+    says = "echo begun; echo '::error::why'; printf 'a test ... '; sleep 60 & wait"
+    ran = _looked_at(tmp_path, SAMPLED, says)
+    # As `ci-run-task.sh` cuts it.
+    tail = "\n".join(ran.stdout.splitlines()[-60:])[-4000:]
+    for one in ("begun\n", "a test ... ", "sh did not end within 1 seconds"):
+        assert one in tail, ran.stdout[-6000:]
+    # Of a line that is a command to GitHub, it is one but the first time.
+    assert ran.stdout.count("\n::error::why\n") == 1
+    assert ran.stdout.count("::error::sh did not end within") == 1
+    assert ran.stdout.count("Call graph:") == 2
+    assert "library" not in ran.stdout
+    assert len(ran.stdout.splitlines()) < 250
+
+
+def test_what_hangs_has_the_last_of_many_words_last(tmp_path: Path) -> None:
+    ran = _looked_at(
+        tmp_path, SAMPLED, "for n in $(seq 900); do echo word $n; done; sleep 60"
+    )
+    tail = "\n".join(ran.stdout.splitlines()[-60:])[-4000:]
+    assert "word 900\n" in f"{tail}\n"
+    assert "sh did not end within 1 seconds" in tail
+
+
+def test_nothing_is_said_of_a_process_that_has_gone(tmp_path: Path) -> None:
+    looks = 'kill -9 "$1"; sleep 0.2; echo "cannot examine process $1" >&2; exit 1'
+    ran = _looked_at(tmp_path, looks, "echo begun; sleep 60 & wait")
+    assert "examine" not in ran.stdout + ran.stderr
+    assert "could not be looked at" not in ran.stdout
+    looks = 'echo "no right to look at $1" >&2; exit 1'
+    ran = _looked_at(tmp_path, looks, "echo begun; sleep 60 & wait")
+    assert ran.stdout.count("could not be looked at: no right to look at") == 2
 
 
 def _runs(pid: int) -> bool:
