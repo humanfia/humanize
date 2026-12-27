@@ -112,10 +112,15 @@ class _Hosts(_Prompt):
         self._hearing = None
         self._forgets()
         self._slot, self._afar = slot, afar
+        self._starting = self._opens_here()
         self._ai, self._ai_new = ai, None
         # Of the workspace of the conversation's host, which for the scope `daemon` is none of
         # this machine's projects.
         self._requests.put(lambda: self._reattaches(slot, afar, start, ai))
+
+    def _opens_here(self) -> bool:
+        """Whether the chat of the host attached to is asked to start and not answered yet."""
+        return self._afar is None and self._slot in self._opening
 
     def _reattaches(
         self,
@@ -145,7 +150,7 @@ class _Hosts(_Prompt):
                 self._slot, self._afar = self._linked_to
                 self._ai = self._linked_ai
                 if slot.startswith("chat:"):
-                    # Nothing is starting on the one it is back on, whatever becomes of that.
+                    # Whatever becomes of that, it is not starting on the one it is back on.
                     self._on_screen(self._not_started)
             self._on_screen(self.show, f"hmz: {why}", "red")
             return
@@ -593,7 +598,7 @@ class _Hosts(_Prompt):
 
     def _not_started(self) -> None:
         """Takes a start that was refused as nothing starting, which the refusal has said."""
-        self._starting = False
+        self._starting = self._opens_here()
         if self._env_wanted is not None:
             # A chat `/env` could not bring up is still the one the next line carries on,
             # and its environments are not opened over whatever starts next.
@@ -1259,28 +1264,43 @@ class _Hosts(_Prompt):
                 "red",
             )
             return
-        if not self._slot.startswith("chat:") or self._epic_as:
+        if not self._slot.startswith("chat:") or self._epic_as or self._opens_here():
             self._relinks(where.chat())
+        self._opens_chat(
+            task,
+            resume=resume,
+            # The chat's own where one is carried on, which is the agent it was had with: ""
+            # says so.
+            agent=written(self._chat_runs)
+            if resume is None and self._chat_runs is not None
+            else "",
+            prefer=self._prefer_own,
+            # Remembered for the next chat here, as the agent a chat was last started with.
+            remember=resume is None,
+        )
+
+    def _opens_chat(self, task: str, *, resume: str | None, **said: Any) -> None:
+        """Asks the host attached to, which has had no chat yet, to start one.
+
+        Args:
+          task: Its first message, or the message that carries it on.
+          resume: The id of the chat carried on, one of this workspace's, or None for a new one.
+          said: What else `chat.start` takes.
+        """
+        slot = self._slot
+        self._chat_slot, self._chat_id = slot, resume or ""
+        self._opening[slot] = self._chat_id
         self._starting = True
         self._mine = task
-        self._chat_slot = slot = self._slot
         self._asks(
             "chat.start",
             lambda answer: self._chat_started(answer, slot),
             refused=lambda: self._chat_refused(slot),
             late=True,
             slot=slot,
-            # The chat's own where one is carried on, which is the agent it was had with: ""
-            # says so.
-            agent=written(self._chat_runs)
-            if resume is None and self._chat_runs is not None
-            else "",
             task=task,
-            # The id of the chat carried on, which is one of this workspace's.
             resume=resume,
-            prefer=self._prefer_own,
-            # Remembered for the next chat here, as the agent a chat was last started with.
-            remember=resume is None,
+            **said,
         )
         self._draw()
 
@@ -1294,6 +1314,7 @@ class _Hosts(_Prompt):
           answer: What `chat.start` answered: `slot` and `chat`.
           slot: Where it was asked to start.
         """
+        self._opening.pop(slot, None)
         if slot not in (self._slot, self._chat_slot):
             return
         self._chat_id = str(answer.get("chat") or self._chat_id)
@@ -1310,6 +1331,7 @@ class _Hosts(_Prompt):
         Args:
           slot: Where it was asked to start.
         """
+        self._opening.pop(slot, None)
         if self._chat_slot == slot:
             self._chat_slot = ""
         if self._slot == slot:

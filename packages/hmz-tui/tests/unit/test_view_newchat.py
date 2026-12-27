@@ -338,6 +338,49 @@ async def test_the_page_is_closed_over_a_chat_that_is_slow_to_open_and_a_card_te
     )
 
 
+async def test_a_chat_started_under_a_list_leaves_the_list_and_the_page_ready() -> None:
+    opened = threading.Event()
+    said: list[str] = []
+    daemon = Daemon()
+
+    def asks(method: str, **given: Any) -> dict[str, Any]:
+        answer = daemon(method, **given)
+        if method == "chat.start":
+            assert opened.wait(20)
+        return answer
+
+    at = Desk(asks=asks, workspace=HERE, says=said.append)
+    async with _Stands(at).run_test(size=(140, 40)) as pilot:
+        await _settled(pilot)
+        page = pilot.app.screen
+        await pilot.press("tab", "enter")
+        await _picks(pilot, "/w/other")
+        page.query_one("#message", Input).focus()
+        await pilot.press("x", "enter", "shift+tab", "enter")
+        for _ in range(500):
+            if isinstance(pilot.app.screen, Dropdown):
+                break
+            await pilot.pause(0.01)
+        opened.set()
+        for _ in range(500):
+            if said:
+                break
+            await pilot.pause(0.01)
+        await pilot.pause()
+
+        told = "The chat was started in /w/other. Open hmz in that folder to read it."
+        assert said == [told]
+        await _picks(pilot, "read-only")
+        assert pilot.app.screen is page
+        assert str(page.query_one("#said", Static).render()) == told
+        assert str(page.query_one("#go", Static).render()) == "■ Start"
+        page.query_one("#message", Input).focus()
+        await pilot.press("y", "enter")
+        await _settled(pilot)
+        assert pilot.app.screen is not page
+    assert [one["task"] for one in daemon.calls("chat.start")] == ["x", "y"]
+
+
 async def test_what_waits_on_its_person_is_listed_first_then_harness_sessions() -> None:
     went: list[tuple[str, str]] = []
     daemon = Daemon(

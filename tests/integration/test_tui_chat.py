@@ -516,6 +516,35 @@ async def test_a_line_said_after_a_flow_ends_goes_back_to_the_chat(
     assert heard(workspace) == ["hello", "do it", "and now"]
 
 
+@pytest.mark.parametrize("back", [False, True])
+async def test_a_line_said_after_a_flow_ends_goes_to_the_chat_that_opens_still(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch, *, back: bool
+) -> None:
+    held = Chats().install(monkeypatch)
+    held.starting, held.only = threading.Event(), "slow"
+    own_flow(workspace)
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await set_up_own_flow(pilot)
+        await typed(pilot, "slow")
+        await shows(pilot, "Starting…")
+        await typed(pilot, f"/flow {OWN} do it")
+        await shows(pilot, "Flow done")
+
+        if back:
+            await typed(pilot, "/chat")
+            await shows(pilot, "Starting…")
+        await typed(pilot, "and now")
+        await shows(pilot, "Starting…", "and now")
+        held.starting.set()
+
+        await until(pilot, lambda: "and now" in " ".join(heard(workspace)), "the line")
+        await shows(pilot, "◉ Done")
+    said = [line for one in heard(workspace) for line in one.split("\n\n")]
+    assert said == ["do it", "slow", "and now"]
+    assert [one["task"] for one in held.started()] == ["slow"]
+
+
 async def test_flow_with_a_task_starts_a_flow_set_up_at_once(workspace: Path) -> None:
     own_flow(workspace)
     async with Humanize().run_test(size=SIZE) as pilot:

@@ -245,25 +245,16 @@ class _Chats(_Hosts):
             self._chat_runs = runs
         self._moves(where.chat(), None)
         self._said_by_you(task)
-        self._starting = True
-        self._mine = task
-        self._chat_slot = slot = self._slot
-        self._asks(
-            "chat.start",
-            lambda answer: self._chat_started(answer, slot),
-            refused=lambda: self._chat_refused(slot),
-            late=True,
-            slot=slot,
-            agent=agent,
-            task=task,
+        self._opens_chat(
+            task,
             resume=None,
+            agent=agent,
             prefer=None,
             permission=permission,
             worktree=worktree,
             env=env or None,
             remember=True,
         )
-        self._draw()
 
     @work
     async def _makes_ai(self, asked: AiAsked, task: str) -> None:
@@ -492,6 +483,9 @@ class _Chats(_Hosts):
         """
         self._flow_shown = False
         self._chat_opens += 1
+        if chat and not slot:
+            # One that opens still, which the daemon names no host of yet.
+            slot = next((at for at, one in self._opening.items() if one == chat), slot)
         if slot:
             self._goes_to_chat(chat, slot)
         else:
@@ -628,12 +622,10 @@ class _Chats(_Hosts):
             self.show(f"hmz: {t('`/chat` takes no arguments.')}", "red")
             self._presses = 0
             return
-        if self._chat_id:
+        if self._chat_slot in self._opening:
+            self._continues(self._chat_id, self._chat_slot)
+        elif self._chat_id:
             self._continues(self._chat_id)
-        elif self._chat_slot:
-            # Opening still, and told of by no id until it is open: on its host already.
-            self._flow_shown = False
-            self._goes_to_chat("", self._chat_slot)
         else:
             self._flow_shown = False
             self._moves(where.chat(), None)
@@ -723,17 +715,17 @@ class _Chats(_Hosts):
             if self._slot.startswith("chat:") and (self._starting or self._turn)
             else None
         )
-        if (
-            held is None
-            and self._afar is None
-            and self._chat_id
-            and self._continuing is None
-        ):
+        # Not from an epic followed on another daemon, where this machine's chat is not said to
+        # (`_chat_starts`): `/chat` comes back to it.
+        left = held is None and self._afar is None and self._continuing is None
+        if left and self._chat_slot in self._opening:
+            # Opening still, on its host already: said there, once it has started.
+            held = self._chat_slot
+            self._goes_to_chat(self._chat_id, held)
+        elif left and self._chat_id:
             # Its chat went on by itself while a flow was on the screen, or ended under it:
-            # back to it where a host still holds it, and carried on where none does. Not
-            # from an epic followed on another daemon, where this machine's chat is not said
-            # to (`_chat_starts`): `/chat` comes back to it. Asked of the daemon off the
-            # screen, and the line said once it has answered.
+            # back to it where a host still holds it, and carried on where none does. Asked of
+            # the daemon off the screen, and the line said once it has answered.
             self._chat_looking = [text]
             self._finds_chat(self._chat_id)
             return

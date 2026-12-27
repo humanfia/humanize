@@ -75,7 +75,20 @@ class Asking:
         def notify(said: str, **_: object) -> None:
             self.cards.append(said)
 
+        def forgets() -> None:
+            # What `_forgets` does but for what is drawn.
+            for name in ("_starting", "_continuing", "_env_wanted", "_run"):
+                setattr(app, name, None)
+            app._turn, app._epic_as = "", {}  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+        def reaches(*_: object) -> Link:
+            return Link(link, lambda: None)
+
         puts: dict[str, object] = {
+            "_forgets": forgets,
+            "_forgets_prefer": _undrawn,
+            "_reaches": reaches,
+            "_said_by_you": _undrawn,
             "_chat_asked": self._chat,
             "_linked": Link(link, lambda: None),
             "_on_screen": on_screen,
@@ -110,9 +123,23 @@ class Asking:
     def starts(self, task: str) -> None:
         """Starts a chat in the slot the screen is on, having gone there."""
         with pytest.MonkeyPatch.context() as undrawn:
-            for name in ("_moves", "_said_by_you", "_forgets_prefer"):
-                undrawn.setattr(self.app, name, _undrawn)
+            undrawn.setattr(self.app, "_moves", _undrawn)
             self.app.starts_chat(task, agent="claude/fable")
+
+    def carries_on(self, chat: str, task: str) -> None:
+        """Carries a chat on in the slot the screen is on, as a line said after `/resume` does."""
+        setattr(self.app, "_chat_id", chat)  # noqa: B010
+        setattr(self.app, "_continuing", chat)  # noqa: B010
+        self.of("_chat_starts")(task)
+
+    def runs_a_flow(self) -> None:
+        """Leaves the chat for the workspace's own host, where a flow runs and ends."""
+        self.of("_moves")("", None)
+        setattr(self.app, "_flow_shown", True)  # noqa: B010
+
+    def types(self, text: str) -> None:
+        """Types a line where the chat is what a line is said to."""
+        self.of("_says_to_chat")(text)
 
     def says(self, text: str) -> None:
         """Says a line to the chat of the slot the screen is on."""
@@ -337,22 +364,58 @@ def test_a_chat_left_for_a_flow_while_it_opened_is_still_the_one_to_come_back_to
     assert asking.lines("chat:a") == [("chat.start", "one")]
 
 
-def test_a_chat_left_while_it_opens_is_gone_back_to_on_its_host(
-    asking: Asking, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("carried", "back"),
+    # A new chat has no id until it is open, and is in no list to be resumed from.
+    [("", ""), ("", "/chat"), ("c1", ""), ("c1", "/chat"), ("c1", "/resume")],
+)
+def test_a_line_typed_after_a_flow_goes_to_the_chat_that_opens_still(
+    asking: Asking, carried: str, back: str
 ) -> None:
-    went: list[tuple[str, object]] = []
+    asking.opening["chat:a"] = opened = threading.Event()
+    asking.goes_to("chat:a")
+    if carried:
+        asking.carries_on(carried, "one")
+    else:
+        asking.starts("one")
+    asking.runs_a_flow()
 
-    def moves(slot: str, afar: object = None) -> None:
-        went.append((slot, afar))
+    if back == "/chat":
+        asking.app.action_chat()
+    elif back:
+        # As the list has it: the daemon names no host for it until it is open.
+        asking.app.follows_chat(carried, "")
+    if back:
+        assert asking.of("_slot") == "chat:a"
+        assert asking.of("_starting") is True
+    # At once, before its host has been reached or has told anything.
+    asking.types("two")
+    asking.types("three")
+    opened.set()
+    asking.waits(("chat.say", "chat:a", "three"))
 
-    asking.opening["chat:a"] = threading.Event()
+    assert asking.of("_slot") == asking.of("_chat_slot") == "chat:a"
+    said = [one for one in asking.lines("chat:a") if one[0] != "chat.commands"]
+    assert said == [("chat.start", "one"), ("chat.say", "two"), ("chat.say", "three")]
+    assert [slot for do, slot, *_ in asking.asked if do == "chat.start"] == ["chat:a"]
+
+
+def test_a_chat_refused_while_a_flow_was_on_is_none_to_go_back_to(
+    asking: Asking,
+) -> None:
+    asking.opening["chat:a"] = opened = threading.Event()
+    asking.refused["chat.start", "chat:a"] = "no such image"
     asking.goes_to("chat:a")
     asking.starts("one")
-    asking.goes_to("")
-    monkeypatch.setattr(asking.app, "_moves", moves)
+    asking.runs_a_flow()
+    opened.set()
+    until(lambda: asking.cards == ["one · no such image"], "the refusal")
+    until(lambda: asking.of("_chat_slot") == "", "it to be no chat of this one's")
+
     asking.app.action_chat()
 
-    assert went == [("chat:a", None)]
+    assert asking.of("_slot") not in ("", "chat:a")
+    assert not asking.of("_starting")
 
 
 def test_a_chat_whose_host_cannot_be_reached_is_starting_no_more(
