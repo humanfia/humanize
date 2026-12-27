@@ -100,6 +100,31 @@ fn named(path: &CString) -> io::Result<OwnedFd> {
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
+/// Whether no directory on the way to `path` keeps this thread out.
+fn reached(path: &CStr) -> bool {
+    // SAFETY: NUL-terminated and alive for the call, which only fills `found`.
+    unsafe {
+        let mut found = std::mem::zeroed();
+        libc::lstat(path.as_ptr(), &mut found) == 0
+            || io::Error::last_os_error().raw_os_error() != Some(libc::EACCES)
+    }
+}
+
+/// Whether a directory on the way keeps this thread, in `stands`, from coming to `path` from there,
+/// by no matter what name that has.
+fn barred(stands: &Path, path: &CStr) -> bool {
+    let path = Path::new(OsStr::from_bytes(path.to_bytes()));
+    let shared = (stands.components().zip(path.components()))
+        .take_while(|(one, other)| one == other)
+        .count();
+    let up = stands
+        .components()
+        .skip(shared)
+        .map(|_| Component::ParentDir);
+    let from: PathBuf = up.chain(path.components().skip(shared)).collect();
+    c(&from).is_ok_and(|from| !reached(&from))
+}
+
 fn c(path: &Path) -> io::Result<CString> {
     CString::new(path.as_os_str().as_bytes()).map_err(io::Error::other)
 }
@@ -156,13 +181,22 @@ enum Over {
     File,
 }
 
+/// One place, and what is laid over it.
+#[derive(Debug)]
+struct Place {
+    at: CString,
+    over: Over,
+    /// Whether it is a directory of ssh masters, or of one, not of a machine directory.
+    masters: bool,
+}
+
 /// What lies over the directories hidden, made ready before the fork so that the child does
 /// little.
 #[derive(Debug)]
 pub struct Hidden {
     /// What the fence grants beneath them, and whether each is a directory.
     kept: Vec<(CString, bool)>,
-    over: Vec<(CString, Over)>,
+    over: Vec<Place>,
     /// The program's `HOME`, where it is started if its directory is hidden from it.
     home: Option<CString>,
 }
@@ -218,7 +252,7 @@ impl Hidden {
                     }
                     made.push((c(&at.join(rest))?, Some(*which)));
                 }
-                hidden.lay(&at, Over::Directory(made))?;
+                hidden.lay(&at, Over::Directory(made), !grants)?;
             }
             for at in parts {
                 let over = if at.is_dir() {
@@ -226,16 +260,16 @@ impl Hidden {
                 } else {
                     Over::File
                 };
-                hidden.lay(&at, over)?;
+                hidden.lay(&at, over, !grants)?;
             }
         }
         Ok(hidden)
     }
 
-    fn lay(&mut self, at: &Path, over: Over) -> io::Result<()> {
+    fn lay(&mut self, at: &Path, over: Over, masters: bool) -> io::Result<()> {
         let at = c(at)?;
-        if !self.over.iter().any(|one| one.0 == at) {
-            self.over.push((at, over));
+        if !self.over.iter().any(|one| one.at == at) {
+            self.over.push(Place { at, over, masters });
         }
         Ok(())
     }
@@ -248,19 +282,24 @@ impl Hidden {
             .map(|(path, _)| named(path))
             .collect::<Result<_, _>>()?;
         // One place may be beneath another, which hides it: those are laid first that are.
-        let mut order: Vec<&(CString, Over)> = self.over.iter().collect();
-        order.sort_by_key(|(at, _)| std::cmp::Reverse(at.as_bytes().len()));
+        let mut order: Vec<&Place> = self.over.iter().collect();
+        order.sort_by_key(|one| std::cmp::Reverse(one.at.as_bytes().len()));
         let stands = stands()?;
-        let covered = |(at, _): &&(CString, Over)| {
-            let at = Path::new(OsStr::from_bytes(at.as_bytes()));
+        let covered = |one: &&Place| {
+            let at = Path::new(OsStr::from_bytes(one.at.as_bytes()));
             stands.as_ref().is_some_and(|stands| stands.starts_with(at))
         };
         let left = order.iter().any(covered);
-        for (at, over) in order {
+        for Place { at, over, masters } in order {
+            // Root may have found masters where only another user may enter: there this thread has
+            // none of root's rights, so it can lay nothing, and the program find nothing.
+            if *masters && !reached(at) && stands.as_deref().is_some_and(|one| barred(one, at)) {
+                continue;
+            }
             match over {
                 Over::File => bound(c"/dev/null", at)?,
                 Over::Directory(made) => {
-                    laid(at)?;
+                    laid(at, *masters)?;
                     for (path, which) in made {
                         match which {
                             Some(which) => {
@@ -329,15 +368,17 @@ fn mounted(
     Ok(())
 }
 
-/// An empty directory over `at`.
-fn laid(at: &CStr) -> io::Result<()> {
-    mounted(
-        Some(c"hmz"),
-        at,
-        Some(c"tmpfs"),
-        PLAIN,
-        Some(c"mode=0700,size=64k"),
-    )
+/// An empty directory over `at`: this user's alone, as a machine directory is. Over one of ssh
+/// `masters` open to others, as what bubblewrap lays is, so that Humanize's own ssh behind the fence
+/// takes it for none to share a connection in ([`crate::transport::road::reuse_flags`]), where no
+/// socket could be made, and goes on without.
+fn laid(at: &CStr, masters: bool) -> io::Result<()> {
+    let options = if masters {
+        c"mode=0755,size=64k"
+    } else {
+        c"mode=0700,size=64k"
+    };
+    mounted(Some(c"hmz"), at, Some(c"tmpfs"), PLAIN, Some(options))
 }
 
 /// `what` at `at` too, with whatever is mounted beneath it.

@@ -1216,7 +1216,10 @@ fn mounted(
     let masters = if walled.open() {
         Vec::new()
     } else {
-        seat.map_or_else(crate::transport::road::masters, |seat| seat.masters())
+        match seat {
+            Some(seat) => seat.masters(),
+            None => super::private::masters_in(|name| super::seat::var_os(name)),
+        }
     };
     // This machine's devpts mounts too, but where the fence keeps this machine's `/dev`.
     let devpts = !machines_dev(walled, &raw);

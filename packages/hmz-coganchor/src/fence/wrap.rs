@@ -95,10 +95,14 @@ pub fn main(args: FenceArgs) -> i32 {
             return exit::USAGE;
         }
     };
-    // The socket a native turn's relay allocated, refused before anything runs where it is
-    // no socket of a turn's directory here.
+    // The socket a native turn's relay allocated, or a node for a flow's worker, refused before
+    // anything runs where it is no socket of a turn's directory here, or in the machine directory
+    // the node names: this process's environment, the worker's, need not name that one.
     let callback = args.callback.map(|said| {
-        let turns = crate::transport::road::turns()?;
+        let turns = match &args.hide {
+            Some(machine) => std::fs::canonicalize(machine.join(crate::transport::road::TURNS))?,
+            None => crate::transport::road::turns()?,
+        };
         crate::transport::road::allocated(Path::new(&said), &turns)
     });
     let callback = match callback.transpose() {
@@ -111,8 +115,8 @@ pub fn main(args: FenceArgs) -> i32 {
     // What the fence lets through for the turn's callbacks, as a cog does for a turn of its
     // own: the directory the relay made here, which the machine directory's protection
     // otherwise keeps out, and this program, which the directory's `coganchor` is.
-    let reached: Vec<String> = callback
-        .iter()
+    // A flow's worker has its directory by its fence.
+    let reached: Vec<String> = (callback.iter().filter(|_| args.hide.is_none()))
         .filter_map(|allocated| allocated.path().parent())
         .flat_map(|dir| {
             let me = crate::transport::ship::my_path()

@@ -35,7 +35,7 @@ use crate::node::control::{Context, Many, Notify, Ops, Refusal, Start, refuse};
 use crate::node::daemon::{Daemon, Hosted, idle_of, socket_of};
 use crate::node::edges::{BoxFuture, Delivered, Role, Wiring};
 use crate::node::ops::AnchorOps;
-use crate::node::{flow_fence, wiring};
+use crate::node::{flow_fence, flow_report, wiring};
 use crate::transport::road;
 
 /// Strict maximum payload size in bytes for `flow.callback` control messages (`REQ-COGANCHOR-013`).
@@ -69,14 +69,6 @@ fn addressed(dir: &Path, machine: &Path) -> PathBuf {
         }
         _ => socket,
     }
-}
-
-/// Whether `internal fence` says on its report that nothing hides the machine directory from the
-/// worker whose fence it put up.
-async fn is_unhidden(report: Receiver) -> bool {
-    let mut said = String::new();
-    let _ = (report.take(64).read_to_string(&mut said)).await;
-    said.lines().any(|one| one == UNHIDDEN)
 }
 
 /// Says once, for as long as this node runs, that the fence of its workers does not keep them from
@@ -237,10 +229,11 @@ impl FlowOps {
                 .map_err(|e| refuse(-32603, format!("cannot locate coganchor binary: {e}")))?;
             let mut c = Command::new(exe);
             // What puts the fence up says what it is held by on a pipe of its own.
-            let (says, said) = crate::detach::pipe(false)
+            let (says, said) = crate::fence::seat::pipe()
                 .and_then(|(read, write)| Ok((write, Receiver::from_owned_fd(read)?)))
                 .map_err(|e| refuse(-32603, format!("cannot create fence report: {e}")))?;
             c.args(["internal", "fence", "--policy", &held.dumps()]);
+            c.arg("--callback").arg(flow_dir.join("s"));
             c.arg("--hide").arg(&machine);
             for under in crate::transport::road::masters_under() {
                 c.arg("--ssh-under").arg(under);
@@ -283,9 +276,11 @@ impl FlowOps {
             });
         }
 
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| refuse(409, format!("cannot start flow worker: {e}")))?;
+        // Apart from another's report being made, of which no copy is to go to this worker.
+        let forking = crate::fence::seat::forking();
+        let child = cmd.spawn();
+        drop(forking);
+        let mut child = child.map_err(|e| refuse(409, format!("cannot start flow worker: {e}")))?;
         // Closed here, the report ends with whatever is to write it.
         let report = report.map(|(_, said)| said);
         let pid = child.id().unwrap_or(0) as i32;
@@ -326,7 +321,9 @@ impl FlowOps {
 
             // Before anything of its output.
             if let Some(report) = report
-                && is_unhidden(report).await
+                && (flow_report::said(report, &mut child).await)
+                    .lines()
+                    .any(|one| one == UNHIDDEN)
             {
                 say_unhidden();
             }

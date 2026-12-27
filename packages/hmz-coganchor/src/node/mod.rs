@@ -7,6 +7,7 @@ pub mod daemon;
 pub mod edges;
 pub mod flow;
 mod flow_fence;
+mod flow_report;
 pub mod http;
 pub mod ops;
 pub mod relay;

@@ -171,7 +171,8 @@ impl Started {
     fn say(&self, said: &str) {
         let report = self.report.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(mut report) = report {
-            let _ = writeln!(report, "{said}");
+            // In one write, so that who reads its first line has read all of it.
+            let _ = report.write_all(format!("{said}\n").as_bytes());
         }
     }
 
@@ -582,9 +583,13 @@ pub struct Seat {
 impl Seat {
     /// The directories of this user's ssh masters, those of its node among them.
     pub fn masters(&self) -> Vec<PathBuf> {
-        use crate::transport::road;
-        let under = road::masters_under().into_iter();
-        road::masters_in(under.chain(self.ssh_under.iter().cloned()))
+        let mut found = super::private::masters_in(|name| var_os(name));
+        for one in crate::transport::road::masters_in(self.ssh_under.iter().cloned()) {
+            if !found.contains(&one) {
+                found.push(one);
+            }
+        }
+        found
     }
 
     /// This process's own streams, environment and directory: the process stands for the
