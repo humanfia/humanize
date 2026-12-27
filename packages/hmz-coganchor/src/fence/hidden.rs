@@ -6,7 +6,7 @@
 //! every place one leads to it, with what the fence grants beneath it mounted where it was. The
 //! kernel then finds nothing else there, by whatever name, link or descriptor it is looked for.
 
-use std::ffi::CString;
+use std::ffi::{CStr, CString, OsStr};
 use std::io;
 use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt as _;
@@ -165,13 +165,17 @@ pub struct Hidden {
     /// What the fence grants beneath them, and whether each is a directory.
     kept: Vec<(CString, bool)>,
     over: Vec<(CString, Over)>,
+    /// The program's `HOME`, where it is started if its directory is hidden from it.
+    home: Option<CString>,
 }
 
 impl Hidden {
-    /// Hides `machines`, those that are there, but for what `granted` names in them.
+    /// Hides `machines`, those that are there, but for what `granted` names in them, from a
+    /// program whose `HOME` is `home`.
     pub fn of<'a>(
         machines: impl IntoIterator<Item = PathBuf>,
         granted: impl IntoIterator<Item = &'a String>,
+        home: Option<&OsStr>,
     ) -> io::Result<Hidden> {
         let mounts = mounts(&std::fs::read_to_string("/proc/self/mountinfo")?);
         // As each resolves; one that is not there is not granted either.
@@ -181,6 +185,7 @@ impl Hidden {
         let mut hidden = Hidden {
             kept: Vec::new(),
             over: Vec::new(),
+            home: home.map(|home| c(Path::new(home))).transpose()?,
         };
         for machine in there(machines)? {
             let mut inside: Vec<&PathBuf> = (granted.iter())
@@ -234,8 +239,8 @@ impl Hidden {
         Ok(())
     }
 
-    /// Lays them over, in the mount namespace this thread has just made of its own, and enters
-    /// its directory again, which may be under one of them. Call in a freshly forked child.
+    /// Lays them over, in the mount namespace this thread has just made of its own, and leaves
+    /// its directory where that is under one of them. Call in a freshly forked child.
     pub fn mount(&self) -> io::Result<()> {
         // Before anything lies over them, and in this namespace, which mounts only its own.
         let kept: Vec<OwnedFd> = (self.kept.iter())
@@ -244,6 +249,12 @@ impl Hidden {
         // One place may be beneath another, which hides it: those are laid first that are.
         let mut order: Vec<&(CString, Over)> = self.over.iter().collect();
         order.sort_by_key(|(at, _)| std::cmp::Reverse(at.as_bytes().len()));
+        let stands = stands()?;
+        let covered = |(at, _): &&(CString, Over)| {
+            let at = Path::new(OsStr::from_bytes(at.as_bytes()));
+            stands.as_ref().is_some_and(|stands| stands.starts_with(at))
+        };
+        let left = order.iter().any(covered);
         for (at, over) in order {
             match over {
                 Over::File => bound(c"/dev/null", at)?,
@@ -267,7 +278,22 @@ impl Hidden {
                 }
             }
         }
-        entered_again()
+        match stands {
+            Some(stands) if left => self.settled(&c(&stands)?),
+            // What a user namespace has no capability for is not looked up again.
+            _ => Ok(()),
+        }
+    }
+
+    /// Stands where bubblewrap's relay would start the program: in `named`, the directory it was
+    /// started in, if that is granted, else in its `HOME`, else at `/`. Never in the one it was
+    /// in, from which a relative name would lead on to what is hidden.
+    fn settled(&self, named: &CString) -> io::Result<()> {
+        entered(c"/")?;
+        let _ = std::iter::once(named)
+            .chain(&self.home)
+            .find(|at| entered(at).is_ok());
+        Ok(())
     }
 }
 
@@ -279,14 +305,13 @@ fn own(fd: RawFd) -> CString {
 }
 
 fn mounted(
-    what: Option<&std::ffi::CStr>,
-    at: &std::ffi::CStr,
-    kind: Option<&std::ffi::CStr>,
+    what: Option<&CStr>,
+    at: &CStr,
+    kind: Option<&CStr>,
     flags: libc::c_ulong,
-    options: Option<&std::ffi::CStr>,
+    options: Option<&CStr>,
 ) -> io::Result<()> {
-    let or_null =
-        |one: Option<&std::ffi::CStr>| one.map_or(std::ptr::null(), std::ffi::CStr::as_ptr);
+    let or_null = |one: Option<&CStr>| one.map_or(std::ptr::null(), CStr::as_ptr);
     // SAFETY: each is NUL-terminated and alive for the call, or null, which the kernel takes.
     let done = unsafe {
         libc::mount(
@@ -304,7 +329,7 @@ fn mounted(
 }
 
 /// An empty directory over `at`.
-fn laid(at: &std::ffi::CStr) -> io::Result<()> {
+fn laid(at: &CStr) -> io::Result<()> {
     mounted(
         Some(c"hmz"),
         at,
@@ -315,11 +340,11 @@ fn laid(at: &std::ffi::CStr) -> io::Result<()> {
 }
 
 /// `what` at `at` too, with whatever is mounted beneath it.
-fn bound(what: &std::ffi::CStr, at: &std::ffi::CStr) -> io::Result<()> {
+fn bound(what: &CStr, at: &CStr) -> io::Result<()> {
     mounted(Some(what), at, None, libc::MS_BIND | libc::MS_REC, None)
 }
 
-fn directory(at: &std::ffi::CStr) -> io::Result<()> {
+fn directory(at: &CStr) -> io::Result<()> {
     // SAFETY: NUL-terminated and alive for the call.
     if unsafe { libc::mkdir(at.as_ptr(), 0o700) } != 0 {
         return Err(last_os_error("mkdir, hiding the machine directory"));
@@ -327,7 +352,7 @@ fn directory(at: &std::ffi::CStr) -> io::Result<()> {
     Ok(())
 }
 
-fn file(at: &std::ffi::CStr) -> io::Result<()> {
+fn file(at: &CStr) -> io::Result<()> {
     let flags = libc::O_CREAT | libc::O_EXCL | libc::O_WRONLY | libc::O_CLOEXEC;
     // SAFETY: NUL-terminated and alive for the call.
     let fd = unsafe { libc::open(at.as_ptr(), flags, 0o600) };
@@ -339,17 +364,19 @@ fn file(at: &std::ffi::CStr) -> io::Result<()> {
     Ok(())
 }
 
-/// Enters this thread's directory by its name: what it stood in may lie under a mount since, and
-/// is then no more to be stood in. One that was removed holds nothing, and is left.
-fn entered_again() -> io::Result<()> {
-    let here = match std::env::current_dir() {
-        Ok(here) => here,
-        Err(why) if why.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(why) => return Err(why),
-    };
+/// This thread's directory. None where it was removed: it holds nothing, and is left.
+fn stands() -> io::Result<Option<PathBuf>> {
+    match std::env::current_dir() {
+        Ok(stands) => Ok(Some(stands)),
+        Err(why) if why.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(why) => Err(why),
+    }
+}
+
+fn entered(directory: &CStr) -> io::Result<()> {
     // SAFETY: NUL-terminated and alive for the call.
-    if unsafe { libc::chdir(c(&here)?.as_ptr()) } != 0 {
-        return Err(last_os_error(&here.to_string_lossy()));
+    if unsafe { libc::chdir(directory.as_ptr()) } != 0 {
+        return Err(last_os_error(&directory.to_string_lossy()));
     }
     Ok(())
 }
