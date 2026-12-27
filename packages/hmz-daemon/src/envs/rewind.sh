@@ -147,17 +147,20 @@ drops() {
   keeps "$part.quoted" sed 's/.*/"&"/' "$2"
   GIT_INDEX_FILE=$1 $git $any update-index --force-remove --stdin <"$part.quoted"
 }
-folds=$($git config --bool core.ignorecase) || folds=
-# Runs awk, by which a name is_own where it is a `.hmz` or in one, in whichever directory, and in
-# whichever case where that is one: those are left alone. What is_own says is where in the name the
-# outermost begins.
+# Runs awk, by which a name is_own where it is in a `.hmz`, in whichever directory, or is one the file
+# $own names, and in whichever case where that is one: those are left alone.
+own=
 sorts() {
   does=$1; shift
-  awk -v folds="$folds" "$is_own$does" "$@"
+  own=$own awk -v folds="$folds" "$is_own$does" "$@"
 }
 is_own='
   function spells(name) { return folds == "true" ? tolower(name) : name }
-  function is_own(name) { return index("/" spells(name) "/", "/.hmz/") }'
+  BEGIN { if (ENVIRON["own"] != "") while ((getline line <ENVIRON["own"]) > 0) own[spells(line)] }
+  function is_own(name) {
+    name = spells(name)
+    return index("/" name, "/.hmz/") || name in own
+  }'
 # Has $part.ours be what the rewind that left $1 wrote of its tree by the names in $2, as an index
 # lists files: it is nobody's, and may be written half way. It is told by what it holds, which is all
 # the tree has there or the beginning of that, and by being no newer than $1. Anything else somebody
@@ -429,14 +432,18 @@ as_entries='
     mode = sub(/\/$/, "", name) ? 160000 : 100644
     print mode " " id "\t\"" name "\""
   }'
-# Has $part.there name the outermost of the `.hmz` that are there, whatever each is: those the index
-# has, those git tells of in $part.status, and those it tells nothing of, as there is no file in them.
-# What is in a repository within goes with it.
+# Has $part.there name the outermost directories `.hmz` that are there, and links to one: those the
+# index has, those git tells of in $part.status, and those it tells nothing of, as there is no file in
+# them. What is in a repository within goes with it. Whatever has that name at the top or in the
+# workspace is one of them, and else a file is as others are.
 flows() {
   keeps "$part.flows" sorts '
     { name = $0 }
     FILENAME == ARGV[2] { name = substr(name, 4); sub(/^"/, "", name); sub(/"$/, "", name) }
-    (at = is_own(name)) && !((name = substr(name, 1, at + 3)) in all) { all[name]; print name }
+    (at = index("/" spells(name) "/", "/.hmz/")) && !((name = substr(name, 1, at + 3)) in all) {
+      all[name]
+      print name
+    }
   ' "$part.now" "$part.status"
   keeps "$part.entries" awk -v id="$sha" "$as_entries"'{ entry($0 "/") }' "$part.flows"
   GIT_INDEX_FILE=$part.names $git read-tree --empty
@@ -459,19 +466,27 @@ flows() {
   keeps "$part.hidden" each_of '
     for one do
       one=${one#./}; in=$one
+      [ -d "./$one" ] || continue
       while case $in in */*) in=${in%/*} ;; *) false ;; esac; do
-        case ${in##*/} in $hmz) continue 2 ;; esac
         [ ! -e "./$in/.git" ] || continue 2
       done
       printf "%s\0" "$one"
     done' "$part.inside"
-  cat "$part.hidden" >>"$part.named"
+  GIT_INDEX_FILE=$part.home $git read-tree --empty
+  for one in "$under.hmz" .hmz; do printf '160000 %s\t%s\0' "$sha" "$one"; done |
+    GIT_INDEX_FILE=$part.home $git $any update-index -z --index-info 2>/dev/null
+  GIT_INDEX_FILE=$part.home $git ls-files -z >"$part.homes"
+  cat "$part.homes" "$part.hidden" >>"$part.named"
   # What is behind a link is elsewhere.
-  keeps "$part.raw" each_of '
+  keeps "$part.raw" each_of "$is_home"'
     for one do
       in=./$one
       [ -e "$in" ] || [ -L "$in" ] || continue
-      while in=${in%/*} && [ "$in" != . ]; do [ ! -L "$in" ] || continue 2; done
+      [ -d "$in" ] || is_home "$one" || continue
+      while in=${in%/*} && [ "$in" != . ]; do
+        case ${in##*/} in $hmz) continue 2 ;; esac
+        [ ! -L "$in" ] || continue 2
+      done
       printf "160000 %s\t%s\0" "$id" "$one"
     done' "$part.named"
   GIT_INDEX_FILE=$part.names $git read-tree --empty
@@ -484,6 +499,13 @@ flows() {
         { printf "%s\n" "$one"; exit 255; }
     done' "$part.hidden" 2>/dev/null) || refuses "$why $unnamed"
   keeps "$part.there" lists "$part.names" ls-files
+  keeps "$part.known" lists "$part.home" ls-files
+  keeps "$part.owned" sorts '
+    FILENAME == ARGV[1] { print; next }
+    FILENAME == ARGV[2] { there[spells($0)]; next }
+    spells($0) in there
+  ' "$part.known" "$part.there" "$part.now" "$part.then"
+  own=$part.owned
 }
 unnamed='has a name git takes for none, and could not be left alone'
 lacks=

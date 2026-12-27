@@ -1711,9 +1711,10 @@ impl Tree {
     }
 }
 
-/// Whether a file is in a `.hmz/`, whosever it is.
-fn is_hmz(name: &Path) -> bool {
-    name.iter().any(|one| one == ".hmz")
+/// Whether a file is in a `.hmz/`, whosever it is, or is at the top or in the workspace by that name.
+fn is_hmz(from: &str, name: &Path) -> bool {
+    let is_within = name.parent().unwrap().iter().any(|one| one == ".hmz");
+    is_within || name == Path::new(".hmz") || name == Path::new(from).join(".hmz")
 }
 
 /// Whether one of the two is the other, or is in it.
@@ -1763,6 +1764,8 @@ fn req_daemon_034_nothing_ignored_is_lost_in_any_tree() {
             let all = tree.names(&["ls-tree", "-rz", "--name-only", to]).into_iter();
             all.map(|one| (one_way(&one), one)).collect::<BTreeMap<_, _>>()
         };
+        let mine = one_way(Path::new(from));
+        let mine = mine.to_str().unwrap();
         tree.does(&then, "then");
         // As far as nothing is in its way, it is there.
         let stands = || {
@@ -1778,12 +1781,13 @@ fn req_daemon_034_nothing_ignored_is_lost_in_any_tree() {
             let ignored = spelled(tree.names(&["ls-files", "-zio", "--exclude-standard"]));
             let kept = of_commit(&to);
             let staged = of_commit(&format!("{to}^2"));
-            for (name, theirs) in kept.iter().filter(|one| is_hmz(one.0)) {
+            let from = if from.is_empty() { "" } else { mine };
+            for (name, theirs) in kept.iter().filter(|one| is_hmz(from, one.0)) {
                 let was = staged.get(name).and_then(|name| tree.has(&format!("{to}^2"), name));
                 prop_assert_eq!(tree.has(&to, theirs), was, "{:?}", name);
             }
             for (name, held) in holds() {
-                if !ignored.contains(&name) && !is_hmz(&name) {
+                if !ignored.contains(&name) && !is_hmz(from, &name) {
                     let has = kept.get(&name).and_then(|name| tree.has(&to, name));
                     prop_assert_eq!(has, Some(held.0), "{:?}", name);
                 }
@@ -1797,9 +1801,15 @@ fn req_daemon_034_nothing_ignored_is_lost_in_any_tree() {
         let from = stands();
         let ignored = spelled(tree.names(&["ls-files", "-zio", "--exclude-standard"]));
         let before = holds();
+        let mine = if from.is_empty() { "" } else { mine };
+        // Each `.hmz` that is a directory, though it be empty.
+        let homes = walkdir::WalkDir::new(&tree.at).into_iter().map(Result::unwrap);
+        let homes = homes.filter(|one| one.file_type().is_dir());
+        let homes = homes.map(|one| one_way(one.path().strip_prefix(&tree.at).unwrap()));
+        let homes: Vec<_> = homes.filter(|one| one.ends_with(".hmz")).collect();
         let spared: Vec<&PathBuf> = before
             .keys()
-            .filter(|one| is_hmz(one) || ignored.contains(one))
+            .filter(|one| is_hmz(mine, one) || ignored.contains(one))
             .collect();
 
         let rewinds = async {
@@ -1815,7 +1825,7 @@ fn req_daemon_034_nothing_ignored_is_lost_in_any_tree() {
         }
         let named = of_commit(&to);
         for (name, theirs) in &named {
-            if is_hmz(name) || spared.iter().any(|one| cross(one, name)) {
+            if is_hmz(mine, name) || homes.iter().any(|one| cross(one, name)) || spared.iter().any(|one| cross(one, name)) {
                 continue;
             }
             let held = after.get(name).map(|one| one.0.clone());
