@@ -1342,7 +1342,7 @@ The daemon SHALL start no process with an `HMZ_PYTHON` that neither whoever star
 - **Category:** `security`
 - **Verification:** `contract`
 
-The daemon SHALL restrict all filesystem, network, environment, subprocess, and observability interactions to resources declared in `protocol/daemon/effects.yaml`.
+The daemon SHALL restrict all filesystem, network, environment, subprocess, and observability interactions to resources declared in `protocol/daemon/effects.yaml`, the programs that its own shell scripts start included, on whichever machine a script runs.
 
 ### Invariant: INV-DAEMON-002 Persistent record schema conformance
 - **Category:** `format`

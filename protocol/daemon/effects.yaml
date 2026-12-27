@@ -288,10 +288,10 @@ subprocess:
   exec:
     - systemctl  # --user show-environment, to locate an earlier default-path service
     - ${SHELL}  # sh-family: -ilc for serve, -lc on a stdio destination; csh/tcsh: -l with a command on stdin
-    - /bin/sh
-    - mktemp  # the private file for the csh/tcsh stdio carrier
-    - rm  # unlink that file on its destination
-    - getconf  # its PATH query supplies the standard search path on a csh/tcsh stdio destination
+    - /bin/sh  # the daemon's own scripts, here and, through coganchor, on other machines; the programs they start end this list
+    - mktemp  # the private file for the csh/tcsh stdio carrier; by a script: the index a rewind builds, beside the real one
+    - rm  # unlink that file on its destination; by a script: its temporary files, a temporary clone no longer wanted, and what a person removes in its panels
+    - getconf  # its PATH query supplies the standard search path on a csh/tcsh stdio destination; by a script, _NPROCESSORS_ONLN: how many processors another machine has, where it has no nproc
     - hmz-daemon  # itself: the detached daemon, and each `runner`, in a session of its own
     - "{python}"  # `-Pm hmz.drivers`, the host of a format 0 or built-in driver; `-Pm hmz.flows.worker`, of a format 0 flow, for an epic or to ask what it declares; and `-Pc` or `-BPc`, asking which release is installed now, and the version, implementation and platform `requires-python` and a driver's `site` go by, and to read a time in any wording dateparser reads
     - "{plugin:exec}"  # the [exec].command of a format 1 env driver, harness driver or flow
@@ -305,9 +305,45 @@ subprocess:
     - "{git:helper}"  # by git: what the user's own configuration names: a credential helper, a filter such as git-lfs, and for a backup a hook, never one held in the tree that is backed up
     - uv  # `uv venv` and `uv pip install`, for a remote flow worker: there, through coganchor
     - python3  # `-m venv` and its pip, the same where that machine has no uv
-    - nvidia-smi  # this machine's GPUs, where an environment here is asked for them
+    - nvidia-smi  # this machine's GPUs, where an environment here is asked for them; and by a script, another machine's
     - wslpath  # a Windows path given to runs.import inside WSL
     - /usr/sbin/ioreg  # a Mac's IOPlatformUUID, as /etc/machine-id is on Linux
+    # What the daemon's own scripts start, each found on the PATH of the machine a script runs on. First what POSIX has:
+    - awk  # which names git lists are kept, spared or missing, for a rewind and a partial clone
+    - cat  # files put together, and git's pager in a search
+    - chmod  # a directory made writable, to be emptied; the programs among a flow's files, on its worker's machine
+    - cmp  # whether a file holds a NUL byte, or is as git would write it
+    - cp  # a temporary clone of a workspace, and the index of a repository
+    - cut  # the digest of a file; the object ids of a list
+    - dirname
+    - find  # the files of a directory that is in no repository; what was left half made on a flow's worker's machine; what git tells nothing of, for a rewind
+    - grep  # a search, where there is no ripgrep and no repository, and one for a flow
+    - head  # no more of an answer than was asked for
+    - id  # who the user is there
+    - ln  # the lock on a repository's index; the links among a flow's files, on its worker's machine
+    - ls  # whether a directory is empty, and a lock still the same file
+    - mkdir  # the place of a copy, and of a flow's worker and files on its machine
+    - mv  # what was made put in its place, and what is removed taken out of it
+    - ps  # whether a rewind still runs, where there is no /proc
+    - sed
+    - sh  # by xargs and find, and around a search that is ended early
+    - sleep  # a second, before a lock is taken for a dead git's
+    - sort
+    - tail  # a part of a file too large to hold
+    - touch  # when a rewind ended half way; that the environment of a flow's worker is whole
+    - tr
+    - uname  # which machine holds the lock on a repository's index
+    - wc  # how many bytes a file has
+    - xargs  # the names of files, as many at a time as a command line takes: a rewind's
+    # And what POSIX has not, or not in every edition:
+    - base64  # the bytes of a file, said and taken
+    - bash  # a script a flow gives, a command a person types in a chat, and a terminal where SHELL names no shell: `bash -l`
+    - nproc  # how many processors another machine has
+    - readlink  # where a link leads
+    - rg  # a search, where it is there
+    - sha256sum  # the digest of a file too large to hold
+    - shasum  # the same, where there is no sha256sum
+    - sysctl  # on a Mac: its processors and memory; looked for in /usr/sbin too
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock  # a flow runner dials it, says `runners.hello`, and redials once the daemon has gone
