@@ -238,6 +238,8 @@ def main() -> int:
         one.lasting(WAITED if one.name.endswith(WAITING) else asked.duration)
         for one in flows
     ]
+    # First, since each takes as long as is waited for at all: last, all the rest would be done.
+    flows.sort(key=lambda one: not one.name.endswith(WAITING))
     print(f"{len(flows)} flows", flush=True)
     began = time.monotonic()
     counts: collections.Counter[str] = collections.Counter()
