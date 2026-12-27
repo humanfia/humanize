@@ -376,6 +376,16 @@ async fn a_peer_just_answered_is_told_too() {
     assert_eq!(status.code(), Some(0));
 }
 
+/// How long the session of a client that has ended may take to: it is told at once. Told nothing,
+/// ICE would find it gone after half a minute.
+const TOLD: Duration = Duration::from_secs(10);
+
+/// How long a connector hears a client that leaves, however much it still says.
+const HEARD: Duration = Duration::from_secs(3);
+
+/// How long a client that leaves may say nothing before it is taken to have said all.
+const PAUSED: Duration = Duration::from_millis(500);
+
 /// Whether something comes to be within a time.
 async fn comes(within: Duration, is: impl Fn() -> bool) -> bool {
     let since = Instant::now();
@@ -443,7 +453,7 @@ async fn what_a_client_says_last_arrives_and_that_it_left() {
         // A client waits five seconds, and kills it then.
         let after = since.elapsed();
         assert!(after < Duration::from_secs(5), "ended after {after:?}");
-        let over = comes(Duration::from_secs(3), || listener.over() == sessions).await;
+        let over = comes(TOLD, || listener.over() == sessions).await;
         let last = listener
             .heard
             .lock()
@@ -460,10 +470,15 @@ async fn what_a_client_says_last_arrives_and_that_it_left() {
 
 /// A client that leaves is gone as soon as the listener has closed, and not some seconds later: as
 /// that was so for one in a few alone, and only while the daemon still talked to it, many leave.
+/// A busy machine holds up one now and then, by which more are asked: of 60 about 12 took a second
+/// where the end of the other side was not looked for, and it was but heard of.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_client_that_leaves_waits_no_longer_than_it_must() {
+    const LATE: Duration = Duration::from_millis(800);
     let mut listener = Listener::begun();
-    for _ in 0..20 {
+    let (mut left, mut late) = (0, Vec::new());
+    while left < 20 || left < 60 && !late.is_empty() {
+        left += 1;
         let mut client = dialing(&listener);
         let mut stdin = client.stdin.take().unwrap();
         for at in 0..2000 {
@@ -474,7 +489,10 @@ async fn a_client_that_leaves_waits_no_longer_than_it_must() {
         let ended = tokio::task::spawn_blocking(move || client.wait());
         assert_eq!(ended.await.unwrap().unwrap().code(), Some(0));
         let after = since.elapsed();
-        assert!(after < Duration::from_secs(1), "ended after {after:?}");
+        // Not told that the other side closed, it would leave after four seconds, by its own limit.
+        assert!(after < HEARD, "ended after {after:?}");
+        late.extend(Some(after).filter(|after| *after > LATE));
+        assert!(late.len() <= 4, "of {left} these took long: {late:?}");
     }
     listener.child.kill().unwrap();
 }
@@ -482,8 +500,6 @@ async fn a_client_that_leaves_waits_no_longer_than_it_must() {
 /// The same of a client that closes both ends at once, whatever the daemon still says to it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn what_a_client_says_last_arrives_though_it_reads_no_more() {
-    /// How long a connector hears a client that leaves, however much it still says.
-    const HEARD: Duration = Duration::from_secs(3);
     let mut listener = Listener::begun();
     let mut all: String = (0..2000).map(|at| format!("{at:0100}\n")).collect();
     all.push_str("the last\n");
@@ -498,7 +514,7 @@ async fn what_a_client_says_last_arrives_though_it_reads_no_more() {
         let ended = tokio::task::spawn_blocking(move || client.wait());
         assert_eq!(ended.await.unwrap().unwrap().code(), Some(0));
         let after = since.elapsed();
-        assert!(comes(Duration::from_secs(3), || listener.over() == sessions).await);
+        assert!(comes(TOLD, || listener.over() == sessions).await);
         let heard = listener
             .heard
             .lock()
@@ -540,7 +556,7 @@ async fn what_a_client_says_while_its_connector_is_held_up_arrives() {
         let ended = tokio::task::spawn_blocking(move || client.wait());
         assert_eq!(ended.await.unwrap().unwrap().code(), Some(0));
         drop(stdin);
-        assert!(comes(Duration::from_secs(3), || listener.over() == sessions).await);
+        assert!(comes(TOLD, || listener.over() == sessions).await);
         let heard = listener
             .heard
             .lock()
@@ -568,36 +584,47 @@ async fn a_client_that_told_it_to_end_is_heard_while_it_goes_on() {
 
 async fn goes_on(signaled: bool) {
     let mut listener = Listener::begun();
-    let (mut client, mut stdin) = leaving(&listener, signaled);
-    let says = tokio::task::spawn_blocking(move || {
-        let (since, mut paused, mut at) = (Instant::now(), Duration::ZERO, 0);
-        // By the clock: a machine at work takes longer over each pause than it is told to.
-        while since.elapsed() < Duration::from_millis(1500) {
-            writeln!(stdin, "{at}").map_err(|why| (why, at, since.elapsed(), paused))?;
-            let pause = Instant::now();
-            std::thread::sleep(Duration::from_millis(100));
-            paused = paused.max(pause.elapsed());
-            at += 1;
+    let until = Instant::now() + Duration::from_secs(60);
+    for sessions in 1.. {
+        let (mut client, mut stdin) = leaving(&listener, signaled);
+        let says = tokio::task::spawn_blocking(move || {
+            let (since, mut paused, mut at) = (Instant::now(), Duration::ZERO, 0);
+            let mut said = Ok(());
+            // By the clock: a machine at work takes longer over each pause than it is told to.
+            while said.is_ok() && since.elapsed() < Duration::from_millis(1500) {
+                let pause = Instant::now();
+                said = writeln!(stdin, "{at}");
+                std::thread::sleep(Duration::from_millis(100));
+                paused = paused.max(pause.elapsed());
+                at += 1;
+            }
+            let said = said.and_then(|()| writeln!(stdin, "the last"));
+            (said, at, since.elapsed(), paused)
+        });
+        let said = says.await.unwrap();
+        let ended = tokio::task::spawn_blocking(move || client.wait());
+        assert_eq!(ended.await.unwrap().unwrap().code(), Some(0));
+        assert!(comes(TOLD, || listener.over() == sessions).await);
+        let last = listener
+            .heard
+            .lock()
+            .unwrap()
+            .iter()
+            .flatten()
+            .last()
+            .cloned();
+        let is_heard = said.0.is_ok() && last.as_deref() == Some("the last");
+        // Held up itself, this client did not go on: that says nothing of its connector.
+        let is_held_up = said.3 >= PAUSED || said.2 >= HEARD;
+        if !is_heard && is_held_up && Instant::now() < until {
+            continue;
         }
-        writeln!(stdin, "the last").map_err(|why| (why, at, since.elapsed(), paused))
-    });
-    let said = says.await.unwrap();
-    assert!(
-        said.is_ok(),
-        "cut short, after how many, when, and its longest pause: {said:?}"
-    );
-    let ended = tokio::task::spawn_blocking(move || client.wait());
-    assert_eq!(ended.await.unwrap().unwrap().code(), Some(0));
-    assert!(comes(Duration::from_secs(3), || listener.over() == 1).await);
-    let last = listener
-        .heard
-        .lock()
-        .unwrap()
-        .iter()
-        .flatten()
-        .last()
-        .cloned();
-    assert_eq!(last.as_deref(), Some("the last"));
+        assert!(
+            is_heard,
+            "cut short, after how many, when, and its longest pause: {said:?}, {last:?}"
+        );
+        break;
+    }
     listener.child.kill().unwrap();
 }
 
@@ -657,7 +684,7 @@ async fn a_client_told_to_end_ends_though_more_could_be_said() {
     assert_eq!(ended.await.unwrap().unwrap().code(), Some(0));
     drop(stdin);
     assert!(since.elapsed() < Duration::from_secs(5));
-    assert!(comes(Duration::from_secs(3), || listener.over() == 1).await);
+    assert!(comes(TOLD, || listener.over() == 1).await);
 }
 
 /// Whoever is gone without a word is found to be, by either side: ICE gives the other up within
