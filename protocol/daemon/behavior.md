@@ -1082,7 +1082,7 @@ WHERE a proxy variable is set in small letters and not in capitals, the daemon S
 
 ### Requirement: REQ-DAEMON-052 A saved sign-in of the user's for git
 
-WHEN the daemon starts `git` for a repository the user named, be it a backup target, a flow, a driver or a flowverse, the daemon SHALL hand it every variable that `effects.yaml` lists for a sign-in of git's, as it has it itself.
+WHEN the daemon starts `git` for a repository the user named by its URL, be it a backup target, a flow, a driver or a flowverse, the daemon SHALL hand it every variable that `effects.yaml` lists for a sign-in of git's, as it has it itself.
 
 #### Scenario: A sign-in in the desktop's keyring
 - **GIVEN** a backup target over `https` that asks for a sign-in, and a credential helper of the user's that answers only where `DBUS_SESSION_BUS_ADDRESS` is set as the daemon has it
@@ -1101,7 +1101,7 @@ WHEN the daemon starts `git` for a repository the user named, be it a backup tar
 
 ### Requirement: REQ-DAEMON-053 No sign-in for a host only a flow names
 
-IF a role of a flow names a skill of a repository, THEN the daemon SHALL start `git` for it without `GIT_ASKPASS`, `SSH_ASKPASS`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN` and `GIT_CONFIG_COUNT`, with `core.askPass` empty, and with `GH_TOKEN` and `GITHUB_TOKEN` only where the host is `github.com` or below `ghe.com`.
+IF a role of a flow names a skill of a repository, or a ref of a flowverse that was fetched names the repository of a flow or a driver, THEN the daemon SHALL start `git` for it without `GIT_ASKPASS`, `SSH_ASKPASS`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN` and `GIT_CONFIG_COUNT`, with `core.askPass` empty, and with `GH_TOKEN` and `GITHUB_TOKEN` only where the host is `github.com` or below `ghe.com`.
 
 #### Scenario: A server that asks for a password
 - **GIVEN** `GIT_ASKPASS`, or `core.askPass` in the user's git configuration, naming a program that answers any question with a token, no credential helper, and a flow that names a skill at `https://elsewhere.example/skills`, whose server asks for a password
@@ -1112,6 +1112,16 @@ IF a role of a flow names a skill of a repository, THEN the daemon SHALL start `
 - **GIVEN** `GH_TOKEN` set, `gh` as the user's credential helper for `https://github.com`, and a flow that names a skill in a private repository there which that token may read
 - **WHEN** a client installs that flow
 - **THEN** it is installed with that skill
+
+#### Scenario: The host of a flowverse's ref
+- **GIVEN** `GIT_ASKPASS` naming a program that answers any question with a token, no credential helper, and a flowverse on `https://team.example` with a ref to a flow at `git+https://elsewhere.example/flow`, whose server asks for a password
+- **WHEN** a client lists the flows of that flowverse, or installs that flow
+- **THEN** the flow is listed among what was passed over, or is not installed, saying why, and that server got no token
+
+#### Scenario: A private flow behind a ref
+- **GIVEN** a flowverse with a ref to a flow in a private repository, and a credential helper of the user's that has a sign-in kept for its host
+- **WHEN** a client installs that flow
+- **THEN** it is installed
 
 ### Requirement: REQ-DAEMON-054 Standard error of a CLI told
 
