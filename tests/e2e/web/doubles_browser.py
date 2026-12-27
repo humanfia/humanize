@@ -370,6 +370,7 @@ class Wire:
       faked: What answers each method faked, by name.
       amended: What changes the result Local gave a method, by name.
       calls: Every call the page made of Local, in order: each its method and params.
+      answered: The method of every call Local answered, in the order it did.
       sub: The notices subscription the page opened on Local, once it has.
     """
 
@@ -389,6 +390,7 @@ class Wire:
     calls: list[tuple[str, Any]] = dataclasses.field(
         default_factory=list[tuple[str, Any]]
     )
+    answered: list[str] = dataclasses.field(default_factory=list[str])
     sub: str = ""
     _page: WebSocketRoute | None = None
     _server: WebSocketRoute | None = None
@@ -450,6 +452,7 @@ class Wire:
         self._server = server
         up, down = bytearray(), bytearray()
         amending: dict[Any, str] = {}
+        asked: dict[Any, str] = {}
 
         def from_page(message: str | bytes) -> None:
             for whole, said in _lines(up, message):
@@ -457,6 +460,8 @@ class Wire:
                 if method:
                     self.calls.append((method, said.get("params")))
                     self.over.append(which)
+                if method and "id" in said:
+                    asked[said["id"]] = method
                 if method in self.amended:
                     amending[said.get("id")] = method
                 if method in self.faked and "id" in said:
@@ -474,6 +479,8 @@ class Wire:
             for whole, said in _lines(down, message):
                 result: Any = said.get("result")
                 given = cast("dict[str, Any]", result)
+                if method := asked.pop(said.get("id"), ""):
+                    self.answered.append(method)
                 if isinstance(result, dict) and {"sub", "last"} <= result.keys():
                     self.sub = result["sub"]
                 if isinstance(result, dict) and (
