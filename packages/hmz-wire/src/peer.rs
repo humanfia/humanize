@@ -13,6 +13,7 @@ use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
@@ -21,6 +22,11 @@ use tokio_util::sync::CancellationToken;
 
 use crate::fault::{Fault, code};
 use crate::{line, whole};
+
+/// How long what the other end said last is still read, where it can be written to no more. All of
+/// one that has gone is there to be read already: only one that goes on, taking nothing, is waited
+/// on for this long, and so is a call it had taken.
+const LAST: Duration = Duration::from_secs(1);
 
 /// How one wire differs from another.
 #[derive(Debug, Clone)]
@@ -243,6 +249,8 @@ struct State {
     falls: u64,
     /// Written out, then closed: nothing queued after this was set is sent.
     flushing: bool,
+    /// Why the other end can be written to no more, which is read for what it said last.
+    unwritable: Option<String>,
     why: Option<String>,
 }
 
@@ -383,7 +391,7 @@ impl Peer {
                 return;
             }
             self.0.closed.cancel();
-            state.why = why;
+            state.why = state.unwritable.take().or(why);
             state.waiting.clear();
             state.size = 0;
             state.unread = 0;
@@ -409,6 +417,19 @@ impl Peer {
             drop(held);
             drop(done);
         }
+    }
+
+    /// Sends nothing more, and asks for nothing more: what the other end said is still taken, but
+    /// for its calls, which nobody could be answered.
+    fn cannot_write(&self, why: String) {
+        let mut state = self.0.lock();
+        state.flushing = true;
+        state.unwritable = Some(why);
+        state.waiting.clear();
+        state.size = 0;
+        state.unread = 0;
+        drop(state);
+        self.0.reads.notify_one();
     }
 
     fn cancels(&self, id: i64) {
@@ -517,7 +538,10 @@ impl Peer {
                         () = self.closed() => break,
                     };
                     if let Err(why) = wrote {
-                        self.closes(Some(why.to_string()));
+                        self.cannot_write(why.to_string());
+                        // Read to its end meanwhile, which closes this.
+                        let _ = tokio::time::timeout(LAST, self.closed()).await;
+                        self.close();
                         break;
                     }
                     self.0.lock().written += line.len() as u64;
@@ -638,7 +662,7 @@ impl Peer {
         let cancelled = CancellationToken::new();
         if let Some(id) = &id {
             let mut state = self.0.lock();
-            if self.is_closed() {
+            if self.is_closed() || state.unwritable.is_some() {
                 return;
             }
             if state.serving.contains_key(&id.to_string()) {
