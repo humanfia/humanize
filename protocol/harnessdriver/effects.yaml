@@ -125,6 +125,8 @@ filesystem:
     - ${AWS_SHARED_CREDENTIALS_FILE}
     - ${AWS_CREDENTIAL_FILE}
     - ${BOTO_CONFIG}
+    - /etc/boto.cfg  # by boto3 under litellm, where BOTO_CONFIG names none: a sign-in that is this machine's
+    - ${HOME}/.boto  # the same, this user's
     - ${AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE}
     - "{dsh:skills}/**"  # used by hmz's built-in dsh driver: the skills it would load
     - "{codex:package}"  # used by hmz's built-in codex driver: whether its program and what runs beside it are there; never read past that
