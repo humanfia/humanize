@@ -54,7 +54,7 @@ class Here(Machine):
     def __init__(self, at: Path, installation: Installation) -> None:
         super().__init__(at / "home")
         self.installation = installation
-        self.env |= installation.env
+        self.env.update(installation.env)
         self.workspace = at / "project"
         self.workspace.mkdir()
         self.flow = write_flow(at, "one", FLOW)

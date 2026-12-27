@@ -90,7 +90,8 @@ def compiled(under: Path) -> set[str]:
 
 def _stood_on() -> list[importlib.metadata.Distribution]:
     """Humanize's own distributions and all they require, of what is installed here."""
-    left, found = list(PACKAGES), dict[str, importlib.metadata.Distribution]()
+    left: list[str] = [*PACKAGES]
+    found: dict[str, importlib.metadata.Distribution] = {}
     while left:
         name = re.sub(r"[-_.]+", "-", left.pop()).lower()
         if name in found:
