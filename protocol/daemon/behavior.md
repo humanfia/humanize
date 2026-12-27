@@ -1336,6 +1336,98 @@ The daemon SHALL start no process with an `HMZ_PYTHON` that neither whoever star
 - **WHEN** a client opens a terminal on this machine, or runs a `!` command in a chat
 - **THEN** the environment of that program holds neither variable
 
+### Requirement: REQ-DAEMON-067 Users of a directory service
+
+WHEN the daemon on Linux needs the home, the name or the login shell of a user that `/etc/passwd` does not have, the daemon SHALL take them from the entry `getent passwd` gives for that name or user number.
+
+#### Scenario: A home by a user's name
+- **GIVEN** a user `dana` that `getent passwd dana` knows, with the home `/home/dana`, and `/etc/passwd` does not
+- **WHEN** a client calls `paths.list` with `at` `~dana/project`
+- **THEN** the answer's `whole` is `/home/dana/project`
+
+#### Scenario: A workspace by a user's name
+- **GIVEN** the same user, and a directory `/home/dana/project`
+- **WHEN** a client calls `hosts.open` with `workspace` `~dana/project`
+- **THEN** the host is one of `/home/dana/project`
+
+#### Scenario: No HOME
+- **GIVEN** a daemon started by that user with `HOME` and every XDG variable unset
+- **WHEN** a client asks it for the directory `~`
+- **THEN** the answer's `whole` is `/home/dana`
+
+#### Scenario: No SHELL
+- **GIVEN** a daemon started by that user with `SHELL` unset, and an entry whose shell is `/bin/bash`
+- **WHEN** the daemon asks the login shell for its environment
+- **THEN** it asks `/bin/bash`
+
+#### Scenario: No name in the environment
+- **GIVEN** a daemon started by that user with `LOGNAME` and `USER` unset, and no `name` in `settings.toml`
+- **WHEN** a client of kind `cli` that gives no name attaches to an epic
+- **THEN** it is called `dana@cli`
+
+#### Scenario: A user of /etc/passwd
+- **GIVEN** a user that `/etc/passwd` has
+- **WHEN** a client calls `paths.list` with that user's `~name`
+- **THEN** the answer is that user's home
+- **AND** `getent` is not started
+
+#### Scenario: Everything set
+- **GIVEN** `HOME`, `SHELL` and `USER` set
+- **WHEN** the daemon starts and a client asks it for `~`
+- **THEN** `getent` is not started
+
+### Requirement: REQ-DAEMON-068 Users a directory service does not give
+
+IF `getent` is not there, fails, gives no entry of the name or number asked for, or does not end within 5 seconds, THEN the daemon SHALL end it and go on as for a user nobody knows.
+
+#### Scenario: No getent
+- **GIVEN** a system without `getent`
+- **WHEN** a client calls `paths.list` with `at` `~dana`, a user `/etc/passwd` does not have
+- **THEN** it is refused with the code 404 and `~dana cannot be read: Could not determine home directory.`
+
+#### Scenario: A name nobody has
+- **GIVEN** a `getent` that ends with the status 2
+- **WHEN** a client calls `hosts.open` with `workspace` `~nobodyknown/project`
+- **THEN** it is refused with the code 400 and `Could not determine home directory.`
+
+#### Scenario: A service that does not answer
+- **GIVEN** a `getent` that does not end
+- **WHEN** a client calls `paths.list` with `at` `~dana`, and another client calls `runs.list`
+- **THEN** the second is answered while the first waits
+- **AND** the first is refused with the code 404 within 6 seconds
+- **AND** that `getent` no longer runs
+
+#### Scenario: A number for a name
+- **GIVEN** a user with the number 20500, and none with the name `20500`
+- **WHEN** a client calls `paths.list` with `at` `~20500`
+- **THEN** it is refused with the code 404, though `getent passwd 20500` gives an entry
+
+#### Scenario: A name that reads as an option
+- **GIVEN** any system
+- **WHEN** a client calls `paths.list` with `at` `~--help`
+- **THEN** it is refused with the code 404
+- **AND** `getent` is not started
+
+#### Scenario: No home at all
+- **GIVEN** a user no entry is found of, with `HOME` and every XDG variable unset
+- **WHEN** that user runs `hmz-daemon run`
+- **THEN** it ends with `Could not determine home directory.` and a status other than 0
+- **AND** no directory is made
+
+### Requirement: REQ-DAEMON-069 The home it found for what it starts
+
+WHERE `HOME` is unset or empty, WHEN the daemon starts a process, the daemon SHALL set `HOME` there to the home it found of its own user.
+
+#### Scenario: A fenced turn
+- **GIVEN** a user of a directory service with the home `/home/dana`, and a daemon that user started with `HOME` unset
+- **WHEN** an epic runs an agent under a fence
+- **THEN** the environment of `coganchor` has `HOME` as `/home/dana`
+
+#### Scenario: HOME set
+- **GIVEN** a daemon started with `HOME` as `/srv/other`
+- **WHEN** it starts a runner
+- **THEN** the environment of the runner has `HOME` as `/srv/other`
+
 ## Invariants
 
 ### Invariant: INV-DAEMON-001 Default-deny outbound effects

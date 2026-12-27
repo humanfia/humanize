@@ -28,6 +28,7 @@ unit: daemon
 filesystem:
   read:
     - "{route:tmpdir}/hmz-login.*"
+    - /etc/passwd  # the home, name and login shell of a user
     - /bin/env  # serve locates the system env utility before querying the login shell
     - /usr/bin/env
     - ${HOME}/.cache/humanize/{litellm,shadows}/**  # migration planning
@@ -257,6 +258,7 @@ env:
     - XDG_RUNTIME_DIR
     - TMPDIR  # the caller's effective temporary directory when the machine directory uses it
     - PATH  # the login shell's under serve; and its own as the daemon and each flow runner start, its empty and relative entries dropped, the system's standard search path where it is unset or none is left
+    - HOME  # the one found, for every process started, where it is unset
     - HUMANIZE_AICHAN_LINK
     - HMZ_PYTHON  # the caller's, kept when importing the login environment
     - HMZ_PYTHON_FOUND  # the interpreter this daemon found, handed to its runners and unset for all else
@@ -300,6 +302,7 @@ subprocess:
     - coganchor  # the controller, for every other machine and every fence
     - "{harness:program}"  # `--version` alone, for a bundle's manifest; its driver's host starts it for a turn
     - env  # serve reads NUL-delimited exports, and a csh/tcsh stdio carrier starts a clean shell
+    - getent  # Linux: `getent passwd <name or uid>`, for a user /etc/passwd does not have
     - git
     - ssh  # by `git`, for a repository or backup target reached over ssh
     - "{git:helper}"  # by git: what the user's own configuration names: a credential helper, a filter such as git-lfs, and for a backup a hook, never one held in the tree that is backed up

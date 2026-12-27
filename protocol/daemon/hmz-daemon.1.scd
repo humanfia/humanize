@@ -147,6 +147,10 @@ driver is refused, saying which interpreters were tried.
 *HOME*, *PATH*, *SHELL*, *USER*, *LOGNAME*
 	Base directory for default XDG paths, the login shell *run* asks, and
 	locating *coganchor*, *git*, *hmz* and *format = "1"* plugin executables.
+	Where *HOME*, *SHELL*, or both *USER* and *LOGNAME* are unset or empty,
+	the user's entry in _/etc/passwd_ counts, and where that has none, on
+	Linux, what *getent*(1) answers within 5 seconds. Without a home, and
+	without XDG variables that name every directory, *run* does not start.
 	Empty and relative entries of *PATH* are dropped at startup, here and for
 	every process started.
 
