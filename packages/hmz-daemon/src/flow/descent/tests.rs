@@ -150,3 +150,47 @@ fn one_is_stopped_once_all_its_threads_are() {
         waits_until("they go on", &|| its().state == State::Goes);
     }
 }
+
+/// The machine this runs on, where no time goes by: nothing ends for having had its time.
+struct Timeless<'a>(&'a Here, std::time::Instant);
+
+impl Machine for Timeless<'_> {
+    fn processes(&self) -> Option<Vec<Process>> {
+        assert!(self.1.elapsed().as_secs() < 30, "it is held up");
+        self.0.processes()
+    }
+
+    fn says(&self, pid: i32, text: &str) -> bool {
+        self.0.says(pid, text)
+    }
+
+    fn sends(&self, one: &Process, signal: i32) -> bool {
+        self.0.sends(one, signal)
+    }
+
+    fn rests(&self, long: std::time::Duration) {
+        self.0.rests(long);
+    }
+
+    fn now(&self) -> std::time::Instant {
+        self.1
+    }
+}
+
+/// REQ-DAEMON-050: a program that was killed is there until it is waited for, which is after this,
+/// and it is taken to have ended all the same: nobody is kept for as long as it might take.
+#[test]
+fn one_that_is_not_waited_for_yet_holds_nothing_up() {
+    // SAFETY: plain system calls.
+    let own = unsafe { (libc::getpid(), libc::getpgid(0)) };
+    for way in WAYS {
+        for runs in ["exec sleep 60", "sleep 60 & sleep 60 & wait"] {
+            let mut one = Command::new("/bin/sh");
+            one.args(["-c", runs]).stdin(Stdio::null());
+            let mut one = one.spawn().unwrap();
+            let on = Timeless(way, std::time::Instant::now());
+            super::Descent::new(&on, own, one.id().cast_signed(), None).ends();
+            one.wait().unwrap();
+        }
+    }
+}
