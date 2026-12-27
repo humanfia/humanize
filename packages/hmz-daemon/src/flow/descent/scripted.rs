@@ -2,6 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use proptest::prelude::*;
@@ -26,9 +27,13 @@ fn one(pid: i32, parent: i32, group: i32) -> Process {
 /// How a table changes just before it is looked at, by which look that is.
 type Changes = Box<dyn Fn(usize, &mut Vec<Process>)>;
 
+/// How it changes just before one is killed.
+type Meanwhile = Box<dyn Fn(&mut Vec<Process>)>;
+
 struct Table {
     all: RefCell<Vec<Process>>,
     changes: Changes,
+    meanwhile: Meanwhile,
     looks: Cell<usize>,
     now: Cell<Instant>,
     sent: RefCell<Vec<(i32, i32)>>,
@@ -52,6 +57,7 @@ impl Table {
         Self {
             all: RefCell::new(all.to_vec()),
             changes: Box::new(changes),
+            meanwhile: Box::new(|_| {}),
             looks: Cell::new(0),
             now: Cell::new(Instant::now()),
             sent: RefCell::default(),
@@ -96,12 +102,15 @@ impl Machine for Table {
         }
         let mut all = self.all.borrow_mut();
         if signal == libc::SIGKILL {
+            (self.meanwhile)(&mut all);
             all.retain(|one| one.id() != to.id());
             for one in all.iter_mut().filter(|one| one.parent == to.pid) {
                 one.parent = 1;
             }
         } else if !self.deaf.contains(&to.pid) {
             let its = all.iter_mut().filter(|one| one.id() == to.id());
+            // One that waits stops only once it no longer does.
+            let its = its.filter(|one| one.state != State::Waits);
             its.for_each(|one| one.state = State::Stopped);
         }
         true
@@ -154,6 +163,51 @@ fn a_number_given_again_is_another_process() {
     assert_eq!(table.pids(), [OWN, BESIDE, 21, 23]);
     let sent = table.sent.borrow();
     assert!(!sent.contains(&(21, libc::SIGKILL)) && !table.told().contains(&23));
+}
+
+/// REQ-DAEMON-050: one that waits may do so in the midst of starting another, whichever of those it
+/// started before are stopped: the signal it was sent gets to it only after that. It is not killed
+/// until then, as what it started would have lost its parent before it was seen.
+#[test]
+fn what_one_that_waits_was_starting_is_ended_too() {
+    for root_waits in [true, false] {
+        let waits = if root_waits { ROOT } else { 21 };
+        let mut table = Table::new(move |look, all| {
+            if look == 1 {
+                all.extend([one(21, ROOT, GROUP), one(22, waits, GROUP)]);
+                let its = all.iter_mut().find(|one| one.pid == waits);
+                its.unwrap().state = State::Waits;
+            }
+        });
+        let is_started = Cell::new(false);
+        table.meanwhile = Box::new(move |all| {
+            if !is_started.replace(true) {
+                all.push(one(23, waits, GROUP));
+                let its = all.iter_mut().find(|one| one.pid == waits);
+                its.unwrap().state = State::Stopped;
+            }
+        });
+        table.ends();
+        assert_eq!(table.pids(), [OWN, BESIDE], "{waits} waits");
+        assert!(table.looks.get() < 15, "it is held up");
+    }
+}
+
+/// One that waits for good, as at a disk that is gone, is killed after a while like one that does
+/// not stop, whether or not what it started is stopped.
+#[test]
+fn one_that_waits_for_good_is_killed() {
+    let table = Table::new(|look, all| {
+        if look == 1 {
+            all.extend([one(21, ROOT, GROUP), one(22, 21, GROUP)]);
+            let its = all.iter_mut().find(|one| one.pid == 21);
+            its.unwrap().state = State::Waits;
+        }
+    });
+    let since = table.now();
+    table.ends();
+    assert_eq!(table.pids(), [OWN, BESIDE]);
+    assert!(table.now() < since + ENDING, "it is waited for");
 }
 
 /// What a parent that ended left is still what was seen of it before.
@@ -229,9 +283,10 @@ fn one_that_stands_already_is_waited_for_no_longer() {
             (stopped.state, waits.state) = (State::Stopped, State::Waits);
             all.extend([stopped, waits, one(23, 22, GROUP)]);
         }
-        // No signal gets to it while it waits.
-        if let Some(waits) = all.iter_mut().find(|one| one.pid == 22) {
-            waits.state = State::Waits;
+        // Once what it waits for has gone, it goes no further than to where the signal gets to it.
+        let is_held = all.iter().any(|one| one.pid == 23);
+        if let Some(waits) = all.iter_mut().find(|one| one.pid == 22 && !is_held) {
+            waits.state = State::Stopped;
         }
     });
     table.ends();
@@ -253,8 +308,23 @@ proptest! {
     /// and nothing else is told anything.
     #[test]
     fn none_is_left_whatever_is_started_when(seed: u64, before in 1_usize..30) {
-        let started = Cell::new(1000);
-        let table = Table::new(move |look, all| {
+        let started = Rc::new(Cell::new(1000));
+        // One that waits ends that by starting another, at a look or as one is killed.
+        let later = (Cell::new(seed), started.clone());
+        let goes_on = Rc::new(move |all: &mut Vec<Process>, is_last: bool| {
+            let (seed, started) = &later;
+            for at in 0..all.len() {
+                if all[at].state == State::Waits && (is_last || drawn(seed, 6) == 0) {
+                    all[at].state = State::Goes;
+                    started.set(started.get() + 1);
+                    let next = all.iter().map(|one| one.pid).max().unwrap() + 1;
+                    let new = one(next, all[at].pid, all[at].group);
+                    all.push(Process { started: started.get(), ..new });
+                }
+            }
+        });
+        let meanwhile = goes_on.clone();
+        let mut table = Table::new(move |look, all| {
             let seed = Cell::new(seed ^ (look as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
             let mut next = all.iter().map(|one| one.pid).max().unwrap().max(100);
             let times = if look == 1 { before } else { 1 };
@@ -265,6 +335,11 @@ proptest! {
                     if !is_going || look > 40 || drawn(&seed, 3) > 0 || all.len() > 300 {
                         continue;
                     }
+                    if drawn(&seed, 3) == 0 {
+                        let its = all.iter_mut().find(|one| one.id() == at.id());
+                        its.unwrap().state = State::Waits;
+                        continue;
+                    }
                     next += 1;
                     let group = if drawn(&seed, 5) == 0 { next } else { at.group };
                     // Its number may be that of one that is there no more, and not when it started.
@@ -272,7 +347,9 @@ proptest! {
                     all.push(Process { started: started.get(), ..one(next, at.pid, group) });
                 }
             }
+            goes_on(all, look > 40);
         });
+        table.meanwhile = Box::new(move |all| meanwhile(all, false));
         table.ends();
         let all = table.all.borrow();
         let mut beside = HashSet::from([OWN, BESIDE]);

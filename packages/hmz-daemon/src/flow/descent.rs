@@ -25,7 +25,8 @@ impl Process {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
     Goes,
-    /// Where no signal reaches it: at a disk, or for a child that has not become its program yet.
+    /// Where no signal reaches it but one that kills: at a disk, for a child that has not become
+    /// its program yet, or in the midst of starting one, which it still does before it stops.
     Waits,
     Stopped,
 }
@@ -47,7 +48,15 @@ mod listed {
                 continue;
             };
             match std::fs::read(format!("/proc/{pid}/stat")) {
-                Ok(stat) => all.extend(said(pid, &stat)),
+                Ok(stat) => {
+                    let Some((mut one, threads)) = said(pid, &stat) else {
+                        continue;
+                    };
+                    if one.state == State::Stopped && threads > 1 {
+                        one.state = of_all(pid)?;
+                    }
+                    all.push(one);
+                }
                 Err(why) if is_short(&why) => return None,
                 // It has ended, or is another user's.
                 Err(_) => {}
@@ -62,26 +71,52 @@ mod listed {
         why.raw_os_error().is_some_and(|one| short.contains(&one))
     }
 
-    /// One that has not ended.
-    fn said(pid: i32, stat: &[u8]) -> Option<Process> {
+    /// What a process that is stopped by its first thread does by all of them: each stops by
+    /// itself, and may be starting another process until then. None as for all processes.
+    fn of_all(pid: i32) -> Option<State> {
+        let mut state = State::Stopped;
+        let threads = match std::fs::read_dir(format!("/proc/{pid}/task")) {
+            Ok(threads) => threads,
+            Err(why) if is_short(&why) => return None,
+            // It has ended just now.
+            Err(_) => return Some(state),
+        };
+        for one in threads.flatten() {
+            match std::fs::read(one.path().join("stat")) {
+                Ok(stat) => match said(pid, &stat).map(|(one, _)| one.state) {
+                    Some(State::Goes) => return Some(State::Goes),
+                    Some(State::Waits) => state = State::Waits,
+                    Some(State::Stopped) | None => {}
+                },
+                Err(why) if is_short(&why) => return None,
+                Err(_) => {}
+            }
+        }
+        Some(state)
+    }
+
+    /// One that has not ended, as its first thread has it, and how many threads it has.
+    fn said(pid: i32, stat: &[u8]) -> Option<(Process, u32)> {
         let stat = String::from_utf8_lossy(stat);
         // The name before these may hold anything, a bracket among it.
         let said: Vec<&str> = stat.rsplit_once(") ")?.1.split(' ').collect();
+        let threads = said.get(17)?.parse().ok()?;
         let state = match *said.first()? {
             // Its first thread has ended, and others of it may go on.
-            "Z" if said.get(17)?.parse::<u32>().ok()? > 1 => State::Stopped,
+            "Z" if threads > 1 => State::Stopped,
             "Z" | "X" | "x" => return None,
             "T" | "t" => State::Stopped,
             "D" => State::Waits,
             _ => State::Goes,
         };
-        Some(Process {
+        let one = Process {
             pid,
             parent: said.get(1)?.parse().ok()?,
             group: said.get(2)?.parse().ok()?,
             started: said.get(19)?.parse().ok()?,
             state,
-        })
+        };
+        Some((one, threads))
     }
 
     /// What a process was started with in its environment.
@@ -99,7 +134,7 @@ mod listed {
             let held = held.map(|fd| OwnedFd::from_raw_fd(fd));
             // Held by now, its number is nobody else's.
             let is_it = match std::fs::read(format!("/proc/{}/stat", one.pid)) {
-                Ok(now) => said(one.pid, &now).is_some_and(|now| now.started == one.started),
+                Ok(now) => said(one.pid, &now).is_some_and(|(now, _)| now.started == one.started),
                 // One that is killed was stopped, and has not ended since; one that is to be
                 // stopped is left for when this can be told.
                 Err(why) => is_short(&why) && signal == libc::SIGKILL,
@@ -128,9 +163,10 @@ mod asked {
 
     fn of(pid: Pid, one: &sysinfo::Process) -> Option<Process> {
         let state = match one.status() {
-            ProcessStatus::Zombie | ProcessStatus::Dead => return None,
+            ProcessStatus::Zombie => return None,
             ProcessStatus::Stop | ProcessStatus::Tracing => State::Stopped,
-            ProcessStatus::UninterruptibleDiskSleep => State::Waits,
+            // The second is how one is named on a Mac whose thread waits so: it has not ended.
+            ProcessStatus::UninterruptibleDiskSleep | ProcessStatus::Dead => State::Waits,
             _ => State::Goes,
         };
         let pid = i32::try_from(pid.as_u32()).ok()?;
@@ -327,18 +363,30 @@ impl<'a, M: Machine> Descent<'a, M> {
         }
     }
 
-    /// Kills all there is of it, each only once none of them can start another.
+    /// Kills all there is of it, each only once it can start no other.
     fn ends(&mut self) {
         let since = self.on.now();
+        let until = since + STOPPING;
         loop {
-            let there = self.stops(since + STOPPING);
+            let there = self.stops(until);
             let is_over = there.as_ref().is_some_and(Vec::is_empty);
             // Where that is not known any more, those stopped by then: one that is let be stands
             // there for good.
             let there = there.unwrap_or_else(|| self.stopped.values().copied().collect());
+            // One that waits may be starting another, which loses its parent as that is killed, and
+            // is told by nothing then. So what it started goes first, and it stops once it waits
+            // no longer; the program itself stays with it, on account of what follows here.
+            let is_early = self.on.now() <= until;
+            let waits = |one: &Process| {
+                is_early && one.state == State::Waits && !self.killed.contains(&one.id())
+            };
+            let some_wait = there.iter().any(waits);
+            let is_kept = |one: &Process| waits(one) || (some_wait && one.pid == self.root);
+            let mut going = there;
+            going.retain(|one| !is_kept(one));
             // The last first: as one ends whose parent is in another group, the system has the
             // stopped ones of its own go on.
-            for one in there.iter().rev() {
+            for one in going.iter().rev() {
                 self.sends(one, libc::SIGKILL);
                 self.killed.insert(one.id());
             }
@@ -367,13 +415,13 @@ impl<'a, M: Machine> Descent<'a, M> {
             };
             // One that was killed starts none, however long it takes to end.
             let its = |one: &&Process| !self.killed.contains(&one.id());
-            let left: Vec<&Process> = there.iter().filter(its).collect();
+            let left: Vec<Process> = there.iter().filter(its).copied().collect();
             let is_new = |one: &Process| !self.stopped.contains_key(&one.id());
             // Each is told once at least, whatever it does at the moment: it may not stand still
             // for good.
-            let is_going = |one: &&Process| is_new(one) || !stands(one, &there);
-            let mut going: Vec<Process> = left.iter().copied().filter(is_going).copied().collect();
-            let has_new = left.iter().any(|one| is_new(one));
+            let is_going = |one: &&Process| is_new(one) || !stands(one, &left);
+            let mut going: Vec<Process> = left.iter().filter(is_going).copied().collect();
+            let has_new = left.iter().any(is_new);
             quiet = if going.is_empty() { quiet + 1 } else { 0 };
             if left.is_empty() || quiet == QUIET || is_late {
                 return Some(there);
@@ -447,7 +495,8 @@ impl<'a, M: Machine> Descent<'a, M> {
     }
 }
 
-/// Whether a process starts no other: it is stopped, or waits for one that is to become a program.
+/// Whether a process goes no further as things are: it is stopped, or waits and may do so for what
+/// it started to become a program, which that does not once it is stopped.
 fn stands(one: &Process, there: &[Process]) -> bool {
     let is_held = |child: &Process| child.parent == one.pid && child.state == State::Stopped;
     match one.state {
