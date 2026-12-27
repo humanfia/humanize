@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use hmz_wire::peer::{CallError, Nothing};
+use hmz_wire::peer::{CallError, Closed, Nothing};
 use hmz_wire::{Call, Fault, Peer, PeerConfig, Serve, fault::code};
 use serde_json::{Value, json};
 use tokio::io::{
@@ -537,8 +537,11 @@ async fn unwritable() -> (DuplexStream, Peer, mpsc::UnboundedReceiver<Call>) {
 #[tokio::test(start_paused = true)]
 async fn what_an_end_said_last_is_taken_by_one_that_cannot_write_to_it() {
     let (mut theirs, peer, mut handed) = unwritable().await;
+    // Whoever has something to ask looks for another by that, and is refused by this one.
+    assert!(peer.is_closed());
     let unsent = peer.call("status", json!({})).await;
     assert_eq!(unsent, Err(CallError::Unsent));
+    assert_eq!(peer.notify("lost", json!({})), Err(Closed));
     let last = concat!(
         r#"{"jsonrpc":"2.0","id":1,"method":"unanswerable"}"#,
         "\n",
@@ -597,7 +600,10 @@ async fn an_end_that_takes_nothing_is_closed_soon_and_at_once_where_that_is_aske
         .await
         .unwrap();
     let (_theirs, peer, _handed) = unwritable().await;
-    assert!(!peer.is_closed());
+    let closes = timeout(Duration::from_millis(1), peer.closed()).await;
+    assert!(closes.is_err(), "what it said last is not read");
     peer.close();
-    assert!(peer.is_closed());
+    timeout(Duration::from_millis(1), peer.closed())
+        .await
+        .unwrap();
 }
