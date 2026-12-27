@@ -70,11 +70,16 @@ def _run(argv: list[str]) -> int:
     if binary is None:
         return missing_daemon("ctl run")
     argv_exec = [str(binary), "run"]
+    env = dict(os.environ)
+    # One installed for this user alone has no Python beside it. Nobody's choice, and said to be
+    # none, so that what runs under the daemon is not told of it.
+    if not env.get("HMZ_PYTHON") and binary == daemon_bin.installed():
+        env["HMZ_PYTHON_FOUND"] = sys.executable
     try:
         if os.name == "posix":
-            os.execve(str(binary), argv_exec, dict(os.environ))  # noqa: S606
+            os.execve(str(binary), argv_exec, env)  # noqa: S606
             return DONE
-        ran = subprocess.run(argv_exec, check=False)
+        ran = subprocess.run(argv_exec, env=env, check=False)
     except KeyboardInterrupt:
         return 130
     except OSError as why:
