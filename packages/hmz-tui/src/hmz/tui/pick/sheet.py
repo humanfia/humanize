@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import textwrap
 from functools import partial
-from itertools import pairwise
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, cast, runtime_checkable
 from weakref import WeakKeyDictionary, WeakSet
 
@@ -386,7 +385,7 @@ class Sheet[T](ModalScreen[T | None]):
         """Starts with nothing drawn: no buttons, no keys, and nowhere it was opened from."""
         super().__init__()
         #: Every screen a walk out of this sheet has put up, which goes with it once it is
-        #: answered: see :meth:`opened_it`.
+        #: answered: see :meth:`dismiss`.
         self._put_up: WeakSet[Screen[Any]] = WeakSet()
         #: What the sheet does about its list now, which the buttons under it are.
         self._acts: list[Action] = []
@@ -740,13 +739,6 @@ class Sheet[T](ModalScreen[T | None]):
             self.call_after_refresh(self._climbs_on)
         else:
             del _CLIMBS[showing]
-
-    @on(events.ScreenResume)
-    def _closes_answered(self) -> None:
-        """Closes every sheet that has answered and waited for one over it to go or to mount."""
-        for one in reversed(self._interface().screen_stack):
-            if isinstance(one, Sheet):
-                cast("Sheet[Any]", one)._closes_late()  # noqa: SLF001
 
     def _climbs_on(self) -> None:
         """Leaves on the walk back, where this is still the menu on top; else ends the walk."""
@@ -1613,19 +1605,29 @@ class Sheet[T](ModalScreen[T | None]):
         return self._closes_late()
 
     def _closes_late(self) -> AwaitComplete:
-        """Closes with what was answered, unless that was done or something is over it still."""
+        """Closes with what was answered, unless that was done or something is over it still.
+
+        What was opened from it is taken down from the top, as far as there is nothing else.
+        """
         stack = self._interface().screen_stack
         if self._late is None or self not in stack:
             return AwaitComplete()
         over = stack[stack.index(self) + 1 :]
-        for under, one in pairwise([self, *over]):
-            # One not mounted yet cannot go: Textual would wait for it, and for no key again.
-            # It resumes once it is, as one does that something over it has left.
-            if not (
-                isinstance(under, Sheet) and under.opened_it(one) and one.is_mounted
+        mine: list[Screen[Any]] = [self]
+        for one in over:
+            if any(
+                one in cast("Sheet[Any]", under)._put_up  # noqa: SLF001
+                for under in mine
+                if isinstance(under, Sheet)
             ):
-                return AwaitComplete()
+                mine.append(one)
         for one in reversed(over):
+            if one not in mine:
+                return AwaitComplete()
+            if not one.is_mounted:
+                # It cannot go yet: Textual would wait for it, and for no key again.
+                one.call_later(self._tries_to_close)
+                return AwaitComplete()
             sheet = cast("Sheet[Any]", one) if isinstance(one, Sheet) else None
             if sheet is not None and sheet._late is not None:  # noqa: SLF001
                 sheet._closes_late()  # noqa: SLF001
@@ -1634,13 +1636,9 @@ class Sheet[T](ModalScreen[T | None]):
         (result,), self._late = self._late, None
         return super().dismiss(result)
 
-    def opened_it(self, over: Screen[Any]) -> bool:
-        """Whether the screen right over this sheet was opened from it.
-
-        Args:
-          over: That screen.
-        """
-        return over in self._put_up
+    def _tries_to_close(self) -> None:
+        """Closes late, with nothing for Textual to wait for, which it would in its own way."""
+        self._closes_late()
 
     @on(events.Mount)
     def _heeds_put_up(self) -> None:
@@ -1654,12 +1652,15 @@ class Sheet[T](ModalScreen[T | None]):
     def _notes_put_up(self, screen: Screen[Any]) -> None:
         """Notes a screen a walk out of this sheet has opened, by the worker that puts it up.
 
+        And where this has answered, tries again to close, now that another screen is on top.
         A walk may read for long before it opens anything, and what the interface puts up
         meanwhile is not the sheet's.
 
         Args:
           screen: The screen that is on top now, which one put up is before it is mounted.
         """
+        if self._late is not None:
+            self.call_later(self._tries_to_close)
         try:
             worker = cast("Worker[Any]", get_current_worker())
         except NoActiveWorker:

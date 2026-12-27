@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 import shlex
-from typing import TYPE_CHECKING, Any, NamedTuple, cast
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 from rich.markup import escape
 from textual import on
@@ -41,7 +41,6 @@ if TYPE_CHECKING:
     from typing import ClassVar
 
     from textual import events
-    from textual.screen import Screen
 
 __all__ = [
     "_OPENS_ONTO",
@@ -127,7 +126,9 @@ class Drafts[T](Sheet[T]):
             return  # on its way out with everything held, so there is nothing to ask about
         showing = self._interface()
         _CLIMBS.pop(showing, None)
-        showing.push_screen(Confirms(), self._told_to_save)
+        question = Confirms()
+        self._put_up.add(question)
+        showing.push_screen(question, self._told_to_save)
 
     def _told_to_save(self, said: str | None) -> None:
         """Saves what is held, drops it, or stays, which is what a third answer is for.
@@ -141,14 +142,6 @@ class Drafts[T](Sheet[T]):
             self.applied()
         elif said == _DROP:
             self.dismiss(None)
-
-    def opened_it(self, over: Screen[Any]) -> bool:
-        """Whether the screen right over this menu is its question, or was opened from a row.
-
-        Args:
-          over: That screen.
-        """
-        return isinstance(over, Confirms) or super().opened_it(over)
 
 
 #: The three kinds of row a form is made of: one written into, one whose values are dropped

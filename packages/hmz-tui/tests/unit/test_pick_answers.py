@@ -3,19 +3,23 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from textual import work
 from textual.app import App
+from textual.geometry import Offset
 from textual.screen import Screen
 
 from hmz.tui import humanfia
+from hmz.tui.dropdown import Dropdown, Value
 from hmz.tui.pick.form import Confirms, Form, Question
 from hmz.tui.pick.questions import Installs
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+    from textual.signal import Signal
 
 ANSWER, REFUSAL = "the answer", "It is refused."
 
@@ -66,6 +70,18 @@ class _Asked(Form[str]):
     def opens(self, held: str) -> None:
         del held
         self.walks()
+
+    @work
+    async def drops_down(self) -> None:
+        """Drops a list from this form, which is a screen and no sheet."""
+        if self.opening():
+            return
+        try:
+            await self.app.push_screen_wait(  # pyright: ignore[reportUnknownMemberType]
+                Dropdown("Name", [Value("one", "one")], "one", at=Offset(0, 0))
+            )
+        finally:
+            self.opened()
 
     @work
     async def walks(self) -> None:
@@ -283,15 +299,89 @@ async def test_a_question_put_while_a_row_is_read_for_is_not_the_forms(
         form.let.set()
         await pilot.pause()
         await pilot.pause()
-        if opens:
-            # What the row opened came over the question, which is under it once it is left.
-            await pilot.press("escape")
+        # What the row opened over the question goes, as the form it was opened from has.
         await _until(pilot, lambda: pilot.app.screen is other)
         await pilot.pause()
         assert pilot.app.screen is other
         assert not said
         other.dismiss("yes")
 
+        await _can_be_left(pilot, under)
+        assert said == ["yes"]
+        assert answers == [ANSWER]
+
+
+async def test_a_form_that_goes_as_its_list_is_put_up_takes_the_list_with_it() -> None:
+    async with _Stands().run_test() as pilot:
+        form = _Asked()
+        under, answers = await _sent(pilot, form)
+        app: App[None] = pilot.app
+
+        def goes(screen: Screen[Any]) -> None:
+            if isinstance(screen, Dropdown) and not screen.is_mounted:
+                form.dismiss(None)
+
+        # Heard as the list is put up, which is before it is mounted.
+        changes = cast(
+            "Signal[Screen[Any]]",
+            app.screen_change_signal,  # pyright: ignore[reportUnknownMemberType]
+        )
+        changes.subscribe(under, goes, immediate=True)
+        form.drops_down()
+
+        await _can_be_left(pilot, under)
+        assert answers == [None]
+
+
+async def test_a_form_goes_with_its_list_once_the_question_over_both_is_answered() -> (
+    None
+):
+    async with _Stands().run_test() as pilot:
+        form = _Asked()
+        under, answers = await _sent(pilot, form)
+        form.drops_down()
+        await _until(pilot, lambda: isinstance(pilot.app.screen, Dropdown))
+        said: list[str | None] = []
+        other = Installs("box")
+        await pilot.app.push_screen(other, said.append)
+        form.dismiss(None)
+        await pilot.pause()
+        assert pilot.app.screen is other
+
+        other.dismiss("yes")
+
+        await _can_be_left(pilot, under)
+        assert said == ["yes"]
+        assert answers == [None]
+
+
+async def test_what_a_row_was_read_for_is_not_opened_of_a_form_that_is_answered() -> (
+    None
+):
+    async with _Stands().run_test() as pilot:
+        form = _Asked()
+        under, answers = await _sent(pilot, form)
+        form.read.clear()
+        form.walks()
+        await pilot.pause()
+        said: list[str | None] = []
+        other = Installs("box")
+        await pilot.app.push_screen(other, said.append)
+        form.dismiss(ANSWER)
+
+        form.read.set()
+
+        await _until(
+            pilot,
+            lambda: all(
+                one.is_finished
+                for one in form.workers
+                if one.node is form and one.name == "walks"
+            ),
+        )
+        assert pilot.app.screen is other
+        assert not said
+        other.dismiss("yes")
         await _can_be_left(pilot, under)
         assert said == ["yes"]
         assert answers == [ANSWER]
