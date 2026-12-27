@@ -146,6 +146,9 @@ filesystem:
     - /dev/pts  # the same: a devpts instance of the fence's own, mounted in that namespace's mount namespace, whose mounts keep receiving what this machine mounts later
     - ${XDG_RUNTIME_DIR}/hmz  # the same, for a flow's worker: a read-only tmpfs of the fence's own, mounted in that mount namespace alone, holding what the fence grants beneath it, bound where it was; so too at each other place the directory is mounted at, and over each mount of a part of it, or /dev/null bound there where that part is no directory
     - ${TMPDIR}/hmz-{uid}  # the same
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}  # the same, over this user's shared ssh connections, of which nothing is granted
+    - ${TMPDIR}/hmz-ssh-{uid}  # the same
+    - /tmp/hmz-ssh-{uid}  # the same
     - ${XDG_STATE_HOME}/hmz/machine-id
     - ${XDG_RUNTIME_DIR}/hmz/machine-id
     - ${TMPDIR}/hmz-{uid}/machine-id
@@ -188,7 +191,7 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/cog.sock
     - ${XDG_RUNTIME_DIR}/hmz/node.sock  # the unified shared node's, mode 0600
     - ${TMPDIR}/hmz-{uid}/node.sock
-    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the shared ssh connections'; each of the three is also made, mode 0700, to keep a fenced program from them: as a non-open bubblewrap or Seatbelt fence is put up, and as bubblewrap's probe of whether it can hold a fence mounts what it would (`fits`)
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the shared ssh connections'; each of the three is also made, mode 0700, to keep a fenced program from them: as a non-open bubblewrap or Seatbelt fence is put up, or a Landlock one of a flow's worker in whose mount namespace they are hidden, and as bubblewrap's probe of whether it can hold a fence mounts what it would (`fits`)
     - ${TMPDIR}/hmz-ssh-{uid}/
     - /tmp/hmz-ssh-{uid}/  # where the paths above are too long for a control socket
     - ${XDG_RUNTIME_DIR}/hmz/tmp/  # where the directory of a turn with `--callbacks` is made, here or on a native turn's target; mode 0700
