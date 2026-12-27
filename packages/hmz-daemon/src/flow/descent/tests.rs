@@ -82,3 +82,71 @@ fn a_process_is_said_alike_however_it_is_asked_of() {
     }
     one.wait().unwrap();
 }
+
+/// A program of two threads, the second of which waits for a process it starts until that is
+/// another program, which it never is. The first ends at once where it is told to.
+#[cfg(target_os = "linux")]
+const WAITS: &str = "import ctypes, os, signal, sys, threading, time
+clone, leaves = {'x86_64': (56, 60)}.get(os.uname().machine, (220, 93))
+system = ctypes.CDLL(None).syscall
+def starts():
+    until_it_is_a_program = 0x4000
+    system(clone, until_it_is_a_program | signal.SIGCHLD, 0, 0, 0, 0)
+    time.sleep(60)
+threading.Thread(target=starts).start()
+if sys.argv[1] == 'leaves':
+    system(leaves, 0)
+time.sleep(60)";
+
+/// A program that is ended with what it started, also where a test fails.
+#[cfg(target_os = "linux")]
+struct Ending(Child);
+
+#[cfg(target_os = "linux")]
+impl Drop for Ending {
+    fn drop(&mut self) {
+        super::kills(self.0.id().cast_signed(), None);
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// REQ-DAEMON-050: one is stopped only once each of its threads is, whatever is said of the first,
+/// as another may be starting a process still.
+#[cfg(target_os = "linux")]
+#[test]
+fn one_is_stopped_once_all_its_threads_are() {
+    for first in ["stays", "leaves"] {
+        let mut one = Command::new("python3");
+        one.args(["-c", WAITS, first]).stdin(Stdio::null());
+        let one = Ending(one.spawn().unwrap());
+        let pid = one.0.id().cast_signed();
+        let of = |is: &dyn Fn(&Process) -> bool| {
+            let all = HERE.processes().unwrap();
+            all.into_iter().find(|one| is(one))
+        };
+        let its = || of(&|one| one.pid == pid).unwrap();
+        let started = || of(&|one| one.parent == pid);
+        let its_first = || {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+            stat.rsplit_once(") ").unwrap().1.chars().next().unwrap()
+        };
+        let began = std::time::Instant::now();
+        let waits_until = |what: &str, is: &dyn Fn() -> bool| {
+            while !is() {
+                let is_late = began.elapsed().as_secs() > 30;
+                assert!(!is_late, "{first}: {what}: {:?}", its());
+                std::thread::yield_now();
+            }
+        };
+        waits_until("it starts one", &|| started().is_some());
+        assert!(HERE.sends(&its(), libc::SIGSTOP));
+        let ended = if first == "leaves" { 'Z' } else { 'T' };
+        waits_until("its first thread is still", &|| its_first() == ended);
+        waits_until("the other waits", &|| its().state == State::Waits);
+        assert!(HERE.sends(&started().unwrap(), libc::SIGKILL));
+        waits_until("both are still", &|| its().state == State::Stopped);
+        assert!(HERE.sends(&its(), libc::SIGCONT));
+        waits_until("they go on", &|| its().state == State::Goes);
+    }
+}
