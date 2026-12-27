@@ -219,6 +219,7 @@ jobs:
               - protocol/daemon/schemas/epic-record.schema.json
               - tests/integration/*_daemon*.py
               - tests/support/doubles_ssh.py
+              - tests/support/loopback.py
             integration-tui:
               - *blackbox
               - packages/hmz-cli/src/hmz/cli/**
