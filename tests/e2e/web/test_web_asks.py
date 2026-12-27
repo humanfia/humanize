@@ -472,6 +472,36 @@ def test_a_schema_is_asked_as_one_form_under_what_it_shows(engine: str) -> None:
         expect(_card(page)).to_be_visible()
 
 
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.usefixtures("project")
+def test_a_box_of_text_emptied_is_as_low_as_an_empty_one_at_once(engine: str) -> None:
+    """Whatever stands beside it: a counter, a button of its own, or whom a line goes to."""
+    wire = _Asks(
+        dress={"schema": _REVIEW, "context": [], "face": None, "session": "human/1"}
+    )
+    with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
+        _start_talk(page, "review this")
+        card = _card(page)
+        expect(card).to_be_visible()
+        card.locator("[data-hmz=ask-more] summary").click()
+        for box in (
+            _field(card, "notes").locator("textarea"),
+            _field(card, "summary").locator("textarea"),
+            page.locator("[data-hmz=say] textarea"),
+        ):
+            empty = settled(box)["height"]
+            box.fill("\n".join(f"line {at}" for at in range(20)))
+            assert settled(box)["height"] > empty + 100
+            now = box.evaluate(
+                """(el) => {
+                  el.value = ''
+                  el.dispatchEvent(new Event('input', { bubbles: true }))
+                  return el.getBoundingClientRect().height
+                }"""
+            )
+            assert now == pytest.approx(empty, abs=0.5)
+
+
 @pytest.mark.usefixtures("project")
 def test_a_draft_outlives_a_reload_and_a_list_is_added_to() -> None:
     wire = _Asks(
