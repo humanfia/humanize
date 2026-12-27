@@ -10,10 +10,10 @@ One that has not ended within the limit is ended with all it started, and has fa
 time is over tells the shell of its step alone, and nobody would say which of them hung.
 Those named `--first` are started first, in that order: the longest, for none to be left over at
 the end. Those named `--without` are not run, for whoever asks for that runs them elsewhere, and are
-said at the end. With `--apart` each has in that directory a home, a runtime directory and a temporary
-one of its own: what there is one of on a machine is then one of each. A name is `PACKAGE/TARGET`,
-as `hmz-daemon/golden`; the library of a package is `PACKAGE/lib`, and the documentation tests of all
-of them are `doc`.
+said at the end. With `--apart` each has in that directory a home, a runtime directory and a
+temporary one of its own: what there is one of on a machine is then one of each. A name is
+`PACKAGE/TARGET`, as `hmz-daemon/golden`; the library of a package is `PACKAGE/lib`, and the
+documentation tests of all of them are `doc`.
 
 Exit status: 0 where every one of them passed, 1 where any did not, 2 where a name is of none.
 Every one is run, whatever became of another.
