@@ -590,6 +590,12 @@ first=$(printf %s "$1" | sed "s/^-r/-R/"); shift
 exec {grep} "$first" "$@"
 """
 
+#: A grep that puts what `GREP_OPTIONS` says before its own arguments, as GNU's did before 3.6.
+_TOLD = """#!/bin/sh
+[ "$1" != --version ] || { echo "grep (GNU grep) 3.4"; exit; }
+exec {grep} $GREP_OPTIONS "$@"
+"""
+
 
 @pytest.fixture
 def short(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -653,7 +659,7 @@ def test_a_grep_of_short_options_only_searches_for_a_host(short: Path) -> None:
     assert refused.value.code == 400
 
 
-@pytest.fixture(params=["gnu", "old", "short", "busybox"])
+@pytest.fixture(params=["gnu", "old", "told", "short", "busybox"])
 def any_grep(
     request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Path:
@@ -663,13 +669,17 @@ def any_grep(
     busybox = shutil.which("busybox")
     if request.param == "busybox" and busybox is None:
         pytest.skip("needs busybox")
-    if request.param == "gnu" and "(GNU grep)" not in _said("grep", "--version"):
+    if request.param in ("gnu", "told") and "(GNU grep)" not in _said(
+        "grep", "--version"
+    ):
         pytest.skip("needs GNU grep")
     for name in ("sh", "head", "find", "tr", "cmp", "sed", "grep"):
         found = busybox if request.param == "busybox" else shutil.which(name)
         assert found is not None
         (tools / name).symlink_to(found)
-    if stands_in := {"old": _OLD, "short": _SHORT}.get(request.param):
+    if request.param == "told":
+        monkeypatch.setenv("GREP_OPTIONS", "-R")
+    if stands_in := {"old": _OLD, "told": _TOLD, "short": _SHORT}.get(request.param):
         (tools / "grep").unlink()
         (tools / "grep").write_text(
             stands_in.replace("{grep}", str(shutil.which("grep")))

@@ -38,7 +38,9 @@ _LINE = 400
 #: Asks what a machine's grep can do: `$named` is `--null` where it can end a file's name with a
 #: NUL, which BusyBox's cannot, and else `-H`; `$stays` is set where its `-r` is known to search
 #: nothing a link met on the way leads to, as GNU's since 2.12. Any other is given the files.
+#: `GREP_OPTIONS`, which some put before what they are told, is unset first.
 GREPS = (
+    "unset GREP_OPTIONS; "
     'grep --null -q x /dev/null 2>/dev/null; [ "$?" -lt 2 ] && named=--null || named=-H; '
     "case $(grep --version 2>/dev/null </dev/null) in "
     '*"(GNU grep) 2."1[2-9]*|*"(GNU grep) 2."2[0-9]*|'
