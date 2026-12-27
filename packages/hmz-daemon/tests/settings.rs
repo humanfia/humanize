@@ -1166,6 +1166,85 @@ fn a_change_waiting_for_the_settings_keeps_nobody_waiting() {
     assert_eq!(client.read_json()["result"]["forgot"], true);
 }
 
+/// Whether a process has a file open.
+fn has_open(pid: u32, path: &std::path::Path) -> bool {
+    if let Ok(held) = std::fs::read_dir(format!("/proc/{pid}/fd")) {
+        let mut held = held.filter_map(|one| std::fs::read_link(one.ok()?.path()).ok());
+        return held.any(|one| one == path);
+    }
+    let said = std::process::Command::new("lsof")
+        .args(["-a", "-p", &pid.to_string(), "-Fn"])
+        .arg(path)
+        .output()
+        .unwrap();
+    let named = format!("n{}", path.display());
+    String::from_utf8_lossy(&said.stdout)
+        .lines()
+        .any(|one| one == named)
+}
+
+/// REQ-DAEMON-062: what another program writes while it holds the lock is there still once the
+/// daemon has written, which reads the settings only once it has the lock.
+#[test]
+fn req_daemon_062_two_programs_that_write_at_once_both_do() {
+    let mut home = home("");
+    let at = home.env.settings_toml().canonicalize().unwrap();
+    let lock = at.with_file_name(".settings.toml.lock");
+    let held = std::fs::File::create(&lock).unwrap();
+    held.lock().unwrap();
+    let pid = home._daemon.0.id();
+    let sent = r#"{"jsonrpc":"2.0","id":77,"method":"settings.set","params":{"details":true}}"#;
+    home.client.send_raw(sent);
+    let until = std::time::Instant::now() + Duration::from_secs(60);
+    while !has_open(pid, &lock) {
+        assert_eq!(std::fs::read_to_string(&at).unwrap(), "", "it did not wait");
+        assert!(
+            std::time::Instant::now() < until,
+            "it never came to the lock"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let aside = at.with_file_name("another");
+    std::fs::write(&aside, "theirs = 1\n").unwrap();
+    std::fs::rename(&aside, &at).unwrap();
+    held.unlock().unwrap();
+    assert!(home.client.read_json().get("result").is_some());
+    let kept: toml::Table = std::fs::read_to_string(&at).unwrap().parse().unwrap();
+    assert_eq!(
+        kept.get("theirs").and_then(toml::Value::as_integer),
+        Some(1)
+    );
+    assert_eq!(
+        kept.get("details").and_then(toml::Value::as_bool),
+        Some(true)
+    );
+}
+
+/// REQ-DAEMON-062: the first write leaves the settings and their lock, each for this user alone
+/// and the lock empty, and nothing else beside them.
+#[test]
+fn req_daemon_062_the_first_write_leaves_the_settings_and_their_lock() {
+    let mut home = home_with(None);
+    let directory = home.env.config.join("hmz");
+    let names = || -> Vec<String> {
+        let held = std::fs::read_dir(&directory).into_iter().flatten();
+        held.map(|one| one.unwrap().file_name().into_string().unwrap())
+            .collect()
+    };
+    let before = names();
+    assert!(!before.iter().any(|one| one.contains("settings.toml")));
+    home.does("settings.set", json!({ "details": true }));
+    let mut left = names();
+    left.retain(|one| !before.contains(one));
+    left.sort();
+    assert_eq!(left, [".settings.toml.lock", "settings.toml"]);
+    for name in &left {
+        let held = std::fs::metadata(directory.join(name)).unwrap();
+        assert_eq!(held.permissions().mode() & 0o7777, 0o600, "{name}");
+        assert_eq!(held.len() == 0, name.ends_with(".lock"), "{name}");
+    }
+}
+
 /// openrpc.json `Remembered`: a flow's setup is kept by its key, what is left out as it was.
 #[test]
 fn settings_remember_and_forget_a_flow() {
