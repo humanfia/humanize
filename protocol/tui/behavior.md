@@ -90,3 +90,9 @@ The TUI SHALL terminate exclusively with exit status codes documented in `protoc
 - **Verification:** `contract`
 
 The terminal interface SHALL start through its own shell scripts, on whichever machine a script runs, only programs declared in `protocol/tui/effects.yaml`.
+
+### Invariant: INV-TUI-003 An installation nobody may write to
+- **Category:** `security`
+- **Verification:** `contract`
+
+IF the user may not write where a module is installed, THEN the terminal interface SHALL run as it does elsewhere, leave no compiled module and say nothing of it.
