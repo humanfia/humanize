@@ -9,12 +9,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use hmz_connector::net::Secret;
+use hmz_connector::paths::verify_peer_uid;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::json;
 use tempfile::TempDir;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader as TokioBufReader};
-use tokio::net::{TcpListener, TcpStream, UnixListener};
+use tokio::net::{TcpListener, TcpStream, UnixListener, UnixStream};
 
 const BANNER: &str = "{\"hmz\":\"stdio/1\"}\n";
 const SOON: Duration = Duration::from_secs(2);
@@ -249,6 +250,18 @@ async fn req_con_001_a_daemon_that_closes_ends_the_session() {
     let mut said = String::new();
     reads.read_to_string(&mut said).unwrap();
     assert_eq!(said, format!("{BANNER}{{\"bye\":1}}\n"));
+}
+
+/// REQ-CON-001: whose a daemon is can be told of one that has closed already, all it said being there
+/// to be read.
+#[tokio::test]
+async fn req_con_001_whose_a_daemon_is_can_be_told_once_it_has_closed() {
+    let at = TempDir::new().unwrap();
+    let socket = at.path().join("daemon.sock");
+    let daemon = UnixListener::bind(&socket).unwrap();
+    let session = UnixStream::connect(&socket).await.unwrap();
+    drop(daemon.accept().await.unwrap());
+    verify_peer_uid(&session, "the daemon").unwrap();
 }
 
 fn runs(at: &Path, route: &str, said: &[u8]) -> Output {

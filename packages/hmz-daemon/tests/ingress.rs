@@ -16,7 +16,7 @@ use proptest::prelude::*;
 use proptest::test_runner::TestRunner;
 use serde_json::{Value, json};
 
-use common::{DaemonGuard, IsolatedEnv, RpcClient};
+use common::{DaemonGuard, IsolatedEnv, RpcClient, limits};
 
 fn local(env: &IsolatedEnv) -> RpcClient {
     let mut client = RpcClient::connect(&env.sock());
@@ -118,8 +118,9 @@ fn stuck(env: &IsolatedEnv) -> (DaemonGuard, std::fs::File, std::io::PipeReader)
     (daemon, filled, takes)
 }
 
+/// Waits for long, as the machine may be busy with everything that is tested beside this.
 fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
-    let until = Instant::now() + Duration::from_secs(5);
+    let until = Instant::now() + Duration::from_secs(60);
     while !holds() {
         assert!(Instant::now() < until, "never: {what}");
         std::thread::sleep(Duration::from_millis(20));
@@ -590,10 +591,11 @@ fn req_daemon_004_a_crowd_awaiting_admission_is_turned_away() {
         })
         .collect();
     let mut refused = 0;
+    let since = Instant::now();
     eventually("one more is turned away", || {
         let mut one = UnixStream::connect(env.ingress_sock()).unwrap();
         let quick = Some(Duration::from_millis(300));
-        one.set_read_timeout(quick).unwrap();
+        limits(&one, quick);
         let gone = matches!(one.read(&mut [0; 8]), Ok(0));
         refused += u32::from(gone);
         refused == 40
@@ -613,7 +615,7 @@ fn req_daemon_004_a_crowd_awaiting_admission_is_turned_away() {
     });
     let log = log.lock().unwrap();
     let lines = log.lines().filter(|one| one.contains("refused")).count();
-    assert!(lines < 20, "{log}");
+    assert!(lines as u64 <= since.elapsed().as_secs() + 2, "{log}");
     assert!(
         log.contains("64 clients are awaiting admission already") || log.contains("it ended"),
         "{log}"

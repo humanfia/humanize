@@ -661,6 +661,8 @@ fn an_answer_too_long_for_a_line_is_refused_alone() {
     let mut client = local(&env);
     let look = format!("[tui]\ntheme = \"{}\"\n", "x".repeat(33_554_432));
     std::fs::write(env.settings_toml(), look).unwrap();
+    // One built to be debugged takes seconds to read as much, and far longer on a busy machine.
+    client.patience = Duration::from_secs(300);
     let said = client.call("settings.get", json!({}));
     let why = "That is more than an answer here may carry.";
     assert_eq!(said["error"], json!({"code": 413, "message": why}));

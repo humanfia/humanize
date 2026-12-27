@@ -107,14 +107,28 @@ pub fn ingress_socket_path() -> PathBuf {
     machine_dir().join(INGRESS_SOCK)
 }
 
+/// The uid of whoever is at the other end of a connection. One that has said all it had to and closed
+/// since is still told from another user's.
+#[cfg(not(target_os = "macos"))]
+fn peer(stream: &UnixStream) -> io::Result<u32> {
+    Ok(stream.peer_cred()?.uid())
+}
+
+/// The same, of what macOS kept as it connected: `peer_cred` asks for its pid too, which macOS says
+/// of nobody that has closed.
+#[cfg(target_os = "macos")]
+fn peer(stream: &UnixStream) -> io::Result<u32> {
+    Ok(nix::unistd::getpeereid(stream)?.0.as_raw())
+}
+
 /// Verifies that the connected Unix socket's peer UID matches our effective UID.
 pub fn verify_peer_uid(stream: &UnixStream, label: &str) -> io::Result<()> {
     let expected = nix::unistd::geteuid().as_raw();
-    let cred = stream.peer_cred()?;
-    if cred.uid() != expected {
+    let uid = peer(stream)?;
+    if uid != expected {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
-            format!("{label} belongs to uid {}, not {}", cred.uid(), expected),
+            format!("{label} belongs to uid {uid}, not {expected}"),
         ));
     }
     Ok(())
