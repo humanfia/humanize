@@ -10,6 +10,7 @@ conversation holds the descriptors of its own.
 from __future__ import annotations
 
 import contextlib
+import gc
 import io
 import logging
 import os
@@ -70,6 +71,9 @@ class _Host:
                 )
             hello = _hello(call.params)
             self.served = self._opens(hello)
+            # What was loaded stays: from here on only what comes after it is gone through.
+            gc.freeze()
+            gc.enable()
             call.answers({"protocol": "1"})
         elif self.served is None:
             raise Fault(INVALID_REQUEST, "InvalidRequest", "Send driver.hello first.")
@@ -168,6 +172,8 @@ def main() -> int:
     )
     # Before any driver is imported: what is compiled is kept of the installation alone.
     keeps_own()
+    # Loading a driver makes much and lets go of none, which looking for would be a sixth of it.
+    gc.disable()
     host = _Host()
     host.peer.reading()
     if host.served is not None:

@@ -200,6 +200,29 @@ def test_a_driver_only_asked_what_it_is_makes_the_shape_of_its_own_manifest_alon
     assert not made & {"Flow", "Flowverse", "EnvDriver", "Driver", "Entry", "Ref"}
 
 
+def test_what_is_let_go_of_is_collected_again_once_a_driver_is_served(
+    tmp_path: Path,
+) -> None:
+    """Loading makes much and lets go of none, and is the one time nothing is looked for."""
+    root = package(tmp_path, "harness-driver")
+    says = (
+        "import gc, sys; from hmz.drivers.__main__ import main; main(); "
+        "print(gc.isenabled(), file=sys.stderr)"
+    )
+    line = {"jsonrpc": "2.0", "id": 1, "method": "driver.hello", "params": hello(root)}
+
+    ran = subprocess.run(
+        [sys.executable, "-Pc", says],
+        input=f"{json.dumps(line)}\n",
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert json.loads(ran.stdout)["result"] == {"protocol": "1"}
+    assert ran.stderr.split() == ["True"]
+
+
 def test_a_driver_asked_of_an_agent_holds_what_it_drives_it_with() -> None:
     """An update may put another release in this one's place before a session is opened."""
     no: dict[str, Any] = {"elsewhere": False, "fenceless": False, "probe": False}
