@@ -20,6 +20,7 @@ import { modelChip, nousSaidChip } from '../chips/model.js'
 import { permissionChip } from '../chips/permission.js'
 import { composer } from '../composer.js'
 import { acting, empty, fill, h, icon, iconButton, problem } from '../dom.js'
+import { atEnd } from '../ends.js'
 import { sessionsOf, watch } from '../epic.js'
 import { ask, current, follow } from '../held.js'
 import { t } from '../i18n.js'
@@ -557,7 +558,7 @@ export function mount(app, where) {
       const key = sessionOf(records)
       const whose = JSON.stringify([key, number, held.epoch, false])
       const scroller = log.parentElement
-      const stuck = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60
+      const stuck = atEnd(scroller)
       // What was kept of it stays drawn until her host has told all it holds: it is then added
       // to where it is the same conversation still, and drawn over at once where it is not --
       // never emptied to be filled a record at a time.
