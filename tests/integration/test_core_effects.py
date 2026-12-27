@@ -17,7 +17,7 @@ import pytest
 import yaml
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Collection, Iterator
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -44,6 +44,10 @@ IMPLIED = {"from_default_env": "RUST_LOG", "Builder::from_env": "RUST_LOG"}
 #: What is a shell's own, and in no environment.
 SHELL = {"IFS", "PPID"}
 
+#: What a shell writes itself as it goes to a directory. Until then it may say what whoever started
+#: the shell named the directory by.
+GONE = {"PWD", "OLDPWD"}
+
 _TEST_BUILD = re.compile(r"#\[cfg\((?:test|all\(test\b.*)\)\]")
 _MODULE = re.compile(r"(?:pub(?:\([^)]*\))? )?mod (\w+);")
 _ASKED = re.compile(r"\b(?:var|var_os)\(\s*\"([A-Z][A-Z0-9_]*)\"")
@@ -61,6 +65,30 @@ _GIVEN = re.compile(rf"(?:^|\s)([A-Za-z_]\w*)(?:={_WORD})?")
 #: What is set for one command, which its name follows.
 _BEFORE = re.compile(rf"(?<![\w\"'.-])([A-Z]+_[A-Z0-9_]+)={_WORD}[ \t]+(?=[a-z$A-Z])")
 _USED = re.compile(r"\$\{?([A-Z][A-Z0-9_]+)")
+
+#: A `cd` no subshell, function or condition holds: at the margin.
+_GOES = re.compile(r"^cd ", re.MULTILINE)
+#: The names in small letters a script uses, and the ways it sets one.
+_SMALL = re.compile(r"\$\{?([a-z_]*[a-z]\w*)")
+_SETS = re.compile(
+    r"(?<![\w$-])([a-z_]*[a-z]\w*)=|\bfor (\w+)|\bread((?: -r)?(?: \w+)+)"
+)
+
+#: A string a Rust source holds, by its name; what it is put together of; and a macro of those.
+_TEXT = re.compile(r"\bconst \w+: &(?:'static )?str = ")
+_MACRO = re.compile(r"\bmacro_rules! (\w+) \{\s*\(\) => \{")
+_PIECE = re.compile(
+    r"include_str!\(\"(?P<file>[^\"]+)\"\)|r#\"(?P<raw>.*?)\"#"
+    r"|\"(?P<said>(?:[^\"\\]|\\.)*)\"|(?P<macro>\w+)!\(\)|(?P<end>[;}])",
+    re.DOTALL,
+)
+
+
+class Piece(NamedTuple):
+    """A part of a script: the file it is, where it is one, and what it says."""
+
+    file: Path | None
+    said: str
 
 
 class Named(NamedTuple):
@@ -114,37 +142,135 @@ def _named_in_rust(source: str) -> Named:
     )
 
 
-def _named_in_shell(source: str) -> Named:
-    """The variables a script names: what it exports, or sets for a command, and what it uses."""
-    said = "\n".join(
+def _uncommented(source: str) -> str:
+    return "\n".join(
         line for line in source.splitlines() if not line.lstrip().startswith("#")
     )
-    exported = {
-        name for given in _EXPORT.findall(said) for name in _GIVEN.findall(given)
+
+
+def _set_in(said: str) -> set[str]:
+    """The names in small letters a script sets, or reads something into."""
+    return {
+        name
+        for one in _SETS.findall(said)
+        for each in one
+        for name in each.split()
+        if name != "-r"
     }
+
+
+def _named_in_shell(
+    source: str, before: str = "", elsewhere: Collection[str] = ()
+) -> Named:
+    """The variables a script names: what it exports, or sets for a command, and what it uses.
+
+    One in small letters is not told of where the same script sets it before it exports it: it
+    goes from the script to shells of its own, nobody else reads it, and a manifest has no form
+    for it. One used that no script sets can only come from outside, and is.
+
+    `PWD` is not told of after a `cd` of the script's own: the shell has written it by then.
+
+    Args:
+      source: What the script, or a file of it, says.
+      before: What the script says before that file.
+      elsewhere: The names in small letters that other scripts of the program set, which may be
+        put together with this one as it runs.
+    """
+    before, said = _uncommented(before), _uncommented(source)
+    exported: set[str] = set()
+    for one in _EXPORT.finditer(said):
+        own = _set_in(f"{before}\n{said[: one.end()]}")
+        exported |= {*_GIVEN.findall(one[1])} - own
     held = re.findall(r"\b([A-Z]+_[A-Z0-9_]+)=", said)
+    used = {
+        one[1]
+        for one in _USED.finditer(said)
+        if one[1] not in GONE or not _GOES.search(f"{before}\n{said[: one.start()]}")
+    }
+    unset = {*_SMALL.findall(said)} - _set_in(f"{before}\n{said}") - {*elsewhere}
     changed = {*exported, *held} - SHELL
-    return Named(changed, {*changed, *_USED.findall(said)} - SHELL)
+    return Named(changed, {*changed, *used, *unset} - SHELL)
+
+
+def _pieces(source: str, at: Path, start: int, made: dict[str, int]) -> Iterator[Piece]:
+    """What the string that starts there is put together of, in order."""
+    for one in _PIECE.finditer(source, start):
+        if one["end"]:
+            return
+        if one["file"]:
+            path = (at.parent / one["file"]).resolve()
+            yield Piece(path, path.read_text())
+        elif one["macro"]:
+            if one["macro"] in made:
+                yield from _pieces(source, at, made[one["macro"]], made)
+        else:
+            yield Piece(None, one["raw"] or one["said"] or "")
+
+
+def _scripts(source: str, at: Path) -> Iterator[list[Piece]]:
+    """The strings a Rust source holds that a file is put into, each by what it is made of."""
+    source, _ = _built(source)
+    made = {one[1]: one.end() for one in _MACRO.finditer(source)}
+    for one in _TEXT.finditer(source):
+        pieces = list(_pieces(source, at, one.end(), made))
+        if any(piece.file for piece in pieces):
+            yield pieces
+
+
+def _is_copied(node: ast.expr) -> bool:
+    """Whether an expression makes a copy of the environment."""
+    match node:
+        case ast.Call(func=ast.Name("dict"), args=[of, *_]):
+            held = [of]
+        case ast.Call(func=ast.Attribute(value=of, attr="copy")):
+            held = [of]
+        case ast.Dict(keys=keys, values=values):
+            held = [of for key, of in zip(keys, values, strict=True) if key is None]
+        case _:
+            return False
+    return any(_ENVIRON.fullmatch(ast.unparse(of)) for of in held)
 
 
 def _named_in_python(source: str) -> Named:
-    """The variables Python source asks its environment for by name, or sets."""
+    """The variables Python source asks its environment for by name, or sets.
+
+    A copy of it under a name of its own, as what is started is given one, is followed too.
+    """
     changed: set[str] = set()
     found: set[str] = set()
-    for node in ast.walk(ast.parse(source)):
+    nodes = [*ast.walk(ast.parse(source))]
+    copies = {
+        ast.unparse(target)
+        for node in nodes
+        if isinstance(node, ast.Assign) and _is_copied(node.value)
+        for target in node.targets
+    }
+
+    def is_environ(node: ast.expr) -> bool:
+        said = ast.unparse(node)
+        return said in copies or _ENVIRON.fullmatch(said) is not None
+
+    for node in nodes:
+        if isinstance(node, ast.Dict) and _is_copied(node):
+            given = {
+                key.value
+                for key in node.keys
+                if isinstance(key, ast.Constant) and isinstance(key.value, str)
+            }
+            changed |= given
+            found |= given
         sets = False
         match node:
             case ast.Call(func=ast.Attribute() as func, args=[ast.Constant(value), *_]):
                 sets = func.attr in ("pop", "setdefault")
                 asked = func.attr == "getenv" or (
-                    (sets or func.attr == "get")
-                    and _ENVIRON.fullmatch(ast.unparse(func.value)) is not None
+                    (sets or func.attr == "get") and is_environ(func.value)
                 )
             case ast.Subscript(value=of, slice=ast.Constant(value)):
                 sets = not isinstance(node.ctx, ast.Load)
-                asked = _ENVIRON.fullmatch(ast.unparse(of)) is not None
+                asked = is_environ(of)
             case ast.Compare(left=ast.Constant(value), comparators=[of]):
-                asked = _ENVIRON.fullmatch(ast.unparse(of)) is not None
+                asked = is_environ(of)
             case _:
                 continue
         if asked and isinstance(value, str):
@@ -174,6 +300,33 @@ def _sources(package: str) -> Iterator[Path]:
     for path in held:
         if path.suffix in READERS and not tested & {path, *path.parents}:
             yield path
+
+
+def _named(paths: list[Path]) -> Iterator[tuple[Path, Named]]:
+    """The variables each source names: a script's in each string it is put into."""
+    texts = {path: path.read_text() for path in paths}
+    scripts = [
+        pieces
+        for path, text in texts.items()
+        if path.suffix == ".rs"
+        for pieces in _scripts(text, path)
+    ]
+    own = set[str]().union(
+        *(_set_in(_uncommented(one.said)) for pieces in scripts for one in pieces),
+        *(_set_in(_uncommented(texts[at])) for at in texts if at.suffix == ".sh"),
+    )
+    whole: dict[Path, list[Named]] = {}
+    for pieces in scripts:
+        for at, piece in enumerate(pieces):
+            if piece.file:
+                before = "\n".join(one.said for one in pieces[:at])
+                found = _named_in_shell(piece.said, before, own)
+                whole.setdefault(piece.file, []).append(found)
+    for path, text in texts.items():
+        if path.suffix == ".sh" and path not in whole:
+            whole[path] = [_named_in_shell(text, "", own)]
+        for one in whole.get(path) or [READERS[path.suffix](text)]:
+            yield path, one
 
 
 def test_the_names_a_source_holds_are_found() -> None:
@@ -215,11 +368,14 @@ os.environ["A"], os.environ.get("B"), os.getenv("C"), "D" in os.environ
 {}.get("E"), {}["F"], "G" in {}
 os.environ["H"] = os.environ.pop("I")
 del os.environ["J"]
+env = {**os.environ, "K": "1"}
+env["L"] = env.get("M")
+other, third = dict(os.environ), {**env}
+other = os.environ.copy()
+other.setdefault("N", "1")
 """
-    assert _named_in_python(python) == (
-        {"H", "I", "J"},
-        {"A", "B", "C", "D", "H", "I", "J"},
-    )
+    changed = {"H", "I", "J", "K", "L", "N"}
+    assert _named_in_python(python) == (changed, {*changed, "A", "B", "C", "D", "M"})
     shell = """
 # export TOLD=1
 q=$1; export LC_ALL=C one GIT_PAGER='a b' two
@@ -234,6 +390,68 @@ while IFS= read -r f; do echo "$HOME/${TMPDIR#/}"; done
     assert _named_in_shell(shell) == (changed, {*changed, "HOME", "TMPDIR"})
 
 
+def test_a_script_is_let_off_its_own_names_and_what_a_shell_writes() -> None:
+    """And no others.
+
+    A small name goes from a script to its own shells, and no manifest has a form for it, but only
+    where the script sets it first. `PWD` is the shell's own once the script has gone to a
+    directory, but not before, nor where only a subshell or a function goes.
+    """
+    nothing: tuple[set[str], set[str]] = (set(), set())
+    for script in (
+        "one=1; export one; sh -c 'echo $one'",
+        "read -r _ one two <x; export one two=2",
+        "for one in a b; do export one; done",
+        "for one do echo ${one%/} $1 $#; done",
+        'cd -- "$1"\nat=$PWD/$OLDPWD',
+    ):
+        assert _named_in_shell(script) == nothing, script
+    for script, exported, used in (
+        ("export one", {"one"}, set[str]()),
+        ("export one; one=1", {"one"}, set[str]()),
+        ("one_more=1; export one", {"one"}, set[str]()),
+        ('echo "$one"', set[str](), {"one"}),
+        ("echo ${one:-}\n# one=1", set[str](), {"one"}),
+        ("at=$PWD\ncd /", set[str](), {"PWD"}),
+        ("at=$(cd / && pwd)/$PWD", set[str](), {"PWD"}),
+        ("goes() {\n  cd /\n}\necho $OLDPWD", set[str](), {"OLDPWD"}),
+        ("cd /\nPWD_TOO=1; echo $HOME", {"PWD_TOO"}, {"HOME"}),
+    ):
+        assert _named_in_shell(script) == (exported, exported | used), script
+
+
+def test_a_script_is_read_in_each_string_it_is_put_into(tmp_path: Path) -> None:
+    one, two = tmp_path / "one.sh", tmp_path / "two.sh"
+    one.write_text("echo $PWD $its $no $two\nexport its\n")
+    two.write_text("two=1\n")
+    source = tmp_path / "source.rs"
+    goes = """
+macro_rules! goes {
+    () => {
+        concat!("its=1", r#"
+cd /
+"#)
+    };
+}
+"""
+    whole = 'const WHOLE: &str = concat!(goes!(), include_str!("one.sh"), "own");\n'
+    bare = 'const BARE: &str = include_str!("one.sh");\n'
+    tested = "#[cfg(test)]\n" + bare
+    paths = [one, source, two]
+    for text, found in (
+        (goes + whole, {"no"}),
+        (goes + whole + tested, {"no"}),
+        (goes + whole + bare, {"PWD", "its", "no"}),
+        (goes + bare, {"PWD", "its", "no"}),
+        ("", {"PWD", "its", "no"}),
+    ):
+        source.write_text(text)
+        named = {
+            name for path, held in _named(paths) for name in held.all if path == one
+        }
+        assert named == found, text
+
+
 @pytest.mark.parametrize("package", PACKAGES)
 def test_a_program_names_no_variable_its_manifest_does_not(package: str) -> None:
     """INV-DAEMON-001 and INV-SDK-001, of the environment."""
@@ -246,11 +464,10 @@ def test_a_program_names_no_variable_its_manifest_does_not(package: str) -> None
         written |= {*manifest["env"]["write"]}
         declared |= {*manifest["env"]["read"], *manifest["env"]["write"]}
     undeclared: dict[str, set[str]] = {}
-    for path in _sources(package):
+    for path, named in _named([*_sources(package)]):
         at = path.relative_to(ROOT).as_posix()
         if at in ACCOUNTS:
             continue
-        named = READERS[path.suffix](path.read_text())
         for name in named.all - declared - {"CARGO_PKG_VERSION"}:
             undeclared.setdefault(name, set()).add(at)
         for name in named.set & declared - written:
