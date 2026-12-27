@@ -235,7 +235,7 @@ side() {
     side == "was" ? $5 != "A" : $5 != "D" {
       name = $0
       sub(/^[^\t]*/, "", name)
-      print side == "was" ? substr($1, 2) " " $3 name : $2 " " $4 name
+      print (side == "was" ? substr($1, 2) " " $3 name : $2 " " $4 name)
     }' "$held.changed" >"$held.raw"
   GIT_INDEX_FILE=$held.side $git read-tree --empty
   GIT_INDEX_FILE=$held.side $git update-index --index-info <"$held.raw"
@@ -307,3 +307,6 @@ export $shut
 $git for-each-ref --sort=committerdate --format='%(refname)' refs/hmz/snapshots/
 "#
 );
+
+#[cfg(test)]
+mod anywhere;
