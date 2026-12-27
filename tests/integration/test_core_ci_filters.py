@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import ast
 import re
+import subprocess
 import tomllib
 from functools import cache
 from pathlib import Path
@@ -41,6 +42,9 @@ PR_CHECK = ROOT / ".github/workflows/pr-check.yml"
 
 #: The full cross-platform verification workflow holding the configurable runtime map.
 FULL_CHECK = ROOT / ".github/workflows/full-check.yml"
+
+#: What runs one check, here as on a runner.
+CI_RUN_TASK = ROOT / ".github/scripts/ci-run-task.sh"
 
 #: Cross-package integration topics, as `tests/integration/test_<topic>_*.py` names them.
 TOPICS = tuple(sorted({p.name.split("_")[1] for p in HERE.glob("test_*_*.py")}))
@@ -443,6 +447,70 @@ def test_only_the_checks_that_run_the_debug_binaries_wait_for_them() -> None:
         assert f"same '{job}'" in plan
 
 
+def test_what_is_compiled_into_a_debug_binary_is_in_the_key_of_their_cache() -> None:
+    """A binary kept from before a file it holds changed would be tested in the new one's place."""
+    keys = {
+        key
+        for workflow in (PR_CHECK, FULL_CHECK)
+        for key in re.findall(
+            r"coganchor-debug-static-.*hashFiles\((.*)\)", workflow.read_text()
+        )
+    }
+    assert len(keys) == 1, "one cache has one key"
+    globs = re.findall(r"'([^']+)'", keys.pop())
+    hashed = [_pattern(glob) for glob in globs]
+    for crate in ("hmz-coganchor", "hmz-connector", "hmz-daemon", "hmz-wire"):
+        for source in (ROOT / "packages" / crate / "src").rglob("*.rs"):
+            if source.name == "tests.rs" or "tests" in source.parts[len(ROOT.parts) :]:
+                continue
+            for held in re.findall(r'include_\w+!\(\s*"([^"]+)"', source.read_text()):
+                at = (source.parent / held).resolve().relative_to(ROOT).as_posix()
+                if "/tests/" not in at:
+                    assert any(one.fullmatch(at) for one in hashed), f"{source}: {at}"
+
+
+def test_what_the_daemon_s_check_leaves_out_is_a_check_beside_it() -> None:
+    """Whatever selects `hmz-daemon` selects all that its tests and its lint are."""
+    steps = yaml.safe_load(PR_CHECK.read_text())["jobs"]["dispatch"]["steps"]
+    plan = next(step for step in steps if step.get("id") == "plan")["run"]
+    after = plan.split('hit("rust-hmz-daemon")', 1)[1].split("else []", 1)[0]
+    for check in ("hmz-daemon", "hmz-daemon/lint", "hmz-daemon/differential"):
+        assert f'item("{check}"; "{check}"; {{' in after
+
+    run = CI_RUN_TASK.read_text()
+    left = re.findall(r"--without hmz-daemon/(\w+)", run)
+    assert left == ["golden", "chance"]
+    body = run.split("task_daemon_differential() {", 1)[1].split("\n}\n", 1)[0]
+    assert '"$scripts" --left golden' in body
+    assert '"$scripts/chance"' in body
+
+
+def test_a_script_of_ci_is_not_changed_without_a_check() -> None:
+    """One that no filter names could be broken, and `merge-ready` pass."""
+    listed = subprocess.run(
+        ["git", "ls-files", ".github/scripts"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    assert ".github/scripts/ci-run-task.sh" in listed
+    filters = _filters()
+    core = [test.read_text() for test in HERE.glob("test_core_*.py")]
+    for script in listed:
+        by = {
+            name
+            for name, globs in filters.items()
+            if any(one.fullmatch(script) for one in globs)
+        }
+        assert by, f"a change to {script} would run nothing"
+        if any(Path(script).name in test for test in core):
+            assert "integration-core" in by, f"nor would one to {script} its tests"
+    # What the daemon's tests are run by is tried by running them.
+    runner = ".github/scripts/side_by_side.py"
+    assert any(one.fullmatch(runner) for one in filters["rust-hmz-daemon"])
+
+
 def test_no_check_is_merged_without() -> None:
     jobs = yaml.safe_load(PR_CHECK.read_text())["jobs"]
     gate = jobs["merge-ready"]
@@ -529,7 +597,8 @@ def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
     ):
         assert required in ubuntu_tasks, f"{required} missing from ubuntu runtimes"
     # `runtime/macos-rust` runs all that `hmz-daemon` does, on Linux a task of its own.
-    assert "hmz-daemon" in ubuntu_tasks, "hmz-daemon missing from ubuntu runtimes"
+    for required in ("hmz-daemon", "hmz-daemon/lint", "hmz-daemon/differential"):
+        assert required in ubuntu_tasks, f"{required} missing from ubuntu runtimes"
     for required in ("runtime/macos-rust", "runtime/macos-desktop"):
         assert required in macos_tasks, f"{required} missing from macos runtimes"
     assert "runtime/windows-desktop" in windows_tasks

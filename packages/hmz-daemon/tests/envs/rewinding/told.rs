@@ -506,11 +506,15 @@ async fn req_daemon_034_a_link_is_told_by_itself() {
             .unwrap_err()
             .to_string();
         assert!(why.contains("`touch -h`"), "{why}");
+        assert!(why.contains("or make it anew"), "{why}");
         for (name, _) in links {
             assert!(why.contains(name), "{name}: {why}");
         }
         if is_seen {
-            for (name, _) in links {
+            let [(anew, to), touched @ ..] = links;
+            fs::remove_file(tree.at.join(anew)).unwrap();
+            std::os::unix::fs::symlink(to, tree.at.join(anew)).unwrap();
+            for (name, _) in touched {
                 touches(tree, &["-h", name]);
             }
         } else {

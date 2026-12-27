@@ -296,6 +296,20 @@ const COMPACT: Style = Style {
     ..Style::DEFAULT
 };
 
+/// The time this thread was at work, whatever else the machine had to do meanwhile.
+fn worked() -> std::time::Duration {
+    // SAFETY: a plain system call, which writes into what it is given.
+    let at = unsafe {
+        let mut at = std::mem::zeroed::<libc::timespec>();
+        assert_eq!(
+            libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut at),
+            0
+        );
+        at
+    };
+    std::time::Duration::new(at.tv_sec as u64, at.tv_nsec as u32)
+}
+
 /// REQ-DAEMON-038: an epic of many sessions is one document a client can hold, and need not wait
 /// for.
 #[test]
@@ -326,13 +340,13 @@ fn fifty_thousand_spans_are_laid_out_quickly_and_compactly() {
             }))
         })
         .collect();
-    let began = std::time::Instant::now();
+    let began = worked();
     let laid = timeline::build(&sessions, &Had::default(), &[], &[], &[]);
     let said = dumps(&laid.document, COMPACT);
-    let took = began.elapsed();
+    let took = worked() - began;
     assert_eq!(laid.document["summary"]["spans"], 50_100);
     assert!(said.len() < 5_000_000);
-    // Many times what it takes, for a machine that is busy with other tests.
+    // Many times what it takes, for a slow machine.
     assert!(took.as_secs() < 5, "it took {took:?}");
     for track in laid.document["tracks"].as_array().unwrap() {
         let count = track["count"].as_u64().unwrap() as usize;

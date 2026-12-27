@@ -524,13 +524,14 @@ if [ -z "$lacks" ]; then
     cat "$part.mine" >>"$part.found"
   fi
   if [ -s "$part.doubts" ]; then
-    touch=touch
-    ! grep -q '^120000 ' "$part.doubts" || touch='touch -h'
+    keep='`touch` what is'
+    # Not every touch has a -h.
+    ! grep -q '^120000 ' "$part.doubts" || keep='`touch -h` what is, or make it anew'
     keeps "$part.unsure" sed 's/^[^ ]* //' "$part.doubts"
     doubts=$(shows "$part.unsure")
     passes
     refuses "$doubts may be yours, or what a rewind wrote that nobody saw end: remove what is not" \
-      "yours, and \`$touch\` what is"
+      "yours, and $keep"
   fi
 
   # By an index of what is here and stays, all that git would remove. It has the directories as few
