@@ -83,8 +83,16 @@ fn leaves_none(mut daemon: DaemonGuard, driver: &Driver) {
     assert!(all.iter().all(|one| runs(*one)), "it had ended before");
     terminates(&daemon);
     assert_eq!(daemon.ends().code(), Some(0));
-    let left: Vec<_> = all.iter().filter(|one| runs(**one)).collect();
-    assert!(left.is_empty(), "of {all:?} there still are {left:?}");
+    none_is_left(all);
+}
+
+/// That none of them goes on, now that the daemon has ended. One that was killed may take a moment
+/// to be gone where much else runs; one that was not goes on for ten minutes, and nobody is there
+/// any more to end it.
+fn none_is_left(all: [i32; 2]) {
+    eventually(&format!("the last of {all:?} goes"), || {
+        !all.iter().any(|one| runs(*one))
+    });
 }
 
 /// REQ-DAEMON-056 (A driver that hangs as it ends).
@@ -130,7 +138,7 @@ fn req_daemon_056_one_that_goes_once_it_is_alone_leaves_no_driver() {
     let all = ["driver", "child"].map(|name| pid(&one.0, name));
     drop(client);
     eventually("the daemon goes", || !runs(daemon));
-    assert_eq!(all.map(runs), [false; 2]);
+    none_is_left(all);
 }
 
 /// REQ-DAEMON-056 (An env driver that takes its time): it is let be however long it takes, which
