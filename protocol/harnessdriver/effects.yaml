@@ -230,6 +230,9 @@ network:
     - https://pypi.org:443/simple/**  # by `uv`, for a driver's dependencies
     - https://files.pythonhosted.org:443/**  # by `uv`
     - "https://{uv:index}"  # by `uv`: an index its own configuration names
+    - "git+https://{driver:dependency}"  # by `uv`: a dependency of a driver that names a repository or an archive
+    - "git+ssh://{driver:dependency}"
+    - "https://{driver:dependency}"
     - "https://{litellm:endpoint}"  # used by hmz's built-in litellm driver: a turn under no account
     - "http://{litellm:endpoint}"  # the same, where the environment names one without TLS
     - http://127.0.0.1:*  # used by hmz's built-in kimi driver: the server its own CLI runs here, through no proxy

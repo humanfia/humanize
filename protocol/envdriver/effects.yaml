@@ -79,6 +79,9 @@ network:
     - https://pypi.org:443/simple/**  # by `uv`, for a driver's dependencies
     - https://files.pythonhosted.org:443/**  # by `uv`
     - "https://{uv:index}"  # by `uv`: an index its own configuration names
+    - "git+https://{driver:dependency}"  # by `uv`: a dependency of a driver that names a repository or an archive
+    - "git+ssh://{driver:dependency}"
+    - "https://{driver:dependency}"
     - "docker://{settings:runtimes}"  # used by hmz's built-in swarm driver, by `docker`: a swarm's manager, and its nodes' daemons; used by hmz's built-in docker driver: a runtime's daemon, tcp://, ssh://, a context or a Unix socket
     - ssh://{settings:runtimes}:*  # used by hmz's built-in ssh driver: check, over ssh to a saved runtime's host
     - ssh://{rpc:runtime}:*  # used by hmz's built-in ssh driver: the same, for one runtimes.check is given unsaved
