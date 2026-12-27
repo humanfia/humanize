@@ -13,12 +13,14 @@ import tempfile
 import threading
 import tomllib
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from hmz.cli import main
 from hmz.cli._internal import atomic
+from hmz.cli._internal import migration as migration_of
 from hmz.cli._internal.migration import migrate as migrates
 from hmz.sdk import Hmz
 from hmz.sdk._internal.model.machines import SPELLING
@@ -430,6 +432,176 @@ def test_the_interface_does_not_open_while_another_migration_has_settings_to_con
     assert interface.opened == 1 + opens
 
 
+PHASES = ("none", "checked", "found", "declined", "copying", "copied", "cleaned")
+#: What a start has: a terminal, one with `CI` set, or a stream that is none.
+PLACES = ("terminal", "ci", "stdin", "stderr")
+
+
+def recorded(phase: str, target: Path) -> None:
+    """Writes the record of a migration that has come so far, of the settings alone."""
+    if phase == "none":
+        return
+    old = Path.home() / ".hmz"
+    item = {"source": f"{old}/settings.yaml", "target": str(target)}
+    items = {
+        "copying": [{**item, "action": "settings"}],
+        "copied": [{**item, "action": "keep", "reason": "copy_failed"}],
+    }
+    items["cleaned"] = items["copied"]
+    record = {
+        "version": 1,
+        "phase": "pending" if phase in ("checked", "found") else phase,
+        "found": phase == "found",
+        "checked_homes": [str(old)],
+        "transaction": "0" * 32 if phase in items else "",
+        "items": items.get(phase, []),
+    }
+    put(state() / "migration.json", json.dumps(record)).chmod(0o600)
+
+
+def starts_in(
+    place: str, monkeypatch: pytest.MonkeyPatch, answers: str
+) -> tuple[int, str]:
+    stderr = io.StringIO() if place == "stderr" else Terminal()
+    with monkeypatch.context() as patch:
+        if place == "ci":
+            patch.setenv("CI", "1")
+        stdin = io.StringIO if place == "stdin" else Terminal
+        patch.setattr(sys, "stdin", stdin(answers))
+        patch.setattr(sys, "stderr", stderr)
+        return main(["tui"]), stderr.getvalue()
+
+
+@pytest.mark.parametrize("there", ["earlier", "both", "neither"])
+@pytest.mark.parametrize("held", [False, True])
+@pytest.mark.parametrize("place", PLACES)
+@pytest.mark.parametrize("phase", PHASES)
+def test_the_interface_opens_wherever_no_migration_has_settings_to_put_in_place(
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    phase: str,
+    place: str,
+    held: bool,
+    there: str,
+) -> None:
+    """And nowhere else, by how far one has come and whether one is running.
+
+    Args:
+      home: The user's.
+      monkeypatch: What sets the start.
+      phase: How far the recorded one has come.
+      place: What the start has.
+      held: Whether one is running.
+      there: Which settings there are: the earlier ones, those of now too, or neither.
+    """
+    put(home / ".hmz/providers/one/key", "k")
+    if there != "neither":
+        put(home / ".hmz/settings.yaml", "a: 1\n")
+    if there == "both":
+        put(config() / "settings.toml", "b = 1\n")
+    recorded(phase, config() / "settings.toml")
+    interface = Interface(monkeypatch)
+    monkeypatch.setattr("hmz.cli._internal.migration._PATIENCE", 0)
+    state().mkdir(parents=True, exist_ok=True)
+    with (state() / ".migration.lock").open("w") as at:
+        if held:
+            fcntl.flock(at, fcntl.LOCK_EX)
+        result, told = starts_in(place, monkeypatch, "n\n")
+
+    # What was staged of settings that are gone since is still to be put in place.
+    shut = there != "both" and phase == "copying"
+    if there == "earlier" and held:
+        shut = phase not in ("copied", "cleaned")
+    assert (result, interface.opened) == ((1, 0) if shut else (0, 1))
+    if shut:
+        assert "still to be put in place" in told
+        assert "`hmz migrate`" in told
+        assert ("unset `CI`" in told) == (place != "terminal")
+
+
+@pytest.mark.parametrize("place", PLACES)
+def test_the_interface_opens_once_a_running_migration_has_put_the_settings_in_place(
+    home: Path, monkeypatch: pytest.MonkeyPatch, place: str
+) -> None:
+    """Which goes on to ask of the cleanup, as long as nobody answers."""
+    put(home / ".hmz/settings.yaml", "a: 1\n")
+    interface = Interface(monkeypatch)
+    state().mkdir(parents=True)
+    now = [0.0]
+
+    def places(slept: float) -> None:
+        now[0] += slept
+        put(config() / "settings.toml", "a = 1\n")
+
+    clock = SimpleNamespace(monotonic=lambda: now[0], sleep=places)
+    monkeypatch.setattr("hmz.cli._internal.migration.time", clock)
+    with (state() / ".migration.lock").open("w") as at:
+        fcntl.flock(at, fcntl.LOCK_EX)
+        assert starts_in(place, monkeypatch, "")[0] == 0
+
+    assert interface.opened == 1
+
+
+#: What stops a migration at a start after the user agreed, by what is patched and how often it
+#: goes well before; then whether that start opens the interface, and whether the next one does.
+STOPS = {
+    "the first save": ("_save", 0, False, True),
+    "the save of the copies": ("_save", 1, False, False),
+    "the last save": ("_save", 2, True, True),
+    "a copy": ("_transform", 0, True, True),
+    "the move": ("_publish_one", 0, True, True),
+}
+
+
+@pytest.mark.parametrize("place", PLACES)
+@pytest.mark.parametrize("why", [errno.ENOSPC, errno.EIO, errno.EACCES])
+@pytest.mark.parametrize("stop", STOPS)
+def test_a_migration_that_fails_once_agreed_to_keeps_the_interface_shut(
+    home: Path, monkeypatch: pytest.MonkeyPatch, stop: str, why: int, place: str
+) -> None:
+    """Unless the settings are in place, or set aside for good and recorded so."""
+    settings = put(home / ".hmz/settings.yaml", "a: 1\n")
+    interface = Interface(monkeypatch)
+    name, well, opens, opens_next = STOPS[stop]
+    called: Any = getattr(migration_of, name)
+    left = [well]
+
+    def fails(*given: Any) -> None:
+        left[0] -= 1
+        if left[0] < 0:
+            raise OSError(why, os.strerror(why))
+        called(*given)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(migration_of, name, fails)
+        result, told = interface.starts("y\nn\n")
+
+    assert os.strerror(why) in told
+    assert (result, interface.opened) == ((0, 1) if opens else (1, 0))
+    assert settings.exists()
+
+    result, told = starts_in(place, monkeypatch, "n\n")
+
+    assert result == (0 if opens_next else 1)
+    assert interface.opened == opens + opens_next
+
+
+@pytest.mark.parametrize("place", PLACES)
+def test_a_state_directory_that_cannot_be_used_keeps_no_interface_shut(
+    home: Path, monkeypatch: pytest.MonkeyPatch, place: str
+) -> None:
+    """Nobody can have agreed to a migration there."""
+    put(home / ".hmz/settings.yaml", "a: 1\n")
+    interface = Interface(monkeypatch)
+    for said in ("", "{"):
+        put(state() / "migration.json", said)
+        assert starts_in(place, monkeypatch, "y\n")[0] == 0
+    (state() / "migration.json").unlink()
+    (state() / ".migration.lock").symlink_to(home / "elsewhere")
+    assert starts_in(place, monkeypatch, "y\n")[0] == 0
+    assert interface.opened == 3
+
+
 def test_two_interfaces_that_start_at_once_both_open(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -517,6 +689,132 @@ def test_a_directory_nobody_may_write_in_is_copied_as_it_is(
     finally:
         kept.chmod(0o755)
         (data() / "ai").chmod(0o755)
+
+
+def test_a_chat_among_the_epics_that_nobody_may_write_in_is_copied(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    began = {"event": "began", "kind": "chat", "workspace": str(home)}
+    name = "20260101T000000.000Z-123abc"
+    kept = put(home / ".hmz/epics/w" / name / epic.JOURNAL, json.dumps(began)).parent
+    kept.chmod(0o555)
+    copied = data() / "chats/w" / name
+    try:
+        assert migration(monkeypatch, "yes\nno\n")[0] == 0
+        assert (copied / epic.CHATTED).is_file()
+        assert copied.stat().st_mode & 0o777 == 0o555
+    finally:
+        kept.chmod(0o755)
+        copied.chmod(0o755)
+
+
+@pytest.mark.parametrize("instead", ["link", "file"])
+def test_what_stands_where_an_original_was_gives_its_copy_no_mode(
+    home: Path, monkeypatch: pytest.MonkeyPatch, instead: str
+) -> None:
+    kept = put(home / ".hmz/providers/one", "1").parent
+    kept.chmod(0o700)
+    with monkeypatch.context() as patch:
+
+        def interrupt(*_: object) -> None:
+            raise KeyboardInterrupt
+
+        patch.setattr(migration_of, "_publish", interrupt)
+        assert migration(patch, "yes\n")[0] == 130
+    kept.rename(home / "elsewhere")
+    if instead == "link":
+        kept.symlink_to(home / "elsewhere")
+    else:
+        put(kept, "").chmod(0o600)
+
+    assert migration(monkeypatch, "no\n")[0] == 0
+
+    assert (data() / "providers").stat().st_mode & 0o7777 == 0o700
+
+
+@pytest.mark.parametrize("within", ["ai", "ai/deep", "."])
+def test_an_original_that_cannot_be_deleted_stays_whole_and_is_not_offered(
+    home: Path, monkeypatch: pytest.MonkeyPatch, within: str
+) -> None:
+    """Another one that can be is, and the directory that prevents it is named."""
+    old = home / ".hmz"
+    put(old / "ai/deep/one", "1")
+    put(old / "ai/two", "2")
+    history = put(home / ".cache/humanize/litellm/one", "past\n")
+    closed = old / within
+    closed.chmod(0o555)
+    try:
+        assert migration(monkeypatch, "yes\nno\n")[0] == 0
+        result, told = migration(monkeypatch, "yes\n")
+
+        assert result == 0
+        offered = told[told.index("can be removed:") : told.index("Delete these")]
+        assert str(old / "ai") not in offered
+        assert str(history.parent) in offered
+        assert f"nobody may write in {str(closed)!r}" in told
+        assert "by hand" in told
+        assert (old / "ai/deep/one").read_text() == "1"
+        assert (old / "ai/two").read_text() == "2"
+        assert closed.stat().st_mode & 0o777 == 0o555
+        assert not history.exists()
+        assert receipt() == "cleaned"
+    finally:
+        for one in (
+            old / "ai/deep",
+            old / "ai",
+            old,
+            data() / "ai",
+            data() / "ai/deep",
+        ):
+            one.chmod(0o755)
+
+
+@pytest.mark.parametrize("since", ["copy gone", "original changed"])
+def test_an_original_that_holds_what_no_copy_does_is_not_said_to_be_deleted_by_hand(
+    home: Path, monkeypatch: pytest.MonkeyPatch, since: str
+) -> None:
+    kept = put(home / ".hmz/ai/deep/one", "1").parent
+    put(home / ".hmz/history.jsonl", "past\n")
+    kept.chmod(0o555)
+    copied = data() / "ai"
+    try:
+        assert migration(monkeypatch, "yes\nno\n")[0] == 0
+        if since == "copy gone":
+            copied.rename(home / "elsewhere")
+        else:
+            put(kept.parent / "two", "2")
+        _, told = migration(monkeypatch, "yes\n")
+    finally:
+        kept.chmod(0o755)
+        for one in (copied / "deep", home / "elsewhere/deep"):
+            if one.exists():
+                one.chmod(0o755)
+
+    assert (kept / "one").read_text() == "1"
+    assert "by hand" not in told
+    assert ("not all there any more" in told) == (since == "copy gone")
+    assert ("changed since it was verified" in told) != (since == "copy gone")
+
+
+@pytest.mark.parametrize("some", [False, True])
+def test_a_deletion_that_fails_says_whether_some_of_the_original_is_gone(
+    home: Path, monkeypatch: pytest.MonkeyPatch, some: bool
+) -> None:
+    kept = put(home / ".hmz/providers/one", "1").parent
+    put(kept / "two", "2")
+
+    def fails(*_: object, **__: object) -> None:
+        if some:
+            (kept / "one").unlink()
+        raise OSError(errno.EIO, "Input/output error")
+
+    assert migration(monkeypatch, "yes\nno\n")[0] == 0
+    with monkeypatch.context() as patch:
+        patch.setattr(shutil, "rmtree", fails)
+        _, told = migration(patch, "yes\n")
+
+    assert ("original partly removed" in told) == some
+    assert ("source could not be removed" in told) != some
 
 
 @pytest.mark.parametrize("named", ["..", "sub/..", "link/.."])
@@ -745,9 +1043,9 @@ def test_migrate_with_nobody_to_ask_cannot_go_on_while_another_holds_the_lock(
         assert capsys.readouterr().err == (
             "hmz migrate: Another Humanize migration is running.\n"
         )
-        # The notice before the interface says nothing of it, and keeps out of the way.
-        assert main(["tui"]) == 0
-        assert "Another Humanize migration" not in capsys.readouterr().err
+        # The one that is running has settings to convert, whose place an interface would take.
+        assert main(["tui"]) == 1
+        assert "unset `CI`" in capsys.readouterr().err
     # Once a check has been written down, status is still not read past the lock, nor is a
     # receipt that cannot be read.
     assert main(["migrate"]) == 0

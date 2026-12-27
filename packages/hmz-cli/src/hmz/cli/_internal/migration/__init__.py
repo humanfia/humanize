@@ -22,12 +22,19 @@ from pydantic import BaseModel, ConfigDict, Field
 from hmz.cli._internal import atomic, where
 from hmz.cli._internal.places import cache, config, data, former_homes, state
 
-from .files import children, directory, inspect_tree, lines, names, remove
+from .files import children, closed, directory, inspect_tree, lines, names, remove
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator
 
-__all__ = ["RETRY", "Record", "earlier_workspace", "migrate", "notice"]
+__all__ = [
+    "RETRY",
+    "Record",
+    "earlier_workspace",
+    "migrate",
+    "notice",
+    "refuse_awaited",
+]
 
 RETRY = "Run `hmz migrate` to continue later."
 _STILL = "the settings of {!r} are still to be put in place"
@@ -575,7 +582,13 @@ def _transform(action: Action, image: Path, retained: tuple[Path, ...]) -> None:
         main = image / JOURNAL
         if action is Action.CHAT:
             if not (image / CHATTED).exists():
-                main.rename(image / CHATTED)
+                with directory(image) as fd:
+                    mode = stat.S_IMODE(os.fstat(fd).st_mode)
+                    os.fchmod(fd, mode | stat.S_IRWXU)
+                    try:
+                        os.rename(JOURNAL, CHATTED, src_dir_fd=fd, dst_dir_fd=fd)
+                    finally:
+                        os.fchmod(fd, mode)
             main = image / CHATTED
         history = action is Action.RUN
         if action is Action.CHAT:
@@ -668,10 +681,12 @@ def _publish_settings(one: Item, stage: Path, into: Path) -> None:
 
 def _mode(one: Item, copied: os.stat_result) -> int:
     """What a directory copied is to have, which its copy may lack where a move was cut short."""
-    try:
-        return stat.S_IMODE(one.source.lstat().st_mode)
-    except OSError:
-        return stat.S_IMODE(copied.st_mode)
+    with contextlib.suppress(OSError):
+        original = one.source.lstat().st_mode
+        # Something else may stand there by now, a link to where it was moved among it.
+        if stat.S_ISDIR(original):
+            return stat.S_IMODE(original)
+    return stat.S_IMODE(copied.st_mode)
 
 
 def _publish_one(one: Item, stage: Path, into: Path) -> None:
@@ -842,11 +857,35 @@ def _names(value: object) -> list[str]:
     return said if len(said) == len(entries) else []
 
 
+def _is_whole(one: Item) -> bool:
+    """Whether an original is still what was verified."""
+    with contextlib.suppress(OSError, RecursionError):
+        return inspect_tree(one.source, verify=True).fingerprint == one.fingerprint
+    return False
+
+
+def _undeleted(one: Item) -> Reason:
+    """Why an original stays whose deletion failed: some of it may be gone."""
+    if one.cleanup is Cleanup.REMOVING and not _is_whole(one):
+        return Reason.PARTLY_REMOVED
+    return Reason.CLEANUP_FAILED
+
+
+def _undeletable(one: Item) -> Reason:
+    """Why an original stays that cannot be deleted: it may hold what no copy does."""
+    if not _is_copied(one, []):
+        return Reason.COPY_MISSING
+    if not _is_whole(one) and one.cleanup is not Cleanup.REMOVING:
+        return Reason.SOURCE_CHANGED
+    return _undeleted(one)
+
+
 def _cleanup(
     at: Path, record: Record, ask: Callable[[str], bool], say: Callable[[str], None]
 ) -> None:
     pending: list[Item] = []
     told: dict[Path, list[str]] = {}
+    service = {Reason.SERVICE, Reason.UNIT_LINK}
     for one in record.items:
         if (
             one.cleanup is Cleanup.REMOVED
@@ -855,7 +894,19 @@ def _cleanup(
         ):
             continue
         if os.path.lexists(one.source):
-            pending.append(one)
+            shut = closed(one.source) if one.reason not in service else None
+            if shut is None:
+                pending.append(one)
+                continue
+            _skip(one, _undeletable(one))
+            one.cleanup = None
+            why = _REASON_TEXT[one.reason or Reason.CLEANUP_FAILED]
+            if one.reason is Reason.CLEANUP_FAILED:
+                why = (
+                    f"it cannot be deleted, as nobody may write in {str(shut)!r}. "
+                    "Delete it by hand"
+                )
+            say(f"Kept {str(one.source)!r}. {why}.")
         else:
             if one.cleanup is Cleanup.REMOVING:
                 _prune(one)
@@ -878,7 +929,6 @@ def _cleanup(
         if not ask("Delete these earlier paths? [y/N] "):
             say("Earlier paths kept. Run `hmz migrate` later to clean up.")
             return
-    service = {Reason.SERVICE, Reason.UNIT_LINK}
     earlier_units: set[Path] = (
         {one.source for one in _unit_items()}
         if any(one.reason in service for one in pending)
@@ -907,7 +957,7 @@ def _cleanup(
                 )
                 _skip(one, reason)
         except (OSError, RecursionError):
-            _skip(one, Reason.CLEANUP_FAILED)
+            _skip(one, _undeleted(one))
         if one.reason is not None and one.action is Action.KEEP:
             one.cleanup = None
             say(f"Kept {str(one.source)!r}. {_REASON_TEXT[one.reason]}.")
@@ -1019,6 +1069,50 @@ def _offers(record: Record | None, homes: tuple[Path, ...]) -> bool:
     return _can_offer(record, homes)
 
 
+def _is_undecided(record: Record | None) -> bool:
+    """Whether what becomes of earlier settings is open, as another migration may ask just now."""
+    return record is None or record.phase in (Phase.PENDING, Phase.DECLINED)
+
+
+def _refuse_running() -> None:
+    """Look what the one that holds the lock has come to, having been waited for.
+
+    Raises:
+      SettingsAwaitedError: Where it may yet put settings in place.
+    """
+    record = _record(state())
+    settings = _awaited(record) or (_convertible() if _is_undecided(record) else None)
+    if settings is not None:
+        raise SettingsAwaitedError(
+            "another Humanize migration, or a check for one, is running, and "
+            f"{_STILL.format(str(settings))}"
+        )
+
+
+def refuse_awaited() -> None:
+    """Look, without a question, for earlier settings still to be put in place.
+
+    Raises:
+      SettingsAwaitedError: Where a migration that is running or was interrupted has some.
+      OSError: Where the record or its lock cannot be had.
+    """
+    record = _record(state())
+    if (settings := _awaited(record)) is not None:
+        raise SettingsAwaitedError(_STILL.format(str(settings)))
+    if not _is_undecided(record) or _convertible() is None:
+        return
+    at = _receipt_dir(state(), lambda _: None, explicit=False)
+    if at is None:
+        return
+    try:
+        with _locked(at, patience=_PATIENCE) as existing:
+            # One that ended as this waited may have been interrupted.
+            if (awaited := _awaited(existing)) is not None:
+                raise SettingsAwaitedError(_STILL.format(str(awaited)))
+    except BlockingIOError:
+        _refuse_running()
+
+
 def _awaited(record: Record | None) -> Path | None:
     """The earlier settings that a migration the user agreed to has still to put in place."""
     if record is None or record.phase is not Phase.COPYING:
@@ -1045,6 +1139,33 @@ def _convertible() -> Path | None:
     return None
 
 
+@contextlib.contextmanager
+def _keeping(record: Record) -> Generator[None]:
+    """Say of what stops a migration agreed to whether settings are still to be put in place.
+
+    By what was agreed to, and not by the record: what was changed of it may not be saved.
+
+    Raises:
+      SettingsAwaitedError: Where they are.
+    """
+    settings = [
+        (one.source, one.target)
+        for one in record.items
+        if one.action is Action.SETTINGS and one.target is not None
+    ]
+    try:
+        yield
+    except SettingsAwaitedError:
+        raise
+    except (OSError, ValueError) as why:
+        for source, target in settings:
+            if not os.path.lexists(target):
+                raise SettingsAwaitedError(
+                    f"{why}, and {_STILL.format(str(source))}"
+                ) from why
+        raise
+
+
 def migrate(
     *, explicit: bool, ask: Callable[[str], bool], say: Callable[[str], None]
 ) -> None:
@@ -1053,16 +1174,14 @@ def migrate(
     Raises:
       BlockingIOError: Where another migration holds the lock.
       SettingsAwaitedError: Where earlier settings are still to be put in place: by this one, as
-        another program goes on writing them, or without `explicit` by one that is running or
-        was interrupted.
+        another program goes on writing them or it fails, or without `explicit` by one that is
+        running or was interrupted.
     """
     homes = former_homes()
     if not explicit:
         kept = _record(state())
         if not _offers(kept, homes) and (
-            kept is None
-            or kept.phase not in (Phase.PENDING, Phase.DECLINED)
-            or _convertible() is None
+            not _is_undecided(kept) or _convertible() is None
         ):
             return
         # Settings are to be converted, if not by this one: another may be doing so just now.
@@ -1074,13 +1193,10 @@ def migrate(
             existing = held.enter_context(
                 _locked(at, patience=0 if explicit else _PATIENCE)
             )
-        except BlockingIOError as why:
-            if explicit or (settings := _convertible()) is None:
-                raise
-            raise SettingsAwaitedError(
-                "another Humanize migration, or a check for one, is running, and "
-                f"{_STILL.format(str(settings))}"
-            ) from why
+        except BlockingIOError:
+            if not explicit:
+                _refuse_running()
+            raise
         record = existing or Record()
         if not explicit and not _offers(existing, homes):
             return
@@ -1110,13 +1226,15 @@ def migrate(
                 return
             record.phase = Phase.COPYING
             record.transaction = uuid.uuid4().hex
-            _save(at, record)
+            with _keeping(record):
+                _save(at, record)
         else:
             say(f"Migration record: {record.phase}.")
             _show(record.items, say)
         if record.phase is Phase.COPYING:
-            _prepare(at, record, say)
-            _publish(at, record, say)
+            with _keeping(record):
+                _prepare(at, record, say)
+                _publish(at, record, say)
             say("Migration copy complete for the eligible paths.")
         if record.phase is Phase.COPIED:
             _cleanup(at, record, ask, say)
