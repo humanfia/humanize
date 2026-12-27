@@ -132,7 +132,7 @@ fn req_daemon_053_a_git_for_what_a_ref_names_is_told_by_its_host() {
 
 /// Two hosts, one of them of a flowverse `team` whose refs name a flow and a driver of the other,
 /// at a tag that is asked for and at one that is named; and what sends each host's name to it.
-fn hosts(home: &Home) -> (Host, Host, String) {
+pub fn hosts(home: &Home) -> (Host, Host, String) {
     let theirs = |name: &str| home.at("elsewhere").join(name);
     let team = home.at("srv/team");
     put(&team.join("hmz.toml"), VERSE);

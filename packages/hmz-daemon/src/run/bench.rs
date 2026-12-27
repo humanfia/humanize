@@ -17,7 +17,7 @@ use super::doubles::{Book, Own};
 use crate::flow::{Printed, Ready};
 use crate::places::Places;
 use crate::seam::Failure;
-use crate::seam::flow::{Both, Declares, Flows, Found};
+use crate::seam::flow::{Both, Declares, Flows, Found, NamedBy};
 use crate::seam::money;
 use crate::seam::reach::{Accounts, Nous, Prices, Quote};
 use crate::session::lock;
@@ -72,7 +72,7 @@ impl Bench {
 
 #[async_trait]
 impl Flows for Bench {
-    async fn find(&self, _: &Path, named: &str, _: Option<&Path>) -> Result<Found, Failure> {
+    async fn find(&self, _: &Path, named: &str, _: NamedBy<'_>) -> Result<Found, Failure> {
         let named = named.strip_prefix("git+file:///").unwrap_or(named);
         let broken = self.broken.contains(&named);
         if !broken && !self.flows.iter().any(|one| one.name == named) {

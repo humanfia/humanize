@@ -244,7 +244,7 @@ fn every_flowverse_is_fetched_but_for_one_written_into() {
             refers(&held.mine(name), &url, "flowverse");
         }
         let to = named(&held, name).at;
-        git::clone(&theirs.url(), &to, None).unwrap();
+        git::clone(git::Named::ByUser, &theirs.url(), &to, None).unwrap();
         if edited {
             fs::write(to.join(manifest::FILE), "edited").unwrap();
         }
@@ -276,7 +276,7 @@ fn the_fetch_of_a_start_gives_way_to_what_is_asked() {
     verse(&theirs.0, "flows");
     theirs.commit();
     let to = named(&held, OFFICIAL).at;
-    git::clone(&theirs.url(), &to, None).unwrap();
+    git::clone(git::Named::ByUser, &theirs.url(), &to, None).unwrap();
     fs::write(to.join(manifest::FILE), "edited").unwrap();
     let does: [&dyn Fn(); 2] = [
         &|| has(held.catalog.fetch("team"), "unable to access"),
@@ -293,7 +293,13 @@ fn the_fetch_of_a_start_gives_way_to_what_is_asked() {
             host.incoming().for_each(drop);
         });
         refers(&held.mine("team"), &url, "flowverse");
-        git::clone(&theirs.url(), &named(&held, "team").at, None).unwrap();
+        git::clone(
+            git::Named::ByUser,
+            &theirs.url(),
+            &named(&held, "team").at,
+            None,
+        )
+        .unwrap();
         std::thread::scope(|scope| {
             let fetches = scope.spawn(|| held.catalog.fetch_every());
             asked.recv().unwrap();

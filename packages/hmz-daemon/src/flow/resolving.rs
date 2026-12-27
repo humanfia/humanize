@@ -19,7 +19,7 @@ use crate::places::Places;
 use crate::plugins::{Kind, PluginManifest, Serves, find_plugin, is_of_a_machine};
 use crate::seam::Failure;
 use crate::seam::env::EnvDriver;
-use crate::seam::flow::Flows;
+use crate::seam::flow::{Flows, NamedBy};
 use crate::seam::reach::Need;
 use crate::session::lock;
 
@@ -65,9 +65,9 @@ impl Installed {
         let resolved = lock(&self.resolved).entry(key).or_default().clone();
         let resolving = resolved.get_or_try_init(|| async {
             let from = said.from.as_deref().map(|from| self.home(from));
-            let found = self
-                .flows
-                .find(&self.workspace, &said.r#ref, from.as_deref());
+            let found =
+                self.flows
+                    .find(&self.workspace, &said.r#ref, NamedBy::Flow(from.as_deref()));
             let found = found.await?;
             let at = self.puts(&found.at).await?;
             Ok::<_, Failure>(FlowResolveResult {

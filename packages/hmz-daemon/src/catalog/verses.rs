@@ -25,7 +25,7 @@ use crate::plugins::Kind;
 const OFFICIAL_URL: &str = "git+https://github.com/humanfia/flowverse";
 
 /// How a clone that is there is taken on to what its repository says now.
-type Refresh = fn(&Path, &str, Option<&str>) -> Result<(), String>;
+type Refresh = fn(git::Named, &Path, &str, Option<&str>) -> Result<(), String>;
 
 /// The file of a flowverse's directory that keeps what its refs' repositories tag.
 pub const TAGS: &str = "tags.json";
@@ -49,6 +49,8 @@ pub struct Flowverse {
     pub fixed: bool,
     /// The directory or archive of the ref that names it, or None where none does.
     pub named_by: Option<PathBuf>,
+    /// Whether that ref is a project's, in its `.hmz/flows`, and not the user's own.
+    pub is_projects: bool,
 }
 
 impl Flowverse {
@@ -62,11 +64,19 @@ impl Flowverse {
         self.source.as_ref().map_or("", Source::kind)
     }
 
-    /// Who named what its refs do: one on this machine is its user's own, and what was fetched is its
-    /// author's.
+    /// Who named its own repository.
+    fn named(&self) -> git::Named {
+        match self.is_projects {
+            true => git::Named::ByAuthor,
+            false => git::Named::ByUser,
+        }
+    }
+
+    /// Who named what its refs do: of one on this machine whoever named that, and of what was
+    /// fetched its author.
     pub fn refers(&self) -> git::Named {
         match self.kind() {
-            "path" => git::Named::ByUser,
+            "path" => self.named(),
             _ => git::Named::ByAuthor,
         }
     }
@@ -114,6 +124,7 @@ impl Catalog {
             fetched,
             fixed: name == OFFICIAL,
             named_by: by.map(Path::to_owned),
+            is_projects: false,
         }
     }
 
@@ -138,7 +149,8 @@ impl Catalog {
                 } else {
                     let base = if at.is_file() { at.parent() } else { None };
                     let base = base.unwrap_or(&at);
-                    let one = self.placed(&name, &said.url, base, Some(&at));
+                    let mut one = self.placed(&name, &said.url, base, Some(&at));
+                    one.is_projects = mine == LOCAL;
                     named.insert(name, one);
                     continue;
                 };
@@ -163,6 +175,7 @@ impl Catalog {
             fetched: mine,
             fixed: mine,
             named_by: None,
+            is_projects: false,
         };
         for at in directories(&self.places.flowverses_dir()) {
             let name = name_of(&at);
@@ -207,7 +220,7 @@ impl Catalog {
         match &one.named_by {
             _ if one.is_mine() => "",
             None if one.name == OFFICIAL => "builtin",
-            Some(by) if by.starts_with(self.mine(LOCAL)) => "workspace",
+            _ if one.is_projects => "workspace",
             _ => "user",
         }
     }
@@ -371,8 +384,10 @@ impl Catalog {
     fn fetched(&self, one: &Flowverse, refresh: Refresh) -> Result<(), String> {
         match &one.source {
             // Said again rather than read off the clone: how to sign in may have changed.
-            Some(Source::Git(of)) if one.fetched => refresh(&one.at, &of.url, of.at.as_deref()),
-            Some(Source::Git(of)) => git::clone(&of.url, &one.at, of.at.as_deref()),
+            Some(Source::Git(of)) if one.fetched => {
+                refresh(one.named(), &one.at, &of.url, of.at.as_deref())
+            }
+            Some(Source::Git(of)) => git::clone(one.named(), &of.url, &one.at, of.at.as_deref()),
             Some(Source::Archive(url)) => download(url, &one.at),
             _ => Ok(()),
         }

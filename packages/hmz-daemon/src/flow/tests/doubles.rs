@@ -16,7 +16,7 @@ use crate::seam::Failure;
 use crate::seam::agent::{AgentDriver, AgentSession, Opening, Rung};
 use crate::seam::env::{Command, Entry, EnvDriver, Hardware, Placement, Pty, Ran};
 use crate::seam::fake::{FakeAgent, FakeRecord, placed};
-use crate::seam::flow::{Flows, Found};
+use crate::seam::flow::{Flows, Found, NamedBy};
 use crate::seam::reach::{Agents, Driving, Envs as OpensEnvs, Need};
 use crate::seam::record::{ChatBegins, EpicBegins, Record, Records};
 use crate::session::lock;
@@ -569,8 +569,8 @@ pub struct Installed(
 
 #[async_trait]
 impl Flows for Installed {
-    async fn find(&self, _: &Path, named: &str, from: Option<&Path>) -> Result<Found, Failure> {
-        lock(&self.1).push((named.to_owned(), from.map(Path::to_owned)));
+    async fn find(&self, _: &Path, named: &str, by: NamedBy<'_>) -> Result<Found, Failure> {
+        lock(&self.1).push((named.to_owned(), by.from().map(Path::to_owned)));
         let at = lock(&self.0).get(named).cloned();
         let at = at.ok_or_else(|| Failure::new("FlowNotFound", format!("no flow {named}")))?;
         Ok(Found {

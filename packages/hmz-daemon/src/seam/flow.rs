@@ -28,17 +28,30 @@ pub struct Found {
     pub exec: Option<Vec<String>>,
 }
 
+/// Who names a flow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NamedBy<'a> {
+    User,
+    /// A flow that runs, from the directory it is in where it says that.
+    Flow(Option<&'a Path>),
+}
+
+impl<'a> NamedBy<'a> {
+    /// The directory of the flow that asks.
+    pub fn from(self) -> Option<&'a Path> {
+        match self {
+            Self::User => None,
+            Self::Flow(from) => from,
+        }
+    }
+}
+
 /// What flows there are, by name.
 #[async_trait]
 pub trait Flows: Send + Sync {
     /// Finds a flow, fetching what is not here yet: `FlowNotFound` where there is none, saying what
-    /// may have been meant. `from` is the directory of the flow that names it, None for a person.
-    async fn find(
-        &self,
-        workspace: &Path,
-        named: &str,
-        from: Option<&Path>,
-    ) -> Result<Found, Failure>;
+    /// may have been meant.
+    async fn find(&self, workspace: &Path, named: &str, by: NamedBy<'_>) -> Result<Found, Failure>;
     /// The flows a workspace offers by a bare name, each with what it is about.
     async fn offered(&self, workspace: &Path) -> Vec<(String, String)>;
 }
