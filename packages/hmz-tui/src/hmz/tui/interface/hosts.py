@@ -1651,12 +1651,9 @@ class _Hosts(_Prompt):
         )
 
     def _closes_form(self, sheet: Asks) -> None:
-        """Closes a form, and whatever was opened over it."""
-        if sheet not in self.screen_stack:
-            return
-        while self.screen is not sheet:
-            self.pop_screen()
-        sheet.dismiss(None)
+        """Closes a form, and what was opened from it, once nothing else is over it."""
+        if sheet in self.screen_stack:
+            sheet.dismiss(None)
 
     def _withdrawn(self, record: Mapping[str, Any]) -> None:
         """Says why a question asked as a form went away unanswered, rather than letting it go.
