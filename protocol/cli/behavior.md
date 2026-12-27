@@ -232,3 +232,9 @@ The CLI SHALL write deprecation warnings for `hmz runtime` exclusively to `stder
 - **Verification:** `pbt`
 
 The CLI SHALL accept the exact same set of `SPEC` strings after `--flow-env` as after `ROLE=` in `-e ROLE=SPEC` under the unified driver grammar.
+
+### Invariant: INV-CLI-005 Programs its scripts start
+- **Category:** `security`
+- **Verification:** `contract`
+
+The CLI SHALL start through its own shell scripts, on whichever machine a script runs, only programs declared in `protocol/cli/effects.yaml`.

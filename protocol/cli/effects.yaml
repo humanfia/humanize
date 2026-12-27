@@ -151,9 +151,24 @@ subprocess:
     - wsl.exe
     - launchctl
     - systemctl
-    - uv
+    - uv  # `hmz update`; and on an ssh host, the install: `uv tool install`, and `uv tool uninstall` for a release too old to be reached
     - pipx
-    - /bin/sh  # on an ssh host: probing and bootstrapping hmz
+    - /bin/sh  # on an ssh host: probing and bootstrapping hmz; there, or in a WSL distribution: the carrier of a route; and what a service starts `hmz serve` through
+    # What its own scripts start on the host of an ssh route, and the carrier there or in a WSL distribution:
+    - ${SHELL}  # in that carrier: the login shell there, -lc, or for csh and tcsh -l with a command on stdin
+    - curl  # the install: uv's installer, where that host has no uv
+    - env  # in that carrier: a clean shell, for csh and tcsh
+    - getconf  # the probe: a Mac's own temporary directory; in that carrier: the standard search path, for csh and tcsh
+    - head  # the probe
+    - hmz  # the probe: which version is there, and whether it has a connector; the install: whether the new one has; in that carrier: `hmz connector stdio`
+    - id  # the probe: who the user is there
+    - mktemp  # in that carrier: a private file, for csh and tcsh
+    - ps  # the probe: whether the daemon it found still runs
+    - rm  # in that carrier: that file
+    - sed  # the probe
+    - sh  # the probe and the install, by this name; and uv's installer, piped to it
+    - tail  # the probe
+    - wget  # the install: the same installer, where that host has no curl
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${TMPDIR}/hmz-{uid}/daemon.sock
