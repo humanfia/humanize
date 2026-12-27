@@ -11,7 +11,7 @@ Look up every `hmz` command, flag, and exit status. To script them, see [The com
 
 ```text
 hmz
-hmz --version
+hmz -V | --version
 hmz --help
 hmz [OPTIONS] COMMAND [ARGS...]
 python -m hmz ...
@@ -20,7 +20,7 @@ python -m hmz ...
 | Line | What it does |
 | --- | --- |
 | `hmz` | Prints a short help and the plugins and extras installed, and exits 0. It starts no daemon. `hmz tui` opens [the terminal interface](../user/terminal.md). |
-| `hmz --version` | Prints `hmz <version>` and exits 0. Takes the options of `hmz version`, before it, and nothing after it. |
+| `hmz --version`, `hmz -V` | Prints `hmz <version>` and exits 0. Takes the options of `hmz version`, before it, and nothing after it. |
 | `hmz version` | The same. `-q` prints the bare version; `-v` adds the installed `hmz-` packages, Python and the platform; `--json` prints `version`, `python`, `platform` and `packages`. |
 | `hmz --help`, `hmz -h` | Prints what `hmz` is, every command under what it is about, the options and exit statuses commands share, and what to run next. The same page as `hmz help`. |
 | `hmz OPTIONS COMMAND` | `--json`, `-t`/`--target NAME`, `-w`/`--workspace DIR`, `-y`/`--yes`, `--no-color`, `-q`/`--quiet` and `-v`/`--verbose` may stand before the command. Each means there what it means after it: `hmz --json chat list` is `hmz chat list --json`, and one the command does not take is a usage error. Given in both places, the one after the command counts, and a command that writes to several targets writes to all of them. |
@@ -4812,7 +4812,7 @@ Prints one line per notice as it arrives: its number, the local time, its kind, 
 
 ## hmz remote
 
-The daemons of other machines this machine can reach, each kept under a name with its routes. Give a name to `--target` on any command to ask that daemon.
+The daemons of other machines this machine can reach, each kept under a name with its routes. A command that takes `--target` asks the daemon it names.
 
 ```text
 hmz remote list
