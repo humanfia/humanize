@@ -37,6 +37,7 @@ fn main() {
         Mode::Internal(Internal::Relay(args)) => coganchor::callbacks::relay(&args),
         Mode::Internal(Internal::Session) => coganchor::cog::drive::session_here(),
     };
+    coganchor::killing::finish();
     std::process::exit(status);
 }
 

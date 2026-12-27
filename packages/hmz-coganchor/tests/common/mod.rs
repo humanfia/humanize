@@ -151,3 +151,64 @@ pub fn bwrap_stood_in(dir: &Path, body: &str, real: &Path, coganchor: &Path) -> 
     let able: serde_json::Value = serde_json::from_slice(&able.stdout).ok()?;
     (able["fs"] == true).then(wrapped)
 }
+
+/// A program that goes on starting others of its process group (`fixtures/breeds.sh`), and
+/// whether any of them still runs.
+pub struct Breeding {
+    fifo: PathBuf,
+    /// Open for reading: at its end once nobody holds it for writing.
+    held: fs::File,
+}
+
+impl Breeding {
+    /// One whose pipe is made in `dir`.
+    pub fn new(dir: &Path, name: &str) -> Self {
+        use std::os::unix::fs::OpenOptionsExt as _;
+
+        let fifo = dir.join(name);
+        nix::unistd::mkfifo(&fifo, nix::sys::stat::Mode::S_IRWXU).unwrap();
+        let mut how = fs::OpenOptions::new();
+        let held = how.read(true).custom_flags(libc::O_NONBLOCK);
+        let held = held.open(&fifo).unwrap();
+        Self { fifo, held }
+    }
+
+    /// Its command line, `program` its own once it has begun starting the others.
+    pub fn argv<'a>(&'a self, program: &[&'a str]) -> Vec<&'a str> {
+        let breeds = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/breeds.sh");
+        // Linux lets nobody come to a group as it is signaled: a few show that all are told.
+        let others = if cfg!(target_os = "linux") {
+            "20"
+        } else {
+            "2000"
+        };
+        let mut argv = vec!["/bin/sh", breeds, self.fifo.to_str().unwrap(), others];
+        argv.extend(program);
+        argv
+    }
+
+    /// Waits until it has begun starting the others.
+    pub fn up(&mut self) {
+        assert!(self.reads(|said| said.ends_with(b"up\n")), "it never began");
+    }
+
+    /// Whether it and all it started end in a while.
+    pub fn ended(&mut self) -> bool {
+        self.reads(<[u8]>::is_empty)
+    }
+
+    /// Reads until `done` says so of what one read gave, nothing where nobody writes any more.
+    fn reads(&mut self, mut done: impl FnMut(&[u8]) -> bool) -> bool {
+        use std::io::Read as _;
+
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while std::time::Instant::now() < until {
+            let mut said = [0; 64];
+            match self.held.read(&mut said) {
+                Ok(read) if done(&said[..read]) => return true,
+                _ => std::thread::sleep(std::time::Duration::from_millis(10)),
+            }
+        }
+        false
+    }
+}

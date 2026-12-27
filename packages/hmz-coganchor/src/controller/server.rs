@@ -905,10 +905,7 @@ impl Session {
             flow.stop();
         }
         for group in locked(&self.procs).drain() {
-            let _ = nix::sys::signal::killpg(
-                nix::unistd::Pid::from_raw(group),
-                nix::sys::signal::Signal::SIGKILL,
-            );
+            crate::killing::kill_group(group);
         }
         locked(&self.execs).clear();
         locked(&self.tunnels).clear();

@@ -149,6 +149,7 @@ impl Held {
                     Ok(status) => status,
                     Err(why) => exit::failed(why),
                 };
+                crate::killing::finish();
                 std::process::exit(status);
             }
         }
