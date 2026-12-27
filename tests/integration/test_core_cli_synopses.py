@@ -43,17 +43,6 @@ HELP = {"-h", "--help"}
 #: The commands of a page whose lines the program of `hmz-connector` reads.
 PASSED_ON = {("connector", kind) for kind in ("stdio", "tcp", "p2p")}
 
-#: What a command takes that its synopsis does not name, and why that is known.
-BESIDE: dict[tuple[str, ...], set[str]] = {
-    # `local` is where it serves, and any other target is refused in words that say what to do.
-    ("web",): {"-t", "--target"},
-    # OPTIONS of its page names it; it changes nothing, as the registry is this machine's.
-    **{
-        ("remote", one): {"-t", "--target"}
-        for one in ("list", "add", "rm", "show", "ping")
-    },
-}
-
 #: What a synopsis names, and the command takes, and its help does not say.
 UNSAID: dict[tuple[str, ...], set[str]] = {
     # Its help is that of the line the SDK reads, which writes nothing in colour.
@@ -65,9 +54,9 @@ UNSAID: dict[tuple[str, ...], set[str]] = {
     },
 }
 
-#: The commands whose line is read with a word fewer than their synopsis names: two say
-#: themselves what is missing, and an epic starts without a task.
-FEWER = {("remote", "add"), ("env", "exec"), ("run", "start")}
+#: The commands whose line is read with a word fewer than their synopsis names, and which say
+#: themselves what is missing.
+FEWER = {("remote", "add"), ("env", "exec")}
 
 #: The two lines of which a bar parts words, and what follows it goes with each: a form a line.
 READ_AS = {
@@ -581,11 +570,9 @@ def test_no_command_takes_an_option_that_its_synopsis_does_not_name(page: str) -
                 f"{command}: {one} more than once, by one of the two alone"
                 for one in several ^ repeated
             ]
-        beside = HELP | BESIDE.get(command, set())
-        assert BESIDE.get(command, set()) <= set(taken) - set(named)
         wrong += [
             f"{command}: {one} is taken and not named"
-            for one in set(taken) - set(named) - beside
+            for one in set(taken) - set(named) - HELP
         ]
         wrong += [
             f"{command}: {one} is named and not taken"

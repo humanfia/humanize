@@ -475,13 +475,6 @@ UNITS = {
     ),
 }
 
-#: What a script starts and no manifest names, which is a fault of one of the two: whoever
-#: mends it takes it out of here, as the test fails until then.
-UNDECLARED = {
-    # When a lock or a file was last changed, in `locking.sh` and `rewind.sh`.
-    "daemon": {"stat"},
-}
-
 #: The files that start a shell in the packages of the drivers, and are of no driver.
 OTHERS = {
     # What signs an account in, whose shell pipes a key to the program it was given.
@@ -571,8 +564,6 @@ def test_a_script_starts_no_program_that_its_unit_does_not_declare(name: str) ->
     }
 
     assert started, f"{unit.invariant}: no script of {name} was found"
-    for known in UNDECLARED.get(name, ()):
-        assert undeclared.pop(known, None), f"{known} is declared now, or not started"
     assert undeclared == {}, unit.invariant
 
 

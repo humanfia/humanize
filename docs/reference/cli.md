@@ -242,7 +242,7 @@ After the epic ends, the command waits up to 60 seconds for backups, unless stop
 Serve the browser interface for all workspaces until stopped. By default listens on `127.0.0.1` and, where the machine has it, on `::1` at the same port, and admits loopback connections only. Prints `hmz web: http://<host>:<port>/?key=<key>` on stdout. Whenever `--host` is non-loopback or `--allow-host` / `--origin` is passed, prints a security warning to stderr stating that securing access is the operator's responsibility.
 
 ```text
-hmz web [--host ADDR] [--port PORT] [--origin ORIGIN] [--allow-host HOST] [--no-open] [--attached] [-w DIR]
+hmz web [--host ADDR] [--port PORT] [--origin ORIGIN] [--allow-host HOST] [--no-open] [--attached] [-w DIR] [-t local]
 ```
 
 | Option | Value | What it does |
@@ -254,8 +254,9 @@ hmz web [--host ADDR] [--port PORT] [--origin ORIGIN] [--allow-host HOST] [--no-
 | `--no-open` | | Prints the address without opening a browser. |
 | `--attached` | | Stops when standard input closes. |
 | `-w`, `--workspace` | A folder | The folder the page offers first for something new. Defaults to the current folder. |
+| `-t`, `--target` | `local` | This machine's daemon, as without the option. Any other name is refused with exit 1. |
 
-A browser opens automatically on macOS, or when `DISPLAY` or `WAYLAND_DISPLAY` is set. SIGINT, SIGTERM or SIGHUP stops the server with exit 0 without stopping any epics. Exits 1 if the page cannot be served, and 3 if this machine's daemon cannot be reached. It serves this machine's daemon only: `-t` with the name of another is refused, and the page itself [reaches other daemons](../user/daemons.md). See [The browser page](../user/web.md).
+A browser opens automatically on macOS, or when `DISPLAY` or `WAYLAND_DISPLAY` is set. SIGINT, SIGTERM or SIGHUP stops the server with exit 0 without stopping any epics. Exits 1 if the page cannot be served, and 3 if this machine's daemon cannot be reached. It serves this machine's daemon only; the page itself [reaches other daemons](../user/daemons.md). See [The browser page](../user/web.md).
 
 ## hmz ctl
 
@@ -379,7 +380,7 @@ Every command but `version`, `doctor`, `run`, `tui`, `web`, `ctl`, `serve`, `ser
 | Option | What it does |
 | --- | --- |
 | `--json` | Prints one JSON document on standard output instead of text, or one object a line where the command's help says so, and nothing on standard error but where its help says otherwise. |
-| `-t`, `--target NAME` | Asks the daemon kept under `NAME` instead of this machine's. |
+| `-t`, `--target NAME` | Asks the daemon kept under `NAME` instead of this machine's. The commands of `hmz remote` take it too and do nothing with it: the names they keep are this machine's. |
 | `--no-color` | Prints without terminal colours. |
 | `-h`, `--help` | Prints everything about the command: usage, arguments, options, examples, the text and JSON it prints, exit statuses, and the daemon methods it calls. |
 

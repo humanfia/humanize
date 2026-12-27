@@ -206,9 +206,7 @@ def _accepted(name: str, monkeypatch: pytest.MonkeyPatch) -> set[str]:
         return found
     if name in cli.COMMANDS:
         reads = cli.COMMANDS[name][0]
-        found = set(_options(_built(monkeypatch, lambda: reads([]))))
-        # `-t local` is taken, and any other refused in words: its page promises no target.
-        return found - {"-t", "--target"} if name == "web" else found
+        return set(_options(_built(monkeypatch, lambda: reads([]))))
     return set(_declared((name,), tree.commands()[name]))
 
 
