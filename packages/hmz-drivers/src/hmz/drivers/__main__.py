@@ -69,11 +69,12 @@ class _Host:
                 raise Fault(
                     INVALID_REQUEST, "InvalidRequest", "driver.hello was sent before."
                 )
-            hello = _hello(call.params)
-            self.served = self._opens(hello)
-            # What was loaded stays: from here on only what comes after it is gone through.
-            gc.freeze()
-            gc.enable()
+            try:
+                self.served = self._opens(_hello(call.params))
+            finally:
+                # What was loaded stays: from here on only what comes after it is gone through.
+                gc.freeze()
+                gc.enable()
             call.answers({"protocol": "1"})
         elif self.served is None:
             raise Fault(INVALID_REQUEST, "InvalidRequest", "Send driver.hello first.")
