@@ -1321,16 +1321,27 @@ async fn a_discard_says_that_it_leaves_a_submodule_git_is_told_to_ignore() {
         with_submodules(
             root.path(),
             &work,
-            &["d/ignored", "d/edited", "d/assumed", "d/gone"],
+            &[
+                "d/ignored",
+                "d/edited",
+                "d/assumed",
+                "d/skipped",
+                "d/both",
+                "d/gone",
+            ],
         );
         let second = ["commit", "-q", "--allow-empty", "-m", "second"];
-        git(&work.join("d/ignored"), &second);
-        git(&work.join("d/assumed"), &second);
+        for name in ["d/ignored", "d/assumed", "d/skipped", "d/both"] {
+            git(&work.join(name), &second);
+        }
         put(&work, "d/edited/file", "theirs\n");
         git(&work, &["config", "submodule.d/ignored.ignore", "all"]);
         git(&work, &["config", "submodule.d/edited.ignore", "dirty"]);
-        for name in ["d/assumed", "d/gone"] {
+        for name in ["d/assumed", "d/both", "d/gone"] {
             git(&work, &["update-index", "--assume-unchanged", name]);
+        }
+        for name in ["d/skipped", "d/both"] {
+            git(&work, &["update-index", "--skip-worktree", name]);
         }
         let tools = TOOLS.iter().copied();
         let tools: Vec<&str> = tools.filter(|one| has_xargs || *one != "xargs").collect();
@@ -1340,7 +1351,7 @@ async fn a_discard_says_that_it_leaves_a_submodule_git_is_told_to_ignore() {
             &tools,
         );
         let (_doing, client) = going(machine).await;
-        for name in ["d/ignored", "d/edited", "d/assumed"] {
+        for name in ["d/ignored", "d/edited", "d/assumed", "d/skipped", "d/both"] {
             let no = client
                 .refused("env.git.discard", json!({"paths": [name]}))
                 .await;
@@ -1371,19 +1382,22 @@ async fn a_discard_answers_for_nothing_within_another_repository() {
     let work = root.path().join("work");
     with_submodules(root.path(), &work, &["d/sub", "d/empty"]);
     git(&work, &["submodule", "--quiet", "deinit", "-f", "d/empty"]);
-    committed(&work.join("d/nest"), &[("deep/file", "theirs\n")]);
+    for name in ["d/nest", "d/nest/inner"] {
+        committed(&work.join(name), &[("deep/file", "theirs\n")]);
+    }
     // No repository, whatever its name says.
     std::fs::create_dir_all(work.join("d/none/.git")).unwrap();
-    for name in ["d/sub/file", "d/sub/new", "d/empty/new", "d/nest/deep/file"] {
-        put(&work, name, "theirs too\n");
-    }
-    let (_doing, client) = going(Machine::at(&work)).await;
     let within = [
         ("d/sub/file", "d/sub"),
         ("d/sub/new", "d/sub"),
         ("d/empty/new", "d/empty"),
         ("d/nest/deep/file", "d/nest"),
+        ("d/nest/inner/deep/file", "d/nest"),
     ];
+    for (name, _) in within {
+        put(&work, name, "theirs too\n");
+    }
+    let (_doing, client) = going(Machine::at(&work)).await;
     for (name, of) in within {
         let no = client
             .refused("env.git.discard", json!({"paths": [name]}))
