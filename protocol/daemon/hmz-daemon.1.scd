@@ -39,7 +39,10 @@ _MDIR_ alone and never binds a network listener.
 	*SIGHUP* is ignored. Acquires _MDIR_/daemon.lock, binds _MDIR_/daemon.sock
 	and _MDIR_/ingress.sock, writes _MDIR_/daemon.json, and serves JSON-RPC 2.0
 	sessions. Where a daemon of this machine already runs, it writes that one's
-	pid to standard error and exits 1. With no terminal, as under a service
+	pid to standard error and exits 1. One that holds the lock and takes no
+	connection, as while it stops, is first waited for, at most 30 seconds, or 8
+	elsewhere than on Linux, and its place is taken once it has gone; *daemon*
+	does the same. With no terminal, as under a service
 	manager, it first takes the environment the user's login shell exports,
 	keeping its own *XDG_\** locations, *HUMANIZE_HOME* and *HMZ_PYTHON*; a shell
 	that has not answered within 5 seconds, or fails, leaves its own environment

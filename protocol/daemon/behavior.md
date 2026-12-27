@@ -1283,6 +1283,25 @@ WHEN a flow rewinds an environment in a partial clone, or derives a worktree of 
 - **WHEN** a flow calls `env.rewind` with that commit
 - **THEN** that file is what it was at that commit
 
+### Requirement: REQ-DAEMON-064 One started as another is going
+
+WHILE another daemon of this machine holds `daemon.lock` and takes no connection on `daemon.sock`, a daemon that is started SHALL wait for it, at most 30 seconds, or 8 elsewhere than on Linux, and take its place once it has gone.
+
+#### Scenario: The other one goes
+- **GIVEN** a daemon that was sent `SIGTERM` and still waits for a driver to end
+- **WHEN** `hmz-daemon daemon --ready-fd N` starts
+- **THEN** it writes `listening` to descriptor `N` once the first has gone, and answers whoever connects
+
+#### Scenario: The other one takes connections
+- **GIVEN** a daemon that serves this machine
+- **WHEN** `hmz-daemon run` starts
+- **THEN** it writes the pid of the first to standard error and exits with status `1` without waiting, and the first serves on
+
+#### Scenario: The other one stays
+- **GIVEN** a process that holds `daemon.lock`, says it is its own and never listens
+- **WHEN** `hmz-daemon run` starts
+- **THEN** it writes the pid of that process to standard error and exits with status `1` once the time is over
+
 ## Invariants
 
 ### Invariant: INV-DAEMON-001 Default-deny outbound effects
