@@ -2626,7 +2626,7 @@ def bootstrap_remote_flow_worker(
         "argv": worker_argv,
         "cwd": workdir,
         "env": _sanitized_worker_env(env),
-        "fence": dict(fence) if fence is not None else {"cwd": workdir},
+        "fence": dict(fence or {}),
         "callbacks": callbacks,
     }
     try:
