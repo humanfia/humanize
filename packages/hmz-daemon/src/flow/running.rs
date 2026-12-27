@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use futures_util::future::join_all;
@@ -47,6 +47,8 @@ pub struct Flowing {
     pub(super) workers: Arc<Workers>,
     /// Set as its flow is to unwind with no agent, and in no more than [`UNWINDING`].
     forced: CancellationToken,
+    /// When it was first forced, which its time is counted from.
+    forced_at: OnceLock<Instant>,
     /// Set once its flow is not waited for any more.
     given_up: CancellationToken,
     begun: AtomicBool,
@@ -65,6 +67,7 @@ impl Flowing {
             controller,
             workers,
             forced: CancellationToken::new(),
+            forced_at: OnceLock::new(),
             given_up: CancellationToken::new(),
             begun: AtomicBool::new(false),
             reloads: OnceLock::new(),
@@ -81,11 +84,8 @@ impl Flowing {
         let id = run.id.clone();
         epic.arms(epic.root.get().expect("begun"));
         let answer = epic.talk().waits(run);
-        let unwinds = async {
-            self.forced.cancelled().await;
-            epic.parts.clock.sleep(UNWINDING).await;
-        };
-        tokio::pin!(answer, unwinds);
+        let had_its_time = self.had_its_time();
+        tokio::pin!(answer, had_its_time);
         let (mut told, mut shut) = (false, false);
         let said: Result<Value, Fault> = loop {
             tokio::select! {
@@ -101,7 +101,7 @@ impl Flowing {
                     shut = true;
                     epic.quiets();
                 }
-                () = &mut unwinds => self.gives_up(),
+                () = &mut had_its_time => self.gives_up(),
             }
         };
         match said {
@@ -119,6 +119,38 @@ impl Flowing {
                 Err(why)
             }
         }
+    }
+
+    /// Waits until it was forced, and has had all the time that it is given then.
+    async fn had_its_time(&self) {
+        self.forced.cancelled().await;
+        let clock = &self.epic.parts.clock;
+        let until = *self.forced_at.get().expect("set before it is forced") + UNWINDING;
+        clock
+            .sleep(until.saturating_duration_since(clock.now()))
+            .await;
+    }
+
+    /// Lets go of what its calls made. Its worker, which hooks and tools of its flow are asked
+    /// of meanwhile, is ended beside that once it had its time: it may answer nothing any more.
+    async fn settles(&self, worker: &mut Option<Worker>) {
+        let settles = self.epic.settles();
+        tokio::pin!(settles);
+        tokio::select! {
+            biased;
+            () = self.had_its_time() => {}
+            () = &mut settles => return,
+        }
+        self.gives_up();
+        let mut steps = Steps::default();
+        let ends = async {
+            if let Some(worker) = worker.take() {
+                steps.takes(worker.ends(true)).await;
+            }
+        };
+        // It is told first, so that nothing more is asked of it.
+        tokio::join!(biased; ends, settles);
+        steps.goes_on();
     }
 
     /// Ends it without waiting for its flow, whose every call is refused from here on.
@@ -307,7 +339,7 @@ impl Flowing {
     async fn ends(
         &self,
         ran: Option<Result<Outcome, Failure>>,
-        (worker, sampler): (Option<Worker>, Option<Sampler>),
+        (mut worker, sampler): (Option<Worker>, Option<Sampler>),
         steps: &mut Steps,
     ) -> Result<Outcome, Failure> {
         let epic = &self.epic;
@@ -315,7 +347,7 @@ impl Flowing {
         let mut ran = ran.unwrap_or_else(crashed);
         let has_begun = epic.root.get().is_some();
         if has_begun {
-            steps.takes(epic.settles()).await;
+            steps.takes(self.settles(&mut worker)).await;
         }
         if let Some(worker) = worker {
             // One that nobody waits for any more was told nothing before.
@@ -519,6 +551,7 @@ impl Running for Flowing {
     }
 
     fn force(&self) {
+        let _ = self.forced_at.set(self.epic.parts.clock.now());
         self.epic.stopping.cancel();
         self.forced.cancel();
     }
@@ -538,6 +571,7 @@ impl Drop for Flowing {
             controller: None,
             workers: self.workers.clone(),
             forced: CancellationToken::new(),
+            forced_at: OnceLock::new(),
             given_up: CancellationToken::new(),
             begun: AtomicBool::new(true),
             reloads: OnceLock::new(),

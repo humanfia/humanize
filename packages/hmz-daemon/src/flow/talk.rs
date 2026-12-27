@@ -146,6 +146,11 @@ impl Talk {
         matches!(*self.fate.borrow(), Fate::Stopped | Fate::Gone(_))
     }
 
+    /// Whether the worker is over, or is told to stop once it has answered what it was asked.
+    pub fn is_ending(&self) -> bool {
+        lock(&self.state).stopping || self.is_over()
+    }
+
     /// Whether the worker went before it was told to.
     pub fn is_lost(&self) -> bool {
         matches!(*self.fate.borrow(), Fate::Gone(_))

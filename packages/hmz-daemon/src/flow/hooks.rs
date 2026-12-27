@@ -98,7 +98,9 @@ impl Hook for Hung {
         let (Some(epic), Some(session)) = (self.epic.upgrade(), self.session.upgrade()) else {
             return Ok(unhooked(kind));
         };
-        if epic.talk().is_over() {
+        // Told to stop, it may answer nothing any more, and an end is not held up for that. What
+        // would let something happen is asked still, and fails with the worker.
+        if epic.talk().is_over() || kind == Kind::SessionEnd && epic.talk().is_ending() {
             return Ok(unhooked(kind));
         }
         let asked = epic.talk().asks(WorkerCall::HookFire(HookFireParams {

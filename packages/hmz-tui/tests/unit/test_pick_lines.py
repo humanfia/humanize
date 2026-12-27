@@ -135,6 +135,25 @@ def test_named_as_drops_the_name_a_module_already_says(ref: str, said: str) -> N
     assert flowsetup.named_as(ref) == said
 
 
+@pytest.mark.parametrize(
+    ("calls", "of", "said"),
+    [
+        ([], "", ""),
+        ([("a:a", None), ("b:b", 0)], "", "a ▸ b"),
+        # Beside one that is stopping still, whose calls are told of first.
+        ([("a:a", None), ("b:b", 0), ("c:c", None), ("d:d", 2)], "c:c", "c ▸ d"),
+        ([("a:a", None), ("a:a", None)], "a:a", "a"),
+        ([("a:a", None), ("b:b", 0)], "c:c", "c"),
+        ([], "c:c", "c"),
+    ],
+)
+def test_the_flows_running_are_named_as_who_called_whom(
+    calls: list[tuple[str, int | None]], of: str, said: str
+) -> None:
+    going = [{"ref": ref, "parent": parent} for ref, parent in calls]
+    assert flowsetup.called_as(going, of) == said
+
+
 class _Params(BaseModel):
     rounds: int = 3
     strict: bool = False

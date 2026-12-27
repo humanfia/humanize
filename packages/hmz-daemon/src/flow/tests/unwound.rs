@@ -17,7 +17,7 @@ use crate::seam::run::{Outcome, Running};
 /// Its task names a file that a flow waits for as it unwinds, so that what stands meanwhile can
 /// be looked at.
 const FLOW: &str = r#"
-import asyncio, os
+import asyncio, os, time
 from hmz.flows import *
 
 class Box(Env, ShellEnvMixin): ...
@@ -83,9 +83,43 @@ async def stays(task, *, agents: Agents, envs: Envs, params: FlowParams, ctx):
     except SessionError as why:
         print(why, flush=True)
     await asyncio.sleep(600)
+
+async def hears(session):
+    print("heard", flush=True)
+
+@flow
+async def blocks(task, *, agents: Agents, envs: Envs, params: FlowParams, ctx):
+    coder = agents["coder"]
+    coder.on_session_end(hears)
+    try:
+        await coder.run("wait", session=await coder.spawn())
+    except asyncio.CancelledError:
+        print("cancelled", flush=True)
+        time.sleep(600)
+
+@flow
+async def sleeps(task, *, agents: Agents, envs: Envs, params: FlowParams, ctx):
+    coder = agents["coder"]
+    coder.on_session_end(hears)
+    try:
+        await coder.run("wait", session=await coder.spawn())
+    except asyncio.CancelledError:
+        print("cancelled", flush=True)
+        await asyncio.sleep(600)
+
+@flow
+async def hangs(task, *, agents: Agents, envs: Envs, params: FlowParams, ctx):
+    async def leaves(session):
+        print("heard", flush=True)
+        await asyncio.sleep(600)
+    coder = agents["coder"]
+    coder.on_session_end(leaves)
+    await coder.run("wait", session=await coder.spawn())
 "#;
 
-const ENTRIES: [&str; 4] = ["unwinds", "shields", "fails", "stays"];
+const ENTRIES: [&str; 7] = [
+    "unwinds", "shields", "fails", "stays", "blocks", "sleeps", "hangs",
+];
 
 /// An epic of one of the flows above, with its first turn open.
 async fn turning(entry: &str) -> (Bench, Arc<Flowing>, tokio::task::JoinHandle<Ran>) {
@@ -213,4 +247,36 @@ async fn a_forced_flow_that_does_not_unwind_is_ended() {
         assert_eq!(bench.agent.asked().len(), 1);
     })
     .await;
+}
+
+/// REQ-DAEMON-028: 15 s after it was forced an epic has ended, though its flow keeps its worker
+/// from hearing anything, or what it hung on the end of a conversation does not return. Nothing
+/// more of it is run then.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_a_forced_flow_holds_up_is_waited_for_longer() {
+    let cases = [
+        ("blocks", "cancelled"),
+        ("sleeps", "cancelled"),
+        ("hangs", "heard"),
+    ];
+    for (entry, says) in cases {
+        limited(async {
+            let (bench, running, ran) = turning(entry).await;
+            bench.agent.tells_its_end();
+            running.force();
+            until("it is told", || printed(&bench) == [says]).await;
+            bench.is_waited(15).await;
+            bench.passes(14).await;
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            assert!(!ran.is_finished(), "{entry}: it has its 15 s");
+            bench.passes(1).await;
+            let ran = tokio::time::timeout(Duration::from_secs(10), ran).await;
+            let ran = ran.unwrap_or_else(|_| panic!("{entry}: it is waited for still"));
+            assert_eq!(ran.unwrap().unwrap(), Outcome::Stopped, "{entry}");
+            let how = ended(&running.at().unwrap());
+            assert_eq!(how, [json!("stopped"), json!(null)], "{entry}");
+            assert_eq!(printed(&bench), [says], "{entry}");
+        })
+        .await;
+    }
 }
