@@ -1,7 +1,7 @@
 //! What git tells nothing of, or was told to tell nothing of, is recorded, spared or refused as all
 //! else is, and never lost without a word.
 
-use std::os::unix::net::UnixListener;
+use std::os::unix::net::{UnixListener, UnixStream};
 
 use super::*;
 
@@ -13,7 +13,7 @@ impl Tree {
         said.map_err(|why| why.to_string())
     }
 
-    fn status(&self) -> String {
+    pub(super) fn status(&self) -> String {
         self.git(&["status", "--porcelain"])
     }
 
@@ -22,7 +22,7 @@ impl Tree {
     }
 
     /// Commits a submodule that is never made, with its directory there and nothing in it.
-    fn links(&self, name: &str) {
+    pub(super) fn links(&self, name: &str) {
         let head = self.git(&["rev-parse", "HEAD"]);
         let link = format!("160000,{},{name}", head.trim());
         self.git(&["update-index", "--add", "--cacheinfo", &link]);
@@ -41,7 +41,7 @@ impl Tree {
 
 /// Has a machine's rewind be killed, all of it, once the git that has `-u` among its words and
 /// `after`, a script, are done; and nothing run there from then on, as where the machine is down.
-fn is_down(afar: &Afar, after: &str) {
+pub(super) fn is_down(afar: &Afar, after: &str) {
     let down = afar.tree.at.with_file_name("down");
     let down = down.display();
     let script = format!(
@@ -177,6 +177,82 @@ async fn req_daemon_034_all_that_is_where_a_submodule_was_never_made_is_left() {
                 assert!(tree.is_there(name), "{name}, {to}, {has_file}");
             }
             assert_eq!(tree.is_there("sub/x"), has_file);
+            assert_eq!(tree.reads("a").as_deref(), Some("one\n"));
+            assert!(tree.is_tidy());
+        }
+    }
+}
+
+/// Nor is any of it lost where the commit has a file by its name, or in its way or below it; nor is
+/// anything else then done by half.
+#[tokio::test]
+async fn req_daemon_034_all_that_is_where_a_submodule_was_never_made_is_in_the_way() {
+    for there in [
+        "lib",
+        "lib/s",
+        "lib/s/x",
+        "lib/closed",
+        "lib/closed/x",
+        "lib/today",
+        "lib/today/x",
+    ] {
+        let tree = Tree::new();
+        tree.puts("a", "one\n");
+        tree.puts("lib/free", "one\n");
+        if there == "lib" {
+            fs::remove_dir_all(tree.at.join("lib")).unwrap();
+        }
+        tree.puts(there, "one\n");
+        tree.commits();
+        let to = tree.git(&["rev-parse", "HEAD"]);
+        tree.git(&["rm", "-qr", "lib"]);
+        tree.links("lib");
+        tree.puts("a", "two\n");
+        let _listens = UnixListener::bind(tree.at.join("lib/s")).unwrap();
+        fs::create_dir(tree.at.join("lib/today")).unwrap();
+        let closed = tree.at.join("lib/closed");
+        fs::create_dir(&closed).unwrap();
+        fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+        let said = tree.rewinds("", to.trim(), false).await;
+        let mode = fs::metadata(&closed).map(|one| one.permissions().mode() & 0o777);
+        let _ = fs::set_permissions(&closed, fs::Permissions::from_mode(0o755));
+        assert!(said.is_ok(), "{there}: {said:?}");
+        assert_eq!(mode.unwrap(), 0, "{there}");
+        assert!(
+            UnixStream::connect(tree.at.join("lib/s")).is_ok(),
+            "{there}"
+        );
+        assert!(tree.at.join("lib/today").is_dir(), "{there}");
+        let free = (there != "lib").then_some("one\n");
+        assert_eq!(tree.reads("lib/free").as_deref(), free, "{there}");
+        assert_eq!(tree.reads("a").as_deref(), Some("one\n"));
+        assert_eq!(tree.git(&["rev-parse", "HEAD"]), to);
+        assert!(tree.is_tidy());
+    }
+}
+
+/// Nor is a directory that is closed and ignored what a rewind ends half way at.
+#[tokio::test]
+async fn req_daemon_034_an_ignored_directory_that_is_closed_is_in_the_way() {
+    for there in ["data", "data/x", "data/closed", "data/closed/x"] {
+        for closed in ["data", "data/closed"] {
+            let tree = Tree::new();
+            tree.puts("a", "one\n");
+            tree.puts(there, "one\n");
+            tree.commits();
+            tree.git(&["rm", "-qr", "data"]);
+            tree.puts("a", "two\n");
+            tree.puts(".gitignore", "data\n");
+            tree.commits();
+            fs::create_dir_all(tree.at.join(closed)).unwrap();
+            tree.puts(&format!("{closed}/mine"), "mine\n");
+            let at = tree.at.join(closed);
+            fs::set_permissions(&at, fs::Permissions::from_mode(0o000)).unwrap();
+            let said = tree.rewinds("", "HEAD~1", false).await;
+            let _ = fs::set_permissions(&at, fs::Permissions::from_mode(0o755));
+            assert!(said.is_ok(), "{there}, {closed}: {said:?}");
+            let mine = tree.reads(&format!("{closed}/mine"));
+            assert_eq!(mine.as_deref(), Some("mine\n"), "{there}, {closed}");
             assert_eq!(tree.reads("a").as_deref(), Some("one\n"));
             assert!(tree.is_tidy());
         }
@@ -325,6 +401,16 @@ async fn req_daemon_034_what_a_killed_rewind_wrote_is_no_edit() {
             afar.env.rewind(first.trim(), false).await.unwrap_err();
             afar.mends();
             let to = if goes_on { &first } else { &last };
+            if !is_known && !goes_on {
+                // Nobody knows whether it wrote that, or somebody has cut the file off since.
+                let why = afar.env.rewind(to.trim(), false).await.unwrap_err();
+                assert!(why.to_string().contains("f may be yours"), "{why}");
+                assert_eq!(tree.reads("f").map(|one| one.len()), Some(5000));
+                assert_eq!(tree.git(&["rev-parse", "HEAD"]), last);
+                assert_eq!(tree.reads("mine").as_deref(), Some("mine\n"));
+                afar.env.close().await;
+                continue;
+            }
             afar.env.rewind(to.trim(), false).await.unwrap();
             let held = long(if goes_on { 1 } else { 2 });
             assert!(
@@ -339,7 +425,8 @@ async fn req_daemon_034_what_a_killed_rewind_wrote_is_no_edit() {
 }
 
 /// A file ignored now that somebody put there after the rewind was killed is theirs, though it holds
-/// what the commit had: where nobody saw that rewind end, and where it has the time it had elsewhere.
+/// what the commit had, and has the time it had elsewhere. Where nobody saw that rewind end nothing
+/// is done, as it may have written that, until the file is touched.
 #[tokio::test]
 async fn req_daemon_034_what_was_put_there_after_a_rewind_ended_is_spared() {
     for is_known in [false, true] {
@@ -365,6 +452,13 @@ async fn req_daemon_034_what_was_put_there_after_a_rewind_ended_is_spared() {
         let then = std::time::SystemTime::now() - std::time::Duration::from_hours(2);
         let env = fs::File::options().write(true).open(tree.at.join(".env"));
         env.unwrap().set_modified(then).unwrap();
+        if !is_known {
+            let why = afar.env.rewind("HEAD", false).await.unwrap_err();
+            assert!(why.to_string().contains(".env may be yours"), "{why}");
+            assert_eq!(tree.reads(".env").as_deref(), Some("KEY=1\n"));
+            tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+            tree.puts(".env", "KEY=1\n");
+        }
         afar.env.rewind("HEAD", false).await.unwrap();
         assert_eq!(tree.reads(".env").as_deref(), Some("KEY=1\n"), "{is_known}");
         assert!(tree.is_tidy());

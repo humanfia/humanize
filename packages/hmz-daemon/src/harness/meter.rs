@@ -266,6 +266,13 @@ impl Meter {
         kinds.sum::<f64>() as u64
     }
 
+    /// Whether what an attempt spent is known, as far as its driver says.
+    pub fn is_known(&self, turn_id: &str) -> bool {
+        let state = lock(&self.state);
+        let attempt = state.attempts.get(turn_id);
+        attempt.is_some_and(|one| one.counting > Counting::Unknown)
+    }
+
     /// Says that what an attempt spent is not known, whatever is told after.
     pub fn unknown(&self, turn_id: &str) {
         let _booking = lock(&self.booking);

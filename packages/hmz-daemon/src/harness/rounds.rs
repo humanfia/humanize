@@ -1,6 +1,7 @@
 //! The rounds of a turn: what its hooks and people put before the agent, and what it said.
 
 use hmz_wire::flow::{Moment, Verdict};
+use hmz_wire::harness::ErrorKind;
 use serde_json::Value;
 
 use super::plan::Who;
@@ -142,11 +143,16 @@ impl Talk {
                 self.says(&self.meter.result(landed.text.clone(), Some(&turn_id)));
                 Ok(landed.text)
             }
-            Err(_) if cut.is_some() => {
+            Err(why) if cut.is_some() => {
                 self.cut_off(cut.unwrap_or_default());
                 let said = self.sofar();
-                // Past a limit, what it spent by then is what it was held to.
-                let spent = (cut == Some(SPENT)).then(|| flight.last());
+                // Past a limit, what it spent by then is what it was held to. Cut off for another
+                // reason, it is told where its agent had said all it spent: what was counted of one
+                // that had not is no figure of it. One no agent was asked for spent nothing.
+                let whole = why.kind == ErrorKind::Cancelled.as_str()
+                    && self.meter.is_known(&flight.last());
+                let told = flight.is_given() && (cut == Some(SPENT) || whole);
+                let spent = told.then(|| flight.last());
                 self.says(&self.meter.result(said.clone(), spent.as_deref()));
                 Ok(said)
             }

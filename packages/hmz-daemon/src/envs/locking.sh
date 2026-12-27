@@ -88,13 +88,23 @@ unmoves() {
     [ ! -f "$one" ] || unlocks "$one"
   done
 }
-# Says of the rewind whose files begin as $1 that it ended half way just now: what is newer than its
-# list of what to spare is not of its making.
+# Says of the rewind whose files begin as $1, if it was asked for as $2, that it ended half way just
+# now: what is newer than its list of what to spare is not of its making.
 ended() {
-  [ ! -f "$1.kept" ] || { touch -- "$1.kept" && mv -f -- "$1.kept" "$1.ended.kept"; }
+  [ -f "$1.kept" ] || return 0
+  asked=
+  read -r _ _ asked <"$1.kept" || :
+  [ "$asked" = "$2" ] || return 0
+  touch -- "$1.kept" && mv -f -- "$1.kept" "$1.ended.kept" || return 0
+  is_told=1
 }
-# Takes away the lock of a rewind that is gone, and no other, told by $1 whether it ended just now. Of
-# one elsewhere, as in a container that has the repository too, nothing tells but its age.
+# Has all that is done from here on be of a later time than what was written down as this began, be
+# it that times are told in whole seconds.
+passes() { sleep 1; }
+is_told=
+# Takes away the lock of a rewind that is gone, and no other, told by $1 as what the one was asked for
+# that ended just now. Of one elsewhere, as in a container that has the repository too, nothing tells
+# but its age.
 frees() {
   marked || return 0
   case $said in "hmz-rewind "*) ;; *) return 0 ;; esac
@@ -117,8 +127,9 @@ frees() {
     if [ "$one" = "$claimed" ] || mv -- "$one" "$claimed" 2>/dev/null; then break; fi
   done
   [ -f "$claimed" ] || { [ -z "$is_there" ] && [ -n "$is_old" ]; } || return 0
-  [ -z "${1:-}" ] || ended "$first"
+  [ $# = 0 ] || ended "$first" "$1"
   unmoves
   if marked && [ "$said" = "$left" ]; then rm -f -- "$index.lock"; fi
   rm -f -- "$claimed" 2>/dev/null || :
+  [ -z "$is_told" ] || passes
 }

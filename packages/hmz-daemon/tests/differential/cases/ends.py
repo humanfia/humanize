@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -191,19 +192,46 @@ def instead(at: str, was: object, now: object) -> dict[str, Meant]:
     return {rf"/told/0/records/{at}": (why, lambda mine: now if mine == was else None)}
 
 
-#: What a turn cut off is told as: that it was, and only then its result, which says no figures.
-#: Every other record is the same, and so is all else that these two say.
+#: What a turn's result says beside its text, of what it spent and what that came to.
+FIGURES = {
+    "money": ("$0.02+", ""),
+    "spent/cache_read": (3.0, "<absent>"),
+    "spent/input": (10.0, "<absent>"),
+    "spent/output": (7.0, "<absent>"),
+    "tokens/claude-haiku-4-5": (20, "<absent>"),
+}
+
+#: What a turn cut off is told as: that it was, and only then its result. The two are the same in
+#: either order, and so is every other record and all else that these two say.
 CUT_OFF = {
     **instead("7/kind", "result", "notice"),
     **instead("7/text", "did: cached: 0", "turn cut off: interrupted"),
-    **instead("7/money", "$0.02+", ""),
-    **instead("7/spent/cache_read", 3.0, "<absent>"),
-    **instead("7/spent/input", 10.0, "<absent>"),
-    **instead("7/spent/output", 7.0, "<absent>"),
-    **instead("7/tokens/claude-haiku-4-5", 20, "<absent>"),
     **instead("8/kind", "notice", "result"),
     **instead("8/text", "turn cut off: interrupted", "did: cached: 0"),
+    **{
+        where: meant
+        for at, (said, none) in FIGURES.items()
+        for one in (instead(f"7/{at}", said, none), instead(f"8/{at}", none, said))
+        for where, meant in one.items()
+    },
 }
+
+
+def one_order(on: Side) -> None:
+    """Has what an agent said come before the notice that its turn is being cut off.
+
+    What it said and what it spent are read at once, and the second cuts the turn off: which of
+    the two is told of first is a matter of time, on either side.
+    """
+    records = [one["told"] for one in on.kept if "text" in one.get("told", {})]
+    for one, other in itertools.pairwise(records):
+        if (one["kind"], one["text"], other["kind"]) == (
+            "notice",
+            "cutting the turn off: interrupted",
+            "text",
+        ):
+            for key in {*one, *other} - {"seq"}:
+                one[key], other[key] = other[key], one[key]
 
 
 @case(
@@ -224,6 +252,7 @@ def at_no_price(on: Side) -> None:
     # What is read back of a cache, which its turn alone can say it did.
     each(client, sub, ("cached", {"cost": 5}))
     client.call("runs.list", workspace=str(on.project))
+    one_order(on)
 
 
 @case(drives=True)

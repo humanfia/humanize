@@ -7,6 +7,7 @@ import functools
 import json
 import re
 import threading
+import time
 from typing import TYPE_CHECKING, Any, Final
 
 from hmz.coganchor.types import Strictness
@@ -34,10 +35,14 @@ if TYPE_CHECKING:
     from .channel import Channel
     from .session import Session
 
-__all__ = ["DRAIN_SECONDS", "Turn"]
+__all__ = ["CUT_SECONDS", "DRAIN_SECONDS", "Turn"]
 
 #: How many seconds a CLI that is stopped is waited for before its turn is answered without it.
 DRAIN_SECONDS: float = 30.0
+
+#: How many seconds a session being closed waits for its turn to be cut off first: less than the
+#: host has to end them all in.
+CUT_SECONDS: float = 5.0
 
 #: How many seconds go by before a CLI that was cut off and goes on is cut off again: one cut
 #: may come before the CLI has begun what it is to end.
@@ -58,6 +63,8 @@ class Turn:
         self._session = session
         self._cancelled = cancelled
         self._over = threading.Event()
+        #: Set once its CLI was told to stop, or there is nothing of it left to tell so.
+        self._halted = threading.Event()
         self._stirred = threading.Event()
         self._running = False
         #: Whether its prompt went to the CLI, decided under the lock: never once given up.
@@ -94,12 +101,24 @@ class Turn:
                 self._stops(channel)
             return self._answer(channel)
         finally:
+            self._halted.set()
             for one in taken_back:
                 one()
 
     def interrupts(self) -> None:
         """Gives it up, as its owner does by cancelling its call."""
         self._cancelled.set()
+
+    def halts(self) -> None:
+        """Gives it up, and waits until it is cut off and over, before its session is closed.
+
+        A conversation closed under a turn cuts it off too, and tells nobody; and one let go of
+        while the turn still is has what it ran in taken away from under it.
+        """
+        self.interrupts()
+        until = time.monotonic() + CUT_SECONDS
+        for one in (self._halted, self._over):
+            one.wait(max(until - time.monotonic(), 0.0))
 
     def _answer(self, channel: Channel) -> dict[str, Any]:
         if self._sent and not self._over.is_set():
@@ -133,6 +152,7 @@ class Turn:
             sent = self._sent
         if not sent:
             # The CLI was asked nothing, and nothing is spent: only what readies it is left.
+            self._halted.set()
             self._over.wait(_AGAIN)
             return
         threading.Thread(target=self._cuts, name=f"cut-{self.id}", daemon=True).start()
@@ -144,6 +164,7 @@ class Turn:
         while not self._over.is_set():
             with contextlib.suppress(Exception):
                 self._session.conversation.cut(why="interrupted", unless=self._over)
+            self._halted.set()
             self._over.wait(_AGAIN)
 
     def _attempted(self, asked: params.TurnStart, channel: Channel) -> None:

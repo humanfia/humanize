@@ -261,6 +261,28 @@ def test_a_cli_that_goes_on_after_it_was_cut_off_is_cut_off_again(
     assert len(cuts) >= 3
 
 
+def test_a_turn_given_up_for_its_session_has_let_go_of_it(
+    host: Host, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-HRNDRV-014."""
+    attempt = session.conversation.attempt
+    let_go = threading.Event()
+
+    def slowly(*asked: Any, **over: Any) -> Iterator[Any]:
+        try:
+            yield from attempt(*asked, **over)
+        finally:
+            threading.Event().wait(0.3)
+            let_go.set()
+
+    monkeypatch.setattr(session.conversation, "attempt", slowly)
+    going = _Going(session, steps(["say", "begun"], ["wait"]))
+    _until(host, "begun")
+    going.turn.halts()
+    assert let_go.is_set()
+    going.ends()
+
+
 @pytest.mark.parametrize(
     ("raises", "kind", "refused"),
     [
