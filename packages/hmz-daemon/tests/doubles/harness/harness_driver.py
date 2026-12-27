@@ -25,8 +25,9 @@
   - `die`; and `answer`, with `cut`, `model` and `effort`.
 
 No session is opened while there is a file `held` beside this one, and it says nothing of what it
-is while there is one `dumb`. It leaves a file `ended` there
-once its input has ended, and goes on until no file `lingers` is there, whose text it then prints.
+is while there is one `dumb`. Once its input has ended it reads a file `lingers` there, adds a line
+to a file `ended` that says how many sessions it still had, and goes on until no `lingers` is there:
+then it prints what it read.
 
 Where its manifest names no mixin that forks, no conversation is forked or carried on in a copy. One
 is regained where it was had, which a line of `had.jsonl` beside this file says of each. While there
@@ -633,11 +634,13 @@ def main() -> None:
             given = (number, message["method"], params, held)
             threading.Thread(target=answers, args=given, daemon=True).start()
     with contextlib.suppress(OSError):
-        Path(__file__).with_name("ended").touch()
         lingers, last = Path(__file__).with_name("lingers"), ""
+        with contextlib.suppress(FileNotFoundError):
+            last = lingers.read_text()
+        # Said once that is read: whoever waits for it may take the file away then.
+        with Path(__file__).with_name("ended").open("a") as ended:
+            ended.write(f"{len(sessions)}\n")
         while lingers.exists():
-            with contextlib.suppress(FileNotFoundError):
-                last = lingers.read_text()
             time.sleep(0.005)
         sys.stderr.write(last)
 
