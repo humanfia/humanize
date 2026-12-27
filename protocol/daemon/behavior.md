@@ -1467,6 +1467,20 @@ The daemon SHALL start `git`, or the `uv` that does, as REQ-DAEMON-053 says, who
 - **WHEN** a client calls `flowverses.fetch` for it in that project
 - **THEN** the daemon hands `git` the user's sign-in as REQ-DAEMON-052 says
 
+### Requirement: REQ-DAEMON-071 No variable in the URL of a dependency
+
+WHEN what a driver depends on is to be installed, as the driver is or as it is first needed, and the URL of one of its `dependencies` holds `${`, the daemon SHALL refuse the driver, naming that dependency and saying that it may name no variable of the environment, and ask no host for any of them.
+
+#### Scenario: A driver whose dependency names a variable
+- **GIVEN** a driver with the dependency `dep @ https://elsewhere.example/${HOME}/dep-1-py3-none-any.whl`
+- **WHEN** a client calls `envdrivers.install` or `harnessdrivers.install` with it
+- **THEN** the daemon answers `400`, naming that dependency, installs nothing, and `elsewhere.example` is asked for nothing
+
+#### Scenario: One that is installed already
+- **GIVEN** an installed driver with such a dependency
+- **WHEN** a client asks for something that needs the driver
+- **THEN** it is refused where what it depends on is not installed, and works as before where it is
+
 ## Invariants
 
 ### Invariant: INV-DAEMON-001 Default-deny outbound effects
