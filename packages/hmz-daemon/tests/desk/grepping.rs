@@ -9,10 +9,13 @@ use crate::running::going;
 use crate::searching::{TR_OF_CHARACTERS, found, stands_in};
 use crate::{TOOLS, UNCLOSED, bare, put};
 
-/// It reads no query before it has a line to look for it in.
+/// It goes through links, takes what is no text for text, and reads no query before it has a line to
+/// look for it in.
 const OF_SHORT_OPTIONS: &str = "\
     for one do case $one in --) break ;; --*) exit 2 ;; /dev/null) exit 1 ;; esac; done\n\
-    LC_ALL=C PATH=/usr/bin:/bin exec grep \"$@\"";
+    export LC_ALL=C PATH=/usr/bin:/bin\n\
+    case $1 in -*r*) first=$(echo \"$1\" | tr rI Ra); shift; set -- \"$first\" \"$@\" ;; esac\n\
+    exec grep \"$@\"";
 
 /// An older BusyBox's prints no NUL.
 const OF_NO_NUL: &str = "PATH=/usr/bin:/bin; awk \"$@\" | tr -d '\\000'";
@@ -24,6 +27,76 @@ fn of_short_options(work: &Path, tools: &Path) -> Machine {
     stands_in(tools, "awk", OF_NO_NUL);
     stands_in(tools, "tr", TR_OF_CHARACTERS);
     machine
+}
+
+/// A file outside is reached through no link in it, and each is said by its name, whatever is in
+/// that, by one grep as by another.
+#[tokio::test]
+async fn any_grep_says_the_same_and_goes_through_no_link() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    put(root.path(), "private/x", "needle of another\n");
+    for (name, text) in [
+        ("a:12:b.txt", "one\nthe needle: 1:2\n"),
+        ("sub/b:c.txt", "a needle\n"),
+        ("sub/x\n./y", "a needle in lines\n"),
+        ("-dash", "needle\n"),
+        ("{}.txt", "needle in braces\n"),
+        ("picture", "\0needle\n"),
+        ("many", "needle 1\nneedle 2\nneedle 3\n"),
+        ("none", "nothing\n"),
+    ] {
+        put(&work, name, text);
+    }
+    for (name, to) in [("file", "../private/x"), ("dir", "../private")] {
+        std::os::unix::fs::symlink(to, work.join(name)).unwrap();
+    }
+    let mut every = Vec::new();
+    for is_short in [false, true] {
+        let tools = root.path().join(format!("tools-{is_short}"));
+        let machine = if is_short {
+            of_short_options(&work, &tools)
+        } else {
+            bare(&work, &tools, TOOLS)
+        };
+        let (_doing, client) = going(machine).await;
+        let mut said = Vec::new();
+        for (path, many) in [
+            (".", 7),
+            ("sub", 2),
+            ("sub/b:c.txt", 1),
+            ("-dash", 1),
+            ("{}.txt", 1),
+        ] {
+            let asks = json!({"env": "repo", "pattern": "ne+dle", "path": path});
+            let answer = client.outside("grep", asks).await;
+            let mut lines = answer["matches"].as_array().unwrap().clone();
+            lines.sort_by_key(ToString::to_string);
+            assert!(
+                lines.iter().all(|one| one["text"] != "needle of another"),
+                "{is_short}: {lines:?}"
+            );
+            assert!(lines.len() >= many, "{is_short} {path}: {lines:?}");
+            said.push(json!(lines));
+        }
+        let asks = json!({"env": "repo", "pattern": "ne+dle", "path": "many", "limit": 2});
+        let answer = client.outside("grep", asks).await;
+        assert_eq!(answer["more"], true, "{is_short}");
+        said.push(answer);
+        let answer = client.asks("env.search", json!({"query": "needle"})).await;
+        said.push(json!(found(&answer)));
+        every.push(said);
+
+        let asks = json!({"env": "repo", "pattern": "wor("});
+        let no = client.outside("grep", asks).await;
+        assert_eq!(no["code"], 400, "{is_short}: {no}");
+        let asks = json!({"query": "wor(", "regex": true});
+        let why = client.refused("env.search", asks).await;
+        for why in [no["why"].as_str().unwrap(), &why] {
+            assert!(why.to_lowercase().contains(UNCLOSED), "{is_short}: {why}");
+        }
+    }
+    assert_eq!(every[0], every[1]);
 }
 
 /// A grep that knows no long option, as BusyBox's, finds the same lines in the same files.
@@ -132,6 +205,18 @@ async fn a_long_line_is_told_at_once_by_a_grep_of_short_options() {
         ("b.txt".to_owned(), 2, 3, "a needle".to_owned()),
     ];
     assert_eq!(found(&answer), wanted);
+    let asks = json!({"env": "repo", "pattern": "needle"});
+    let asked = client.outside("grep", asks);
+    let answer = tokio::time::timeout(within, asked).await.unwrap();
+    let mut lines = answer["matches"].as_array().unwrap().clone();
+    lines.sort_by_key(|one| one["path"].to_string());
+    assert_eq!(
+        json!(lines),
+        json!([
+            {"path": "a/app.js", "line": 1, "text": format!("needle {}", "x".repeat(393))},
+            {"path": "b.txt", "line": 2, "text": "a needle"},
+        ])
+    );
 }
 
 /// One that finds nothing has found nothing, whatever it says of files it could not read.
