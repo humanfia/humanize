@@ -375,6 +375,48 @@ async fn req_con_001_nothing_is_carried_to_standard_output_once_the_input_ended(
     assert!(after < Duration::from_secs(5), "over after {after:?}");
 }
 
+/// REQ-CON-001: a client closes the standard input of its connector and tells it to end at once: what
+/// it said before comes to the daemon, over whatever route.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn req_con_001_what_a_client_said_last_comes_though_it_told_its_connector_to_end() {
+    let at = TempDir::new().unwrap();
+    let path = at.path().join("daemon.sock");
+    let listener = UnixListener::bind(&path).unwrap();
+    let child = stdio(&format!("unix:{}", path.display()), None);
+    let (daemon, _) = listener.accept().await.unwrap();
+    says_and_leaves(child, daemon).await;
+
+    let listening = Listening::begun(256);
+    let route = format!("tcp://{}", listening.to);
+    let secret = listening.secret.clone();
+    let opening = tokio::task::spawn_blocking(move || stdio(&route, Some(&secret)));
+    let daemon = timeout(LONG, listening.reached()).await.unwrap();
+    says_and_leaves(opening.await.unwrap(), daemon).await;
+}
+
+async fn says_and_leaves(mut child: Child, mut daemon: UnixStream) {
+    let pid = child.id() as libc::pid_t;
+    // SAFETY: plain system calls, on a process that is there until it is waited for.
+    let signal = |one| assert_eq!(unsafe { libc::kill(pid, one) }, 0);
+    let last = pattern(60_000);
+    // It is told before it could read anything.
+    signal(libc::SIGSTOP);
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(&last).unwrap();
+    drop(stdin);
+    signal(libc::SIGTERM);
+    signal(libc::SIGCONT);
+    let mut heard = Vec::new();
+    timeout(LONG, daemon.read_to_end(&mut heard))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(heard.len(), last.len());
+    assert!(heard == last);
+    drop(daemon);
+    ends(&mut child, Duration::from_secs(2)).await;
+}
+
 /// REQ-CON-001, REQ-CON-003: a daemon killed amid a frame ends the carrier at both programs, once
 /// what there was of the frame has come.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -18,7 +18,14 @@ import pytest
 from playwright.sync_api import expect
 
 from hmz.sdk.client import Client
-from tests.e2e.web.doubles_browser import ENGINES, Wire, go, kept, opened
+from tests.e2e.web.doubles_browser import (
+    ENGINES,
+    Wire,
+    go,
+    kept,
+    opened,
+    settled,
+)
 from tests.support.doubles_core import install
 from tests.support.doubles_web import served
 
@@ -434,6 +441,49 @@ def test_what_else_is_done_with_an_account_is_behind_more_options(
         expect(row).to_have_count(0)
         ((removed),) = wire.params("accounts.remove")
         assert (removed["cli"], removed["name"]) == ("claude", "work")
+
+
+@pytest.mark.parametrize("called", ["Pi", "Pi Agent"])
+def test_what_is_pressed_as_the_harnesses_are_named_again_is_done(
+    project: Path, engine: str, called: str
+) -> None:
+    """Named as before or otherwise, the choice pressed on gets its click."""
+    one = {
+        "cli": "claude",
+        "name": "work",
+        "way": "api-key",
+        "sets": ["KEY"],
+        "models": [],
+        "asked": None,
+        "serves": ["pi"],
+    }
+    listed = {"accounts": [one], "backends": []}
+    wire = Wire(
+        faked={
+            "accounts.list": lambda _: {"result": listed},
+            "accounts.copy": lambda _: {"result": listed},
+        }
+    )
+    with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
+        go(page, "/settings/accounts")
+        page.locator("[data-hmz=account]").get_by_role(
+            "button", name="More options"
+        ).click()
+        item = page.get_by_role("menuitem", name="Copy to Pi")
+        settled(item)
+        item.hover()
+        named: dict[str, object] = {"id": "pi", "name": called, "aliases": []}
+        wire.faked["harnessdrivers.list"] = lambda _: {
+            "result": {"harness_drivers": [named]}
+        }
+        page.mouse.down()
+        page.evaluate(
+            "import('/pickers.js').then((pickers) => pickers.readHarnesses())"
+        )
+        expect(page.get_by_role("menuitem", name=f"Copy to {called}")).to_have_count(1)
+        page.mouse.up()
+        # The choice closes the menu as it is made.
+        expect(page.get_by_role("menu")).to_have_count(0)
 
 
 def test_the_daemons_own_machine_is_first_of_the_runtimes_and_cannot_be_changed(

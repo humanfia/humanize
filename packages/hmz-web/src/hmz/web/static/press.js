@@ -34,3 +34,25 @@ export function pressing(el, done) {
   )
   return () => down
 }
+
+/**
+ * Draws what an element holds as it is told to, or, told to under a press in it, once that is over.
+ *
+ * @template {unknown[]} A
+ * @param {HTMLElement} el What may be pressed in, and stands itself.
+ * @param {(...from: A) => void} draw Puts what it holds in place of what it held.
+ * @returns {(...from: A) => void} Told to more than once under one press, it draws the last alone.
+ */
+export function afterPress(el, draw) {
+  /** @type {A | null} */
+  let owed = null
+  const down = pressing(el, () => {
+    const from = owed
+    owed = null
+    if (from) draw(...from)
+  })
+  return (...from) => {
+    if (down()) owed = from
+    else draw(...from)
+  }
+}

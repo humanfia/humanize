@@ -19,6 +19,7 @@ import { confirming } from '../confirm.js'
 import { acting, empty, fill, h, icon, iconButton, permitted, problem } from '../dom.js'
 import { t } from '../i18n.js'
 import { entryOf, flowOf, harnessName, naming, verseName, versionName } from '../names.js'
+import { afterPress } from '../press.js'
 import { bar, picks, tabbed } from '../shell.js'
 import { copy, menuOn, toast } from '../ui.js'
 
@@ -48,6 +49,9 @@ export function mount(root, { query }) {
   let flowsRead = null
   let stop = () => {}
   let stopVerses = () => {}
+  // What was read is drawn once no press is on a card, and only on the tab it is of.
+  const flowed = afterPress(list, (data, error) => tab === 'installed' && drawFlows(data, error))
+  const versed = afterPress(list, (error) => tab === 'verses' && drawVerses(error))
 
   const watch = () => {
     stop()
@@ -63,12 +67,12 @@ export function mount(root, { query }) {
     stopVerses = poll('flowverses.list', {}, 30000, (data, error) => {
       if (data) verses = data
       drawUpdates(error)
-      if (tab === 'verses') drawVerses(error)
+      if (tab === 'verses') versed(error)
       // The flows read first are drawn without what is newer: drawn again with it.
-      else if (data && flowsRead) drawFlows(flowsRead)
+      else if (data && flowsRead) flowed(flowsRead)
     })
     if (tab === 'installed') {
-      stop = poll('flows.list', {}, 30000, drawFlows)
+      stop = poll('flows.list', {}, 30000, flowed)
       if (chosen) show(chosen)
       else open()
     } else {

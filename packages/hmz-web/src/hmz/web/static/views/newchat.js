@@ -24,6 +24,7 @@ import { usageChip } from '../chips/usage.js'
 import { chatAsk } from '../held.js'
 import { readBackends, where } from '../pickers.js'
 import { firstWorkspace, folderFiles, goneNote, goneSaid, missing, unplaced, workspacePicker, workspaces } from '../places.js'
+import { afterPress } from '../press.js'
 import { bar, keep, kept } from '../shell.js'
 
 export function mount(root, { query }) {
@@ -130,16 +131,17 @@ export function mount(root, { query }) {
       ),
     )
   }
+  const heard = afterPress(steps, drawSteps)
   // As many as `chat.list` answers at once: a chat waits while a host holds it, or was left lately.
   const unlisted = poll('chat.list', { limit: 200 }, 4000, (answer) => {
     if (!answer) return
     chats = answer.chats || []
-    drawSteps()
+    heard()
   })
   const unheld = poll('hosts.running', {}, 4000, (answer) => {
     if (!answer) return
     running = answer.running
-    drawSteps()
+    heard()
   })
   // Looked at in its own view, a chat waits on nobody any more.
   window.addEventListener('hmz:seen', drawSteps)

@@ -13,6 +13,7 @@ import { nousSaid } from '../chips/agent.js'
 import { shut, stays } from '../app.js'
 import { chatting, markOf } from '../epic.js'
 import { folderOf, workspaces } from '../places.js'
+import { afterPress } from '../press.js'
 import { epicMenu } from '../sidebar.js'
 import { epicHow, epicSaid, rowSaid } from '../sidebar-rows.js'
 import { pick } from '../importing.js'
@@ -142,6 +143,8 @@ export function mount(root, { query }) {
   let opening = false
   /** What waits for the typing to pause before it asks. */
   let typing = 0
+  /** Draws what was read, unless something else is asked for by the time a press on the list is over. */
+  const drawn = afterPress(body, (wanted, data, error) => wanted === chosen && !typing && draw(data, error))
   const watch = () => {
     clearTimeout(typing)
     typing = 0
@@ -157,7 +160,7 @@ export function mount(root, { query }) {
     // The chats and the epics are each asked for, and drawn as one list once each has answered.
     const wanted = chosen
     const got = asked(wanted).map(() => null)
-    const heard = (error = null) => (got.every(Boolean) ? draw(gathered(wanted, got, running), error) : error && draw(null, error))
+    const heard = (error = null) => (got.every(Boolean) ? drawn(wanted, gathered(wanted, got, running), error) : error && drawn(wanted, null, error))
     const stops = asked(wanted).map(([method, params], at) =>
       poll(method, given(params), 5000, (data, error) => {
         if (data) got[at] = data

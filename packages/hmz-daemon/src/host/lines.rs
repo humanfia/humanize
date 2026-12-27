@@ -168,6 +168,11 @@ impl State {
         held.any(|one| could(&one.line) && next.is_none_or(|next| !next.is_before(&one.line)))
     }
 
+    /// Whether a line is still being written into a turn of the run going that has ended.
+    pub fn is_landing(&self, run: u64) -> bool {
+        self.current == Some(run) && !self.closed && self.is_held_back(None, |_| true)
+    }
+
     /// Whether a line may go to a conversation's next turn. Where the person has just answered
     /// what to say next, which that turn is already about, none said to the run at large does.
     fn is_wanted(&self, line: &Line, agent: &str, key: &str) -> bool {

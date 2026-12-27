@@ -79,12 +79,23 @@ const MODELS = [
 /** Each harness by its product name as the daemon last said it (`harnessdrivers.list`), by every name it answers to. */
 const learned = new Map()
 
-/** Takes each harness's product name as `harnessdrivers.list` says it, by its id and its aliases; one saying none keeps what was known. */
+/**
+ * Takes each harness's product name as `harnessdrivers.list` says it, by its id and its aliases;
+ * one saying none keeps what was known.
+ *
+ * @returns {boolean} Whether any is called otherwise than was known.
+ */
 export function learnHarnesses(harnesses) {
+  let anew = false
   for (const one of harnesses || []) {
     if (!one || !one.name) continue
-    for (const each of [one.id, ...(one.aliases || [])]) if (each) learned.set(each, one.name)
+    for (const each of [one.id, ...(one.aliases || [])]) {
+      if (!each || learned.get(each) === one.name) continue
+      learned.set(each, one.name)
+      anew = true
+    }
   }
+  return anew
 }
 
 /** A harness by its vendor's name for it, as the daemon said: `claude` is `Claude Code`; one it has not named, as written. */

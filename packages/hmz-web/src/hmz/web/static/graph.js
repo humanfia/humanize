@@ -7,6 +7,7 @@
 import { hash } from './api.js'
 import { flowName, h, iconButton, lasting, svg, when } from './dom.js'
 import { t } from './i18n.js'
+import { pressing } from './press.js'
 import { copy, menuOn } from './ui.js'
 
 /** The measures the graph is laid out in, in pixels. */
@@ -235,9 +236,18 @@ export function graph({ open }) {
     } else if (!moved) recenter()
   }).observe(canvas)
   let laidAcross = ACROSS
+  /** Whether it is to be drawn once the press down on it is over. */
+  let owed = false
+  const pressed = pressing(stage, () => {
+    const draws = owed
+    owed = false
+    if (draws) draw(...last)
+  })
 
   function draw(model, focus, epic) {
     last = [model, focus, epic]
+    // An agent or a session pressed on stands until its click.
+    if (pressed()) return void (owed = true)
     // Drawn again only where what it is made of changed; the clocks on it move on their own.
     const made = JSON.stringify([model.frames, model.agents.map(({ name, role, working, status, spec, said, sessions, turns, tokens, under }) => [name, role, working, status, spec, said, turns, tokens, under, sessions.map((one) => [one.key, one.about, one.working, one.unread, one.turns.length, one.turns.map((turn) => turn.end === null)])]), model.handovers, model.latest, model.live, focus])
     if (made !== shape) {

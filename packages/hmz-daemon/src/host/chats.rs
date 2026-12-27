@@ -49,6 +49,21 @@ impl State {
         let name = at.file_name().unwrap_or_default().to_string_lossy();
         Err(No::with(400, format!("{name} is going on already")))
     }
+
+    /// Ends the chat going as an empty next message does: now where it is between turns, and
+    /// else after the one it is in.
+    fn chat_ends(&mut self, run: u64, by: &str, client: &str) {
+        if let Some(run) = self.going_mut() {
+            run.ending = true;
+        }
+        let asked = self.questions.iter();
+        let asked = asked.filter(|one| one.run == run && one.listens);
+        let asked: Vec<String> = asked.map(|one| one.id.clone()).collect();
+        for id in asked {
+            self.answers(&id, "", by, client);
+        }
+        self.wakes();
+    }
 }
 
 fn text<'a>(said: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
@@ -213,40 +228,6 @@ impl Host {
         named.unwrap_or_else(|_| Ok(String::new()))
     }
 
-    /// Ends the chat going as an empty next message does: now where it is between turns, and
-    /// else after the one it is in. A word still being put into the turn before is waited for: one
-    /// given back is a turn of its own first, which answers what the chat listens for.
-    fn chat_ends(self: &Arc<Self>, state: &mut State, run: u64, by: &str, client: &str) {
-        if let Some(run) = state.going_mut() {
-            run.ending = true;
-        }
-        let asked = state.questions.iter();
-        let asked = asked.filter(|one| one.run == run && one.listens);
-        let asked: Vec<String> = asked.map(|one| one.id.clone()).collect();
-        let ends = move |state: &mut State, by: &str, client: &str| {
-            for id in &asked {
-                state.answers(id, "", by, client);
-            }
-            state.wakes();
-        };
-        if !state.is_held_back(None, |_| true) {
-            ends(state, by, client);
-            return;
-        }
-        let (host, mut spoke) = (self.clone(), state.spoke.subscribe());
-        let (by, client) = (by.to_owned(), client.to_owned());
-        tokio::spawn(async move {
-            // Whoever stops holding it back says so, at the latest once its time is over.
-            while spoke.changed().await.is_ok() {
-                let mut state = lock(&host.state);
-                if !state.is_held_back(None, |_| true) {
-                    ends(&mut state, &by, &client);
-                    return;
-                }
-            }
-        });
-    }
-
     /// Says one line to the chat: the next message, an answer, or the end of it.
     async fn chat_say(self: &Arc<Self>, by: &str, client: &str, said: &Map<String, Value>) -> Done {
         let Some(typed) = text(said, "text") else {
@@ -272,7 +253,7 @@ impl Host {
                 }
             }
             if line.is_empty() {
-                self.chat_ends(&mut state, number, by, client);
+                state.chat_ends(number, by, client);
                 return Ok(match first {
                     None => Map::new(),
                     Some(_) => members(json!({"ended": true})),

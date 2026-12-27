@@ -428,10 +428,10 @@ fn req_daemon_030_a_line_said_before_its_turn_is_at_its_harness_goes_into_it() {
     }
 }
 
-/// REQ-DAEMON-030, "The turn ends as a line is handed over": a line still being put into a turn as
-/// that ends is the next turn's, though the chat is told to end meanwhile, which it then does.
+/// REQ-DAEMON-030, "The turn ends as a line is handed over": a turn is not over before a line still
+/// being put into it has come back, which is the next turn's: till then the chat is not deleted.
 #[test]
-fn req_daemon_030_a_line_still_landing_is_taken_before_the_chat_ends() {
+fn req_daemon_030_a_turn_is_over_once_the_line_put_into_it_has_come_back() {
     let home = Home::new();
     let mut chat = Chat::start(&home, "wait");
     chat.hears("text");
@@ -441,12 +441,19 @@ fn req_daemon_030_a_line_still_landing_is_taken_before_the_chat_ends() {
         let mut heard = home.heard().into_iter();
         heard.find(|one| one["method"] == "turn.steer")
     });
-    chat.calls("chat.stop", json!({}));
-    chat.between();
-    chat.say("");
+    let stopped = chat.calls("chat.stop", json!({}));
+    assert_eq!(stopped["result"], json!({}), "{stopped}");
+    chat.hears("ends");
+    let named = json!({"chat": chat.chat});
+    let (code, why) = refused(&home.client().call("chat.delete", named.clone()));
+    assert_eq!(code, 409, "{why}");
+    assert!(why.contains("has a turn open"), "{why}");
+    let listens = |one: &Value| one["type"] == "asked";
+    assert!(!chat.seen.iter().any(listens));
     std::fs::remove_file(landing).unwrap();
-    let ended = chat.until("end", |one| one["type"] == "ended");
-    assert_eq!(ended["how"], json!("stopped"), "{ended}");
+    chat.between();
+    assert_eq!(chat.between(), "a word");
     assert_eq!(home.prompts(), ["wait", "echo a word"]);
+    assert_eq!(home.client().does("chat.delete", named), json!({}));
     assert!(!chat.seen.iter().any(|one| one["type"] == "dropped"));
 }

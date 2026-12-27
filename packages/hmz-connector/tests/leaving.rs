@@ -506,6 +506,89 @@ async fn what_a_client_says_last_arrives_though_it_reads_no_more() {
     listener.child.kill().unwrap();
 }
 
+/// However long it takes to say it: a client that reads no more is heard as long as it goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_client_that_reads_no_more_is_heard_while_it_goes_on() {
+    goes_on(false).await;
+}
+
+/// And so is one that told its connector to end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_client_that_told_it_to_end_is_heard_while_it_goes_on() {
+    goes_on(true).await;
+}
+
+async fn goes_on(signaled: bool) {
+    let mut listener = Listener::begun();
+    let (mut client, mut stdin) = leaving(&listener, signaled);
+    let says = tokio::task::spawn_blocking(move || {
+        for at in 0..15 {
+            writeln!(stdin, "{at}")?;
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        writeln!(stdin, "the last")
+    });
+    let said = says.await.unwrap();
+    assert!(said.is_ok(), "cut short: {said:?}");
+    let ended = tokio::task::spawn_blocking(move || client.wait());
+    assert_eq!(ended.await.unwrap().unwrap().code(), Some(0));
+    assert!(comes(Duration::from_secs(3), || listener.over() == 1).await);
+    let last = listener
+        .heard
+        .lock()
+        .unwrap()
+        .iter()
+        .flatten()
+        .last()
+        .cloned();
+    assert_eq!(last.as_deref(), Some("the last"));
+    listener.child.kill().unwrap();
+}
+
+/// One that says nothing more holds its connector no longer than a moment, though it stays; nor does
+/// one that never comes to an end, before a client would kill it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_client_that_leaves_holds_its_connector_for_so_long_only() {
+    let mut listener = Listener::begun();
+    for (signaled, talks, within) in [
+        (false, false, Duration::from_secs(3)),
+        (false, true, Duration::from_secs(5)),
+        (true, true, Duration::from_secs(5)),
+    ] {
+        let (mut client, mut stdin) = leaving(&listener, signaled);
+        let since = Instant::now();
+        // What the daemon says back is what finds out that nobody reads it.
+        writeln!(stdin, "a word").unwrap();
+        let ended = tokio::task::spawn_blocking(move || {
+            while client.try_wait().unwrap().is_none() {
+                if talks {
+                    let _ = writeln!(stdin, "a word more");
+                }
+                assert!(since.elapsed() < Duration::from_secs(20), "it stays");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            since.elapsed()
+        });
+        let after = ended.await.unwrap();
+        assert!(after < within, "{signaled} {talks}: ended after {after:?}");
+    }
+    listener.child.kill().unwrap();
+}
+
+/// A client whose session is open and that leaves, as it told its connector to end or as it reads no
+/// more, and its standard input still.
+fn leaving(listener: &Listener, signaled: bool) -> (Child, std::process::ChildStdin) {
+    let mut client = if signaled {
+        let client = dialing(listener);
+        kill(Pid::from_raw(client.id().cast_signed()), Signal::SIGTERM).unwrap();
+        client
+    } else {
+        dialed(listener).0
+    };
+    let stdin = client.stdin.take().unwrap();
+    (client, stdin)
+}
+
 /// A program that waits for more on its standard input ends as it is told to.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_client_told_to_end_ends_though_more_could_be_said() {

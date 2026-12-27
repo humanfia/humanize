@@ -11,6 +11,8 @@ import time
 from pathlib import Path
 from shutil import which
 
+import pytest
+
 SIDE_BY_SIDE = Path(__file__).resolve().parents[2] / ".github/scripts/side_by_side.py"
 
 #: Says what cargo says of a build, and runs the documentation tests of a package.
@@ -194,3 +196,25 @@ def test_interrupted_as_one_ends_it_says_what_that_had_said(tmp_path: Path) -> N
     assert status == 128 + signal.SIGINT, said
     assert "::error::one/a was still running\nbegun\n" in said
     assert "Running one/b" not in said
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="a thread is told of by its number")
+def test_interrupted_as_nobody_hears_it_ends_all_the_same(tmp_path: Path) -> None:
+    """The thread that acts on a signal may be about to wait as it comes, and is not woken then.
+
+    Nor is it where another thread is handed the signal, which is how that is brought about here.
+    """
+    one = _asks(tmp_path, {"a": 'echo begun; echo $$ > "$T/pid"; sleep 60'})
+    pid = _until_there(tmp_path / "pid")
+    # What acts on it has nothing left but to wait for this one to end.
+    assert one.stdout is not None
+    assert any(
+        line.startswith("     Ran doc") for line in iter(one.stdout.readline, "")
+    )
+    time.sleep(0.5)
+    others = {int(at.name) for at in Path(f"/proc/{one.pid}/task").iterdir()}
+    os.kill(max(others - {one.pid}), signal.SIGINT)
+    status, said = _ran(one)
+    assert status == 128 + signal.SIGINT, said
+    assert "::error::one/a was still running\nbegun\n" in said
+    assert _is_ended(pid)

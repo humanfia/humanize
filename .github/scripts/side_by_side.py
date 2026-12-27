@@ -187,7 +187,12 @@ def main() -> int:
         signal.signal(one, running.ends)
     began = time.monotonic()
     with concurrent.futures.ThreadPoolExecutor(asked.jobs) as pool:
-        ended = list(pool.map(running.runs, suites))
+        runs = [pool.submit(running.runs, one) for one in suites]
+        # A signal that comes just before this thread waits does not wake it, and nothing else
+        # runs what is to be done about one: it never waits for long.
+        while concurrent.futures.wait(runs, timeout=1).not_done:
+            pass
+        ended = [one.result() for one in runs]
     for one in (signal.SIGTERM, signal.SIGINT):
         signal.signal(one, signal.SIG_DFL)
     took = time.monotonic() - began
