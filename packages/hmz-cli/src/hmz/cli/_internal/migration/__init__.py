@@ -9,11 +9,12 @@ import os
 import shutil
 import stat
 import sys
+import tomllib
 import uuid
 from collections import defaultdict
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -127,7 +128,7 @@ _REASON_TEXT = {
     Reason.COPY_FAILED: "copy could not be verified",
     Reason.SOURCE_CHANGED: "source changed since it was verified",
     Reason.PARTLY_REMOVED: "original partly removed. Delete the remainder by hand",
-    Reason.COPY_MISSING: "verified destination is missing",
+    Reason.COPY_MISSING: "its verified copy is not there any more, or not all of it",
     Reason.CLEANUP_FAILED: "source could not be removed",
 }
 
@@ -613,6 +614,18 @@ def _prepare(at: Path, record: Record, say: Callable[[str], None]) -> None:
     _save(at, record)
 
 
+def _publish_settings(stage: Path, into: Path, inode: int | None) -> None:
+    """Puts converted settings in place under the lock that every writer of them holds.
+
+    One that read "no file" before renames its own over what is there by then. The lock of the
+    migration is always the first of the two: no writer of the settings takes that one.
+    """
+    from hmz.cli._internal.settings import locked
+
+    with locked(into):
+        _publish_one(stage, into, inode)
+
+
 def _publish_one(stage: Path, into: Path, inode: int | None) -> None:
     with directory(into.parent) as parent:
         try:
@@ -653,7 +666,10 @@ def _publish(at: Path, record: Record, say: Callable[[str], None]) -> None:
             continue
         stage = _stage(one, record.transaction)
         try:
-            _publish_one(stage, into, one.inode)
+            if one.action is Action.SETTINGS:
+                _publish_settings(stage, into, one.inode)
+            else:
+                _publish_one(stage, into, one.inode)
         except FileExistsError:
             _skip(one, Reason.EXISTS)
             say(f"Keeping {str(one.source)!r}. {str(into)!r} already exists.")
@@ -676,6 +692,53 @@ def _prune(one: Item) -> None:
         except OSError:
             break
         parent = parent.parent
+
+
+def _is_copied(one: Item) -> bool:
+    """Whether what was copied is still at its destination: of settings, each key converted.
+
+    Their values may have changed since, and so may a file that is no settings.
+    """
+    if one.target is None:
+        return True
+    if not one.target.exists() or one.target.resolve().is_relative_to(
+        one.source.resolve()
+    ):
+        return False
+    if one.action is not Action.SETTINGS:
+        return True
+    from hmz.cli._internal.settings import SPELLED
+
+    try:
+        held, wanted = (
+            _by_machine(tomllib.loads(text))
+            for text in (one.target.read_text(encoding="utf-8"), _settings(one.source))
+        )
+    except (TypeError, ValueError):
+        return False
+    # The mark of how the file is spelled is nobody's setting.
+    del wanted[SPELLED]
+    return _has_keys(held, wanted)
+
+
+def _by_machine(settings: dict[str, Any]) -> dict[str, Any]:
+    """Settings with the machines under the one name that a write of them leaves."""
+    machines = {**settings.pop("runtimes", {}), **settings.get("machines", {})}
+    return {**settings, "machines": machines}
+
+
+def _has_keys(held: object, wanted: dict[str, Any]) -> bool:
+    """Whether a table has every key of another, in the tables within too."""
+    if not isinstance(held, dict):
+        return False
+    has = cast("dict[str, object]", held)
+    return all(
+        # An empty table goes with the next write.
+        not value or _has_keys(has.get(key), cast("dict[str, Any]", value))
+        if isinstance(value, dict)
+        else key in has
+        for key, value in wanted.items()
+    )
 
 
 def _cleanup(
@@ -720,10 +783,7 @@ def _cleanup(
         try:
             if one.reason in service and one.source not in earlier_units:
                 _skip(one, Reason.CURRENT_SERVICE)
-            elif one.target is not None and (
-                not one.target.exists()
-                or one.target.resolve().is_relative_to(one.source.resolve())
-            ):
+            elif not _is_copied(one):
                 _skip(one, Reason.COPY_MISSING)
             elif remove(one.source, one.fingerprint, before_delete=removing):
                 one.cleanup = Cleanup.REMOVED

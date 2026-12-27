@@ -9,6 +9,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -21,6 +22,7 @@ from hmz.sdk import Hmz
 from hmz.sdk._internal.model.machines import SPELLING
 from hmz.sdk._internal.places import config, data, state
 from tests.support import records as epic
+from tests.support.kept_lock import Writer
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -135,6 +137,80 @@ def test_copy_consent_and_later_cleanup_are_separate(
     assert not (home / ".cache/humanize").exists()
     assert workspace.read_text() == "working files"
     assert outside.read_text() == "outside"
+
+
+def test_settings_another_program_writes_first_are_kept_and_so_are_the_earlier_ones(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-CLI-015: what is converted is put in place only under the lock of the settings.
+
+    A writer that found no file renames its own over whatever is there by then: put there
+    meanwhile, the converted settings would be gone, and the earlier ones deleted for them.
+    """
+    old = put(home / ".hmz/settings.yaml", "a: 1\n")
+    failed: list[AssertionError] = []
+    ended = threading.Event()
+    with Writer(config()) as writer:
+
+        def writes() -> None:
+            try:
+                writer.writes(os.getpid(), lambda: not ended.is_set())
+            except AssertionError as why:
+                failed.append(why)
+
+        beside = threading.Thread(target=writes)
+        beside.start()
+        try:
+            result, told = migration(monkeypatch, "yes\nyes\n")
+        finally:
+            ended.set()
+            beside.join()
+
+    assert not failed, failed
+    assert result == 0
+    assert tomllib.loads(writer.path.read_text()) == {"details": True}
+    assert old.read_text() == "a: 1\n"
+    assert "already exists" in told
+
+
+@pytest.mark.parametrize(
+    ("now", "kept"),
+    [
+        pytest.param("details = true\n", True, id="of another writer"),
+        pytest.param(
+            "a = 1\n[machines.ssh.box]\nhost = 'b'\n", True, id="a table without one"
+        ),
+        pytest.param("a = 'half", True, id="that cannot be read"),
+        pytest.param("a = 1\nruntimes = 1\n", True, id="that are no settings"),
+        pytest.param(
+            "a = 2\nb = 1\n[machines.ssh.box]\nhost = 'c'\n"
+            "[machines.ssh.gpu]\nhost = 'g'\nuser = 'me'\n",
+            False,
+            id="changed since, and all there",
+        ),
+    ],
+)
+@pytest.mark.parametrize("named", ["machines", "runtimes"])
+def test_earlier_settings_are_deleted_only_where_the_new_ones_have_all_their_keys(
+    home: Path, monkeypatch: pytest.MonkeyPatch, named: str, now: str, *, kept: bool
+) -> None:
+    """hmz-migrate(1): sources whose copies disappeared stay in place.
+
+    A write of the settings leaves `runtimes` under `machines`, and an empty table out.
+    """
+    old = put(
+        home / ".hmz/settings.yaml",
+        f"a: 1\ngone: null\nnone: {{}}\n"
+        f"{named}: {{ssh: {{box: {{host: b}}, gpu: {{host: g}}}}}}\n",
+    )
+    assert migration(monkeypatch, "yes\nno\n")[0] == 0
+    put(config() / "settings.toml", now)
+
+    _, told = migration(monkeypatch, "yes\n")
+
+    assert old.exists() is kept
+    assert (f"Kept {str(old)!r}. its verified copy" in told) is kept
+    assert (config() / "settings.toml").read_text() == now
 
 
 def test_declining_the_automatic_offer_gives_one_hint(
