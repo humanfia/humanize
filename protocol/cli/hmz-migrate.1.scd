@@ -33,9 +33,11 @@ match the verified source and the destination still exists, or where the plan
 marks them for cleanup alone. Earlier directories emptied by cleanup are
 removed too, as is an earlier daemon service of systemd's, with the link that
 starts it, where systemd now looks elsewhere. Changed sources and sources
-whose copies disappeared stay in place. An interrupted cleanup can continue
-with unchanged sources. Status identifies removed originals and originals
-left partly removed.
+whose copies disappeared stay in place. An original that cannot be deleted, as
+nobody may write in its directory or in one it holds, stays too: the command
+names that directory, and looks at the original again when it is next run. An
+interrupted cleanup can continue with unchanged sources. Status identifies
+removed originals and originals left partly removed.
 
 An automatic check can offer migration at an interactive startup or report a
 notice elsewhere when the plan includes a copy, conversion or cleanup.
