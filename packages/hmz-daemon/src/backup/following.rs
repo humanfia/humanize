@@ -58,6 +58,9 @@ impl Watch for Following {
     fn said(&self, session: &Arc<dyn AgentSession>, said: &Said) {
         self.told.said(session, said);
     }
+    fn wrote(&self, session: &Arc<dyn AgentSession>, line: &str) {
+        self.told.wrote(session, line);
+    }
     fn closed(&self, session: &Arc<dyn AgentSession>) {
         self.told.closed(session);
         if let Some(keeping) = self.keeping.get() {

@@ -231,6 +231,7 @@ jobs:
               - tests/support/doubles_ssh.py
               - tests/support/doubles_tui.py
               - tests/support/held.py
+              - tests/support/kept_lock.py
             integration-reach:
               - *blackbox
               - packages/hmz-cli/src/hmz/cli/**

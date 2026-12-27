@@ -165,6 +165,11 @@ impl Talk {
         self.opening.watch.said(&self.me(), said);
     }
 
+    /// Tells a line its CLI wrote to its standard error, with no credential in it any more.
+    pub fn wrote(&self, line: &str) {
+        self.opening.watch.wrote(&self.me(), line);
+    }
+
     pub fn tells(&self, kind: &str, text: impl Into<String>) {
         self.says(&Said {
             kind: kind.into(),

@@ -6,7 +6,8 @@
 A task is what to do: `return`, `raise`, `fail`, `print`, which writes to its standard error
 too, or `wait` until it is given up, once `waiting` is there; `catch` waits so too, and returns
 as it is given up. Its agent `worker` is told `echo <task>` first: its answer is the value.
-At `works` it is told `wait` instead, which leaves its turn open. At `dies` its process ends with
+At `works` it is told `wait` instead, which leaves its turn open, and at `do ...` that itself,
+whose answer it returns. At `dies` its process ends with
 status 3 once that is over. It fails with what its agent cannot be opened or asked for.
 
 Every call it takes is kept in `heard.jsonl`, and each time it starts its pid in `workers`.
@@ -51,6 +52,13 @@ def answered(method: str, params: dict) -> dict:
     return {
         "error": {"code": -32601, "message": method, "data": {"kind": "MethodNotFound"}}
     }
+
+
+def said_of(task: str) -> str:
+    """What the agent is told of a task."""
+    if task == "works":
+        return "wait"
+    return task if task.startswith("do ") else f"echo {task}"
 
 
 def keeps(name: str, pid: int) -> None:
@@ -151,7 +159,7 @@ def main() -> None:
         turn = {
             "agent": agent,
             "session": session,
-            "prompt": "wait" if run["task"] == "works" else f"echo {run['task']}",
+            "prompt": said_of(run["task"]),
             "default_env": call["default_env"]["env"],
         }
         if (HERE / "efforts").exists():
@@ -188,10 +196,10 @@ def main() -> None:
             begun["default_env"] = call["default_env"]["env"]
             called = asks("call.begin", {**begun, "digest": "other"})
             asks("call.end", {"call": called["call"], "ok": True})
-        returns = run["task"] in ("return", "print")
+        returns = run["task"] in ("return", "print") or run["task"].startswith("do ")
         asks("call.end", {"call": call["call"], "ok": returns})
         match run["task"]:
-            case "return" | "print":
+            case _ if returns:
                 return {"result": {"value": said}}
             case "raise":
                 kind, code, why = "Raised", -32603, "no such thing"

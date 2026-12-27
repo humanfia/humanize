@@ -6,6 +6,7 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
+use std::ops::Range;
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -28,7 +29,7 @@ pub const STRUCK: [&str; 4] = [
 ];
 
 /// The fewest characters of a value worth striking: a variable set to `true` is a word.
-const ENOUGH: usize = 8;
+pub(super) const ENOUGH: usize = 8;
 
 /// How deep in JSON written into JSON a value is looked for.
 const DEEP: usize = 3;
@@ -188,7 +189,7 @@ fn accounts(kept: &Path) -> Vec<String> {
 }
 
 /// Every way a value is written: as it is, and in JSON, that in JSON again, and so on.
-fn spellings(value: &str) -> BTreeSet<String> {
+pub(super) fn spellings(value: &str) -> BTreeSet<String> {
     let mut all = BTreeSet::from([value.to_owned()]);
     let mut last = all.clone();
     for _ in 0..DEEP {
@@ -230,29 +231,58 @@ pub fn plain(said: &str) -> String {
     shapes.set.replace_all(&said, instead).into_owned()
 }
 
-/// The values JSON names as credentials struck, each to the quote that closes it.
+/// Where in a text, as it is, something shaped as a credential stands: in no order, and one may
+/// run into another.
+pub(super) fn shaped(said: &str) -> Vec<Range<usize>> {
+    let shapes = shapes();
+    let mut found = names(&shapes.named, said);
+    for shape in shapes.first.iter().chain([&shapes.set]) {
+        found.extend(shape.captures_iter(said).filter_map(|one| {
+            let whole = one.get(0)?;
+            let begins = one.name("kept").map_or(whole.start(), |kept| kept.end());
+            let ends = one.name("after").map_or(whole.end(), |after| after.start());
+            Some(begins..ends)
+        }));
+    }
+    found
+}
+
+/// The values JSON names as credentials struck.
 fn named(shape: &Regex, said: &str) -> String {
-    const LEAST: usize = 4;
+    cut(said, names(shape, said))
+}
+
+/// A text with [`REDACTED`] in place of each span, which are in order and apart.
+pub(super) fn cut(said: &str, spans: impl IntoIterator<Item = Range<usize>>) -> String {
     let mut held = String::with_capacity(said.len());
+    let mut done = 0;
+    for span in spans {
+        held.push_str(&said[done..span.start]);
+        held.push_str(REDACTED);
+        done = span.end;
+    }
+    held.push_str(&said[done..]);
+    held
+}
+
+/// Where the values JSON names as credentials stand, each to the quote that closes it.
+fn names(shape: &Regex, said: &str) -> Vec<Range<usize>> {
+    const LEAST: usize = 4;
+    let mut held = Vec::new();
     let mut done = 0;
     while let Some(found) = shape.captures_at(said, done) {
         let begins = found.get(0).map_or(said.len(), |one| one.end());
-        held.push_str(&said[done..begins]);
         done = begins;
         let deep = found["value"].len();
         if found["name"].len() != deep {
             continue;
         }
         let ends = begins + closes(&said[begins..], deep);
-        let value = &said[begins..ends];
-        if value.chars().take(LEAST).count() == LEAST {
-            held.push_str(REDACTED);
-        } else {
-            held.push_str(value);
+        if said[begins..ends].chars().take(LEAST).count() == LEAST {
+            held.push(begins..ends);
         }
         done = ends;
     }
-    held.push_str(&said[done..]);
     held
 }
 

@@ -84,7 +84,7 @@ Redirect stdout and stderr to separate the answer from the logs in both commands
 
 ![Diagram: hmz run writes answers or JSON events to stdout, progress and errors to stderr, and ends with an exit status](/diagrams/user-command-line-1.svg)
 
-**stdout** receives each turn's answer and any flow output. **stderr** receives progress: active agents, tool calls, notices, errors, and each turn's tokens and time.
+**stdout** receives each turn's answer, any flow output, and each line a coding agent's CLI writes to its own standard error, such as a warning. Credentials in such a line read `[redacted]`. **stderr** receives progress: active agents, tool calls, notices, errors, and each turn's tokens and time.
 
 ```sh
 hmz run -f goal -a worker=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout" > answer.txt 2> run.log
@@ -96,7 +96,7 @@ When both streams go to the same terminal, Humanize prints the answer once, inli
 
 ## Read the events as JSON
 
-Pass `--json` to `hmz run` to stream one JSON object per event to stdout. Any flow output goes to stderr instead.
+Pass `--json` to `hmz run` to stream one JSON object per event to stdout. Flow output and what a coding agent's CLI writes to its standard error go to stderr instead.
 
 ```sh
 hmz run -f goal -a worker=claude/claude-haiku-4-5 -p budget.output_tokens=20000 --json "Add a discount code to checkout" > events.ndjson

@@ -654,6 +654,9 @@ impl Watch for Heard {
         }
         self.hears(&said.kind, &said.text);
     }
+    fn wrote(&self, _session: &Arc<dyn AgentSession>, line: &str) {
+        self.hears("wrote", line);
+    }
     fn closed(&self, session: &Arc<dyn AgentSession>) {
         self.hears("closed", &session.id().unwrap_or_default());
     }

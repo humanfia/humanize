@@ -48,6 +48,7 @@ __all__ = [
     "at",
     "changes",
     "from_yaml",
+    "locked",
     "machines_in",
     "migrate_machines",
     "number",
@@ -307,7 +308,7 @@ def changes(change: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
     from tomlkit.exceptions import TOMLKitError
 
     at = where()
-    with _locked(at):
+    with locked(at):
         kept = tomlkit.document()
         try:
             kept = tomlkit.parse(at.read_text(encoding="utf-8"))
@@ -489,7 +490,7 @@ def _same(was: object, value: object) -> bool:
 
 
 @contextlib.contextmanager
-def _locked(at: Path) -> Generator[None]:
+def locked(at: Path) -> Generator[None]:
     """Holds the lock every writer of the file takes, for as long as the block runs.
 
     Where it cannot be had the block runs anyway, which is a write that might meet another

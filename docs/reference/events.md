@@ -100,7 +100,7 @@ Every history record has `seq`, an integer that increases by one with each recor
 | `unheld` | `agent`, `texts`. |
 | `dropped` | `given`, `queued`, `because`: `stopped` or `ended`. |
 | `shell` | `key`, `command`, `out`, `err`, `status`: a `!` command a chat ran. |
-| `printed` | `text`: one line printed in the host process. |
+| `printed` | `text`: one line that the flow printed, or that a coding agent's CLI wrote to its standard error. Credentials in the latter read `[redacted]`. |
 | `notice` | `text`. |
 | `stopping` | `by`, `client`. |
 | `ended` | `how` (`done`, `stopped`, `budget`, `refused`, `failed` or `crashed`), `why`, `error` and `fields` (see below), `mono`, `result` (what the flow returned for `done`, otherwise `null`). |

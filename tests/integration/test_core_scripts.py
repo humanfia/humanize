@@ -506,6 +506,16 @@ def programs(
     return _Shell(script, set() if functions is None else functions, runs).reads()
 
 
+def _is_only_tested(path: Path) -> bool:
+    """Whether a Rust file is a module that `#[cfg(test)]` alone has, as the file above it says."""
+    beside = (path.parent / name for name in ("mod.rs", "lib.rs", "main.rs"))
+    above = [path.parent.with_suffix(".rs"), *beside]
+    said = rf"#\[cfg\(test\)\]\s*mod {re.escape(path.stem)};"
+    return path.suffix == ".rs" and any(
+        re.search(said, one.read_text("utf-8")) for one in above if one.is_file()
+    )
+
+
 def _started(unit: Unit) -> dict[str, set[str]]:
     """Every program the scripts of a unit may start, each with where it is written."""
     literals = [
@@ -514,6 +524,7 @@ def _started(unit: Unit) -> dict[str, set[str]]:
         if not re.search(
             r"\btests?\b|_tests\b|testing", f"{path.parent.name}/{path.name}"
         )
+        and not _is_only_tested(path)
         and _starts_a_shell(path)
         for one in _literals(path)
         if one.within not in unit.anothers
