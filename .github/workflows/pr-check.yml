@@ -197,6 +197,7 @@ jobs:
               - tests/support/records.py
               - tests/support/standing.py
               - tests/support/coganchor/**
+              - tests/support/litellm_calls.py
               - tests/support/loopback.py
               - tests/support/daemon/**
               - tests/support/doubles_agents.py

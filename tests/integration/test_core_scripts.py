@@ -426,6 +426,9 @@ UNITS = {
             "$@": "",
             # What `each_of` is told to run, which is read where it is told.
             "$1": "",
+            # A function that a script is handed in a variable, and what that has it define.
+            "$is_home": "",
+            "is_home": "",
             "$making/venv/bin/python": "python3",
             # The name of a directory by itself.
             "$root/{beside}": "",

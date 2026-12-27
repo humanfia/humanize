@@ -152,9 +152,21 @@ task_pkg_sdk_javascript() {
 }
 
 task_pkg_connector() {
-  trap restore_musl_debug_bins EXIT
+  _CONNECTOR_ORIG_USERNS="$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || true)"
+
+  restore_connector_env() {
+    trap - EXIT
+    if [[ -n "${_CONNECTOR_ORIG_USERNS:-}" ]]; then
+      sudo sysctl -w "kernel.apparmor_restrict_unprivileged_userns=$_CONNECTOR_ORIG_USERNS" >/dev/null 2>&1 || true
+    fi
+    restore_musl_debug_bins
+  }
+  trap restore_connector_env EXIT
+
   cargo fmt --check -p hmz-connector
   cargo clippy --locked -p hmz-connector --all-targets -- -D warnings
+  # Its tests give it a machine with users of its own, in a user namespace.
+  ensure_linux_userns_open
   cargo test --locked -p hmz-connector
 }
 
