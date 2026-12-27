@@ -19,7 +19,7 @@ use proptest::prelude::*;
 use crate::common::partial::Partial;
 use crate::common::pythons::script;
 use crate::controller::{Double, Over};
-use crate::home::{Home, rewound, soon};
+use crate::home::{Home, rewound};
 
 mod spared;
 mod told;
