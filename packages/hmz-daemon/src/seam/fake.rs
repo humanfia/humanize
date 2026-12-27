@@ -793,6 +793,10 @@ impl Clock for FakeClock {
             self.passes(lasting);
             return tokio::task::yield_now().await;
         }
+        if lasting.is_zero() {
+            // As a real one, which is over at its next tick and never at once.
+            return tokio::task::yield_now().await;
+        }
         let until = self.passed() + lasting;
         let _waits = Waits::on(self, (lasting, until));
         loop {

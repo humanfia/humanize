@@ -126,9 +126,11 @@ impl Flowing {
         self.forced.cancelled().await;
         let clock = &self.epic.parts.clock;
         let until = *self.forced_at.get().expect("set before it is forced") + UNWINDING;
-        clock
-            .sleep(until.saturating_duration_since(clock.now()))
-            .await;
+        let left = until.saturating_duration_since(clock.now());
+        // Even a wait for nothing is not over at once, and whoever asks would go on meanwhile.
+        if !left.is_zero() {
+            clock.sleep(left).await;
+        }
     }
 
     /// Lets go of what its calls made. Its worker, which hooks and tools of its flow are asked
