@@ -170,8 +170,8 @@ class _Shell:
     def _runs(self, words: list[str]) -> None:
         """What one command is, and what it starts where it starts another."""
         while words and (kept := re.match(r"\w+=", words[0])):
-            # Functions kept in a variable, to be put before another script.
-            if re.search(r"\w\(\) *\{", words[0]):
+            # Functions kept in a variable, or a loop, to be put before another script.
+            if re.search(r"\w\(\) *\{|=\s*for \w+ (?:in|do)\b", words[0]):
                 self._scripts([words[0][kept.end() :]])
             words = words[1:]
         name, *rest = words or [":"]
@@ -436,8 +436,11 @@ UNITS = {
             "{frame}": "",
             "{script}": "",
             "{program}": "env",
-            # Functions put before a script, which are read where they are kept.
+            # What is put before a script, or is one, and is read where it is kept.
+            "$entries": "",
+            "$is_free": "",
             "$is_home": "",
+            "$is_home$is_free": "",
             # The name of a directory by itself.
             "$root/{beside}": "",
         },
@@ -638,6 +641,7 @@ def test_every_file_of_the_drivers_that_starts_a_shell_is_of_a_unit() -> None:
             "sh -c 'a; b' c; /bin/sh -lc \"exec d 'e'\"",
             {"sh", "/bin/sh", "a", "b", "d"},
         ),
+        ("x='\n  for one do\n    a; done'; y='b() { c; }'; d", {"a", "c", "d"}),
         ("eval \"a \\$x\"; trap 'b; c' 0; trap - 0", {"a", "b", "c"}),
         ("printf %s \"exec sh -c 'a'\" >b", {"sh", "a"}),
         ('exec "${SHELL:-/bin/sh}" -ilc a; "$x" b', {"${SHELL:-/bin/sh}", "a", "$x"}),

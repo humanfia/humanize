@@ -34,8 +34,9 @@ pub(super) fn held(
         .collect();
     // Nothing in the machine directory is granted but the worker's own: a grant opens what is kept
     // out above it, and one of a directory the worker is started in comes with a write around it.
-    // Kept private, it is held apart as every store of Humanize's is, with the way to it: as it
-    // resolves, and by the name it was given where the worker is to go by that.
+    // Kept private, it is held apart as every store of Humanize's is, with the way to it: by the
+    // name it was given where the worker is to go by that, which is no way in from outside to a
+    // store of that name alone.
     let apart = |mut fence: Fence| {
         let within = realpath(&machine.to_string_lossy());
         let granted = |one: &String| {
@@ -45,10 +46,11 @@ pub(super) fn held(
         fence.read.retain(granted);
         fence.write.retain(granted);
         fence.keep.retain(granted);
-        fence.private.push(within);
-        if !named.is_empty() {
-            (fence.private).push(machine.to_string_lossy().into_owned());
-        }
+        fence.private.push(if named.is_empty() {
+            within
+        } else {
+            machine.to_string_lossy().into_owned()
+        });
         fence
     };
     let others: Vec<&str> = (said.keys().map(String::as_str))
@@ -118,8 +120,12 @@ mod tests {
             assert!(held.write.contains(&own.to_owned()));
             assert_eq!(held.read.contains(&text(&machine.join("tmp/one"))), linked);
             assert!(!held.read.contains(&text(&machine)), "{:?}", held.read);
-            assert!(held.private.contains(&text(&root.join("long/hmz"))));
-            assert_eq!(held.private.contains(&text(&machine)), linked);
+            let kept = if linked {
+                machine.clone()
+            } else {
+                root.join("long/hmz")
+            };
+            assert_eq!(held.private, [text(&kept)]);
         }
     }
 }

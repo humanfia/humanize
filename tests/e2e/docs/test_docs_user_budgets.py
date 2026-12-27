@@ -157,7 +157,7 @@ def test_the_meters_of_an_epic_going_in_the_app(world: World) -> None:
     )
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         expect(page.get_by_role("meter").first).to_be_visible()
         expect(page.get_by_text("of $20.00")).to_be_visible()
         expect(page.get_by_text("of $20.00")).not_to_contain_text(

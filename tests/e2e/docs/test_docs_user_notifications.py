@@ -107,7 +107,7 @@ def test_a_chat_answered_elsewhere_is_unread_until_opened(world: World) -> None:
         box.fill(_TASK)
         box.press("Enter")
         page.wait_for_url(re.compile(r".*#/chats/[^/?]+$"))
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         # Left while its turn is open: what it answers is heard on another view.
         go(page, "/new/chat")
         _ready(page)

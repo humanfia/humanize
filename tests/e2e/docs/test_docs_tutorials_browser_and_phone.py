@@ -124,7 +124,7 @@ def test_a_chat_is_started_in_the_browser(world: World) -> None:
         box.press("Enter")
         page.wait_for_url(re.compile(r".*#/chats/[^/?]+$"))
         expect(page.get_by_role("log")).to_contain_text(_TASK)
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         # The sidebar lists the chat a moment after it is started.
         sidebar = page.locator("[data-hmz=sidebar]")
         expect(sidebar).to_contain_text(_TASK)
@@ -210,7 +210,7 @@ def test_a_chat_answered_elsewhere_is_marked_unread(world: World) -> None:
         box.fill(_TASK)
         box.press("Enter")
         page.wait_for_url(re.compile(r".*#/chats/[^/?]+$"))
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         # Left while its turn is open: what it answers is heard on another view.
         chat = page.url.rsplit("/", 1)[-1]
         go(page, "/new/chat")

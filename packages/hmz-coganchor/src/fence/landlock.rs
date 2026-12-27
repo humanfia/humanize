@@ -516,8 +516,8 @@ pub struct Ruleset {
     /// Where the fence's pseudo-terminals are a `devpts` of its own ([`Terminals::Own`]): what
     /// mounts it, the one more path written.
     pub devpts: Option<Devpts>,
-    /// Where the machine directory is hidden from it: the namespace that is done in, which its
-    /// `devpts` is then mounted in too, and what lies over it.
+    /// Where the machine directory and those of ssh masters are hidden from it: the namespace that
+    /// is done in, which its `devpts` is then mounted in too, and what lies over them.
     pub hidden: Option<(Namespace, Hidden)>,
 }
 

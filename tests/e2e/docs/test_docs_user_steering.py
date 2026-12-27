@@ -182,7 +182,7 @@ def test_a_line_is_said_in_the_app(world: World, tmp_path: Path) -> None:
     name = _epic(world)
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         graph = page.locator("[data-hmz=graph]")
         expect(graph.get_by_text(re.compile(r"^working"))).to_have_count(1)
         expect(graph.get_by_text("not started")).to_have_count(0)
