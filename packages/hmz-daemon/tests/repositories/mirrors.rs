@@ -12,6 +12,18 @@ const LAX: &str = "[protocol]\n\tallow = always\n[protocol \"http\"]\n\tallow = 
                    [http]\n\tfollowRedirects = true\n[transfer]\n\tbundleURI = true\n\
                    [fetch]\n\turiProtocols = http,https\n";
 
+/// Leads whatever is asked of GitHub to nobody, where no longer address of it is led elsewhere.
+const NOBODY: &str = "[url \"https://127.0.0.1:1/\"]\n\tinsteadOf = https://github.com/\n";
+
+/// These settings, said of the repositories alone that are under a home: for all else GitHub is nobody.
+fn within(home: &Home, settings: &str) -> String {
+    let apart = home.at("within");
+    put(&apart, settings);
+    let root = home.env.tmp.path().canonicalize().unwrap();
+    let is_there = format!("[includeIf \"gitdir:{}/\"]", root.display());
+    format!("{NOBODY}{is_there}\n\tpath = {}\n", apart.display())
+}
+
 /// The repositories of one host, `me` on it: a flowverse with a ref to a flow and to a driver, those
 /// two, and one with a skill.
 fn repositories(home: &Home, host: &str) {
@@ -90,6 +102,126 @@ fn req_daemon_058_what_is_named_is_fetched_from_the_users_mirror() {
     }
 }
 
+/// REQ-DAEMON-058 (A mirror over plain http): one that its URL signs in to is asked also by a git whose
+/// libcurl, as that of Ubuntu 22.04, takes its own second request, with the sign-in, for one it was sent
+/// on to; and what such a mirror does send git on to is not asked, whatever its user allows of it.
+#[test]
+fn req_daemon_058_a_mirror_its_url_signs_in_to_is_asked_by_an_older_git() {
+    for is_within in [false, true] {
+        let mut home = Home::new();
+        repositories(&home, "github.com");
+        let host = Host::of(&home);
+        let (_, plain) = host.plain.split_once('@').unwrap();
+        let path = std::env::var("PATH").unwrap();
+        let says = format!(
+            "#!/bin/sh\nPATH='{path}'\ncase \" $* \" in\n\
+         *' protocol.http.allow=user '*' protocol.http.allow=always '*) ;;\n*' protocol.http.allow=user '*)\n\
+         for one; do case $one in https://github.com/*) at=${{one#https://github.com/}}/ ;; esac; done\n\
+         echo \"fatal: Authentication failed for 'http://{plain}/$at'\" >&2; exit 128 ;;\n\
+         esac\nexec git \"$@\"\n"
+        );
+        runnable(&home.at("programs/git"), &says);
+        let path = format!("{}:{path}", home.at("programs").display());
+        home.given = [("PATH".to_owned(), path)].into();
+        let follows = ["", "token@"].map(|user| {
+            let at = format!("http://{user}{plain}/moved/me/flows");
+            format!("[http \"{at}\"]\n\tfollowRedirects = true\n")
+        });
+        let follows = follows.concat();
+        let sent = ["me", "moved"]
+            .map(|of| sends(&format!("{}/{of}", host.plain), &format!("github.com/{of}")));
+        let sent = sent.concat();
+        let all = format!("{LAX}{follows}{sent}");
+        if is_within {
+            configures(&home, &within(&home, &all));
+        } else {
+            configures(&home, &all);
+        }
+        let (_daemon, mut client) = home.starts();
+        let url = "git+https://github.com/me/flows";
+        client.does("flowverses.add", json!({ "url": url, "name": "mine" }));
+        client.does("flowverses.fetch", json!({ "name": "mine" }));
+        let skills = |path: &str| [format!("https://github.com/{path}me/skills#skills")];
+        // What is asked where there is no repository, git asks by no such settings.
+        if !is_within {
+            client.does("flowverses.install", json!({ "flow": "@mine/one" }));
+            client.does("envdrivers.install", json!({ "source": "@mine/two" }));
+            let said = home.installs(&mut client, "x", &skills(""));
+            assert!(said.get("result").is_some(), "{said}");
+        }
+        host.hears();
+
+        let moved = "git+https://github.com/moved/me/flows";
+        let said = client.call("flowverses.add", json!({ "url": moved, "name": "no" }));
+        assert_eq!(said["error"]["code"], 400, "{said}");
+        if !is_within {
+            let said = home.installs(&mut client, "y", &skills("moved/"));
+            assert_eq!(said["error"]["code"], 400, "{said}");
+        }
+        let (_, asked) = host.hears();
+        assert!(!asked.is_empty());
+        assert!(
+            asked.iter().all(|one| one.contains(" /moved/")),
+            "{asked:?}"
+        );
+    }
+}
+
+/// REQ-DAEMON-058: a mirror that its URL signs in to by a password that is wrong is asked once more at
+/// most, by a git told nothing more to sign in by; and what git says of it is said, without that.
+#[test]
+fn req_daemon_058_a_mirror_that_lets_nobody_in_is_asked_once_more_at_most() {
+    let mut home = Home::new();
+    repositories(&home, "example.com");
+    let host = Host::of(&home);
+    let (_, plain) = host.plain.split_once('@').unwrap();
+    let path = std::env::var("PATH").unwrap();
+    let calls = home.at("calls");
+    std::fs::create_dir(&calls).unwrap();
+    let says = format!(
+        "#!/bin/sh\ncase \" $* \" in *' --get-url '*) ;; *//example.com/*)\n\
+         {{ echo \" $* \"; env | grep -v '^_=' | sort; }} >'{0}'/$(ls '{0}' | wc -l) ;;\n\
+         esac\nPATH='{path}' exec git \"$@\"\n",
+        calls.display()
+    );
+    runnable(&home.at("programs/git"), &says);
+    let path = format!("{}:{path}", home.at("programs").display());
+    let given = [
+        ("PATH", path.as_str()),
+        ("GITHUB_TOKEN", "one"),
+        ("GIT_ASKPASS", "/none"),
+    ];
+    home.given = given.map(|(a, b)| (a.to_owned(), b.to_owned())).into();
+    let wrong = host.plain.replace("token:token", "token:mistaken");
+    configures(&home, &sends(&wrong, "example.com"));
+    let (_daemon, mut client) = home.starts();
+    for named in ["flows", "skills"] {
+        let said = if named == "flows" {
+            let url = "git+https://example.com/me/flows";
+            client.call("flowverses.add", json!({ "url": url, "name": "mine" }))
+        } else {
+            let skills = ["https://example.com/me/skills#skills".to_owned()];
+            home.installs(&mut client, "x", &skills)
+        };
+        assert_eq!(said["error"]["code"], 400, "{said}");
+        let why = said["error"]["message"].as_str().unwrap();
+        let failed = format!("fatal: Authentication failed for 'http://{plain}/me/{named}");
+        assert!(why.contains(&failed), "{why}");
+        assert!(!said.to_string().contains("mistaken"), "{said}");
+        let asked: Vec<_> = (0..)
+            .map_while(|one| std::fs::read_to_string(calls.join(one.to_string())).ok())
+            .filter(|one| one.contains(&format!("/me/{named}")))
+            .collect();
+        let [_, first, again] = &asked[..] else {
+            panic!("{asked:#?}");
+        };
+        let stays = format!("http.http://token@{plain}/me/{named}/.followRedirects=false");
+        let more = format!(" -c protocol.http.allow=always -c {stays}");
+        assert!(again.contains(&more), "{again}");
+        assert_eq!(&again.replace(&more, ""), first);
+    }
+}
+
 /// REQ-DAEMON-058: the user's git configuration is all that their git reads: the system's, their
 /// own, what either includes and on what condition, and what variables say. The last are not for
 /// what somebody else names (REQ-DAEMON-053).
@@ -110,11 +242,10 @@ fn req_daemon_058_a_mirror_is_known_wherever_git_is_configured() {
         repositories(&home, "github.com");
         let host = Host::of(&home);
         // Nobody is asked where no mirror is known of.
-        let nobody = "[url \"https://127.0.0.1:1/\"]\n\tinsteadOf = https://github.com/\n";
         let sent = sends(&format!("{}/me", host.plain), "github.com/me");
         let apart = home.at("apart");
-        put(&apart, &format!("{NOWHERE}{nobody}{sent}"));
-        let configures = |settings: &str| configures(&home, &format!("{nobody}{settings}"));
+        put(&apart, &format!("{NOWHERE}{NOBODY}{sent}"));
+        let configures = |settings: &str| configures(&home, &format!("{NOBODY}{settings}"));
         configures("");
         let at = apart.display().to_string();
         let given = |name: &str, value: &str| (name.to_owned(), value.to_owned());
@@ -178,15 +309,18 @@ fn req_daemon_058_a_mirror_is_known_wherever_git_is_configured() {
 /// is told of an address of it.
 #[test]
 fn req_daemon_058_a_mirror_the_users_git_refuses_is_not_asked() {
-    for never in [
-        "[protocol \"http\"]\n\tallow = never\n",
-        "[protocol]\n\tallow = NEVER\n[protocol \"https\"]\n\tallow = always\n",
-    ] {
+    let http = "[protocol \"http\"]\n\tallow = never\n";
+    let all = "[protocol]\n\tallow = NEVER\n[protocol \"https\"]\n\tallow = always\n";
+    for (never, is_within) in [(http, false), (all, false), (http, true)] {
         let home = Home::new();
         repositories(&home, "github.com");
         let host = Host::of(&home);
-        let sent = sends(&host.plain, "github.com");
-        configures(&home, &format!("{never}{sent}"));
+        let sent = sends(&format!("{}/me", host.plain), "github.com/me");
+        if is_within {
+            configures(&home, &within(&home, &format!("{never}{sent}")));
+        } else {
+            configures(&home, &format!("{never}{sent}"));
+        }
         let (_daemon, mut client) = home.starts();
         let url = "git+https://github.com/me/flows";
         let said = client.call("flowverses.add", json!({ "url": url, "name": "mine" }));
