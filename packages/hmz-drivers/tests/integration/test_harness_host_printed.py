@@ -61,17 +61,19 @@ def owner(work: Path) -> Iterator[Owner]:
         yield one
 
 
-def writes(*pieces: bytes, to: int = 2) -> None:
-    """Has the CLI that runs write these to its standard error, one after the other."""
+def running() -> int:
+    """The pid of the one CLI that runs, in no turn: one in a turn may be starting another."""
     at = shutil.which("claude")
-    # Under an account it is no descendant of its driver. One it is just starting is it too, until
-    # that is another program.
-    all_ = {
-        one.pid: one.info["ppid"]
-        for one in psutil.process_iter(["cmdline", "ppid"])
+    (cli,) = [
+        one.pid
+        for one in psutil.process_iter(["cmdline"])
         if at in (one.info["cmdline"] or ())[:2]
-    }
-    (cli,) = [pid for pid, parent in all_.items() if parent not in all_]
+    ]
+    return cli
+
+
+def writes(cli: int, *pieces: bytes, to: int = 2) -> None:
+    """Has a CLI write these to its standard error, one after the other."""
     with Path(f"/proc/{cli}/fd/{to}").open("wb", buffering=0) as at:
         for one in pieces:
             left = memoryview(one)
@@ -86,17 +88,21 @@ class Cli:
         self.owner, self.id = owner, id_
         self._talk = Talk(owner, work, id_, agent=claude(**over))
         self._work = work
+        self._pid = 0
 
     def begins(self) -> Any:
         """Begins a turn, which goes on until it is let go of."""
         n = self._talk.n + 1
         gate = self._work / f"goes-{self.id}-{n}"
         comes = self._work / f"came-{self.id}-{n}"
-        waits = f"touch {comes}; until test -e {gate}; do sleep 0.02; done"
+        # Its shell knows it by pid, and says so whole.
+        says = f"echo $PPID > {comes}.part; mv {comes}.part {comes}"
+        waits = f"{says}; until test -e {gate}; do sleep 0.02; done"
         going = self._talk.start(
             prompt=f"run: {json.dumps([['/bin/sh', '-c', waits]])}"
         )
         self.owner.waits(comes.exists)
+        self._pid = int(comes.read_text())
         return going
 
     def runs(self, script: str) -> None:
@@ -115,8 +121,8 @@ class Cli:
         going.result()
 
     def writes(self, *pieces: bytes, to: int = 2) -> None:
-        """Has its CLI write these, one after the other."""
-        writes(*pieces, to=to)
+        """Has its CLI, that of its last turn, write these, one after the other."""
+        writes(self._pid, *pieces, to=to)
 
     def logged(self, last: bytes) -> None:
         """Waits until the driver has read a line, which it logs once it has."""
@@ -253,7 +259,7 @@ def test_what_a_cli_started_for_no_session_writes_is_not_told(
     (beside / "models-held").touch()
     listing = owner.start("models.list", account=None)
     owner.waits((beside / "models-asked").exists)
-    writes(b"of no session\n")
+    writes(running(), b"of no session\n")
     (beside / "models-held").unlink()
     assert listing.result()["models"]
     Cli(owner, work).turn(b"of one\n")
