@@ -1635,6 +1635,16 @@ def _terminal(svg: str, dark: bool, *, planes: bool = False) -> _Sheet:
     found = re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', svg)
     assert found, "not a terminal as Rich draws one"
     width, height = (math.ceil(float(one)) for one in found.groups())
+    # A browser stands a line of text on a whole pixel, and a path wherever it is said to be:
+    # lines a fraction of a pixel apart, as Rich's are, would each be drawn off the text they
+    # are by another fraction. So each line stands on a whole pixel, and the window is its
+    # sheet's size exactly, neither stretched to it nor centered in it.
+    svg = svg.replace(found[0], f'viewBox="0 0 {width} {height}"', 1)
+    svg = re.sub(
+        r'(<text [^>]*?\by=")([\d.]+)',
+        lambda line: f"{line[1]}{round(float(line[2]))}",
+        svg,
+    )
     content = (
         '<!doctype html><meta charset="utf-8"><style>html,body{margin:0;'
         f"background:transparent}}svg{{display:block;width:{width}px;height:{height}px;"
