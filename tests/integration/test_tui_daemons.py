@@ -772,9 +772,8 @@ async def test_the_first_daemon_kept_leaves_the_settings_and_their_lock(
         await on(pilot, Adjusts)
         for one in config().glob("*settings.toml*"):
             one.unlink()
-        before = (
-            {one.name for one in config().iterdir()} if config().exists() else set()
-        )
+        config().mkdir(parents=True, exist_ok=True)
+        before = {one.name for one in config().iterdir()}
         await _keeps_box(pilot)
         await on(pilot, Adjusts)
         await shows(pilot, "box saved")
