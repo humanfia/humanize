@@ -305,7 +305,13 @@ class Form[T](Drafts[T]):
         return ""
 
     def _fill(self) -> None:
-        """Puts the questions up, a rule between two, and says what is wrong with them."""
+        """Puts the questions up, a rule between two, and says what is wrong with them.
+
+        What was answered may be refused once the form is closed, and there is nothing left
+        to say it on.
+        """
+        if not self._up():
+            return
         listing = self.query_one("#choices", OptionList)
         rows = self._now = self.asked()
         at = min(listing.highlighted or 0, max(len(rows) - 1, 0))
