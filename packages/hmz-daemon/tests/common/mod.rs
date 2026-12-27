@@ -339,9 +339,20 @@ const QUIET: Duration = Duration::from_secs(5);
 /// How long a call may take to be answered on a machine with much else to do.
 const ANSWERED: Duration = Duration::from_secs(60);
 
+/// Sets how long a read waits, at most. A Mac refuses that of a connection whose other end has closed,
+/// where no read waits for anything.
+pub fn limits(stream: &UnixStream, within: Option<Duration>) {
+    if let Err(why) = stream.set_read_timeout(within) {
+        let is_closed = cfg!(target_os = "macos") && why.kind() == ErrorKind::InvalidInput;
+        assert!(is_closed, "{why}");
+    }
+}
+
 pub struct RpcClient {
     pub reader: BufReader<UnixStream>,
     writer: UnixStream,
+    /// How long a call may take to be answered.
+    pub patience: Duration,
     next_id: u64,
     /// Every notification heard, in order, not taken by [`RpcClient::next`] yet.
     told: VecDeque<Value>,
@@ -350,11 +361,12 @@ pub struct RpcClient {
 impl RpcClient {
     pub fn connect(path: &Path) -> Self {
         let stream = UnixStream::connect(path).unwrap();
-        stream.set_read_timeout(Some(QUIET)).unwrap();
+        limits(&stream, Some(QUIET));
         let writer = stream.try_clone().unwrap();
         Self {
             reader: BufReader::new(stream),
             writer,
+            patience: ANSWERED,
             next_id: 1,
             told: VecDeque::new(),
         }
@@ -396,7 +408,7 @@ impl RpcClient {
         let limit = self.waits();
         let mut line = String::new();
         let n = self.reader.read_line(&mut line).unwrap();
-        self.writer.set_read_timeout(limit).unwrap();
+        limits(&self.writer, limit);
         assert!(n > 0, "unexpected EOF from daemon");
         line
     }
@@ -406,7 +418,7 @@ impl RpcClient {
     fn waits(&mut self) -> Option<Duration> {
         let limit = self.writer.read_timeout().unwrap();
         if limit == Some(QUIET) {
-            self.writer.set_read_timeout(Some(ANSWERED)).unwrap();
+            limits(&self.writer, Some(ANSWERED));
         }
         limit
     }
@@ -421,11 +433,11 @@ impl RpcClient {
             "params": params,
         });
         self.send_raw(&req.to_string());
-        self.writer.set_read_timeout(Some(ANSWERED)).unwrap();
+        limits(&self.writer, Some(self.patience));
         loop {
             let msg = self.read_json();
             if msg.get("id").and_then(Value::as_u64) == Some(id) {
-                self.writer.set_read_timeout(Some(QUIET)).unwrap();
+                limits(&self.writer, Some(QUIET));
                 contract::answered(method, &msg);
                 return msg;
             }
@@ -441,7 +453,7 @@ impl RpcClient {
     pub fn next(&mut self) -> Option<Value> {
         let limit = self.waits();
         let said = self.next_soon();
-        self.writer.set_read_timeout(limit).unwrap();
+        limits(&self.writer, limit);
         said
     }
 

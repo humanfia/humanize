@@ -621,6 +621,9 @@ fn found(program: &str) -> Option<PathBuf> {
         .find(|one| one.is_file())
 }
 
+/// What a script says to have all of a rewind be killed.
+const KILLS: &str = "kill -KILL 0";
+
 /// A repository on a machine whose programs may be others than they are here.
 struct Afar {
     tree: Tree,
@@ -637,7 +640,11 @@ impl Afar {
         let at = home.work();
         *double.state.lock().unwrap() = Some(at.with_file_name("theirs"));
         asks(&at, &["init", "-q", "-b", "main"]);
-        let env = soon(home.envs.open(&home.spec("b"))).await.unwrap();
+        // For long, as the machine may be busy with everything that is tested beside this.
+        let within = std::time::Duration::from_secs(60);
+        let spec = home.spec("b");
+        let opened = tokio::time::timeout(within, home.envs.open(&spec)).await;
+        let env = opened.expect("it is reached").unwrap();
         let tree = Tree { home, at };
         Self { tree, double, env }
     }
@@ -647,8 +654,11 @@ impl Afar {
         let bin = self.tree.at.with_file_name("bin");
         fs::create_dir_all(&bin).unwrap();
         let real = found(program).unwrap();
+        // Who is to be killed is written down first, for `mends`.
+        let group = self.killed();
+        let kills = format!("{{ ps -o pgid= -p $$ >'{}'; {KILLS}; }}", group.display());
         let said = text.replace("$0", real.to_str().unwrap());
-        script(&bin.join(program), &said);
+        script(&bin.join(program), &said.replace(KILLS, &kills));
         let path = std::env::var("PATH").unwrap();
         *self.double.path.lock().unwrap() = Some(format!("{}:{path}", bin.display()));
     }
@@ -668,8 +678,24 @@ impl Afar {
         true
     }
 
-    /// Has every program there be what it is here.
+    fn killed(&self) -> PathBuf {
+        self.tree.at.with_file_name("killed")
+    }
+
+    /// Has every program there be what it is here, once nobody is left whom one there killed. A Mac
+    /// says nothing to one that another of its group is just starting, which goes on and does what
+    /// is told to the next.
     fn mends(&self) {
+        if let Ok(group) = fs::read_to_string(self.killed()) {
+            fs::remove_file(self.killed()).unwrap();
+            let group = Pid::from_raw(group.trim().parse().unwrap());
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            // One that ended and that nobody has reaped yet is still told on Linux, which told all.
+            while cfg!(not(target_os = "linux")) && killpg(group, Signal::SIGKILL).is_ok() {
+                assert!(std::time::Instant::now() < until, "{group} goes on");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
         *self.double.path.lock().unwrap() = None;
     }
 }

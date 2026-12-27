@@ -331,7 +331,12 @@ impl Hand {
             if watch.is_gone() {
                 watch.returns();
             }
-            watch.until("one let go of", |one| one.is_gone() || is_alone(one));
+            // For as long as it is told more: what puts the other behind is still under way.
+            let told = watch.records().count();
+            let goes_on = |one: &Self| one.records().count() > told;
+            watch.until("one let go of", |one| {
+                one.is_gone() || is_alone(one) || goes_on(one)
+            });
         }
         self.shuts(false);
         self.until("its being let go of", Self::is_gone);

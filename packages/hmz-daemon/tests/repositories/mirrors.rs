@@ -245,7 +245,7 @@ fn req_daemon_058_a_mirror_that_lets_nobody_in_is_asked_once_more_at_most() {
     std::fs::create_dir(&calls).unwrap();
     let says = format!(
         "case \" $* \" in *' --get-url '*|*' config '*) ;; *//example.com/*)\n\
-         {{ echo \" $* \"; env | grep -v '^_=' | sort; }} >'{0}'/$(ls '{0}' | wc -l) ;;\n\
+         {{ echo \" $* \"; env | grep -v '^_=' | sort; }} >'{0}'/$(($(ls '{0}' | wc -l))) ;;\n\
          esac\nPATH='{path}' exec git \"$@\"\n",
         calls.display()
     );
