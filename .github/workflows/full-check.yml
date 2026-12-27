@@ -127,7 +127,6 @@ jobs:
                 - hmz-daemon
                 - hmz-daemon/differential
                 - integration/daemon
-                - integration/tui
                 - runtime/linux-landlock
             - id: ubuntu-2
               os: ubuntu-latest
@@ -144,6 +143,7 @@ jobs:
               run_musl_release: false
               tasks:
                 - e2e/machines
+                - integration/tui
                 - runtime/macos-lint
             - id: ubuntu-3
               os: ubuntu-latest
