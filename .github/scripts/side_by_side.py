@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """Runs the tests of cargo packages as `cargo test` does, several of their executables at once.
 
-    side_by_side.py [--jobs N] [--limit SECONDS] [--first NAME]... [--alone NAME]...
-                    [--without NAME]... PACKAGE...
+    side_by_side.py [--jobs N] [--limit SECONDS] [--first NAME]... [--without NAME]...
+                    PACKAGE...
 
 `cargo test` runs one executable after another, however little each asks of the machine. Here each
 is run where cargo runs it, and what it says is printed once it has ended, whole and by itself.
 One that has not ended within the limit is ended with all it started, and has failed: a job whose
 time is over tells the shell of its step alone, and nobody would say which of them hung.
 Those named `--first` are started first, in that order: the longest, for none to be left over at
-the end. Those named `--alone`, which hold a clock or a load to a bound, are run last, one at a
-time. Those named `--without` are not run, for whoever asks for that runs them elsewhere, and are
+the end. Those named `--without` are not run, for whoever asks for that runs them elsewhere, and are
 said at the end. A name is `PACKAGE/TARGET`, as `hmz-daemon/golden`; the library of a package is
 `PACKAGE/lib`, and the documentation tests of all of them are `doc`.
 
@@ -165,13 +164,12 @@ def main() -> int:
     asked.add_argument("--jobs", type=int, default=4)
     asked.add_argument("--limit", type=float, default=900)
     asked.add_argument("--first", action="append", default=[])
-    asked.add_argument("--alone", action="append", default=[])
     asked.add_argument("--without", action="append", default=[])
     asked.add_argument("packages", nargs="+")
     asked = asked.parse_args()
     suites = built(asked.packages)
     names = {one.name for one in suites}
-    named = asked.first + asked.alone + asked.without
+    named = asked.first + asked.without
     if unknown := [one for one in named if one not in names]:
         prints(
             f"there is no {', '.join(unknown)}; there are {', '.join(sorted(names))}"
@@ -179,15 +177,13 @@ def main() -> int:
         return 2
     suites = [one for one in suites if one.name not in asked.without]
     first = {name: at for at, name in enumerate(asked.first)}
-    together = [one for one in suites if one.name not in asked.alone]
-    together.sort(key=lambda one: first.get(one.name, len(first)))
+    suites.sort(key=lambda one: first.get(one.name, len(first)))
     running = Running(asked.limit)
     for one in (signal.SIGTERM, signal.SIGINT):
         signal.signal(one, running.ends)
     began = time.monotonic()
     with concurrent.futures.ThreadPoolExecutor(asked.jobs) as pool:
-        ended = list(pool.map(running.runs, together))
-    ended += [running.runs(one) for one in suites if one.name in asked.alone]
+        ended = list(pool.map(running.runs, suites))
     took = time.monotonic() - began
     prints(f"\n{len(ended)} ran in {took:.1f} s, the longest first:")
     for one in sorted(ended, key=lambda one: -one.seconds)[:15]:

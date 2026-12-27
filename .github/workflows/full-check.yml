@@ -122,7 +122,7 @@ jobs:
               needs_landlock_kernels: true
               run_musl_release: false
               tasks:
-                - hmz-daemon/lint
+                - hmz-daemon/alone
                 - hmz-daemon
                 - hmz-daemon/differential
                 - integration/daemon
