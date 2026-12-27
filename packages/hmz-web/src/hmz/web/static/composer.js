@@ -12,6 +12,7 @@
 
 import { added, addsOf } from './desk.js'
 import { fill, h, icon, iconButton, problem } from './dom.js'
+import { grown } from './grown.js'
 import { t } from './i18n.js'
 import { yields } from './layers.js'
 import { choice, menu } from './shell.js'
@@ -47,10 +48,7 @@ export function composer({ placeholder, label, submit, tools = [], value = '', e
         h('div', { class: 'composer-under', 'data-hmz': 'composer-under' }, left, tray),
       )
     : h('form', { class: 'composer', 'data-hmz': 'composer' }, said, text, h('div', { class: 'composer-bar' }, tray, send))
-  const grow = () => {
-    text.style.height = 'auto'
-    text.style.height = `${Math.min(text.scrollHeight, 320)}px`
-  }
+  const grow = () => grown(text, 320)
   text.addEventListener('input', grow)
   const offered = complete ? completer(text, complete) : null
   if (offered) form.prepend(offered.node)
