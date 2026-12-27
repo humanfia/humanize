@@ -225,6 +225,14 @@ class Owner:
             self.process.wait()
             return -1
 
+    def goes(self) -> None:
+        """Ends its input and reads no more of it, as an owner that ends does."""
+        with contextlib.suppress(OSError):
+            cast("Any", self.process.stdin).close()
+        nowhere = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(nowhere, cast("Any", self.process.stdout).fileno())
+        os.close(nowhere)
+
     # ----------------------------------------------------------------------- calls
 
     def hello(self, **over: Any) -> Any:

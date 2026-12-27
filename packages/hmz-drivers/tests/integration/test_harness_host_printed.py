@@ -6,10 +6,12 @@ comes, and in what pieces.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import random
 import shutil
+import signal
 import sys
 import threading
 from pathlib import Path
@@ -62,13 +64,15 @@ def owner(work: Path) -> Iterator[Owner]:
 def writes(*pieces: bytes, to: int = 2) -> None:
     """Has the CLI that runs write these to its standard error, one after the other."""
     at = shutil.which("claude")
-    # Under an account it is no descendant of its driver.
-    (cli,) = [
-        one
-        for one in psutil.process_iter(["cmdline"])
+    # Under an account it is no descendant of its driver. One it is just starting is it too, until
+    # that is another program.
+    all_ = {
+        one.pid: one.info["ppid"]
+        for one in psutil.process_iter(["cmdline", "ppid"])
         if at in (one.info["cmdline"] or ())[:2]
-    ]
-    with Path(f"/proc/{cli.pid}/fd/{to}").open("wb", buffering=0) as at:
+    }
+    (cli,) = [pid for pid, parent in all_.items() if parent not in all_]
+    with Path(f"/proc/{cli}/fd/{to}").open("wb", buffering=0) as at:
         for one in pieces:
             left = memoryview(one)
             while left:
@@ -94,6 +98,10 @@ class Cli:
         )
         self.owner.waits(comes.exists)
         return going
+
+    def runs(self, script: str) -> None:
+        """One turn, in which its CLI runs a script."""
+        self._talk.turn(prompt=f"run: {json.dumps([['/bin/sh', '-c', script]])}")
 
     def lets_go(self) -> None:
         (self._work / f"goes-{self.id}-{self._talk.n}").touch()
@@ -459,7 +467,8 @@ def test_no_credential_is_told_wherever_it_stands(owner: Owner, work: Path) -> N
     by = random.Random(54)  # noqa: S311 -- the same again each time
     cli = Cli(owner, work, account=account(**VALUES))
     going = cli.begins()
-    written, told = [], []
+    written: list[str] = []
+    told: list[str] = []
     for n in range(400):
         # One in ten is long enough for a credential to stand where the line is cut.
         lead = _noise(by, 0, 60)
@@ -475,7 +484,8 @@ def test_no_credential_is_told_wherever_it_stands(owner: Owner, work: Path) -> N
         cut = f"{struck[:LINE]}... ({more} more characters)" if more > 0 else struck
         told.append(cut)
     whole = "\n".join(written).encode() + b"\n"
-    pieces, at = [], 0
+    pieces: list[bytes] = []
+    at = 0
     while at < len(whole):
         size = by.choice((1, 7, 100, 4096, 8191, 8192, 65536))
         pieces.append(whole[at : at + size])
@@ -565,6 +575,25 @@ def test_a_session_that_closes_has_told_all_its_cli_wrote(
     owner.call("session.close", session_id="s1")
     said = [text for _, text in cli.printed()]
     assert said == ["in it", *map(str, range(500))]
+
+
+def test_an_owner_that_goes_leaves_no_driver_for_its_last_lines(
+    owner: Owner, work: Path
+) -> None:
+    """REQ-HRNDRV-039: with lines that wait, and one the CLI left that may write more."""
+    cli = Cli(owner, work)
+    lasts = "sleep 600 2>/proc/$PPID/fd/2 >/dev/null </dev/null & echo $! > left"
+    cli.runs(lasts)
+    cli.begins()
+    cli.stops_the_owner()
+    cli.writes(b"it waits\n" * 2000)
+    try:
+        owner.goes()
+        assert owner.process.wait(12) == 0
+    finally:
+        left = int((work / "left").read_text())
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(left, signal.SIGKILL)
 
 
 def test_a_line_is_no_event_of_its_turn(owner: Owner, work: Path) -> None:
