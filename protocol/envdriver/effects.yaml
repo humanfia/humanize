@@ -100,6 +100,7 @@ env:
     - HOME  # hmz's built-in apple-container driver: a `~/...` workdir read as this Mac's home; hmz's built-in ssh driver: ~ of an ssh config, as ssh reads it; used by hmz's built-in swarm driver: a `~/...` workdir and TLS directory; used by hmz's built-in docker driver: a ~/ workdir on docker's default here, and a TLS directory; used by hmz's built-in slurm driver: a workdir under ~/, and the state directory without XDG_STATE_HOME
     - PATH  # used by hmz's built-in swarm driver: where `docker` is; used by hmz's built-in docker driver: the same, and the front of it a daemon's ssh shim goes on; used by hmz's built-in slurm driver: where sbatch and squeue are found
     - DOCKER_HOST  # used by hmz's built-in docker and swarm drivers: whether docker's own daemon is on this machine
+    - CUDA_VISIBLE_DEVICES  # hmz's built-in ssh driver, on the ssh host: the GPUs it is left with
   write:
     - GIT_CONFIG_COUNT  # for the git that `uv` starts for a driver's dependencies: one setting, in place of any given so
     - GIT_CONFIG_KEY_0  # core.askPass

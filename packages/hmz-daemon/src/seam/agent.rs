@@ -322,6 +322,10 @@ pub trait AgentSession: Send + Sync {
     /// Stops the turn in flight, if any, which then fails.
     fn interrupt(&self);
 
+    /// Stops the turn in flight, if any, by ending whatever its harness runs for the conversation.
+    /// That can still be kept, or go on in another turn.
+    async fn rests(&self);
+
     /// Ends the session, interrupting a turn in flight. Again, it does nothing.
     async fn close(&self);
 }

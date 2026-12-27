@@ -125,6 +125,9 @@ filesystem:
     - ${AWS_SHARED_CREDENTIALS_FILE}
     - ${AWS_CREDENTIAL_FILE}
     - ${BOTO_CONFIG}
+    - /etc/boto.cfg  # by boto3 under litellm, where BOTO_CONFIG names none: a sign-in that is this machine's
+    - ${HOME}/.boto  # the same, this user's
+    - ${AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE}
     - "{dsh:skills}/**"  # used by hmz's built-in dsh driver: the skills it would load
     - "{codex:package}"  # used by hmz's built-in codex driver: whether its program and what runs beside it are there; never read past that
     - "{prompt:path}"  # used by hmz's built-in codex, opencode and mimo drivers: whether it is there; never read past that
@@ -345,6 +348,11 @@ env:
     - BOTO_CONFIG  # used by hmz's built-in litellm driver, by boto3; under such an account, whether its file holds keys of AWS, for the turn to be refused
     - AWS_CONTAINER_CREDENTIALS_FULL_URI  # used by hmz's built-in litellm driver, by boto3; under an account of an AWS profile that has no sign-in, whether it is set, for the turn to be refused
     - AWS_CONTAINER_CREDENTIALS_RELATIVE_URI  # the same
+    - AWS_CONTAINER_AUTHORIZATION_TOKEN  # used by hmz's built-in litellm driver, by boto3: sent to the container either of those names, and nowhere else
+    - AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE  # the same, of a file
+    - AWS_EC2_METADATA_SERVICE_ENDPOINT  # used by hmz's built-in litellm driver, by boto3; under an account of an AWS profile that has no sign-in, whether it names a server, for the turn to be refused
+    - AWS_EC2_METADATA_DISABLED  # used by hmz's built-in litellm driver, by boto3; under such an account, whether it is `true`, for the turn not to be refused for that server
+    - AWS_ENDPOINT_URL_STS  # used by hmz's built-in litellm driver, by boto3: where the role that an AWS profile names is taken on
     - USE_LITELLM_PROXY  # used by hmz's built-in litellm driver: under an account, whether it is `true`, for the turn to be refused; under none, by litellm
   write:
     - GIT_CONFIG_COUNT  # for the git that `uv` starts for a driver's dependencies: one setting, in place of any given so

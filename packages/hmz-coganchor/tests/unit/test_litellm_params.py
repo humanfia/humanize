@@ -260,6 +260,33 @@ def test_what_boto3_goes_on_to_is_named_where_the_profile_has_no_sign_in(
     assert outranks() == ""
 
 
+@pytest.mark.parametrize(
+    ("environ", "named"),
+    [
+        ({}, True),
+        ({"AWS_EC2_METADATA_DISABLED": "false"}, True),
+        ({"AWS_EC2_METADATA_DISABLED": "true"}, False),
+        ({"AWS_EC2_METADATA_DISABLED": "TRUE"}, False),
+        # An empty one is none: boto3 asks where it always does.
+        ({"AWS_EC2_METADATA_SERVICE_ENDPOINT": ""}, False),
+    ],
+)
+def test_a_server_of_a_machine_s_role_is_named_last_and_where_it_is_asked(
+    environ: dict[str, str], named: bool
+) -> None:
+    server = "AWS_EC2_METADATA_SERVICE_ENDPOINT"
+    container = "AWS_CONTAINER_CREDENTIALS_FULL_URI"
+
+    def outranks(*profile: str, **more: str) -> str:
+        said = {server: "http://127.0.0.1:1/", **environ, **more}
+        account = _account("bedrock")
+        return litellm_params.outranking(account, "bedrock/m", said, profile=profile)
+
+    assert outranks("region") == (server if named else "")
+    assert outranks("region", **{container: "x"}) == container
+    assert outranks("aws_access_key_id") == ""
+
+
 def test_a_token_is_named_for_a_model_called_through_responses() -> None:
     environ = {"AWS_BEARER_TOKEN_BEDROCK": "x", "ANTHROPIC_AWS_API_KEY": "x"}
 

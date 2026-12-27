@@ -26,10 +26,10 @@
   - `fail`, a kind, with its `why` and the `data` it is said with;
   - `die`; and `answer`, with `cut`, `model` and `effort`.
 
-No session is opened while there is a file `held` beside this one, and it says nothing of what it
-is while there is one `dumb`. Once its input has ended it reads a file `lingers` there, adds a line
-to a file `ended` that says how many sessions it still had, and goes on until no `lingers` is there:
-then it prints what it read.
+No session is opened while there is a file `held` beside this one, none is kept while there is one
+`keeping`, and it says nothing of what it is while there is one `dumb`. Once its input has ended it
+reads a file `lingers` there, adds a line to a file `ended` that says how many sessions it still
+had, and goes on until no `lingers` is there: then it prints what it read.
 
 Where its manifest names no mixin that forks, no conversation is forked or carried on in a copy. One
 is regained where it was had, which a line of `had.jsonl` beside this file says of each. While there
@@ -446,6 +446,8 @@ def serve(number: object, method: str, params: dict) -> dict:
                 time.sleep(0.001)
             return described()
         case "session.keep":
+            while Path(__file__).with_name("keeping").exists():
+                time.sleep(0.001)
             return keeps(sessions[params["session_id"]], Path(params["sessions"]))
         case "session.move":
             session, at = sessions[params["session_id"]], params["placement"]["workdir"]

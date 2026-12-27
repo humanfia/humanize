@@ -706,14 +706,18 @@ def _responding(module: _LiteLLM, model: str) -> bool:
 
 
 def _profiled(name: str) -> frozenset[str] | None:
-    """What an AWS profile holds, by name, or None where boto3 finds no such profile."""
+    """What an AWS profile holds that boto3 heeds, by name, or None where it finds none."""
     if not name:
         return None
     try:
         session = importlib.import_module("botocore.session")
-        return frozenset(session.Session(profile=name).get_scoped_config())
+        held = session.Session(profile=name).get_scoped_config()
     except Exception:  # noqa: BLE001 -- a turn under it fails on the same, and says so
         return None
+    if held.get("web_identity_token_file") == "":
+        # boto3 passes over a token's file of no name, and over the role beside it.
+        return frozenset(held) - {"web_identity_token_file", "role_arn"}
+    return frozenset(held)
 
 
 def _boto_keyed() -> bool:

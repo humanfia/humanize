@@ -70,6 +70,11 @@ env:
     - APPDATA
     - LOCALAPPDATA
     - TMPDIR
+    - TEMP  # on an ssh host, where its daemon is looked for
+    - TMP  # the same
+    - XDG_RUNTIME_DIR  # in WSL and on an ssh host, where the daemon there is looked for
+    - HTTPS_PROXY  # the login environment, or `https_proxy`: what uv is downloaded through
+    - ALL_PROXY  # the same, or `all_proxy`, where neither of those is set
   write:
     - WSL_UTF8  # on `wsl.exe` asked whether WSL is there
     - UV_NO_MODIFY_PATH  # on the script installing hmz on an ssh host

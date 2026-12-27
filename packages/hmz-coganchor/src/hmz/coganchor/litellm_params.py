@@ -112,6 +112,11 @@ _BEYOND = (
     "AWS_CONTAINER_CREDENTIALS_FULL_URI",
 )
 
+#: Where boto3 asks for the role of the machine it is on, last of all, if that says anything: it
+#: may be a server anywhere. And what has it ask for none.
+_METADATA = "AWS_EC2_METADATA_SERVICE_ENDPOINT"
+_NO_METADATA = "AWS_EC2_METADATA_DISABLED"
+
 #: What a vendor's key way is called after the vendor, which is the provider litellm names.
 _KEYED = "-key"
 
@@ -198,7 +203,10 @@ def outranking(
         return name
     if provider.way == "bedrock" and profile is not None and _SIGNS.isdisjoint(profile):
         names = tuple(name for name in _BEYOND if name != _BOTO or boto)
-        return next((name for name in names if name in environ), "")
+        if name := next((name for name in names if name in environ), ""):
+            return name
+        if environ.get(_METADATA) and environ.get(_NO_METADATA, "").lower() != "true":
+            return _METADATA
     return ""
 
 

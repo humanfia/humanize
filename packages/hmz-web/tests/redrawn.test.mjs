@@ -31,6 +31,8 @@ globalThis.history = {
 
 /** How many times something else is to be read: each reading says another thing. */
 let round = 0
+/** The newer versions there are of what is installed. */
+let newer = []
 const chat = () => ({ id: 'c1', title: `Chat ${round}`, task: `Chat ${round}`, workspace: '/w', workdir: '/w', state: 'asking', slot: '', asking: ['1:1'], archived: false, began: '2026-01-01T00:00:00Z', agents: [], sessions: [] })
 const served = daemon({
   methods: {
@@ -39,7 +41,8 @@ const served = daemon({
     'hosts.running': () => ({ running: [] }),
     'workspaces.list': () => ({ here: '', workspaces: [{ path: '/w', exists: true }] }),
     'flows.list': () => ({ flows: [{ name: 'tidy', whose: '', about: `Tidies ${round}` }], skipped: [] }),
-    'flowverses.list': () => ({ verses: [], installed: [], updates: [] }),
+    'flowverses.list': () => ({ verses: [{ name: 'official', fixed: true, error: `of ${round}` }], installed: [], updates: newer }),
+    'flowverses.get': () => ({ name: 'official', fixed: true, flows: [], skipped: [] }),
     'runs.usage': () => ({ days_back: 30, whole: { money: `$${round}`, runs: 1, tokens: '1', worked: '1s', cost: 1 }, ended: {}, days: [{ day: '2026-01-01', cost: 1, money: '$1', runs: 1, tokens: '1' }], flows: [{ flow: 'tidy', runs: 1, money: `$${round}`, cost: 1, tokens: '1', worked: '1s' }] }),
   },
 })
@@ -72,20 +75,31 @@ test('told to draw under a press, it draws once, the last it was told, when that
   assert.equal(drawn.length, 2, 'nothing is owed twice')
 })
 
-/** Reads again under a press in what `within` finds, and sees what `find` finds drawn after it. */
-async function stands(within, find, method) {
-  const was = find()
-  press(within())
-  round += 1
+/** Reads a method again, and waits until what it answered was heard. */
+async function reread(method) {
   const reads = () => served.calls.filter((one) => one.method === method).length
   const before = reads()
   api.refresh(method)
   await until(() => reads() > before)
   await sleep(50)
-  assert.ok(find() === was, 'it stands under the press')
+}
+
+/**
+ * Reads again, twice, under one press in what `within` finds, and sees what `find` finds drawn
+ * after it: of what was read last, which `says` tells by it.
+ */
+async function stands(within, find, method, says) {
+  const was = find()
+  press(within())
+  for (const _ of [1, 2]) {
+    round += 1
+    await reread(method)
+    assert.ok(find() === was, 'it stands under the press')
+  }
   release()
   assert.ok(find() === was, 'until its click is made')
   await until(() => find() && find() !== was)
+  assert.ok(says(find()), 'what was read last is what is drawn')
 }
 
 const goes = (to) => {
@@ -100,19 +114,53 @@ test('a view read again leaves what is pressed on', async (t) => {
   await t.test('a chat waiting, under a new chat', async () => {
     const find = () => main.querySelector('[data-hmz=next-step]')
     await until(find)
-    await stands(() => main.querySelector('[data-hmz=next-steps]'), find, 'chat.list')
+    await stands(() => main.querySelector('[data-hmz=next-steps]'), find, 'chat.list', (row) => row.textContent.includes(`Chat ${round}`))
   })
   await t.test('a flow installed', async () => {
     goes('#/flows')
     const find = () => main.querySelector('[data-flow=tidy]')
     await until(find)
-    await stands(() => main.querySelector('[data-hmz=flows]'), find, 'flows.list')
+    await stands(() => main.querySelector('[data-hmz=flows]'), find, 'flows.list', (card) => card.textContent.includes(`Tidies ${round}`))
+  })
+  await t.test('a flow installed, as what is newer is read after it', async () => {
+    const card = () => main.querySelector('[data-flow=tidy]')
+    const was = card()
+    press(main.querySelector('[data-hmz=flows]'))
+    round += 1
+    await reread('flows.list')
+    newer = [{ flow: 'tidy', from: '1', to: '2' }]
+    await reread('flowverses.list')
+    assert.ok(card() === was)
+    release()
+    await until(() => card() !== was)
+    assert.ok(card().textContent.includes(`Tidies ${round}`), card().textContent)
+    assert.ok(card().textContent.includes('2 out'), card().textContent)
+  })
+  await t.test('where a flow stands, as a newer version is told of over it', async () => {
+    const banner = () => main.querySelector('[data-hmz=update-banner]')
+    newer = []
+    await reread('flowverses.list')
+    await until(() => !banner())
+    press(main.querySelector('.view-pad'))
+    newer = [{ flow: 'tidy', from: '1', to: '3' }]
+    await reread('flowverses.list')
+    assert.ok(!banner(), 'nothing pushes it down under the press')
+    release()
+    assert.ok(!banner(), 'until its click is made')
+    await until(banner)
+    assert.ok(banner().textContent.includes('3'))
+  })
+  await t.test('the tab of a flowverse', async () => {
+    goes('#/flows?tab=verses')
+    const find = () => main.querySelectorAll('[role=tab]').find((one) => one.dataset.verse === 'official')
+    await until(find)
+    await stands(() => main.querySelector('[data-hmz=flows]'), find, 'flowverses.list', (tab) => tab.title.endsWith(`of ${round}`))
   })
   await t.test('what Search found', async () => {
     goes('#/search')
     const find = () => overlay.querySelector('[data-hmz=epic]')
     await until(find)
-    await stands(() => overlay.querySelector('.search-list').parent, find, 'chat.list')
+    await stands(() => overlay.querySelector('.search-list').parent, find, 'chat.list', (row) => row.textContent.includes(`Chat ${round}`))
   })
   await t.test('a flow of what was spent', async () => {
     const holder = el('div', {})
@@ -122,7 +170,7 @@ test('a view read again leaves what is pressed on', async (t) => {
     const usage = () => holder.querySelector('[data-hmz=usage]')
     const find = () => usage()?.querySelector('a')
     await until(find)
-    await stands(usage, find, 'runs.usage')
+    await stands(usage, find, 'runs.usage', () => usage().textContent.includes(`$${round}`))
   })
 })
 
@@ -138,21 +186,23 @@ test('the graph of an epic going leaves the agent pressed on', async () => {
   const was = agent()
   press(drawn.node.querySelector('.stage'))
   drawn.draw(going(2), '', 'e1')
+  drawn.draw(going(3), '', 'e1')
   assert.ok(agent() === was)
   release()
   await until(() => agent() !== was)
-  assert.match(agent().textContent, /2 tokens/)
+  assert.match(agent().textContent, /3 tokens/)
 })
 
-test('the changes of an environment leave the row pressed on', async () => {
+test('the changes of an environment, and its snapshots, leave the row pressed on', async () => {
   const files = [{ path: 'a.txt', worktree: 'M' }]
+  const snapshots = ['s1']
   const { mount } = await import('../src/hmz/web/static/views/envs/changes.js')
   const holder = el('div', {})
   body.append(holder)
   const heard = {}
   const { leave } = await mount(holder, {
-    env: { id: 'e' },
-    call: async (method) => ({ 'env.git.status': { files: [...files], head: 'h', branch: 'main', root: '/w' }, 'env.git.log': { commits: [] }, 'env.git.snapshots': { snapshots: [] } })[method],
+    env: { id: 'e', caps: ['git', 'rewind'] },
+    call: async (method) => ({ 'env.git.status': { files: [...files], head: `h${snapshots.length}`, branch: 'main', root: '/w' }, 'env.git.log': { commits: [] }, 'env.git.snapshots': { snapshots: [...snapshots] } })[method],
     confirm: async () => true,
     keep: () => {},
     open: () => {},
@@ -163,11 +213,31 @@ test('the changes of an environment leave the row pressed on', async () => {
   const was = row()
   assert.ok(was)
   press(holder.querySelector('[data-hmz=changes-list]'))
-  files.push({ path: 'b.txt', worktree: 'M' })
-  await heard.env_used({ env: 'e' })
-  assert.ok(row() === was)
+  for (const path of ['b.txt', 'c.txt']) {
+    files.push({ path, worktree: 'M' })
+    await heard.env_used({ env: 'e' })
+    assert.ok(row() === was, 'it stands under the press')
+  }
   release()
   await until(() => row() !== was)
-  assert.ok(holder.textContent.includes('b.txt'))
+  assert.ok(holder.textContent.includes('c.txt'))
+
+  const section = holder.querySelector('[data-hmz=snapshots]')
+  section.open = true
+  section.dispatchEvent(new Event('toggle'))
+  const snapshot = () => holder.querySelector('[data-hmz=snapshot]')
+  await until(snapshot)
+  const stood = snapshot()
+  press(stood.parent)
+  for (const ref of ['s2', 's3']) {
+    snapshots.push(ref)
+    await heard.env_used({ env: 'e' })
+    await sleep(20)
+    assert.ok(snapshot() === stood, 'it stands under the press')
+  }
+  release()
+  assert.ok(snapshot() === stood, 'until its click is made')
+  await until(() => snapshot() !== stood)
+  assert.ok(holder.textContent.includes('s3'))
   leave()
 })

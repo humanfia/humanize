@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::time::Instant;
 
 use hmz_wire::flow::{ErrorKind, OutworlderHandle, PoolHandle};
 use hmz_wire::harness::Strictness;
@@ -162,6 +163,10 @@ pub struct Epic {
     /// Set as the epic is asked to stop, and once nothing more of it is to go on.
     pub stopping: CancellationToken,
     pub ending: CancellationToken,
+    /// Set once no agent of it takes a turn any more, though its flow may go on to unwind, and
+    /// when that was.
+    pub shut: CancellationToken,
+    pub shut_at: OnceLock<Instant>,
     /// Whether its record says all that was spent, and takes no more.
     pub accounted_for: AtomicBool,
 }
@@ -216,6 +221,8 @@ impl Epic {
             journaled,
             stopping: CancellationToken::new(),
             ending: CancellationToken::new(),
+            shut: CancellationToken::new(),
+            shut_at: OnceLock::new(),
             accounted_for: AtomicBool::new(false),
         })
     }
@@ -236,6 +243,15 @@ impl Epic {
     /// The canonical ref of the flow the epic is of.
     pub fn canonical(&self) -> &str {
         &self.launch.spec.r#ref
+    }
+
+    pub fn all_sessions(&self) -> Vec<Arc<Session>> {
+        let all = lock(&self.handles);
+        let sessions = all.values().filter_map(|one| match one {
+            Handle::Session(one) => Some(one.clone()),
+            _ => None,
+        });
+        sessions.collect()
     }
 
     /// Has whoever watches the run look at its calls and environments again.

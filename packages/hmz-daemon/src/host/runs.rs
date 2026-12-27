@@ -452,10 +452,10 @@ impl Host {
         if let Some(number) = going {
             state.stops(number, by);
         }
-        let Some(number) = state.stopping.take() else {
+        // It is stopping until it has ended: its flow has a while to unwind.
+        let Some(number) = state.stopping else {
             return Err(No::new("no flow is running, so there is nothing to stop"));
         };
-        // It reads as over from here, whatever is still unwinding behind it.
         let (mut closed, mut running) = (0, None);
         if let Some(run) = state.held.get_mut(&number) {
             running = Some(run.driven.running());

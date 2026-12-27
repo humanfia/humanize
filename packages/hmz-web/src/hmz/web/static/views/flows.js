@@ -31,15 +31,8 @@ export function mount(root, { query }) {
   const said = h('div', { class: 'flows-said', 'aria-live': 'polite' })
   const list = h('div', { class: 'gallery', 'data-hmz': 'flows' }, h('p', { class: 'loading', role: 'status' }, t('Reading the flows…')))
   const shown = h('section', { class: 'flow-detail', 'aria-live': 'polite', hidden: true })
-  fill(
-    root,
-    h(
-      'div',
-      { class: 'view' },
-      bar({ title: t('Flows') }),
-      h('div', { class: 'view-scroll' }, h('div', { class: 'view-pad wide' }, tabs, said, list, shown)),
-    ),
-  )
+  const page = h('div', { class: 'view-pad wide' }, tabs, said, list, shown)
+  fill(root, h('div', { class: 'view' }, bar({ title: t('Flows') }), h('div', { class: 'view-scroll' }, page)))
 
   /** Every flowverse, what is installed out of them, and the newer versions there are. */
   let verses = null
@@ -52,6 +45,8 @@ export function mount(root, { query }) {
   // What was read is drawn once no press is on a card, and only on the tab it is of.
   const flowed = afterPress(list, (data, error) => tab === 'installed' && drawFlows(data, error))
   const versed = afterPress(list, (error) => tab === 'verses' && drawVerses(error))
+  // It stands over the cards and what one opens, and would push them down from under a press.
+  const updated = afterPress(page, drawUpdates)
 
   const watch = () => {
     stop()
@@ -66,13 +61,20 @@ export function mount(root, { query }) {
     if (held) tabs.querySelector('[aria-selected=true]').focus()
     stopVerses = poll('flowverses.list', {}, 30000, (data, error) => {
       if (data) verses = data
-      drawUpdates(error)
+      if (!error) updated()
       if (tab === 'verses') versed(error)
       // The flows read first are drawn without what is newer: drawn again with it.
       else if (data && flowsRead) flowed(flowsRead)
     })
     if (tab === 'installed') {
-      stop = poll('flows.list', {}, 30000, flowed)
+      stop = poll('flows.list', {}, 30000, (data, error) => {
+        // Known as it is read, not as it is drawn: drawn again meanwhile, it is not what was before.
+        if (data) {
+          flowsRead = data
+          offered = data.flows
+        }
+        flowed(data, error)
+      })
       if (chosen) show(chosen)
       else open()
     } else {
@@ -125,8 +127,7 @@ export function mount(root, { query }) {
     })
   }
 
-  function drawUpdates(error) {
-    if (error) return
+  function drawUpdates() {
     const updates = verses ? verses.updates : []
     const banner = said.querySelector('[data-hmz=update-banner]')
     if (banner) banner.remove()
@@ -160,8 +161,6 @@ export function mount(root, { query }) {
       fill(list, error ? problem(error) : h('p', { class: 'loading' }, t('Reading the flows…')))
       return
     }
-    flowsRead = data
-    offered = data.flows
     // An entry point is of the flow installed: `@theirs/demo:x` is `@theirs/demo`'s.
     const installedAs = Object.fromEntries(((verses && verses.installed) || []).map((one) => [one.flow, one]))
     const updatesOf = Object.fromEntries(((verses && verses.updates) || []).map((one) => [one.flow, one]))

@@ -338,7 +338,7 @@ async fn req_daemon_019_every_call_going_is_said() {
             .starts_with("the flow is already stopping")
     );
     held.asks(&client, json!({"do": "force"})).await.unwrap();
-    assert_eq!(held.host.status()["state"], json!("idle"));
+    assert_eq!(held.host.status()["state"], json!("stopping"));
     held.starts(&client, "attempt-2").await;
 
     let status = held.host.status();
@@ -391,6 +391,36 @@ async fn req_daemon_019_snapshots_are_said_as_they_change() {
     tokio::time::sleep(TICK).await;
     assert_eq!(of(&told, "run").len(), runs + 1);
     assert_eq!(of(&told, "run").pop().unwrap()["epic"], json!("one"));
+}
+
+/// REQ-DAEMON-028: a run that is forced is stopping until it has ended, to whoever asks and to
+/// every frontend: nobody takes it for over while its flow unwinds.
+#[tokio::test(start_paused = true)]
+async fn a_forced_run_is_stopping_until_it_has_ended() {
+    let one = flow("attempt-1", false);
+    let held = held("", [one.clone()]);
+    let (client, told) = held.attach(None);
+    let state = |told: &Told_| of(told, "run").pop().unwrap()["state"].clone();
+    held.starts(&client, "attempt-1").await;
+    for _ in 0..2 {
+        let said = held.asks(&client, json!({"do": "force"})).await.unwrap();
+        assert_eq!(said["closed"], json!(0));
+        tokio::time::sleep(TICK * 2).await;
+        assert_eq!(held.host.status()["state"], json!("stopping"));
+        assert_eq!(state(&told), json!("stopping"));
+        let (_, late) = held.attach(None);
+        assert_eq!(state(&late), json!("stopping"));
+        assert!(of(&told, "ended").is_empty());
+        assert!(!held.host.is_idle());
+    }
+    let why = why(held.asks(&client, json!({"do": "stop"})).await);
+    assert!(why.starts_with("the flow is already stopping"), "{why}");
+    assert_eq!(of(&told, "stopping").len(), 1, "it is told once");
+    one.ends.notify_one();
+    tokio::time::sleep(TICK).await;
+    assert_eq!(state(&told), json!("idle"));
+    assert_eq!(held.host.status()["state"], json!("idle"));
+    assert_eq!(of(&told, "ended").len(), 1);
 }
 
 /// REQ-DAEMON-026: closing waits for the runs once, however often it is asked, and tells every
