@@ -241,12 +241,15 @@ def test_the_core_topic_runs_when_a_page_changed() -> None:
 def test_the_core_topic_runs_when_a_file_its_tests_name_changed() -> None:
     """Those named by their whole path: `ROOT / "packages/…/tauri.conf.json"`."""
     filters = _filters()["integration-core"]
+    # Not what is built, as `target/debug/hmz-daemon` is.
+    kept = subprocess.run(
+        ["git", "ls-files"], cwd=ROOT, check=True, capture_output=True, text=True
+    ).stdout.splitlines()
     named = {
         name
         for test in HERE.glob("test_core_*.py")
         for name in re.findall(r'ROOT\s*/\s*"([^"]+/[^"]+)"', test.read_text())
-        if (ROOT / name).is_file()
-    }
+    } & {*kept}
 
     assert "packages/hmz-desktop/src-tauri/tauri.conf.json" in named
     assert sorted(n for n in named if not any(f.fullmatch(n) for f in filters)) == []
