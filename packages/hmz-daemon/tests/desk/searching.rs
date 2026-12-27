@@ -362,7 +362,7 @@ async fn req_daemon_063_a_glob_brings_back_no_ignored_file() {
     std::fs::create_dir(&work).unwrap();
     repository(&work);
     put(&work, ".gitignore", "dist/\nodd*.js\n");
-    for name in ["src/a.js", "dist/a.js"] {
+    for name in ["src/a.js", "src/b.txt", "dist/a.js", "dist/b.txt"] {
         put(&work, name, "a needle\n");
     }
     // A name a Mac's file system does not take.
@@ -374,11 +374,15 @@ async fn req_daemon_063_a_glob_brings_back_no_ignored_file() {
     let with = with_rg(&work, &root.path().join("tools"));
     for machine in [Some(without), with].into_iter().flatten() {
         let (_doing, client) = going(machine).await;
-        for glob in ["*.js", "", "**/*.js"] {
+        for (glob, held) in [
+            ("*.js", &["src/a.js"][..]),
+            ("**/*.js", &["src/a.js"]),
+            ("", &["src/a.js", "src/b.txt"]),
+        ] {
             let asked = json!({"query": "needle", "glob": glob});
             let said = client.asks("env.search", asked).await;
             let paths: Vec<_> = found(&said).into_iter().map(|one| one.0).collect();
-            assert_eq!(paths, ["src/a.js"], "{glob}");
+            assert_eq!(paths, held, "{glob}");
         }
         let asked = json!({"query": "one more thing", "glob": "*.js"});
         let said = client.asks("env.search", asked).await;
