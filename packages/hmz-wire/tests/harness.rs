@@ -531,6 +531,14 @@ fn samples() -> Vec<Sample> {
             Params(method::TURN_PROCESS),
             json!({"session_id": "s", "turn_id": "t", "pid": 1}),
         ),
+        sample::<Printed>(
+            Params(method::TURN_PRINTED),
+            json!({"session_id": "s", "turn_id": "t", "text": "\u{e9}".repeat(65_600)}),
+        ),
+        sample::<Printed>(
+            Schema("Printed"),
+            json!({"session_id": "s", "turn_id": null, "text": ""}),
+        ),
         // The driver and what it answers of itself.
         sample::<DriverHelloParams>(
             Params(method::DRIVER_HELLO),
@@ -859,6 +867,7 @@ const NOTIFICATIONS: &[&str] = &[
     method::TURN_EVENT,
     method::TURN_USAGE,
     method::TURN_PROCESS,
+    method::TURN_PRINTED,
 ];
 
 /// The schemas that have a type.
@@ -895,6 +904,7 @@ const SCHEMAS: &[&str] = &[
     "Adoptable",
     "TallyEntry",
     "Prediction",
+    "Printed",
 ];
 
 /// The schemas that have none, each with why. There are none such.
@@ -1217,6 +1227,14 @@ fn what_the_document_does_not_allow_is_refused() {
         sample::<TurnProcess>(
             Params(method::TURN_PROCESS),
             json!({"session_id": "s", "turn_id": "t", "pid": 0}),
+        ),
+        sample::<Printed>(
+            Params(method::TURN_PRINTED),
+            json!({"session_id": "s", "turn_id": null, "text": "x".repeat(65_601)}),
+        ),
+        sample::<Printed>(
+            Params(method::TURN_PRINTED),
+            json!({"session_id": "s", "text": "whose?"}),
         ),
         sample::<SessionRecordParams>(
             Params(method::SESSION_RECORD),

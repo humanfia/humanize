@@ -373,6 +373,28 @@ class Peer:
         shape = self.shape(method, "params")
         self._writes_out(self._fits({"method": method}, "params", params, shape))
 
+    def tells(
+        self, method: str, says: Callable[[], Mapping[str, object] | None]
+    ) -> bool:
+        """Tells the other end something small, made out only once the line is free for it.
+
+        Args:
+          method: What it is.
+          says: Its params, or None where there is nothing to say after all. Asked with the
+            pipe held, so what one thread takes no other says after what it said later.
+
+        Returns:
+          Whether anything was said.
+        """
+        with self._writing:
+            if (params := says()) is None:
+                return False
+            line = encode({"jsonrpc": "2.0", "method": method, "params": params})
+            with contextlib.suppress(OSError, ValueError):
+                self._writes.write(line)
+                self._writes.flush()
+        return True
+
     def call(
         self, method: str, given_up: Cancelled | None = None, /, **params: object
     ) -> dict[str, Any]:

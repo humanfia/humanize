@@ -49,6 +49,7 @@ answers any.
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import errno
 import json
@@ -59,12 +60,13 @@ import subprocess
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import IO, TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.coganchor._internal.model.accounts import AUTO
 from hmz.coganchor.beneath import Resolved
 from hmz.coganchor.launch import popen
 
+from . import stderr
 from .background import BackgroundWait
 from .base import AgentBase, SessionBase, _within
 from .config import AgentConfig, Unserved
@@ -205,6 +207,8 @@ class AcpConnection:
     writing: threading.Lock = field(default_factory=threading.Lock)
     said: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
     at: int = 0
+    #: Who is told what the agent writes to its stderr, which is read all the same.
+    errors_to: stderr.Listener | None = None
 
     def start(self) -> None:
         """Spawns the agent, if it is not already up."""
@@ -220,6 +224,18 @@ class AcpConnection:
             env=self.environ,
             cwd=self.cwd,
         )
+        threading.Thread(
+            target=self._drains, args=(self.proc.stderr,), daemon=True
+        ).start()
+
+    def _drains(self, errors: IO[str]) -> None:
+        """Reads what the agent writes to its stderr, to the end: a full pipe stops it.
+
+        Closed here, once there is nothing left to come: closing a stream another thread is
+        blocked on waits on that thread, and so on whatever still holds the other end.
+        """
+        with contextlib.suppress(OSError, ValueError), errors:
+            collections.deque(stderr.read(errors, self.errors_to), 0)
 
     def send(self, method: str, params: dict[str, Any]) -> int:
         """Writes one request and answers with the id it went under.
@@ -328,9 +344,6 @@ class AcpConnection:
         with contextlib.suppress(OSError, ValueError):
             if proc.stdout is not None:
                 proc.stdout.close()
-        with contextlib.suppress(OSError, ValueError):
-            if proc.stderr is not None:
-                proc.stderr.close()
 
 
 @dataclass
@@ -519,6 +532,7 @@ class AcpSession(SessionBase):
             argv=argv,
             environ=self._environ(),
             cwd=None if self._agent.anchor is not None else self._workspace(),
+            errors_to=self._agent.errors_to,
         )
         self._as, self._pathed = self._agent.node().name, pathed
         self._telling = self._agent.toolbox.names()

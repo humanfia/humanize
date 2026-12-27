@@ -179,7 +179,7 @@ Returned by `Hmz.run`. The constructor starts nothing. Once started, a new exec 
 | `watch(listener)` | `None` | Calls `listener(agent, session, record)` for every session event. See [Events and records](events.md) for `record`. |
 | `opened(callback)` | `None` | Calls `callback(role, opened)` when each session opens, before its events. |
 | `noticed(callback)` | `None` | Calls `callback(text)` for each epic notice. |
-| `printed(callback)` | `None` | Calls `callback(text)` for each line printed by the host during the epic. |
+| `printed(callback)` | `None` | Calls `callback(text)` for each line that the flow prints, or a coding agent's CLI writes to its standard error, during the epic. Credentials in the latter read `[redacted]`. |
 
 Register callbacks before `start()`. They run on a background thread.
 

@@ -20,6 +20,8 @@
     cut off instead, or `deaf`, for as long, the turn taking
     none from its beginning;
   - `hosted`, a process its CLI is said to run in, `of` this turn or another;
+  - `printed`, a line its CLI wrote to its standard error, `of` this turn, another or none, and
+    `in` this session or another;
   - `stuck`, for ever, whatever cuts the turn off;
   - `fail`, a kind, with its `why` and the `data` it is said with;
   - `die`; and `answer`, with `cut`, `model` and `effort`.
@@ -230,6 +232,13 @@ def does(session_id: str, turn_id: str, script: str, words: queue.Queue) -> dict
             case {"hosted": pid, **of}:
                 said_of = {**whose, "turn_id": of.get("of", turn_id), "pid": pid}
                 tell({"method": "turn.process", "params": said_of})
+            case {"printed": text, **where}:
+                printed = {
+                    "session_id": where.get("in", session_id),
+                    "turn_id": where.get("of", turn_id),
+                    "text": text,
+                }
+                tell({"method": "turn.printed", "params": printed})
             case {"forgets": _}:
                 session["unnamed"] = True
             case {"stuck": _}:

@@ -284,7 +284,8 @@ package's directory, and the two speak
 over its standard input and output, one JSON object a line, each calling the other: hmz sends
 `driver.hello` first, then `session.open`, `turn.start` and the rest, and the driver answers
 them and calls back with what the agent says, the tools it uses and what it spends. It logs on
-its standard error.
+its standard error, which only the host's log keeps. A line that its CLI writes there it may send
+as `turn.printed`, and whoever follows the epic sees it: strike the credentials out first.
 
 ```toml [hmz.toml]
 format = "1"
