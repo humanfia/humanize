@@ -11,6 +11,7 @@ use std::process::Command;
 use serde_json::{Value, json};
 
 use chatting::{Chat, Home, eventually, refused};
+use common::partial::Partial;
 use common::processes::is_there;
 
 fn events(written: &[Value]) -> Vec<&str> {
@@ -1824,6 +1825,10 @@ fn committed(home: &Home) -> std::path::PathBuf {
 
 /// Starts a chat, and asks there to rewind where it works to its last commit.
 fn rewinds(home: &Home, more: Value) -> (Chat, Value) {
+    rewinds_to(home, more, "HEAD")
+}
+
+fn rewinds_to(home: &Home, more: Value, to: &str) -> (Chat, Value) {
     let mut given = json!({"agent": "talker/m:high", "task": "echo one"});
     for (name, one) in more.as_object().unwrap() {
         given[name] = one.clone();
@@ -1833,7 +1838,7 @@ fn rewinds(home: &Home, more: Value) -> (Chat, Value) {
     let is_held = |one: &Value| one["envs"].as_array().is_some_and(|some| !some.is_empty());
     let envs = chat.seen.iter().rfind(|one| is_held(one)).cloned();
     let envs = envs.unwrap_or_else(|| chat.until("environment", is_held));
-    let given = json!({"sub": chat.sub, "env": envs["envs"][0]["id"], "ref": "HEAD"});
+    let given = json!({"sub": chat.sub, "env": envs["envs"][0]["id"], "ref": to});
     let said = chat.client.call("env.git.rewind", given);
     (chat, said)
 }
@@ -1902,6 +1907,40 @@ fn req_daemon_034_a_chat_rewinds_nothing_ignored_nor_its_flows() {
         assert_eq!(std::fs::read_to_string(work.join(name)).unwrap(), "mine");
     }
     assert!(!work.join("sub/new").exists() && !work.join(".gitignore").exists());
+}
+
+/// REQ-DAEMON-060: what a partial clone left out is not fetched for a rewind a client asks for, which
+/// is refused by the names of the files, and nothing is changed.
+#[test]
+fn req_daemon_060_a_chat_rewinds_a_partial_clone_to_nothing_it_is_without() {
+    let home = Home::new();
+    let clone = Partial::new(
+        &home.env.tmp.path().join("clone"),
+        &home.env.tmp.path().join("beside"),
+    );
+    std::fs::write(clone.at.join("a"), "mine\n").unwrap();
+    std::fs::write(clone.at.join("new"), "mine\n").unwrap();
+    let stands = || {
+        let asked = [
+            &["status", "--porcelain"][..],
+            &["ls-files", "-s"],
+            &["rev-parse", "HEAD"],
+        ];
+        (asked.map(|one| clone.git(one)), clone.reads("a"))
+    };
+    let before = stands();
+    let env = json!({"env": format!("local{}", clone.at.display())});
+    let (_chat, said) = rewinds_to(&home, env.clone(), &clone.first);
+    let (code, why) = refused(&said);
+    assert_eq!(code, 409, "{why}");
+    assert!(why.contains("is without what a, b were at"), "{why}");
+    assert_eq!(stands(), before);
+    assert_eq!((clone.left_out(), clone.is_asked()), (3, false));
+
+    let (_chat, said) = rewinds_to(&home, env, "HEAD");
+    assert_eq!(said["result"], json!({}), "{said}");
+    assert_eq!(clone.reads("a").lines().count(), 102);
+    assert!(!clone.is_asked());
 }
 
 /// REQ-DAEMON-034: a chat works in the worktree it was moved to, and no more in the one it left.

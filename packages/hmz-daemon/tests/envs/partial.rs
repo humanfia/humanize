@@ -9,6 +9,7 @@ use crate::common::partial::{Partial, older};
 use crate::far::there;
 use crate::home::Home;
 
+/// REQ-DAEMON-060: as a client asks for it.
 #[tokio::test]
 async fn nothing_is_fetched_to_rewind_a_partial_clone() {
     let home = Home::new("");
@@ -88,9 +89,9 @@ async fn nothing_is_fetched_to_snapshot_a_partial_clone_or_list_its_snapshots() 
     env.close().await;
 }
 
-/// A flow's own rewind gets what it needs, as every flow has had it.
+/// REQ-DAEMON-061: a flow's own rewind gets what it needs, as every flow has had it.
 #[tokio::test]
-async fn a_flow_rewinds_a_partial_clone_to_what_it_left_out() {
+async fn req_daemon_061_a_flow_rewinds_a_partial_clone_to_what_it_left_out() {
     let home = Home::new("");
     let work = home.work();
     fs::remove_dir(&work).unwrap();
@@ -101,6 +102,28 @@ async fn a_flow_rewinds_a_partial_clone_to_what_it_left_out() {
     assert_eq!(clone.reads("a").lines().count(), 100);
     assert!(work.join("b").exists() && !work.join("c").exists());
     assert_eq!(clone.git(&["rev-parse", "HEAD"]).trim(), clone.first);
+    env.close().await;
+}
+
+/// REQ-DAEMON-061: and so does a worktree a flow derives, of whichever commit.
+#[tokio::test]
+async fn req_daemon_061_a_flow_derives_a_worktree_of_what_a_partial_clone_left_out() {
+    let home = Home::new("");
+    let work = home.work();
+    fs::remove_dir(&work).unwrap();
+    let clone = Partial::new(&work, &work.with_file_name("beside"));
+    let env = home.envs.local(&work).await.unwrap();
+    let tree = env
+        .worktree(Some(&clone.first), Some("../tree"))
+        .await
+        .unwrap();
+    assert!(clone.is_asked());
+    let at = work.with_file_name("tree");
+    let a = fs::read_to_string(at.join("a")).unwrap();
+    assert_eq!(a.lines().count(), 100);
+    assert!(at.join("b").exists() && !at.join("c").exists());
+    assert_eq!(clone.reads("a").lines().count(), 102);
+    tree.close().await;
     env.close().await;
 }
 
