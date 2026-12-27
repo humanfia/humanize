@@ -89,3 +89,9 @@ The web server SHALL serve only paths, methods, status codes, and headers declar
 - **Verification:** `contract`
 
 The web server SHALL evaluate loopback client IP checks before `Host` allowlist checks and before session authentication on every incoming request.
+
+### Invariant: INV-WEB-003 Programs its scripts start
+- **Category:** `security`
+- **Verification:** `contract`
+
+The web interface SHALL start through its own shell scripts, on whichever machine a script runs, only programs declared in `protocol/web/effects.yaml`.
