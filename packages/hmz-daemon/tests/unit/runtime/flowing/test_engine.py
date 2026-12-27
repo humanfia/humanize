@@ -1438,8 +1438,9 @@ async def test_a_task_waiting_on_a_repository_flow_ends_with_the_run(
         "    return task\n"
     )
 
-    def pinned(url: str, rev: str | None) -> Path:
+    def pinned(url: str, rev: str | None, *, theirs: bool) -> Path:
         del url, rev
+        assert theirs, "a flow named it"
         loop.call_soon_threadsafe(asked.set)
         fetched.wait(timeout=60)
         return checkout

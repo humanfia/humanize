@@ -280,6 +280,8 @@ def _safe(said: str) -> str:
 def fetched(url: str) -> Path:
     """Clones a repository of skills, or brings the clone of it up to date.
 
+    It is named by whoever wrote the flow, not by the user, which is what git is told.
+
     Args:
       url: Where it is, as git takes it.
 
@@ -295,7 +297,7 @@ def fetched(url: str) -> Path:
     at = cached(url)
     if (at / ".git").exists():
         try:
-            refresh(at)
+            refresh(at, theirs=url)
         except OSError:
             # Fetched before and unreachable now: a network that is down is not a reason to
             # refuse to run a flow whose skills are already on this machine. A fetch another
@@ -316,5 +318,5 @@ def fetched(url: str) -> Path:
     # and is not: a sweep before the clone is a sweep of whatever another agent has finished
     # writing into that directory in the meantime, and the run reading skills out of it finds
     # them going as it reads.
-    clone(url, at)
+    clone(url, at, theirs=True)
     return at

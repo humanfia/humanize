@@ -43,7 +43,8 @@ class Git:
         self.refreshed: list[Path] = []
         self.down = False
 
-    def clone(self, url: str, at: Path) -> None:
+    def clone(self, url: str, at: Path, *, theirs: bool) -> None:
+        assert theirs, "a flow named it"
         if url not in self.repos:
             raise OSError(f"no repository at {url}")
         self.cloned.append(url)
@@ -51,7 +52,8 @@ class Git:
         for name in self.repos[url]:
             skill(at, name)
 
-    def refresh(self, at: Path) -> None:
+    def refresh(self, at: Path, *, theirs: str) -> None:
+        assert theirs in self.repos, "a flow named it, by this URL"
         if self.down:
             raise OSError("network down")
         self.refreshed.append(at)

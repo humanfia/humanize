@@ -450,7 +450,8 @@ def team(home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A flowverse called `team` holding the driver `toy` and a flow, read where it is."""
     del home
 
-    def tags(_url: str) -> list[tuple[str, str]]:
+    def tags(_url: str, *, theirs: bool) -> list[tuple[str, str]]:
+        assert not theirs, "a ref of a directory of the user's own is the user's"
         return []
 
     monkeypatch.setattr(verses, "tags", tags)

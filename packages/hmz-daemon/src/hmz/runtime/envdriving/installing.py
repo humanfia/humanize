@@ -135,7 +135,8 @@ def _fetched(said: str) -> tuple[Path, str, EnvDriver]:
     held = _read(at, said)
     if isinstance(held, Ref):
         ref = held.source
-        at, commit = got(ref, at)
+        # The user named where the ref is, and what is fetched from there names the rest.
+        at, commit = got(ref, at, theirs=where.kind != "path")
         try:
             reached = followed(held.of, read(at), ref.url)
         except ManifestError as why:
@@ -147,8 +148,13 @@ def _fetched(said: str) -> tuple[Path, str, EnvDriver]:
     return at, commit, held
 
 
-def got(where: Source, base: Path) -> tuple[Path, str]:
+def got(where: Source, base: Path, *, theirs: bool = False) -> tuple[Path, str]:
     """The directory holding the `hmz.toml` a source names, fetched, and its commit.
+
+    Args:
+      where: The source.
+      base: What a path of it is relative to.
+      theirs: Whether somebody else than the user named it, which says what git is told.
 
     Raises:
       ValueError: For what holds none.
@@ -160,7 +166,7 @@ def got(where: Source, base: Path) -> tuple[Path, str]:
         from hmz.runtime.flowing.loading import FlowNotFound, pinned
 
         try:
-            checkout = pinned(where.url, where.ref).resolve()
+            checkout = pinned(where.url, where.ref, theirs=theirs).resolve()
         except FlowNotFound as why:
             raise OSError(str(why)) from why
         held = (checkout / where.path).resolve() if where.path else checkout

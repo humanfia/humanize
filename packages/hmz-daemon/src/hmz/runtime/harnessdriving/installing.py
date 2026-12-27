@@ -66,7 +66,8 @@ def install(said: str) -> Package:
     found = _read(at, said)
     if isinstance(found, Ref):
         ref = found.source
-        at, commit = got(ref, at)
+        # The user named where the ref is, and what is fetched from there names the rest.
+        at, commit = got(ref, at, theirs=where.kind != "path")
         try:
             reached = followed(found.of, read(at), ref.url)
         except ManifestError as why:

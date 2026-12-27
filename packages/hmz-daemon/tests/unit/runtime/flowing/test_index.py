@@ -42,6 +42,8 @@ THEIRS = "theirs"
 
 #: Where the refs' repository is, as their URLs name it.
 REPO = "file:///srv/flows"
+#: And one that only a flowverse of the project's names.
+OTHERS = "file:///srv/other"
 
 #: A commit per tag, as `git ls-remote --tags` would say.
 TAGGED = [
@@ -62,7 +64,8 @@ class Tags:
         self.tagged = list(TAGGED)
         self.fails = False
 
-    def __call__(self, url: str) -> list[tuple[str, str]]:
+    def __call__(self, url: str, *, theirs: bool = False) -> list[tuple[str, str]]:
+        assert theirs == (url == OTHERS), "only what a project names is not the user's"
         self.asked.append(url)
         if self.fails:
             raise OSError("fatal: could not read from remote repository")
@@ -95,7 +98,8 @@ def checkouts(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[tuple[str
     fetched: list[tuple[str, str]] = []
     commits = dict(TAGGED)
 
-    def pinned(url: str, rev: str | None) -> Path:
+    def pinned(url: str, rev: str | None, *, theirs: bool) -> Path:
+        assert theirs == (url == OTHERS), "only what a project names is not the user's"
         if url.endswith("/gone"):
             raise FlowNotFound(f"{url} could not be fetched")
         fetched.append((url, rev or ""))
@@ -218,13 +222,13 @@ def test_a_version_found_bad_while_a_listing_asks_is_kept(
     (tmp_path / "pinned" / ("2" * 40)).mkdir(parents=True)
     inside: list[bool] = []
 
-    def slow(url: str) -> list[tuple[str, str]]:
+    def slow(url: str, *, theirs: bool) -> list[tuple[str, str]]:
         # While this listing waits on the repository, an install finds v1.1.0 holds no x.
         if not inside:
             inside.append(True)
             with pytest.raises(ValueError, match="holds no flow"):
                 install(THEIRS, "x", "v1.1.0")
-        return tags(url)
+        return tags(url, theirs=theirs)
 
     monkeypatch.setattr(verses, "tags", slow)
     index(THEIRS)
@@ -466,7 +470,7 @@ def test_a_workspace_cannot_redirect_an_installed_flow_without_a_user_ref(
     (data() / "flows" / THEIRS / "hmz.toml").unlink()
     other = verse(tmp_path / "other")
     ref(tmp_path / "project" / ".hmz" / "flows" / THEIRS, str(other))
-    changed = "git+file:///srv/other#x"
+    changed = f"git+{OTHERS}#x"
     ref(other / "flows" / "x", changed, "flow")
 
     assert updates() == []
