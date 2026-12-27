@@ -102,7 +102,8 @@ whole once it has ended, after a line `Running <task>` as it begins, and is repo
 
 `runtime/macos-lint` runs its `clippy` through `.github/scripts/for_a_mac.py`, on Linux. `rustc` reads
 the same code for the same target as on a Mac, `cfg` by `cfg`; the C that some build scripts compile is
-stood in for by empty objects, as a check links nothing. That it builds and works `macos-0` tells.
+stood in for by empty objects, as a check links nothing. Of what a Mac's own lint would check, it leaves
+out `swift-rs` alone, which is no code of ours: a build script uses it where the host is a Mac. That it builds and works `macos-0` tells.
 
 Every task gets an `XDG_RUNTIME_DIR` of its own, and fails if it leaves `/tmp/hmz-<uid>`, the machine
 directory of a Humanize that has none: while it is there, Landlock refuses each fence that writes
