@@ -492,6 +492,26 @@ def test_ci_run_task_report_mode_runs_all_tasks_and_feeds_analyze(
     assert "simulated failure output" in res.summary
 
 
+def test_a_failed_task_that_printed_no_text_is_still_analyzed(
+    harness: AnalyzeHarness,
+) -> None:
+    """Its log may hold any bytes, and what is kept of it begins at any of them."""
+    out = harness.home / "results" / "one.json"
+    said = ("--runtime", "one", "--os", "ubuntu-latest", "--out", str(out))
+    proc = subprocess.run(
+        ["bash", str(RUN_TASK), "report", *said, "__test/garbled"],
+        capture_output=True,
+        check=False,
+        timeout=30,
+    )
+    assert proc.returncode == 1
+
+    expected = [{"id": "one", "os": "ubuntu-latest", "tasks": ["__test/garbled"]}]
+    res = harness.run(expected=expected, post_issue=False)
+    assert res.returncode == 1
+    assert "no text: \N{REPLACEMENT CHARACTER}" in res.summary, res.stderr
+
+
 def _reports(at: Path, *asked: str) -> subprocess.Popen[str]:
     """Starts a report into `out.json` of a directory, for tasks that meet in it."""
     said = ("--runtime", "one", "--os", "macos-latest", "--out", str(at / "out.json"))
