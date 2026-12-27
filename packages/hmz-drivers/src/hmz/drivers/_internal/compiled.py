@@ -30,7 +30,7 @@ import hmz
 import hmz.flows
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
     from importlib.machinery import ModuleSpec
     from pathlib import Path
 
@@ -74,7 +74,8 @@ def keeps_own() -> None:
         def set_data(
             self, path: str, data: ReadableBuffer, *, _mode: int = 0o666
         ) -> None:
-            if path.startswith(own) and not path.startswith(tuple(_elsewhere)):
+            # Whichever is within the other is what it is of.
+            if _above(path, own) > _above(path, _elsewhere):
                 super().set_data(path, data, _mode=_mode)
 
     finds = FileFinder.path_hook(
@@ -90,11 +91,11 @@ def keeps_own() -> None:
 def keeps_none_of(driver: Path) -> None:
     """Has nothing kept of a driver from elsewhere, were it among the packages of this Python.
 
-    One of Humanize's own is of the installation like the rest of it. To be called before the
-    driver is imported.
+    One of Humanize's own is of the installation like the rest of it, and so is an installation
+    that is within the driver's directory. To be called before the driver is imported.
     """
     if not any(driver.is_relative_to(one) for one in hmz.__path__):
-        _elsewhere.append(os.path.join(driver, ""))  # noqa: PTH118
+        _elsewhere.append(os.path.join(driver.absolute(), ""))  # noqa: PTH118
 
 
 def keeps_workers() -> None:
@@ -137,6 +138,11 @@ def _of_workers() -> Iterator[ModuleSpec | None]:
         within = None if found is None else found.submodule_search_locations
         for one in pkgutil.iter_modules(within or (), f"{name}."):
             yield one.module_finder.find_spec(one.name, None)
+
+
+def _above(path: str, those: Iterable[str]) -> int:
+    """How long the longest of some directories is that a path is under, or 0 for none."""
+    return max((len(one) for one in those if path.startswith(one)), default=0)
 
 
 def _library() -> str:

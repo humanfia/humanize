@@ -95,3 +95,24 @@ def test_a_worker_keeps_nothing_it_compiled(
     # It was up, with all it imports, and found no daemon.
     assert "the daemon is gone" in said
     assert kept - python_itself == set()
+
+
+def test_a_worker_its_script_starts_keeps_nothing_of_a_flow(tmp_path: Path) -> None:
+    """effects.yaml: it writes no file, whichever way it is started."""
+    script = (
+        "import sys\n"
+        "from hmz.flows.worker import main\n"
+        "try:\n    main([])\nfinally:\n    print(sys.dont_write_bytecode, file=sys.__stdout__)"
+    )
+    was = {n: v for n, v in os.environ.items() if n != "PYTHONDONTWRITEBYTECODE"}
+
+    said = subprocess.run(
+        [sys.executable, "-Pc", script],
+        env={**was, "HMZ_FLOW_CALLBACK": f"token:{tmp_path / 'nobody'}"},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+    assert "True\n" in said.stdout + said.stderr

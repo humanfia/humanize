@@ -60,6 +60,7 @@ def ran(
     *argv: str,
     said: str = "",
     env: Mapping[str, str] | None = None,
+    on: Path | None = None,
 ) -> str:
     """All a process says that is told some lines, and whose input ends once each is answered."""
     kept = {
@@ -67,12 +68,13 @@ def ran(
         for name, value in os.environ.items()
         if name not in {"PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX"}
     }
-    python, on = sys.executable, {"PYTHONPATH": str(site)}
+    python, its = sys.executable, {"PYTHONPATH": str(site)}
     if isinstance(site, Installation):
-        python, on = site.python, site.env
+        python, its = site.python, site.env
     with subprocess.Popen(
         [python, "-Pm", *argv],
-        env={**kept, **on, **(env or {})},
+        env={**kept, **its, **(env or {})},
+        cwd=on,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -168,6 +170,27 @@ def test_a_driver_from_elsewhere_is_so_among_the_packages_of_this_python(
     line = (str(installation.site / "env-driver"), "-", "h", "--", "true")
     assert "Box" in ran(installation, "hmz.envdrivers.bridge", *line)
     assert compiled(installation.site / "env-driver") == set()
+    # However it is spelled.
+    said = ran(
+        installation, "hmz.envdrivers.bridge", "env-driver", *line[1:], on=root.parent
+    )
+    assert "Box" in said
+    assert compiled(root) == set()
+
+
+@pytest.mark.parametrize("kind", ["harness-driver", "env-driver"])
+def test_an_installation_within_a_driver_from_elsewhere_is_one(
+    installation: Installation, tmp_path: Path, kind: str
+) -> None:
+    """INV-HRNDRV-006, INV-ENVDRV-006: whoever writes a driver may have it beside its source."""
+    root = package(tmp_path, kind)
+
+    assert "Box" in ran(installation, "hmz.drivers", said=asked(root))
+
+    kept = installation.compiled()
+    serves = f"hmz/drivers/{kind.removesuffix('-driver')}driving/serving"
+    assert {f"site-packages/{serves}", "tarfile"} <= kept
+    assert len(compiled(root)) == len(kept)
 
 
 def test_a_worker_after_a_driver_s_process_compiles_nothing(

@@ -140,6 +140,7 @@ jobs:
               - tests/support/harness_talk.py
               - tests/support/doubles_agents.py
               - tests/support/harness_here.py
+              - tests/support/installed.py
               - tests/support/harnessdrivers/**
               - tests/support/daemon/**
               - tests/support/coganchor/**
