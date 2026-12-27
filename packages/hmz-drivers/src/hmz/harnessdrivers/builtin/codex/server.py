@@ -25,7 +25,7 @@ import time
 import weakref
 from collections import Counter, deque
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, cast
+from typing import IO, TYPE_CHECKING, Any, cast
 
 from hmz.harnessdrivers.builtin.codex import accounted
 from hmz.harnessdrivers.builtin.codex.background import CodexBackground
@@ -65,6 +65,7 @@ if TYPE_CHECKING:
     from collections.abc import (
         Callable,
         Generator,
+        Iterable,
         Iterator,
         Mapping,
     )
@@ -216,6 +217,7 @@ class _AppServer:
         argv: list[str],
         env: Mapping[str, str] | None = None,
         home: Home | None = None,
+        errors: Callable[[IO[str]], Iterable[str]] = iter,
     ) -> None:
         """Starts the server, which its owner holds before :meth:`initialize` waits on it.
 
@@ -226,6 +228,7 @@ class _AppServer:
             server is the agent's, so its account is the agent's too.
           home: The virtual home it is started in, which is dropped once it is down; None for
             one started in the user's own.
+          errors: What reads its stderr, a line at a time.
 
         Raises:
           OSError: If the process cannot be started.
@@ -266,7 +269,9 @@ class _AppServer:
         #: own: codex says why it would not start there and nowhere else -- one that lost the
         #: race to create its run's state database, say, which is a turn to take again.
         self._said: collections.deque[str] = collections.deque(maxlen=_STDERR_LINES)
-        self._draining = threading.Thread(target=self._drain, daemon=True)
+        self._draining = threading.Thread(
+            target=self._drain, args=(errors,), daemon=True
+        )
         self._draining.start()
         self._pending = itertools.count(1)
         self._writing = threading.Lock()  # a line is written whole or not at all
@@ -1517,7 +1522,7 @@ class _AppServer:
         except OSError as gone:
             raise Failed(1, self._argv, "", self._stopped_saying(str(gone))) from gone
 
-    def _drain(self) -> None:
+    def _drain(self, errors: Callable[[IO[str]], Iterable[str]]) -> None:
         """Reads the server's stderr for as long as it is open, keeping its last lines.
 
         Read whether or not anyone asks for them: a pipe nobody drains fills, and a server
@@ -1525,7 +1530,7 @@ class _AppServer:
         """
         assert self._proc.stderr is not None  # noqa: S101
         with contextlib.suppress(OSError, ValueError):  # closed under us: it has gone
-            for line in self._proc.stderr:
+            for line in errors(self._proc.stderr):
                 self._said.append(line)
 
     def _stopped_saying(self, why: str = "app server stopped mid-turn") -> str:

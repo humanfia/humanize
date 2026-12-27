@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import fcntl
 import hashlib
 import json
 import os
 import subprocess
 import sys
+import termios
 import threading
 import time
 from concurrent.futures import Future
@@ -181,6 +183,9 @@ class Owner:
         self._calls = 0
         self._lock = threading.Lock()
         self._news = threading.Condition()
+        #: Cleared while it is to read nothing of what it is sent; what the driver logs it reads on.
+        self.reading = threading.Event()
+        self.reading.set()
         started = ["-Pm", "hmz.drivers"]
         if before:
             runs = "import runpy; runpy.run_module('hmz.drivers', run_name='__main__')"
@@ -209,6 +214,7 @@ class Owner:
 
     def ends(self, timeout: float = 45) -> int:
         """Ends its input, and answers what it exited with."""
+        self.reading.set()
         stdin = cast("Any", self.process.stdin)
         with contextlib.suppress(OSError):
             stdin.close()
@@ -282,12 +288,22 @@ class Owner:
 
     # --------------------------------------------------------------------- reading
 
+    def waits_for_us(self) -> bool:
+        """Whether the pipe to an owner that reads nothing is full, so that the driver waits."""
+        pipe = cast("Any", self.process.stdout).fileno()
+        held = bytearray(4)
+        fcntl.ioctl(pipe, termios.FIONREAD, held)
+        return int.from_bytes(held, sys.byteorder) >= fcntl.fcntl(
+            pipe, fcntl.F_GETPIPE_SZ
+        )
+
     def _logs(self) -> None:
         for line in cast("Any", self.process.stderr):
             self.log += line
 
     def _reads(self) -> None:
         for line in cast("Any", self.process.stdout):
+            self.reading.wait()
             if len(line) > LONGEST:
                 self.wrong.append(f"a line of {len(line)} bytes")
             message = json.loads(line)
