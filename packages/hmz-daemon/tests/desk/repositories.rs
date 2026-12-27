@@ -1133,9 +1133,15 @@ async fn a_discard_that_did_nothing_is_not_told() {
     let path = std::env::var("PATH").unwrap();
     let halfway = "for one do [ \"$one\" != restore ] || \
                    { git checkout -q -- one; echo 'stopped halfway' >&2; exit 1; }; done";
-    for (n, (does, why)) in [("", "index.lock"), (halfway, "stopped halfway")]
-        .into_iter()
-        .enumerate()
+    // Git removes a file before it asks what filters it, which may fail.
+    let filtered = "true";
+    for (n, (does, why)) in [
+        ("", "index.lock"),
+        (halfway, "stopped halfway"),
+        (filtered, "smudge filter"),
+    ]
+    .into_iter()
+    .enumerate()
     {
         let root = root.path().join(n.to_string());
         let (work, tools) = (root.join("work"), root.join("tools"));
@@ -1146,6 +1152,12 @@ async fn a_discard_that_did_nothing_is_not_told() {
         }
         if does.is_empty() {
             put(&work, ".git/index.lock", "");
+        }
+        if does == filtered {
+            put(&work, ".git/info/attributes", "one filter=fails\n");
+            git(&work, &["config", "filter.fails.required", "true"]);
+            git(&work, &["config", "filter.fails.clean", "cat"]);
+            git(&work, &["config", "filter.fails.smudge", "false"]);
         }
         let mut machine = Machine::at(&work);
         machine.env = vec![("PATH".to_owned(), format!("{}:{path}", tools.display()))];
@@ -1159,12 +1171,83 @@ async fn a_discard_that_did_nothing_is_not_told() {
             .refused("env.git.discard", json!({"paths": ["."]}))
             .await;
         assert!(no.contains(why), "{no}");
-        let kept = std::fs::read_to_string(work.join("one")).unwrap() == "kept\n";
-        assert_eq!(kept, !does.is_empty(), "{why}");
+        let one = std::fs::read_to_string(work.join("one")).ok();
+        let left = match does {
+            "" => Some("lost\n"),
+            _ if does == halfway => Some("kept\n"),
+            _ => None,
+        };
+        assert_eq!(one.as_deref(), left, "{why}");
         // Whatever was told of it is heard before the answer to what is asked next.
         client.asks("env.git.status", json!({})).await;
         let is_told = client.heard().iter().any(|one| one["what"] == "discarded");
-        assert_eq!(is_told, kept, "{why}");
+        assert_eq!(is_told, !does.is_empty(), "{why}");
+    }
+}
+
+/// A repository that is tracked as one keeps what is in it, whatever the settings are, and a discard
+/// that leaves it as the panel goes on showing it says so, once the rest is done.
+#[tokio::test]
+async fn a_discard_leaves_a_submodule_to_itself_and_says_so() {
+    let root = tempfile::tempdir().unwrap();
+    let theirs = root.path().join("theirs");
+    committed(&theirs, &[("file", "first\n")]);
+    let from = theirs.to_str().unwrap();
+    for (n, (has_xargs, recurses)) in [(true, "false"), (true, "true"), (false, "true")]
+        .into_iter()
+        .enumerate()
+    {
+        let work = root.path().join(n.to_string());
+        committed(&work, &[("d/x", "kept\n")]);
+        for name in ["d/edited", "d/moved", "d/gone", "d/same"] {
+            let adds = ["-c", "protocol.file.allow=always", "submodule", "add", "-q"];
+            git(&work, &[&adds[..], &["--", from, name]].concat());
+        }
+        git(&work, &["commit", "-qm", "with them"]);
+        git(&work, &["config", "submodule.recurse", recurses]);
+        let tools = TOOLS.iter().copied();
+        let tools: Vec<&str> = tools.filter(|one| has_xargs || *one != "xargs").collect();
+        let machine = bare(&work, &root.path().join(format!("tools{n}")), &tools);
+        let (_doing, client) = going(machine).await;
+        let holds = |name: &str| std::fs::read_to_string(work.join(name)).unwrap();
+        let is_told = || {
+            client
+                .heard()
+                .iter()
+                .filter(|one| one["what"] == "discarded")
+                .count()
+        };
+
+        put(&work, "d/edited/file", "theirs\n");
+        let second = ["commit", "-q", "--allow-empty", "-m", "second"];
+        git(&work.join("d/moved"), &second);
+        // Nothing can be done of these, so nothing is told.
+        for name in ["d/edited", "d/moved"] {
+            let no = client
+                .refused("env.git.discard", json!({"paths": [name]}))
+                .await;
+            assert!(no.contains("of its own") && no.ends_with(name), "{no}");
+        }
+        client.asks("env.git.status", json!({})).await;
+        assert_eq!(is_told(), 0);
+
+        put(&work, "d/x", "lost\n");
+        std::fs::remove_dir_all(work.join("d/gone")).unwrap();
+        let no = client
+            .refused("env.git.discard", json!({"paths": ["d"]}))
+            .await;
+        assert!(no.ends_with("of its own: d/edited, d/moved"), "{no}");
+        assert_eq!(holds("d/x"), "kept\n");
+        assert_eq!(holds("d/edited/file"), "theirs\n");
+        assert!(work.join("d/gone").is_dir());
+        let said = client.asks("env.git.status", json!({})).await;
+        let files = said["files"].as_array().unwrap();
+        let shown: Vec<&Value> = files.iter().map(|one| &one["path"]).collect();
+        assert_eq!(shown, ["d/edited", "d/moved"]);
+        assert_eq!(is_told(), 1);
+        client
+            .asks("env.git.discard", json!({"paths": ["d/same"]}))
+            .await;
     }
 }
 
