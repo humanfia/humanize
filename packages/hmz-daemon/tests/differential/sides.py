@@ -294,6 +294,9 @@ class Side:
         self.kept: list[Any] = []
         #: The names of agents a case found that nothing told says, which are made up too.
         self.named: list[str] = []
+        #: The attempt of each run a case found that nothing told says, and what its agents were
+        #: named.
+        self.drawn: list[tuple[str, list[str]]] = []
         for one in (
             "home",
             "project",
