@@ -625,7 +625,9 @@ async def test_an_answer_that_comes_as_the_page_goes_draws_nothing(
     monkeypatch: pytest.MonkeyPatch, late: str, *, refused: bool, ending: bool
 ) -> None:
     """The widgets of a page go first, and what it reads is called off only after them."""
-    monkeypatch.setattr(chips, "_LEARNED", {})
+    # Names that are learned have the page list again, so only where that is what comes late.
+    learned = {} if late == "harnessdrivers.list" else {"claude": "Claude Code"}
+    monkeypatch.setattr(chips, "_LEARNED", learned)
     begun, goes = threading.Event(), threading.Event()
     daemon = Daemon(
         **{
