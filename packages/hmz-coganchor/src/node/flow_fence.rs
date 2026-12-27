@@ -1,5 +1,7 @@
 //! The fence a flow's worker is started in, as `flow.start` says it.
 
+use std::path::Path;
+
 use serde_json::{Map, Value};
 
 use crate::fence::policy::rules;
@@ -21,6 +23,14 @@ pub(super) fn held(
 ) -> Result<Option<Fence>, Refusal> {
     let wrong = |why: String| refuse(-32602, format!("flow.start takes fence as a fence: {why}"));
     let own = [dir.to_owned()];
+    // Named here as it resolves: one named by a link is not among what every fence is kept out of.
+    let apart = |mut fence: Fence| {
+        let machine = Path::new(dir).ancestors().nth(2);
+        fence
+            .deny
+            .extend(machine.map(|one| one.to_string_lossy().into_owned()));
+        fence
+    };
     let others: Vec<&str> = (said.keys().map(String::as_str))
         .filter(|key| !DRAWN.contains(key))
         .collect();
@@ -30,7 +40,7 @@ pub(super) fn held(
             return Err(wrong(format!("one with rules takes no {others}")));
         }
         let whole = Fence::loads(&Value::Object(said.clone()).to_string()).map_err(wrong)?;
-        return Ok((!whole.open()).then(|| whole.granting(&[], &own, &[], &[])));
+        return Ok((!whole.open()).then(|| apart(whole.granting(&[], &own, &[], &[]))));
     }
     let drawn = match said.get("rules") {
         None => Vec::new(),
@@ -54,6 +64,6 @@ pub(super) fn held(
         &[],
         &own,
     )
-    .map(|fence| (!fence.open()).then_some(fence))
+    .map(|fence| (!fence.open()).then(|| apart(fence)))
     .map_err(|why| refuse(409, format!("invalid flow fence: {why}")))
 }

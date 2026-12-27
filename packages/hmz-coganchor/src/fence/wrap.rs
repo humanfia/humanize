@@ -854,7 +854,7 @@ fn put_up(
         sendmsg, socketpair,
     };
 
-    use crate::fence::hidden::Hidden;
+    use crate::fence::hidden::{self, Hidden};
     use crate::fence::landlock::{self, Devpts, Namespace, Ruleset};
     use crate::fence::{loopback, netfilter};
 
@@ -874,17 +874,9 @@ fn put_up(
     }
     let env = environ(fence, seat.environ(), &walled.tmp, port);
     let taken = seat.prepared().map_err(|why| spelled(&why))?;
-    let hidden = (seat.worker && landlock::offered() == Terminals::Own)
+    let machines = hidden::machines(seat);
+    let hidden = (!machines.is_empty() && landlock::offered() == Terminals::Own)
         .then(|| {
-            // The one the worker's socket is in beside those the stores' protection names, which
-            // passes over a runtime directory that is a link.
-            let own = seat
-                .callback
-                .iter()
-                .filter_map(|one| one.path().ancestors().nth(3));
-            let machines =
-                crate::fence::private::machines_in(|name| crate::fence::seat::var_os(name));
-            let machines = machines.into_iter().chain(own.map(PathBuf::from));
             let granted = read.iter().chain(&write).chain([&walled.tmp]);
             Ok((Namespace::of_user(), Hidden::of(machines, granted)?))
         })

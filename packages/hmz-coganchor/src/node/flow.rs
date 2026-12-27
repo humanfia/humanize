@@ -79,6 +79,30 @@ async fn fenced_by(report: Receiver) -> Option<String> {
     said.strip_suffix('\n').map(str::to_owned)
 }
 
+/// Says once, for as long as this node runs, that the fence of its workers does not keep them from
+/// a socket, where they are held by Landlock, which governs no connection to one, and no
+/// namespace lets what they are kept out of be hidden from them.
+async fn say_unhidden(backend: &str) {
+    #[cfg(target_os = "linux")]
+    if backend == "landlock" {
+        use crate::fence::{Terminals, landlock};
+        static SAID: std::sync::Once = std::sync::Once::new();
+
+        // Asked of a child that is waited for.
+        let offered = tokio::task::spawn_blocking(landlock::offered).await;
+        if !matches!(offered, Ok(Terminals::Own)) {
+            SAID.call_once(|| {
+                tracing::warn!(
+                    "no user namespace here lets a mount be made: a flow worker's fence does not \
+                     keep it from connecting to a socket whose path it knows"
+                );
+            });
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = backend;
+}
+
 /// Operations for `--cap flow`: `flow.start`, `flow.stop`, and `flow.grant_scope`.
 #[derive(Clone, Default)]
 pub struct FlowOps {
@@ -331,6 +355,7 @@ impl FlowOps {
                 None => Some("open".to_owned()),
             };
             if let Some(backend) = &backend {
+                say_unhidden(backend).await;
                 notify_out("flow.fenced", json!({"flow": flow_id, "backend": backend}));
             }
             let _ = tells.send(backend);

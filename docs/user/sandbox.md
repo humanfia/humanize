@@ -188,6 +188,14 @@ Humanize lists the offending files and keys, such as `.codex/config.toml: hooks`
 - A process can connect to a Unix socket reached by its path, such as a container daemon or
   session bus, and macOS processes can reach Mach services. An agent can ask those listening
   processes to act on its behalf.
+- A flow that runs on another machine is fenced there, and is to connect to no socket of
+  Humanize's machine directory on that machine but its own. Landlock does not govern such
+  connections, so its fence hides that directory with a mount in a user namespace. Many
+  containers, and Linux distributions that restrict user namespaces, let no such mount be made.
+  There the flow runs nonetheless: it can neither list that directory nor read what is in it, but
+  it can connect to a socket there whose path it knows, that of the `coganchor node` it was
+  started by included. The node says so once in its [`node.log`](../reference/files.md). To
+  close this, let your user account on that machine create user namespaces and mount in them.
 - Each session's record says what held it to its permission, as `coganchor` said the fence
   went up, and what that leaves within the agent's reach on each machine: `holder` in the
   session's `opened` event, and a `held` event where that changes later (see

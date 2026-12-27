@@ -14,6 +14,51 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::{Component, Path, PathBuf};
 
 use super::policy::{last_os_error, unescaped};
+use super::seat::Seat;
+
+/// The machine directories to hide from the program of `seat`, where it is a flow's worker: the
+/// one its socket is in beside those the stores' protection names, which passes over a runtime
+/// directory that is a link.
+pub fn machines(seat: &Seat) -> Vec<PathBuf> {
+    if !seat.worker {
+        return Vec::new();
+    }
+    let own = (seat.callback.iter()).filter_map(|one| one.path().ancestors().nth(3));
+    (own.map(PathBuf::from))
+        .chain(super::private::machines_in(|name| {
+            super::seat::var_os(name)
+        }))
+        .collect()
+}
+
+/// `machines` as each resolves, those that are there.
+fn there(machines: impl IntoIterator<Item = PathBuf>) -> io::Result<Vec<PathBuf>> {
+    let mut there = Vec::new();
+    for machine in machines {
+        match std::fs::canonicalize(&machine) {
+            Ok(machine) => there.push(machine),
+            Err(why) if why.kind() == io::ErrorKind::NotFound => {}
+            Err(why) => return Err(why),
+        }
+    }
+    Ok(there)
+}
+
+/// Every place but its own at which one of `machines` is mounted, or a part of one: what
+/// bubblewrap, which leaves nothing at theirs but what is granted there, masks besides.
+pub fn elsewhere(machines: impl IntoIterator<Item = PathBuf>) -> io::Result<Vec<String>> {
+    let mounts = mounts(&std::fs::read_to_string("/proc/self/mountinfo")?);
+    let mut found = Vec::new();
+    for machine in there(machines)? {
+        let (whole, parts) = places(&machine, &mounts)?;
+        for at in whole.into_iter().chain(parts).filter(|at| *at != machine) {
+            found.push((at.into_os_string().into_string()).map_err(|at| {
+                io::Error::other(format!("{} is not UTF-8", at.to_string_lossy()))
+            })?);
+        }
+    }
+    Ok(found)
+}
 
 /// One mount, as a line of `/proc/<pid>/mountinfo` says it.
 struct Mount {
@@ -137,12 +182,7 @@ impl Hidden {
             kept: Vec::new(),
             over: Vec::new(),
         };
-        for machine in machines {
-            let machine = match std::fs::canonicalize(&machine) {
-                Ok(machine) => machine,
-                Err(why) if why.kind() == io::ErrorKind::NotFound => continue,
-                Err(why) => return Err(why),
-            };
+        for machine in there(machines)? {
             let mut inside: Vec<&PathBuf> = (granted.iter())
                 .filter(|one| one.starts_with(&machine))
                 .collect();

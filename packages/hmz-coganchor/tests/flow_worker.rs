@@ -1,4 +1,4 @@
-//! What `REQ-COGANCHOR-011` (`protocol/coganchor/`) says of a flow worker and its callback
+//! What `REQ-COGANCHOR-011` and `-016` (`protocol/coganchor/`) say of a flow worker and its callback
 //! socket, scenario by scenario, asked of a node over its own control channel.
 
 use std::io::{BufRead as _, BufReader, ErrorKind, Read as _, Write as _};
@@ -438,7 +438,16 @@ fn is_kept_apart(node: &mut Node, places: &[PathBuf]) {
     let argv: Vec<&str> = (["/usr/bin/python3", "-c", TRIES].into_iter())
         .chain(named)
         .collect();
-    for (at, fence) in fences(&node.root).iter().enumerate() {
+    // Kept out of what a fence may write, this has bubblewrap hold it where it can.
+    let kept = format!("tmp/hmz-{}", nix::unistd::getuid());
+    std::fs::create_dir(node.root.join(kept)).unwrap();
+    let mut backends = Vec::new();
+    let mut fences = fences(&node.root);
+    if let [_linked] = places {
+        // One that names the machine directory as it is, where the node has it by a link.
+        fences.push(json!({"rules": [["/", "read"], [machine, "read"]], "online": true}));
+    }
+    for (at, fence) in fences.iter().enumerate() {
         for (of, cwd) in [Path::new("/"), &machine].into_iter().enumerate() {
             let flow = format!("f{at}{of}");
             let asked = json!({
@@ -453,7 +462,81 @@ fn is_kept_apart(node: &mut Node, places: &[PathBuf]) {
             assert_eq!(said["held"], json!([]), "a way out it was handed, {fence}");
             assert_eq!(said["stood"], json!(cwd), "{started}");
             node.ok("flow.stop", json!({"flow": flow}));
+            backends.push(started["backend"].clone());
         }
+    }
+    let held = |by: &str| backends.contains(&json!(by));
+    assert!(held("landlock"), "{backends:?}");
+    if coganchor::fence::bubblewrap::available(false) {
+        assert!(held("bwrap"), "{backends:?}");
+    }
+}
+
+/// What a worker finds of a machine directory that its fence cannot hide: what it lists, reads and
+/// connects to of what is named to it.
+#[cfg(target_os = "linux")]
+const FINDS: &str = r#"
+import json, os, socket, sys
+machine, own, *names = sys.argv[1], os.environ["HMZ_FLOW_CALLBACK"].split(":", 1)[1], *sys.argv[2:]
+def does(what):
+    try:
+        what()
+        return True
+    except OSError:
+        return False
+def connects(at):
+    return does(lambda: socket.socket(socket.AF_UNIX).connect(at))
+print(json.dumps({
+    "lists": [at for at in [machine, f"{machine}/tmp"] if does(lambda: os.listdir(at))],
+    "reads": [at for at in names if does(lambda: open(f"{machine}/{at}").close())],
+    "connects": [at for at in names if connects(f"{machine}/{at}")],
+    "own": [does(lambda: os.listdir(os.path.dirname(own))), connects(own)],
+}), flush=True)
+"#;
+
+// REQ-COGANCHOR-016, "A container that lets no mount be made".
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_016_a_worker_runs_where_no_mount_can_be_made_and_the_log_says_so_once() {
+    use coganchor::fence::{Terminals, landlock};
+
+    // The runtime directory as it is, and where it is named by a link.
+    for runtime in ["run", "linked"] {
+        let (dir, root) = Node::places();
+        std::os::unix::fs::symlink(root.join("run"), root.join("linked")).unwrap();
+        let line = Command::new(env!("CARGO_BIN_EXE_coganchor"));
+        let mut node = Node::of(dir, root, line, runtime);
+        let machine = node.root.join(runtime).join("hmz");
+        // One that writes nothing asks for no pseudo-terminal, for want of which bubblewrap would
+        // hold it instead.
+        let fence = json!({"read": ["/"], "online": true});
+        let env = json!({"PATH": "/usr/bin:/bin"});
+        let named = ["node.json", "node.log", "node.sock"];
+        let mut argv = vec!["/usr/bin/python3", "-c", FINDS, machine.to_str().unwrap()];
+        argv.extend(named);
+        let mut said = Vec::new();
+        for flow in ["one", "two"] {
+            let started = node.starts(flow, &fence, &env, &argv);
+            assert_eq!(started["backend"], "landlock");
+            said.push(serde_json::from_str::<Value>(&node.first_line(flow)).unwrap());
+        }
+        let withheld = landlock::offered() != Terminals::Own;
+        for said in said {
+            assert_eq!(said["lists"], json!([]));
+            assert_eq!(said["reads"], json!([]));
+            assert_eq!(said["own"], json!([true, true]));
+            let reached = if withheld {
+                json!(["node.sock"])
+            } else {
+                json!([])
+            };
+            assert_eq!(said["connects"], reached);
+        }
+        let log = std::fs::read_to_string(machine.join("node.log")).unwrap();
+        let told = log
+            .lines()
+            .filter(|line| line.contains("fence does not keep it from connecting to a socket"));
+        assert_eq!(told.count(), usize::from(withheld), "{log}");
     }
 }
 
