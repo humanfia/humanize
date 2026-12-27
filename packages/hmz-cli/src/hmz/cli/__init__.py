@@ -723,18 +723,6 @@ def _overview() -> int:
     return 0
 
 
-def _on_this_python() -> None:
-    """Has the daemon this command may start run Python flows and drivers on this Python.
-
-    Only the daemon installed with it, whose flows and drivers are installed here too: it finds
-    the Python beside itself, and one installed for this user alone has none there.
-    """
-    from hmz.cli._internal.reach import daemon
-
-    if not os.environ.get("HMZ_PYTHON") and daemon.installed() is not None:
-        os.environ["HMZ_PYTHON"] = sys.executable
-
-
 def _until_interrupted(command: Callable[[list[str]], int], argv: list[str]) -> int:
     """Runs a command that reads its own line; an interrupt ends it with 130 and no traceback."""
     from .tree import INTERRUPTED
@@ -791,7 +779,6 @@ def main(argv: list[str] | None = None) -> int:
         from hmz.cli._internal import memory
 
         memory.withheld()
-        _on_this_python()
     from . import output
 
     arguments = sys.argv[1:] if argv is None else argv

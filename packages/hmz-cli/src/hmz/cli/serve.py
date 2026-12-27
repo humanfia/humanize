@@ -300,7 +300,8 @@ def serve(argv: list[str]) -> int:
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
 
     child_env = dict(os.environ)
-    child_env.setdefault("HMZ_PYTHON", sys.executable)
+    if not child_env.get("HMZ_PYTHON"):
+        child_env["HMZ_PYTHON_FOUND"] = sys.executable
 
     try:
         while not stopping:

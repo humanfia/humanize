@@ -556,7 +556,7 @@ def _spawns(said: Sequence[str], seconds: float) -> None:
         and not env.get("HMZ_PYTHON")
         and binary == daemon_bin.installed()
     ):
-        env["HMZ_PYTHON"] = sys.executable
+        env["HMZ_PYTHON_FOUND"] = sys.executable
     reading, telling = os.pipe()
     try:
         # Before the process: one buffered here and not yet flushed would be written after

@@ -128,7 +128,9 @@ async fn ensure_local_daemon() -> anyhow::Result<UnixStream> {
         return Ok(stream);
     }
 
-    let python = std::env::var_os("HMZ_PYTHON").filter(|one| !one.is_empty());
+    let names = |name| std::env::var_os(name).filter(|one| !one.is_empty());
+    // The user's own, else the one `hmz connector` runs on.
+    let python = names("HMZ_PYTHON").or_else(|| names("HMZ_PYTHON_FOUND"));
     let program = python.clone().unwrap_or_else(|| "hmz".into());
     let mut cmd = Command::new(&program);
     if python.is_some() {
