@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use common::{IsolatedEnv, RpcClient, double};
+use common::{IsolatedEnv, RpcClient, double, limits};
 
 /// How long the driver goes on after its input has ended: longer than the daemon waits for it.
 const LINGERS: &str = "6";
@@ -57,7 +57,8 @@ fn is_answered(env: &IsolatedEnv) -> bool {
     let _ = client.write_all(format!("{hello}\n").as_bytes());
     let mut said = String::new();
     let patience = Some(Duration::from_secs(20));
-    client.set_read_timeout(patience).unwrap();
+    // Of one that was closed already nothing is read, which is no answer.
+    limits(&client, patience);
     let _ = std::io::BufReader::new(client).read_line(&mut said);
     said.contains("\"result\"")
 }

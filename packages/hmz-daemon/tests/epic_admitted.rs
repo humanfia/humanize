@@ -27,8 +27,11 @@ const LOGGED: &str = "data/hmz/epics/<workspace>/<epic>/host.log";
 enum Step {
     /// The runner asks the flow what it declares.
     Asked,
-    /// The runner asks the driver what it is.
+    /// The runner asks the driver what it is, and knows what the flow declares.
     Driven,
+    /// The flow has said what it is, and not yet what it makes of its params: the worker that was
+    /// asked is held, so that this is a step for what ends that one alone.
+    Answering,
     /// The epic is in place, and its environment is brought up.
     Brought,
     /// Its flow runs, and opens a session.
@@ -105,7 +108,8 @@ impl Home {
         let root = self.env.tmp.path().display();
         let runs = format!(
             "of=runner; [ $PPID != {} ] || of=daemon\necho \"$of-{kind} $$\" >> '{root}/pids'\n\
-             while [ -e '{root}/held/'$of-{kind} ]; do sleep 0.02; done\nexec python3 {program}",
+             while [ -e '{root}/held/'$of-{kind} ]; do sleep 0.02; done\n\
+             export ANSWERS='{root}/pids' OF=$of\nexec python3 {program}",
             self.daemon.0.id()
         );
         let manifest = package.join("hmz.toml");
@@ -121,6 +125,7 @@ impl Home {
         match step {
             Step::Asked => held.join("runner-worker"),
             Step::Driven => held.join("runner-driver"),
+            Step::Answering => held.join("runner-params"),
             Step::Brought => self.env.data.join("hmz/envdrivers/double/unopened"),
             Step::Opened => self.env.data.join("hmz/harnessdrivers/double/held"),
         }
@@ -143,7 +148,12 @@ impl Home {
         let what = format!("{step:?} is not reached");
         match step {
             Step::Asked => _ = within(&what, || self.noted("runner-worker")),
-            Step::Driven => _ = within(&what, || self.noted("runner-driver")),
+            // Both are asked side by side, and a slow machine is long over what a flow declares.
+            Step::Driven => {
+                within(&what, || self.noted("runner-driver"));
+                within("the flow does not answer", || self.noted("runner-params"));
+            }
+            Step::Answering => _ = within(&what, || self.noted("runner-describe")),
             Step::Brought => within(&what, || asked("envdrivers/double", "env.open")),
             Step::Opened => within(&what, || asked("harnessdrivers/double", "session.open")),
         }
@@ -289,7 +299,7 @@ impl Home {
 /// What becomes of a start that something ends at a step, in the words of `runs.list` or
 /// "nowhere", and with what error it is answered, where it is with one.
 fn comes_to(step: Step, ends: Ends) -> (&'static str, Option<i64>) {
-    let is_asked = matches!(step, Step::Asked | Step::Driven);
+    let is_asked = matches!(step, Step::Asked | Step::Driven | Step::Answering);
     match ends {
         // The subscription it was asked on went with the daemon, not what its host does.
         Ends::Daemon | Ends::Replaced => ("done", Some(410)),
@@ -300,7 +310,7 @@ fn comes_to(step: Step, ends: Ends) -> (&'static str, Option<i64>) {
         Ends::Runner if step == Step::Opened => ("failed", None),
         Ends::Runner if step == Step::Brought => ("nowhere", None),
         Ends::Runner => ("nowhere", Some(409)),
-        Ends::Worker if step == Step::Asked => ("nowhere", Some(409)),
+        Ends::Worker if matches!(step, Step::Asked | Step::Answering) => ("nowhere", Some(409)),
         Ends::Worker | Ends::Driver if step == Step::Opened => ("failed", None),
         // Another is started for the run itself.
         Ends::Worker | Ends::Driver => ("done", None),
@@ -337,7 +347,8 @@ fn cut(step: Step, ends: Ends, usual: &BTreeSet<String>) {
         }
         Ends::Runner => kills(runner),
         Ends::Worker => kills(home.noted("runner-worker").unwrap()),
-        Ends::Driver => kills(home.noted("runner-driver").unwrap()),
+        // Asked beside the flow, it may start after that.
+        Ends::Driver => kills(within("no driver is asked", || home.noted("runner-driver"))),
         Ends::Client => {
             let end = client.reader.get_ref();
             end.shutdown(std::net::Shutdown::Both).unwrap();
@@ -452,6 +463,12 @@ fn a_start_whose_runner_is_killed_is_nowhere_or_has_failed() {
 #[test]
 fn a_start_whose_flow_worker_is_killed_asks_another_until_it_runs() {
     cuts(Ends::Worker, &STEPS);
+}
+
+/// REQ-DAEMON-014: a worker that goes before it said all a flow declares has the start refused.
+#[test]
+fn a_start_whose_flow_worker_is_killed_as_it_answers_is_refused() {
+    cuts(Ends::Worker, &[Step::Answering]);
 }
 
 #[test]

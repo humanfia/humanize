@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::Command as Program;
 use std::sync::Arc;
 use std::task::Poll;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use hmz_daemon::seam::env::{Command, EnvDriver};
 use hmz_daemon::seam::reach::{Controller, Envs};
@@ -15,7 +15,7 @@ use hmz_daemon::seam::reach::{Controller, Envs};
 use crate::common::processes::APART;
 use crate::common::pythons::script;
 use crate::controller::{Double, Over};
-use crate::home::{Home, ends, gives_up, is_gone, soon};
+use crate::home::{Home, LONG, ends, gives_up, is_gone, rewound, soon};
 
 const MACHINES: &str = "
 [runtimes.double.b.sandbox]
@@ -67,7 +67,8 @@ fn git(at: &Path, said: &[&str]) {
 
 /// The pid of what makes a copy in a home, which is made as `<place>.part.<pid>`.
 async fn copying(home: &Home) -> i32 {
-    for _ in 0..1000 {
+    let until = Instant::now() + LONG;
+    while Instant::now() < until {
         for one in walkdir::WalkDir::new(&home.places.state) {
             let Ok(one) = one else { continue };
             let name = one.file_name().to_string_lossy().into_owned();
@@ -284,7 +285,7 @@ async fn closing_waits_for_no_answer_of_a_machine_that_gives_none() {
         })
         .await;
 
-        let began = std::time::Instant::now();
+        let began = Instant::now();
         soon(env.close()).await;
 
         assert!(began.elapsed() < Duration::from_secs(5), "{method}");
@@ -473,7 +474,7 @@ async fn a_command_given_up_is_dead_before_anything_else_is_done() {
                 _ => env.worktree(None, None).await.map(drop),
             }
         };
-        soon(done).await.unwrap();
+        rewound(done).await.unwrap();
 
         assert!(is_gone(pid), "{what}");
     }
@@ -512,7 +513,7 @@ async fn a_command_given_up_holds_up_no_other_environment() {
     let mut held = one.read("pid");
     assert!(poll_fn(|cx| Poll::Ready(held.as_mut().poll(cx).is_pending())).await);
 
-    let began = std::time::Instant::now();
+    let began = Instant::now();
     for free in [&other, &env] {
         soon(free.write("file", b"held")).await.unwrap();
         let ran = soon(free.exec(Command::Script(":".into()), None, &[])).await;
@@ -523,7 +524,8 @@ async fn a_command_given_up_holds_up_no_other_environment() {
 
     let left = nix::unistd::Pid::from_raw(left);
     nix::sys::signal::kill(left, nix::sys::signal::Signal::SIGKILL).unwrap();
-    assert!(took < Duration::from_secs(3), "{took:?}");
+    // Held up, they would have waited for as long as a command that was killed may: ten seconds.
+    assert!(took < Duration::from_secs(8), "{took:?}");
     assert!(waits);
     soon(held).await.unwrap();
 }
@@ -544,10 +546,11 @@ async fn nothing_else_is_waited_for() {
     };
     gives_up(env.exec(lasting(), None, &[]), again).await;
 
-    let began = std::time::Instant::now();
+    let began = Instant::now();
     soon(env.write("other", b"held")).await.unwrap();
 
-    assert!(began.elapsed() < Duration::from_secs(1));
+    // Waited for, either would have held it up until it was given up on, after twenty seconds.
+    assert!(began.elapsed() < Duration::from_secs(8));
     assert!(!is_gone(pid));
     soon(env.close()).await;
     assert!(soon(wanted).await.unwrap().is_err());

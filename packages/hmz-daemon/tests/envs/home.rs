@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use hmz_daemon::envs::Environments;
 use hmz_daemon::places::Places;
@@ -78,7 +78,8 @@ impl Home {
 
     /// The pid a script wrote to a file, once it has.
     pub async fn pid(&self, name: &str) -> i32 {
-        for _ in 0..3000 {
+        let until = Instant::now() + LONG;
+        while Instant::now() < until {
             let said = std::fs::read_to_string(self.work().join(name)).unwrap_or_default();
             if let (true, Ok(pid)) = (said.ends_with('\n'), said.trim().parse()) {
                 return pid;
@@ -118,7 +119,8 @@ impl Home {
 
     /// Waits until the double heard a method so often.
     pub async fn hears(&self, method: &str, times: usize) {
-        for _ in 0..1000 {
+        let until = Instant::now() + LONG;
+        while Instant::now() < until {
             if self.heard(method).len() >= times {
                 return;
             }
@@ -152,9 +154,10 @@ pub fn is_gone(pid: i32) -> bool {
     !crate::common::processes::runs(pid)
 }
 
-/// Waits for a process to be gone.
+/// Waits for a process to be gone, which it is of itself no sooner than after a minute.
 pub async fn ends(pid: i32) {
-    for _ in 0..500 {
+    let until = Instant::now() + LONG;
+    while Instant::now() < until {
         if is_gone(pid) {
             return;
         }
@@ -193,23 +196,27 @@ pub async fn soon<T>(does: impl Future<Output = T>) -> T {
     done.expect("it is over within seconds")
 }
 
-/// What a whole rewind comes to, beside whatever else is at work on it: each is dozens of programs,
-/// which a busy machine takes long over. Less than what a script of a test sleeps for.
+/// How long a busy machine may take over what is dozens of programs. Less than what a script of a
+/// test sleeps for.
+pub const LONG: Duration = Duration::from_secs(45);
+
+/// What a whole rewind comes to, beside whatever else is at work on it: each is dozens of programs.
 pub async fn rewound<T>(does: impl Future<Output = T>) -> T {
-    let done = tokio::time::timeout(Duration::from_secs(45), does).await;
+    let done = tokio::time::timeout(LONG, does).await;
     done.expect("the rewind is over")
 }
 
-/// Asks for something, and is gone as a process it started has said its pid; answers that.
+/// Asks for something, and is gone as a process it started has said its pid; answers that. A
+/// rewind may have run dozens of programs before that one.
 pub async fn gives_up<T>(
     asked: impl Future<Output = T>,
     started: impl Future<Output = i32>,
 ) -> i32 {
-    soon(async {
+    let given_up = tokio::time::timeout(LONG, async {
         tokio::select! {
             _ = asked => panic!("it was over before it was given up"),
             pid = started => pid,
         }
-    })
-    .await
+    });
+    given_up.await.expect("it is started")
 }
