@@ -369,3 +369,192 @@ async fn req_daemon_034_an_edit_git_looks_at_again_is_not_spared() {
         afar.env.close().await;
     }
 }
+
+/// A name that a program could take for an option is a name.
+#[tokio::test]
+async fn req_daemon_034_a_file_written_half_way_is_told_whatever_its_name_begins_with() {
+    let names = ["-x.env", "--help.env", "-", "d/-x.env"];
+    for to in ["first", "last"] {
+        let afar = Afar::new().await;
+        let tree = &afar.tree;
+        for name in names {
+            tree.puts(name, &first());
+        }
+        tree.commits();
+        tree.git(&["branch", "first"]);
+        tree.git(&["rm", "-qr", "."]);
+        tree.commits();
+        tree.puts(".git/info/exclude", "*.env\n-\n");
+        tree.git(&["branch", "last"]);
+        let half =
+            |name: &&str| format!("head -c 7000 <'./{name}' >.git/cut; cat .git/cut >'./{name}'\n");
+        let after: String = names.iter().map(half).collect();
+        is_killed_at(&afar, "-u", Some(&after));
+        afar.env.rewind("first", false).await.unwrap_err();
+        afar.mends();
+        for name in names {
+            assert_eq!(tree.reads(name).unwrap().len(), 7000, "{name}");
+        }
+        afar.env.rewind(to, false).await.unwrap();
+        for name in names {
+            let held = (to == "first").then(first);
+            assert!(tree.reads(name) == held, "{name} of {to}");
+        }
+        assert_eq!(tree.status(), "");
+        assert!(tree.is_tidy());
+        afar.env.close().await;
+    }
+}
+
+/// Has the names be ignored files of the first commit that the last is without, and a rewind to the
+/// first be cut off once it has written them, which nobody sees.
+async fn doubts(afar: &Afar, puts: impl Fn()) {
+    let tree = &afar.tree;
+    tree.puts("a", "one\n");
+    puts();
+    tree.commits();
+    tree.git(&["branch", "first"]);
+    tree.git(&["rm", "-qr", "."]);
+    tree.puts("a", "two\n");
+    tree.commits();
+    tree.git(&["branch", "last"]);
+    // In no commit, so a rewind takes them away from nobody.
+    tree.puts(".git/info/exclude", "*.env\n");
+    is_down(afar, ":");
+    afar.env.rewind("first", false).await.unwrap_err();
+    afar.mends();
+}
+
+fn touches(tree: &Tree, args: &[&str]) {
+    let mut touch = Command::new("touch");
+    let said = touch.args(args).current_dir(&tree.at).output().unwrap();
+    assert!(said.status.success(), "{args:?}: {said:?}");
+}
+
+/// What is said is the name itself, whatever shell the machine has, or in quotes and as git shows it.
+#[tokio::test]
+async fn req_daemon_034_a_file_in_doubt_is_named_as_it_is() {
+    let plain = ["\u{79d8}\u{5bc6}.env", "a\\nb.env", "100%d.env", "-n.env"];
+    let odd = ["x\ny.env"];
+    for shell in [None, found("bash")] {
+        let afar = Afar::new().await;
+        let tree = &afar.tree;
+        if let Some(shell) = shell {
+            let sh = tree.at.with_file_name("sh");
+            std::os::unix::fs::symlink(shell, &sh).unwrap();
+            *afar.double.sh.lock().unwrap() = Some(sh);
+        }
+        let all = plain.iter().chain(&odd);
+        doubts(&afar, || {
+            all.clone().for_each(|name| tree.puts(name, "one\n"))
+        })
+        .await;
+        let why = afar
+            .env
+            .rewind("last", false)
+            .await
+            .unwrap_err()
+            .to_string();
+        let (said, _) = why.split_once(" may be yours").unwrap();
+        for name in ["./-n.env", "\"x\\ny.env\""] {
+            assert!(said.contains(name), "{name}: {why}");
+        }
+        // As they are said they are to be touched.
+        let (_, said) = said.rsplit_once(": ").unwrap();
+        let (quoted, said): (Vec<_>, Vec<_>) =
+            said.split(", ").partition(|one| one.starts_with('"'));
+        assert_eq!((quoted.len(), said.len()), (1, 4), "{why}");
+        touches(tree, &[&said[..], &odd[..]].concat());
+        afar.env.rewind("last", false).await.unwrap();
+        for name in all {
+            assert_eq!(tree.reads(name).as_deref(), Some("one\n"), "{name}");
+        }
+        assert_eq!(tree.reads("a").as_deref(), Some("two\n"));
+        assert_eq!(tree.status(), "");
+        assert!(tree.is_tidy());
+        afar.env.close().await;
+    }
+}
+
+/// A link is somebody's by what was done to it, and not to what it leads to, be that another's or
+/// not there.
+#[tokio::test]
+async fn req_daemon_034_a_link_is_told_by_itself() {
+    let links = [
+        ("l.env", "/etc/passwd"),
+        ("gone.env", "gone"),
+        ("d/up.env", "../../later"),
+    ];
+    for is_seen in [false, true] {
+        let afar = Afar::new().await;
+        let tree = &afar.tree;
+        let later = tree.at.with_file_name("later");
+        fs::write(&later, "").unwrap();
+        let makes = || {
+            fs::create_dir_all(tree.at.join("d")).unwrap();
+            for (name, to) in links {
+                std::os::unix::fs::symlink(to, tree.at.join(name)).unwrap();
+            }
+        };
+        doubts(&afar, makes).await;
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        fs::write(&later, "written since\n").unwrap();
+        let why = afar
+            .env
+            .rewind("last", false)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(why.contains("`touch -h`"), "{why}");
+        assert!(why.contains("or make it anew"), "{why}");
+        for (name, _) in links {
+            assert!(why.contains(name), "{name}: {why}");
+        }
+        if is_seen {
+            let [(anew, to), touched @ ..] = links;
+            fs::remove_file(tree.at.join(anew)).unwrap();
+            std::os::unix::fs::symlink(to, tree.at.join(anew)).unwrap();
+            for (name, _) in touched {
+                touches(tree, &["-h", name]);
+            }
+        } else {
+            for (name, _) in links {
+                fs::remove_file(tree.at.join(name)).unwrap();
+            }
+        }
+        afar.env.rewind("last", false).await.unwrap();
+        for (name, to) in links {
+            let held = fs::read_link(tree.at.join(name)).ok();
+            assert_eq!(held, is_seen.then(|| to.into()), "{name}");
+        }
+        assert!(!tree.at.join("gone").exists());
+        assert_eq!(tree.status(), "");
+        assert!(tree.is_tidy());
+        afar.env.close().await;
+    }
+}
+
+/// So is one of which the end was seen: what it leads to may be written at any time.
+#[tokio::test]
+async fn req_daemon_034_a_link_a_killed_rewind_made_goes_though_what_it_leads_to_is_new() {
+    let afar = Afar::new().await;
+    let tree = &afar.tree;
+    let later = tree.at.with_file_name("later");
+    fs::write(&later, "").unwrap();
+    tree.puts("a", "one\n");
+    std::os::unix::fs::symlink(&later, tree.at.join("l.env")).unwrap();
+    tree.commits();
+    tree.git(&["rm", "-q", "l.env"]);
+    tree.puts(".gitignore", "*.env\n");
+    tree.commits();
+    is_killed_at(&afar, "-u", Some(":"));
+    afar.env.rewind("HEAD~1", false).await.unwrap_err();
+    afar.mends();
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    fs::write(&later, "written since\n").unwrap();
+    afar.env.rewind("HEAD", false).await.unwrap();
+    assert!(fs::symlink_metadata(tree.at.join("l.env")).is_err());
+    assert_eq!(tree.status(), "");
+    assert!(tree.is_tidy());
+    afar.env.close().await;
+}
