@@ -505,7 +505,7 @@ def test_grep_finds_a_file_whose_path_has_a_colon(
 ) -> None:
     tools = tmp_path / "tools"
     tools.mkdir()
-    for name in ("sh", "head", "git", "grep"):
+    for name in ("sh", "head", "git", "grep", "find"):
         found = shutil.which(name)
         assert found is not None
         (tools / name).symlink_to(found)
@@ -561,7 +561,7 @@ def test_a_grep_refuses_a_query_that_is_no_regular_expression(
 ) -> None:
     tools = tmp_path / "tools"
     tools.mkdir()
-    for name in ("sh", "head", "git", "grep"):
+    for name in ("sh", "head", "git", "grep", "find"):
         found = shutil.which(name)
         assert found is not None
         (tools / name).symlink_to(found)
