@@ -81,6 +81,7 @@ filesystem:
     - "{settings:prices}"  # a price list the settings name by its path
     - "{settings:releases}"  # the same, for the news of releases
     - "{role:skill}/**"  # by git: a repository on this machine a role names a skill of, cloned
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock  # held, never read, while settings.toml is written
   write:
     - "{route:tmpdir}/hmz-login.*"
     - ${XDG_CONFIG_HOME}/hmz/settings.toml
@@ -116,6 +117,7 @@ filesystem:
     - "{env:path}.part.gone.*"  # a directory a person removes in its panels, moved aside first
     - "{env:path:ancestor}/"  # each directory missing above it, made by mkdir -p
     - "{env:path:parent}/.*.hmz-tmp"  # the temporary beside it
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock  # empty, mode 0600, made by the first that writes settings.toml and never removed
   delete:
     - "{route:tmpdir}/hmz-login.*"
     - "{env:path:parent}/.*.hmz-tmp"  # that temporary, where it could not be renamed over the file

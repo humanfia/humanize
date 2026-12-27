@@ -1213,6 +1213,20 @@ IF a server that `git` asks over `https` sends it on to another scheme, THEN the
 - **WHEN** a client calls `flowverses.add` with `git+https://example.com/flows`
 - **THEN** the daemon answers `400`, and nothing is asked of `example.com` over `http`
 
+### Requirement: REQ-DAEMON-062 One writer of the settings at a time
+
+WHEN it writes `settings.toml`, the daemon SHALL hold an exclusive lock on `.settings.toml.lock` beside it, for which it waits at most 30 seconds, from reading the file to replacing it as a whole.
+
+#### Scenario: Two programs write at once
+- **GIVEN** another program that holds the lock and is about to write a key of its own
+- **WHEN** a client calls `settings.set` with `details` set to `true`
+- **THEN** `settings.toml` holds both changes once both are done
+
+#### Scenario: A home nothing was written in yet
+- **GIVEN** no `settings.toml` and no `.settings.toml.lock`
+- **WHEN** a client calls `settings.set` with `details` set to `true`
+- **THEN** `settings.toml` and an empty `.settings.toml.lock` are there, each of mode 0600, and nothing else is left beside them
+
 ## Invariants
 
 ### Invariant: INV-DAEMON-001 Default-deny outbound effects
