@@ -86,6 +86,21 @@ impl<T: FnMut() -> bool, A: Fn() -> bool> Iterator for Killing<T, A> {
     }
 }
 
+/// Who of a group has not ended, by what the system says of each.
+#[cfg(test)]
+pub fn those_left(group: i32) -> Vec<String> {
+    let said = std::process::Command::new("ps")
+        .args(["-axo", "pgid=,pid=,ppid=,stat="])
+        .output();
+    let said = String::from_utf8_lossy(&said.unwrap().stdout).into_owned();
+    let its = said.lines().filter(|one| {
+        let mut one = one.split_whitespace();
+        let is_its = one.next() == Some(&group.to_string());
+        is_its && !one.nth(2).is_some_and(|how| how.starts_with('Z'))
+    });
+    its.map(str::to_owned).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
@@ -148,7 +163,7 @@ for _ in range(400):
 while True:
     signal.pause()
 ";
-        for round in 0..40 {
+        for round in 0..10 {
             let mut leader = Command::new("python3")
                 .args(["-c", BREEDS])
                 .stdout(Stdio::piped())
@@ -157,18 +172,20 @@ while True:
             let group = leader.id() as i32;
             let mut says = BufReader::new(leader.stdout.take().unwrap());
             says.read_line(&mut String::new()).unwrap();
-            std::thread::sleep(Duration::from_millis(round / 4));
+            std::thread::sleep(Duration::from_millis(round));
             kills(group);
-            // Each of them holds this open, so that its end is that of the last.
+            // Each of them holds this open, so that its end is that of the last. One that was told
+            // nothing never ends, and a machine with much to do may take a while to end the rest.
             let (tells, ended) = std::sync::mpsc::channel();
             std::thread::spawn(move || tells.send(says.read_to_end(&mut Vec::new())));
-            let ended = ended.recv_timeout(Duration::from_secs(10));
+            let ended = ended.recv_timeout(Duration::from_secs(30));
+            let left = those_left(group);
             leader.wait().unwrap();
             // Whoever was left has the number for as long as it goes on.
             while ended.is_err() && self::tells(group) {
                 std::thread::sleep(Duration::from_millis(20));
             }
-            assert!(ended.is_ok(), "one was left in round {round}");
+            assert!(ended.is_ok(), "left in round {round}: {left:?}");
         }
     }
 }

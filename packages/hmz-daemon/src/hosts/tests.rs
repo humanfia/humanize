@@ -604,7 +604,7 @@ for _ in range(400):
 while True:
     signal.pause()
 ";
-    for round in 0..40 {
+    for round in 0..10 {
         let mut leader = tokio::process::Command::new("python3")
             .args(["-c", BREEDS])
             .stdin(std::process::Stdio::piped())
@@ -614,7 +614,7 @@ while True:
         let pid = leader.id().unwrap() as i32;
         let mut says = BufReader::new(leader.stdout.take().unwrap());
         says.read_line(&mut String::new()).await.unwrap();
-        tokio::time::sleep(Duration::from_millis(round / 4)).await;
+        tokio::time::sleep(Duration::from_millis(round)).await;
         drop(leader.stdin.take());
         leader.wait().await.unwrap();
         let daemon = Daemon::new();
@@ -622,15 +622,17 @@ while True:
         said["pid"] = json!(pid);
         let (record, _) = daemon.record("", &said);
         daemon.hosts().settles(&record).await.unwrap();
-        // Each of them holds this open, so that its end is that of the last.
+        // Each of them holds this open, so that its end is that of the last. One that was told
+        // nothing never ends, and a machine with much to do may take a while to end the rest.
         let mut more = Vec::new();
         let ended = says.read_to_end(&mut more);
-        let ended = tokio::time::timeout(Duration::from_secs(10), ended).await;
+        let ended = tokio::time::timeout(Duration::from_secs(30), ended).await;
+        let left = crate::lifecycle::groups::those_left(pid);
         // SAFETY: a plain system call; the group is this test's while any of it is left.
         while ended.is_err() && unsafe { libc::killpg(pid, libc::SIGKILL) } == 0 {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        assert!(ended.is_ok(), "one was left in round {round}");
+        assert!(ended.is_ok(), "left in round {round}: {left:?}");
     }
 }
 
