@@ -790,7 +790,8 @@ cmd_report() {
 takes_tasks() {
   local at started rc
   for at in "$@"; do
-    mkdir "$log_dir/$at.taken" 2>/dev/null || continue
+    # By the shell itself: a `mkdir` that is not GNU's may tell two at once that each was the one.
+    (set -C && : >"$log_dir/$at.taken") 2>/dev/null || continue
     echo "Running ${tasks[at]}"
     started="$(date +%s)"
     rc=0
