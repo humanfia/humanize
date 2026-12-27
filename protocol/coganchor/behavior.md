@@ -155,7 +155,7 @@ WHEN `coganchor node` with `--cap flow` handles `flow.start`, the node SHALL lau
 #### Scenario: Flow worker starts inside fence with unique callback socket and token
 - **GIVEN** a running `coganchor node --cap flow` receiving `flow.start` with a valid fence and `argv`
 - **WHEN** the node launches the flow worker process
-- **THEN** the node creates a mode `0700` per-flow directory holding socket `s`, injects `HMZ_FLOW_CALLBACK=<token>:<socket>` into the worker environment, and permits the fenced worker to connect only to its own socket `s`, but where REQ-COGANCHOR-016 has it
+- **THEN** the node creates a mode `0700` per-flow directory holding socket `s`, injects `HMZ_FLOW_CALLBACK=<token>:<socket>` into the worker environment, and permits the fenced worker to connect only to its own socket `s` of all in the node's machine directory and to none in the directories of this user's shared ssh connections (`hmz-ssh-{uid}`), but where REQ-COGANCHOR-016 has it
 
 #### Scenario: Callback connection with invalid token or mismatched peer UID rejected
 - **GIVEN** a running flow worker with callback socket `s` and ephemeral token `T1`
