@@ -230,6 +230,7 @@ impl AgentSession for Idle {
         Err(Failure::new("UnsupportedOperation", why))
     }
     fn interrupt(&self) {}
+    async fn rests(&self) {}
     async fn close(&self) {}
 }
 

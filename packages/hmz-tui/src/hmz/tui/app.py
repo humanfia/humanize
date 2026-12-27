@@ -381,10 +381,10 @@ class Humanize(_Flows):
                 self.show(f"[dim]— {t('Press ctrl+c again to exit')} —[/dim]")
         elif self._run is not None:
             self._interrupts()
-        elif self._stopping is not None:
+        elif self._forceable():
             # A flow told to stop and not yet gone. However long ago it was told: this is
             # the one thing left that a key can do about it, and asking for it twice over
-            # would be asking twice about a run that is already over.
+            # would be asking twice about a run that ends by itself in a moment.
             self._forces()
         elif self._presses > 1:
             self.action_quit()
@@ -711,11 +711,11 @@ class Humanize(_Flows):
         )
         return {
             **self._epic_as,
-            # And over once forced, as the status line has it, however long it unwinds.
+            # And stopping until it has ended, forced or not.
             "state": "running"
             if self._run is not None
             else "stopping"
-            if self._stopping is not None and self._stopping not in self._forcing
+            if self._stopping is not None
             else "",
             "usage": spent.get("usage"),
             "api_equivalent": spent.get("api_equivalent"),

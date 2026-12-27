@@ -70,6 +70,7 @@ impl AgentSession for Fenced {
         self.0.clone()
     }
     fn interrupt(&self) {}
+    async fn rests(&self) {}
     async fn close(&self) {}
 }
 

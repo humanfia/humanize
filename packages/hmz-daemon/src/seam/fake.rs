@@ -71,6 +71,8 @@ struct Script {
     /// Where each later turn was to work.
     relocated: Mutex<Vec<Placement>>,
     closed: Mutex<Vec<String>>,
+    /// Those whose harness was ended, to be kept or gone on with yet.
+    rested: Mutex<Vec<String>>,
     /// Every turn at an effort of its own it was asked about.
     rungs: Mutex<Vec<Rung>>,
     /// Whether its sessions can be kept by nobody.
@@ -185,6 +187,11 @@ impl FakeAgent {
     /// Has every session list these commands of its harness's own.
     pub fn lists(&self, natives: Vec<NativeCommand>) {
         *lock(&self.script.natives) = natives;
+    }
+
+    /// The sessions whose harness was ended while they were open.
+    pub fn rested(&self) -> Vec<String> {
+        lock(&self.script.rested).clone()
     }
 
     /// The sessions opened, and those closed.
@@ -470,6 +477,11 @@ impl AgentSession for FakeSession {
             self.interrupted.store(true, Ordering::SeqCst);
             self.moved.notify_waiters();
         }
+    }
+
+    async fn rests(&self) {
+        self.interrupt();
+        lock(&self.script.rested).push(self.ident.clone());
     }
 
     async fn close(&self) {

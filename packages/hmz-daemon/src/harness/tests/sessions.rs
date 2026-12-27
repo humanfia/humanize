@@ -646,6 +646,56 @@ fn given(bench: &Bench, variables: Value) -> Opening {
     opening
 }
 
+/// REQ-DAEMON-028: one that is to rest has its turn, and whatever has it, ended at once; it can
+/// still be kept, and gone on with.
+#[tokio::test]
+async fn a_conversation_that_rests_can_be_kept() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    let waits = does(json!([{"say": "half"}, {"wait": 1}]));
+    let taken = bench.takes(&session, asks(&waits), "text").await;
+    session.rests().await;
+    let kind = ErrorKind::Cancelled.as_str().to_owned();
+    let failed = why(taken.await.unwrap());
+    assert_eq!(failed, (kind, "the turn was interrupted".into()));
+    assert_eq!(bench.count("closed"), 0);
+    let opened = || bench.asked("double", "session.open").len();
+    assert_eq!(bench.asked("double", "session.close").len(), 1);
+    assert_eq!(opened(), 1, "it is not begun anew");
+
+    let kept = session.keep(Path::new(&bench.at("kept"))).await.unwrap();
+    assert_eq!(Some(kept.id), session.id());
+    assert_eq!(bench.turn(&session, "echo b").await, text("b"));
+    assert_eq!(opened(), 2);
+}
+
+/// REQ-DAEMON-028: one that is being kept as it is to rest is kept to the end.
+#[tokio::test]
+async fn a_conversation_being_kept_rests_after() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    let waits = bench.package("double").join("keeping");
+    std::fs::write(&waits, "").unwrap();
+    let into = bench.at("kept");
+    let keeping = tokio::spawn({
+        let session = session.clone();
+        async move { session.keep(Path::new(&into)).await }
+    });
+    waited("the session being kept", || {
+        bench.asked("double", "session.keep").len() == 1
+    })
+    .await;
+    let mut resting = Box::pin(session.rests());
+    let early = tokio::time::timeout(Duration::from_millis(200), &mut resting).await;
+    assert!(early.is_err(), "it is being kept");
+    std::fs::remove_file(&waits).unwrap();
+    resting.await;
+    assert_eq!(keeping.await.unwrap().unwrap().harness, "double");
+    assert_eq!(bench.asked("double", "session.close").len(), 1);
+}
+
 /// A conversation is written down, and told, where its CLI keeps it: with those of its run where
 /// that can be had of the CLI and nobody has set otherwise, and in the CLI's own home if not. That
 /// is where the variables it is started with put it (REQ-FLOW-006).

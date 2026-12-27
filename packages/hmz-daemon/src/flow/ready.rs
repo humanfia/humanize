@@ -229,7 +229,7 @@ impl Kept {
             None => Some(self),
         };
         if let Some(left) = left {
-            left.worker.ends().await;
+            left.worker.ends(false).await;
         }
     }
 }

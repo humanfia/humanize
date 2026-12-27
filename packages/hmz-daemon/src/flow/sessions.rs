@@ -81,6 +81,14 @@ impl Session {
         lock(&self.state).failed.push(why);
     }
 
+    /// Ends the turn under way, with the harness that has it, and leaves what was said to be kept.
+    pub async fn rests(&self) {
+        let inner = lock(&self.state).inner.clone();
+        if let Some(inner) = inner {
+            inner.rests().await;
+        }
+    }
+
     /// Closes it, or waits for whoever is.
     pub async fn closes(&self) {
         let inner = {

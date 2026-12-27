@@ -227,8 +227,9 @@ impl Worker {
         true
     }
 
-    /// Has it stop, and waits until it is gone: killed where it is still there 20 s after.
-    pub async fn ends(mut self) {
+    /// Has it stop, and waits until it is gone: killed where it is still there 20 s after, or at
+    /// once where its flow `had_its_time` to unwind.
+    pub async fn ends(mut self, had_its_time: bool) {
         self.talk.stops();
         if matches!(*self.talk.fate().borrow(), Fate::Gone(_)) {
             // What it still asks is not answered, which it goes by.
@@ -236,7 +237,9 @@ impl Worker {
         }
         let mut ended = self.ended.clone();
         let gone = tokio::select! {
+            biased;
             _ = ended.wait_for(|one| *one) => true,
+            () = std::future::ready(()), if had_its_time => false,
             () = self.clock.sleep(ENDING) => false,
         };
         if !gone {

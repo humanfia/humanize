@@ -328,22 +328,24 @@ async fn a_word_said_at_any_moment_is_taken_or_refused() {
     .await;
 }
 
-/// REQ-DAEMON-028: a run that is forced was stopped, though its flow fails of what a call of its is
-/// refused with then, and says so before whoever runs it looks.
+/// REQ-DAEMON-028: a run that is forced was stopped, though no turn of its goes on or begins from
+/// then on: its flow is told to stop before it is told that, whatever thread is busy.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_forced_run_is_stopped_whatever_its_flow_makes_of_it() {
+async fn a_flow_that_is_forced_hears_that_it_is_to_stop_first() {
     let flow = json!({"agents": [agent("coder", json!(null))]});
     let mut bench = Bench::new(flow);
     let steps = Steps::new(|_| 0.0);
     bench.agents = Some(Arc::new(Stepped(steps.clone())));
     let running = bench.loads().await.unwrap();
-    let [forced, failed] = [(); 2].map(|()| Arc::new(AtomicBool::new(false)));
-    let (forces, sees, fails) = (running.clone(), forced.clone(), failed.clone());
+    let [forced, asked] = [(); 2].map(|()| Arc::new(AtomicBool::new(false)));
+    let (forces, sees, asks) = (running.clone(), forced.clone(), asked.clone());
     steps.at(move |moment, _| {
         if moment != Moment::Asked {
             return Then::GoesOn;
         }
-        if !sees.load(Ordering::SeqCst) {
+        if sees.load(Ordering::SeqCst) {
+            asks.store(true, Ordering::SeqCst);
+        } else {
             // What runs it is woken on this thread, and on no other while this one is busy.
             forces.force();
             sees.store(true, Ordering::SeqCst);
@@ -351,11 +353,10 @@ async fn a_forced_run_is_stopped_whatever_its_flow_makes_of_it() {
             // Another thread is to look for what comes in, as this one did last.
             std::thread::spawn(move || drop(runtime.spawn(async {})));
             let began = Instant::now();
-            while !fails.load(Ordering::SeqCst) && began.elapsed() < Duration::from_secs(10) {
+            // Another turn is asked for before it looks, too.
+            while !asks.load(Ordering::SeqCst) && began.elapsed() < Duration::from_secs(10) {
                 std::thread::sleep(Duration::from_millis(1));
             }
-            // Until that has reached the daemon too.
-            std::thread::sleep(Duration::from_millis(300));
         }
         Then::Holds
     });
@@ -370,13 +371,13 @@ async fn a_forced_run_is_stopped_whatever_its_flow_makes_of_it() {
             let other = wire.opens(coder).await?;
             wire.turns(&top, (coder, &other), json!(null)).await
         };
-        let said = tokio::select! {
-            _ = first => unreachable!("it is held"),
+        // It fails by whichever it is told first to have failed.
+        tokio::select! {
+            said = first => said,
             said = second => said,
-        };
-        failed.store(true, Ordering::SeqCst);
-        said
+        }
     });
     assert_eq!(ran.await.unwrap(), Outcome::Stopped);
+    assert!(asked.load(Ordering::SeqCst));
     assert_eq!(bench.record().ended(), Some(Ending::Stopped));
 }

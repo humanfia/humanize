@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from hmz.tui import Humanize
 from hmz.tui._internal.model.agents import Runs
 from hmz.tui._internal.reach import local
+from hmz.tui._internal.reach.link import Link
 from hmz.tui.asking import Asks
 from hmz.tui.flows.menu import Flows
 from tests.support.doubles_core import declare
@@ -81,6 +82,38 @@ async def writes(task: str, *, agents: Agents, envs: Envs, params: FlowParams,
     said = await coder.run(task, session=session, env=envs["workspace"])
     answer = await human.run(f"Ship {said}?", session=await human.spawn())
     await coder.run(answer, session=session, env=envs["workspace"])
+"""
+
+
+#: A flow that is told to stop between two turns, and unwinds no sooner than it finds a file.
+LINGERS = """
+import asyncio
+from pathlib import Path
+
+from hmz.flows import Agent, AgentCollection, EnvCollection, FlowContext, FlowParams
+from hmz.flows import LocalEnv, flow
+
+
+class Agents(AgentCollection):
+    coder: Agent
+
+
+class Envs(EnvCollection):
+    workspace: LocalEnv
+
+
+@flow(agents=Agents, envs=Envs, params=FlowParams)
+async def writes(task: str, *, agents: Agents, envs: Envs, params: FlowParams,
+                 ctx: FlowContext) -> None:
+    coder = agents["coder"]
+    await coder.run(task, session=await coder.spawn(), env=envs["workspace"])
+    try:
+        Path("waits").touch()
+        await asyncio.sleep(600)
+    finally:
+        Path("unwinds").touch()
+        while not Path("goes").exists():
+            await asyncio.sleep(0.05)
 """
 
 
@@ -155,6 +188,45 @@ async def test_two_ctrl_c_cut_the_turn_off_and_end_the_run_as_stopped(
         await shows(pilot, "topping the flow", "turn cut off")
         await until(pilot, lambda: ended(workspace) == "stopped", "the run to end")
         assert app.is_running  # the interface stays, for the next run
+
+
+async def test_a_flow_forced_is_stopping_until_it_has_unwound(workspace: Path) -> None:
+    """REQ-DAEMON-028: so that nobody starts the next one believing that it is over."""
+    own_flow(workspace, LINGERS)
+    app = Humanize(flow=OWN)
+    async with app.run_test(size=SIZE) as pilot:
+        await set_up_own_flow(pilot)
+        await typed(pilot, f"/flow {OWN} hello")
+        await shows(pilot, "heard hello")
+        await until(pilot, (workspace / "waits").exists, "the flow to wait")
+        await pilot.press("ctrl+c", "ctrl+c")
+        await until(pilot, (workspace / "unwinds").exists, "the flow to unwind")
+        await shows(pilot, "Stopping…", "ctrl+c Force stop")
+
+        asks = Link.asked
+
+        def lost(link: Link, request: dict[str, Any], **said: Any) -> dict[str, Any]:
+            if request["do"] == "force":
+                raise ConnectionError("it was not heard")
+            return asks(link, request, **said)
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(Link, "asked", lost)
+            await pilot.press("ctrl+c")
+            await shows(pilot, "hmz: it was not heard", "ctrl+c Force stop")
+
+        await pilot.press("ctrl+c")
+        await shows(pilot, "Stopping…", "ctrl+c Exit")
+        await asyncio.sleep(1)  # What the daemon says of it has come by then.
+        await pilot.press("left")
+        await shows(pilot, "epic · stopping")
+        assert "still stopping" in app.refused_resume()
+        assert ended(workspace) == ""
+
+        (workspace / "goes").touch()
+        await until(pilot, lambda: ended(workspace) == "stopped", "the run to end")
+        await until(pilot, lambda: app.refused_resume() == "", "the epic to be over")
+        await until(pilot, lambda: "epic · ended" in screen(app), "that to be drawn")
 
 
 async def test_stop_ends_a_run_waiting_on_you_without_asking(workspace: Path) -> None:

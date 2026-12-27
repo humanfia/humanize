@@ -190,7 +190,7 @@ impl Declaring {
             }
             // What its flow started may keep it from going for long.
             let _ = tells.send(said.map(|all| (all, None)));
-            worker.ends().await;
+            worker.ends(false).await;
         };
         tokio::spawn(asking);
         told.await.unwrap_or_else(|_| {

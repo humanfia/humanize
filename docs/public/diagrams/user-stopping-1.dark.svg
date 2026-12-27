@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 224" role="img">
-  <title>An epic goes from running to stopping to stopped; a force stop skips the wait</title>
+  <title>An epic goes from running to stopping to stopped; a force stop closes every session at once</title>
   <rect width="760" height="224" rx="12" fill="#172026"/>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">

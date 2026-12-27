@@ -585,7 +585,7 @@ class _State(App[None]):
         self._seen_last: _RunSeen | None = None
         #: The runs somebody told to stop, which have said so already and are not `done`.
         self._halted: set[int] = set()
-        #: And the ones forced, which go on unwinding but have nothing left to force.
+        #: And the ones forced here, which go on unwinding but have nothing left to force.
         self._forcing: set[int] = set()
         #: Whether this interface has asked for a run to start and not yet heard it has, or
         #: that it was refused: what is typed meanwhile is said to the run it is starting.
@@ -1311,6 +1311,10 @@ class _State(App[None]):
         if run is not None:
             return run.kind == "chat"
         return not self._flow_shown
+
+    def _forceable(self) -> bool:
+        """Whether a flow is stopping that nobody here has forced yet."""
+        return self._stopping is not None and self._stopping not in self._forcing
 
     def asked_roles(self) -> frozenset[str]:
         """The outworlders asked something now, each by its role."""

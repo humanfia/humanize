@@ -407,9 +407,10 @@ async fn an_epic_stopped_ends_as_it_unwinds() {
     }
 }
 
-/// REQ-DAEMON-028: forced, it reads as over at once, and is said to have ended once it has.
+/// REQ-DAEMON-028: forced, it reads as stopping until its flow has unwound, and is said to have
+/// ended then.
 #[tokio::test]
-async fn an_epic_forced_is_over_at_once() {
+async fn an_epic_forced_is_stopping_until_it_ends() {
     let house = House::new("", "", false);
     let mut one = house.attaches();
     for (at, stopped) in [true, false].into_iter().enumerate() {
@@ -420,11 +421,12 @@ async fn an_epic_forced_is_over_at_once() {
         }
         let said = one.asks(json!({"do": "force"})).await.unwrap();
         assert_eq!(Value::Object(said), json!({"closed": 0}));
-        assert_eq!(status(&one).await["state"], "idle");
+        assert_eq!(status(&one).await["state"], "stopping");
         assert_eq!(*lock(&house.run(at).asked), ["run", "stop", "force"]);
         assert_eq!(one.hears("stopping").await["run"], json!(at + 1));
         house.run(at).ends(Ok(Outcome::Stopped));
         assert_eq!(one.hears("ended").await["how"], "stopped");
+        assert_eq!(status(&one).await["state"], "idle");
     }
 }
 

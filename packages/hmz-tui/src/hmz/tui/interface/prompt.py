@@ -592,6 +592,13 @@ class _Prompt(_State):
                 else t("Waiting for {who}", who=escape(waits))
             )
             left = f"[$text-muted]{_SPINNER[0]} {waiting}{_DOT}{t('ctrl+c twice to stop')}[/]"
+        elif self._stopping is not None and not chat:
+            # Forced or not, until it has ended: the next one is not to be started meanwhile
+            # by somebody who takes this one for over.
+            left = (
+                f"[$secondary]{bar}[/] {t('Stopping…')} "
+                f"[$text-muted]{escape(self._flowing())}[/]"
+            )
         elif chat or self._run is not None or working:
             # Whoever is talking and how long their turn has been going, or -- between two
             # turns -- the flow itself and how long the run has. A flow sleeps off a round,
@@ -950,7 +957,7 @@ class _Prompt(_State):
             does = t("Exit")
         elif self._run is not None:
             does = t("Stop")
-        elif self._stopping is not None:
+        elif self._forceable():
             does = t("Force stop")
         else:
             does = t("Exit")

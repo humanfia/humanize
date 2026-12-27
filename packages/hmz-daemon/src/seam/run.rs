@@ -146,7 +146,8 @@ pub trait Running: Send + Sync {
 
     /// Has it end as soon as it can; `run` then answers `Stopped`.
     fn stop(&self);
-    /// Has it end without waiting for the turns going to be closed out.
+    /// Has it end without waiting for the turns going to be closed out: a flow unwinds still, for
+    /// 15 s at most from the first time it is forced, and no agent of it takes a turn any more.
     fn force(&self);
 }
 
