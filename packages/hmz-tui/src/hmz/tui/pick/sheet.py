@@ -536,17 +536,20 @@ class Sheet[T](ModalScreen[T | None]):
         Which on a list with nothing in it is the button that adds the first thing. What a
         list was read for may come once the sheet is closed, and there is nothing left to
         put the focus on.
+
+        Which of them is settled as the interface takes this up, in turn with the keys: a busy
+        one does so late, and by then what was read may have filled a list empty until then.
         """
+        if self._up():
+            self._interface().call_later(self._takes_focus)
+
+    def _takes_focus(self) -> None:
+        """Puts the focus where the list, as it is now, has it: see :meth:`_settles_focus`."""
         if not self._up():
             return
         listing = self.query_one("#choices", OptionList)
-        if listing.display and any(not one.disabled for one in listing.options):
-            listing.focus()
-            return
-        for one in self._buttons():
-            one.focus()
-            return
-        listing.focus()
+        filled = listing.display and any(not one.disabled for one in listing.options)
+        self.set_focus(listing if filled else next(iter(self._buttons()), listing))
 
     def on_descendant_focus(self, event: events.DescendantFocus) -> None:
         """Keeps a row being written that the focus left, and says the keys again.

@@ -62,6 +62,8 @@ if TYPE_CHECKING:
     from textual.app import App
     from textual.pilot import Pilot
 
+    from hmz.tui.pick.sheet import Sheet
+
 #: The model the stand-in says it runs.
 MODEL = "claude-stand-in"
 
@@ -611,6 +613,41 @@ async def worked(pilot: Pilot[None], group: str) -> None:
     await pilot.pause()
 
 
+def busy_as_it_opens(
+    monkeypatch: pytest.MonkeyPatch, sheet: type[Sheet[Any]], group: str
+) -> None:
+    """Has the interface take nothing up from when a sheet is mounted until it has been read.
+
+    As a slow machine does: keys, and a focus asked for with `focus()`, wait in the
+    interface's own queue, while the sheet and what it reads go on.
+
+    Args:
+      monkeypatch: What puts it back.
+      sheet: The sheet, which has no `on_mount` of its own.
+      group: The group of the workers it reads with.
+    """
+    assert "on_mount" not in vars(sheet)
+
+    def mounted(one: Sheet[Any]) -> None:
+        app = one.app  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
+        assert isinstance(app, Humanize)
+
+        def reading() -> bool:
+            return any(w.group == group and not w.is_finished for w in app.workers)
+
+        async def busy() -> None:
+            deadline = time.monotonic() + PATIENCE
+            for begun in (True, False):
+                while reading() is not begun:
+                    assert time.monotonic() < deadline, f"the {group} workers"
+                    await asyncio.sleep(0)
+
+        app.call_later(busy)
+
+    # Beside the one every sheet has, which Textual calls after it.
+    monkeypatch.setattr(sheet, "on_mount", mounted, raising=False)
+
+
 async def shows(pilot: Pilot[None], *texts: str) -> str:
     """Waits until the screen shows every one of `texts`, and answers what it shows.
 
@@ -797,7 +834,8 @@ class Chats:
 
     Attributes:
       asked: Every call made, as `(method, params)`, oldest first.
-      starting: Set to hold a `chat.start` until it is set, where it is not None.
+      starting: What holds a `chat.start` until it is set, where it is not None: however long
+        that is, so that a slow machine sees it held as long as the test does.
       only: The first message of the one start that is held, or "" for every one.
       refusing: Whether a held start is refused once let go.
     """
@@ -827,7 +865,7 @@ class Chats:
                 and self.starting is not None
                 and self.only in ("", said["task"])
             ):
-                self.starting.wait(60)
+                self.starting.wait()
                 if self.refusing:
                     raise RuntimeError("no room to start")
             return real(app, request, afar)
