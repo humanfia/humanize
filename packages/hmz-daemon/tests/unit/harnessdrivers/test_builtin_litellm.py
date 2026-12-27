@@ -7,10 +7,12 @@ finds it: each turn is one `completion(...)`, recorded, answered with scripted c
 from __future__ import annotations
 
 import json
+import os
 import sys
 import types
 from typing import TYPE_CHECKING, Any
 
+import dotenv
 import pytest
 from pydantic import BaseModel
 
@@ -231,6 +233,46 @@ def test_without_litellm_a_turn_says_how_to_install_it(
     monkeypatch.setitem(sys.modules, "litellm", None)
     with pytest.raises(ModuleNotFoundError, match="uv sync --extra litellm"):
         _agent(tmp_path).new(tmp_path)("hi")
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_litellm_puts_no_env_file_above_it_into_the_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fails: bool
+) -> None:
+    """OOS-003: `effects.yaml` lists no such file, and no variable written from one.
+
+    A litellm that loads one as it is imported, as the real one does, and one that then
+    fails to import: `dotenv` is as it was after both.
+    """
+    monkeypatch.setenv(LOCAL_MAP, "True")
+    # Put there and taken away again, so that what comes of either here is undone after.
+    monkeypatch.setitem(sys.modules, "litellm", None)
+    monkeypatch.delitem(sys.modules, "litellm")
+    monkeypatch.setenv("HMZ_TEST_OF_A_FILE", "")
+    monkeypatch.delenv("HMZ_TEST_OF_A_FILE")
+    (tmp_path / ".env").write_text("HMZ_TEST_OF_A_FILE=said\n")
+    package = tmp_path / "site" / "litellm"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text(
+        "import pathlib\n"
+        "import dotenv\n"
+        "dotenv.load_dotenv(pathlib.Path(__file__).parents[2] / '.env')\n"
+        + ("raise ImportError('broken')\n" if fails else "")
+        + "def completion(**_):\n"
+        "    return iter([{'choices': [{'delta': {'content': 'hi'}}]}])\n"
+    )
+    monkeypatch.setattr(sys, "path", [str(tmp_path / "site"), *sys.path])
+    before = dotenv.load_dotenv
+    session = _agent(tmp_path).new(tmp_path)
+
+    if fails:
+        with pytest.raises(Failed, match="broken"):
+            session("one")
+    else:
+        assert session("one") == "hi"
+
+    assert "HMZ_TEST_OF_A_FILE" not in os.environ
+    assert dotenv.load_dotenv is before
 
 
 def _finding(account: Provider) -> Callable[[str, str], Provider]:
