@@ -102,6 +102,8 @@ jobs:
           - platform: darwin-aarch64
             runner: macos-latest
             target: aarch64-apple-darwin
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -185,6 +187,8 @@ jobs:
           - platform: darwin-aarch64
             runner: macos-latest
             target: aarch64-apple-darwin
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

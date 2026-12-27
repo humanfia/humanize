@@ -8,6 +8,7 @@ added is one released, and the step that checks the files is run on files made u
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -123,6 +124,29 @@ def test_every_package_is_built_and_pinned_to_the_release() -> None:
 def test_a_program_is_built_for_every_platform(job: str) -> None:
     built = _jobs()[job]["strategy"]["matrix"]["include"]
     assert {one["platform"] for one in built} == set(UNIX)
+
+
+def test_what_is_built_on_a_mac_runs_from_the_oldest_macos_there_is_a_wheel_for() -> (
+    None
+):
+    """Of a job that names none, the C is built for the macOS of the runner's Xcode."""
+    oldest: dict[str, str | None] = {}
+    for name, job in _jobs().items():
+        rows = job.get("strategy", {}).get("matrix", {}).get("include", [])
+        if not any("macos" in on for on in (job.get("runs-on", ""), *map(str, rows))):
+            continue
+        script = "\n".join(step.get("run", "") for step in job["steps"])
+        if "cargo build" in script:
+            oldest[name] = job.get("env", {}).get("MACOSX_DEPLOYMENT_TARGET")
+        elif "tauri build" in script:
+            # Tauri gives cargo the one its own file names.
+            app = ROOT / "packages/hmz-desktop/src-tauri/tauri.conf.json"
+            oldest[name] = json.loads(app.read_text())["bundle"]["macOS"][
+                "minimumSystemVersion"
+            ]
+    assert oldest == dict.fromkeys(
+        ("coganchor", "connector", "daemon", "desktop"), "11.0"
+    )
 
 
 @pytest.mark.parametrize(
