@@ -4084,7 +4084,7 @@
     {
       "name": "env.git.rewind",
       "summary": "Rewind an environment to a snapshot.",
-      "description": "Restores commit, index and files to the snapshot, removing files neither in it nor ignored, leaving ignored files and `.hmz/`. Refused while a session working there has a turn open.",
+      "description": "Restores commit, index and files to the snapshot, removing files neither in it nor ignored, leaving ignored files and every `.hmz/` of the working tree, in whichever directory. Refused while a session working there has a turn open.",
       "paramStructure": "by-name",
       "params": [
         {

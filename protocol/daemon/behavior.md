@@ -1156,6 +1156,30 @@ IF the `text` of a `turn.printed` holds a text shaped as a known credential, or 
 - **WHEN** a client attaches
 - **THEN** no history record holds that value
 
+### Requirement: REQ-DAEMON-065 Project flows of every workspace of a repository
+
+WHEN a client or a flow rewinds an environment in a git repository, the daemon SHALL leave every file below a directory named `.hmz` of that working tree unchanged, be it tracked by git or not.
+
+#### Scenario: Rewinding beside another workspace
+- **GIVEN** a repository with the workspaces `a` and `b`, and a snapshot taken in `a` before `b/.hmz/flows/` was written
+- **WHEN** a client calls `env.git.rewind` in `a` with that snapshot
+- **THEN** `b/.hmz/flows/` is as it was before the call
+
+#### Scenario: Rewinding a tracked flow of another workspace
+- **GIVEN** a file below `b/.hmz/` that git tracks and that differs from the one of an earlier commit
+- **WHEN** a flow calls `env.rewind` in `a` with that commit
+- **THEN** the file is as it was before the call
+- **AND** the index has the one of that commit
+
+### Requirement: REQ-DAEMON-066 Project flows in a snapshot
+
+WHEN a flow snapshots an environment in a git repository, the daemon SHALL record of a directory named `.hmz` of that working tree nothing that the index has not.
+
+#### Scenario: A snapshot beside another workspace
+- **GIVEN** a repository with the workspaces `a` and `b`, and an untracked file below `b/.hmz/`
+- **WHEN** a flow calls `env.snapshot` in `a`
+- **THEN** the commit of the snapshot has no file of that name
+
 ## Invariants
 
 ### Invariant: INV-DAEMON-001 Default-deny outbound effects
