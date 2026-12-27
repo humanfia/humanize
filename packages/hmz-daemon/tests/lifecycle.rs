@@ -859,7 +859,7 @@ fn req_daemon_057_a_runner_is_told_of_a_python_as_one_filled_in() {
     std::fs::write(release, "0.0.0").unwrap();
     let (named, found) = (env.tmp.path().join("named"), env.tmp.path().join("found"));
     for one in [&named, &found] {
-        std::fs::copy(&stub, one).unwrap();
+        common::pythons::copied(&stub, one);
     }
     let (named, found) = (named.to_str().unwrap(), found.to_str().unwrap());
     for (user, filled, gone_by) in [

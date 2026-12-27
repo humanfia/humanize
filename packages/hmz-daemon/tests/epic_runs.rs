@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use common::flows::{hears, leaves, tasked, waits};
+use common::processes::runs;
 use common::pythons::{as_this_one, installed, python, ran, script, works};
 use common::{IsolatedEnv, RpcClient};
 
@@ -449,11 +450,13 @@ fn req_daemon_014_what_a_driver_prints_is_in_the_log_of_its_epic() {
 }
 
 /// The flow of a repository, which the daemon leaves to its runner to check. Its worker finds a
-/// file by this name beside it.
-fn fetched(env: &IsolatedEnv, mark: &str) -> String {
+/// file by each of these names beside it.
+fn fetched(env: &IsolatedEnv, marks: &[&str]) -> String {
     tasked(env, &json!(null), "return");
     let at = env.workspace.join("tasked");
-    std::fs::write(at.join(mark), "").unwrap();
+    for mark in marks {
+        std::fs::write(at.join(mark), "").unwrap();
+    }
     let who = ["-c", "user.name=x", "-c", "user.email=x@example"];
     for said in [
         &["init", "--quiet"][..],
@@ -466,11 +469,6 @@ fn fetched(env: &IsolatedEnv, mark: &str) -> String {
         assert!(git.status().unwrap().success());
     }
     format!("git+file://{}", at.display())
-}
-
-fn is_there(pid: i32) -> bool {
-    // SAFETY: nothing is sent to it.
-    unsafe { libc::kill(pid, 0) == 0 }
 }
 
 /// The worker of the flow of a test that a runner started, and its epic runs in. The one the daemon
@@ -508,11 +506,11 @@ fn fetched_worker(env: &IsolatedEnv) -> i32 {
 /// Waits until a runner has gone, which is to leave no worker, nor to kill it before its time.
 fn goes_after(runner: i32, worker: i32) {
     let began = Instant::now();
-    while is_there(runner) {
+    while runs(runner) {
         assert!(began.elapsed().as_secs() < 45, "the runner did not go");
         std::thread::sleep(Duration::from_millis(20));
     }
-    if is_there(worker) {
+    if runs(worker) {
         // SAFETY: it is what this test had started.
         unsafe { libc::kill(worker, libc::SIGKILL) };
         panic!("the worker is left behind");
@@ -521,12 +519,10 @@ fn goes_after(runner: i32, worker: i32) {
     assert!(took >= 15, "the worker was not given its time: {took} s");
 }
 
-/// REQ-DAEMON-014: a runner that closes ends the worker of a flow that goes no further as it is
-/// loaded, and goes after it.
-#[test]
-fn req_daemon_014_a_runner_that_closes_leaves_no_worker_that_hangs() {
+/// A runner that is told to go while it loads a flow with these marks, whose worker goes no further.
+fn goes_as_it_loads(marks: &[&str]) {
     let env = IsolatedEnv::new();
-    let flow = fetched(&env, "hangs");
+    let flow = fetched(&env, marks);
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
@@ -542,6 +538,20 @@ fn req_daemon_014_a_runner_that_closes_leaves_no_worker_that_hangs() {
     // SAFETY: the runner is of this test's own daemon.
     unsafe { libc::kill(runner, libc::SIGTERM) };
     goes_after(runner, worker);
+}
+
+/// REQ-DAEMON-014: a runner that closes ends the worker of a flow that goes no further as it is
+/// loaded, and goes after it.
+#[test]
+fn req_daemon_014_a_runner_that_closes_leaves_no_worker_that_hangs() {
+    goes_as_it_loads(&["hangs"]);
+}
+
+/// REQ-DAEMON-014: so it does where that takes long, as each is stopped before any is killed and
+/// there is always another. One that is only stopped would stand there for good.
+#[test]
+fn req_daemon_014_a_runner_that_closes_leaves_no_worker_only_stopped() {
+    goes_as_it_loads(&["crowds", "hangs"]);
 }
 
 /// The file a hanging driver is noted in by its line, `<parent> <driver> <what it started>`: all of
@@ -598,10 +608,10 @@ fn req_daemon_026_a_runner_that_closes_leaves_no_driver_that_hangs() {
     client.does("epic.start", start);
     hears(&mut client, "ended");
     let pids = hanging.started(|parent| parent == runner);
-    assert!(!pids.is_empty() && pids.iter().all(|one| is_there(*one)));
+    assert!(!pids.is_empty() && pids.iter().all(|one| runs(*one)));
 
     std::fs::remove_dir_all(env.workspace.join("tasked")).unwrap();
-    let flow = fetched(&env, "hangs");
+    let flow = fetched(&env, &["hangs"]);
     let start = json!({"sub": sub, "flow": flow, "agents": {"worker": "double/m"},
         "budget": {"duration": 60}});
     let start = json!({"jsonrpc": "2.0", "id": 99, "method": "epic.start", "params": start});
@@ -612,10 +622,10 @@ fn req_daemon_026_a_runner_that_closes_leaves_no_driver_that_hangs() {
     other.does("hosts.stop", at);
     goes_after(runner, worker);
     let until = Instant::now() + Duration::from_secs(2);
-    while pids.iter().any(|one| is_there(*one)) && Instant::now() < until {
+    while pids.iter().any(|one| runs(*one)) && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(20));
     }
-    let left: Vec<i32> = pids.into_iter().filter(|one| is_there(*one)).collect();
+    let left: Vec<i32> = pids.into_iter().filter(|one| runs(*one)).collect();
     assert!(left.is_empty(), "left behind: {left:?}");
 }
 
@@ -624,7 +634,7 @@ fn req_daemon_026_a_runner_that_closes_leaves_no_driver_that_hangs() {
 #[test]
 fn req_daemon_014_a_runner_that_refused_a_start_leaves_no_worker() {
     let env = IsolatedEnv::new();
-    let flow = fetched(&env, "lingers");
+    let flow = fetched(&env, &["lingers"]);
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
@@ -722,7 +732,7 @@ fn a_host_nobody_is_attached_to_goes_once_its_epic_is_stopped() {
     client.does("epic.detach", json!({"sub": sub}));
 
     let (mut seen, until) = (Vec::new(), Instant::now() + Duration::from_secs(60));
-    while seen.last().is_none_or(|one| one != "gone") || is_there(runner) {
+    while seen.last().is_none_or(|one| one != "gone") || runs(runner) {
         assert!(Instant::now() < until, "{seen:?}");
         let runs = client.does("runs.list", json!({"workspace": env.workspace}))["runs"].clone();
         assert_eq!(runs[0]["name"], json!(epic), "{seen:?}: {runs}");
@@ -1098,7 +1108,7 @@ fn noted(at: &Path, kind: &str, daemon: u32, of_daemon: bool) -> i32 {
 
 fn goes(pid: i32, what: &str) {
     let until = Instant::now() + Duration::from_secs(30);
-    while is_there(pid) {
+    while runs(pid) {
         assert!(Instant::now() < until, "{what} is left behind");
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -1166,10 +1176,7 @@ fn a_check_asks_its_flow_and_its_driver_side_by_side() {
 fn a_runner_asks_for_python_as_it_comes_up() {
     let env = IsolatedEnv::new();
     let (python, asked) = (env.tmp.path().join("python3"), env.tmp.path().join("asked"));
-    let says = format!("#!/bin/sh\n{}\nexit 1\n", notes("python", &asked));
-    std::fs::write(&python, says).unwrap();
-    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
-    std::fs::set_permissions(&python, mode).unwrap();
+    script(&python, &format!("{}\nexit 1", notes("python", &asked)));
     let mut command = env.cmd();
     command.env("HMZ_PYTHON", &python);
     let daemon = env.spawns(command);
@@ -1242,7 +1249,7 @@ fn req_daemon_014_a_runner_that_refuses_a_start_keeps_no_driver() {
     client.send_raw(&asks("epic.start", start));
     let held = noted(&pids, "driver", daemon.0.id(), false);
     std::thread::sleep(Duration::from_secs(3));
-    assert!(is_there(held), "it is kept while it is wanted");
+    assert!(runs(held), "it is kept while it is wanted");
     std::fs::write(&ready, "").unwrap();
     let said = std::iter::repeat_with(|| client.read_json());
     let said = said.take(50).find(|one| one["id"] == "start").unwrap();

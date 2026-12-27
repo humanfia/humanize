@@ -1252,7 +1252,7 @@ fn req_daemon_019_figures_are_told_who_asked() {
 fn req_daemon_025_a_replaced_program_starts_runners() {
     let env = IsolatedEnv::new();
     let program = env.tmp.path().join("hmz-daemon");
-    std::fs::copy(common::daemon_bin(), &program).unwrap();
+    common::pythons::copied(common::daemon_bin().as_ref(), &program);
     let mut command = std::process::Command::new(&program);
     let set = env.cmd();
     command.envs(set.get_envs().filter_map(|(name, to)| Some((name, to?))));

@@ -277,7 +277,8 @@ pub fn is_running(pid: i32) -> bool {
 /// How long they are waited for to stop, and for nobody new to come.
 const STOPPING: Duration = Duration::from_secs(3);
 /// How long they may take in all, the wait until those killed have ended among it: less than a
-/// runner that goes waits for its backups, since nobody ends what it leaves stopped.
+/// runner that goes waits for its backups, and for its workers, since nobody ends what it leaves
+/// stopped.
 const ENDING: Duration = Duration::from_secs(4);
 /// How many looks in a row find nobody new before nobody is taken to come any more. The first
 /// finds them all stopped and the second looked after that; one more is for a thread that the
