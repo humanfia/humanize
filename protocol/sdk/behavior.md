@@ -88,12 +88,17 @@ The `hmz.sdk` package SHALL preserve `Runtimes` and `Hmz.runtimes` as backward-c
 
 ### Requirement: REQ-SDK-007 Python of a daemon it starts
 
-WHEN the SDK starts this machine's daemon, installed with the Python that the SDK runs on, and `HMZ_PYTHON` is not set, the SDK SHALL start it with `HMZ_PYTHON` naming that Python.
+WHEN the SDK starts this machine's daemon, installed with the Python that the SDK runs on, and `HMZ_PYTHON` is not set, the SDK SHALL start it with `HMZ_PYTHON_FOUND` naming that Python, and with `HMZ_PYTHON` left unset.
 
 #### Scenario: Installed for one user
 - **GIVEN** `hmz-daemon` and the packages of Humanize installed by `pip install --user`, `HMZ_PYTHON` not set, and no daemon running
 - **WHEN** a program connects to the local daemon through the SDK
 - **THEN** a flow of format 0 can be run through that daemon
+
+#### Scenario: Named by nobody
+- **GIVEN** `hmz-daemon` installed with the Python that the SDK runs on, `HMZ_PYTHON` not set, and no daemon running
+- **WHEN** a program connects to the local daemon through the SDK
+- **THEN** that daemon has `HMZ_PYTHON_FOUND` naming that Python, and no `HMZ_PYTHON`
 
 #### Scenario: Named by the user
 - **GIVEN** `HMZ_PYTHON` set to a Python of the user's choice, and no daemon running
