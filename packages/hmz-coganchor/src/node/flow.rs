@@ -35,6 +35,7 @@ use crate::cog::callbacks::{Dir, SOCKET};
 use crate::exit;
 use crate::fence::seat::{self, UNHIDDEN};
 use crate::fence::wrap::Scratch;
+use crate::killing::kill_group;
 use crate::node::control::{Context, Many, Notify, Ops, Refusal, Start, refuse};
 use crate::node::daemon::{Daemon, Hosted, idle_of, socket_of};
 use crate::node::edges::{BoxFuture, Delivered, Role, Wiring};
@@ -339,7 +340,7 @@ impl FlowOps {
             }
         };
         if let Some((dir, scratch, taken)) = refused {
-            killed(pid);
+            kill_group(pid);
             let _ = child.wait().await;
             taken_away(dir, scratch).await;
             return Err(if taken {
@@ -461,7 +462,7 @@ impl FlowOps {
         if let Some(tx) = entry.stop_tx.take() {
             let _ = tx.send(());
         }
-        killed(entry.pid);
+        kill_group(entry.pid);
         taken_away(entry.dir, entry.scratch).await;
         Ok(json!({}))
     }
@@ -551,17 +552,9 @@ impl Ops for FlowOps {
             if let Some(tx) = entry.stop_tx.take() {
                 let _ = tx.send(());
             }
-            killed(entry.pid);
+            kill_group(entry.pid);
             drop((entry.dir, entry.scratch));
         }
-    }
-}
-
-/// Kills the process group of a worker, whose leader `pid` is.
-fn killed(pid: i32) {
-    use nix::sys::signal::{Signal, killpg};
-    if pid > 1 {
-        let _ = killpg(nix::unistd::Pid::from_raw(pid), Signal::SIGKILL);
     }
 }
 

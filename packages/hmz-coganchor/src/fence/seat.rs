@@ -34,6 +34,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::fence::Backend;
+use crate::killing::kill_group;
 
 /// Told what fenced a turn's program on another machine, as that machine said it --
 /// `landlock`, `bwrap`, `seatbelt`, or [`OPEN`] -- and whether it was a command the program ran
@@ -276,6 +277,9 @@ impl Started {
 
 /// Signal the whole group where it exists, otherwise the program alone.
 fn send(group: i32, pid: i32, signal: i32) {
+    if signal == libc::SIGKILL && kill_group(group) {
+        return;
+    }
     // SAFETY: kill with integer arguments.
     unsafe {
         if libc::kill(-group, signal) != 0 {
