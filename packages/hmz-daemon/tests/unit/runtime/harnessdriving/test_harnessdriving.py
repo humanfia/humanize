@@ -424,6 +424,17 @@ def test_a_driver_whose_dependencies_are_not_installed_is_not_passed_over(
     assert described()["toy"].origin == "user"
 
 
+def test_what_signs_a_dependency_that_is_not_installed_is_not_shown(home: Path) -> None:
+    at = "h.example/d-1-py3-none-any.whl"
+    depends = f'["six", "d @ https://me:hun@ter2@{at}"]'
+    _package(finding.user() / "toy", "toy", extra=f"dependencies = {depends}")
+
+    with pytest.raises(OSError, match="not installed") as refused:
+        driven("toy")
+
+    assert f"depends on six, d @ https://***@{at}, which are" in str(refused.value)
+
+
 def test_a_driver_that_will_not_load_with_none_behind_it_says_why(home: Path) -> None:
     near = _package(finding.user() / "toy", "toy")
     (near / "toy_driver.py").write_text("raise RuntimeError('broken')\n")
