@@ -611,11 +611,12 @@ fn req_daemon_053_what_is_stored_apart_is_asked_of_github_alone() {
     let skills = home.at("srv/me/skills");
     let skill = skills.join("skills/one/SKILL.md");
     put(&skill, "one");
-    put(&skills.join(".gitattributes"), "*.md filter=lfs\n");
+    put(&skills.join(".gitattributes"), "*.md filter=apart\n");
     let elsewhere = "[lfs]\n\turl = https://elsewhere.example/lfs\n";
     put(&skills.join(".lfsconfig"), elsewhere);
     commits(&skills);
-    // What git-lfs does where it is asked who it is: the user's own settings come first.
+    // What git-lfs does where it is asked who it is: the user's own settings come first. By a name
+    // of its own, as a machine that has git-lfs may have it run for all its users.
     let asked = home.at("asked");
     let smudges = format!(
         "#!/bin/sh\nurl=$(git config lfs.url || git config --blob HEAD:.lfsconfig lfs.url)\n\
@@ -627,7 +628,7 @@ fn req_daemon_053_what_is_stored_apart_is_asked_of_github_alone() {
     let helps = "#!/bin/sh\necho username=x\necho \"password=$GH_TOKEN\"\n";
     runnable(&home.at("helper"), helps);
     let settings = format!(
-        "{NOWHERE}{}[credential]\n\thelper = {}\n[filter \"lfs\"]\n\tsmudge = {}\n",
+        "{NOWHERE}{}[credential]\n\thelper = {}\n[filter \"apart\"]\n\tsmudge = {}\n",
         host.stands_for("github.com"),
         home.at("helper").display(),
         home.at("smudges").display()
