@@ -71,6 +71,7 @@ import sys
 import threading
 import time
 import tomllib
+import traceback
 import uuid
 from pathlib import Path
 
@@ -354,7 +355,7 @@ def regained(params: dict) -> str:
     sole = Path(__file__).with_name("sole").exists()
     if sole or places.get(kept["id"]) != place(params):
         raise RefusedError("SessionError", f"{kept['id']} is not at its place")
-    if any(one.get("conversation") == kept["id"] for one in sessions.values()):
+    if any(one.get("conversation") == kept["id"] for one in [*sessions.values()]):
         raise RefusedError("SessionError", f"{kept['id']} is open")
     return kept["id"]
 
@@ -425,7 +426,8 @@ def opened(params: dict) -> None:
         if any(Path(__file__).with_name(one).exists() for one in bars):
             raise unsupported(f"{agent['harness']} cannot fork a session")
         its = log(kept["at"], kept["id"])
-        if any(its == own(one) for one in sessions.values()):
+        # As they are now: others are opened and closed meanwhile.
+        if any(its == own(one) for one in [*sessions.values()]):
             raise RefusedError("SessionError", f"{kept['id']} is open")
         if not its.is_file():
             why = f"the session cannot be forked: {kept['id']} is not at its place"
@@ -614,6 +616,9 @@ def answers(number: object, method: str, params: dict, held: Session | None) -> 
         if turn and why.data["kind"] == "Cancelled":
             charged(turn, {"models": {}})
         refuses(number, why)
+    except Exception as why:  # noqa: BLE001 -- whatever it is, the call is answered
+        traceback.print_exc()
+        refuses(number, RefusedError("InternalError", f"{type(why).__name__}: {why}"))
 
 
 def refuses(number: object, why: RefusedError) -> None:
