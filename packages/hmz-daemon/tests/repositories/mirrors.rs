@@ -24,6 +24,22 @@ fn within(home: &Home, settings: &str) -> String {
     format!("{NOBODY}{is_there}\n\tpath = {}\n", apart.display())
 }
 
+/// A git that cannot sign in where it may ask by http but not be sent on by it, as one with an older
+/// libcurl cannot; given by its `PATH`.
+fn older(home: &Home, plain: &str) -> (String, String) {
+    let path = std::env::var("PATH").unwrap();
+    let says = format!(
+        "#!/bin/sh\nPATH='{path}'\ncase \" $* \" in\n\
+         *' protocol.http.allow=user '*' protocol.http.allow=always '*) ;;\n*' protocol.http.allow=user '*)\n\
+         for one; do case $one in https://github.com/*) at=${{one#https://github.com/}}/ ;; esac; done\n\
+         echo \"fatal: Authentication failed for 'http://{plain}/$at'\" >&2; exit 128 ;;\n\
+         esac\nexec git \"$@\"\n"
+    );
+    runnable(&home.at("programs/git"), &says);
+    let path = format!("{}:{path}", home.at("programs").display());
+    ("PATH".to_owned(), path)
+}
+
 /// The repositories of one host, `me` on it: a flowverse with a ref to a flow and to a driver, those
 /// two, and one with a skill.
 fn repositories(home: &Home, host: &str) {
@@ -112,17 +128,7 @@ fn req_daemon_058_a_mirror_its_url_signs_in_to_is_asked_by_an_older_git() {
         repositories(&home, "github.com");
         let host = Host::of(&home);
         let (_, plain) = host.plain.split_once('@').unwrap();
-        let path = std::env::var("PATH").unwrap();
-        let says = format!(
-            "#!/bin/sh\nPATH='{path}'\ncase \" $* \" in\n\
-         *' protocol.http.allow=user '*' protocol.http.allow=always '*) ;;\n*' protocol.http.allow=user '*)\n\
-         for one; do case $one in https://github.com/*) at=${{one#https://github.com/}}/ ;; esac; done\n\
-         echo \"fatal: Authentication failed for 'http://{plain}/$at'\" >&2; exit 128 ;;\n\
-         esac\nexec git \"$@\"\n"
-        );
-        runnable(&home.at("programs/git"), &says);
-        let path = format!("{}:{path}", home.at("programs").display());
-        home.given = [("PATH".to_owned(), path)].into();
+        home.given = [older(&home, plain)].into();
         let follows = ["", "token@"].map(|user| {
             let at = format!("http://{user}{plain}/moved/me/flows");
             format!("[http \"{at}\"]\n\tfollowRedirects = true\n")
@@ -167,6 +173,65 @@ fn req_daemon_058_a_mirror_its_url_signs_in_to_is_asked_by_an_older_git() {
     }
 }
 
+/// REQ-DAEMON-059: nor by `effects.yaml` is what a mirror sends an older git on to asked, where git
+/// heeds none of its settings for one address: that is so where a `%` in the password stands for itself.
+#[test]
+fn req_daemon_059_a_mirror_sends_no_older_git_on_whatever_its_password() {
+    for password in ["token", "50%", "a%zz"] {
+        let mut home = Home::new();
+        repositories(&home, "github.com");
+        let host = Host::of(&home);
+        let (_, plain) = host.plain.split_once('@').unwrap();
+        home.given = [older(&home, plain)].into();
+        let mirror = format!("http://token:{password}@{plain}");
+        configures(&home, &format!("{LAX}{}", sends(&mirror, "github.com")));
+        let (_daemon, mut client) = home.starts();
+        let url = "git+https://github.com/moved/me/flows";
+        let said = client.call("flowverses.add", json!({ "url": url, "name": "no" }));
+        assert_eq!(said["error"]["code"], 400, "{password}: {said}");
+        let (_, asked) = host.hears();
+        let is_there = |one: &String| one.contains(" /moved/");
+        let is_so = !asked.is_empty() && asked.iter().all(is_there);
+        assert!(is_so, "{password}: {asked:?}");
+    }
+}
+
+/// REQ-DAEMON-058: a sign-in that a helper kept for a mirror lets git in; and where it is refused, that
+/// is what is said: git has the helper forget it, and would find none if it were asked again.
+#[test]
+fn req_daemon_058_a_mirror_is_signed_in_to_by_what_a_helper_kept() {
+    for (user, password) in [
+        ("", "token"),
+        ("token@", "token"),
+        ("", "stale"),
+        ("token@", "stale"),
+    ] {
+        let home = Home::new();
+        repositories(&home, "example.com");
+        let host = Host::of(&home);
+        let (_, plain) = host.plain.split_once('@').unwrap();
+        let kept = home.at("kept");
+        put(&kept, &format!("http://token:{password}@{plain}\n"));
+        let helper = format!("store --file={}", kept.display());
+        let sent = sends(&format!("http://{user}{plain}"), "example.com");
+        let settings = format!("{sent}[credential]\n\thelper = {helper}\n");
+        configures(&home, &settings);
+        let (_daemon, mut client) = home.starts();
+        let url = "git+https://example.com/me/flows";
+        let said = client.call("flowverses.add", json!({ "url": url, "name": "mine" }));
+        if password == "token" {
+            assert!(said.get("result").is_some(), "{user}: {said}");
+            continue;
+        }
+        let why = said["error"]["message"].as_str().unwrap();
+        assert!(why.contains("Authentication failed for"), "{user}: {why}");
+        // `token:stale`, which is sent once.
+        let mut sent = host.heard();
+        sent.retain(|one| one == "Basic dG9rZW46c3RhbGU=");
+        assert_eq!(sent.len(), 1, "{user}");
+    }
+}
+
 /// REQ-DAEMON-058: a mirror that its URL signs in to by a password that is wrong is asked once more at
 /// most, by a git told nothing more to sign in by; and what git says of it is said, without that.
 #[test]
@@ -179,7 +244,7 @@ fn req_daemon_058_a_mirror_that_lets_nobody_in_is_asked_once_more_at_most() {
     let calls = home.at("calls");
     std::fs::create_dir(&calls).unwrap();
     let says = format!(
-        "#!/bin/sh\ncase \" $* \" in *' --get-url '*) ;; *//example.com/*)\n\
+        "#!/bin/sh\ncase \" $* \" in *' --get-url '*|*' config '*) ;; *//example.com/*)\n\
          {{ echo \" $* \"; env | grep -v '^_=' | sort; }} >'{0}'/$(ls '{0}' | wc -l) ;;\n\
          esac\nPATH='{path}' exec git \"$@\"\n",
         calls.display()
@@ -216,7 +281,8 @@ fn req_daemon_058_a_mirror_that_lets_nobody_in_is_asked_once_more_at_most() {
             panic!("{asked:#?}");
         };
         let stays = format!("http.http://token@{plain}/me/{named}/.followRedirects=false");
-        let more = format!(" -c protocol.http.allow=always -c {stays}");
+        let more =
+            format!(" -c protocol.http.allow=always -c http.followRedirects=false -c {stays}");
         assert!(again.contains(&more), "{again}");
         assert_eq!(&again.replace(&more, ""), first);
     }
@@ -311,15 +377,37 @@ fn req_daemon_058_a_mirror_is_known_wherever_git_is_configured() {
 fn req_daemon_058_a_mirror_the_users_git_refuses_is_not_asked() {
     let http = "[protocol \"http\"]\n\tallow = never\n";
     let all = "[protocol]\n\tallow = NEVER\n[protocol \"https\"]\n\tallow = always\n";
-    for (never, is_within) in [(http, false), (all, false), (http, true)] {
+    for (never, said_of) in [
+        (http, "all"),
+        (all, "all"),
+        (http, "a place"),
+        (http, "a remote"),
+    ] {
         let home = Home::new();
         repositories(&home, "github.com");
         let host = Host::of(&home);
         let sent = sends(&format!("{}/me", host.plain), "github.com/me");
-        if is_within {
-            configures(&home, &within(&home, &format!("{never}{sent}")));
-        } else {
-            configures(&home, &format!("{never}{sent}"));
+        match said_of {
+            "all" => configures(&home, &format!("{never}{sent}")),
+            "a place" => configures(&home, &within(&home, &format!("{never}{sent}"))),
+            _ => {
+                let apart = home.at("never");
+                put(&apart, never);
+                let is_of = "[includeIf \"hasconfig:remote.*.url:https://github.com/**\"]";
+                let never = format!("{is_of}\n\tpath = {}\n", apart.display());
+                configures(&home, &format!("{NOBODY}{sent}{never}"));
+                // An older git knows of no such condition, and asks.
+                let mut clones = Command::new("git");
+                clones.args(["clone", "--quiet", "https://github.com/me/flows"]);
+                clones.arg(home.at("probe")).env("GIT_TERMINAL_PROMPT", "0");
+                clones.env("XDG_CONFIG_HOME", &home.env.config);
+                clones.env("HOME", home.env.tmp.path());
+                if clones.output().unwrap().status.success() {
+                    println!("this git knows no settings by a remote");
+                    continue;
+                }
+                assert_eq!(host.hears().1, [""; 0]);
+            }
         }
         let (_daemon, mut client) = home.starts();
         let url = "git+https://github.com/me/flows";

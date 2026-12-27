@@ -305,8 +305,8 @@ fn unrun(why: &io::Error) -> String {
 }
 
 /// What the user's settings say of the schemes a git told these words may ask by, and where they lead
-/// it on to. They may say it of the repositories in one place alone: a clone is not there yet, so an
-/// empty repository is, for as long as they are asked.
+/// it on to. They may say it of the repositories in one place alone, or of those with one remote: a
+/// clone is not there yet, so an empty repository is that has its remote, for as long as they are asked.
 fn settled(by: By<'_>, words: &[&OsStr]) -> io::Result<(String, String)> {
     let made = words.last().filter(|_| words[0] == "clone");
     let mut at = match words[0] == "-C" {
@@ -318,6 +318,10 @@ fn settled(by: By<'_>, words: &[&OsStr]) -> io::Result<(String, String)> {
         let makes = makes.args(["init", "--quiet", "--"]).arg(made);
         if run(makes, PATIENCE)?.well == Some(true) {
             at = vec!["-C".as_ref(), made];
+            let url = words.iter().skip_while(|one| **one != "--").nth(1);
+            let mut names = by.asks();
+            let names = names.args(&at).args(["config", "remote.origin.url"]);
+            run(names.args(url), PATIENCE)?;
         }
     }
     let asks = ["config", "--get-regexp", r"^protocol\.(.*\.)?allow$"];
@@ -363,13 +367,19 @@ fn mirrored(set: &str) -> Vec<String> {
 /// http that its user's settings `led` it to. An older libcurl, as that of Ubuntu 22.04, takes its own
 /// second request, the one with what the URL signs in by, for one that a server sent it on to, which
 /// [`mirrored`] has it refuse. So it may ask by http wherever that is, and is sent on from that
-/// address to nowhere: what is said of a whole address goes before what the user says of a part.
-fn signed_in(said: &str, led: &str) -> Option<[String; 4]> {
+/// address to nowhere: what is said of a whole address goes before what the user says of a part. It
+/// heeds neither where it cannot read the URL, as with a `%` that stands for itself, so it is told the
+/// same of every address.
+///
+/// By a URL without a password a helper signs in, which libcurl does not ask again for; and which has
+/// forgotten by then what was refused.
+fn signed_in(said: &str, led: &str) -> Option<[String; 6]> {
     // By a remote helper, its name comes first.
     let helped = led.split_once("::").filter(|(name, _)| !name.contains('/'));
     let rest = helped.map_or(led, |(_, at)| at).strip_prefix("http://")?;
     let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
-    let (signs, host) = host.rsplit_once('@').unwrap_or(("", host));
+    let (signs, host) = host.rsplit_once('@')?;
+    let (user, _) = signs.split_once(':')?;
     let at = format!("{host}/{path}");
     let at = at.trim_end_matches('/');
     let failed = format!("fatal: Authentication failed for 'http://{at}");
@@ -377,13 +387,19 @@ fn signed_in(said: &str, led: &str) -> Option<[String; 4]> {
         let rest = line.strip_prefix(&failed);
         rest.is_some_and(|rest| ["'", "/'"].contains(&rest))
     };
-    let user = signs.split(':').next().filter(|user| !user.is_empty());
-    let user = user.map(|user| format!("{user}@")).unwrap_or_default();
-    let stays = format!("http.http://{user}{at}/.followRedirects");
+    let user = if user.is_empty() {
+        String::new()
+    } else {
+        format!("{user}@")
+    };
+    let stays = format!("http.http://{user}{at}/.followRedirects=false");
     // The name of a setting ends at the first `=`.
-    (said.lines().any(is_so) && !stays.contains('=')).then(|| {
+    let is_told = !format!("{user}{at}").contains('=');
+    (said.lines().any(is_so) && is_told).then(|| {
         let asks = "protocol.http.allow=always".to_owned();
-        ["-c".to_owned(), asks, "-c".to_owned(), stays + "=false"]
+        let all_stay = "http.followRedirects=false".to_owned();
+        let c = || "-c".to_owned();
+        [c(), asks, c(), all_stay, c(), stays]
     })
 }
 
@@ -1506,28 +1522,38 @@ pub mod tests {
     #[test]
     fn a_mirror_is_asked_again_by_its_own_address_alone() {
         let failed = |at: &str| format!("Cloning\nfatal: Authentication failed for '{at}'\n");
-        let asks = |said: &str, led: &str| signed_in(said, led).map(|told| told[3].clone());
+        let asks =
+            |said: &str, led: &str| signed_in(said, led).map(|told| told.last().unwrap().clone());
         let said = failed("http://mirror.test/me/a/");
         for (led, stays) in [
             ("http://me:pass@mirror.test/me/a", "me@mirror.test/me/a"),
             ("http://me:p@ss@mirror.test/me/a/", "me@mirror.test/me/a"),
-            ("x::http://me@mirror.test/me/a", "me@mirror.test/me/a"),
-            ("http://mirror.test/me/a", "mirror.test/me/a"),
+            ("x::http://me:pass@mirror.test/me/a", "me@mirror.test/me/a"),
+            ("http://:pass@mirror.test/me/a", "mirror.test/me/a"),
         ] {
             let stays = format!("http.http://{stays}/.followRedirects=false");
             assert_eq!(asks(&said, led), Some(stays), "{led}");
         }
         for (said, led) in [
-            (said.clone(), "http://mirror.test/me/b"),
-            (said.clone(), "http://mirror.test/me"),
-            (said.clone(), "https://mirror.test/me/a"),
+            (said.clone(), "http://me:pass@mirror.test/me/b"),
+            (said.clone(), "http://me:pass@mirror.test/me"),
+            (said.clone(), "https://me:pass@mirror.test/me/a"),
             (said.clone(), ""),
+            // A helper is to sign in there, and has forgotten what was refused.
+            (said.clone(), "http://mirror.test/me/a"),
+            (said.clone(), "x::http://me@mirror.test/me/a"),
             (
                 said.replace("fatal", "remote: fatal"),
-                "http://mirror.test/me/a",
+                "http://me:pass@mirror.test/me/a",
             ),
-            ("fatal: not found".to_owned(), "http://mirror.test/me/a"),
-            (failed("http://mirror.test/a=b/"), "http://mirror.test/a=b"),
+            (
+                "fatal: not found".to_owned(),
+                "http://me:pass@mirror.test/me/a",
+            ),
+            (
+                failed("http://mirror.test/a=b/"),
+                "http://me:pass@mirror.test/a=b",
+            ),
         ] {
             assert_eq!(asks(&said, led), None, "{said} {led}");
         }
