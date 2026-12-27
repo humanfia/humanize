@@ -270,8 +270,8 @@ async fn carries(
             touches(record);
         }
         let wanted = carrier.was_reached() || began.elapsed() > GRACE;
-        if wanted && host.is_idle() && workers.gone().is_some() {
-            host.close().await;
+        if wanted {
+            host.closes_idle(|| workers.gone().is_some()).await;
         }
     }
     drop(linked);
