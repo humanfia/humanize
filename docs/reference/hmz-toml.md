@@ -236,7 +236,7 @@ here-default = false
 | `description` | string | no | One line about it. Default `""`. |
 | `url` | string | no | Where it is published: a [git or archive URL](#urls), not a path. |
 | `exec` | table | format `"1"` | [The program that runs it](#the-two-formats). |
-| `dependencies` | array of strings | no | Format `"0"`: [PEP 508](https://peps.python.org/pep-0508/) requirements, installed for the Python Humanize runs drivers on. Default `[]`. |
+| `dependencies` | array of strings | no | Format `"0"`: [PEP 508](https://peps.python.org/pep-0508/) requirements, installed for the Python Humanize runs drivers on. The URL of one may name no variable of the environment (`${NAME}`). Default `[]`. |
 | `requires-python` | string | no | Format `"0"`: a [PEP 440](https://peps.python.org/pep-0440/) version specifier. A driver whose specifier excludes the Python Humanize runs drivers on is skipped, and refused when installed. |
 | `driver` | table | format `"0"` | What the driver is and can do, below. |
 
@@ -326,7 +326,7 @@ environment = true
 | `description` | string | no | One line about it. Default `""`. |
 | `url` | string | no | Where it is published: a [git or archive URL](#urls), not a path. |
 | `exec` | table | format `"1"` | [The program that runs it](#the-two-formats). |
-| `dependencies` | array of strings | no | Format `"0"`: [PEP 508](https://peps.python.org/pep-0508/) requirements, installed for the Python Humanize runs drivers on. Default `[]`. |
+| `dependencies` | array of strings | no | Format `"0"`: [PEP 508](https://peps.python.org/pep-0508/) requirements, installed for the Python Humanize runs drivers on. The URL of one may name no variable of the environment (`${NAME}`). Default `[]`. |
 | `requires-python` | string | no | Format `"0"`: a [PEP 440](https://peps.python.org/pep-0440/) version specifier. A driver whose specifier excludes the Python Humanize runs drivers on is skipped, and refused when installed. |
 | `driver` | table | format `"0"` | What the driver is and serves, below. |
 

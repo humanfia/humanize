@@ -549,3 +549,43 @@ fn req_daemon_053_a_refusal_names_what_was_not_given_for_its_host() {
         assert!(!why.contains("of-the-users") && !why.contains("X-Token"));
     }
 }
+
+/// REQ-DAEMON-071 (A driver whose dependency names a variable): no host is told what the daemon has
+/// in its environment by the URL it is asked for.
+#[test]
+fn req_daemon_071_a_dependency_that_names_a_variable_is_refused() {
+    let (mut home, _team, other) = signs_in();
+    for (name, value) in [
+        ("HMZ_PYTHON", PYTHON),
+        ("UV_NO_INDEX", "1"),
+        ("UV_NO_CONFIG", "1"),
+        ("OF_THE_USERS_OWN", "secret"),
+    ] {
+        home.given.insert(name.into(), value.into());
+    }
+    let (_daemon, mut client) = home.starts();
+    let (_, plain) = other.plain.split_once('@').unwrap();
+    let wheel = format!("dep @ http://{plain}/${{OF_THE_USERS_OWN}}/dep-1-py3-none-any.whl");
+    let git = "dep @ git+https://elsewhere.example/${OF_THE_USERS_OWN}".to_owned();
+    let before = format!("a @ http://{plain}/a-1-py3-none-any.whl");
+    for (kind, group) in [
+        ("env-driver", "envdrivers"),
+        ("harness-driver", "harnessdrivers"),
+    ] {
+        for (at, one) in [&wheel, &git].into_iter().enumerate() {
+            let from = home.at(&format!("{group}-{at}"));
+            depends(&from, kind, "toy", &[&before, one]);
+            let said = client.call(&format!("{group}.install"), json!({ "source": from }));
+            assert_eq!(other.hears(), (vec![], vec![]), "{one}: {said}");
+            assert_eq!(said["error"]["code"], 400, "{said}");
+            let why = said["error"]["message"].as_str().unwrap();
+            assert!(why.contains(one.as_str()), "{why}");
+            assert!(
+                why.contains("may name no variable of the environment"),
+                "{why}"
+            );
+            assert!(!why.contains("secret"), "{why}");
+            assert!(!home.env.data.join("hmz").join(group).join("toy").exists());
+        }
+    }
+}

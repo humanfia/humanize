@@ -1317,6 +1317,39 @@ def test_no_sign_in_is_told_of_where_no_repository_is_named(toy: Toy, uv: Uv) ->
         assert said.endswith("error: no such package")
 
 
+def test_a_dependency_that_names_a_variable_is_refused_till_it_is_there(
+    toy: Toy, uv: Uv
+) -> None:
+    """REQ-DAEMON-071 (One that is installed already)."""
+    one = "toy-needs @ https://elsewhere.example/${HOME}/toy_needs-1-py3-none-any.whl"
+    toy.package(NEEDY, dependencies=[one])
+    with toy.owner(env=uv.env) as owner:
+        for method, given in (("driver.prepare", {}), ("env.check", {"config": HERE})):
+            said = owner.refused(method, **given).message
+            assert f"{one!r} may name no variable of the environment" in said
+        assert uv.runs() == []
+        assert uv.left() == []
+
+    # As an earlier release left it.
+    digest = hashlib.sha256(
+        json.dumps(
+            {
+                "dependencies": [one],
+                "implementation": sys.implementation.name,
+                "platform": f"{sys.platform}-{platform.machine()}",
+                "python": "{}.{}".format(*sys.version_info[:2]),
+            },
+            sort_keys=True,
+        ).encode()
+    ).hexdigest()[:16]
+    site = uv.cache / "hmz" / "envdrivers" / "toy" / digest / "site"
+    site.mkdir(parents=True)
+    (site / "toy_needs.py").write_text("SAID = 'installed'\n")
+    with toy.owner(env=uv.env) as owner:
+        assert owner.call("env.check", config=HERE)["ok"] is True
+    assert uv.runs() == []
+
+
 @pytest.mark.parametrize("ends", ["cancel", "end of input"])
 def test_an_install_given_up_leaves_nothing(toy: Toy, uv: Uv, ends: str) -> None:
     """REQ-ENVDRV-012, REQ-ENVDRV-009, REQ-ENVDRV-020."""

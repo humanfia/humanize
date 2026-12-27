@@ -119,12 +119,20 @@ def prepared(
       Its :func:`site`, there, or None for one that depends on nothing.
 
     Raises:
-      OSError: If `uv` is not there, or cannot install them, or it was given up.
+      OSError: If one names a variable of the environment, `uv` is not there, or cannot
+        install them, or it was given up.
     """
     said = driver.manifest if isinstance(driver, Driver) else driver
     at = site(said)
     if at is None or at.is_dir():
         return at
+    # `uv` fills it in, and so tells whichever host the URL is of what it is set to.
+    named = [one for one in said.dependencies if "${" in _url(one)]
+    if named:
+        raise OSError(
+            f"{said.id} depends on what cannot be installed: {named[0]!r} may name no "
+            "variable of the environment"
+        )
     uv = shutil.which("uv")
     if uv is None:
         raise OSError(
@@ -176,12 +184,16 @@ def prepared(
     return at
 
 
-def _repositories(dependencies: Sequence[str]) -> list[str]:
-    """The URL of each repository that dependencies name."""
+def _url(dependency: str) -> str:
+    """The URL a dependency is named by, or "" for one an index has."""
     from packaging.requirements import Requirement
 
-    urls = [Requirement(one).url or "" for one in dependencies]
-    return [url for url in urls if url.lower().startswith("git+")]
+    return Requirement(dependency).url or ""
+
+
+def _repositories(dependencies: Sequence[str]) -> list[str]:
+    """The URL of each repository that dependencies name."""
+    return [url for url in map(_url, dependencies) if url.lower().startswith("git+")]
 
 
 def _are_githubs(repositories: Sequence[str]) -> bool:
@@ -189,9 +201,9 @@ def _are_githubs(repositories: Sequence[str]) -> bool:
 
     def is_so(url: str) -> bool:
         host = urlsplit(url).hostname or ""
-        # What `uv` fills in, or reads as a `/`, may make another host of it.
-        is_plain = "$" not in url and "\\" not in url
-        return is_plain and (host == "github.com" or host.endswith(".ghe.com"))
+        # `uv` reads a backslash as a `/`, which ends the host.
+        is_one = "\\" not in url
+        return is_one and (host == "github.com" or host.endswith(".ghe.com"))
 
     return bool(repositories) and all(map(is_so, repositories))
 
