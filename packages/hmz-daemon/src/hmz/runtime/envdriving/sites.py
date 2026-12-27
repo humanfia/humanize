@@ -67,6 +67,25 @@ def site(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
     return cache() / DIRECTORIES[said.type] / said.id / digest[:16] / "site"
 
 
+def _names_no_variable(said: EnvDriver | HarnessDriver) -> None:
+    """Refuses what depends on a URL that `uv` would fill in from the environment.
+
+    The host of the URL would be told what the variable is set to. Asked where they are to be
+    installed, and not as the manifest is read: one whose dependencies are there goes on.
+
+    Raises:
+      OSError: For a dependency whose URL holds `${`.
+    """
+    from packaging.requirements import Requirement
+
+    for one in said.dependencies:
+        if "${" in (Requirement(one).url or ""):
+            raise OSError(
+                f"{said.id} depends on what cannot be installed: {one!r} may name no "
+                "variable of the environment"
+            )
+
+
 def _around(said: EnvDriver | HarnessDriver) -> tuple[dict[str, str], str]:
     """What `uv` is started in, and what to say where it fails, for what a driver depends on.
 
@@ -102,12 +121,13 @@ def prepared(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
       Its :func:`site`, there, or None for one that depends on nothing.
 
     Raises:
-      OSError: If `uv` is not there, or cannot install them.
+      OSError: If `uv` is not there, or cannot install them, or one may not be installed.
     """
     said = driver.manifest if isinstance(driver, Driver) else driver
     at = site(said)
     if at is None or at.is_dir():
         return at
+    _names_no_variable(said)
     uv = shutil.which("uv")
     if uv is None:
         raise OSError(

@@ -7,6 +7,7 @@ Covers:
 - REQ-DAEMON-052: A saved sign-in of the user's for git
 - REQ-DAEMON-053: No sign-in for a host only a flow names
 - REQ-DAEMON-070: What somebody else than the user named
+- REQ-DAEMON-071: No variable in the URL of a dependency
 """
 
 from __future__ import annotations
@@ -138,7 +139,8 @@ class _Asked(BaseHTTPRequestHandler):
         status = int(headers.pop("Status", "200").split()[0])
         self._answers(status, headers, body)
 
-    do_POST = do_GET  # noqa: N815 -- as the base class names it
+    do_HEAD = do_GET  # noqa: N815 -- as the base class names it
+    do_POST = do_GET  # noqa: N815
 
 
 class Host(ThreadingHTTPServer):
@@ -862,6 +864,28 @@ def test_req_daemon_070_what_installs_dependencies_is_told_by_their_hosts(
         "GIT_CONFIG_KEY_0": "core.askPass",
         "GIT_CONFIG_VALUE_0": "",
     }
+
+
+@pytest.mark.parametrize("family", ["envdrivers", "harnessdrivers"])
+def test_req_daemon_071_a_driver_whose_dependency_names_a_variable_is_refused(
+    home: Home, proof: tuple[Path, Path], family: str
+) -> None:
+    home.asks_no_index()
+    home.keeps_a_sign_in()
+    home.given(SSL_CERT_FILE=str(proof[0]), TOLD_TO_NOBODY="secret")
+    kind = {"envdrivers": "env-driver", "harnessdrivers": "harness-driver"}[family]
+    committed(_package(home.other.root / "other"))
+    host = f"https://127.0.0.1:{home.other.server_port}"
+    names = f"dep @ {host}/${{TOLD_TO_NOBODY}}/dep-1-py3-none-any.whl"
+    depends = ("other @ git+https://elsewhere.example/other", names)
+    toy = _driver(home.at / "toy", kind, *depends)
+
+    why = home.refuses(f"{family}.install", source=str(toy))
+
+    assert home.other.heard() == ([], [])
+    assert names in why
+    assert "may name no variable of the environment" in why
+    assert not (data() / family / "toy").exists()
 
 
 def test_req_daemon_070_a_flowverse_at_a_url_a_project_names_gets_no_token(
