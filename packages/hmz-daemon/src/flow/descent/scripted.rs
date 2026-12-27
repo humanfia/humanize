@@ -193,21 +193,30 @@ fn what_one_that_waits_was_starting_is_ended_too() {
     }
 }
 
-/// One that waits for good, as at a disk that is gone, is killed after a while like one that does
-/// not stop, whether or not what it started is stopped.
+/// One that never comes to rest is killed after a while like one that does not stop, and what it
+/// started with it: one that waits for good, as at a disk that is gone, or that is said to be
+/// stopped as a thread of it goes on.
 #[test]
-fn one_that_waits_for_good_is_killed() {
-    let table = Table::new(|look, all| {
-        if look == 1 {
-            all.extend([one(21, ROOT, GROUP), one(22, 21, GROUP)]);
-            let its = all.iter_mut().find(|one| one.pid == 21);
-            its.unwrap().state = State::Waits;
-        }
-    });
-    let since = table.now();
-    table.ends();
-    assert_eq!(table.pids(), [OWN, BESIDE]);
-    assert!(table.now() < since + ENDING, "it is waited for");
+fn one_that_never_comes_to_rest_is_killed() {
+    for (restless, state) in [
+        (21, State::Waits),
+        (21, State::Goes),
+        (ROOT, State::Waits),
+        (ROOT, State::Goes),
+    ] {
+        let mut table = Table::new(move |look, all| {
+            if look == 1 {
+                all.extend([one(21, ROOT, GROUP), one(22, 21, GROUP)]);
+                let its = all.iter_mut().find(|one| one.pid == restless);
+                its.unwrap().state = state;
+            }
+        });
+        table.deaf = vec![restless];
+        let since = table.now();
+        table.ends();
+        assert_eq!(table.pids(), [OWN, BESIDE], "{restless} {state:?}");
+        assert!(table.now() < since + ENDING, "it is waited for");
+    }
 }
 
 /// What a parent that ended left is still what was seen of it before.

@@ -162,13 +162,13 @@ mod asked {
     use super::{Process, State};
 
     fn of(pid: Pid, one: &sysinfo::Process) -> Option<Process> {
+        let pid = i32::try_from(pid.as_u32()).ok()?;
         let state = match one.status() {
             ProcessStatus::Zombie | ProcessStatus::Dead => return None,
-            ProcessStatus::Stop | ProcessStatus::Tracing => State::Stopped,
+            ProcessStatus::Stop | ProcessStatus::Tracing => of_all(pid),
             ProcessStatus::UninterruptibleDiskSleep => State::Waits,
             _ => State::Goes,
         };
-        let pid = i32::try_from(pid.as_u32()).ok()?;
         // SAFETY: a plain system call, which fails for a process that has gone.
         let group = unsafe { libc::getpgid(pid) };
         let parent = one.parent().map_or(0, Pid::as_u32);
@@ -214,6 +214,50 @@ mod asked {
         let group = unsafe { libc::getpgid(one.pid) };
         let is_it = group == one.group && started(one.pid).is_none_or(|now| now == one.started);
         !is_it || super::tells(one.pid, signal)
+    }
+
+    /// What a process that is stopped does by all its threads. A Mac says that it is as soon as it
+    /// was told to, while a thread that is starting another goes on until that is there.
+    /// Threads that cannot be asked about count for nothing, and one that never comes to rest is
+    /// waited for no longer than `STOPPING`, as one is that waits for good on Linux.
+    #[cfg(target_vendor = "apple")]
+    fn of_all(pid: i32) -> State {
+        // The threads of a process, each by a number that is asked for with the next.
+        const THREADS: i32 = 6;
+        let asks = |what: i32, which: u64, into: *mut libc::c_void, size: usize| {
+            let size = i32::try_from(size).unwrap_or(i32::MAX);
+            // SAFETY: a system call that fills no more than that size of what is lent to it here.
+            let filled = unsafe { libc::proc_pidinfo(pid, what, which, into, size) };
+            usize::try_from(filled).unwrap_or(0)
+        };
+        let mut all = vec![0_u64; 64];
+        let many = loop {
+            let size = size_of_val(all.as_slice());
+            let filled = asks(THREADS, 0, all.as_mut_ptr().cast(), size);
+            if filled < size {
+                break filled / size_of::<u64>();
+            }
+            all.resize(all.len() * 2, 0);
+        };
+        let mut state = State::Stopped;
+        for one in &all[..many] {
+            // SAFETY: a structure of numbers.
+            let mut said: libc::proc_threadinfo = unsafe { std::mem::zeroed() };
+            let size = size_of_val(&said);
+            // One that has ended says nothing, and leaves no state there.
+            asks(libc::PROC_PIDTHREADINFO, *one, (&raw mut said).cast(), size);
+            match said.pth_run_state {
+                libc::TH_STATE_RUNNING => return State::Goes,
+                libc::TH_STATE_UNINTERRUPTIBLE => state = State::Waits,
+                _ => {}
+            }
+        }
+        state
+    }
+
+    #[cfg(not(target_vendor = "apple"))]
+    fn of_all(_: i32) -> State {
+        State::Stopped
     }
 
     /// When a process started, asked of the system itself, as that alone takes no time.
