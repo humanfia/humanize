@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import threading
 from typing import Any
 
@@ -606,6 +607,73 @@ async def test_esc_closes_the_page() -> None:
         await pilot.pause()
 
         assert not isinstance(pilot.app.screen, NewChat)
+
+
+@pytest.mark.parametrize("ending", [False, True], ids=["esc", "interface-ending"])
+@pytest.mark.parametrize("refused", [False, True], ids=["answered", "refused"])
+@pytest.mark.parametrize(
+    "late",
+    [
+        "settings.get",
+        "flows.backends",
+        "harnessdrivers.list",
+        "chat.list",
+        "chat.harness.list",
+    ],
+)
+async def test_an_answer_that_comes_as_the_page_goes_draws_nothing(
+    monkeypatch: pytest.MonkeyPatch, late: str, *, refused: bool, ending: bool
+) -> None:
+    """The widgets of a page go first, and what it reads is called off only after them."""
+    monkeypatch.setattr(chips, "_LEARNED", {})
+    begun, goes = threading.Event(), threading.Event()
+    daemon = Daemon(
+        **{
+            "settings.get": {"chat": "", "harness_sessions": True},
+            "harnessdrivers.list": {
+                "harness_drivers": [{"id": "claude", "name": "Claude Code"}]
+            },
+            "chat.list": {"chats": [{"id": "c1", "state": "asking", "title": "Which"}]},
+        }
+    )
+
+    def asks(method: str, **said: Any) -> dict[str, Any]:
+        if method != late:
+            return daemon(method, **said)
+        begun.set()
+        goes.wait()
+        if refused:
+            raise OSError("no daemon")
+        return daemon(method, **said)
+
+    def reading(page: Any) -> int:
+        return sum(w.node is page and not w.is_finished for w in page.app.workers)
+
+    async def going(page: NewChat) -> None:
+        assert not page.query("#folder")
+        goes.set()
+        async with asyncio.timeout(20):
+            while reading(page):  # noqa: ASYNC110 -- nothing says it
+                await asyncio.sleep(0)
+
+    # Before the one every widget has, which calls off what the page reads.
+    monkeypatch.setattr(NewChat, "on_unmount", going, raising=False)
+    try:
+        app = _Stands(Desk(asks=asks, workspace=HERE))
+        async with app.run_test(size=(140, 40)) as pilot:
+            async with asyncio.timeout(20):
+                # That one alone, and all else it reads meanwhile read.
+                while not begun.is_set() or reading(app.screen) > 1:
+                    await pilot.pause(0.01)
+            asked = len(daemon.asked)
+            if not ending:
+                await pilot.press("escape")
+                await pilot.pause()
+                assert not isinstance(app.screen, NewChat)
+    finally:
+        goes.set()
+    # Nor is anything more asked for a page that is gone.
+    assert {method for method, _ in daemon.asked[asked:]} <= {late}
 
 
 def test_the_view_is_a_page_on_ctrl_n_whose_texts_are_the_pages() -> None:

@@ -272,6 +272,17 @@ class NewChat(Screen[None]):
             f"[$error]{escape(said)}[/]" if bad else escape(said)
         )
 
+    def _up(self) -> bool:
+        """Whether the page is one of the interface's still, with what it draws on.
+
+        What was read off the event loop asks this before it draws. A page closed is off the
+        interface's stack at once, loses its widgets after that, and has what it reads called
+        off only once they are gone; an interface that ends takes the widgets first. It is
+        mounted all the while.
+        """
+        app = cast("App[None]", self.app)  # pyright: ignore[reportUnknownMemberType]
+        return self.is_attached and app.is_running and self in app.screen_stack
+
     @work(group="newchat-loads", exclusive=True)
     async def _loads(self) -> None:
         """Reads the chat agent the folder remembers, else the first model there is."""
@@ -279,6 +290,8 @@ class NewChat(Screen[None]):
         agent = ""
         try:
             kept = await asyncio.to_thread(asks, "settings.get", workspace=folder)
+            if not self._up():
+                return
             agent = str(kept.get("chat") or "")
             if not self._loaded:
                 # The setting of the directory the interface was opened in, whose
@@ -288,7 +301,10 @@ class NewChat(Screen[None]):
                 clis = (await asyncio.to_thread(asks, "flows.backends")).get("clis")
                 agent = _first(cast("dict[str, Any]", clis or {}))
         except Exception as why:  # noqa: BLE001 -- a refusal, or no daemon: said either way
-            self._says(str(why), bad=True)
+            if self._up():
+                self._says(str(why), bad=True)
+        if not self._up():
+            return
         if folder == self._folder and not self._agent:
             self._agent = agent
             self._draws()
@@ -301,7 +317,7 @@ class NewChat(Screen[None]):
     @work(group="newchat-names", exclusive=True)
     async def _names(self) -> None:
         """Draws the chips again once the daemon has said what its harnesses are called."""
-        if await named(self._desk.asks) and self.is_mounted:
+        if await named(self._desk.asks) and self._up():
             self._draws()
             if self._loaded:
                 self._lists()
@@ -318,7 +334,7 @@ class NewChat(Screen[None]):
                 asks, "chat.list", workspace=here, limit=200
             )
             sessions: dict[str, Any] = {}
-            if self._harnessed:
+            if self._harnessed and self._up():
                 sessions = await asyncio.to_thread(
                     asks, "chat.harness.list", workspace=here, limit=50
                 )
@@ -326,6 +342,8 @@ class NewChat(Screen[None]):
             return
         finally:
             self._listing = False
+        if not self._up():
+            return
         self._chats = [
             one
             for one in cast("list[dict[str, Any]]", chats.get("chats") or [])
