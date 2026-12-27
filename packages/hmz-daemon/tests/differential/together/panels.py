@@ -229,13 +229,31 @@ class Repository:
             these = topmost(paths)
         if these and self.git("clean", "-fdq", "--", *these, check=False).returncode:
             return False
-        # It says so of a repository that it lets be, a tracked one too that is shown as changed.
-        index = self.index()
-        return not any(one.endswith("/") for one in now & new) and not any(
-            entry.startswith("160000")
-            for one in self.shown(paths)
-            for entry in index.get(one, ())
+        # It says so of a repository that it lets be: a new one, a tracked one that is shown as
+        # changed, and one that something is named in.
+        return not (
+            any(one.endswith("/") for one in now & new)
+            or any(self.tracks(one) for one in self.shown(paths, new="normal"))
+            or any(self.is_within(one, paths) for one in paths)
         )
+
+    def tracks(self, path: str) -> bool:
+        """Whether this is tracked as a repository of its own."""
+        said = self.git("ls-files", "-s", "-z", "--", path).stdout.decode()
+        return any(
+            one.startswith("160000") and one.endswith(f"\t{path}")
+            for one in said.split("\0")
+        )
+
+    def is_within(self, path: str, named: Names) -> bool:
+        """Whether a path is in another repository, which is in nothing that is named."""
+        for above in map(str, list(Path(path).parents)[:-1]):
+            if beneath(above, named):
+                continue
+            new = self.git("ls-files", "-o", "-z", "--", above).stdout.decode()
+            if self.tracks(above) or f"{above}/" in new.split("\0"):
+                return True
+        return False
 
     def new(self, paths: Names) -> set[str]:
         """What is new there, and of the repositories the directories, with a slash."""
@@ -280,10 +298,10 @@ class Repository:
         assumed = {one[2:] for one in entries.split("\0") if one[:2] == "h "}
         return self.shown(paths) | assumed
 
-    def shown(self, paths: Names) -> set[str]:
-        """What git shows as other than the index has it."""
+    def shown(self, paths: Names, new: str = "no") -> set[str]:
+        """What git shows as other than the index has it, with what is new, here or in others."""
         said = self.git(
-            "status", "--porcelain", "-z", "--no-renames", "-uno", "--", *paths
+            "status", "--porcelain", "-z", "--no-renames", f"-u{new}", "--", *paths
         )
         lines = said.stdout.decode().split("\0")[:-1]
         return {one[3:] for one in lines if one[1] != " "}
@@ -719,21 +737,13 @@ class Panel:
         ]
         left = [self.plain.stands()]
         for order in orders:
-            tried = self.plain.copied(beside)
-            did = [part(tried) for part in order]
-            left.append(tried.stands())
-            if all(did) and left[-1] == stands:
+            if not unheld(stands, left):
                 break
-        for name, now in stands.items():
-            if isinstance(now, dict):
-                for path in {path for one in [stands, *left] for path in one[name]}:
-                    held = [one[name].get(path) for one in left]
-                    assert now.get(path) in held, (
-                        f"{path} of {name} is {now.get(path)}, and never is of {held}"
-                    )
-            else:
-                held = [one[name] for one in left]
-                assert now in held, f"{name} is {now}, and never is of {held}"
+            tried = self.plain.copied(beside)
+            for part in order:
+                part(tried)
+            left.append(tried.stands())
+        assert not unheld(stands, left), unheld(stands, left)
         self.plain = self.ours.copied(self.plain.at)
 
     @staticmethod
@@ -757,13 +767,14 @@ class Panel:
                     for one in topmost(named)
                 ),
             ]
-        parts, at_once = (
+        ways = [
             [lambda one, part=part: one.does(part) for part in every]
             for every in (some, whole)
-        )
+            if every
+        ]
         if why is None:
-            return [parts, *([at_once] if at_once else [])]
-        return [parts[:many] for many in range(len(parts) + 1)]
+            return ways
+        return [way[:many] for way in ways for many in range(len(way) + 1)]
 
     def _same(self, what: str, other: Repository) -> None:
         ours, plain = self.ours.stands(), other.stands()
@@ -860,6 +871,23 @@ class Panel:
                 assert [one or b"" for one in sent] == [one or b"" for one in sides], (
                     path, staged, said, sides,
                 )  # fmt: skip
+
+
+def unheld(stands: dict[str, Any], left: list[dict[str, Any]]) -> str:
+    """What there is that none of these left as it is, or nothing."""
+    for name, now in stands.items():
+        if isinstance(now, dict):
+            for path in {path for one in [stands, *left] for path in one[name]}:
+                held = [one[name].get(path) for one in left]
+                if now.get(path) not in held:
+                    return (
+                        f"{path} of {name} is {now.get(path)}, and never is of {held}"
+                    )
+        else:
+            held = [one[name] for one in left]
+            if now not in held:
+                return f"{name} is {now}, and never is of {held}"
+    return ""
 
 
 def steps(panel: Panel, beside: Path) -> None:

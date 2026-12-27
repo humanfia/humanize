@@ -2,12 +2,13 @@
 # $1: the query; $2: F for text or E for a pattern; $3: i for any case or s; $4: the glob, or
 # nothing; $5: how many lines to print.
 #
-# rg is told to search hidden files, to follow no link, and to heed no .ignore file, which git knows
-# nothing of, nor any ignore file outside a repository. A glob of its own brings back what is ignored, so in a
-# repository rg is told after it to leave out each name git ignores, the last glob that fits a file
-# being the one it heeds. There may be more names than a command line takes: they are its
-# configuration, a line each. A file's name ends with a NUL. The tool is first asked of no file at
-# all: a query or a glob it cannot read ends the search there, with its error.
+# rg is told to search hidden files, to follow no link, to heed no settings of the user's, which may
+# have it search other files, and no .ignore file, which git knows nothing of, nor any ignore file
+# outside a repository. A glob of its own brings back what is ignored, so in a repository rg is told
+# after it to leave out each name git ignores, the last glob that fits a file being the one it
+# heeds. There may be more names than a command line takes: they are its configuration, a line each.
+# A file's name ends with a NUL. The tool is first asked of no file at all: a query or a glob it
+# cannot read ends the search there, with its error.
 q=$1; how=$2; case_=$3; glob=$4; most=$5; set --
 
 if command -v rg >/dev/null 2>&1; then
@@ -22,7 +23,7 @@ if command -v rg >/dev/null 2>&1; then
   else
     named=$glob
   fi
-  rg "$@" ${named:+--glob "$named"} -- /dev/null >/dev/null; [ "$?" -lt 2 ] || exit 2
+  rg --no-config "$@" ${named:+--glob "$named"} -- /dev/null >/dev/null; [ "$?" -lt 2 ] || exit 2
   set -- "$@" --json --glob '!.git' --
   if [ -n "$named" ]; then
     # Each name is a glob of itself alone, from the working directory. rg trims its lines, so a
@@ -78,7 +79,7 @@ if command -v rg >/dev/null 2>&1; then
       some rg "$@" .
     )
   else
-    some rg "$@" .
+    some rg --no-config "$@" .
   fi
 elif git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   echo grep
