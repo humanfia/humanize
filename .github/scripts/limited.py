@@ -4,6 +4,7 @@
 Its output is handed on as it comes, and its exit status is its own. One that has not ended in time
 is ended with all it started, and the status is 124: before that is said which of its tests were
 still running, by the notices of a Rust test binary, and on a Mac what each of its processes was at.
+What it had said last comes once more after that: of the log of a task its report keeps the end.
 
 For a Mac above all, which has no `timeout`: one test that never ends costs these seconds and not
 the job, whose other tests still run.
@@ -11,6 +12,7 @@ the job, whose other tests still run.
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import os
 import re
@@ -26,6 +28,10 @@ COLOR = re.compile(rb"\x1b\[[0-9;]*m")
 SAMPLER = Path("/usr/bin/sample")
 # For all of them, however many there are: whoever runs this one has a limit too.
 LOOKS_WITHIN = 45
+# Of one process: what comes after is of threads that all wait alike.
+LOOKED_AT = 60
+# What is said again, in lines and in bytes: less than the end of a log that a report keeps.
+LAST_LINES, LAST_BYTES = 40, 3000
 
 
 def under(pid: int) -> list[int]:
@@ -42,6 +48,39 @@ def under(pid: int) -> list[int]:
     return sorted(found)
 
 
+def is_there(pid: int) -> bool:
+    """Whether a process has not ended, whoever may not have taken note of its end yet."""
+    said = subprocess.run(
+        ["ps", "-o", "stat=", "-p", str(pid)], check=False, capture_output=True
+    )
+    return said.stdout.strip()[:1] not in (b"", b"Z")
+
+
+def looked_at(pid: int, within: float) -> str:
+    """What each thread of a process is at, without the libraries it has loaded.
+
+    Of one that has ended there is nothing to say, and of one that cannot be looked at, why.
+    """
+    try:
+        ran = subprocess.run(
+            [SAMPLER, str(pid), "1"],
+            check=False,
+            capture_output=True,
+            timeout=within,
+            text=True,
+            errors="replace",
+        )
+    except subprocess.TimeoutExpired:
+        return f"{pid} could not be looked at: there was no time left"
+    if ran.returncode or not ran.stdout.strip():
+        why = ran.stderr.strip().splitlines()[-1:] or [f"status {ran.returncode}"]
+        return f"{pid} could not be looked at: {why[0]}" if is_there(pid) else ""
+    lines = ran.stdout.partition("\nBinary Images:")[0].rstrip().splitlines()
+    if (more := len(lines) - LOOKED_AT) > 0:
+        lines[LOOKED_AT:] = [f"and {more} lines more"]
+    return "\n".join(line[:300] for line in lines)
+
+
 def main() -> int:
     """Runs what the arguments say, and gives the status to end with."""
     seconds, command = float(sys.argv[1]), sys.argv[2:]
@@ -55,9 +94,11 @@ def main() -> int:
         process_group=0,
     )
     lines, slow = running.stdout or (), set[bytes]()
+    last = collections.deque[bytes](maxlen=LAST_LINES)
 
     def hands_on() -> None:
         for line in lines:
+            last.append(line)
             out.write(line)
             out.flush()
             if told := NOTICE.match(COLOR.sub(b"", line)):
@@ -83,22 +124,25 @@ def main() -> int:
         status = running.wait(seconds)
     except subprocess.TimeoutExpired:
         names = b", ".join(sorted(slow)).decode() or "none that was told of"
-        says(
-            f"::error::{Path(command[0]).name} did not end within {seconds:g} seconds;"
-            f" tests still running: {names}"
-        )
+        late = f"{Path(command[0]).name} did not end within {seconds:g} seconds"
+        says(f"::error::{late}; tests still running: {names}")
         until = time.monotonic() + LOOKS_WITHIN
         found = under(running.pid) if SAMPLER.exists() else []
         for at, one in enumerate(found):
             if (left := until - time.monotonic()) <= 0:
                 says(f"{len(found) - at} of its processes were not looked at")
                 break
-            try:
-                subprocess.run([SAMPLER, str(one), "1"], check=False, timeout=left)
-            except subprocess.TimeoutExpired:
-                says(f"{one} could not be looked at")
+            if said := looked_at(one, left):
+                says(said)
         ends()
         running.wait()
+        # The rest of a line that it was in the middle of comes with its end.
+        reading.join(5)
+        if found:
+            again = b"".join(last)[-LAST_BYTES:].decode(errors="replace")
+            # Behind a bar: what is a command to GitHub at the start of a line is one only once.
+            words = "\n".join(f"| {line}" for line in again.splitlines())
+            says(f"{late}. What it had said last:\n{words}")
         status = 124
     # What it left running may hold its output open for as long as it likes.
     reading.join(5)
