@@ -557,7 +557,8 @@ MAC_SIDE_BY_SIDE=4
 MAC_LONGEST=(hmz-daemon/envs hmz-daemon/golden hmz-daemon/lib hmz-daemon/epic_backups
   hmz-daemon/epic_runs hmz-daemon/epic_admitted hmz-daemon/chats hmz-daemon/desk
   hmz-connector/leaving)
-MAC_EACH_WITHIN=1200
+# The longest of them, `golden`, takes 2750 there.
+MAC_EACH_WITHIN=4100
 
 # What each of them has cargo build with, which is one thing or each builds all of it again. A backtrace
 # names its functions and no lines: those are a seventh of the work, and a panic says its own line.
@@ -883,7 +884,14 @@ PY
 # then the 300 seconds after which pytest names a test that hangs.
 mac_within() {
   case "$1" in
-    *) echo 1800 ;;
+    runtime/macos-build) echo 1100 ;;
+    runtime/macos-rust) echo 4400 ;;
+    runtime/macos-desktop) echo 900 ;;
+    integration/tui) echo 5200 ;;
+    integration/core) echo 1450 ;;
+    integration/daemon) echo 850 ;;
+    hmz-drivers) echo 2300 ;;
+    *) echo 600 ;;
   esac
 }
 
