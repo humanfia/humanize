@@ -467,6 +467,20 @@ def _attached(page: Page, wire: _Wire, times: int) -> None:
         page.wait_for_timeout(50)
 
 
+def _told(page: Page) -> None:
+    """Waits until the page has heard the host out: only then is what it told kept."""
+    heard = """async ([workspace, slot]) => {
+      const { follow } = await import('/held.js')
+      let caught = false
+      follow({ workspace, slot }, (host) => (caught = host.caught))()
+      // What draws it is told at the next frame.
+      await new Promise(requestAnimationFrame)
+      return caught
+    }"""
+    while not page.evaluate(heard, [_FAKE, _SLOT]):
+        page.wait_for_timeout(50)
+
+
 def test_a_chat_a_host_holds_is_drawn_at_once_and_added_to_as_its_host_tells_it(
     project: Path, engine: str
 ) -> None:
@@ -493,6 +507,7 @@ def test_a_chat_a_host_holds_is_drawn_at_once_and_added_to_as_its_host_tells_it(
         _welcomed(wire, "e1", ["first answer"])
         lines = page.locator("[data-hmz=thread] .said")
         expect(lines).to_have_count(2)
+        _told(page)
         go(page, "/new/chat")
         # Its host is let go of once nothing follows it: the next opening attaches anew.
         while not wire.params("epic.detach"):
@@ -528,6 +543,7 @@ def test_a_chat_a_host_holds_is_drawn_at_once_and_added_to_as_its_host_tells_it(
 
         # Another life of its host, which holds another conversation: drawn over what was
         # kept at once, once it has told all of it, with the view never emptied meanwhile.
+        _told(page)
         go(page, "/new/chat")
         while len(wire.params("epic.detach")) < 2:
             page.wait_for_timeout(100)
@@ -585,6 +601,7 @@ def test_a_conversation_of_ai_chans_opened_again_is_drawn_at_once_and_added_to(
         _welcomed(wire, "e1", ["first answer"])
         lines = drawer.locator("[data-hmz=aichan-log] .said")
         expect(lines).to_have_count(2)
+        _told(page)
         drawer.locator("[data-hmz=aichan-back]").click()
         while not wire.params("epic.detach"):
             page.wait_for_timeout(100)
