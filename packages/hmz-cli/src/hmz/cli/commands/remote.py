@@ -221,7 +221,7 @@ COMMANDS = (
         "list, add and remove the daemons of other machines",
         says="The daemons of other machines this machine can reach, "
         "each kept under a name with its routes. Give a name to "
-        "`--target` on any command to ask that daemon.",
+        "`--target` on a command that takes it to ask that daemon.",
         local=False,
         commands=(
             Command(
