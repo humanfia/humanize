@@ -355,6 +355,7 @@ env:
     - AWS_ENDPOINT_URL_STS  # used by hmz's built-in litellm driver, by boto3: where the role that an AWS profile names is taken on
     - USE_LITELLM_PROXY  # used by hmz's built-in litellm driver: under an account, whether it is `true`, for the turn to be refused; under none, by litellm
   write:
+    - GIT_ASKPASS  # empty, for the git that `uv` starts for a driver's dependencies: whatever its version, it asks no program
     - GIT_CONFIG_COUNT  # for the git that `uv` starts for a driver's dependencies: one setting, in place of any given so
     - GIT_CONFIG_KEY_0  # core.askPass
     - GIT_CONFIG_VALUE_0  # empty

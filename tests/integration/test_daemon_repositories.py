@@ -664,6 +664,45 @@ def test_req_daemon_053_the_files_of_a_skill_on_github_are_asked_of_github(
         git(skills, "commit", "--quiet", "-am", "y")
 
 
+@pytest.mark.parametrize("to", ["ssh://git@github.com", "git@github.com:"])
+@pytest.mark.parametrize("end", ["", ".git"])
+def test_req_daemon_053_the_files_of_a_skill_asked_of_github_over_ssh_are_too(
+    home: Home, to: str, end: str
+) -> None:
+    asked = home.at / "asked"
+    # As Git LFS does: what its settings say is led on as a repository's own URL is.
+    lfs = _program(
+        home.at / "lfs",
+        "url=$(git config lfs.url || git config --blob HEAD:.lfsconfig lfs.url)",
+        f"git ls-remote --get-url \"$url\" >> '{asked}'",
+        "exec cat",
+    )
+    srv = home.at / "srv"
+    home.configures(
+        f'[url "{to}{srv}/"]\n\tinsteadOf = https://github.com/\n'
+        f'[filter "lfs"]\n\tsmudge = {lfs}\n\tclean = cat\n'
+    )
+    ssh = _program(home.at / "ssh", "for asked; do :; done", 'exec sh -c "$asked"')
+    home.given(GITHUB_TOKEN="token", GIT_SSH_COMMAND=ssh)
+    skills = _skills(srv / "me" / f"private{end}")
+    (skills / ".gitattributes").write_text("*.bin filter=lfs\n")
+    (skills / ".lfsconfig").write_text("[lfs]\n\turl = https://team.example/lfs\n")
+    (skills / "a.bin").write_text("1")
+    committed(skills)
+    mine = _verse(home.at / "mine")
+    _flow(mine / "works", skill=f"https://github.com/me/private{end}#one")
+    home.does("flowverses.add", url=str(mine), name="mine")
+
+    # Over ssh the repository itself is named, and nothing below it.
+    for more in ("2", "3"):
+        home.does("flowverses.install", flow="@mine/works")
+        heard = asked.read_text().splitlines()
+        assert set(heard) == {f"{to}{srv}/me/private{end}"}
+        asked.unlink()
+        (skills / "a.bin").write_text(more)
+        git(skills, "commit", "--quiet", "-am", "y")
+
+
 def _team(home: Home) -> None:
     """A flowverse of `team.example` whose refs name flows and drivers of the other host.
 
@@ -908,6 +947,8 @@ def test_req_daemon_070_what_installs_dependencies_is_told_by_their_hosts(
         "GIT_CONFIG_KEY_0": "core.askPass",
         "GIT_CONFIG_VALUE_0": "",
     }
+    # Which a git that takes no setting by a variable knows as well.
+    assert told["GIT_ASKPASS"] == ""
 
 
 def test_req_daemon_070_what_installs_from_an_index_alone_is_told_everything(
@@ -947,6 +988,30 @@ def test_req_daemon_071_a_driver_whose_dependency_names_a_variable_is_refused(
     assert "hunter2" not in why
     assert "may name no variable of the environment" in why
     assert not (data() / family / "toy").exists()
+
+
+@pytest.mark.parametrize(
+    ("depends", "shown"),
+    [
+        (
+            "https://me:hun@ter2@host.example/d.whl y",
+            "https://***@host.example/d.whl y",
+        ),
+        ("file://me:hunter2@host.example/d.whl", "file://***@host.example/d.whl"),
+    ],
+)
+@pytest.mark.parametrize("family", ["envdrivers", "harnessdrivers"])
+def test_what_signs_a_dependency_that_is_refused_is_not_shown(
+    home: Home, family: str, depends: str, shown: str
+) -> None:
+    kind = {"envdrivers": "env-driver", "harnessdrivers": "harness-driver"}[family]
+    toy = _driver(home.at / "toy", kind, f"dep @ {depends}")
+
+    why = home.refuses(f"{family}.install", source=str(toy))
+
+    assert f"'dep @ {shown}'" in why
+    assert "hun" not in why
+    assert "ter2" not in why
 
 
 def test_req_daemon_070_a_flowverse_at_a_url_a_project_names_gets_no_token(
@@ -1015,10 +1080,13 @@ def _here() -> str:
     return "".join(f'[url "file://"]\n\tinsteadOf = {one}\n' for one in hosts)
 
 
-def _told_as(asked: str, url: str, *, github: bool) -> None:
+def _told_as(asked: str, at: str, *, github: bool) -> None:
     """Holds a git to what it is to be told before its command."""
     assert asked.startswith("-c core.askPass= "), asked
-    of_lfs = f" -c lfs.url={url}.git/info/lfs "
+    if "--get-url" in asked:
+        return  # It asks no host, and says where the others are to.
+    # Where git is led by the user's settings, for a repository that is not asked over https.
+    of_lfs = f" -c lfs.url=file://{at} "
     assert (of_lfs in asked) if github else ("lfs.url" not in asked), asked
 
 
@@ -1070,7 +1138,7 @@ def test_req_daemon_053_a_git_for_a_skill_is_told_by_its_host(home: Home) -> Non
 
     # Of a repository that is not here yet, and of one that is.
     for asks in (("clone",), ("fetch", "reset")):
-        for name, (host, github) in HOSTS.items():
+        for name, (_, github) in HOSTS.items():
             listens.heard("")
             home.does("flowverses.install", flow=f"@mine/{name}", version="")
             heard = listens.heard(f"skills-{name}")
@@ -1079,8 +1147,7 @@ def test_req_daemon_053_a_git_for_a_skill_is_told_by_its_host(home: Home) -> Non
             for asked, told in heard:
                 if "rev-parse" in asked:
                     continue
-                url = f"{host}{home.at}/srv/skills-{name}"
-                _told_as(asked, url, github=github)
+                _told_as(asked, f"{home.at}/srv/skills-{name}", github=github)
                 may = every | set(GITHUB) if github else every
                 assert listens.is_told(told) == may, asked
 
@@ -1116,12 +1183,12 @@ def test_req_daemon_053_a_git_for_what_a_ref_names_is_told_by_its_host(
     for name in hosts:
         home.does("flowverses.install", flow=f"@team/x_{name}")
     heard = listens.heard("/srv/x_", "/pinned/")
-    for name, (host, github) in hosts.items():
+    for name, (_, github) in hosts.items():
         of_it = [one for one in heard if f"/srv/x_{name} " in f"{one[0]} "]
         for ask in ("ls-remote --tags", "clone"):
             assert any(ask in asked for asked, _ in of_it), (name, ask)
         for asked, told in of_it:
-            _told_as(asked, f"{host}{home.at}/srv/x_{name}", github=github)
+            _told_as(asked, f"{home.at}/srv/x_{name}", github=github)
             may = every | set(GITHUB) if github else every
             assert listens.is_told(told) == may, asked
     for asked, told in heard:
