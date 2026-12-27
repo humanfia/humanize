@@ -45,6 +45,7 @@ from tests.support.doubles_tui import (
 from tests.support.records import Epic
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from textual.pilot import Pilot
@@ -410,6 +411,46 @@ async def test_an_answer_that_comes_as_the_interface_ends_is_put_up_nowhere(
         box = Runtime(driver="docker", name="box", config={})
         sheet._checks(box)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         await shows(pilot, "checking docker/box")
+    assert answered.is_set()
+
+
+@pytest.mark.parametrize("closed", [False, True], ids=["interface", "sheet"])
+@pytest.mark.parametrize(
+    ("asks", "reads"), [("_reads_nous", "_read_nous"), ("_picks_kind", "_drivers_of")]
+)
+async def test_what_is_read_as_the_settings_go_puts_the_focus_nowhere(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    asks: str,
+    reads: str,
+    *,
+    closed: bool,
+) -> None:
+    """The nous are read whenever the settings open, and may come as they are left."""
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        sheet = await into_settings(pilot, "runtimes")
+        await until(
+            pilot, lambda: all(one.is_finished for one in app.workers), "all to be read"
+        )
+        read, answered = asyncio.to_thread, asyncio.Event()
+
+        async def late(asked: Callable[..., Any], *said: Any) -> Any:
+            if asked.__name__ != reads:
+                return await read(asked, *said)
+            # The sheet is run until all it draws on is gone, and what waits for it is too.
+            while sheet.query("#choices"):  # noqa: ASYNC110 -- nothing says it
+                await asyncio.sleep(0)
+            answered.set()
+            return {}
+
+        monkeypatch.setattr("asyncio.to_thread", late)
+        # As it is before the daemon has said which there are.
+        sheet._drivers = {}  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        getattr(sheet, asks)()
+        await pilot.pause()
+        if closed:
+            await leaves(pilot)
     assert answered.is_set()
 
 
