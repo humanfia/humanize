@@ -36,6 +36,7 @@ starts it, where systemd now looks elsewhere. Changed sources and sources
 whose copies disappeared stay in place. An original that cannot be deleted, as
 nobody may write in its directory or in one it holds, stays too: the command
 names that directory, and looks at the original again when it is next run. An
+earlier daemon service that cannot be removed then is left for good. An
 interrupted cleanup can continue with unchanged sources. Status identifies
 removed originals and originals left partly removed.
 
