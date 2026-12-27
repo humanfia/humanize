@@ -42,6 +42,7 @@ While there is one `~/.talker/stale` a conversation carried on takes no first tu
 import json
 import os
 import shlex
+import sys
 import threading
 import time
 import tomllib
@@ -109,8 +110,9 @@ def info() -> dict[str, Any]:
         "home_dir": f".{NAME}",
         "logs": ["logs/*.jsonl"],
         "sessions": ["logs/*"],
-        # It writes them where it is told to, on a machine that supervises none as well.
-        "told": True,
+        # A Mac supervises none, and its sessions are then where it is told to write them. Elsewhere
+        # it is supervised, as most harnesses are.
+        "told": sys.platform == "darwin",
         "efforts": ["high", "low"],
         "forks": not (HOME / "sole").exists(),
         "resumes": not (HOME / "once").exists(),
