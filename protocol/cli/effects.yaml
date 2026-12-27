@@ -128,7 +128,7 @@ env:
     - SENTRY_SPOTLIGHT  # looked at and not gone by: a report goes to one address alone
     - SSLKEYLOGFILE  # by urllib3, under sentry-sdk
   write:
-    - HMZ_PYTHON  # on the daemon or connector it starts, where nothing set it
+    - HMZ_PYTHON_FOUND  # on the daemon or connector it starts, where `HMZ_PYTHON` is not set
     # The installation snapshot, including unsets, passed to `hmz serve` by its service manager.
     - XDG_CONFIG_HOME
     - XDG_DATA_HOME
