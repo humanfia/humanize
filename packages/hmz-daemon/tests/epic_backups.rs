@@ -164,13 +164,20 @@ impl Backed {
     /// Every process at work on backups to a target, by its pid: the git in its clone, and what
     /// that git started, the hook that holds it up among it.
     fn at_work(&self, name: &str) -> Vec<i32> {
+        let pid = |one: &String| one.split_whitespace().next()?.parse().ok();
+        self.working(name).iter().filter_map(pid).collect()
+    }
+
+    /// The same, a line of `ps` each: its pid, its parent's, its group's, its state and what it runs.
+    fn working(&self, name: &str) -> Vec<String> {
         let home = self.home.env.tmp.path().display().to_string();
         let of = [format!("hmz/backup/{name}"), format!("{home}/{name}")];
-        let said = Command::new("ps").args(["-eo", "pid,args"]).output();
+        let said = Command::new("ps")
+            .args(["-eo", "pid,ppid,pgid,stat,args"])
+            .output();
         let said = String::from_utf8_lossy(&said.unwrap().stdout).into_owned();
         let its = |one: &&str| one.contains(&home) && of.iter().any(|of| one.contains(of));
-        let pid = |one: &str| one.split_whitespace().next()?.parse().ok();
-        said.lines().filter(its).filter_map(pid).collect()
+        said.lines().filter(its).map(str::to_owned).collect()
     }
 
     fn state(&mut self) -> String {
@@ -452,7 +459,16 @@ fn a_runner_killed_leaves_nothing_of_a_backup_stopped() {
     assert!(on.at_work("slow").len() > 20, "they are there, stopped");
     let pid = nix::unistd::Pid::from_raw(on.runner()["pid"].as_i64().unwrap() as i32);
     nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL).unwrap();
-    waits("all it stopped to go", 30, || {
-        on.at_work("slow").is_empty().then_some(())
-    });
+    let until = Instant::now() + Duration::from_secs(30);
+    let mut left = on.working("slow");
+    while !left.is_empty() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+        left = on.working("slow");
+    }
+    let some = left.iter().take(8).cloned().collect::<Vec<_>>().join("\n");
+    assert!(
+        left.is_empty(),
+        "{} it stopped are there:\n{some}",
+        left.len()
+    );
 }

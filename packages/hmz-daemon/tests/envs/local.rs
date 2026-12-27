@@ -11,10 +11,12 @@ use std::time::{Duration, Instant};
 use hmz_daemon::seam::Failure;
 use hmz_daemon::seam::env::{Command, EnvDriver, Ran};
 use hmz_daemon::seam::reach::Envs;
+use nix::sys::signal::{Signal, killpg};
+use nix::unistd::Pid;
 use proptest::prelude::*;
 
 use crate::common::processes::APART;
-use crate::home::{Home, ends, says};
+use crate::home::{Home, ends, is_gone, reads, says, soon};
 
 fn script(said: &str) -> Command {
     Command::Script(said.to_owned())
@@ -246,12 +248,27 @@ async fn a_terminal_is_killed_with_the_jobs_its_shell_left() {
     pty.write(b"(trap '' HUP; sh -c 'echo $PPID' >job; sleep 60; :) &\n")
         .await;
     let job = here.home.pid("job").await;
+    // Read meanwhile: a Mac has no shell end before what it wrote is.
+    let read = tokio::spawn({
+        let pty = pty.clone();
+        async move { reads(&pty).await }
+    });
     pty.write(b"disown; exit 5\n").await;
-    assert_eq!(pty.wait().await, 5);
+    assert_eq!(soon(pty.wait()).await, 5);
+    if cfg!(target_os = "macos") {
+        // Nor is the terminal there without its shell: it ends, taken from the job, which goes on
+        // as one does elsewhere that let go of it itself.
+        soon(read).await.unwrap();
+        soon(pty.kill()).await;
+        assert_eq!(soon(pty.wait()).await, 5);
+        assert!(!is_gone(job));
+        killpg(Pid::from_raw(job), Signal::SIGKILL).unwrap();
+        return ends(job).await;
+    }
 
-    pty.kill().await;
+    soon(pty.kill()).await;
 
-    assert_eq!(pty.wait().await, 5);
+    assert_eq!(soon(pty.wait()).await, 5);
     ends(job).await;
 }
 
