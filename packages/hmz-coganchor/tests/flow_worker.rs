@@ -664,10 +664,11 @@ fn req_coganchor_011_a_worker_finds_no_socket_where_else_its_directory_is_mounte
 }
 
 /// Which of the sockets named first a worker connects to, and what the directories after them are
-/// to it: which it finds anything in, and which one each is.
+/// to it: which it finds anything in, which one each is, and which Humanize's own ssh would keep a
+/// connection in.
 #[cfg(target_os = "linux")]
 const MASTERS: &str = r#"
-import json, os, socket, sys
+import json, os, socket, stat, sys
 own = os.environ["HMZ_FLOW_CALLBACK"].split(":", 1)[1]
 sockets, places = json.loads(sys.argv[1]), json.loads(sys.argv[2])
 def connects(at):
@@ -687,8 +688,16 @@ def is_of(at):
         return [found.st_dev, found.st_ino]
     except OSError:
         return None
+def is_taken(at):
+    # What Humanize's own ssh takes for a directory it may share a connection in.
+    try:
+        found = os.lstat(at)
+    except OSError:
+        return False
+    return stat.S_ISDIR(found.st_mode) and found.st_uid == os.getuid() and not found.st_mode & 0o077
 print(json.dumps({
     "own": connects(own), "connects": [at for at in sockets if connects(at)],
+    "relayed": os.getppid() == 1, "takes": [at for at in places if is_taken(at)],
     "holds": [at for at in places if holds(at)], "is": [is_of(at) for at in places],
 }), flush=True)
 "#;
@@ -701,33 +710,51 @@ print(json.dumps({
 fn req_coganchor_011_a_worker_connects_to_no_shared_ssh_connection() {
     is_lent_a_namespace();
     let own = nix::unistd::getuid().as_raw();
-    // As it is, and with one of them mounted at another place too.
+    // As it is; and as root of a namespace, where one of them is mounted at another place too, and
+    // the user has a runtime directory that the environment of the node does not name.
     for (user, elsewhere) in [(own, false), (0, true)] {
         let (dir, root) = Node::places();
         let named = format!("hmz-ssh-{user}");
-        let mut places = vec![root.join("run").join(&named), root.join("tmp").join(&named)];
+        let run = root.join("run");
+        // The last is known by the worker's environment alone.
+        let mut places = [
+            &run,
+            &root.join("tmp"),
+            &root.join("user"),
+            &root.join("its"),
+        ]
+        .map(|one| one.join(&named))
+        .to_vec();
         for one in &places {
-            std::fs::create_dir(one).unwrap();
+            std::fs::create_dir_all(one).unwrap();
             let modes = std::fs::Permissions::from_mode(0o700);
-            std::fs::set_permissions(one, modes).unwrap();
+            std::fs::set_permissions(one, modes.clone()).unwrap();
+            std::fs::set_permissions(one.parent().unwrap(), modes).unwrap();
         }
+        let listens: Vec<_> = (places.iter())
+            .map(|one| std::os::unix::net::UnixListener::bind(one.join("live")).unwrap())
+            .collect();
+        for one in &places {
+            UnixStream::connect(one.join("live")).unwrap();
+        }
+        let user = places.remove(2);
         let line = if elsewhere {
             std::fs::create_dir(root.join("again")).unwrap();
             places.push(root.join("again"));
-            let does = format!("mount --bind \"$0/run/{named}\" \"$0/again\" && ");
+            places.push(Path::new("/run/user/0").join(&named));
+            // By its other name too.
+            places.push(user);
+            let does = format!(
+                "mount --bind \"$0/run/{named}\" \"$0/again\" && mount -t tmpfs run /run && \
+                 mkdir -p /run/user/0 && mount --bind \"$0/user\" /run/user/0 && "
+            );
             as_root_of_a_namespace(&root, &does)
         } else {
             Command::new(env!("CARGO_BIN_EXE_coganchor"))
         };
         let mut node = Node::of(dir, root, line, "run");
-        let listens: Vec<_> = (places[..2].iter())
-            .map(|one| std::os::unix::net::UnixListener::bind(one.join("live")).unwrap())
-            .collect();
         let sockets: Vec<_> = places.iter().map(|one| one.join("live")).collect();
-        for one in &sockets[..2] {
-            UnixStream::connect(one).unwrap();
-        }
-        // Where the two others are too long for a socket.
+        // Where the runtime and the temporary directory are too long for a socket.
         places.push(Path::new("/tmp").join(&named));
 
         let mut fences = fences(&node.root);
@@ -736,8 +763,15 @@ fn req_coganchor_011_a_worker_connects_to_no_shared_ssh_connection() {
         fences.push(json!({"rules": rules, "online": true}));
         let [asked, looked] = [json!(sockets).to_string(), json!(places).to_string()];
         let argv = ["/usr/bin/python3", "-c", MASTERS, &asked, &looked];
-        let env = json!({"PATH": "/usr/bin:/bin", "HOME": "/"});
-        let mut backends = Vec::new();
+        let env = json!({
+            "PATH": "/usr/bin:/bin", "HOME": "/", "TMPDIR": node.root.join("tmp"),
+            "XDG_RUNTIME_DIR": node.root.join("its"),
+        });
+        // Nothing keeps an open one from them.
+        node.starts("open", &json!({}), &env, &argv);
+        let said: Value = serde_json::from_str(&node.first_line("open")).unwrap();
+        assert_eq!(said["connects"], json!(sockets));
+        let mut relayed = Vec::new();
         for (at, fence) in fences.iter().enumerate() {
             let flow = format!("f{at}");
             let started = node.starts(&flow, fence, &env, &argv);
@@ -749,15 +783,19 @@ fn req_coganchor_011_a_worker_connects_to_no_shared_ssh_connection() {
             assert_eq!(said["holds"], json!([]), "{fence} {started}");
             // The last is not this test's to put a socket in: it is another directory to it.
             for (place, seen) in places.iter().zip(said["is"].as_array().unwrap()) {
-                let is = std::fs::metadata(place).unwrap();
                 // One that is another user's holds none of this user's connections.
-                if is.uid() == own {
+                if let Ok(is) = std::fs::metadata(place)
+                    && is.uid() == own
+                {
                     assert_ne!(*seen, json!([is.dev(), is.ino()]), "{fence} {started}");
                 }
             }
-            backends.push(started["backend"].clone());
+            // Nor does Humanize's own ssh, run in it, count on one: none could be kept there.
+            assert_eq!(said["takes"], json!([]), "{fence} {started}");
+            relayed.push(said["relayed"] == true);
         }
-        assert!(backends.contains(&json!("landlock")), "{backends:?}");
+        // Under bubblewrap alone a worker is started by the relay, its PID 1.
+        assert!(relayed.contains(&false), "Landlock held none");
         drop(listens);
     }
 }
@@ -899,6 +937,49 @@ fn req_coganchor_011_a_worker_of_root_is_started_in_anothers_directory() {
     assert_eq!(said["stands"], json!(cwd), "{said}");
 }
 
+// REQ-COGANCHOR-011: root's worker is started where the shared ssh connections would be beneath a
+// directory that only another user may enter, as one the environment of who became root names:
+// nothing there is to be reached by it, but from such a directory itself.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs root, which alone makes a directory of another user"]
+fn req_coganchor_011_a_worker_of_root_is_started_past_anothers_directories() {
+    assert!(nix::unistd::getuid().is_root(), "only root is to run this");
+    let fence = json!({"rules": [["/", "read"]], "online": true});
+    for (variable, beneath) in [("TMPDIR", ""), ("XDG_RUNTIME_DIR", ""), ("TMPDIR", "own")] {
+        let (dir, root) = Node::places();
+        let another = root.join("another");
+        let named = another.join(beneath);
+        std::fs::create_dir_all(&named).unwrap();
+        std::fs::set_permissions(&another, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::os::unix::fs::chown(&another, Some(1234), Some(1234)).unwrap();
+        // Nor does a directory it stands in keep it from starting which leads to none of them.
+        let cwd = root.join("beside/project");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let beside = cwd.parent().unwrap();
+        std::fs::set_permissions(beside, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::os::unix::fs::chown(beside, Some(1234), Some(1234)).unwrap();
+        // `Node::of` names directories of the node's own, one of which this names after it.
+        let mut line = Command::new("/bin/sh");
+        line.args(["-c", "export \"$0=$1\" && shift && exec \"$@\"", variable]);
+        line.arg(&named).arg(env!("CARGO_BIN_EXE_coganchor"));
+        let mut node = Node::of(dir, root, line, "run");
+        let said = stands(&mut node, &fence, &cwd);
+        assert_eq!(said["stands"], json!(cwd), "{variable}: {said}");
+        let masters = named.join("hmz-ssh-0");
+        assert!(masters.is_dir(), "{variable}: it was looked for there");
+        if !beneath.is_empty() {
+            let argv = ["/bin/echo", "started"];
+            let env = json!({"PATH": "/usr/bin:/bin", "TMPDIR": node.root.join("tmp")});
+            let asked =
+                json!({"flow": "in", "argv": argv, "env": env, "fence": fence, "cwd": named});
+            node.ok("flow.start", asked);
+            let said = node.first_line("in");
+            assert!(said.contains("cannot fence"), "{said}");
+        }
+    }
+}
+
 // REQ-COGANCHOR-011: a worker has its socket where the runtime directory is a short name for a path
 // longer than the address of a socket takes: in a temporary directory, where a link may be anybody's,
 // and outside every one.
@@ -1002,4 +1083,63 @@ one.recv(1)
         nix::unistd::Pid::from_raw(first),
         nix::sys::signal::Signal::SIGTERM,
     );
+}
+
+// REQ-COGANCHOR-011, on a Mac: a worker connects to its own socket alone, whether its environment
+// names the node's machine directory or not.
+#[cfg(target_os = "macos")]
+#[test]
+fn req_coganchor_011_a_worker_on_a_mac_connects_to_its_own_socket_alone() {
+    let found = Command::new("python3")
+        .args(["-c", "import sys; print(sys.executable)"])
+        .output()
+        .unwrap();
+    let python = String::from_utf8(found.stdout).unwrap().trim().to_owned();
+    let does = r#"
+import json, os, socket, sys, time
+def connects(at):
+    try:
+        socket.socket(socket.AF_UNIX).connect(at)
+        return True
+    except OSError:
+        return False
+own = os.environ["HMZ_FLOW_CALLBACK"].split(":", 1)[1]
+print(json.dumps([connects(at) for at in [own, *sys.argv[1:]]]), flush=True)
+time.sleep(600)
+"#;
+    let mut node = Node::new();
+    let machine = node.machine();
+    let says = [
+        "/bin/sh",
+        "-c",
+        "echo \"$HMZ_FLOW_CALLBACK\"; exec sleep 600",
+    ];
+    node.starts("other", &json!({}), &json!({}), &says);
+    let (_, other) = callback(&node.first_line("other"));
+    let ssh = format!("hmz-ssh-{}/live", nix::unistd::getuid());
+    let ssh = node.root.join("tmp").join(ssh);
+    std::fs::create_dir(ssh.parent().unwrap()).unwrap();
+    let _live = std::os::unix::net::UnixListener::bind(&ssh).unwrap();
+    let node_sock = machine.join("node.sock");
+    let named = [&node_sock, &other, &ssh].map(|one| one.to_str().unwrap());
+    let mut argv = vec![python.as_str(), "-c", does];
+    argv.extend(named);
+    for (flow, env, fence, all) in [
+        ("open", Some(json!({})), json!({}), true),
+        ("left out", None, json!({"rules": [["/", "read"]]}), false),
+        (
+            "empty",
+            Some(json!({})),
+            json!({"rules": [["/", "read"]]}),
+            false,
+        ),
+    ] {
+        let mut asked = json!({"flow": flow, "argv": argv, "fence": fence});
+        if let Some(env) = env {
+            asked["env"] = env;
+        }
+        node.ok("flow.start", asked);
+        let said: Value = serde_json::from_str(&node.first_line(flow)).unwrap();
+        assert_eq!(said, json!([true, all, all, all]), "{flow}");
+    }
 }
