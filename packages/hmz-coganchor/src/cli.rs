@@ -420,6 +420,10 @@ pub struct FenceArgs {
     /// program connect to.
     #[arg(long, value_name = "SOCKET")]
     pub callback: Option<String>,
+    /// (--policy) The machine directory hidden from the program, a flow's worker, but for what the
+    /// fence grants there, where Landlock holds it and a mount can be made.
+    #[arg(long, value_name = "DIR", conflicts_with = "relay")]
+    pub hide: Option<std::path::PathBuf>,
     /// The program to run and its arguments, after --. Not required here: an empty one is
     /// refused by the command itself, with the usage line `hmz internal ...` has always printed.
     #[arg(

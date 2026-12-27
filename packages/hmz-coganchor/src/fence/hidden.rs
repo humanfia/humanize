@@ -1,0 +1,353 @@
+//! The machine directory as a program behind Landlock finds it: empty but for what its fence
+//! grants there.
+//!
+//! No right of Landlock governs a connection to a socket named by its path. So a flow's worker
+//! is given a mount namespace in which an empty directory lies over the machine directory, at
+//! every place one leads to it, with what the fence grants beneath it mounted where it was. The
+//! kernel then finds nothing else there, by whatever name, link or descriptor it is looked for.
+
+use std::ffi::CString;
+use std::io;
+use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd, RawFd};
+use std::os::unix::ffi::OsStrExt as _;
+use std::os::unix::fs::MetadataExt as _;
+use std::path::{Component, Path, PathBuf};
+
+use super::policy::{last_os_error, unescaped};
+use super::seat::Seat;
+
+/// The machine directories to hide from the program of `seat`, where it is a flow's worker: the
+/// one its node names beside those the stores' protection does, by its environment alone.
+pub fn machines(seat: &Seat) -> Vec<PathBuf> {
+    let Some(own) = &seat.hide else {
+        return Vec::new();
+    };
+    std::iter::once(own.clone())
+        .chain(super::private::machines_in(|name| {
+            super::seat::var_os(name)
+        }))
+        .collect()
+}
+
+/// `machines` as each resolves, those that are there.
+fn there(machines: impl IntoIterator<Item = PathBuf>) -> io::Result<Vec<PathBuf>> {
+    let mut there = Vec::new();
+    for machine in machines {
+        match std::fs::canonicalize(&machine) {
+            Ok(machine) => there.push(machine),
+            Err(why) if why.kind() == io::ErrorKind::NotFound => {}
+            Err(why) => return Err(why),
+        }
+    }
+    Ok(there)
+}
+
+/// Every place but its own at which one of `machines` is mounted, or a part of one: what
+/// bubblewrap, which leaves nothing at theirs but what is granted there, masks besides.
+pub fn elsewhere(machines: impl IntoIterator<Item = PathBuf>) -> io::Result<Vec<String>> {
+    let mounts = mounts(&std::fs::read_to_string("/proc/self/mountinfo")?);
+    let mut found = Vec::new();
+    for machine in there(machines)? {
+        let (whole, parts) = places(&machine, &mounts)?;
+        for at in whole.into_iter().chain(parts).filter(|at| *at != machine) {
+            found.push((at.into_os_string().into_string()).map_err(|at| {
+                io::Error::other(format!("{} is not UTF-8", at.to_string_lossy()))
+            })?);
+        }
+    }
+    Ok(found)
+}
+
+/// One mount, as a line of `/proc/<pid>/mountinfo` says it.
+struct Mount {
+    id: u64,
+    device: String,
+    /// What of its file system is mounted.
+    root: PathBuf,
+    at: PathBuf,
+}
+
+fn mounts(info: &str) -> Vec<Mount> {
+    let read = |line: &str| {
+        let mut fields = line.split(' ');
+        let id = fields.next()?.parse().ok()?;
+        let device = fields.nth(1)?.to_owned();
+        let root = unescaped(fields.next()?).into();
+        let at = unescaped(fields.next()?).into();
+        Some(Mount {
+            id,
+            device,
+            root,
+            at,
+        })
+    };
+    info.lines().filter_map(read).collect()
+}
+
+/// `path` open for nothing but naming it, through no link at its end.
+fn named(path: &CString) -> io::Result<OwnedFd> {
+    // SAFETY: NUL-terminated and alive for the call.
+    let fd = unsafe {
+        libc::open(
+            path.as_ptr(),
+            libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(last_os_error("open"));
+    }
+    // SAFETY: just opened, owned here.
+    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+}
+
+fn c(path: &Path) -> io::Result<CString> {
+    CString::new(path.as_os_str().as_bytes()).map_err(io::Error::other)
+}
+
+/// The id of the mount `path` is on.
+fn mount_of(path: &Path) -> io::Result<u64> {
+    let held = named(&c(path)?)?;
+    let said = std::fs::read_to_string(format!("/proc/self/fdinfo/{}", held.as_raw_fd()))?;
+    (said.lines())
+        .find_map(|line| line.strip_prefix("mnt_id:")?.trim().parse().ok())
+        .ok_or_else(|| io::Error::other("no mnt_id in fdinfo"))
+}
+
+/// Every place where `directory`, as it resolves, is found, itself among them, and every other
+/// mount of something beneath it: a directory, or not.
+fn places(directory: &Path, mounts: &[Mount]) -> io::Result<(Vec<PathBuf>, Vec<PathBuf>)> {
+    let own = mount_of(directory)?;
+    let own = (mounts.iter().find(|one| one.id == own))
+        .ok_or_else(|| io::Error::other("its mount is not in mountinfo"))?;
+    let within = directory.strip_prefix(&own.at).map_err(io::Error::other)?;
+    let within = own.root.join(within);
+    let is = std::fs::metadata(directory)?;
+    let (mut whole, mut parts) = (vec![directory.to_owned()], Vec::new());
+    for one in mounts.iter().filter(|one| one.device == own.device) {
+        if let Ok(rest) = within.strip_prefix(&one.root) {
+            // `join` of nothing would leave a trailing slash.
+            let at = if rest.as_os_str().is_empty() {
+                one.at.clone()
+            } else {
+                one.at.join(rest)
+            };
+            let same = std::fs::symlink_metadata(&at)
+                .is_ok_and(|found| (found.dev(), found.ino()) == (is.dev(), is.ino()));
+            if same && !whole.contains(&at) {
+                whole.push(at);
+            }
+        } else if one.root.starts_with(&within)
+            && !one.at.starts_with(directory)
+            && one.at.symlink_metadata().is_ok()
+        {
+            parts.push(one.at.clone());
+        }
+    }
+    Ok((whole, parts))
+}
+
+/// What is laid over one place.
+#[derive(Debug)]
+enum Over {
+    /// An empty directory, in which each of these is made: what is granted, by its place among
+    /// those kept, and before it the directories on the way to it.
+    Directory(Vec<(CString, Option<usize>)>),
+    /// Nothing: a file that is not one.
+    File,
+}
+
+/// What lies over the machine directories, made ready before the fork so that the child does
+/// little.
+#[derive(Debug)]
+pub struct Hidden {
+    /// What the fence grants beneath them, and whether each is a directory.
+    kept: Vec<(CString, bool)>,
+    over: Vec<(CString, Over)>,
+}
+
+impl Hidden {
+    /// Hides `machines`, those that are there, but for what `granted` names in them.
+    pub fn of<'a>(
+        machines: impl IntoIterator<Item = PathBuf>,
+        granted: impl IntoIterator<Item = &'a String>,
+    ) -> io::Result<Hidden> {
+        let mounts = mounts(&std::fs::read_to_string("/proc/self/mountinfo")?);
+        // As each resolves; one that is not there is not granted either.
+        let granted: Vec<PathBuf> = (granted.into_iter())
+            .filter_map(|one| std::fs::canonicalize(one).ok())
+            .collect();
+        let mut hidden = Hidden {
+            kept: Vec::new(),
+            over: Vec::new(),
+        };
+        for machine in there(machines)? {
+            let mut inside: Vec<&PathBuf> = (granted.iter())
+                .filter(|one| one.starts_with(&machine))
+                .collect();
+            inside.sort();
+            // What is granted in what is granted comes with it.
+            inside.dedup_by(|one, above| one.starts_with(above));
+            let mut keeping = Vec::new();
+            for one in inside {
+                let rest = one.strip_prefix(&machine).expect("beneath it").to_owned();
+                hidden.kept.push((c(one)?, one.is_dir()));
+                keeping.push((rest, hidden.kept.len() - 1));
+            }
+            let (whole, parts) = places(&machine, &mounts)?;
+            for at in whole {
+                let mut made: Vec<(CString, Option<usize>)> = Vec::new();
+                for (rest, which) in &keeping {
+                    let mut path = at.clone();
+                    for name in rest.parent().into_iter().flat_map(Path::components) {
+                        let Component::Normal(name) = name else {
+                            continue;
+                        };
+                        path.push(name);
+                        let path = c(&path)?;
+                        if !made.iter().any(|one| one.0 == path) {
+                            made.push((path, None));
+                        }
+                    }
+                    made.push((c(&at.join(rest))?, Some(*which)));
+                }
+                hidden.lay(&at, Over::Directory(made))?;
+            }
+            for at in parts {
+                let over = if at.is_dir() {
+                    Over::Directory(Vec::new())
+                } else {
+                    Over::File
+                };
+                hidden.lay(&at, over)?;
+            }
+        }
+        Ok(hidden)
+    }
+
+    fn lay(&mut self, at: &Path, over: Over) -> io::Result<()> {
+        let at = c(at)?;
+        if !self.over.iter().any(|one| one.0 == at) {
+            self.over.push((at, over));
+        }
+        Ok(())
+    }
+
+    /// Lays them over, in the mount namespace this thread has just made of its own, and enters
+    /// its directory again, which may be under one of them. Call in a freshly forked child.
+    pub fn mount(&self) -> io::Result<()> {
+        // Before anything lies over them, and in this namespace, which mounts only its own.
+        let kept: Vec<OwnedFd> = (self.kept.iter())
+            .map(|(path, _)| named(path))
+            .collect::<Result<_, _>>()?;
+        // One place may be beneath another, which hides it: those are laid first that are.
+        let mut order: Vec<&(CString, Over)> = self.over.iter().collect();
+        order.sort_by_key(|(at, _)| std::cmp::Reverse(at.as_bytes().len()));
+        for (at, over) in order {
+            match over {
+                Over::File => bound(c"/dev/null", at)?,
+                Over::Directory(made) => {
+                    laid(at)?;
+                    for (path, which) in made {
+                        match which {
+                            Some(which) => {
+                                if self.kept[*which].1 {
+                                    directory(path)?;
+                                } else {
+                                    file(path)?;
+                                }
+                                bound(&own(kept[*which].as_raw_fd()), path)?;
+                            }
+                            None => directory(path)?,
+                        }
+                    }
+                    let shut = libc::MS_REMOUNT | libc::MS_BIND | libc::MS_RDONLY | PLAIN;
+                    mounted(None, at, None, shut, None)?;
+                }
+            }
+        }
+        entered_again()
+    }
+}
+
+/// What a mount that holds nothing to run or to open as a device is made with.
+const PLAIN: libc::c_ulong = libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
+
+fn own(fd: RawFd) -> CString {
+    CString::new(format!("/proc/self/fd/{fd}")).expect("no NUL")
+}
+
+fn mounted(
+    what: Option<&std::ffi::CStr>,
+    at: &std::ffi::CStr,
+    kind: Option<&std::ffi::CStr>,
+    flags: libc::c_ulong,
+    options: Option<&std::ffi::CStr>,
+) -> io::Result<()> {
+    let or_null =
+        |one: Option<&std::ffi::CStr>| one.map_or(std::ptr::null(), std::ffi::CStr::as_ptr);
+    // SAFETY: each is NUL-terminated and alive for the call, or null, which the kernel takes.
+    let done = unsafe {
+        libc::mount(
+            or_null(what),
+            at.as_ptr(),
+            or_null(kind),
+            flags,
+            or_null(options).cast(),
+        )
+    };
+    if done != 0 {
+        return Err(last_os_error("mount, hiding the machine directory"));
+    }
+    Ok(())
+}
+
+/// An empty directory over `at`.
+fn laid(at: &std::ffi::CStr) -> io::Result<()> {
+    mounted(
+        Some(c"hmz"),
+        at,
+        Some(c"tmpfs"),
+        PLAIN,
+        Some(c"mode=0700,size=64k"),
+    )
+}
+
+/// `what` at `at` too, with whatever is mounted beneath it.
+fn bound(what: &std::ffi::CStr, at: &std::ffi::CStr) -> io::Result<()> {
+    mounted(Some(what), at, None, libc::MS_BIND | libc::MS_REC, None)
+}
+
+fn directory(at: &std::ffi::CStr) -> io::Result<()> {
+    // SAFETY: NUL-terminated and alive for the call.
+    if unsafe { libc::mkdir(at.as_ptr(), 0o700) } != 0 {
+        return Err(last_os_error("mkdir, hiding the machine directory"));
+    }
+    Ok(())
+}
+
+fn file(at: &std::ffi::CStr) -> io::Result<()> {
+    let flags = libc::O_CREAT | libc::O_EXCL | libc::O_WRONLY | libc::O_CLOEXEC;
+    // SAFETY: NUL-terminated and alive for the call.
+    let fd = unsafe { libc::open(at.as_ptr(), flags, 0o600) };
+    if fd < 0 {
+        return Err(last_os_error("open, hiding the machine directory"));
+    }
+    // SAFETY: just opened, owned here.
+    drop(unsafe { OwnedFd::from_raw_fd(fd) });
+    Ok(())
+}
+
+/// Enters this thread's directory by its name: what it stood in may lie under a mount since, and
+/// is then no more to be stood in. One that was removed holds nothing, and is left.
+fn entered_again() -> io::Result<()> {
+    let here = match std::env::current_dir() {
+        Ok(here) => here,
+        Err(why) if why.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(why) => return Err(why),
+    };
+    // SAFETY: NUL-terminated and alive for the call.
+    if unsafe { libc::chdir(c(&here)?.as_ptr()) } != 0 {
+        return Err(last_os_error(&here.to_string_lossy()));
+    }
+    Ok(())
+}

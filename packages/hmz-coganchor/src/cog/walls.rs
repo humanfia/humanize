@@ -152,6 +152,7 @@ impl Walls {
             },
             net: port.is_some(),
             devpts: (terminals == Terminals::Own).then(Devpts::of_user),
+            hidden: None,
         };
         Ok(Walls {
             ruleset,

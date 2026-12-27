@@ -124,6 +124,7 @@ pub fn main(args: FenceArgs) -> i32 {
     let seat = Seat {
         callback,
         started,
+        hide: args.hide,
         ..Seat::own()
     };
     // Refused rather than run without it: a program the fence was meant to hold, run
@@ -771,7 +772,8 @@ fn put_up(
         sendmsg, socketpair,
     };
 
-    use crate::fence::landlock::{self, Devpts, Ruleset};
+    use crate::fence::hidden::{self, Hidden};
+    use crate::fence::landlock::{self, Devpts, Namespace, Ruleset};
     use crate::fence::{loopback, netfilter};
 
     landlock::abi();
@@ -790,6 +792,14 @@ fn put_up(
     }
     let env = environ(fence, seat.environ(), &walled.tmp, port);
     let taken = seat.prepared().map_err(|why| spelled(&why))?;
+    let machines = hidden::machines(seat);
+    let hidden = (!machines.is_empty() && landlock::offered() == Terminals::Own)
+        .then(|| {
+            let granted = read.iter().chain(&write).chain([&walled.tmp]);
+            Ok((Namespace::of_user(), Hidden::of(machines, granted)?))
+        })
+        .transpose()
+        .map_err(|why: std::io::Error| spelled(&why))?;
     let ruleset = Ruleset {
         read: read.iter().map(PathBuf::from).collect(),
         write: held,
@@ -806,6 +816,7 @@ fn put_up(
             .unwrap_or_default(),
         net: port.is_some(),
         devpts: (terminals == Terminals::Own).then(Devpts::of_user),
+        hidden,
     };
     // What the child needs is made before the fork where it can be: a child of a process
     // with threads -- the proxy's -- should do as little as it can before it becomes the

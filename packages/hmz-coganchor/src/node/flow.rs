@@ -15,13 +15,15 @@
 //! gRPC (`coganchor.v1`) + S3 data edge.
 
 use std::collections::HashMap;
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use rand::RngExt;
 use serde_json::{Map, Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::unix::pipe::Receiver;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::process::Command;
 
@@ -52,6 +54,30 @@ struct RunningFlow {
     dir: PathBuf,
     grants: HashMap<String, ScopeGrant>,
     stop_tx: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+/// Says once, for as long as this node runs, that the fence of its workers does not keep them from
+/// a socket: where `report`, `internal fence`'s, names Landlock, which governs no connection to
+/// one, and no namespace lets what they are kept out of be hidden from them.
+async fn say_unhidden(report: Receiver) {
+    let mut backend = String::new();
+    let _ = (BufReader::new(report.take(64)).read_line(&mut backend)).await;
+    #[cfg(target_os = "linux")]
+    if backend == "landlock\n" {
+        use crate::fence::{Terminals, landlock};
+        static SAID: std::sync::Once = std::sync::Once::new();
+
+        // Asked of a child that is waited for.
+        let offered = tokio::task::spawn_blocking(landlock::offered).await;
+        if !matches!(offered, Ok(Terminals::Own)) {
+            SAID.call_once(|| {
+                tracing::warn!(
+                    "no user namespace here lets a mount be made: a flow worker's fence does not \
+                     keep it from connecting to a socket whose path it knows"
+                );
+            });
+        }
+    }
 }
 
 /// Operations for `--cap flow`: `flow.start`, `flow.stop`, and `flow.grant_scope`.
@@ -135,6 +161,7 @@ impl FlowOps {
 
         // Allocate mode 0700 per-flow directory under <machine>/tmp/<6-char-id> holding socket `s`.
         let machine = crate::transport::road::machine()
+            .and_then(std::fs::canonicalize)
             .map_err(|e| refuse(-32603, format!("cannot locate machine directory: {e}")))?;
         let tmp_root = machine.join("tmp");
         std::fs::DirBuilder::new()
@@ -192,13 +219,21 @@ impl FlowOps {
         let online = fence.get("online").and_then(Value::as_bool).unwrap_or(true);
         let use_fence = !fence_rules_empty || !online;
 
+        let mut report = None;
         let mut cmd = if use_fence {
-            let policy_json = compile_flow_fence(&fence, &flow_dir, cwd.as_deref())?;
+            let policy_json = compile_flow_fence(&fence, &machine, &flow_dir, cwd.as_deref())?;
             let exe = crate::transport::ship::myself()
                 .map_err(|e| refuse(-32603, format!("cannot locate coganchor binary: {e}")))?;
             let mut c = Command::new(exe);
-            c.args(["internal", "fence", "--policy", &policy_json, "--"]);
-            c.args(&argv);
+            // What puts the fence up says what it is held by on a pipe of its own.
+            let (says, said) = crate::detach::pipe(false)
+                .and_then(|(read, write)| Ok((write, Receiver::from_owned_fd(read)?)))
+                .map_err(|e| refuse(-32603, format!("cannot create fence report: {e}")))?;
+            c.args(["internal", "fence", "--policy", &policy_json]);
+            c.arg("--hide").arg(&machine);
+            c.arg(format!("--fenced-fd={}", says.as_raw_fd()));
+            c.arg("--").args(&argv);
+            report = Some((says, said));
             c
         } else {
             let mut c = Command::new(&argv[0]);
@@ -218,11 +253,16 @@ impl FlowOps {
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());
 
-        // Put the worker in its own process group so `flow.stop` terminates the entire group.
-        // SAFETY: `setpgid(0, 0)` is async-signal-safe.
+        // Put the worker in its own process group so `flow.stop` terminates the entire group, and
+        // leave it the end of the report it writes.
+        let says = report.as_ref().map(|(says, _)| says.as_raw_fd());
+        // SAFETY: `setpgid` and `fcntl` are async-signal-safe, and the end is open until the
+        // worker is started.
         unsafe {
-            cmd.pre_exec(|| {
-                if libc::setpgid(0, 0) != 0 {
+            cmd.pre_exec(move || {
+                if libc::setpgid(0, 0) != 0
+                    || says.is_some_and(|says| libc::fcntl(says, libc::F_SETFD, 0) != 0)
+                {
                     return Err(std::io::Error::last_os_error());
                 }
                 Ok(())
@@ -232,6 +272,8 @@ impl FlowOps {
         let mut child = cmd
             .spawn()
             .map_err(|e| refuse(409, format!("cannot start flow worker: {e}")))?;
+        // Closed here, the report ends with whatever is to write it.
+        let report = report.map(|(_, said)| said);
         let pid = child.id().unwrap_or(0) as i32;
         let backend = if use_fence {
             if cfg!(target_os = "macos") {
@@ -267,7 +309,11 @@ impl FlowOps {
         let notify_out = Arc::clone(&notify);
         tokio::spawn(async move {
             use base64::Engine as _;
-            use tokio::io::AsyncReadExt;
+
+            // Before anything of its output.
+            if let Some(report) = report {
+                say_unhidden(report).await;
+            }
 
             let pump = |stream_no: u8,
                         reader: Option<tokio::process::ChildStdout>,
@@ -719,11 +765,12 @@ pub fn main(args: NodeArgs) -> i32 {
 
 fn compile_flow_fence(
     fence: &Value,
+    machine: &Path,
     flow_dir: &Path,
     cwd: Option<&str>,
 ) -> Result<String, Refusal> {
     let flow_dir_str = flow_dir.to_string_lossy().into_owned();
-    let compiled = if let Ok(parsed) = crate::fence::Fence::loads(&fence.to_string()) {
+    let mut compiled = if let Ok(parsed) = crate::fence::Fence::loads(&fence.to_string()) {
         parsed.granting(&[], &[flow_dir_str], &[], &[])
     } else {
         let mut rules: Vec<(String, String)> = Vec::new();
@@ -765,6 +812,11 @@ fn compile_flow_fence(
         )
         .map_err(|why| refuse(409, format!("invalid flow fence: {why}")))?
     };
+    // The worker's environment, by which the helper finds what else to keep it out of, need not
+    // name this one.
+    if !compiled.open() {
+        compiled.deny.push(machine.to_string_lossy().into_owned());
+    }
     serde_json::to_string(&compiled)
         .map_err(|why| refuse(-32603, format!("cannot serialize flow fence: {why}")))
 }
