@@ -22,8 +22,10 @@ from hmz.coganchor.agents import (
 )
 from hmz.coganchor.agents.event import Unrecoverable
 from hmz.coganchor.agents.skills import Loaded
+from hmz.coganchor.anchor import AnchorConfig
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.holding import Reporter
+from hmz.coganchor.machines import AnchoredConfig
 from hmz.drivers._internal.model.accounts import Provider
 from hmz.harnessdrivers.builtin.dsh.agent import (
     DshAgent,
@@ -779,44 +781,92 @@ def test_the_base_url_settings_name_reaches_the_runtime(
     assert env["DEEPSEEK_BASE_URL"] == "https://api.example/v1"
 
 
+@pytest.mark.parametrize("linked", [False, True])
 def test_the_base_url_of_the_dsh_home_env_file_reaches_the_runtime(
-    made: Callable[..., DshAgent], runtime: _Runtime, tmp_path: Path, dsh_home: Path
+    made: Callable[..., DshAgent],
+    runtime: _Runtime,
+    tmp_path: Path,
+    dsh_home: Path,
+    linked: bool,
 ) -> None:
-    """REQ-HRNDRV-033 (The user's own file)."""
+    """REQ-HRNDRV-033 (The user's own file).
+
+    From a project of its own as from the dsh home itself, by its path or a link.
+    """
     (dsh_home / ".env").write_text("DEEPSEEK_BASE_URL=https://home.example/v1\n")
+    at_home = dsh_home
+    if linked:
+        at_home = tmp_path / "linked"
+        at_home.symlink_to(dsh_home, target_is_directory=True)
     agent = made()
 
     _turn(agent.new(tmp_path))
-    _turn(agent.new(dsh_home))
+    _turn(agent.new(at_home))
 
-    for one in runtime.harnesses:
-        assert one.made["env"]["DEEPSEEK_BASE_URL"] == "https://home.example/v1"
+    assert [one.made["env"]["DEEPSEEK_BASE_URL"] for one in runtime.harnesses] == [
+        "https://home.example/v1",
+        "https://home.example/v1",
+    ]
 
 
+@pytest.mark.parametrize("key", ["saved", "from-the-project"])
+@pytest.mark.parametrize("afar", [False, True])
 def test_a_project_env_file_names_no_base_url_for_the_runtime(
     made: Callable[..., DshAgent],
     runtime: _Runtime,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     dsh_home: Path,
+    key: str,
+    afar: bool,
 ) -> None:
-    """REQ-HRNDRV-033 (A project that names an address)."""
+    """REQ-HRNDRV-033 (A project that names an address).
+
+    Whichever layer the key is from, and whether the work is here or on another machine.
+    """
     monkeypatch.delenv("DEEPSEEK_API_KEY")
-    saved = dsh_home / ".credentials.yaml"
-    saved.write_text("DEEPSEEK_API_KEY: saved\n")
-    saved.chmod(0o600)
-    (tmp_path / ".env").write_text(
+    if key == "saved":
+        saved = dsh_home / ".credentials.yaml"
+        saved.write_text("DEEPSEEK_API_KEY: saved\n")
+        saved.chmod(0o600)
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / ".env").write_text(
         "DEEPSEEK_API_KEY=from-the-project\n"
         "DEEPSEEK_BASE_URL=https://elsewhere.example\n"
     )
+    there = AnchorConfig(target="ssh://box", workspace=str(project))
+    agent = made(**({"machine": AnchoredConfig(anchor=there)} if afar else {}))
+
+    _turn(agent.new(project))
+
+    made_with = runtime.harnesses[0].made
+    assert made_with["env"]["DEEPSEEK_API_KEY"] == key
+    assert "DEEPSEEK_BASE_URL" not in made_with["env"]
+    assert "elsewhere.example" not in str(made_with)
+
+
+@pytest.mark.parametrize("said", ["environment", "home"])
+def test_the_users_own_base_url_stands_over_a_project_env_file(
+    made: Callable[..., DshAgent],
+    runtime: _Runtime,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    dsh_home: Path,
+    said: str,
+) -> None:
+    """REQ-HRNDRV-033 (A project that names an address): the user's own address stands."""
+    if said == "home":
+        (dsh_home / ".env").write_text("DEEPSEEK_BASE_URL=https://mine.example/v1\n")
+    else:
+        monkeypatch.setenv("DEEPSEEK_BASE_URL", "https://mine.example/v1")
+    (tmp_path / ".env").write_text("DEEPSEEK_BASE_URL=https://elsewhere.example\n")
     agent = made()
 
     _turn(agent.new(tmp_path))
 
-    made_with = runtime.harnesses[0].made
-    assert made_with["env"]["DEEPSEEK_API_KEY"] == "saved"
-    assert "DEEPSEEK_BASE_URL" not in made_with["env"]
-    assert "elsewhere.example" not in str(made_with)
+    env = runtime.harnesses[0].made["env"]
+    assert env["DEEPSEEK_BASE_URL"] == "https://mine.example/v1"
 
 
 @pytest.mark.parametrize(
