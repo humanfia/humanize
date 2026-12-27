@@ -35,6 +35,7 @@ use serde_json::Value;
 
 use crate::anchor::{ExportTable, Outbox, Sink};
 use crate::fence::seat::OPEN;
+use crate::killing::kill_group;
 use crate::proto::json::{from_os, to_os};
 use crate::proto::{CHUNK_SIZE, Frame, Meta, RemoteError, Stream};
 
@@ -448,11 +449,9 @@ fn start(
             })
     };
     if let Err(error) = waiter {
-        // SAFETY: killpg and waitpid take no pointers but the status, which is null.
-        unsafe {
-            libc::killpg(pid, libc::SIGKILL);
-            libc::waitpid(pid, std::ptr::null_mut(), 0);
-        }
+        kill_group(pid);
+        // SAFETY: waitpid takes no pointer but the status, which is null.
+        unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0) };
         return Err(RemoteError::from_io(&error, None));
     }
 
@@ -467,8 +466,7 @@ fn start(
 /// Kills the command's group and reaps it, when what serves it could not be started: the
 /// `EXEC` fails, and nothing is left running unwatched.
 fn abandon(child: &mut Child, error: &io::Error) -> RemoteError {
-    // SAFETY: killpg takes no pointers.
-    unsafe { libc::killpg(child.id() as libc::pid_t, libc::SIGKILL) };
+    kill_group(child.id() as libc::pid_t);
     let _ = child.wait();
     RemoteError::from_io(error, None)
 }
@@ -769,7 +767,12 @@ impl Sink for ExecSink {
     /// to five seconds for the process to start; here it has started before the sink exists.
     fn signal(&mut self, signal: i32) {
         let reaped = self.shared.reaped.lock().unwrap_or_else(|e| e.into_inner());
-        if !*reaped {
+        if *reaped {
+            return;
+        }
+        if signal == libc::SIGKILL {
+            kill_group(self.pid);
+        } else {
             // SAFETY: killpg takes no pointers; an error (the group gone) is ignored.
             unsafe { libc::killpg(self.pid, signal) };
         }
@@ -1108,6 +1111,31 @@ mod tests {
         sink.shutdown();
         let frames = out.closed(WAIT);
         assert_eq!(output(&frames, Stream::Stdout), b"early\n");
+    }
+
+    /// macOS says nothing to one that another of the group was just starting.
+    #[test]
+    fn nothing_is_left_of_a_command_that_goes_on_starting_others() {
+        let breeds = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/breeds.sh");
+        let (rounds, others) = if cfg!(target_os = "linux") {
+            (1, "20")
+        } else {
+            (10, "2000")
+        };
+        for round in 0..rounds {
+            let argv = serde_json::json!(["/bin/sh", breeds, "", others, "sleep", "60"]);
+            let (sink, out) = run(crate::meta! {"argv" => argv, "cwd" => "/tmp"});
+            let mut sink = sink.unwrap();
+            let deadline = Instant::now() + WAIT;
+            while output(&out.frames(), Stream::Stdout).is_empty() {
+                assert!(Instant::now() < deadline);
+                thread::sleep(Duration::from_millis(10));
+            }
+            sink.shutdown();
+            // Once each of them, which hold its output open, has ended.
+            let frames = out.closed(WAIT);
+            assert_eq!(reply(&frames).meta, crate::meta! {"signal" => 9}, "{round}");
+        }
     }
 
     #[test]

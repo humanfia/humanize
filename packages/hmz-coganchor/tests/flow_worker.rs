@@ -13,6 +13,8 @@ use std::time::Duration;
 use base64::Engine as _;
 use serde_json::{Value, json};
 
+mod common;
+
 const NODE_PROTOCOL: &str = "3.7.0";
 
 /// How long anything here is waited for, at most: an emulated processor takes its time.
@@ -309,6 +311,23 @@ fn req_coganchor_011_a_connection_without_the_token_is_closed_unanswered() {
     let mut back = String::new();
     BufReader::new(served).read_line(&mut back).unwrap();
     assert_eq!(back, "answered\n");
+}
+
+/// openrpc.json, `flows.stop`: a worker is ended with its process group, those it was just
+/// starting among them.
+#[test]
+fn req_coganchor_011_nothing_is_left_of_a_worker_that_goes_on_starting_others() {
+    let mut node = Node::new();
+    let env = json!({"PATH": "/usr/bin:/bin"});
+    let rounds = if cfg!(target_os = "linux") { 1 } else { 10 };
+    for round in 0..rounds {
+        let flow = format!("f{round}");
+        let mut one = common::Breeding::new(&node.root, &flow);
+        node.starts(&flow, &json!({}), &env, &one.argv(&["sleep", "60"]));
+        one.up();
+        node.ok("flow.stop", json!({"flow": flow}));
+        assert!(one.ended(), "round {round}");
+    }
 }
 
 // REQ-COGANCHOR-011, "The worker's environment does not draw its fence".

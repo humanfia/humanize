@@ -18,6 +18,9 @@ const ATTEMPT: &str = "attempt-cut";
 
 /// What a daemon writes once a while after it came up.
 const NOTICED: &str = "state/hmz/notices.last";
+/// What the programs of an epic print. What its env driver says as it opens gets there only where
+/// the record is made before that is read, so that one start leaves this and the next does not.
+const LOGGED: &str = "data/hmz/epics/<workspace>/<epic>/host.log";
 
 /// Where a start is held as something ends.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -405,9 +408,8 @@ fn cut(step: Step, ends: Ends, usual: &BTreeSet<String>) {
     // The host takes another start, which ends as one never cut short does.
     drop(client);
     let mut left = home.goes_on(&mut other);
-    // Why it failed. What its env driver says as it opens gets there only where the record is made
-    // before that is read.
-    let has_log = left.remove("data/hmz/epics/<workspace>/<epic>/host.log");
+    // Why it failed, or what its env driver said.
+    let has_log = left.remove(LOGGED);
     let logged = home.logged();
     if came_to == "failed" {
         assert!(has_log, "{left:?}");
@@ -425,6 +427,7 @@ fn cuts(ends: Ends, steps: &[Step]) {
     let mut client = home.client();
     let mut usual = home.goes_on(&mut client);
     usual.remove(NOTICED);
+    usual.remove(LOGGED);
     for step in steps {
         eprintln!("{ends:?} at {step:?}");
         cut(*step, ends, &usual);
