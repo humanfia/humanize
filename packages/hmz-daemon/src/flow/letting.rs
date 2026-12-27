@@ -65,6 +65,17 @@ impl Epic {
         })
     }
 
+    /// Ends every turn at once, with the harness that has it, and has no agent take one any more.
+    /// What was said can still be kept in the state of the flow.
+    pub fn quiets(&self) {
+        let _ = self.shut_at.set(self.parts.clock.now());
+        self.shut.cancel();
+        for one in self.all_sessions() {
+            // Waited for by the end of the epic, and by nobody here.
+            drop(self.reaps(async move { one.rests().await }));
+        }
+    }
+
     /// Ends every call still going, and waits for what they made to be let go of and for their
     /// turns, whose spending is not all known before.
     pub async fn settles(&self) {
