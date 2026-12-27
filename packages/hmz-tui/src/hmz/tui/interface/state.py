@@ -490,6 +490,10 @@ class _State(App[None]):
         #: goes on there while a flow is on the screen, and `/chat` comes back to it.
         self._chat_slot = ""
         self._chat_id = ""
+        #: Each chat asked to start and not answered yet, by the slot it starts on: its id, or
+        #: "" for a new one. Until it is open no `chat.get` names its host, and what is said to
+        #: it goes there all the same, behind its start.
+        self._opening: dict[str, str] = {}
         #: Where the chat on the screen is in its turn, as its host says it: `running`,
         #: `done`, or "" where the host attached to holds no chat.
         self._turn = ""

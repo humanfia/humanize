@@ -827,7 +827,7 @@ class Chats:
                 and self.starting is not None
                 and self.only in ("", said["task"])
             ):
-                self.starting.wait(10)
+                self.starting.wait(60)
                 if self.refusing:
                     raise RuntimeError("no room to start")
             return real(app, request, afar)

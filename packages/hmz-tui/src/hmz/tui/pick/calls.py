@@ -8,7 +8,9 @@ the coding agents installed, the flows on offer, and what is written down for it
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import contextvars
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -17,7 +19,7 @@ from hmz.tui._internal.model.accounts import Model
 from hmz.tui._internal.words import t
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping
+    from collections.abc import Callable, Generator, Mapping
     from typing import Any
 
     from hmz.tui._internal.reach.daemons import Daemons as Registry
@@ -37,6 +39,7 @@ __all__ = [
     "_rpc",
     "_session",
     "agents_here",
+    "apart",
     "flows_here",
     "keeps_here",
     "kept_here",
@@ -84,6 +87,45 @@ def _rpc(
         seconds = _READING if method in _OPENS else _ASKING
     with _session(daemon) as session:
         return session.call(method, params, idem=_idem(writes=writes), seconds=seconds)
+
+
+async def apart[**P, T](does: Callable[P, T], *said: P.args, **given: P.kwargs) -> T:
+    """Does something off the screen's thread that may be answered long after the program ends.
+
+    What opens a chat is (:data:`_OPENS`): `asyncio.to_thread` has its threads joined as the
+    program quits, which would then hang until the chat had opened. This one's is not.
+
+    Args:
+      does: What to do.
+      said: What it takes.
+      given: And what it takes by name.
+
+    Returns:
+      What it answered; what it raised is raised here.
+    """
+    loop = asyncio.get_running_loop()
+    done: asyncio.Future[T] = loop.create_future()
+    context = contextvars.copy_context()
+
+    def ends(answer: T | None, why: BaseException | None) -> None:
+        if done.done():
+            return  # nobody waits for it any more
+        if why is not None:
+            done.set_exception(why)
+        else:
+            done.set_result(cast("T", answer))
+
+    def runs() -> None:
+        answer, refused = None, None
+        try:
+            answer = context.run(does, *said, **given)
+        except Exception as why:  # noqa: BLE001 -- raised where it is waited for
+            refused = why
+        with contextlib.suppress(RuntimeError):  # quit meanwhile, and its loop closed
+            loop.call_soon_threadsafe(ends, answer, refused)
+
+    threading.Thread(target=runs, daemon=True, name="humanize-apart").start()
+    return await done
 
 
 def _idem(*, writes: bool) -> str | None:

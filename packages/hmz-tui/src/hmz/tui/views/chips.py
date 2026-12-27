@@ -30,6 +30,7 @@ from textual.widgets.option_list import Option
 from hmz.tui import humanfia
 from hmz.tui._internal.words import t
 from hmz.tui.dropdown import Dropdown, Value, anchor
+from hmz.tui.pick.calls import apart
 from hmz.tui.shell import View
 
 if TYPE_CHECKING:
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
 __all__ = [
     "DEFAULT",
     "MODES",
+    "TOLD_LATE",
     "VIEWS",
     "Asks",
     "Chips",
@@ -799,6 +801,9 @@ _EVERY: Final = 4.0
 _DAYS: Final = 7
 #: How wide a chip's name is drawn, so that the values line up.
 _NAMED: Final = 14
+#: How long a card is up telling what a view asked and was refused once the view was closed or
+#: on another chat, in seconds: it is told nowhere else.
+TOLD_LATE: Final = 20.0
 
 _MODEL, _EFFORT, _PERMISSION, _PREFER, _ENV = (
     "model",
@@ -845,9 +850,10 @@ class Chips(OptionList):
         self._row: dict[str, Any] | None = None
         #: What its folder has used lately, as `runs.usage` answers it.
         self._used: dict[str, Any] = {}
-        #: The chip being changed: the row under the cursor, which is the one thing drawn
-        #: pink, and nothing else is changed until it has been.
-        self._changing = ""
+        #: The chats something is being done to, by their ids: nothing else is done to one until
+        #: it has been, which where it opens an environment is minutes, and the row under the
+        #: cursor is drawn pink meanwhile.
+        self._changing: set[str] = set()
         #: What became of the last thing done, already markup, or "".
         self._said = f"[$text-muted]{t('Reading…')}[/]"
         #: Whether what is said is of the chat not having been read, which reading it unsays.
@@ -871,6 +877,7 @@ class Chips(OptionList):
             self._fill()
             return
         self._reading = True
+        was = self._row
         try:
             self._row = await asyncio.to_thread(self._desk.asks, "chat.get", chat=name)
             if not self._ticks % 8:
@@ -881,8 +888,9 @@ class Chips(OptionList):
                     workspace=str(self._row.get("workspace") or "") or None,
                 )
             self._ticks += 1
-            if self._unread:
-                # Read now: what was said of not reading it is no longer so.
+            if self._unread or (was and was.get("id") != self._row.get("id")):
+                # Read now: what was said of not reading it is no longer so, and what was said
+                # of another chat is not of this one.
                 self._said, self._unread = "", False
         except Exception as why:  # noqa: BLE001 -- a refusal, or no daemon: said either way
             self._said, self._unread = f"[$error]{escape(str(why))}[/]", True
@@ -985,6 +993,8 @@ class Chips(OptionList):
 
     def _fill(self) -> None:
         """Draws the rows again, the cursor kept on the row it was on."""
+        shown = str((self._row or {}).get("id") or "")
+        self.set_class(shown in self._changing, "-changing")
         at = self.highlighted
         was = self.get_option_at_index(at).id if at is not None else None
         self.clear_options()
@@ -994,18 +1004,15 @@ class Chips(OptionList):
         first = next((n for n, one in enumerate(rows) if not one.disabled), None)
         self.highlighted = ids.index(was) if was and was in ids else first
 
-    async def _asked(self, method: str, **said: Any) -> dict[str, Any] | None:
-        """Asks the daemon off the screen's thread; None, having said why, where refused."""
-        try:
-            answer = await asyncio.to_thread(self._desk.asks, method, **said)
-        except Exception as why:  # noqa: BLE001 -- a refusal, or no daemon: said either way
-            self._said = f"[$error]{escape(str(why))}[/]"
-            self._fill()
-            return None
-        self._said = ""
-        return answer
+    async def _asked(self, method: str, **said: Any) -> dict[str, Any]:
+        """Asks the daemon off the screen's thread, for as long as it takes to answer.
 
-    async def _held(self, row: Mapping[str, Any]) -> str | None:
+        Raises:
+          OSError: Where the daemon was not reached or refused it, saying why.
+        """
+        return await apart(self._desk.asks, method, **said)
+
+    async def _held(self, row: Mapping[str, Any]) -> str:
         """The slot of the host holding the chat, having one take it up where none does.
 
         `chat.set` and `chat.move` are asked of a host. A chat that has folded away is
@@ -1020,8 +1027,6 @@ class Chips(OptionList):
             resume=str(row.get("id") or ""),
             task="",
         )
-        if made is None:
-            return None
         slot = str(made.get("slot") or "")
         if self._desk.chat() == row.get("id"):
             # Not from another chat, gone to while this one was still opening.
@@ -1031,27 +1036,47 @@ class Chips(OptionList):
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         """Changes the chip picked, or does what the action picked does."""
         event.stop()
-        if self._row is not None and event.option.id and not self._changing:
-            self._does(str(event.option.id), dict(self._row))
-
-    @work(group="chips-does", exclusive=True)
-    async def _does(self, key: str, row: dict[str, Any]) -> None:
-        """Changes one chip, or does one thing to the chat, then reads it again."""
-        self._changing = key
-        self.add_class("-changing")
-        try:
-            await self._changes(key, row)
-        except Exception as why:  # noqa: BLE001 -- a refusal, or no daemon: said either way
-            self._said = f"[$error]{escape(str(why))}[/]"
-        finally:
-            self._changing = ""
-            self.remove_class("-changing")
-            self._fill()
-        self._reads()
-
-    async def _changes(self, key: str, row: dict[str, Any]) -> None:
+        row, key = dict(self._row or {}), str(event.option.id or "")
+        name = str(row.get("id") or "")
+        if not row or not key or name in self._changing:
+            return
+        at = anchor(self)
+        self._changing.add(name)
+        self._fill()
+        # The interface's rather than the view's, which may be closed before a chat has opened.
         app = cast("App[None]", self.app)  # pyright: ignore[reportUnknownMemberType]
-        asks, at = self._desk.asks, anchor(self)
+        app.run_worker(self._does(app, key, row, at), group="chips-does")
+
+    async def _does(
+        self, app: App[None], key: str, row: dict[str, Any], at: Offset
+    ) -> None:
+        """Changes one chip, or does one thing to the chat, then reads it again.
+
+        A refusal is said under the chat it is of, and in a card where that is not on the view
+        any more.
+        """
+        name, said = str(row.get("id") or ""), ""
+        try:
+            await self._changes(app, key, row, at)
+        except Exception as why:  # noqa: BLE001 -- a refusal, or no daemon: said either way
+            said = str(why)
+        finally:
+            self._changing.discard(name)
+        shown = str((self._row or {}).get("id") or "")
+        if self.is_attached and shown == self._desk.chat() == name:
+            self._said = f"[$error]{escape(said)}[/]" if said else ""
+        elif said:
+            app.notify(
+                escape(f"{_titled(row)}: {said}"), severity="error", timeout=TOLD_LATE
+            )
+        if self.is_attached:
+            self._fill()
+            self._reads()
+
+    async def _changes(
+        self, app: App[None], key: str, row: dict[str, Any], at: Offset
+    ) -> None:
+        asks = self._desk.asks
         name = str(row.get("id") or "")
         workspace = str(row.get("workspace") or "")
         nous = parted(str(row.get("agent") or ""))
@@ -1097,24 +1122,29 @@ class Chips(OptionList):
                 await self._asked("chat.rename", chat=name, title=title)
         elif key == _FORK:
             made = await self._asked("chat.fork", chat=name)
-            if made is not None:
+            if self._desk.chat() == name:
                 # A fork just made is on no host, and is carried on by the next line.
                 self._desk.follows(str(made.get("chat") or ""), "")
         elif key == _ARCHIVE:
-            if await self._asked("chat.archive", chat=name) is not None:
-                self._row = None
-                self._desk.clears()
+            await self._asked("chat.archive", chat=name)
+            self._leaves(name)
         elif key == _DELETE:
             from hmz.tui.chats import Deletes
 
-            titled = " ".join(str(row.get("title") or "").split()) or name
-            sure = await app.push_screen_wait(Deletes(titled))
-            if (
-                sure == "yes"
-                and await self._asked("chat.delete", chat=name) is not None
-            ):
-                self._row = None
-                self._desk.clears()
+            if await app.push_screen_wait(Deletes(_titled(row))) == "yes":
+                await self._asked("chat.delete", chat=name)
+                self._leaves(name)
+
+    def _leaves(self, chat: str) -> None:
+        """Leaves a chat archived or deleted for a new one, unless it has been left already."""
+        if self._desk.chat() == chat:
+            self._row = None
+            self._desk.clears()
+
+
+def _titled(row: Mapping[str, Any]) -> str:
+    """What a chat is called: its title on one line, or its id."""
+    return " ".join(str(row.get("title") or "").split()) or str(row.get("id") or "")
 
 
 def _made(app: App[None]) -> Chips:

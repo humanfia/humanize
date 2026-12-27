@@ -30,11 +30,13 @@ from textual.widgets.option_list import Option
 
 from hmz.tui import humanfia
 from hmz.tui._internal.words import t
+from hmz.tui.pick.calls import apart
 from hmz.tui.shell import Hints, View
 
 from . import harness
 from .chips import (
     DEFAULT,
+    TOLD_LATE,
     Desk,
     Heading,
     Place,
@@ -69,10 +71,6 @@ _FOLDER, _ENV, _MODEL, _EFFORT, _PERMISSION = (
     "effort",
     "permission",
 )
-
-#: How long the card telling that a chat did not start is up once the page is closed, in seconds:
-#: it is told nowhere else.
-_TOLD_LATE: Final = 20.0
 
 #: What marks, in the list, a chat and a session a harness had of its own.
 _CHAT, _SESSION = "chat ", "session "
@@ -446,7 +444,7 @@ class NewChat(Screen[None]):
         """
         folder = self._folder
         try:
-            await asyncio.to_thread(
+            await apart(
                 self._desk.asks,
                 "chat.start",
                 workspace=folder,
@@ -464,10 +462,9 @@ class NewChat(Screen[None]):
                     folder=_homed(folder),
                     why=why,
                 )
-                app.notify(escape(said), severity="error", timeout=_TOLD_LATE)
+                app.notify(escape(said), severity="error", timeout=TOLD_LATE)
                 return
-            self._starting = False
-            self.query_one("#go", Static).update(f"{humanfia.SQUARE} {t('Start')}")
+            self._stands_ready()
             self._says(str(why), bad=True)
             return
         said = t(
@@ -478,7 +475,19 @@ class NewChat(Screen[None]):
             app.notify(escape(said))
             return
         self._desk.says(said)
-        self.dismiss()
+        if app.screen is self:
+            self.dismiss()
+            return
+        # Under a list or a session opened meanwhile, which is not to close under its person:
+        # the page is there for the next chat once that is.
+        self._stands_ready()
+        self.query_one("#message", Input).value = ""
+        self._says(said)
+
+    def _stands_ready(self) -> None:
+        """Takes the chat being started as started or refused, so that another may be."""
+        self._starting = False
+        self.query_one("#go", Static).update(f"{humanfia.SQUARE} {t('Start')}")
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         """Opens the chat or the harness session picked."""
