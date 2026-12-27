@@ -650,6 +650,19 @@ async fn readied(
     taken
 }
 
+/// The double answers whatever it fails at by itself, as the host of the real drivers does: nothing
+/// that waits for it is left to wait for ever.
+#[tokio::test]
+async fn what_the_double_does_wrong_is_answered() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    let taken = bench.turn(&session, "do nonsense");
+    let taken = tokio::time::timeout(Duration::from_secs(30), taken).await;
+    let failed = taken.expect("it is answered").unwrap_err();
+    assert_eq!(failed.kind, "InternalError");
+    assert!(failed.message.contains("JSONDecodeError"), "{failed:?}");
+}
+
 /// REQ-DAEMON-030: no sign that an agent has a turn is what its driver says of one its CLI was asked
 /// nothing of: that its spending is not known, that its CLI is not installed, or nothing at all
 /// where it is cut off first; nor what an earlier turn is still charged.
