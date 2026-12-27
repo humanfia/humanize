@@ -66,6 +66,8 @@ if TYPE_CHECKING:
 
     from textual.pilot import Pilot
 
+    from hmz.tui._internal.reach.link import Link
+
 #: Every epic here is held by a daemon of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon", "loops")
 
@@ -893,25 +895,110 @@ async def test_the_chats_skills_and_the_flows_are_offered_and_told_apart(
         assert drawn.index("$review") < drawn.index("$rlar")
 
 
+def looked_at(workspace: Path) -> Link:
+    """Looks at the one chat going from elsewhere, so that it does not fold away meanwhile.
+
+    One that nobody looks at for a minute does, which a busy machine takes over a test: it is
+    then drawn from its session's log, which the stand-in does not write.
+    """
+    (slot,) = [one.slot for one in local.daemons() if one.slot.startswith("chat:")]
+    return local.attach("sdk", workspace=workspace, slot=slot)
+
+
 async def test_resume_in_a_chat_carries_on_an_earlier_one(workspace: Path) -> None:
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await chatting(pilot, "first")
-        await typed(pilot, "/clear")
-        await chatting(pilot, "second")
+        with looked_at(workspace):
+            await typed(pilot, "/clear")
+            await chatting(pilot, "second")
 
-        await typed(pilot, "/resume")
-        await shows(pilot, "Resume chat", "first")
-        first, second = chats(workspace)
-        # Newest first, the one on the screen among them as the one already had.
-        assert rows(app) == [second.name, first.name]
-        await opens(pilot, first.name)
+            await typed(pilot, "/resume")
+            await shows(pilot, "Resume chat", "first")
+            first, second = chats(workspace)
+            # Newest first, the one on the screen among them as the one already had.
+            assert rows(app) == [second.name, first.name]
+            await opens(pilot, first.name)
 
-        await shows(pilot, "heard first")
+            await shows(pilot, "heard first")
         await typed(pilot, "more")
         await shows(pilot, "heard more")
     # Carried on as the chat it is: no third.
     assert chats(workspace) == [first, second]
+
+
+async def picked_as_it_folds(
+    pilot: Pilot[None], workspace: Path, folding: threading.Event
+) -> Path:
+    """Picks the first of two chats on `/resume`, its host gone since the list was opened."""
+    await chatting(pilot, "one")
+    (chat,) = chats(workspace)
+    (session,) = (read(chat) or Ran(chat)).sessions
+    await typed(pilot, "/clear")
+    await chatting(pilot, "other")
+    await typed(pilot, "/resume")
+    await shows(pilot, "Resume chat", "one")
+    folding.set()
+    await until(pilot, lambda: bool((read(chat) or Ran(chat)).ended), "it to fold")
+    claude_logged(chat / "sessions" / "claude", workspace, session.ident, 0)
+    await onto(pilot, chat.name)
+    await pilot.press("enter")
+    return chat
+
+
+async def test_a_chat_that_folds_as_the_list_is_open_is_drawn_and_carried_on(
+    workspace: Path, folding: threading.Event
+) -> None:
+    async with Humanize().run_test(size=SIZE) as pilot:
+        chat = await picked_as_it_folds(pilot, workspace, folding)
+
+        drawn = await shows(pilot, "❯ fix the bug", "Say something to continue")
+        assert "folded away" not in drawn
+        await typed(pilot, "more")
+        await shows(pilot, "heard more", "◉ Done")
+    assert heard(workspace) == ["one", "other", "more"]
+    first, _ = chats(workspace)
+    assert first == chat
+
+
+async def test_a_line_typed_as_a_chat_that_folded_is_gone_back_to_carries_it_on(
+    workspace: Path, folding: threading.Event
+) -> None:
+    async with Humanize().run_test(size=SIZE) as pilot:
+        chat = await picked_as_it_folds(pilot, workspace, folding)
+        # Before its host has been found gone, which is tried for more than a second.
+        await typed(pilot, "more")
+
+        drawn = await shows(pilot, "❯ more", "heard more", "◉ Done")
+        assert "folded away" not in drawn
+    assert heard(workspace) == ["one", "other", "more"]
+    assert len(chats(workspace)) == 2
+    assert chat in chats(workspace)
+
+
+async def test_a_chat_whose_host_refuses_the_interface_is_said_so_once(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with Humanize().run_test(size=SIZE) as pilot:
+        await chatting(pilot, "one")
+        (chat,) = chats(workspace)
+        await typed(pilot, "/clear")
+        await chatting(pilot, "other")
+        tried: list[str] = []
+
+        def refuses(_: Humanize, slot: str, *__: object) -> None:
+            tried.append(slot)
+            raise OSError("no way in")
+
+        monkeypatch.setattr(Humanize, "_reaches", refuses)
+        await typed(pilot, "/resume")
+        await shows(pilot, "Resume chat", "one")
+        await opens(pilot, chat.name)
+
+        # Held still, so there is nothing else to draw it from: not tried again and again.
+        assert (await shows(pilot, "no way in")).count("no way in") == 1
+        await pilot.pause(1)
+        assert len(tried) == 1
 
 
 async def test_a_chat_gone_back_to_is_drawn_with_every_line_said_in_it(
@@ -922,15 +1009,16 @@ async def test_a_chat_gone_back_to_is_drawn_with_every_line_said_in_it(
         await chatting(pilot, "one")
         await typed(pilot, "two")
         await shows(pilot, "heard two", "◉ Done")
-        await typed(pilot, "/clear")
-        await chatting(pilot, "other")
+        with looked_at(workspace):
+            await typed(pilot, "/clear")
+            await chatting(pilot, "other")
 
-        await typed(pilot, "/resume")
-        await shows(pilot, "Resume chat", "one")
-        first, _ = chats(workspace)
-        await opens(pilot, first.name)
+            await typed(pilot, "/resume")
+            await shows(pilot, "Resume chat", "one")
+            first, _ = chats(workspace)
+            await opens(pilot, first.name)
 
-        drawn = await shows(pilot, "heard one", "heard two")
+            drawn = await shows(pilot, "heard one", "heard two")
     assert drawn.index("❯ one") < drawn.index("heard one") < drawn.index("❯ two")
     assert drawn.index("❯ two") < drawn.index("heard two")
 

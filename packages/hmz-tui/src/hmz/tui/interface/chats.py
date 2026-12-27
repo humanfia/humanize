@@ -501,11 +501,32 @@ class _Chats(_Hosts):
         # On this machine, whose chat it is, whatever is followed on another daemon.
         if (held, None) != (self._slot, self._afar):
             self._forgets_prefer()
-            self._moves(held, None)
+            self._moves(held, None, lost=lambda why: self._loses_chat(chat, held, why))
         self._chat_slot, self._chat_id = held, chat
 
+    def _loses_chat(self, chat: str, held: str, why: str) -> None:
+        """Reads a chat again whose host was not reached: it may have folded away since.
+
+        A list names each chat's host as it was opened, which goes once nobody has looked at
+        the chat for a minute: the screen, cleared for it, is drawn from what was said in it.
+
+        Args:
+          chat: The chat, by its id, or "" for one that has none yet.
+          held: The slot of the host not reached.
+          why: Why it was not.
+        """
+        if (self._chat_slot, self._chat_id) != (held, chat) or self._flow_shown:
+            return
+        if not chat:
+            self.show(f"hmz: {why}", "red")
+            return
+        self._chat_opens += 1
+        self._reads_chat(chat, self._chat_opens, (held, why))
+
     @work(group="said", exclusive=True)
-    async def _reads_chat(self, chat: str, opened: int) -> None:
+    async def _reads_chat(
+        self, chat: str, opened: int, lost: tuple[str, str] = ("", "")
+    ) -> None:
         """Carries on one chat as the daemon says it now: on its host, or from what was said.
 
         As `chat.get` answers it, read off the screen's thread: which host holds it, if one
@@ -520,6 +541,8 @@ class _Chats(_Hosts):
         Args:
           chat: The chat, by its id.
           opened: Which going back to a chat this is, as `_chat_opens` counted it.
+          lost: The slot of a host just not reached, and why: said where that one still holds
+            the chat, rather than gone to again.
         """
         from hmz.tui._internal import where
 
@@ -537,7 +560,10 @@ class _Chats(_Hosts):
             )
             return
         if held := str(whole.get("slot") or ""):
-            self._goes_to_chat(chat, held)
+            if held == lost[0]:
+                self.show(f"hmz: {lost[1]}", "red")
+            else:
+                self._goes_to_chat(chat, held)
             return
         self._forgets_prefer()
         if (prefer := whole.get("prefer")) in _PREFERS:
@@ -742,9 +768,16 @@ class _Chats(_Hosts):
         Args:
           chat: The chat, by its id.
         """
+        from hmz.tui._internal import where
+
         held = await asyncio.to_thread(self._holding, chat)
         if held is None:
+            if self._afar is None:
+                # On a host of its own: the one this is on, or is on its way to, had a chat.
+                self._relinks(where.chat())
             self._continuing = chat
+            # The line carries it on, which reading it again is not to undo.
+            self._chat_opens += 1
         elif held != self._slot:
             self._relinks(held)
         first, *rest = self._chat_looking or [""]
