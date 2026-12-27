@@ -425,6 +425,10 @@ pub struct FenceArgs {
     /// fence grants there, where Landlock holds it and a mount can be made.
     #[arg(long, value_name = "DIR", conflicts_with = "relay")]
     pub hide: Option<std::path::PathBuf>,
+    /// (--policy) A directory that holds one of the machine's shared ssh connections, which the
+    /// program, a flow's worker, is kept from. Repeatable.
+    #[arg(long, value_name = "DIR", conflicts_with = "relay")]
+    pub ssh_under: Vec<std::path::PathBuf>,
     /// The program to run and its arguments, after --. Not required here: an empty one is
     /// refused by the command itself, with the usage line `hmz internal ...` has always printed.
     #[arg(

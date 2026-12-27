@@ -117,8 +117,12 @@ impl Sockets {
     /// Those a program held to `fence` is kept from here, its turn's own `callback` socket
     /// excepted ([`Sockets::at`]): beneath every machine directory of the user's the stores'
     /// protection keeps the fence out of ([`crate::fence::private::machines_in`]), and beneath
-    /// the directories of ssh masters. None where the fence is open.
-    pub fn of(fence: &Fence, callback: Option<&Allocated>) -> Result<Sockets, String> {
+    /// the directories of ssh `masters`. None where the fence is open.
+    pub fn of(
+        fence: &Fence,
+        masters: &[PathBuf],
+        callback: Option<&Allocated>,
+    ) -> Result<Sockets, String> {
         if fence.open() {
             return Ok(Sockets::default());
         }
@@ -126,12 +130,7 @@ impl Sockets {
             crate::fence::private::machines_in(|name| crate::fence::seat::var_os(name))
                 .into_iter()
                 .collect();
-        Sockets::at(
-            &machines,
-            &crate::transport::road::masters(),
-            callback,
-            &fence.write,
-        )
+        Sockets::at(&machines, masters, callback, &fence.write)
     }
 
     /// Those beneath the machine directories `machines` and the directories of ssh `masters`,

@@ -1,9 +1,9 @@
 //! The machine directory as a program behind Landlock finds it: empty but for what its fence
-//! grants there.
+//! grants there. And the directories of this user's shared ssh connections, empty altogether.
 //!
 //! No right of Landlock governs a connection to a socket named by its path. So a flow's worker
-//! is given a mount namespace in which an empty directory lies over the machine directory, at
-//! every place one leads to it, with what the fence grants beneath it mounted where it was. The
+//! is given a mount namespace in which an empty directory lies over each, at every place one leads
+//! to it, with what the fence grants beneath the machine directory mounted where it was. The
 //! kernel then finds nothing else there, by whatever name, link or descriptor it is looked for.
 
 use std::ffi::{CStr, CString, OsStr};
@@ -29,12 +29,12 @@ pub fn machines(seat: &Seat) -> Vec<PathBuf> {
         .collect()
 }
 
-/// `machines` as each resolves, those that are there.
-fn there(machines: impl IntoIterator<Item = PathBuf>) -> io::Result<Vec<PathBuf>> {
+/// `directories` as each resolves, those that are there.
+fn there(directories: impl IntoIterator<Item = PathBuf>) -> io::Result<Vec<PathBuf>> {
     let mut there = Vec::new();
-    for machine in machines {
-        match std::fs::canonicalize(&machine) {
-            Ok(machine) => there.push(machine),
+    for one in directories {
+        match std::fs::canonicalize(&one) {
+            Ok(one) => there.push(one),
             Err(why) if why.kind() == io::ErrorKind::NotFound => {}
             Err(why) => return Err(why),
         }
@@ -42,14 +42,14 @@ fn there(machines: impl IntoIterator<Item = PathBuf>) -> io::Result<Vec<PathBuf>
     Ok(there)
 }
 
-/// Every place but its own at which one of `machines` is mounted, or a part of one: what
+/// Every place but its own at which one of `directories` is mounted, or a part of one: what
 /// bubblewrap, which leaves nothing at theirs but what is granted there, masks besides.
-pub fn elsewhere(machines: impl IntoIterator<Item = PathBuf>) -> io::Result<Vec<String>> {
+pub fn elsewhere(directories: impl IntoIterator<Item = PathBuf>) -> io::Result<Vec<String>> {
     let mounts = mounts(&std::fs::read_to_string("/proc/self/mountinfo")?);
     let mut found = Vec::new();
-    for machine in there(machines)? {
-        let (whole, parts) = places(&machine, &mounts)?;
-        for at in whole.into_iter().chain(parts).filter(|at| *at != machine) {
+    for one in there(directories)? {
+        let (whole, parts) = places(&one, &mounts)?;
+        for at in whole.into_iter().chain(parts).filter(|at| *at != one) {
             found.push((at.into_os_string().into_string()).map_err(|at| {
                 io::Error::other(format!("{} is not UTF-8", at.to_string_lossy()))
             })?);
@@ -156,7 +156,7 @@ enum Over {
     File,
 }
 
-/// What lies over the machine directories, made ready before the fork so that the child does
+/// What lies over the directories hidden, made ready before the fork so that the child does
 /// little.
 #[derive(Debug)]
 pub struct Hidden {
@@ -168,10 +168,11 @@ pub struct Hidden {
 }
 
 impl Hidden {
-    /// Hides `machines`, those that are there, but for what `granted` names in them, from a
-    /// program whose `HOME` is `home`.
+    /// Hides `machines`, those that are there, but for what `granted` names in them, and
+    /// `masters` whole, from a program whose `HOME` is `home`.
     pub fn of<'a>(
         machines: impl IntoIterator<Item = PathBuf>,
+        masters: impl IntoIterator<Item = PathBuf>,
         granted: impl IntoIterator<Item = &'a String>,
         home: Option<&OsStr>,
     ) -> io::Result<Hidden> {
@@ -185,20 +186,22 @@ impl Hidden {
             over: Vec::new(),
             home: home.map(|home| c(Path::new(home))).transpose()?,
         };
-        for machine in there(machines)? {
+        let machines = there(machines)?.into_iter().map(|one| (one, true));
+        let masters = there(masters)?.into_iter().map(|one| (one, false));
+        for (directory, grants) in machines.chain(masters) {
             let mut inside: Vec<&PathBuf> = (granted.iter())
-                .filter(|one| one.starts_with(&machine))
+                .filter(|one| grants && one.starts_with(&directory))
                 .collect();
             inside.sort();
             // What is granted in what is granted comes with it.
             inside.dedup_by(|one, above| one.starts_with(above));
             let mut keeping = Vec::new();
             for one in inside {
-                let rest = one.strip_prefix(&machine).expect("beneath it").to_owned();
+                let rest = one.strip_prefix(&directory).expect("beneath it").to_owned();
                 hidden.kept.push((c(one)?, one.is_dir()));
                 keeping.push((rest, hidden.kept.len() - 1));
             }
-            let (whole, parts) = places(&machine, &mounts)?;
+            let (whole, parts) = places(&directory, &mounts)?;
             for at in whole {
                 let mut made: Vec<(CString, Option<usize>)> = Vec::new();
                 for (rest, which) in &keeping {
@@ -321,7 +324,7 @@ fn mounted(
         )
     };
     if done != 0 {
-        return Err(last_os_error("mount, hiding the machine directory"));
+        return Err(last_os_error("mount, hiding a directory"));
     }
     Ok(())
 }
@@ -345,7 +348,7 @@ fn bound(what: &CStr, at: &CStr) -> io::Result<()> {
 fn directory(at: &CStr) -> io::Result<()> {
     // SAFETY: NUL-terminated and alive for the call.
     if unsafe { libc::mkdir(at.as_ptr(), 0o700) } != 0 {
-        return Err(last_os_error("mkdir, hiding the machine directory"));
+        return Err(last_os_error("mkdir, hiding a directory"));
     }
     Ok(())
 }
@@ -355,7 +358,7 @@ fn file(at: &CStr) -> io::Result<()> {
     // SAFETY: NUL-terminated and alive for the call.
     let fd = unsafe { libc::open(at.as_ptr(), flags, 0o600) };
     if fd < 0 {
-        return Err(last_os_error("open, hiding the machine directory"));
+        return Err(last_os_error("open, hiding a directory"));
     }
     // SAFETY: just opened, owned here.
     drop(unsafe { OwnedFd::from_raw_fd(fd) });

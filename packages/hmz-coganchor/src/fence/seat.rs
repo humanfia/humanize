@@ -574,9 +574,19 @@ pub struct Seat {
     /// The machine directory Landlock's fence hides from a flow's worker, but for what it grants
     /// there, where this machine lends a mount namespace to do it in.
     pub hide: Option<PathBuf>,
+    /// The directories its node's ssh masters are in, which this process's environment, the
+    /// worker's, need not name.
+    pub ssh_under: Vec<PathBuf>,
 }
 
 impl Seat {
+    /// The directories of this user's ssh masters, those of its node among them.
+    pub fn masters(&self) -> Vec<PathBuf> {
+        use crate::transport::road;
+        let under = road::masters_under().into_iter();
+        road::masters_in(under.chain(self.ssh_under.iter().cloned()))
+    }
+
     /// This process's own streams, environment and directory: the process stands for the
     /// program.
     pub fn own() -> Seat {
@@ -600,6 +610,7 @@ impl Seat {
             started: Some(started),
             callback: None,
             hide: None,
+            ssh_under: Vec::new(),
         }
     }
 

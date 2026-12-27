@@ -125,6 +125,7 @@ pub fn main(args: FenceArgs) -> i32 {
         callback,
         started,
         hide: args.hide,
+        ssh_under: args.ssh_under,
         ..Seat::own()
     };
     // Refused rather than run without it: a program the fence was meant to hold, run
@@ -799,7 +800,9 @@ fn put_up(
         let granted = read.iter().chain(&write).chain([&walled.tmp]);
         let home = env.iter().find(|(name, _)| *name == "HOME");
         let home = home.map(|(_, home)| home.as_os_str());
-        let hidden = Hidden::of(machines, granted, home).map_err(|why| spelled(&why))?;
+        // As bubblewrap hides them.
+        let masters = seat.masters();
+        let hidden = Hidden::of(machines, masters, granted, home).map_err(|why| spelled(&why))?;
         Some((Namespace::of_user(), hidden))
     } else {
         seat.unhidden();
@@ -1024,7 +1027,7 @@ fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString], seat: &Seat) -> Resu
         write,
         ..walled.clone()
     };
-    let sockets = seatbelt::Sockets::of(walled, seat.callback.as_ref())?;
+    let sockets = seatbelt::Sockets::of(walled, &seat.masters(), seat.callback.as_ref())?;
     let fds = seat.stdio.unwrap_or([0, 1, 2]);
     let own_terminals = seatbelt::terminals(&fds);
     let line = seatbelt::command_with_terminals(&profiled, port, &sockets, &own_terminals, argv);

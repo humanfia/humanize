@@ -637,16 +637,20 @@ fn owned(found: &fs::Metadata) -> bool {
 /// master of this user's, whoever made it -- maybe a link into the very directory the fence
 /// grants -- and is left alone.
 pub fn masters() -> Vec<PathBuf> {
+    masters_in(masters_under())
+}
+
+/// The directories [`masters`] are in, by this process's environment.
+pub fn masters_under() -> Vec<PathBuf> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
-    masters_in(
-        runtime
-            .into_iter()
-            .chain([temporary(), PathBuf::from("/tmp")]),
-    )
+    runtime
+        .into_iter()
+        .chain([temporary(), PathBuf::from("/tmp")])
+        .collect()
 }
 
 /// [`masters`], of the directories `under` it may be in.
-fn masters_in(under: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+pub fn masters_in(under: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = Vec::new();
     for under in under {
         let one = under.join(controls_named());

@@ -242,6 +242,9 @@ impl FlowOps {
                 .map_err(|e| refuse(-32603, format!("cannot create fence report: {e}")))?;
             c.args(["internal", "fence", "--policy", &held.dumps()]);
             c.arg("--hide").arg(&machine);
+            for under in crate::transport::road::masters_under() {
+                c.arg("--ssh-under").arg(under);
+            }
             c.arg(format!("--fenced-fd={}", says.as_raw_fd()));
             c.arg("--").args(&argv);
             report = Some((says, said));
