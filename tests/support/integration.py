@@ -273,9 +273,15 @@ def _each_test_asks_whether_it_can_supervise() -> Iterator[None]:
 
 
 @pytest.fixture
-def supervised(_machine_temp: None) -> None:
+def supervises(_machine_temp: None) -> bool:
+    """Whether this machine can supervise a turn, for a test that holds something either way."""
+    return _supervises()
+
+
+@pytest.fixture
+def supervised(supervises: bool) -> None:
     """Skips a test this machine cannot supervise a turn for."""
-    if not _supervises():
+    if not supervises:
         pytest.skip("this machine cannot supervise a turn")
 
 
