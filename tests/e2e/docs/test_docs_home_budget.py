@@ -266,7 +266,9 @@ def _filmed(page: Page, reel: shots.Reel, put: Callable[[], None]) -> None:
     expect(page.get_by_text("budget", exact=True).first).to_be_visible()
     expect(cost).to_have_attribute("aria-valuenow", str(most))
     expect(tiles.get_by_text(f"${most:.2f}", exact=True)).to_be_visible()
-    expect(page.get_by_role("button", name="Stop")).to_have_count(0)
+    expect(
+        page.get_by_role("button", name=re.compile(r"^(Force )?stop", re.IGNORECASE))
+    ).to_have_count(0)
     # Nobody is at work, and the box to say a line in is gone, which is what moves the graph.
     expect(agents.get_by_text("working")).to_have_count(0)
     expect(page.get_by_placeholder("Message the epic")).to_have_count(0)
@@ -282,7 +284,7 @@ def test_the_meters_fill_and_the_budget_stops_the_run_at_a_desk(world: World) ->
         page.get_by_role("button", name="Hide sidebar").click()
         name = _going(world)
         go(page, f"/epics/{name}")
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         canvas = page.get_by_role("group", name="The agents of the epic")
         around = canvas.bounding_box()
         assert around
@@ -304,7 +306,7 @@ def test_the_meters_fill_and_the_budget_stops_the_run_on_a_phone(world: World) -
     with home.phone(world) as page:
         name = _going(world)
         go(page, f"/epics/{name}")
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         canvas = page.get_by_role("group", name="The agents of the epic")
         around = canvas.bounding_box()
         assert around

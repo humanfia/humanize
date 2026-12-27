@@ -104,7 +104,7 @@ def test_an_ended_epic_is_resumed_in_the_app(world: World) -> None:
         shots.web(page, f"{_PAGE}-app-form", window="desktop", most=shots.REEL)
         task.press("Enter")
         page.wait_for_url(re.compile(rf".*#/epics/(?!{re.escape(name)})[^/?]+$"))
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         new = page.url.rsplit("/", 1)[-1]
         # Stopped before its record is drawn: a running epic's panel counts its seconds.
         world.stop(new)

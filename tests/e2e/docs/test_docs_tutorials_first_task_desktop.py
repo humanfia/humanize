@@ -168,7 +168,7 @@ def test_a_folder_is_opened_and_a_question_asked(world: World) -> None:
         box.press("Enter")
         page.wait_for_url(re.compile(r".*#/chats/[^/?]+$"))
         expect(page.get_by_role("log")).to_contain_text(_QUESTION)
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         reel.web(page, hold=1.4, caption="the agent is working")
         expect(page.get_by_role("log")).to_contain_text("shop/catalogue.py")
         expect(page.get_by_role("button", name="Send")).to_be_visible()
@@ -229,7 +229,7 @@ def test_the_flow_is_started_watched_and_done(world: World, tmp_path: Path) -> N
 
         box.press("Enter")
         page.wait_for_url(re.compile(r".*#/epics/[^/?]+$"))
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         graph = page.locator("[data-hmz=graph]")
         expect(graph.get_by_text(re.compile(r"^working"))).to_have_count(1)
         expect(graph.get_by_text("not started")).to_have_count(1)

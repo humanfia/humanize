@@ -91,7 +91,7 @@ def _in_the_app(world: World) -> None:
         row = page.get_by_role("link", name=_TASK).first
         expect(row).to_be_visible()
         row.click()
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         listed = page.locator("[data-hmz=frontends]")
         expect(listed).to_contain_text("tui")
         expect(listed).to_contain_text("this page")

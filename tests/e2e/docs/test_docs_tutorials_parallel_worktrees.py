@@ -402,7 +402,7 @@ def test_three_sessions_in_the_app(world: World) -> None:
     name = _running(world)
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         expect(page.get_by_text("worktrees/").first).to_be_visible()
         zoom = page.get_by_role("button", name="Zoom in")
         zoom.click()

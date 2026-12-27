@@ -316,7 +316,7 @@ def test_an_epic_asking_a_person_calls_until_one_looks(engine: str) -> None:
         ).to_have_text("Waiting")
         assert "hmz-seen" in page.evaluate("Object.keys(localStorage)")
 
-        page.get_by_role("button", name="Stop").click()
+        page.get_by_role("button", name="Stop", exact=True).click()
         _answer(page, "Stop this epic?", "Stop")
         expect(badge).to_have_text(re.compile("stopped"))
         expect(badge).to_have_class(re.compile("tone-stopped"))
@@ -356,7 +356,7 @@ def test_the_graph_is_dragged_anywhere_zoomed_by_the_wheel_and_recentred(
         agent = page.locator("[data-hmz=graph-agent]").filter(has_text="assistant")
         expect(agent.locator("[data-hmz=graph-session]")).to_be_visible()
         # Stopped, so nothing it goes on to do redraws the graph while it is moved.
-        page.get_by_role("button", name="Stop").click()
+        page.get_by_role("button", name="Stop", exact=True).click()
         _answer(page, "Stop this epic?", "Stop")
         expect(page.locator("[data-hmz=bar] .badge")).to_have_text(
             re.compile("stopped")
@@ -2314,7 +2314,7 @@ def test_an_epic_is_read_by_its_agents_logs_and_its_agents_as_a_list(
         views.get_by_role("button", name="Graph").click()
         page.wait_for_url(re.compile(rf"#/epics/{name}$"))
         expect(page.locator("[data-hmz=graph]")).to_be_visible()
-        page.get_by_role("button", name="Stop").click()
+        page.get_by_role("button", name="Stop", exact=True).click()
         _answer(page, "Stop this epic?", "Stop")
 
 
@@ -3164,6 +3164,8 @@ def test_a_press_on_the_details_of_a_chat_going_is_a_click_however_long_it_is_he
         _details(page)
         tiles = page.locator("[data-hmz=inspector] .tiles")
         opens = page.locator("[data-hmz=inspector] a[data-hmz=envs-open]")
+        # What it spent is told after the rest, over the link, which moves down for it.
+        expect(page.locator("[data-hmz=inspector] [data-hmz=spending]")).to_be_visible()
         settled(opens)
         # Its time moves on, and what stands beside that stays, the focus on it.
         opens.focus()
