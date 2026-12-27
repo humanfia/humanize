@@ -83,6 +83,8 @@ function = "__init__:train"
 
 A role without a mixin makes no requirement of that kind.
 
+On the environment a flow is given, `cpu_count`, `memory`, `gpu_count` and `gpu_memory` are what its machine has, not what the role asked for, and they are there whether or not the role declares the mixin. A flow can size its work by them, such as `await repo.exec(f"make -j{repo.cpu_count}")`. For a container, they are the limits its driver reports, and the host's own amounts where it reports none. `gpu_memory` is that of the smallest GPU. An amount that is not known reads as `1` for `cpu_count` and `0` for the others.
+
 ### How each environment handles resources
 
 Pass the environment with `-e`, such as `-e box=local/~/shop` or `-e 'box=ssh@[alex@gpu-box]/srv/shop'`. Each environment type handles these attributes differently:

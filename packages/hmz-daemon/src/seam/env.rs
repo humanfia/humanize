@@ -110,6 +110,10 @@ pub trait EnvDriver: Send + Sync {
     /// The environment mixins it serves, by the names of `hmz.flows`.
     fn capabilities(&self) -> BTreeSet<String>;
     fn hardware(&self) -> Hardware;
+    /// The same without its GPUs, which may be long to learn of: what is said of them is nothing.
+    fn hardware_but_gpus(&self) -> Hardware {
+        self.hardware()
+    }
     /// Whether the machine was reachable and the directory there, as last seen.
     fn available(&self) -> bool;
     fn placement(&self) -> Placement;
