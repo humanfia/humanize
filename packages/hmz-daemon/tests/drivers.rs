@@ -498,7 +498,8 @@ fn req_daemon_016_a_harness_that_will_not_load_says_why() {
     own(&place.join("wrong"), "harness", "wrong", "");
     let says = json!({ "driver.info": { "answer": { "profile": {} } } });
     put(&place.join("wrong/says.json"), &says.to_string());
-    let needs = format!("dependencies = [\"x>1\", \"y\"]\n{OBJECT}");
+    let signed = "y @ https://me:hun@ter@h.example/y-1-py3-none-any.whl";
+    let needs = format!("dependencies = [\"x>1\", \"{signed}\"]\n{OBJECT}");
     package(&place.join("needs"), "harness", "needs", "0", &needs);
 
     let said = client.does("harnessdrivers.list", json!({}));
@@ -521,8 +522,10 @@ fn req_daemon_016_a_harness_that_will_not_load_says_why() {
         "The driver process of dies is gone: exit status: 3."
     );
     assert_eq!(error(2), "");
-    assert!(error(3).contains("needs depends on x>1, y, which are not installed"));
-    assert_eq!(all[3]["dependencies"], json!(["x>1", "y"]));
+    let shown = "y @ https://***@h.example/y-1-py3-none-any.whl";
+    let needed = format!("needs depends on x>1, {shown}, which are not installed");
+    assert!(error(3).contains(&needed), "{}", error(3));
+    assert_eq!(all[3]["dependencies"], json!(["x>1", signed]));
     assert_eq!(
         (&all[3]["ready"], &all[2]["ready"]),
         (&json!(false), &json!(true))

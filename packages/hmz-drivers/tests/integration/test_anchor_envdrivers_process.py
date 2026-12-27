@@ -1298,7 +1298,9 @@ def test_what_its_author_named_is_fetched_by_no_sign_in_for_any_host(
     with toy.owner(env=given) as owner:
         assert owner.call("env.check", config=HERE)["ok"] is True
     was = json.loads(told.read_text())
-    assert not (withheld.keys() - {"GIT_CONFIG_COUNT"}) & was.keys()
+    assert not (withheld.keys() - {"GIT_CONFIG_COUNT", "GIT_ASKPASS"}) & was.keys()
+    # Which a git that takes no setting by a variable knows as well.
+    assert was["GIT_ASKPASS"] == ""
     assert was["GIT_SSL_CAINFO"] == "/of/ca"
     settings = {name: was[name] for name in was if name.startswith("GIT_CONFIG_")}
     assert settings == {

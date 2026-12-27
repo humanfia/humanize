@@ -130,6 +130,39 @@ impl<'a> By<'a> {
     }
 
     fn git(self) -> Command {
+        let mut command = self.asks();
+        if let Self::Author(url, _) = self
+            && signs_github(url)
+        {
+            // Or git-lfs signs in, by the same token, to wherever the repository says that it stores
+            // its large files: what is said here comes before that.
+            command.args(["-c", &format!("lfs.url={}", self.stores(url))]);
+        }
+        if let Self::Author(_, Some(works)) = self {
+            holds(&mut command, works);
+        }
+        command
+    }
+
+    /// Where git-lfs is to ask for the large files of a repository GitHub has. It leads that on by
+    /// the user's settings, as git does the URL. Below the repository there is something over http
+    /// alone: over ssh, or on this machine, git-lfs is told the repository.
+    fn stores(self, url: &str) -> String {
+        let mut asks = self.asks();
+        let led = run(asks.args(["ls-remote", "--get-url", "--", url]), PATIENCE);
+        // Where there is no git, the one that is to ask says so.
+        let led = led.map(|ran| ran.out).unwrap_or_default();
+        let led = led.trim();
+        if !led.is_empty() && !led.starts_with("https://") && !led.starts_with("http://") {
+            return led.to_owned();
+        }
+        let repository = url.trim_end_matches('/');
+        let repository = repository.strip_suffix(".git").unwrap_or(repository);
+        format!("{repository}.git/info/lfs")
+    }
+
+    /// The same git, told nothing of git-lfs.
+    fn asks(self) -> Command {
         let mut command = Command::new("git");
         apart(&mut command);
         let mut names = TOLD.to_vec();
@@ -145,18 +178,6 @@ impl<'a> By<'a> {
             // A program to ask that the user's settings name answers whatever host asks as well.
             Self::Author(..) => command.args(["-c", "core.askPass="]),
         };
-        if let Self::Author(url, _) = self
-            && signs_github(url)
-        {
-            // Or git-lfs signs in, by the same token, to wherever the repository says that it stores
-            // its large files: what is said here comes before that.
-            let repository = url.trim_end_matches('/');
-            let repository = repository.strip_suffix(".git").unwrap_or(repository);
-            command.args(["-c", &format!("lfs.url={repository}.git/info/lfs")]);
-        }
-        if let Self::Author(_, Some(works)) = self {
-            holds(&mut command, works);
-        }
         command
     }
 

@@ -297,6 +297,22 @@ impl Home {
     }
 }
 
+/// Whether a git is told where the large files of a repository are, which is of GitHub's alone: with
+/// [`BY_SSH`] the repository itself, as nothing below it is one over ssh. That a git is asked where
+/// its user's settings lead a URL is told to no host.
+fn is_led(one: &Told, host: &str, at: &str, is_github: bool) -> bool {
+    let asked = &one.asked;
+    if asked.contains(" --get-url ") {
+        return is_github && !asked.contains("lfs.url");
+    }
+    let host = match host {
+        "https://acme.ghe.com" => "ssh://git@acme.ghe.com:22",
+        _ => "ssh://git@github.com",
+    };
+    let led = format!(" -c lfs.url={host}{at} ");
+    asked.contains(&led) == is_github && asked.contains("lfs.url") == is_github
+}
+
 /// What a git was told that is not what it should be, or was not.
 fn wrong(one: &Told, given: &BTreeMap<String, String>, may: &[&[&str]]) -> Vec<String> {
     let may = may.concat();
@@ -377,8 +393,9 @@ fn a_git_is_told_by_who_named_its_repository() {
     ];
     let checks = |of: &str, asks: &[&str]| {
         let told = home.told();
-        for (name, _, is_github) in hosts {
+        for (name, host, is_github) in hosts {
             let name = format!("{of}{name}");
+            let at = home.at(&name).display().to_string();
             let all = told.iter().filter(|one| one.asked.contains(&name));
             let all: Vec<_> = all.collect();
             for ask in asks {
@@ -391,7 +408,7 @@ fn a_git_is_told_by_who_named_its_repository() {
                 assert_eq!(wrong, [""; 0], "git {}", one.asked);
                 let asked = &one.asked;
                 assert!(asked.starts_with("-c core.askPass= "), "git {asked}");
-                assert_eq!(asked.contains("-c lfs.url="), is_github, "git {asked}");
+                assert!(is_led(one, host, &at, is_github), "git {asked}");
             }
         }
     };

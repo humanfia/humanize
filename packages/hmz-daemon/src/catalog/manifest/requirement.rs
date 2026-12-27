@@ -8,9 +8,13 @@ use regex::Regex;
 
 /// Refuses what is no PEP 508 requirement, and one of a file of this machine.
 pub fn check(said: &str) -> Result<(), String> {
-    let shown = super::quoted(said);
-    let url =
-        requirement(said).map_err(|why| format!("{shown} is no PEP 508 requirement: {why}"))?;
+    // Without what signs its URL, also where what is wrong with it repeats it.
+    let plain = crate::catalog::names::plain(said);
+    let shown = super::quoted(&plain);
+    let url = requirement(said).map_err(|why| {
+        let why = why.replace(said, &plain);
+        format!("{shown} is no PEP 508 requirement: {why}")
+    })?;
     let Some(url) = url else { return Ok(()) };
     let (scheme, rest) = url.split_once(':').unwrap_or(("", &url));
     let host = rest.strip_prefix("//").map(|rest| {

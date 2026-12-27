@@ -114,6 +114,7 @@ __all__ = [
     "opened",
     "read",
     "scan",
+    "shown",
     "source",
 ]
 
@@ -495,6 +496,14 @@ class Driver(BaseModel):
         return self.object.partition(":")[2]
 
 
+def shown(dependency: str) -> str:
+    """What a driver depends on as it is shown: without what signs its URL.
+
+    That ends at the last `@` before the path, as a password may hold one.
+    """
+    return re.sub(r"//[^/]+@", "//***@", dependency)
+
+
 class _Packaged(_Located):
     """A package of code Humanize imports: what it depends on, and the Pythons it runs on."""
 
@@ -513,11 +522,14 @@ class _Packaged(_Located):
             try:
                 requirement = Requirement(one)
             except InvalidRequirement as why:
-                raise ValueError(f"{one!r} is no PEP 508 requirement: {why}") from None
+                said = str(why).replace(one, shown(one))  # Which repeats it.
+                raise ValueError(
+                    f"{shown(one)!r} is no PEP 508 requirement: {said}"
+                ) from None
             if requirement.url:
                 url = urlsplit(requirement.url)
                 if not url.scheme or not url.netloc or url.scheme.endswith("file"):
-                    raise ValueError(f"{one!r} refers to a local dependency")
+                    raise ValueError(f"{shown(one)!r} refers to a local dependency")
             held.append(one.strip())
         return tuple(held)
 
