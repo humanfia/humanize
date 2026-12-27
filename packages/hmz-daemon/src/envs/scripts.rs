@@ -37,7 +37,9 @@ is_home='
     if [ "$folds" = true ]; then printf %s "$1" | LC_ALL=C tr A-Z a-z; else printf %s "$1"; fi
   }
   is_home() { case $(small "$1") in .hmz | "$(small "$under.hmz")") ;; *) return 1 ;; esac; }'
-export folds under
+hmz=.hmz
+[ "$folds" != true ] || hmz='.[hH][mM][zZ]'
+export folds hmz under
 cd -- "$top"
 "#,
             include_str!("partial.sh"),
@@ -220,9 +222,10 @@ kept=$($git commit-tree --no-gpg-sign $on -m "hmz: the index at snapshot $1" "$s
 # In whichever case, where names are the same in each.
 as=glob
 [ "$folds" != true ] || as=$as,icase
-named() { GIT_INDEX_FILE=$held $git ls-files -s -z -- ":($as)**/[.]hmz"; }
+named() { GIT_INDEX_FILE=$held $git ls-files -s -z -- ":($as)**/[.]hmz" "$@"; }
 looks "$held" "$held"
-named >"$held.was"
+# With what is in them, which goes from an index that is given a file or a link of the name.
+named ":($as)**/[.]hmz/**" >"$held.was"
 # As a pattern from its first byte on: git refuses to leave out by its name what it ignores.
 GIT_INDEX_FILE=$held $sees -c advice.addEmbeddedRepo=false add -A -- . ":(exclude,$as)**/[.]hmz/**"
 named >"$held.is"
@@ -231,8 +234,10 @@ back() {
   xargs -0 -n 1000 sh -c "$is_home"'
     tab=$(printf "\t") mode=$1; shift
     for one do
-      name=${one#*"$tab"}
-      [ -d "./$name" ] || is_home "$name" || continue
+      name=${one#*"$tab"}; rest=$name/ at=
+      while case ${rest%%/*} in $hmz) false ;; esac; do at=$at${rest%%/*}/ rest=${rest#*/}; done
+      at=$at${rest%%/*}
+      [ -d "./$at" ] || is_home "$at" || continue
       if [ -n "$mode" ]; then one=${one#* }; one="$mode ${one%% *}$tab$name"; fi
       printf "%s\0" "$one"
     done' sh "$1" <"$2"

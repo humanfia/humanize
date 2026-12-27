@@ -456,9 +456,8 @@ flows() {
   for by in "$seen" ${within:+"$held"}; do
     GIT_INDEX_FILE=$by $git ls-files -z -o --directory --exclude-standard
   done >"$part.going"
-  hmz=.hmz id=$sha
-  [ "$folds" != true ] || hmz='.[hH][mM][zZ]'
-  export hmz id
+  id=$sha
+  export id
   keeps "$part.inside" each_of '
     for one do shift; case $one in */) set -- "$@" "./${one%/}" ;; esac; done
     [ $# = 0 ] || find "$@" -name .git -prune -o -name "$hmz" -prune -print0 2>/dev/null || :
@@ -468,6 +467,7 @@ flows() {
       one=${one#./}; in=$one
       [ -d "./$one" ] || continue
       while case $in in */*) in=${in%/*} ;; *) false ;; esac; do
+        case ${in##*/} in $hmz) continue 2 ;; esac
         [ ! -e "./$in/.git" ] || continue 2
       done
       printf "%s\0" "$one"

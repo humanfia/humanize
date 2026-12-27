@@ -498,3 +498,56 @@ async fn req_daemon_065_a_directory_named_hmz_is_not_written_over_by_a_file() {
         env.close().await;
     }
 }
+
+/// REQ-DAEMON-065: one in a directory that git does not track, of one that it does, goes with that.
+#[tokio::test]
+async fn req_daemon_065_a_hmz_in_another_is_left_with_it() {
+    let tree = Tree::new();
+    let tracked = ["a/x", ".hmz/f", "b/.hmz/f"];
+    let new = [".hmz/sub/.hmz/f", "b/.hmz/sub/.hmz/f", "b/.hmz/sub/x"];
+    for name in tracked {
+        tree.puts(name, "one\n");
+    }
+    tree.commits();
+    for name in tracked.iter().chain(&new) {
+        tree.puts(name, "mine\n");
+    }
+    let env = tree.home.envs.local(&tree.at.join("a")).await.unwrap();
+    env.rewind("HEAD", false).await.unwrap();
+    assert_eq!(tree.reads("a/x").as_deref(), Some("one\n"));
+    for name in tracked[1..].iter().chain(&new) {
+        assert_eq!(tree.reads(name).as_deref(), Some("mine\n"), "{name}");
+    }
+    env.close().await;
+}
+
+/// REQ-DAEMON-066: of one that git tracks and that is a link now, a snapshot has what the index has.
+#[tokio::test]
+async fn req_daemon_066_a_snapshot_has_what_was_tracked_where_a_link_is_now() {
+    let tree = Tree::new();
+    let tracked = [".hmz/f", "a/.hmz/f", "b/.hmz/f", "b/.hmz/in/.hmz/f"];
+    for name in tracked.iter().chain(&["a/x", "led/x"]) {
+        tree.puts(name, "one\n");
+    }
+    tree.commits();
+    for (name, to) in [(".hmz", "led"), ("a/.hmz", "none"), ("b/.hmz", "../led")] {
+        fs::remove_dir_all(tree.at.join(name)).unwrap();
+        std::os::unix::fs::symlink(to, tree.at.join(name)).unwrap();
+    }
+    let env = tree.home.envs.local(&tree.at.join("a")).await.unwrap();
+    let kept = env.snapshot(Some("kept")).await.unwrap();
+    let names = tree.names(&["ls-tree", "-rz", "--name-only", &kept]);
+    let names: Vec<_> = names.iter().map(|one| one.to_str().unwrap()).collect();
+    assert_eq!(
+        names,
+        [
+            ".hmz/f",
+            "a/.hmz/f",
+            "a/x",
+            "b/.hmz/f",
+            "b/.hmz/in/.hmz/f",
+            "led/x"
+        ]
+    );
+    env.close().await;
+}
