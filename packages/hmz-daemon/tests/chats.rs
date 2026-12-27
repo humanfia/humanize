@@ -999,6 +999,33 @@ fn req_daemon_016_a_permission_is_changed_between_turns() {
     assert_eq!(refused(&chat.calls("chat.set", json!({}))).0, 400);
 }
 
+/// REQ-DAEMON-002: neither the preference nor the permission a chat is set may be null, which
+/// `chat.set` states of neither: the call is refused whole, whatever else it sets.
+#[test]
+fn req_daemon_002_a_chat_is_set_nothing_beside_a_null() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    let was = chat.calls("chat.commands", json!({}))["result"].clone();
+    for (set, why) in [
+        (
+            json!({"prefer": "flow", "permission": null}),
+            "permission is ",
+        ),
+        (
+            json!({"prefer": null, "permission": "read-only"}),
+            "prefer is ",
+        ),
+        (json!({"permission": null}), "permission is "),
+        (json!({"prefer": null}), "prefer is "),
+    ] {
+        let (code, said) = refused(&chat.calls("chat.set", set.clone()));
+        assert_eq!(code, 400, "{set}");
+        assert!(said.starts_with(why), "{set}: {said}");
+    }
+    assert_eq!(chat.calls("chat.commands", json!({}))["result"], was);
+}
+
 /// REQ-DAEMON-032: a chat carried on whose turn fails still goes on with the conversation it was
 /// had in, under a permission it is set meanwhile.
 #[test]

@@ -85,13 +85,15 @@ fn prefers(said: &Map<String, Value>) -> Result<Option<String>, RpcError> {
     }
 }
 
-/// Refuses what `chat.set` cannot take.
+/// Refuses what `chat.set` cannot take, null among it: what is not to be set is not said.
 pub fn set_refused(said: &Map<String, Value>) -> Result<(), RpcError> {
-    let permission = said.get("permission").filter(|one| !one.is_null());
-    if permission.is_none() && said.get("prefer").is_none_or(Value::is_null) {
+    let (prefer, permission) = (said.get("prefer"), said.get("permission"));
+    if prefer.is_none() && permission.is_none() {
         return Err(RpcError::bad_request("chat.set takes prefer or permission"));
     }
-    prefers(said)?;
+    if prefers(said)?.is_none() && prefer.is_some() {
+        return Err(RpcError::bad_request("prefer is native or flow"));
+    }
     permission.map_or(Ok(()), |one| {
         preset(one).map(drop).map_err(RpcError::bad_request)
     })

@@ -215,7 +215,6 @@ async fn commands(ask: Ask) -> RpcResult {
 
 async fn set(ask: Ask) -> RpcResult {
     let mut said = ask.but(&["workspace", "slot", "idem"]);
-    said.retain(|_, one| !one.is_null());
     chat::set_refused(&said)?;
     said.insert("do".into(), json!("set"));
     chatted(&ask, &*held(&ask)?, Value::Object(said)).await?;
