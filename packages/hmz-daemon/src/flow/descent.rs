@@ -163,10 +163,9 @@ mod asked {
 
     fn of(pid: Pid, one: &sysinfo::Process) -> Option<Process> {
         let state = match one.status() {
-            ProcessStatus::Zombie => return None,
+            ProcessStatus::Zombie | ProcessStatus::Dead => return None,
             ProcessStatus::Stop | ProcessStatus::Tracing => State::Stopped,
-            // The second is how one is named on a Mac whose thread waits so: it has not ended.
-            ProcessStatus::UninterruptibleDiskSleep | ProcessStatus::Dead => State::Waits,
+            ProcessStatus::UninterruptibleDiskSleep => State::Waits,
             _ => State::Goes,
         };
         let pid = i32::try_from(pid.as_u32()).ok()?;
