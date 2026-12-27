@@ -68,6 +68,9 @@ PLACES = {
     "config": "config",
 }
 
+#: The file in the project once there is which a stand-in told to `crash` does.
+DIES = "dies"
+
 #: A flow that asks its agent something, and is backed up as it goes.
 BACKED = {"flow": "./asked:works", "agents": {"worker": chat.AGENT}}
 
@@ -116,8 +119,11 @@ def chats(on: Side, client: Session, n: int) -> None:
     copied = client.call("chat.fork", chat=name)["chat"]
     ends_chat(client, chat.had(on, client, "four", resume=copied))
     client.call("chat.get", chat=copied)
+    dies = on.project / DIES
+    dies.unlink(missing_ok=True)
     crashes = begun(client, on, "crash")
     client.call("epic.attach", **crashes)
+    dies.touch()
     client.until(chat.ended)
     # And one that is let go of in the middle of a turn.
     at = begun(client, on, "hold")
@@ -129,9 +135,11 @@ def chats(on: Side, client: Session, n: int) -> None:
     client.until(lambda one: one["type"] == "gone")
 
 
-def record(on: Side, client: Session, sub: str) -> Path:
-    """The directory of the epic a subscription is told of."""
-    name = client.until(lambda one: one["type"] == "run" and one["epic"], sub)["epic"]
+def record(on: Side, client: Session, sub: str, run: int) -> Path:
+    """The directory of a run's epic: until it has one, it is told of with the one before."""
+    name = client.until(
+        lambda one: one["type"] == "run" and one["run"] == run and one["epic"], sub
+    )["epic"]
     return next((on.data / "hmz/epics").glob(f"*/{name}"))
 
 
@@ -157,13 +165,14 @@ def epics(on: Side, client: Session, n: int) -> None:
             client.call(f"epic.{does}", sub=sub)
         client.until(chat.ended)
     good = {**good, "flow": "./works:carries"}
-    client.call("epic.start", sub=sub, task="one", **good)
-    kept = record(on, client, sub) / "resume.jsonl"
+    run = client.call("epic.start", sub=sub, task="one", **good)["run"]
+    kept = record(on, client, sub, run) / "resume.jsonl"
     until(lambda: kept.exists() and '"t":"set"' in kept.read_text(), "what it saves")
     client.call("epic.stop", sub=sub)
     client.until(chat.ended)
-    client.call("epic.start", sub=sub, task="two", resume=kept.parent.name, **good)
-    client.until(lambda one: one["type"] == "run" and one["epic"])
+    again = {**good, "resume": kept.parent.name}
+    run = client.call("epic.start", sub=sub, task="two", **again)["run"]
+    record(on, client, sub, run)
     (on.project / "go").touch()
     client.until(chat.ended)
     client.call("runs.list", workspace=where)
@@ -191,15 +200,15 @@ def backed(on: Side, client: Session, n: int) -> None:
     """One whose agent takes a turn, backed up as it goes, again by hand, and brought back."""
     where = str(on.project)
     sub = epic.attached(client, where, slot=f"exec:{n:04x}c")
-    client.call(
+    run = client.call(
         "epic.start",
         sub=sub,
         task="hi",
         backup=["own"],
         budget={"duration": 60},
         **BACKED,
-    )
-    at = record(on, client, sub)
+    )["run"]
+    at = record(on, client, sub, run)
     client.until(chat.ended)
     backups.went(at, 1)
     client.call("epic.quit", sub=sub)
@@ -597,7 +606,17 @@ def lays(on: Side) -> None:
     )
     talks = chat.talker()
     assert said in talks
-    on.program("claude", talks.replace(said, said + title, 1))
+    talks = talks.replace(said, said + title, 1)
+    # It dies at a file of its own: `go` is for the epics that go on beside it.
+    dies = 'if said == "crash":\n        goes()\n'
+    assert dies in talks, "the stand-in dies some other way"
+    waits = (
+        'if said == "crash":\n'
+        "        import time\n\n"
+        f'        while not pathlib.Path("{DIES}").exists():\n'
+        "            time.sleep(0.02)\n"
+    )
+    on.program("claude", talks.replace(dies, waits, 1))
     epic.flows(on)
     asked = on.project / "asked"
     asked.mkdir()
