@@ -295,8 +295,11 @@ fn is_kept_apart(node: &mut Node, places: &[PathBuf]) {
     let mut relayed = Vec::new();
     let mut fences = fences(&node.root);
     if let [_linked] = places {
-        // One that names the machine directory as it is, where the node has it by a link.
-        fences.push(json!({"rules": [["/", "read"], [machine, "read"]], "online": true}));
+        // Ones that name the machine directory and what is in it as they are, where the node has
+        // it by a link.
+        for named in [machine.clone(), machine.join("tmp")] {
+            fences.push(json!({"rules": [["/", "read"], [named, "read"]], "online": true}));
+        }
     }
     for (at, fence) in fences.iter().enumerate() {
         for (of, cwd) in [Path::new("/"), &machine].into_iter().enumerate() {

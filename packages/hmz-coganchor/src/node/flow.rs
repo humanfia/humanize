@@ -813,8 +813,16 @@ fn compile_flow_fence(
         .map_err(|why| refuse(409, format!("invalid flow fence: {why}")))?
     };
     // The worker's environment, by which the helper finds what else to keep it out of, need not
-    // name this one.
+    // name this one. Nor is anything in it granted but the worker's own: a grant opens what is
+    // kept out above it, and one of a directory the worker is started in comes with a write
+    // around it.
     if !compiled.open() {
+        let granted = |one: &String| {
+            let one = PathBuf::from(crate::fence::seatbelt::realpath(one));
+            !one.starts_with(machine) || one.starts_with(flow_dir)
+        };
+        compiled.read.retain(granted);
+        compiled.write.retain(granted);
         compiled.deny.push(machine.to_string_lossy().into_owned());
     }
     serde_json::to_string(&compiled)
