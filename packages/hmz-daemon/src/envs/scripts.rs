@@ -14,8 +14,7 @@ git="$git -c splitIndex.sharedIndexExpire=never -c submodule.recurse=false"
     };
 }
 
-/// To the top of the git worktree the script is run in, refusing where it is run in none. Where it
-/// was run is `$under` that, empty or with a slash after it.
+/// To the top of the git worktree the script is run in, refusing where it is run in none.
 macro_rules! to_top {
     () => {
         concat!(
@@ -28,7 +27,6 @@ nl='
 top=$($git rev-parse --show-toplevel && echo x) || exit 3
 top=${top%x}; top=${top%"$nl"}
 [ -n "$top" ] || { echo "$PWD is not in a git worktree" >&2; exit 3; }
-under=$($git rev-parse --show-prefix)
 cd -- "$top"
 "#,
             include_str!("partial.sh"),
@@ -183,9 +181,9 @@ rm -rf -- "$gone"
 /// so that a split index finds what it shares, and with its time, by which git knows a file that
 /// changed as the index was written. The commits are Humanize's, whoever the repository
 /// says commits, and never signed. A file git was told not to look at, or that is there though a
-/// sparse checkout leaves it out, is recorded as any other is. The `.hmz/` at the top and that of the workspace are left
-/// out: any other is files as others are. What the index names and a partial clone left out is named
-/// all the same, as the clone itself names it.
+/// sparse checkout leaves it out, is recorded as any other is. Of a `.hmz`, in whichever directory, no
+/// more is recorded than the index has. What the index names and a partial clone left out is named all
+/// the same, as the clone itself names it.
 pub const SNAPSHOT: &str = concat!(
     to_top!(),
     include_str!("looking.sh"),
@@ -207,17 +205,13 @@ on=${head:+-p $head}
 if is_partial; then unheld=--missing-ok; else unheld=; fi
 staged=$(GIT_INDEX_FILE=$held $git write-tree $unheld)
 kept=$($git commit-tree --no-gpg-sign $on -m "hmz: the index at snapshot $1" "$staged")
-# As patterns from their first byte on: git refuses to leave out by its name what it ignores.
-own=$(printf '%s' "$under" | LC_ALL=C sed 's/[][*?\\]/\\&/g; 1s/^[^\\]/\\&/')[.]hmz
+# As a pattern from its first byte on: git refuses to leave out by its name what it ignores. And in
+# whichever case, where names are the same in each.
 out=exclude,glob
-# In whichever case, where names are the same in each. Git folds no letter of a pattern that has a
-# backslash before it.
-if [ "$($git config --bool core.ignorecase)" = true ]; then
-  out=$out,icase own=$(printf '%s' "$own" | LC_ALL=C tr ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz)
-fi
+[ "$($git config --bool core.ignorecase)" != true ] || out=$out,icase
 looks "$held" "$held"
 GIT_INDEX_FILE=$held $sees -c advice.addEmbeddedRepo=false add -A -- . \
-  ":($out)[.]hmz" ":($out)[.]hmz/**" ":($out)$own" ":($out)$own/**"
+  ":($out)**/[.]hmz" ":($out)**/[.]hmz/**"
 tree=$(GIT_INDEX_FILE=$held $git write-tree $unheld)
 snap=$($git commit-tree --no-gpg-sign $on -p "$kept" -m "hmz: snapshot $1" "$tree")
 $git update-ref -m "hmz: snapshot $1" "$ref" "$snap"
@@ -235,8 +229,8 @@ printf '%s\n' "$ref"
 /// a detached `HEAD` cannot be and is refused before anything is done; and the index put back. A
 /// merge, cherry-pick or revert under way is forgotten.
 ///
-/// What git ignores as this is called, the `.hmz/` at the top and that of the workspace are neither
-/// written nor removed, be it that the commit has a file there: the index then says that it differs.
+/// What git ignores as this is called, and every `.hmz`, in whichever directory, are neither written
+/// nor removed, be it that the commit has a file there: the index then says that it differs.
 ///
 /// Where `$2` is empty nothing is fetched, and nothing at all done where a partial clone left out
 /// what would be written.

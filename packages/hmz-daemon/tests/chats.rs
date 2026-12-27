@@ -1909,6 +1909,65 @@ fn req_daemon_034_a_chat_rewinds_nothing_ignored_nor_its_flows() {
     assert!(!work.join("sub/new").exists() && !work.join(".gitignore").exists());
 }
 
+/// REQ-DAEMON-065: rewound in one workspace of a repository to a snapshot taken there before the flows
+/// of another were written, those are as they were, one that git tracks too.
+#[test]
+fn req_daemon_065_a_chat_rewinds_no_flow_of_another_workspace() {
+    let home = Home::new();
+    let file = committed(&home);
+    let work = file.with_file_name("");
+    let puts = |name: &str, said: &str| {
+        let at = work.join(name);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, said).unwrap();
+    };
+    for name in ["a/x", "b/x", "b/.hmz/flows/told/f"] {
+        puts(name, "then");
+    }
+    // A commit whose parents are what was checked out, and one of the index.
+    let says = |args: &[&str]| git(&work, args);
+    let head = says(&["rev-parse", "HEAD"]);
+    says(&["add", "-A"]);
+    let tree = says(&["write-tree"]);
+    let staged = says(&["commit-tree", "-p", &head, "-m", "index", &tree]);
+    let kept = says(&[
+        "commit-tree",
+        "-p",
+        &head,
+        "-p",
+        &staged,
+        "-m",
+        "kept",
+        &tree,
+    ]);
+    let to = "refs/hmz/snapshots/kept";
+    says(&["update-ref", to, &kept]);
+    for name in ["a/x", "a/new", "b/x", "b/new"] {
+        puts(name, "now");
+    }
+    let flows = [
+        "b/.hmz/flows/told/f",
+        "b/.hmz/flows/new/f",
+        "b/.hmz/flows/new/g",
+    ];
+    for name in flows {
+        puts(name, "mine");
+    }
+
+    let env = format!("local{}", work.join("a").display());
+    let (_chat, said) = rewinds_to(&home, json!({ "env": env }), to);
+    assert_eq!(said["result"], json!({}), "{said}");
+    let reads = |name: &str| std::fs::read_to_string(work.join(name)).ok();
+    for name in flows {
+        assert_eq!(reads(name).as_deref(), Some("mine"), "{name}");
+    }
+    for name in ["a/x", "b/x"] {
+        assert_eq!(reads(name).as_deref(), Some("then"), "{name}");
+    }
+    assert_eq!((reads("a/new"), reads("b/new")), (None, None));
+    assert_eq!(says(&["write-tree"]), tree);
+}
+
 /// REQ-DAEMON-060: what a partial clone left out is not fetched for a rewind a client asks for, which
 /// is refused by the names of the files, and nothing is changed.
 #[test]
