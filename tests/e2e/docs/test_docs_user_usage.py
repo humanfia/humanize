@@ -293,7 +293,7 @@ def test_the_spending_of_an_epic_going_with_a_model_nobody_prices(
     name = _going(world, "rlar", {"actor": _OPUS, "reviewer": AGENT})
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         table = page.locator("[data-hmz=spending]")
         expect(table).to_contain_text("Haiku", timeout=90_000)
         expect(table).to_contain_text("Opus", timeout=90_000)
