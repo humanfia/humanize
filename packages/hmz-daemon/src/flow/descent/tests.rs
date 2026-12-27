@@ -99,10 +99,8 @@ if sys.argv[1] == 'leaves':
 time.sleep(60)";
 
 /// A program that is ended with what it started, also where a test fails.
-#[cfg(target_os = "linux")]
 struct Ending(Child);
 
-#[cfg(target_os = "linux")]
 impl Drop for Ending {
     fn drop(&mut self) {
         super::kills(self.0.id().cast_signed(), None);
@@ -192,5 +190,48 @@ fn one_that_is_not_waited_for_yet_holds_nothing_up() {
             super::Descent::new(&on, own, one.id().cast_signed(), None).ends();
             one.wait().unwrap();
         }
+    }
+}
+
+/// REQ-DAEMON-050: a Mac says that a process is stopped while it is still starting another. It is
+/// taken to be only once no other comes of it.
+#[cfg(target_vendor = "apple")]
+#[test]
+fn one_starts_no_other_once_it_is_stopped_on_a_mac() {
+    // None of them stays for long, whatever becomes of this test.
+    const STARTS: &str = "import os, time
+for n in range(100):
+    if not os.fork():
+        break
+time.sleep(10)";
+    for round in 0..12 {
+        let mut one = Command::new("python3");
+        one.args(["-c", STARTS]).stdin(Stdio::null());
+        let one = Ending(one.spawn().unwrap());
+        let pid = one.0.id().cast_signed();
+        let started = || {
+            let mut all = [0_i32; 512];
+            let size = size_of_val(&all).try_into().unwrap();
+            // SAFETY: a system call that fills no more than that size of what is lent to it here.
+            unsafe { libc::proc_listchildpids(pid, all.as_mut_ptr().cast(), size) };
+            all.iter().filter(|one| **one > 0).count()
+        };
+        let began = std::time::Instant::now();
+        let waits_until = |what: &str, is: &dyn Fn() -> bool| {
+            while !is() {
+                assert!(began.elapsed().as_secs() < 30, "{round}: {what}");
+                std::thread::yield_now();
+            }
+        };
+        waits_until("it starts some", &|| started() > 0);
+        // Somewhere else in starting one each time.
+        std::thread::sleep(std::time::Duration::from_micros(round * 997 % 5000));
+        assert!(super::tells(pid, libc::SIGSTOP));
+        waits_until("it is stopped", &|| {
+            super::asked::of_all(pid) == State::Stopped
+        });
+        let there = started();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert_eq!(started(), there, "{round}: it went on to start another");
     }
 }

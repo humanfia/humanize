@@ -221,7 +221,7 @@ mod asked {
     /// Threads that cannot be asked about count for nothing, and one that never comes to rest is
     /// waited for no longer than `STOPPING`, as one is that waits for good on Linux.
     #[cfg(target_vendor = "apple")]
-    fn of_all(pid: i32) -> State {
+    pub fn of_all(pid: i32) -> State {
         // The threads of a process, each by a number that is asked for with the next.
         const THREADS: i32 = 6;
         let asks = |what: i32, which: u64, into: *mut libc::c_void, size: usize| {
