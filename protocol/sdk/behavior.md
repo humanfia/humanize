@@ -134,7 +134,7 @@ WHEN it writes `settings.toml`, the SDK SHALL hold an exclusive lock on `.settin
 - **Category:** `security`
 - **Verification:** `contract`
 
-The `hmz.sdk` client SHALL restrict all filesystem, network, environment, subprocess, and observability interactions to resources declared in `protocol/sdk/effects.yaml`.
+The `hmz.sdk` client SHALL restrict all filesystem, network, environment, subprocess, and observability interactions to resources declared in `protocol/sdk/effects.yaml`, the programs that its own shell scripts start included, on whichever machine a script runs.
 
 ### Invariant: INV-SDK-002 Machines and runtimes alias parity
 - **Category:** `idempotency`
