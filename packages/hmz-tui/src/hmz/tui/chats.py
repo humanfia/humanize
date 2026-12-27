@@ -397,7 +397,7 @@ class Archived(_Listed):
         self._redrawn("" if found else t("No archived chats."))
         if found:
             # The list was empty as the sheet opened, so the focus went to a button under it.
-            self.query_one("#choices", OptionList).focus()
+            self.set_focus(self.query_one("#choices", OptionList))
 
     @on(OptionList.OptionSelected)
     def _took(self, event: OptionList.OptionSelected) -> None:

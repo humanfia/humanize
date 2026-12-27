@@ -446,11 +446,11 @@ class Sheet[T](ModalScreen[T | None]):
         listing = self.query_one("#choices", OptionList)
         if isinstance(focus, Input):
             if by > 0:
-                listing.focus()
+                self.set_focus(listing)
             return
         if isinstance(focus, Button):
             if by < 0 and listing.display:
-                listing.focus()
+                self.set_focus(listing)
             return
         if self._editing:
             self._keeps_writing()
@@ -466,7 +466,7 @@ class Sheet[T](ModalScreen[T | None]):
         """
         focus = self.focused
         if isinstance(focus, Input):
-            self.query_one("#choices", OptionList).focus()
+            self.set_focus(self.query_one("#choices", OptionList))
             return
         if isinstance(focus, Button):
             focus.press()
@@ -488,7 +488,7 @@ class Sheet[T](ModalScreen[T | None]):
         if isinstance(focus, Button):
             shown = self._buttons()
             if focus in shown:
-                shown[(shown.index(focus) + by) % len(shown)].focus()
+                self.set_focus(shown[(shown.index(focus) + by) % len(shown)])
             return
         if by < 0:
             if not self._on_written():
@@ -537,14 +537,10 @@ class Sheet[T](ModalScreen[T | None]):
         list was read for may come once the sheet is closed, and there is nothing left to
         put the focus on.
 
-        Which of them is settled as the interface takes this up, in turn with the keys: a busy
-        one does so late, and by then what was read may have filled a list empty until then.
+        At once, as every focus a sheet moves: `focus()` has the interface move it in turn
+        with the keys, so on a busy one after a key pressed since, or after a list read since
+        was looked at for where the focus is.
         """
-        if self._up():
-            self._interface().call_later(self._takes_focus)
-
-    def _takes_focus(self) -> None:
-        """Puts the focus where the list, as it is now, has it: see :meth:`_settles_focus`."""
         if not self._up():
             return
         listing = self.query_one("#choices", OptionList)
@@ -976,7 +972,7 @@ class Sheet[T](ModalScreen[T | None]):
         seek = self.query_one("#seek", Input)
         self._searching = True
         seek.display = True
-        seek.focus()
+        self.set_focus(seek)
 
     @on(Input.Changed, "#seek")
     def _seeks(self, event: Input.Changed) -> None:
@@ -2002,7 +1998,7 @@ class Popup(Picks):
         shown = self._buttons()
         at = next((at for at, one in enumerate(shown) if one is self.focused), None)
         if shown:
-            shown[(at + by if at is not None else 0) % len(shown)].focus()
+            self.set_focus(shown[(at + by if at is not None else 0) % len(shown)])
 
     def on_click(self, event: events.Click) -> None:
         """Takes a click off the box as answering nothing, as esc is.

@@ -1626,7 +1626,7 @@ class Discovering(Form[Found]):
         self._fill()
         if any(self._on(str(one.get("name"))) for one in found):
             # On the button that imports them, now that there is something to import.
-            self.query_one(f"#{_act(_ACT_DONE)}", Button).focus()
+            self.set_focus(self.query_one(f"#{_act(_ACT_DONE)}", Button))
 
     def action_done(self) -> None:
         """Answers with the ones switched on, once there are any and none is by hand."""

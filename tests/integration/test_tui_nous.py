@@ -6,6 +6,7 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from textual import events
 from textual.widgets import OptionList
 
 from hmz.sdk import Hmz
@@ -133,6 +134,25 @@ async def test_enter_opens_a_nous_read_before_the_interface_took_up_the_focus(
         await opens(pilot, "graph")
         await on(pilot, GraphForm)
         assert rows(app) == ["start", "node:n1", "add"]
+
+
+async def test_enter_right_after_up_opens_the_row_it_went_back_to(
+    workspace: Path,
+) -> None:
+    """And does not press the button up left, where both keys come before either is done."""
+    virtual_and_one_naming_it()
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await into_nous(pilot)
+        await onto(pilot, "smart")
+        app.screen.set_focus(app.screen.query_one("#act-add"))
+        await pilot.pause()
+
+        for key in ("up", "enter"):
+            app.post_message(events.Key(key, None))
+
+        await on(pilot, NousForm)
+        assert "choose" not in rows(app)
 
 
 async def test_a_concrete_nous_is_added_with_tries_and_a_then_chain(
