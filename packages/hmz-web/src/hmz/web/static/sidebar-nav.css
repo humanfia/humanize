@@ -111,6 +111,14 @@
   }
 }
 
+@media (max-width: 860px) and (pointer: coarse) {
+  .side-nav a,
+  .side-account {
+    height: auto;
+    min-height: var(--control-h-lg);
+  }
+}
+
 /* Once the list under them is scrolled, a hairline across their foot marks where its rows pass
    under: it is drawn by how far the list is scrolled, and is not there while the list is at its
    top. It follows the scroll and moves by nothing of its own, so it is kept where motion is

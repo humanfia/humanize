@@ -13,7 +13,7 @@ import { pieces, t } from './i18n.js'
 import { dismiss, windowStrip } from './layers.js'
 import { mountSidebar } from './sidebar.js'
 import { readHarnesses } from './pickers.js'
-import { bar, kept, settlePanel, toggleSidebar } from './shell.js'
+import { bar, bindDrawer, kept, settlePanel, toggleSidebar } from './shell.js'
 import { paint } from './themes.js'
 import { watchViewport } from './viewport.js'
 import './ui.js'
@@ -463,6 +463,7 @@ document.addEventListener('keydown', (event) => {
 })
 
 document.querySelector('.scrim').addEventListener('click', () => toggleSidebar(false))
+bindDrawer()
 // Beside the drawer the sidebar is on a narrow window, the scrim is over the bar the app's window is moved by.
 if (windowStrip()) document.querySelector('.scrim').after(windowStrip())
 if (kept('hmz-sidebar', '') === 'folded') document.querySelector('.app').classList.add('side-folded')

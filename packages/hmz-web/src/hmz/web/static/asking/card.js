@@ -28,6 +28,11 @@ function typing(target) {
   return Boolean(input) && !['button', 'checkbox', 'radio', 'submit', 'reset'].includes(input.type)
 }
 
+/** Keeps focus while the soft keyboard is open so hiding .composer via :focus-within never jumps a button mid-tap. */
+function keepAskFocus(event) {
+  if (document.documentElement.dataset.keyboard === 'open') event.preventDefault()
+}
+
 /**
  * One question's card.
  *
@@ -181,7 +186,7 @@ function schemaAnswer(where, one, schema, settle) {
       }, 400)
     },
   })
-  const button = h('button', { type: 'submit', class: 'btn primary ask-send', 'data-hmz': 'ask-send' })
+  const button = h('button', { type: 'submit', class: 'btn primary ask-send', 'data-hmz': 'ask-send', onmousedown: keepAskFocus })
   const said = h('div', { class: 'ask-said' })
   const node = h(
     'form',
@@ -244,7 +249,7 @@ function textAnswer(where, one, settle) {
   }
   const said = h('div', { class: 'ask-said' })
   const buttons = options.map((option, at) => {
-    const button = h('button', { type: 'button', class: 'btn small ask-option', 'data-hmz': 'ask-option' }, at < 9 ? h('kbd', { class: 'ask-key', 'aria-hidden': 'true' }, String(at + 1)) : null, h('span', {}, option))
+    const button = h('button', { type: 'button', class: 'btn small ask-option', 'data-hmz': 'ask-option', onmousedown: keepAskFocus }, at < 9 ? h('kbd', { class: 'ask-key', 'aria-hidden': 'true' }, String(at + 1)) : null, h('span', {}, option))
     button.addEventListener('click', async () => {
       if (button.disabled) return
       fill(said)
@@ -264,13 +269,21 @@ function textAnswer(where, one, settle) {
     return button
   })
   const draft = readDraft(draftOf(where, one))
-  const typed = h('input', { type: 'text', placeholder: options.length ? t('Or say something else') : t('Your answer'), 'aria-label': t('Answer'), 'data-hmz': 'ask-text', value: typeof draft === 'string' ? draft : '' })
+  const typed = h('input', {
+    type: 'text',
+    placeholder: options.length ? t('Or say something else') : t('Your answer'),
+    'aria-label': t('Answer'),
+    autocomplete: 'off',
+    autocorrect: 'off',
+    'data-hmz': 'ask-text',
+    value: typeof draft === 'string' ? draft : '',
+  })
   let timer = 0
   typed.addEventListener('input', () => {
     clearTimeout(timer)
     timer = setTimeout(() => keepDraft(draftOf(where, one), typed.value || undefined), 400)
   })
-  const send = h('button', { class: 'btn small primary', type: 'submit' }, t('Answer'))
+  const send = h('button', { class: 'btn small primary', type: 'submit', onmousedown: keepAskFocus }, t('Answer'))
   const form = h('form', { class: 'row ask-line' }, typed, send)
   form.addEventListener('submit', async (event) => {
     event.preventDefault()

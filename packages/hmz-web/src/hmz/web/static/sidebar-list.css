@@ -323,6 +323,29 @@
   }
 }
 
+/* On phones, stacked rows inside the modal drawer give fingers more vertical room. */
+@media (max-width: 860px) and (pointer: coarse) {
+  .side-folder,
+  .side-folder .side-toggle,
+  :is(.side-chat, .side-place) > a,
+  .side-more,
+  .side-agent,
+  .side-session {
+    height: auto;
+    min-height: var(--control-h-lg);
+  }
+
+  .side-run > .icon-btn.side-menu {
+    top: 50%;
+    transform: translateY(-50%);
+  }
+
+  .side-flow .side-line:first-child {
+    height: auto;
+    min-height: var(--control-h-lg);
+  }
+}
+
 /* A session a harness had of its own, after the chats: said quietly, as it is only read, with
    its harness at the row's end. */
 .side-harness > a {

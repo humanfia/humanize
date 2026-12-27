@@ -6,7 +6,7 @@ import { afterEach, test } from 'node:test'
 // for is kept, to be said as the browser would say it.
 const heard = { document: {}, window: {} }
 const told = []
-globalThis.document = { activeElement: null, addEventListener: (type, fn) => (heard.document[type] = fn) }
+globalThis.document = { activeElement: null, addEventListener: (type, fn) => (heard.document[type] = fn), querySelector: () => null }
 globalThis.window = { dispatchEvent: (event) => told.push(event.detail), innerWidth: 1000, innerHeight: 800 }
 globalThis.addEventListener = (type, fn) => (heard.window[type] = fn)
 globalThis.removeEventListener = () => {}
@@ -671,4 +671,26 @@ test('one is put clear of another box as of what opened it: under both, or over 
   const box = el('box', null, { left: 100, top: 690, width: 600, height: 46 })
   place(pop, opener({ left: 108, top: 700, width: 28, height: 28 }, { '.composer-box': box }), { up: true })
   assert.deepEqual(pop.at(), [108, 508])
+})
+
+test('an upward popup below the top bar stays clear of it even on a short viewport', () => {
+  const prevHeight = globalThis.window.innerHeight
+  const prevQuery = globalThis.document.querySelector
+  try {
+    globalThis.window.innerHeight = 175
+    globalThis.document.querySelector = (selector) => (selector === '[data-hmz=bar]' ? el('bar', null, { left: 0, top: 0, width: 667, height: 44 }) : null)
+    const pop = popup(180, 120)
+    place(pop, opener({ left: 20, top: 108, width: 28, height: 28 }), { up: true })
+    // topEdge = 44 + 4 = 48; room.above = 108 - 6 - 48 = 54 (< FLOOR, clamped cleanly to 54).
+    assert.equal(pop.style['--room'], '54px')
+    assert.equal(pop.at()[1], 48)
+    // Normal popup without a top bar keeps FLOOR (80px) when upward room is tight.
+    globalThis.document.querySelector = () => null
+    globalThis.window.innerHeight = 140
+    place(pop, opener({ left: 20, top: 60, width: 28, height: 28 }), { up: true })
+    assert.equal(pop.style['--room'], '80px')
+  } finally {
+    globalThis.window.innerHeight = prevHeight
+    globalThis.document.querySelector = prevQuery
+  }
 })

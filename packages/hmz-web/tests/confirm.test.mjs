@@ -100,6 +100,7 @@ globalThis.document = {
   activeElement: null,
   createElement: (tag) => new Element(tag),
   createTextNode: (said) => new Text(said),
+  querySelector: () => null,
   addEventListener: (type, fn) => (heard[type] = fn),
 }
 globalThis.window = { dispatchEvent: () => {}, innerWidth: 1000, innerHeight: 800 }

@@ -5,14 +5,15 @@
 
 import { h, icon, iconButton } from './dom.js'
 import { t } from './i18n.js'
-import { EDGE, FLOOR, GAP, closed, dismiss, follow, opened } from './layers.js'
+import { EDGE, FLOOR, GAP, chain, closed, dismiss, follow, opened } from './layers.js'
+import { dismissDrag } from './swipe.js'
 import { visibleBox } from './viewport.js'
 
 // Where a popup is put is the chain's own (layers.js), offered here with the menus placed by it.
 export { EDGE, FLOOR, GAP, follow, place } from './layers.js'
 
 const app = () => document.querySelector('.app')
-const narrow = matchMedia('(max-width: 860px)')
+export const narrow = matchMedia('(max-width: 860px)')
 /** Which system Humanize Desktop's window is on, `macos` or `windows`, as theme.js found before the page was drawn; or none. */
 export const shell = document.documentElement.dataset.shell
 /** Whether the page is Humanize Desktop's window. */
@@ -56,6 +57,7 @@ export function toggleSidebar(open) {
     drawer(now)
     // The drawer is over the page, which no key reaches while it is: the focus goes into it as
     // it opens, and back to what opens it as it closes.
+    if (now) side.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' })
     if (covered) return
     if (now) side.querySelector('.side-fold')?.focus()
     else if (within || loose) root.querySelector('.bar-side')?.focus()
@@ -69,6 +71,19 @@ export function toggleSidebar(open) {
   // The button pressed is gone with what it did: the one that undoes it has the focus.
   if (now && pressed) side.querySelector('.side-fold')?.focus()
   else if (!now && (within || loose)) root.querySelector('.bar-side')?.focus()
+}
+
+/** Binds touch swipe-left-to-close on the narrow-screen sidebar drawer and its scrim at startup. */
+export function bindDrawer() {
+  const root = app()
+  const side = document.getElementById('sidebar')
+  const scrim = document.querySelector('.scrim')
+  const active = () => narrow.matches && root.classList.contains('side-open')
+  const allow = () => chain().length === 0
+  const onClose = () => toggleSidebar(false)
+  dismissDrag(side, { axis: 'x', dir: -1, active, allow, onClose })
+  // Scrim sits beside the drawer: swiping left on it moves and closes the same drawer surface.
+  dismissDrag(side, { axis: 'x', dir: -1, listen: scrim, active, allow, onClose })
 }
 
 /** Opens or closes the drawer the sidebar is on a narrow screen: the page under it is out of reach while it is open. */
@@ -391,8 +406,9 @@ export function settlePanel() {
  */
 export function sidePanel(label, { key = 'hmz-panel', open: first = true, hmz = 'inspector', kind = '', told = () => {} } = {}) {
   const body = h('div', { class: 'panel-body' })
+  const handle = kind === 'aichan' ? null : h('div', { class: 'sheet-handle', 'aria-hidden': 'true', 'data-hmz': 'sheet-handle' })
   const shut = iconButton('close', t('Close panel'), { class: 'panel-close' })
-  const node = h('aside', { class: ['inspector', kind], 'aria-label': label, 'data-hmz': hmz }, shut, body)
+  const node = h('aside', { class: ['inspector', kind], 'aria-label': label, 'data-hmz': hmz }, shut, handle, body)
   const toggle = iconButton('panel', t('Toggle panel'), { class: 'panel-toggle' })
   const show = (open) => {
     // Shut, it slides away still drawn: nothing in it is reached meanwhile.
@@ -407,6 +423,15 @@ export function sidePanel(label, { key = 'hmz-panel', open: first = true, hmz = 
     if (!narrow.matches) keep(key, open === first ? null : open ? 'open' : 'shut')
     if (open) roomFor(pane)
   }
+  dismissDrag(node, {
+    axis: kind === 'aichan' ? 'x' : 'y',
+    dir: 1,
+    active: () => narrow.matches && !node.hidden,
+    allow: () => chain().length === 0,
+    handle: kind === 'aichan' ? '.aichan-head' : '.sheet-handle, .pane-title, .panel-close',
+    scroller: kind === 'aichan' ? '' : '.panel-pane',
+    onClose: () => set(false),
+  })
   // Open as it was last left, where the view has the room: another open beside it is looked
   // at once both are in the page.
   const read = () => {

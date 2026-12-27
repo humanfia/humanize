@@ -168,7 +168,7 @@ export function nameOf(path) {
  *   directories; `rows` are the menu's choices, and `bind` gives a `hosted` one the button that
  *   opens them, where its menu opens, and what is told the folder chosen whenever it is read.
  */
-export function workspacePicker(chosen, changed, { none = false, plain = false, hosted = false, went = () => {} } = {}) {
+export function workspacePicker(chosen, changed, { none = false, plain = false, hosted = false, went = () => {}, onList = () => {} } = {}) {
   if (hosted) plain = true
   const said = h('b', {}, '…')
   let button = hosted ? null : h('button', { class: 'flow-picker', type: 'button', 'data-hmz': 'workspace-picker', 'data-tip': chosen }, icon('folder'), said, icon('down'))
@@ -296,6 +296,7 @@ export function workspacePicker(chosen, changed, { none = false, plain = false, 
       known = Promise.resolve(answer)
       asked = Date.now()
       list = answer.workspaces
+      onList(list)
       // Whoever lists the folders -- the sidebar, another picker -- lists this one too.
       refresh('workspaces.list')
       shut()
@@ -318,6 +319,7 @@ export function workspacePicker(chosen, changed, { none = false, plain = false, 
     unwatch = poll('workspaces.list', given(here), 10000, (answer) => {
       if (!answer) return
       list = answer.workspaces
+      onList(list)
       // What `workspaces` answers is no older than this: whoever is told the folder went, or
       // came back, and reads them again reads what said so, not what was read before it.
       known = Promise.resolve(answer)
@@ -329,6 +331,7 @@ export function workspacePicker(chosen, changed, { none = false, plain = false, 
     node,
     set,
     value: () => path,
+    listed: () => list,
     gone: () => lost,
     rows,
     bind,

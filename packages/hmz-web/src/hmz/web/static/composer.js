@@ -14,8 +14,9 @@ import { added, addsOf } from './desk.js'
 import { fill, h, icon, iconButton, problem } from './dom.js'
 import { grown } from './grown.js'
 import { t } from './i18n.js'
-import { yields } from './layers.js'
+import { EDGE, yields } from './layers.js'
 import { choice, menu } from './shell.js'
+import { visibleBox } from './viewport.js'
 
 /**
  * @param {object} made
@@ -34,7 +35,7 @@ import { choice, menu } from './shell.js'
  *   the box, never in it.
  */
 export function composer({ placeholder, label, submit, tools = [], value = '', empty = false, busy = t('Sending…'), complete = null, desk = null }) {
-  const text = h('textarea', { rows: '1', placeholder, 'aria-label': label, 'data-hmz': 'composer-text' }, value)
+  const text = h('textarea', { rows: '1', placeholder, 'aria-label': label, autocomplete: 'off', autocorrect: 'off', 'data-hmz': 'composer-text' }, value)
   const send = h('button', { class: 'send', type: 'submit', 'aria-label': t('Send'), title: t('Send') }, icon('send'))
   const said = h('div', { class: 'composer-said', 'aria-live': 'polite' })
   const tray = h('div', { class: desk ? 'under-right' : 'composer-tools' }, desk ? [tools, desk.right || []] : tools)
@@ -208,6 +209,7 @@ function completer(text, complete) {
     else {
       done?.()
       done = null
+      list.style.maxHeight = ''
       return fill(list)
     }
     let at = 0
@@ -224,8 +226,9 @@ function completer(text, complete) {
               role: 'option',
               'aria-selected': String(index === active),
               'data-hmz': 'completion',
-              // Pressed, not clicked: the box keeps its focus, and so its caret.
-              onmousedown: (event) => {
+              // Keep focus and caret in textarea across mouse and touch without double-inserting on async refreshes.
+              onmousedown: (event) => event.preventDefault(),
+              onclick: (event) => {
                 event.preventDefault()
                 take(index)
               },
@@ -238,6 +241,12 @@ function completer(text, complete) {
         }),
       ]),
     )
+    // Clamps on draw against the top bar; CSS resizes .app to --vv-height when the keyboard opens.
+    const composerRect = list.parentElement.getBoundingClientRect()
+    const vp = visibleBox()
+    const barRect = document.querySelector('[data-hmz=bar]')?.getBoundingClientRect()
+    const topEdge = Math.max(vp.top + EDGE, barRect && barRect.height > 0 ? barRect.bottom + EDGE : 0)
+    list.style.maxHeight = `${Math.max(0, Math.min(260, Math.floor(composerRect.top - topEdge - EDGE)))}px`
     list.querySelector('.active')?.scrollIntoView({ block: 'nearest' })
   }
 

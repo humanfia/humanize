@@ -17,6 +17,7 @@ function box() {
     complete: (text) => ({ from: 0, to: text.length, groups: [{ label: 'Files', items: [{ insert: '@notes.md', name: 'notes.md', about: '', tag: 'file', hint: '', refused: false }] }] }),
   })
   body.append(made.node)
+  made.node.box = { left: 0, top: 200, width: 390, height: 60 }
   return { ...made, list: made.node.querySelector('[data-hmz=completions]') }
 }
 
@@ -151,5 +152,25 @@ test('what there is to offer read again leaves picked what was picked, and the f
   await made.anew()
   await late
   assert.equal(made.picked(), '/commit')
+  made.node.remove()
+})
+
+test('clicking a completion inserts it once and keeps focus in the textarea', async () => {
+  const made = box()
+  made.node.box = { left: 0, top: 200, width: 390, height: 60 }
+  made.text.focus()
+  await typed(made, '@')
+  const item = made.node.querySelector('[data-hmz=completion]')
+  let blurred = false
+  const down = Object.assign(new Event('mousedown', { cancelable: true }), {
+    preventDefault() {
+      blurred = true
+    },
+  })
+  item.dispatchEvent(down)
+  assert.equal(blurred, true)
+  item.click()
+  assert.equal(made.text.value, '@notes.md')
+  assert.equal(document.activeElement, made.text)
   made.node.remove()
 })

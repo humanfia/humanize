@@ -177,11 +177,13 @@ In narrow windows, such as on a phone, the layout adapts to fit the screen witho
 
 ![On a phone-sized window, Show sidebar opens the sidebar as a drawer over the page, which is dimmed behind it](/shots/user-web-narrow.svg)
 
-Click **Show sidebar** in the top bar to open the sidebar as an overlay drawer. Select an item, tap the dimmed backdrop, or press <kbd>esc</kbd> to close it. Side panels cover the view, only one overlay stays open at a time, and dialogs fill the window in both portrait and short landscape screens.
+Click **Show sidebar** in the top bar to open the sidebar as an overlay drawer. Select an item, swipe left on the drawer or backdrop, tap the dimmed backdrop, or press <kbd>esc</kbd> to close it. Opening the drawer scrolls the current chat or epic into view. Side panels cover the view as sheets with a swipe-down handle on touch phones, Ai-chan's drawer swipes right to close without blocking conversation row actions, and every Ai-chan row also shows a **More options** button on touch devices. Only one overlay stays open at a time, and dialogs fill the window in both portrait and short landscape screens.
 
-On phones and tablets, the page keeps bars, drawers, panels, dialogs, and the message box clear of display notches and home indicators. When an on-screen keyboard opens, the message box, Send button, menus, panels, and dialogs move above it so what you are typing stays visible.
+On touch phones, **New epic** shows a collapsible summary bar above the message box to switch folders, choose a flow, run **Open folder…**, **Open Flows**, or **Copy here**, and open **Flow setup**. Inline confirmations such as **Stop** and **Cancel** wrap inside the top bar, and **Settings → Notifications** groups its toggles onto one screen without horizontal scrolling.
 
-Touch devices expand the tap area around small controls without enlarging the layout, hide tooltips, and always show the age on chat rows.
+On phones and tablets, the page keeps bars, drawers, panels, dialogs, and the message box clear of display notches and home indicators. When an on-screen keyboard opens, the message box, Send button, completions, menus, panels, and dialogs move above it so what you are typing stays visible.
+
+Touch devices expand the tap area around small controls without enlarging tablet or desktop layouts, hide tooltips, and always show the age on chat rows.
 
 ## What the browser remembers
 
