@@ -269,6 +269,49 @@ def test_two_first_turns_at_once_leave_the_environment_as_it_was(
     assert "LITELLM_MODE" not in os.environ
 
 
+@pytest.mark.parametrize("fails", [False, True])
+def test_litellm_puts_no_env_file_above_it_into_the_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fails: bool
+) -> None:
+    """REQ-HRNDRV-030 (An address in a file).
+
+    A litellm that loads one as it is imported unless it is told not to, as the real one does,
+    and one that then fails to import: what told it is gone after both.
+    """
+    monkeypatch.setenv(LOCAL_MAP, "True")
+    monkeypatch.setenv(LOCAL_HEADERS, "True")
+    monkeypatch.delenv("LITELLM_MODE", raising=False)
+    # Put there and taken away again, so that what comes of either here is undone after.
+    monkeypatch.setitem(sys.modules, "litellm", None)
+    monkeypatch.delitem(sys.modules, "litellm")
+    monkeypatch.setenv("HMZ_TEST_OF_A_FILE", "")
+    monkeypatch.delenv("HMZ_TEST_OF_A_FILE")
+    (tmp_path / ".env").write_text("HMZ_TEST_OF_A_FILE=said\n")
+    package = tmp_path / "site" / "litellm"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text(
+        "import os\n"
+        "import pathlib\n"
+        "import dotenv\n"
+        "if os.getenv('LITELLM_MODE', 'DEV') == 'DEV':\n"
+        "    dotenv.load_dotenv(pathlib.Path(__file__).parents[2] / '.env')\n"
+        + ("raise ImportError('broken')\n" if fails else "")
+        + "def completion(**_):\n"
+        "    return iter([{'choices': [{'delta': {'content': 'hi'}}]}])\n"
+    )
+    monkeypatch.setattr(sys, "path", [str(tmp_path / "site"), *sys.path])
+    session = _agent(tmp_path).new(tmp_path)
+
+    if fails:
+        with pytest.raises(Failed, match="broken"):
+            session("one")
+    else:
+        assert session("one") == "hi"
+
+    assert "HMZ_TEST_OF_A_FILE" not in os.environ
+    assert "LITELLM_MODE" not in os.environ
+
+
 def _finding(account: Provider) -> Callable[[str, str], Provider]:
     """`hmz.coganchor.providers.find`, for a machine holding that one account."""
 
