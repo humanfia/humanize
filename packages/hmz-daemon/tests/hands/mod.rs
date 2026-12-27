@@ -113,9 +113,11 @@ impl Lane {
         Hand::new(name, dice, self.env.sock(), self.slot(slot))
     }
 
-    /// Waits until each of the hands is told what one who comes now is: how all stands.
+    /// Waits until each of the hands is told what one who comes now is: how all stands. That one is
+    /// told so before all that was ever said, which may take it longer than anybody waits here, and
+    /// things go on meanwhile: that they differ once says nothing, so the wait begins there.
     fn agrees(&self, hands: &mut [Hand], slot: &str) {
-        let until = Instant::now() + PATIENCE;
+        let mut until = None;
         loop {
             for one in hands.iter_mut() {
                 one.hears(Duration::ZERO);
@@ -147,10 +149,12 @@ impl Lane {
                 return;
             }
             let differs = differs.join("\n");
+            let now = Instant::now();
             assert!(
-                Instant::now() < until,
+                until.is_none_or(|until| now < until),
                 "they were told otherwise:\n{differs}"
             );
+            until.get_or_insert(now + PATIENCE);
         }
     }
 }

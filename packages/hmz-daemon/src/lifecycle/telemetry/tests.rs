@@ -27,6 +27,8 @@ impl On {
     async fn new() -> Self {
         let (server, clock) = (Server::new("200 OK", "", "{}").await, clock());
         let reports = Arc::new(Reports::new(&server.url, clock.clone()));
+        // However long that takes here, it is no part of what sending a report may.
+        assert!(reports.sender.ready().await.is_some());
         Self {
             server,
             clock,
@@ -171,6 +173,44 @@ async fn a_crash_is_sent_once_for_its_kind_and_place() {
         .collect();
     said.sort_unstable();
     assert_eq!(said, ["four", "one", "three"]);
+}
+
+/// What reports are sent with reads every certificate the system trusts, which may take seconds: it
+/// is made once, before there is a report to send, and holds up nothing else of this process.
+#[tokio::test]
+async fn what_reports_are_sent_with_is_made_once_and_holds_nothing_up() {
+    let server = Server::new("200 OK", "", "{}").await;
+    let (goes, go) = std::sync::mpsc::channel();
+    let go = Mutex::new(go);
+    let (asked, held_up) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let (counts, waits) = (asked.clone(), held_up.clone());
+    let makes = move || {
+        counts.fetch_add(1, Ordering::SeqCst);
+        // Told to go on by the runtime this is on, which cannot where this holds it up.
+        if lock(&go).recv_timeout(Duration::from_secs(10)).is_err() {
+            waits.fetch_add(1, Ordering::SeqCst);
+        }
+        client()
+    };
+    let reports = Reports::with(&server.url, clock(), Arc::new(makes));
+    let ahead = tokio::time::timeout(Duration::from_secs(5), async {
+        while asked.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    });
+    let ahead = ahead.await;
+    for why in ["one", "two", "three"] {
+        reports.crash(&Crash::from(&Failure::new("InternalError", why)), &[]);
+    }
+    settles().await;
+    for _ in 0..3 {
+        goes.send(()).unwrap();
+    }
+    reports.flushed(Duration::from_secs(40)).await;
+    assert_eq!(server.heard().len(), 3);
+    assert_eq!(held_up.load(Ordering::SeqCst), 0, "it held the runtime up");
+    assert_eq!(asked.load(Ordering::SeqCst), 1, "it is made for each");
+    assert!(ahead.is_ok(), "it is made only as there is a report");
 }
 
 /// One endpoint that is not there, or refuses, holds nothing up.
@@ -406,6 +446,11 @@ fn a_process() {
     let held = Arc::new(Mutex::new("released"));
     carried(runtime, async {
         let is_on = starts(&places, given["url"].as_str().unwrap());
+        // A panic has two seconds for its report, and a busy machine may take them all to make
+        // what it is sent with. That is made as reporting starts, long before most panics.
+        if let Some(reports) = REPORTS.get() {
+            assert!(reports.sender.ready().await.is_some());
+        }
         about("fine", || Some(json!("fine")));
         match given["does"].as_str().unwrap() {
             "describes" => {

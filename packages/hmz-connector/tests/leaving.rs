@@ -482,27 +482,75 @@ async fn a_client_that_leaves_waits_no_longer_than_it_must() {
 /// The same of a client that closes both ends at once, whatever the daemon still says to it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn what_a_client_says_last_arrives_though_it_reads_no_more() {
+    /// How long a connector hears a client that leaves, however much it still says.
+    const HEARD: Duration = Duration::from_secs(3);
     let mut listener = Listener::begun();
-    let (mut client, said) = dialed(&listener);
-    let mut stdin = client.stdin.take().unwrap();
-    drop(said);
-    for at in 0..2000 {
-        writeln!(stdin, "{at:0100}").unwrap();
+    let mut all: String = (0..2000).map(|at| format!("{at:0100}\n")).collect();
+    all.push_str("the last\n");
+    let until = Instant::now() + Duration::from_secs(60);
+    for sessions in 1.. {
+        let (mut client, said) = dialed(&listener);
+        let mut stdin = client.stdin.take().unwrap();
+        let since = Instant::now();
+        drop(said);
+        let told = stdin.write_all(all.as_bytes());
+        drop(stdin);
+        let ended = tokio::task::spawn_blocking(move || client.wait());
+        assert_eq!(ended.await.unwrap().unwrap().code(), Some(0));
+        let after = since.elapsed();
+        assert!(comes(Duration::from_secs(3), || listener.over() == sessions).await);
+        let heard = listener
+            .heard
+            .lock()
+            .unwrap()
+            .iter()
+            .flatten()
+            .last()
+            .cloned();
+        if told.is_ok() && heard.as_deref() == Some("the last") {
+            break;
+        }
+        // A machine with much else to do may need longer than that to carry it all.
+        let is_late = after >= HEARD && Instant::now() < until;
+        assert!(is_late, "cut short after {after:?}: {told:?}, {heard:?}");
     }
-    writeln!(stdin, "the last").unwrap();
-    drop(stdin);
-    let ended = tokio::task::spawn_blocking(move || client.wait());
-    assert_eq!(ended.await.unwrap().unwrap().code(), Some(0));
-    assert!(comes(Duration::from_secs(3), || listener.over() == 1).await);
-    let heard = listener
-        .heard
-        .lock()
-        .unwrap()
-        .iter()
-        .flatten()
-        .last()
-        .cloned();
-    assert_eq!(heard.as_deref(), Some("the last"));
+    listener.child.kill().unwrap();
+}
+
+/// Nor is one taken to be silent whose connector was itself held up, as on a machine with much else
+/// to do: what it said meanwhile is there to be read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_a_client_says_while_its_connector_is_held_up_arrives() {
+    let mut listener = Listener::begun();
+    for sessions in 1..=8 {
+        let (mut client, said) = dialed(&listener);
+        let pid = Pid::from_raw(client.id().cast_signed());
+        let mut stdin = client.stdin.take().unwrap();
+        drop(said);
+        // What the daemon says back is what finds out that nobody reads it.
+        writeln!(stdin, "a word").unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        kill(pid, Signal::SIGSTOP).unwrap();
+        for at in 0..100 {
+            writeln!(stdin, "{at}").unwrap();
+        }
+        writeln!(stdin, "the last of {sessions}").unwrap();
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        kill(pid, Signal::SIGCONT).unwrap();
+        let ended = tokio::task::spawn_blocking(move || client.wait());
+        assert_eq!(ended.await.unwrap().unwrap().code(), Some(0));
+        drop(stdin);
+        assert!(comes(Duration::from_secs(3), || listener.over() == sessions).await);
+        let heard = listener
+            .heard
+            .lock()
+            .unwrap()
+            .iter()
+            .flatten()
+            .last()
+            .cloned();
+        assert_eq!(heard, Some(format!("the last of {sessions}")));
+    }
     listener.child.kill().unwrap();
 }
 

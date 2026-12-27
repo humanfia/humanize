@@ -19,6 +19,7 @@ use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use tokio::runtime::{Handle, Runtime};
+use tokio::sync::OnceCell;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
@@ -115,9 +116,33 @@ pub fn carried<T>(runtime: Runtime, does: impl Future<Output = T>) -> T {
 
 type About = Arc<dyn Fn() -> Option<Value> + Send + Sync>;
 
+/// Makes what reports are sent with.
+type Makes = Arc<dyn Fn() -> reqwest::Result<reqwest::Client> + Send + Sync>;
+
+/// What reports are sent with, made once for them all: that reads every certificate the system
+/// trusts, which may take longer than a process that a panic ends waits for its report.
+#[derive(Clone)]
+struct Sender {
+    made: Arc<OnceCell<reqwest::Client>>,
+    makes: Makes,
+}
+
+impl Sender {
+    /// Waits for it to be made, on a thread that may be held up. Made anew where that failed.
+    async fn ready(&self) -> Option<&reqwest::Client> {
+        let makes = || async {
+            let makes = self.makes.clone();
+            let made = tokio::task::spawn_blocking(move || makes()).await;
+            made.ok().and_then(Result::ok).ok_or(())
+        };
+        self.made.get_or_try_init(makes).await.ok()
+    }
+}
+
 /// What reports, and what it has reported.
 struct Reports {
     endpoint: String,
+    sender: Sender,
     clock: Arc<dyn Clock>,
     runtime: Handle,
     about: Mutex<Vec<(String, About)>>,
@@ -127,10 +152,22 @@ struct Reports {
 
 impl Reports {
     fn new(endpoint: &str, clock: Arc<dyn Clock>) -> Self {
+        Self::with(endpoint, clock, Arc::new(client))
+    }
+
+    fn with(endpoint: &str, clock: Arc<dyn Clock>, makes: Makes) -> Self {
+        let (runtime, made) = (Handle::current(), Arc::default());
+        let sender = Sender { made, makes };
+        // Ahead of any report: the one of a panic that ends this process has no time for it.
+        let readied = sender.clone();
+        runtime.spawn(async move {
+            readied.ready().await;
+        });
         Self {
             endpoint: endpoint.to_owned(),
+            sender,
             clock,
-            runtime: Handle::current(),
+            runtime,
             about: Mutex::default(),
             crashed: Mutex::default(),
             sending: Mutex::default(),
@@ -187,11 +224,13 @@ impl Reports {
             about.retain(|one| one.0 != name);
             about.push((name.to_owned(), Arc::new(move || Some(said.clone()))));
         }
-        let endpoint = self.endpoint.clone();
+        let (endpoint, sender) = (self.endpoint.clone(), self.sender.clone());
         let sent = self.runtime.spawn(async move {
             let envelope = envelope(&event, &described(about).await);
             // One that cannot be sent is one nobody reads, and nothing to stop for.
-            let _ = posted(&endpoint, envelope).await;
+            if let Some(client) = sender.ready().await {
+                let _ = posted(client, &endpoint, envelope).await;
+            }
         });
         let mut sending = lock(&self.sending);
         sending.retain(|one| !one.is_finished());
@@ -267,19 +306,31 @@ fn envelope(event: &Value, about: &[(String, String)]) -> Vec<u8> {
     envelope
 }
 
-async fn posted(endpoint: &str, envelope: Vec<u8>) -> reqwest::Result<()> {
-    let client = concat!("hmz-daemon/", env!("CARGO_PKG_VERSION"));
-    let auth = format!("Sentry sentry_key={KEY}, sentry_version=7, sentry_client={client}");
+/// The name reports are sent under.
+const SENDER: &str = concat!("hmz-daemon/", env!("CARGO_PKG_VERSION"));
+
+fn client() -> reqwest::Result<reqwest::Client> {
     // A test's own server speaks no TLS.
     let plain = cfg!(test);
     reqwest::Client::builder()
         .https_only(!plain)
         .no_proxy()
+        // A report is rare: a connection kept since the last one may be long dead.
+        .pool_max_idle_per_host(0)
         .timeout(SENDING)
-        .build()?
+        .build()
+}
+
+async fn posted(
+    client: &reqwest::Client,
+    endpoint: &str,
+    envelope: Vec<u8>,
+) -> reqwest::Result<()> {
+    let auth = format!("Sentry sentry_key={KEY}, sentry_version=7, sentry_client={SENDER}");
+    client
         .post(endpoint)
         .header("Content-Type", "application/x-sentry-envelope")
-        .header("User-Agent", client)
+        .header("User-Agent", SENDER)
         .header("X-Sentry-Auth", auth)
         .body(envelope)
         .send()
