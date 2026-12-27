@@ -709,6 +709,16 @@ impl Drop for Group {
     }
 }
 
+/// A find that says nothing of a directory it cannot read but that it failed, as a Mac's does.
+const SILENT: &str = r#"
+at=
+for one do
+  shift
+  case $at$one in -* | "(") at=x; set -- "$@" "(" -type d ! -readable ")" -o ;; esac
+  set -- "$@" "$one"
+done
+exec '$0' "$@""#;
+
 /// An awk that takes no comparison printed as it stands, as a Mac's does not: only in parentheses.
 const OF_A_MAC: &str = "\
 for one do

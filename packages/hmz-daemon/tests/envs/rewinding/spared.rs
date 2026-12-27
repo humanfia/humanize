@@ -267,6 +267,66 @@ async fn req_daemon_034_an_ignored_directory_that_is_closed_is_in_the_way() {
     }
 }
 
+/// Nor where the machine's find has no word of it.
+#[tokio::test]
+async fn req_daemon_034_a_closed_directory_is_in_the_way_whatever_find_says() {
+    for there in ["data", "data/x", "data/in/closed", "data/in/closed/x"] {
+        for closed in ["data", "data/in/closed", "data/in/.closed"] {
+            let afar = Afar::new().await;
+            let tree = &afar.tree;
+            tree.puts("a", "one\n");
+            tree.puts(there, "one\n");
+            tree.commits();
+            tree.git(&["rm", "-qr", "data"]);
+            tree.puts("a", "two\n");
+            tree.puts(".gitignore", "data\n");
+            tree.commits();
+            tree.puts(&format!("{closed}/mine"), "mine\n");
+            let at = tree.at.join(closed);
+            fs::set_permissions(&at, fs::Permissions::from_mode(0o000)).unwrap();
+            // A Mac's own is one.
+            if !cfg!(target_os = "macos") {
+                afar.has("find", SILENT);
+            }
+            let said = afar.env.rewind("HEAD~1", false).await;
+            let _ = fs::set_permissions(&at, fs::Permissions::from_mode(0o755));
+            assert!(said.is_ok(), "{there}, {closed}: {said:?}");
+            let mine = tree.reads(&format!("{closed}/mine"));
+            assert_eq!(mine.as_deref(), Some("mine\n"), "{there}, {closed}");
+            assert_eq!(tree.reads("a").as_deref(), Some("one\n"));
+            assert!(tree.is_tidy());
+            afar.env.close().await;
+        }
+    }
+}
+
+/// A `.hmz` that is closed is known for one, and left.
+#[tokio::test]
+async fn a_closed_hmz_below_what_goes_is_left_whatever_find_says() {
+    for is_silent in [false, true] {
+        let afar = Afar::new().await;
+        let tree = &afar.tree;
+        tree.puts("a", "one\n");
+        tree.commits();
+        tree.puts("a", "two\n");
+        tree.puts("other/f", "mine\n");
+        tree.puts("other/in/.hmz/mine", "mine\n");
+        let at = tree.at.join("other/in/.hmz");
+        fs::set_permissions(&at, fs::Permissions::from_mode(0o000)).unwrap();
+        if is_silent && !cfg!(target_os = "macos") {
+            afar.has("find", SILENT);
+        }
+        let said = afar.env.rewind("HEAD", false).await;
+        let _ = fs::set_permissions(&at, fs::Permissions::from_mode(0o755));
+        assert!(said.is_ok(), "{is_silent}: {said:?}");
+        let mine = tree.reads("other/in/.hmz/mine");
+        assert_eq!(mine.as_deref(), Some("mine\n"), "{is_silent}");
+        assert!(!tree.is_there("other/f") && tree.is_tidy(), "{is_silent}");
+        assert_eq!(tree.reads("a").as_deref(), Some("one\n"));
+        afar.env.close().await;
+    }
+}
+
 /// What a killed rewind wrote where such a submodule was is no more anybody's than elsewhere.
 #[tokio::test]
 async fn req_daemon_034_what_a_killed_rewind_wrote_where_a_submodule_was_is_nobodys() {
@@ -1024,7 +1084,9 @@ async fn req_daemon_034_a_directory_that_cannot_go_is_refused_before_anything_is
         eprintln!("root may do anything");
         return;
     }
-    for (mode, whose) in [(0o000, None), (0o555, Some("echo 4242"))] {
+    let of_another = Some(("id", "echo 4242"));
+    let silent = (!cfg!(target_os = "macos")).then_some(("find", SILENT));
+    for (mode, has) in [(0o000, None), (0o000, silent), (0o555, of_another)] {
         let afar = Afar::new().await;
         let tree = &afar.tree;
         tree.puts("a", "one\n");
@@ -1033,8 +1095,8 @@ async fn req_daemon_034_a_directory_that_cannot_go_is_refused_before_anything_is
         tree.puts("other/deep/f", "mine\n");
         let deep = tree.at.join("other/deep");
         fs::set_permissions(&deep, fs::Permissions::from_mode(mode)).unwrap();
-        if let Some(whose) = whose {
-            afar.has("id", whose);
+        if let Some((program, script)) = has {
+            afar.has(program, script);
         }
         let said = afar.env.rewind("HEAD", false).await;
         fs::set_permissions(&deep, fs::Permissions::from_mode(0o755)).unwrap();
