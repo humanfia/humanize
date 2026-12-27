@@ -19,7 +19,7 @@ elif echo | grep -E -e "$1" >/dev/null; [ "$?" -lt 2 ]; then
   most=$3
   # A file is said as it was asked for, by a name find would read as an option were it a dash's.
   case $at in .) as= ;; *) as=$at at=./$at ;; esac
-  each -nE "$1" "$at" -type f
+  each -nE "$1" -H "$at" -type f
   echo 0 >&2
 else
   echo 2 >&2

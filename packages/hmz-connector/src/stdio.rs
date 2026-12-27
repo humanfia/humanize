@@ -239,6 +239,18 @@ impl Client {
         }
     }
 
+    /// Until SIGTERM, and then until something of it has stood on its way for a while: a daemon with
+    /// much to say hears nothing more before that is taken.
+    async fn stands_still(&self) {
+        let _ = self.told.readable().await;
+        loop {
+            tokio::time::sleep(SILENCE).await;
+            if self.silent.get().is_none() {
+                return;
+            }
+        }
+    }
+
     /// Waits for what closes its session, for as long as it leaves it.
     async fn waits(&self, closes: impl Future) {
         let left = self.left.get().unwrap_or_else(Instant::now);
@@ -306,7 +318,11 @@ where
                 stdout.write_all(&buf[..n]).await?;
                 stdout.flush().await
             };
-            if let Err(why) = passes.await {
+            let passed = tokio::select! {
+                passed = passes => passed,
+                () = client.stands_still() => Err(std::io::ErrorKind::TimedOut.into()),
+            };
+            if let Err(why) = passed {
                 // A client that reads no more may have something to say before it is gone.
                 let reads_on = async { while let Ok(1..) = sr.read(&mut buf).await {} };
                 tokio::select! {

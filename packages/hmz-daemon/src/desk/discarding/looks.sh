@@ -1,7 +1,7 @@
 # What a discard of the paths after `//` meets, each name ended by a NUL and each list by `//`, which
 # is said only of one git gave whole: of the names before `//`, those that are no directory; of the
 # files of the index, those where a directory is now, each after a `d`, and those git is told to
-# take for unchanged, each after an `h`; what is changed, as `git diff --name-status` says it; what
+# take for unchanged, each after an `h`; what is changed, as `git status --porcelain` says it; what
 # is ignored; and what is new. Nothing is changed here.
 #
 # Git removes a file it cannot put back, so whether a partial clone is without any is looked at
@@ -28,18 +28,39 @@ if is_partial; then
   }
 fi
 # A repository that is tracked as one is let be. No name of git's begins with a slash.
-{ g ls-files -v -s -z -- "$@" && printf '//\0'; } | xargs -0 sh -c '
-  cd "$0" || exit
-  tab=$(printf "\t")
+entries='
   for one do
     [ "$one" != // ] || { printf "//\0"; continue; }
     said=$one one=${one#*"$tab"}
     case $said in ("h "*) printf "h\0%s\0" "$one" ;; esac
     case $said in (?" 160000"*) continue ;; esac
     [ ! -d "./$one" ] || [ -L "./$one" ] || printf "d\0%s\0" "$one"
-  done' "$root" || exit
-# `git diff-files` would name what was only written anew as it was, too.
-g diff --no-ext-diff --no-color --no-renames --ignore-submodules=dirty -O/dev/null -z \
-  --name-status -- "$@" && printf '//\0' &&
+  done'
+if command -v xargs >/dev/null 2>&1; then
+  { g ls-files -v -s -z -- "$@" && printf '//\0'; } | xargs -0 sh -c 'cd "$0" && tab=$(printf "\t") || exit
+'"$entries" "$root" || exit
+else
+  # A shell reads slowly: just what git shows as gone or of another kind, where alone a directory
+  # may be in place of a file, and what it is told to take for unchanged, of which it shows nothing.
+  # The end of a line within a name is \001 on its way, which so can be in none itself.
+  [ -z "$(g ls-files -z -- "$@" | LC_ALL=C tr -dc '\001')" ] || {
+    echo 'there is no xargs here, without which a name with the byte 1 in it cannot be looked at' >&2
+    exit 6
+  }
+  mark=$(printf '\001') tab=$(printf '\t')
+  entry() { eval "$entries"; }
+  { changes "$@" && g ls-files -v -s -z -- "$@" && printf '//\0'; } |
+    LC_ALL=C tr '\n\000' '\001\n' |
+    LC_ALL=C sed -n "s/^.[DT] /H 100644 0 0$tab/p; /^h /p; /^\/\/\$/p" | (
+    cd "$root" || exit
+    while IFS= read -r name; do
+      case $name in (*"$mark"*)
+        name=$(printf '%s.' "$name" | LC_ALL=C tr '\001' '\n'); name=${name%.} ;;
+      esac
+      entry "$name"
+    done
+  ) || exit
+fi
+changes "$@" && printf '//\0' &&
   g ls-files -o -i --exclude-standard --directory -z -- "$@" && printf '//\0' &&
   g ls-files -o --exclude-standard -z -- "$@" && printf '//\0'
