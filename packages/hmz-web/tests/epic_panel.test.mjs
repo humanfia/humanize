@@ -41,6 +41,9 @@ api.providers.splice(0, api.providers.length, { opens: () => true, open: (route,
 
 ends()
 
+// The agents of the epic, in the middle, as a list.
+globalThis.localStorage = { getItem: (key) => (key === 'hmz-shape' ? 'list' : null), setItem() {}, removeItem() {} }
+
 const panel = () => main.querySelector('[data-hmz=inspector]')
 const section = (heading) => panel().querySelectorAll('.side-section').find((one) => one.querySelector('h3').textContent === heading)
 /** Long enough for the clock to have moved. */
@@ -77,6 +80,20 @@ test('of an epic going, only what its clock says is drawn anew', async (t) => {
     dispatchEvent(new Event('pointerup'))
     assert.ok(section('Figures') === figures, 'until its click is made')
     await until(() => section('Figures') !== figures)
+  })
+
+  await t.test('an agent of the list pressed on stands until its click', async () => {
+    const list = () => main.querySelector('[data-hmz=agent-list]')
+    const agent = () => list().children[0]
+    const was = agent()
+    assert.ok(was)
+    list().dispatchEvent(new Event('pointerdown'))
+    tell({ type: 'opened', seq: 3, run: 1, key: 'a/2', agent: 'a', role: 'worker' })
+    await second()
+    assert.ok(agent() === was)
+    dispatchEvent(new Event('pointerup'))
+    await until(() => agent() !== was)
+    assert.ok(list().textContent.includes('2'))
   })
 })
 
