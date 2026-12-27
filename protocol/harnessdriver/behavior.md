@@ -817,3 +817,9 @@ The harness driver SHALL answer every call exactly once, whatever order calls, c
 - **Verification:** `contract`
 
 The engine of Humanize's own harness drivers SHALL start through its own shell scripts, on whichever machine a script runs, only programs declared in `protocol/harnessdriver/effects.yaml`.
+
+### Invariant: INV-HRNDRV-006 Where compiled modules are left
+- **Category:** `security`
+- **Verification:** `contract`
+
+The driver host SHALL leave compiled Python modules only beside the modules of Humanize, of the standard library and of the packages of the Python it runs on, and none beside a driver from elsewhere, what such a driver depends on, or a flow.

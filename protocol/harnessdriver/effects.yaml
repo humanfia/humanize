@@ -23,7 +23,9 @@
 # kept, {rpc:skill} a skill a session is given. {harness:kept-paths} is what a harness's profile
 # names of its home as its sessions, {harness:state} each directory it keeps its state in, and
 # {uv:index} a package index uv's own configuration (uv.toml, UV_INDEX_URL) names.
-# {python:hmz} is each directory Humanize's own Python packages are imported from.
+# {python:hmz} is each directory Humanize's own Python packages are imported from, {python:site}
+# the one the packages of the Python this process runs on are installed in, and {python:stdlib}
+# the one of its standard library.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 # Standard input and output carry the protocol: an inbound interface, not observability.
 # {litellm:endpoint} the endpoint litellm goes to by itself: a provider's own, or the one a variable
@@ -128,6 +130,8 @@ filesystem:
     - ${XDG_CACHE_HOME}/hmz/harnessdrivers/**  # a driver's dependencies, by `uv`
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache
     - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module of Humanize's own, for the next process; never of a driver's from elsewhere
+    - "{python:site}/**/__pycache__/**"  # the same of what Humanize stands on, as Python leaves it, where this user may write there
+    - "{python:stdlib}/**/__pycache__/**"  # the same of the standard library
     - ${XDG_RUNTIME_DIR}/hmz/**  # the engine: virtual homes
     - ${TMPDIR}/hmz-{uid}/**
     - "{rpc:account}/**"  # the engine: a sign-in its CLI refreshed
@@ -150,6 +154,8 @@ filesystem:
     - ${XDG_CACHE_HOME}/hmz/harnessdrivers/**  # a driver's dependencies, by `uv`
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache
     - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module of Humanize's own, for the next process; never of a driver's from elsewhere
+    - "{python:site}/**/__pycache__/**"  # the same of what Humanize stands on, as Python leaves it, where this user may write there
+    - "{python:stdlib}/**/__pycache__/**"  # the same of the standard library
     - ${XDG_RUNTIME_DIR}/hmz/**  # the engine: virtual homes
     - ${TMPDIR}/hmz-{uid}/**
     - "{rpc:account}/**"  # the engine: a sign-in its CLI refreshed
