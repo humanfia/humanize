@@ -9,6 +9,7 @@ mod chatting;
 mod common;
 
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
@@ -620,6 +621,8 @@ fn req_daemon_001_her_program_calls_the_daemon_over_her_link() {
             Chat::follows(&home, of("workspace"), of("slot"))
         })
     });
+    // It is listed as held a moment before her link is listened on again.
+    eventually("her link again", || UnixStream::connect(&told).ok());
     // All that was said before is told again first.
     while !again.between().starts_with("2 usage: hmz-ai start") {}
     let said = again.answered("tool hmz-ai hmz-call --method workspaces.list");
