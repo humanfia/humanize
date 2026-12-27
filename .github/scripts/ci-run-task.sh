@@ -542,12 +542,6 @@ task_runtime_linux_landlock() {
   return "$status"
 }
 
-# What the Python suites run, in a runtime that `runtime/macos-rust` does not build it for.
-task_runtime_macos_programs() {
-  export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
-  cargo build --locked -p coganchor -p hmz-connector -p hmz-daemon
-}
-
 task_runtime_macos_rust() {
   export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
   cargo build --locked -p coganchor -p hmz-connector -p hmz-daemon
@@ -641,7 +635,6 @@ dispatch_task() {
     e2e/web-chromium | e2e/web-webkit | e2e/web-webkit-[1-9]-of-[1-9]) task_e2e_web "${task#e2e/web-}" ;;
     e2e/docs-[1-9]-of-[1-9]) task_e2e_docs "${task#e2e/docs-}" ;;
     runtime/linux-landlock) task_runtime_linux_landlock ;;
-    runtime/macos-programs) task_runtime_macos_programs ;;
     runtime/macos-rust) task_runtime_macos_rust ;;
     runtime/macos-desktop) task_runtime_macos_desktop ;;
     runtime/windows-desktop) task_runtime_windows_desktop ;;
