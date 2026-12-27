@@ -301,6 +301,8 @@ def test_a_scroll_of_the_list_closes_a_menu_opened_after_a_redraw(
             page.evaluate("() => window.dispatchEvent(new Event('hmz:list'))")
             menu = page.locator(".popover.context")
             expect(menu).to_be_visible()
+            # A scroll told of in the frame the menu opened in was before it, and closes nothing.
+            page.evaluate("() => new Promise((yes) => requestAnimationFrame(yes))")
             page.locator("[data-hmz=sidebar] .side-scroll").evaluate(
                 "(el) => el.dispatchEvent(new Event('scroll'))"
             )
@@ -628,6 +630,25 @@ def test_a_new_chat_is_started_in_a_worktree_of_a_repository(
         stop(page)
 
 
+def test_a_press_that_lasts_while_the_page_is_drawn_again_is_a_press(
+    project: Path, engine: str
+) -> None:
+    """A chat going is drawn again each second, its chip pressed on or not."""
+    assert project.is_dir()
+    with served() as site:
+        name = _chatted(site, "still here", stopped=False)
+        with opened(site, engine=engine, width=1280, height=800) as page:
+            go(page, f"/chats/{name}")
+            where = page.locator("[data-hmz=say] [data-hmz=environment]")
+            expect(where).to_have_text("This computer")
+            where.hover()
+            page.mouse.down()
+            page.wait_for_timeout(2500)
+            page.mouse.up()
+            expect(page.get_by_role("menu", name="Environment")).to_be_visible()
+            stop(page)
+
+
 @pytest.mark.parametrize("width", _WIDTHS)
 def test_a_chat_is_moved_to_another_environment_between_its_turns(
     project: Path, engine: str, width: int
@@ -708,7 +729,9 @@ def test_a_chat_is_moved_to_another_environment_between_its_turns(
                 time.sleep(0.1)
             assert landed.read_text() == "and here?\n"
 
-            # Back to the folder itself, from the menu.
+            # Back to the folder itself, from the menu, once the page has seen that turn end:
+            # the button says Send before it has seen it begin, too.
+            expect(page.get_by_text("did: and here?")).to_be_visible()
             expect(button).to_have_attribute("aria-label", "Send")
             where.click()
             expect(menu.locator("[data-env=local]")).to_have_attribute(

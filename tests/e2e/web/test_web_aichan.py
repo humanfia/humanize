@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from playwright.sync_api import expect
 
-from tests.e2e.web.doubles_browser import ENGINES, Wire, go, opened, settled
+from tests.e2e.web.doubles_browser import ENGINES, Wire, drawn, go, opened, settled
 from tests.support.doubles_core import install
 from tests.support.doubles_web import Browser, served
 
@@ -101,9 +101,7 @@ def _drawer(page: Page) -> Locator:
 
 def _box(of: Locator) -> FloatRect:
     """Where something is drawn."""
-    found = of.bounding_box()
-    assert found is not None
-    return found
+    return drawn(of)
 
 
 def _titles(drawer: Locator) -> list[str]:
@@ -708,7 +706,7 @@ def test_a_conversation_is_made_with_the_nous_picked_and_drawn_in_bubbles(
         assert said["x"] + said["width"] == pytest.approx(
             whole["x"] + whole["width"], abs=1
         )
-        face = _box(hers.locator(".g"))
+        face = settled(hers.locator(".g"))
         assert (face["width"], face["height"]) == (28, 28)
         assert face["x"] == pytest.approx(whole["x"], abs=1)
         assert answered["x"] > face["x"] + face["width"]
@@ -872,6 +870,7 @@ def test_in_the_macos_app_a_narrow_drawers_head_keeps_clear_of_the_lights(
     with served() as site, opened(site, engine=engine, user_agent=app) as page:
         go(page, "/new/chat")
         drawer = _drawer(page)
+        settled(drawer)
         head = _box(drawer.locator(".aichan-head"))
         assert _box(drawer.locator(".aichan-head h2"))["x"] - head["x"] == 16
         expect(drawer.locator(".aichan-head")).to_have_attribute(
@@ -938,7 +937,7 @@ def test_a_conversation_whose_host_went_is_opened_again_and_carried_on(
         say.fill("and again")
         say.press("Enter")
         expect(log.locator(".said.you .body").last).to_have_text(
-            re.compile("and again$")
+            re.compile(r"and again\s*$")
         )
         expect(log.locator(".said.text").last).to_contain_text("and again")
         expect(chat).to_have_attribute("data-state", "waiting")

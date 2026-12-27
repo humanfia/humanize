@@ -25,11 +25,14 @@ from tests.e2e.web.doubles_browser import (
     ENGINES,
     Wire,
     backed_up_elsewhere,
+    comes,
+    drawn,
     elsewhere,
     go,
     opened,
     settled,
     stop,
+    toasted,
 )
 from tests.support.doubles_core import AGENT, hmz_run, install, write_flow
 from tests.support.doubles_tui import MODEL, install_claude
@@ -37,6 +40,8 @@ from tests.support.doubles_web import served
 from tests.support.records import JOURNAL, chats, every, lines
 
 if TYPE_CHECKING:
+    import threading
+
     from playwright.sync_api import FloatRect, Locator, Page
 
 #: Every settings page, by the word its address ends in.
@@ -421,9 +426,7 @@ def test_a_model_no_cli_would_list_is_typed(tmp_path: Path, engine: str) -> None
 
 def _at(page: Page, selector: str) -> FloatRect:
     """Where an element is drawn, in CSS pixels."""
-    box = page.locator(selector).bounding_box()
-    assert box is not None, selector
-    return box
+    return drawn(page.locator(selector))
 
 
 #: A chat that waits on its person mid-turn, as `chat.list` lists it.
@@ -761,9 +764,12 @@ def test_a_new_chat_picks_its_model_from_the_chip_on_its_box(
         chip = page.locator("[data-role=assistant] [data-hmz=pick-model]")
         # It says the harness, the model and the effort by name, and is what `-a` spells.
         expect(chip).to_have_text("Claude Code Haiku 4.5 Default")
+        # The form is read, and draws its chips no more.
+        settled(chip)
         # Each of the three is told from the next by its colour.
-        inks = chip.locator(".nous-said > span").evaluate_all(
-            "all => all.map((one) => getComputedStyle(one).color)"
+        inks = chip.evaluate(
+            """(chip) => [...chip.querySelectorAll('.nous-said > span')]
+                .map((one) => getComputedStyle(one).color)"""
         )
         assert len(set(inks)) == 3
         expect(chip).to_have_attribute("data-agent", "claude/claude-haiku-4-5")
@@ -1132,6 +1138,11 @@ def test_a_chat_is_listed_renamed_stopped_and_carried_on_by_its_id(
         say.fill("and again")
         say.press("Enter")
         expect(thread).to_contain_text("did: and again")
+        # What it said is there before its turn is over, which its host knows: the button says
+        # Send before the page has heard of the turn, too.
+        host = {"workspace": stopped[0]["workspace"], "slot": stopped[0]["slot"]}
+        comes(page, lambda: _call(page, "hosts.status", host)["turn"] == "done")
+        expect(button).to_have_attribute("aria-label", "Send")
         # With no turn open, there is nothing to stop: the daemon's own sentence says so.
         refused = page.evaluate(
             """async ([workspace, slot]) => {
@@ -1153,6 +1164,8 @@ def test_a_chat_is_listed_renamed_stopped_and_carried_on_by_its_id(
         page.get_by_role("tab", name="Epics").click()
         expect(found).to_have_count(0)
         page.keyboard.press("Escape")
+        # Search closed, the address is the chat's again, which stops by its address.
+        expect(page).to_have_url(re.compile(f"#/chats/{re.escape(name)}$"))
 
         # At rest, what is said in it carries it on: the same chat, resumed by its id.
         stop(page)
@@ -1431,6 +1444,8 @@ def test_a_theme_is_made_of_the_one_in_use_written_out_and_read_back(
         expect(page.locator("[data-hmz=plane-page] .theme-thumb")).not_to_have_class(
             re.compile("none")
         )
+        # Drawn on the page once it is read, as beside its button, whichever is first.
+        _painted(page, "--page-image", "data:image/svg+xml")
         assert _paints(page, "--page-image").startswith('url("data:image/svg+xml')
 
         # Left, the page is drawn in the theme chosen again.
@@ -1662,21 +1677,21 @@ def test_what_an_earlier_version_kept_is_kept_as_themes_of_two_sides(
 
         # A file an earlier version wrote for one side is read as a theme of two.
         go(page, "/settings/themes")
-        page.locator("[data-hmz=theme-file]").set_input_files(
-            {
-                "name": "Solo.hmztheme",
-                "mimeType": "application/json",
-                "buffer": json.dumps(
-                    {
-                        "hmztheme": 1,
-                        "name": "Solo",
-                        "base": "dark",
-                        "colors": {"paper": "#0a0b0c", "nothing": "#fff"},
-                    }
-                ).encode(),
-            }
-        )
-        expect(page.locator(".toast")).to_have_text("Imported Solo")
+        with toasted(page, "Imported Solo"):
+            page.locator("[data-hmz=theme-file]").set_input_files(
+                {
+                    "name": "Solo.hmztheme",
+                    "mimeType": "application/json",
+                    "buffer": json.dumps(
+                        {
+                            "hmztheme": 1,
+                            "name": "Solo",
+                            "base": "dark",
+                            "colors": {"paper": "#0a0b0c", "nothing": "#fff"},
+                        }
+                    ).encode(),
+                }
+            )
         solo = custom.filter(has_text="Solo")
         expect(solo.locator(".theme-swatch")).to_have_count(2)
         solo.get_by_role("button", name="Use").click()
@@ -1688,10 +1703,10 @@ def test_what_an_earlier_version_kept_is_kept_as_themes_of_two_sides(
 def test_a_file_that_is_not_a_theme_is_refused(project: Path, engine: str) -> None:
     with served() as site, opened(site, engine=engine) as page:
         go(page, "/settings/themes")
-        page.locator("[data-hmz=theme-file]").set_input_files(
-            {"name": "x.hmztheme", "mimeType": "application/json", "buffer": b"{}"}
-        )
-        expect(page.locator(".toast")).to_have_text("This is not a theme file")
+        with toasted(page, "This is not a theme file"):
+            page.locator("[data-hmz=theme-file]").set_input_files(
+                {"name": "x.hmztheme", "mimeType": "application/json", "buffer": b"{}"}
+            )
         expect(page.locator("[data-hmz=custom] [data-hmz=theme]")).to_have_count(0)
 
 
@@ -1856,6 +1871,7 @@ def test_in_the_macos_app_the_top_row_is_drawn_around_the_traffic_lights(
         # The sidebar hidden, the bar is the top left: no higher, and what shows the sidebar
         # stands straight after them.
         page.locator(".side-fold").click()
+        settled(page.locator("[data-hmz=bar] .bar-side"))
         assert top(page, "[data-hmz=bar]") == 0
         assert foot(page, "[data-hmz=bar]") == row
         assert left(page, "[data-hmz=bar] .bar-side") >= lights
@@ -1864,6 +1880,7 @@ def test_in_the_macos_app_the_top_row_is_drawn_around_the_traffic_lights(
         page.evaluate(
             "document.documentElement.toggleAttribute('data-fullscreen', true)"
         )
+        settled(page.locator("[data-hmz=bar] .bar-side"))
         assert left(page, "[data-hmz=bar] .bar-side") < lights
         assert page.evaluate(under) != []
         page.evaluate(
@@ -1872,6 +1889,7 @@ def test_in_the_macos_app_the_top_row_is_drawn_around_the_traffic_lights(
 
         # A narrow window: the bar, the sidebar drawn over it, and a dialog that fills it.
         page.set_viewport_size({"width": 700, "height": 800})
+        settled(page.locator("[data-hmz=bar] .bar-side"))
         assert top(page, "[data-hmz=bar]") == 0
         assert left(page, "[data-hmz=bar] .bar-side") >= lights
         assert page.evaluate(under) == []
@@ -2324,8 +2342,8 @@ def test_an_ended_epic_is_exported_and_its_address_copied(
         writes = ["clipboard-write"] if engine == "chromium" else []
         page.context.grant_permissions(["clipboard-read", *writes])
         more.click()
-        page.get_by_role("menuitem", name="Copy link").click()
-        expect(page.locator(".toast")).to_have_text("Link copied")
+        with toasted(page, "Link copied"):
+            page.get_by_role("menuitem", name="Copy link").click()
         assert page.evaluate("navigator.clipboard.readText()") == page.url
 
 
@@ -2366,8 +2384,8 @@ def test_a_backup_target_is_added_picked_at_a_start_and_an_epic_uploaded_to_it(
         stop(page)
 
         page.locator("[data-hmz=bar] .bar-title").click(button="right")
-        page.get_by_role("menuitem", name="Upload").click()
-        expect(page.locator(".toast")).to_have_text("Uploading to t")
+        with toasted(page, "Uploading to t"):
+            page.get_by_role("menuitem", name="Upload").click()
         # How it went is said on Upload, in the menu after the epic's title, as it stands
         # when the menu is opened.
         said = ""
@@ -2440,7 +2458,8 @@ def test_the_panel_says_every_figure_in_words_and_within_its_edges(
         assert not re.search(
             r"\[object |\bundefined\b|\bNaN\b|\bnull\b", inspector.inner_text()
         )
-        # Its last column inside the panel, as drawn or once scrolled to.
+        # Its last column inside the panel, as drawn or once scrolled to, once it has slid open.
+        settled(inspector)
         outside = page.evaluate(
             """() => {
               const wrap = document.querySelector('[data-hmz=spending]').parentElement
@@ -2597,28 +2616,38 @@ def test_asides_each_ask_one_picked_at_their_start_and_say_while_they_answer(
         stop(page)
 
 
-@pytest.mark.usefixtures("talking")
 @pytest.mark.parametrize(
     ("link", "held", "read"),
     [
-        ("new", "flows.get", "[data-hmz=composer-text][placeholder^='What should']"),
-        ("new/chat", "settings.get", "[data-hmz=role][data-role=assistant]"),
+        # An epic's form reads a flow once one is picked, as a flow's own link picks it.
+        (
+            "[data-hmz=page] a[href*='/new?flow=']",
+            "flows.get",
+            "[data-hmz=composer-text][placeholder^='What should']",
+        ),
+        (
+            "a[data-nav='new/chat']:not(.brand)",
+            "settings.get",
+            "[data-hmz=role][data-role=assistant]",
+        ),
     ],
+    ids=["epic", "chat"],
 )
 def test_a_new_view_read_under_ai_chans_drawer_takes_no_focus_out_of_it(
     project: Path, engine: str, link: str, held: str, read: str
 ) -> None:
+    write_flow(data() / "flows", "talk", _TALK)
     wire = Wire()
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
-        go(page, "/flows")
+        go(page, "/flows?flow=@user/talk")
         page.locator("[data-hmz=aichan-toggle]").first.click()
         drawer = page.locator("[data-hmz=aichan]")
         drawer.locator("[data-hmz=aichan-new]").click()
         task = drawer.locator("[data-hmz=aichan-say] textarea")
         expect(task).to_be_focused()
-        # The view is asked for from the sidebar, and what it reads is slow to come.
+        # The view is asked for beside her drawer, and what it reads is slow to come.
         wire.holds(held)
-        page.locator(f"a[data-nav='{link}']:not(.brand)").click()
+        page.locator(link).first.click()
         wire.waits(page)
         # Meanwhile the person goes to tell Ai-chan something.
         task.click()
@@ -2637,6 +2666,32 @@ def test_a_new_view_read_under_ai_chans_drawer_takes_no_focus_out_of_it(
         task.click()
         page.keyboard.press("ControlOrMeta+Shift+O")
         expect(page.locator("[data-hmz=page] [data-hmz=composer-text]")).to_be_focused()
+
+
+def test_a_new_chat_asked_for_again_goes_on_saying_its_folder_in_its_address(
+    project: Path, engine: str
+) -> None:
+    """Nothing is drawn again, so what is drawn is what the address goes on naming."""
+    with served() as site, opened(site, engine=engine) as page:
+        folder = re.compile(
+            f"[?&]workspace={re.escape(urllib.parse.quote(str(site.here), safe=''))}"
+        )
+        go(page, "/new/chat")
+        expect(page).to_have_url(folder)
+        page.locator("[data-hmz=composer-text]").fill("half a line")
+        page.locator("a[data-nav='new/chat']:not(.brand)").click()
+        # Whoever reads the address of the page goes by the folder shown: a reload, and Ai-chan.
+        expect(page).to_have_url(folder)
+        expect(page.locator("[data-hmz=composer-text]")).to_have_value("half a line")
+        page.locator("[data-hmz=aichan-toggle]").first.click()
+        drawer = page.locator("[data-hmz=aichan]")
+        drawer.locator("[data-hmz=aichan-new]").click()
+        expect(drawer.locator("[data-hmz=permission] .chip-value")).to_have_text(
+            "Read only · Workspace"
+        )
+        page.reload()
+        expect(page.locator("[data-hmz=composer-text]")).to_be_visible()
+        expect(page).to_have_url(folder)
 
 
 def test_what_is_pressed_on_an_epic_says_it_is_busy_until_its_reply(
@@ -2684,8 +2739,8 @@ def test_what_is_pressed_on_an_epic_says_it_is_busy_until_its_reply(
         page.locator("[data-hmz=bar] [data-hmz=epic-menu]").click()
         page.get_by_role("menuitem", name="Upload").click()
         expect(page.locator("[data-hmz=working]")).to_have_count(1)
-        through()
-        expect(page.locator(".toast")).to_be_visible()
+        with toasted(page):
+            through()
         expect(page.locator("[data-hmz=working]")).to_have_count(0)
 
         # Stop, which stays stopping until the epic says it is.
@@ -2888,9 +2943,9 @@ def _held(page: Page) -> dict[str, dict[str, object]]:
     )
 
 
-@pytest.mark.usefixtures("talking", "folds_fast")
+@pytest.mark.usefixtures("talking")
 def test_a_chat_answered_unread_still_asks_once_folded_until_one_looks(
-    engine: str,
+    engine: str, folding: threading.Event
 ) -> None:
     with served() as site, opened(site, engine=engine) as page:
         _start_talk(page, "a flow beside")
@@ -2910,6 +2965,11 @@ def test_a_chat_answered_unread_still_asks_once_folded_until_one_looks(
             re.compile("running|waiting|asking")
         )
         page.evaluate("delete document.hasFocus")
+        row = page.locator("[data-hmz=epic]", has_text="remember teal")
+        state = row.locator("[data-hmz=chat-state]")
+        # The page has heard that it waits, as it has the minute before a daemon folds it.
+        expect(state).to_have_attribute("data-state", "asking")
+        folding.set()
         # Folded for good: what folds says it goes a moment yet, and held a moment before.
         folded, deadline = 0, time.monotonic() + 30
         while folded < 5:
@@ -2919,8 +2979,6 @@ def test_a_chat_answered_unread_still_asks_once_folded_until_one_looks(
             page.wait_for_timeout(500)
         # Opened afresh, so the list is read as it stands now.
         page.reload()
-        row = page.locator("[data-hmz=epic]", has_text="remember teal")
-        state = row.locator("[data-hmz=chat-state]")
         expect(state).to_have_attribute("data-state", "asking")
         # Marked by a dot, as a row unread is, which says so to whoever cannot see it.
         expect(state).to_have_text("")
@@ -3041,9 +3099,9 @@ def test_a_chat_no_host_holds_opens_its_terminal_changes_and_files_and_is_said_t
         assert urllib.parse.quote(now, safe="") in page.url
 
 
-@pytest.mark.usefixtures("talking", "folds_fast")
+@pytest.mark.usefixtures("talking")
 def test_chats_go_beside_each_other_and_a_flow_and_one_folded_is_carried_on(
-    project: Path, engine: str, tmp_path: Path
+    project: Path, engine: str, tmp_path: Path, folding: threading.Event
 ) -> None:
     # Nobody reading a chat between turns lets it go, and it folds, in a moment.
     with served() as site, opened(site, engine=engine) as page:
@@ -3055,8 +3113,7 @@ def test_chats_go_beside_each_other_and_a_flow_and_one_folded_is_carried_on(
         _start_talk(page, "a flow beside")
         _start_chat(page, "another chat")
         expect(thread).to_contain_text("did: another chat")
-        while sum(1 for one in _held(page).values() if one["held"]) != 3:
-            page.wait_for_timeout(200)
+        comes(page, lambda: sum(bool(one["held"]) for one in _held(page).values()) == 3)
         held = _held(page)
         assert len({one["slot"] for one in held.values()}) == 3
         rows = page.locator("[data-hmz=sidebar] [data-hmz=epic]")
@@ -3073,9 +3130,9 @@ def test_chats_go_beside_each_other_and_a_flow_and_one_folded_is_carried_on(
         expect(thread).not_to_contain_text("another chat")
 
         # Looked away from, between turns, it folds: done, and held no more.
+        folding.set()
         page.locator("[data-hmz=epic]", has_text="a flow beside").click()
-        while _held(page)["remember teal"]["held"]:
-            page.wait_for_timeout(200)
+        comes(page, lambda: not _held(page)["remember teal"]["held"])
         name = _held(page)["remember teal"]["name"]
 
         # Said something, it is carried on, the same chat, what was said before above.
@@ -3090,8 +3147,7 @@ def test_chats_go_beside_each_other_and_a_flow_and_one_folded_is_carried_on(
         held = _held(page)
         assert len(held) == 3
         assert held["remember teal"]["name"] == name
-        while not _held(page)["remember teal"]["held"]:
-            page.wait_for_timeout(200)
+        comes(page, lambda: _held(page)["remember teal"]["held"])
         stop(page)
 
 

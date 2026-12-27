@@ -11,7 +11,7 @@ Two standalone workflows run the repository's checks, sharing one atomic task ex
 | Workflow | Runs on | Topology & scope |
 | --- | --- | --- |
 | `pr-check.yml` | pull request `opened`, `synchronize`, `reopened`, `edited` | 3 stages on `ubuntu-latest` alone: `dispatch` (Conventional Commit PR title check + path filters) → every matched check 1-to-1 (`static`, `docs`, matched `hmz-*`, matched `integration/*`), in `run` or, after `debug-bins` has warmed the musl debug-bin cache, in `run-built` → **`merge-ready`** (the one check that gates a merge) |
-| `full-check.yml` | every night on `main`; on every push to `release/*`; by hand on any branch; via `workflow_call` from `publish.yml` | 3 stages across all platforms: `dispatch` → `run` across 4 runtimes (`ubuntu-0`, `ubuntu-1` on `ubuntu-latest`, `macos-0` on self-hosted `hmz-macos`, `windows-0` on `windows-latest`) without early-stop → `analyze` (aggregates JSON artifacts, writes step summary, manages `main is red` issue on `main`, and sets the final status) |
+| `full-check.yml` | every night on `main`; on every push to `release/*`; by hand on any branch; via `workflow_call` from `publish.yml` | 3 stages across all platforms: `dispatch` → `run` across 11 runtimes (`ubuntu-0` to `ubuntu-8` on `ubuntu-latest`, `macos-0` on self-hosted `hmz-macos`, `windows-0` on `windows-latest`) without early-stop → `analyze` (aggregates JSON artifacts, writes step summary, manages `main is red` issue on `main`, and sets the final status) |
 | `publish.yml` | a maintainer's dispatch of a release, with its version, on `release/X.Y` | plans the release, calls `full-check.yml` (`post_issue: false`) on the commit released, and only then builds and publishes ([Releasing](releasing.md)) |
 
 ## `pr-check.yml` (pull requests, `ubuntu-latest` only)
@@ -67,6 +67,9 @@ gh workflow run full-check.yml --ref <branch>
 gh workflow run full-check.yml --ref <branch> -f runtimes='macos-0 windows-0'  # those alone
 ```
 
+The documentation's scenes and the web page's tests gate a release with the rest, so one that fails
+now and then holds one up and is to be mended.
+
 A run of some runtimes alone passes on those alone, and neither opens nor closes the issue below.
 
 `dispatch` holds a single declarative `RUNTIMES` YAML map assigning atomic tasks to generic
@@ -76,10 +79,13 @@ runtimes (`ubuntu-latest`, self-hosted `hmz-macos`, and `windows-latest`):
 | --- | --- | --- |
 | `ubuntu-0` | `ubuntu-latest` | `static`, `docs`, `hmz-connector`, `hmz-coganchor` (incl. musl release), `hmz-web`, `hmz-sdk-javascript`, `hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui`, `hmz-drivers`, `integration/core`, `integration/web`, `integration/reach`, `integration/agents`, `integration/anchor` |
 | `ubuntu-1` | `ubuntu-latest` | `hmz-daemon/alone`, `hmz-daemon`, `hmz-daemon/differential`, `integration/daemon`, `integration/tui`, `runtime/linux-landlock` (5 QEMU kernels: `5.15`/ABI 1, `6.8`/ABI 4, `6.10`/ABI 5, `6.12`/ABI 6, `7.1`/ABI 9) |
+| `ubuntu-2` | `ubuntu-latest` | `e2e/machines`: a stand-in agent's coding task on a docker container, a swarm task and a host over ssh, and the two example environment drivers; none of them may be skipped |
+| `ubuntu-3`, `ubuntu-4`, `ubuntu-5` | `ubuntu-latest` | `e2e/docs-1-of-3`, `e2e/docs-2-of-3` and `e2e/docs-3-of-3`: the scenes of `tests/e2e/docs/` on the built daemon, a third of the pages each, their pictures drawn and thrown away |
+| `ubuntu-6`, `ubuntu-7`, `ubuntu-8` | `ubuntu-latest` | `e2e/web-chromium`, and `e2e/web-webkit-1-of-2` and `e2e/web-webkit-2-of-2`: the web page over the built daemon, `tests/e2e/web/`, in Chromium, and in WebKit half of the files each; none may be skipped but what WebKit itself does not do |
 | `macos-0` | `hmz-macos` | `runtime/macos-rust` (`coganchor`, `hmz-connector`, `hmz-wire` and `hmz-daemon`, whose tests run in a home of their own), `runtime/macos-desktop` (`hmz-desktop` app + headless DMG), and all Python package and topic suites |
 | `windows-0` | `windows-latest` | `runtime/windows-desktop` (`hmz-desktop` Rust checks + NSIS installer) |
 
-To rebalance runtime durations or add another runtime (for example `ubuntu-2`), edit only the
+To rebalance runtime durations or add another runtime (for example `macos-1`), edit only the
 `RUNTIMES` map in `full-check.yml`'s `dispatch` job; `run` and `analyze` pick up the change
 automatically and `test_core_ci_filters.py` verifies complete coverage across Ubuntu and macOS.
 
@@ -145,7 +151,7 @@ built from, and a run that hits a cache writes nothing:
   `python3 packages/hmz-daemon/tests/differential --left golden <case>`. A process that a test
   leaves running fails any of them.
 - `gh pr checks --watch` follows a PR run, and `gh run view --log-failed` prints what failed. In
-  `full-check.yml`, `analyze`'s step summary lists every failed or missing task across all four
+  `full-check.yml`, `analyze`'s step summary lists every failed or missing task across all
   runtimes along with failure log tails.
 - `docs.yml` builds and deploys the documentation site from `main` on a docs change or by hand;
   every check of the site runs in the `docs` task and gates `merge-ready`.

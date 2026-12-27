@@ -25,6 +25,7 @@ from tests.e2e.web.doubles_browser import (
     kept,
     opened,
     settled,
+    toasted,
 )
 from tests.support.doubles_core import install
 from tests.support.doubles_web import served
@@ -142,7 +143,7 @@ def test_a_refused_connection_is_said_where_it_happened(
 ) -> None:
     with served() as site, opened(site, engine=engine) as page:
         # With a secret, without which a daemon reached so is not asked at all.
-        kept(page, {**_BOX, "secret": "hmz_" + "0" * 32})
+        kept(page, {**_BOX, "secret": "-".join(["abcd"] * 8)})
         go(page, "/settings/daemons")
         row = page.locator("[data-hmz=daemon][data-name=box]")
         row.get_by_role("button", name="Connect").click()
@@ -418,8 +419,8 @@ def test_what_else_is_done_with_an_account_is_behind_more_options(
         expect(menu.get_by_role("menuitem")).to_have_text(
             ["Refresh models", "Copy to Pi", "Remove"]
         )
-        menu.get_by_role("menuitem", name="Copy to Pi").click()
-        expect(page.locator(".toast")).to_have_text("Copied to Pi")
+        with toasted(page, "Copied to Pi"):
+            menu.get_by_role("menuitem", name="Copy to Pi").click()
         ((copied),) = wire.params("accounts.copy")
         assert copied["into"] == "pi"
 
@@ -597,7 +598,7 @@ def test_a_runtime_is_written_on_the_form_its_drivers_schema_draws(
         written = (
             Path(os.environ["XDG_CONFIG_HOME"]) / "hmz" / "settings.toml"
         ).read_text()
-        assert written.split("[runtimes.docker.box]\n", 1)[1].split("\n\n")[
+        assert written.split("[machines.docker.box]\n", 1)[1].split("\n\n")[
             0
         ].strip() == (
             'endpoint = "local"\ntls_dir = ""\ncontainer = ""\nexec_user = ""\n'

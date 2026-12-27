@@ -52,6 +52,10 @@ _ROUNDS = {
     "after": 6.0,
 }
 
+#: As the rounds, but the one begun lasts until it is stopped: the screen holds what was said so
+#: far from its start, however long the app and the box over it take.
+_LASTING = {**_ROUNDS, "after": 600.0}
+
 
 async def _settled(pilot: Pilot[None], seconds: float = 0.4) -> None:
     await pilot.pause(seconds)
@@ -118,6 +122,8 @@ async def test_a_flow_is_left_running_and_found_again(world: World) -> None:
         await _budgeted(pilot, _FLOW)
         await pilot.press(*f"/flow {_FLOW} {_TASK}", "enter")
         await shows(pilot, "WELCOME10", "ctrl+c twice to stop")
+        await shows(pilot, "Covered the discount code with tests")
+        world.says({"discount": _LASTING})
         await _settled(pilot)
 
         # -- the app, open on the same epic at the same time ------------------------

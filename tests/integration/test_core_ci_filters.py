@@ -603,6 +603,15 @@ def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
         "hmz-connector",
         "hmz-sdk-javascript",
         "runtime/linux-landlock",
+        "e2e/machines",
+        # The scenes of the documentation, a third of its pages each.
+        "e2e/docs-1-of-3",
+        "e2e/docs-2-of-3",
+        "e2e/docs-3-of-3",
+        # The web page, in each browser.
+        "e2e/web-chromium",
+        "e2e/web-webkit-1-of-2",
+        "e2e/web-webkit-2-of-2",
     ):
         assert required in ubuntu_tasks, f"{required} missing from ubuntu runtimes"
     # `runtime/macos-rust` runs all that `hmz-daemon` does, on Linux a task of its own.
@@ -611,3 +620,35 @@ def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
     for required in ("runtime/macos-rust", "runtime/macos-desktop"):
         assert required in macos_tasks, f"{required} missing from macos runtimes"
     assert "runtime/windows-desktop" in windows_tasks
+
+
+@pytest.mark.parametrize("colored", [False, True], ids=["plain", "colored"])
+@pytest.mark.parametrize(
+    ("allowed", "status"),
+    [("the browser raises none", 0), ("the browser", 1), ("", 1)],
+    ids=["for-the-reason", "for-a-part-of-it", "for-none"],
+)
+def test_a_skip_passes_the_full_check_for_the_reason_named_alone(
+    tmp_path: Path, colored: bool, allowed: str, status: int
+) -> None:
+    """What pytest prints is counted alike with colors, which a runner has it print in."""
+    said = "SKIPPED [2] tests/a.py:3: the browser raises none\n=== 5 passed, 2 skipped in 1s ===\n"
+    if colored:
+        said = said.replace("SKIPPED", "\x1b[33mSKIPPED\x1b[0m").replace(
+            "2 skipped", "\x1b[33m2 skipped\x1b[0m"
+        )
+    uv = tmp_path / "uv"
+    (tmp_path / "said").write_text(said, encoding="utf-8")
+    uv.write_text(f"#!/bin/sh\ncat '{tmp_path}/said'\n", encoding="utf-8")
+    uv.chmod(0o755)
+    script = CI_RUN_TASK.read_text(encoding="utf-8")
+    found = re.search(r"^whole\(\) \{\n.*?^\}\n", script, re.MULTILINE | re.DOTALL)
+    assert found
+    ran = subprocess.run(
+        ["bash", "-c", f"set -euo pipefail\n{found[0]}\nmay_skip='{allowed}'\nwhole"],
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin", "RUNNER_TEMP": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ran.returncode == status, ran.stdout + ran.stderr
