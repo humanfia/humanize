@@ -435,8 +435,26 @@ as_entries='
 # Has $part.there name the outermost directories `.hmz` that are there, and links to one: those the
 # index has, those git tells of in $part.status, and those it tells nothing of, as there is no file in
 # them. What is in a repository within goes with it. Whatever has that name at the top or in the
-# workspace is one of them, and else a file is as others are.
+# workspace is one of them, unless it is_free, and else a file is as others are.
+#
+# $part.leads names the links among those that $part.there alone would tell the next rewind of, as they
+# may lead nowhere once this one was killed.
 flows() {
+  icase=
+  [ "$folds" != true ] || icase=,icase
+  # Whether that at $1 is as other files are: the commit has a link there, and now nothing is there or
+  # a link that leads to no directory.
+  is_free='
+  is_free() {
+    [ ! -d "./$1" ] && { [ -L "./$1" ] || [ ! -e "./$1" ]; } || return 1
+    [ -f "$commit" ] || GIT_INDEX_FILE=$commit $git read-tree "$id"
+    GIT_INDEX_FILE=$commit $git ls-files -s -- ":(literal$icase)$1" ":(exclude,literal$icase)$1/" |
+      grep -q "^120000 "
+  }'
+  id=$sha commit=$part.commit
+  # Not every sh has what a variable is for a function alone be so for what that runs.
+  export commit git icase id spelled="$part.names"
+  eval "$is_free"
   keeps "$part.flows" sorts '
     { name = $0 }
     FILENAME == ARGV[2] { name = substr(name, 4); sub(/^"/, "", name); sub(/"$/, "", name) }
@@ -456,8 +474,6 @@ flows() {
   for by in "$seen" ${within:+"$held"}; do
     GIT_INDEX_FILE=$by $git ls-files -z -o --directory --exclude-standard
   done >"$part.going"
-  id=$sha
-  export id
   keeps "$part.inside" each_of '
     for one do shift; case $one in */) set -- "$@" "./${one%/}" ;; esac; done
     [ $# = 0 ] || find "$@" -name .git -prune -o -name "$hmz" -prune -print0 2>/dev/null || :
@@ -473,26 +489,26 @@ flows() {
       printf "%s\0" "$one"
     done' "$part.inside"
   GIT_INDEX_FILE=$part.home $git read-tree --empty
-  for one in "$under.hmz" .hmz; do printf '160000 %s\t%s\0' "$sha" "$one"; done |
+  for one in "$under.hmz" .hmz; do is_free "$one" || printf '160000 %s\t%s\0' "$sha" "$one"; done |
     GIT_INDEX_FILE=$part.home $git $any update-index -z --index-info 2>/dev/null
   GIT_INDEX_FILE=$part.home $git ls-files -z >"$part.homes"
   cat "$part.homes" "$part.hidden" >>"$part.named"
   # What is behind a link is elsewhere.
-  keeps "$part.raw" each_of "$is_home"'
+  keeps "$part.raw" each_of "$is_home$is_free"'
     for one do
-      in=./$one
+      in=./$one mode=160000
       [ -e "$in" ] || [ -L "$in" ] || continue
       [ -d "$in" ] || is_home "$one" || continue
+      ! is_free "$one" || continue
+      [ ! -L "$in" ] || mode=120000
       while in=${in%/*} && [ "$in" != . ]; do
         case ${in##*/} in $hmz) continue 2 ;; esac
         [ ! -L "$in" ] || continue 2
       done
-      printf "160000 %s\t%s\0" "$id" "$one"
+      printf "%s %s\t%s\0" "$mode" "$id" "$one"
     done' "$part.named"
   GIT_INDEX_FILE=$part.names $git read-tree --empty
   GIT_INDEX_FILE=$part.names $git $any update-index -z --index-info <"$part.raw" 2>/dev/null
-  # Not every sh has what a variable is for a function alone be so for what that runs.
-  export git spelled="$part.names"
   why=$(each_of '
     for one do
       GIT_INDEX_FILE=$spelled $git --literal-pathspecs ls-files --error-unmatch -- "$one" >/dev/null 2>&1 ||
@@ -506,6 +522,10 @@ flows() {
     spells($0) in there
   ' "$part.known" "$part.there" "$part.now" "$part.then"
   own=$part.owned
+  GIT_INDEX_FILE=$part.names $git -c core.quotePath=true ls-files -s >"$part.modes"
+  keeps "$part.leads" sorts '
+    sub(/^120000 [^\t]*\t/, "") { sub(/^"/, ""); sub(/"$/, ""); if (is_own($0)) print }
+  ' "$part.modes"
 }
 unnamed='has a name git takes for none, and could not be left alone'
 lacks=
@@ -726,13 +746,13 @@ fi
 # to look at.
 GIT_INDEX_FILE=$cleans $git ls-files -c -i --exclude-standard >"$part.raw"
 $git ls-files -s >"$part.linked"
-if [ -s "$part.ignored" ] || [ -s "$part.raw" ] || [ -s "$part.assumed" ] ||
+if [ -s "$part.ignored" ] || [ -s "$part.leads" ] || [ -s "$part.raw" ] || [ -s "$part.assumed" ] ||
   [ -s "$part.skipped" ] || [ -s "$part.mine" ] || grep -q '^160000 ' "$part.linked" ||
   cat "$part.then" "$part.now" "$part.status" | grep -qiE '(^|[/ "])\.gitignore"?$'
 then
   keeps "$part.edits" sed 's/^/\//' "$part.mine"
   # Its last line is for the next to know that it has all of it.
-  { echo "$staged $tree $asked_as"; cat "$part.ignored" "$part.edits"; echo //; } >"$part.telling"
+  { echo "$staged $tree $asked_as"; cat "$part.ignored" "$part.leads" "$part.edits"; echo //; } >"$part.telling"
   mv -f -- "$part.telling" "$part.kept"
 fi
 # Of a merge or the like under way, each a file, but for some a ref where refs are kept in no files.

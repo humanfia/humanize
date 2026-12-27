@@ -640,3 +640,109 @@ async fn req_daemon_034_a_link_named_hmz_is_there_after_a_rewind_away_and_back()
     assert!(tree.is_tidy());
     env.close().await;
 }
+
+/// REQ-DAEMON-034: a link of the name that a snapshot has is brought back at the top and in the
+/// workspace too, where nothing is there now or a link that leads to no directory. One that leads to
+/// a directory is left, and so is one the commit has nothing for.
+#[tokio::test]
+async fn req_daemon_034_a_link_named_hmz_is_brought_back_at_the_top_and_in_the_workspace() {
+    for (from, name) in [
+        ("", ".hmz"),
+        ("a", ".hmz"),
+        ("a", "a/.hmz"),
+        ("a/in", "a/in/.hmz"),
+    ] {
+        for is_tracked in [false, true] {
+            for now in [None, Some("gone"), Some("a/x"), Some("two")] {
+                let tree = Tree::new();
+                for name in ["a/x", "a/in/x", "one/f", "two/f"] {
+                    tree.puts(name, "one\n");
+                }
+                tree.commits();
+                let at = tree.at.join(name);
+                std::os::unix::fs::symlink(tree.at.join("one"), &at).unwrap();
+                if is_tracked {
+                    tree.commits();
+                }
+                let env = tree.home.envs.local(&tree.at.join(from)).await.unwrap();
+                let kept = env.snapshot(Some("kept")).await.unwrap();
+                fs::remove_file(&at).unwrap();
+                if let Some(to) = now {
+                    std::os::unix::fs::symlink(tree.at.join(to), &at).unwrap();
+                }
+                env.rewind(&kept, false).await.unwrap();
+                let led = if now == Some("two") { "two" } else { "one" };
+                let leads = fs::read_link(&at).ok();
+                let said = format!("{name}, {is_tracked}, {now:?}");
+                assert_eq!(leads, Some(tree.at.join(led)), "{said}");
+                let status = tree.git(&["status", "--porcelain"]);
+                let expected = match (is_tracked, led) {
+                    (false, _) => format!("?? {name}"),
+                    (true, "one") => String::new(),
+                    (true, _) => format!("M {name}"),
+                };
+                assert_eq!(status.trim(), expected, "{said}");
+
+                // What the commit has no link for is left, wherever it leads.
+                fs::remove_file(&at).unwrap();
+                std::os::unix::fs::symlink("gone", &at).unwrap();
+                let before = if is_tracked { "HEAD~1" } else { "HEAD" };
+                env.rewind(before, false).await.unwrap();
+                assert_eq!(fs::read_link(&at).ok(), Some("gone".into()), "{said}");
+                // Nor is one put where a file is, or a directory.
+                fs::remove_file(&at).unwrap();
+                tree.puts(name, "mine\n");
+                env.rewind(&kept, false).await.unwrap();
+                assert_eq!(tree.reads(name).as_deref(), Some("mine\n"), "{said}");
+                fs::remove_file(&at).unwrap();
+                fs::create_dir(&at).unwrap();
+                env.rewind(&kept, false).await.unwrap();
+                assert!(at.is_dir() && !at.is_symlink(), "{said}");
+                assert!(tree.is_tidy());
+                env.close().await;
+            }
+        }
+    }
+}
+
+/// REQ-DAEMON-034, REQ-DAEMON-065: a link of the name that led to a directory as a rewind began is
+/// left by the next one too, where that one was killed once the directory was gone.
+#[tokio::test]
+async fn req_daemon_034_a_link_named_hmz_is_left_after_a_rewind_was_cut_off() {
+    for name in [".hmz", "a/.hmz", "c/.hmz"] {
+        for is_ignored in [false, true] {
+            let tree = Tree::new();
+            for name in ["a/x", "c/x", "one/f"] {
+                tree.puts(name, "one\n");
+            }
+            if is_ignored {
+                tree.puts(".gitignore", "*.log\n");
+                tree.puts("x.log", "mine\n");
+            }
+            let at = tree.at.join(name);
+            std::os::unix::fs::symlink(tree.at.join("one"), &at).unwrap();
+            tree.commits();
+            fs::remove_file(&at).unwrap();
+            std::os::unix::fs::symlink(tree.at.join("two"), &at).unwrap();
+            // Git removes this one, and then writes that one.
+            tree.puts("two/f", "mine\n");
+            tree.git(&["add", "two/f"]);
+            tree.puts("a/x", "two\n");
+            let cuts = tree.at.join(".git/cuts");
+            fs::write(&cuts, "").unwrap();
+            let smudge = format!("if rm '{}' 2>&-; then kill -9 0; fi; cat", cuts.display());
+            tree.git(&["config", "filter.cuts.smudge", &smudge]);
+            fs::create_dir_all(tree.at.join(".git/info")).unwrap();
+            fs::write(tree.at.join(".git/info/attributes"), "a/x filter=cuts\n").unwrap();
+
+            let env = tree.home.envs.local(&tree.at.join("a")).await.unwrap();
+            env.rewind("HEAD", false).await.unwrap_err();
+            assert!(!cuts.exists() && !tree.at.join("two").exists());
+            env.rewind("HEAD", false).await.unwrap();
+            assert_eq!(fs::read_link(&at).ok(), Some(tree.at.join("two")), "{name}");
+            assert_eq!(tree.reads("a/x").as_deref(), Some("one\n"), "{name}");
+            assert!(tree.is_tidy());
+            env.close().await;
+        }
+    }
+}

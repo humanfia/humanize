@@ -1649,6 +1649,8 @@ fn rules() -> impl Strategy<Value = Vec<&'static str>> {
 }
 
 fn does() -> impl Strategy<Value = Does> {
+    let place = prop::sample::select(FROM).prop_map(str::to_owned);
+    let place = prop_oneof![path(), place];
     let dir = prop::collection::vec(prop::sample::select(NAMES), 0..2);
     prop_oneof![
         8 => path().prop_map(Does::Puts),
@@ -1659,7 +1661,7 @@ fn does() -> impl Strategy<Value = Does> {
         1 => Just(Does::StagesAll),
         2 => any::<prop::sample::Index>().prop_map(Does::Moves),
         1 => (path(), path()).prop_map(|(name, to)| Does::Links(name, to)),
-        2 => (path(), path()).prop_map(|(name, to)| Does::Leads(name, to)),
+        2 => (place, path()).prop_map(|(name, to)| Does::Leads(name, to)),
     ]
 }
 
@@ -1710,7 +1712,7 @@ impl Tree {
                 Does::Links(name, to) => self.points(name, to),
                 Does::Leads(name, to) => {
                     self.puts(&format!("{to}/f"), &format!("{said} {n}\n"));
-                    self.points(&format!("{name}/.hmz"), to);
+                    self.points(Path::new(name).join(".hmz").to_str().unwrap(), to);
                 }
             }
         }
@@ -1788,9 +1790,14 @@ fn is_within(name: &Path) -> bool {
     name.parent().unwrap().iter().any(|one| one == ".hmz")
 }
 
+/// The two places where whatever has that name is left alone, but for a link that leads nowhere.
+fn two(from: &str) -> [PathBuf; 2] {
+    [".hmz".into(), Path::new(from).join(".hmz")]
+}
+
 /// Whether a file is in a `.hmz/`, whosever it is, or is at the top or in the workspace by that name.
 fn is_hmz(from: &str, name: &Path) -> bool {
-    is_within(name) || name == Path::new(".hmz") || name == Path::new(from).join(".hmz")
+    is_within(name) || two(from).iter().any(|one| one == name)
 }
 
 /// Whether one of the two is the other, or is in it.
@@ -1897,9 +1904,19 @@ fn req_daemon_034_nothing_ignored_is_lost_in_any_tree() {
             let ignored = spelled(tree.names(&["ls-files", "-zio", "--exclude-standard"]));
             let before = holds();
             let homes = homes();
+            // A link of the commit's is put where nothing is, or a link that leads to no directory.
+            let links = tree.names(&["ls-tree", "-rz", &to]);
+            let links = links.iter().filter_map(|one| one.to_str().unwrap().split_once('\t'));
+            let links = links.filter(|one| one.0.starts_with("120000 ")).map(|one| one.1);
+            let mut links = links.map(|one| one_way(Path::new(one))).collect::<Vec<_>>();
+            links.retain(|one| {
+                let is_there = fs::symlink_metadata(tree.at.join(one)).is_ok();
+                !is_within(one) && !homes.contains(one) && (!is_there || tree.leads(one).is_some())
+            });
+            let is_left = |one: &PathBuf| is_hmz(&mine, one) && !links.contains(one);
             let spared: Vec<&PathBuf> = before
                 .keys()
-                .filter(|one| is_hmz(&mine, one) || homes.contains(one) || ignored.contains(one))
+                .filter(|one| is_left(one) || homes.contains(one) || ignored.contains(one))
                 .collect();
 
             let rewinds = async {
@@ -1915,7 +1932,7 @@ fn req_daemon_034_nothing_ignored_is_lost_in_any_tree() {
             }
             let named = of_commit(&to);
             for (name, theirs) in &named {
-                if is_hmz(&mine, name) || homes.iter().any(|one| cross(one, name)) || spared.iter().any(|one| cross(one, name)) {
+                if is_left(name) || homes.iter().any(|one| cross(one, name)) || spared.iter().any(|one| cross(one, name)) {
                     continue;
                 }
                 let held = after.get(name).map(|one| one.0.clone());
