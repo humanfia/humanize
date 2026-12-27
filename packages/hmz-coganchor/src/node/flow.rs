@@ -27,7 +27,7 @@ use serde_json::{Map, Value, json};
 use tokio::io::AsyncReadExt as _;
 use tokio::net::UnixListener;
 use tokio::net::unix::pipe::Receiver;
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 
 use crate::anchor::{ExportTable, server as anchor_server};
 use crate::cli::{NodeArgs, parse_capabilities};
@@ -40,7 +40,7 @@ use crate::node::daemon::{Daemon, Hosted, idle_of, socket_of};
 use crate::node::edges::{BoxFuture, Delivered, Role, Wiring};
 use crate::node::ops::AnchorOps;
 use crate::node::wiring;
-use crate::node::{flow_callback, flow_fence};
+use crate::node::{flow_callback, flow_fence, flow_report};
 use crate::transport::road;
 
 /// Strict maximum payload size in bytes for `flow.callback` control messages (`REQ-COGANCHOR-013`).
@@ -86,9 +86,8 @@ fn addressed(dir: &Path, machine: &Path) -> PathBuf {
 
 /// What `internal fence` says on its report that it put the worker's fence up with, and whether
 /// nothing hides the machine directory from the worker; None where it ended with none up.
-async fn fenced_by(report: Receiver) -> Option<(String, bool)> {
-    let mut said = String::new();
-    (report.take(64).read_to_string(&mut said)).await.ok()?;
+async fn fenced_by(report: Receiver, worker: &mut Child) -> Option<(String, bool)> {
+    let said = flow_report::said(report, worker).await;
     let (backend, more) = said.split_once('\n')?;
     Some((backend.to_owned(), more.lines().any(|one| one == UNHIDDEN)))
 }
@@ -266,7 +265,7 @@ impl FlowOps {
                 let env: Vec<_> = env.into_iter().collect();
                 let handing = seat::handing(&mut c, &env, &at).map_err(started)?;
                 // What puts the fence up says so on a pipe of its own.
-                let (says, said) = crate::detach::pipe(false)
+                let (says, said) = crate::fence::seat::pipe()
                     .and_then(|(read, write)| Ok((write, Receiver::from_owned_fd(read)?)))
                     .map_err(|e| refuse(-32603, format!("cannot create fence report: {e}")))?;
                 c.args(["internal", "fence", "--policy", &fence.dumps()])
@@ -309,7 +308,11 @@ impl FlowOps {
             });
         }
 
-        let mut child = cmd.spawn().map_err(started)?;
+        // Apart from another's report being made, of which no copy is to go to this worker.
+        let forking = seat::forking();
+        let child = cmd.spawn();
+        drop(forking);
+        let mut child = child.map_err(started)?;
         drop(handing);
         let pid = child.id().unwrap_or(0) as i32;
         // Closed here, the report ends with whatever is to write it.
@@ -357,7 +360,7 @@ impl FlowOps {
             // Before anything of its output. A fence that did not go up is told of by nothing,
             // and by how what was to put it up ends.
             let fenced = match report {
-                Some(report) => fenced_by(report).await,
+                Some(report) => fenced_by(report, &mut child).await,
                 None => Some(("open".to_owned(), false)),
             };
             if fenced.as_ref().is_some_and(|(_, unhidden)| *unhidden) {

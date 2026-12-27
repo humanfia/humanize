@@ -418,8 +418,8 @@ pub struct FenceArgs {
     /// then, and never the program's; nothing is said where no fence could be put up.
     #[arg(long, value_name = "FD", conflicts_with = "relay")]
     pub fenced_fd: Option<i32>,
-    /// The socket a native turn's relay allocated for its callbacks, which the fence lets the
-    /// program connect to.
+    /// The socket a native turn's relay, or the node of a flow's worker, allocated for its
+    /// callbacks, which the fence lets the program connect to.
     #[arg(long, value_name = "SOCKET")]
     pub callback: Option<String>,
     /// The program to run and its arguments, after --. Not required here: an empty one is

@@ -116,19 +116,22 @@ pub struct Sockets {
 impl Sockets {
     /// Those a program held to `fence` is kept from here, its turn's own `callback` socket
     /// excepted ([`Sockets::at`]): beneath every machine directory of the user's the stores'
-    /// protection keeps the fence out of ([`crate::fence::private::machines_in`]), and beneath
-    /// the directories of ssh masters. None where the fence is open.
+    /// protection keeps the fence out of ([`crate::fence::private::machines_in`]), the one that
+    /// socket is in, and beneath the directories of ssh masters. None where the fence is open.
     pub fn of(fence: &Fence, callback: Option<&Allocated>) -> Result<Sockets, String> {
         if fence.open() {
             return Ok(Sockets::default());
         }
-        let machines: Vec<PathBuf> =
-            crate::fence::private::machines_in(|name| crate::fence::seat::var_os(name))
-                .into_iter()
-                .collect();
+        // The one the callback is in, whatever the environment names, and by whatever name.
+        let own = callback.and_then(|one| one.path().ancestors().nth(3));
+        let machines: Vec<PathBuf> = (own.map(PathBuf::from).into_iter())
+            .chain(crate::fence::private::machines_in(|name| {
+                crate::fence::seat::var_os(name)
+            }))
+            .collect();
         Sockets::at(
             &machines,
-            &crate::transport::road::masters(),
+            &crate::fence::private::masters_in(|name| crate::fence::seat::var_os(name)),
             callback,
             &fence.write,
         )

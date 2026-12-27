@@ -355,6 +355,25 @@ pub(crate) fn machines_in(var: impl Fn(&str) -> Option<OsString>) -> BTreeSet<Pa
     found
 }
 
+/// [`road::masters`], and each that is there wherever [`machines_in`] looks: another process of the
+/// user's keeps its own by an environment of its own.
+pub(crate) fn masters_in(var: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
+    let own = |name: &str| std::env::var_os(name);
+    let uid = nix::unistd::getuid().as_raw();
+    let runtimes = [var("XDG_RUNTIME_DIR"), own("XDG_RUNTIME_DIR")];
+    let under = (runtimes.into_iter().flatten())
+        .chain([format!("/run/user/{uid}").into()])
+        .chain(road::temporary_candidates(&var))
+        .chain(road::temporary_candidates(own));
+    let mut found = road::masters();
+    for one in under.filter_map(|under| road::master_there(Path::new(&under))) {
+        if !found.contains(&one) {
+            found.push(one);
+        }
+    }
+    found
+}
+
 impl Fence {
     /// Check the kernel before considering Landlock, even for a pinned backend.
     pub(crate) fn prepared(&self, asked: Sandbox) -> Result<(Prepared, Self, Withdrawn), String> {
