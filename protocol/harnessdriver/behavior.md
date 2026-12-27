@@ -728,6 +728,64 @@ IF a turn of the litellm driver runs under an account that names an AWS profile,
 - **WHEN** a turn on a model of Bedrock's runtime runs under that account
 - **THEN** it is sent, signed with the keys of that profile
 
+### Requirement: REQ-HRNDRV-043 An account's key sent alone in litellm
+
+WHEN a turn of the litellm driver runs under an account that holds a key, the driver SHALL send that key as the only credential of each request, with no organization, project or header that `OPENAI_ORGANIZATION`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` or `OPENAI_CUSTOM_HEADERS` names.
+
+#### Scenario: An organization and a project exported
+- **GIVEN** an account with an OpenAI key, and `OPENAI_ORGANIZATION`, `OPENAI_ORG_ID` and `OPENAI_PROJECT_ID` exported
+- **WHEN** a turn on an OpenAI model runs under that account
+- **THEN** its request carries the account's key
+- **AND** it has no header `OpenAI-Organization` and no header `OpenAI-Project`
+
+#### Scenario: A gateway
+- **GIVEN** an account of an OpenAI-compatible gateway, and `OPENAI_ORGANIZATION` and `OPENAI_PROJECT_ID` exported
+- **WHEN** a turn runs under that account
+- **THEN** the request the gateway gets has neither of the two names in it
+
+#### Scenario: A header that replaces the key
+- **GIVEN** an account with an OpenAI key, and `OPENAI_CUSTOM_HEADERS` with a line `Authorization: Bearer` and another key
+- **WHEN** a turn on an OpenAI model runs under that account
+- **THEN** its request carries the account's key
+- **AND** the other key is in no request
+
+#### Scenario: A token for Azure exported
+- **GIVEN** an account of Azure OpenAI with a key, and `AZURE_OPENAI_AD_TOKEN` exported
+- **WHEN** a turn runs under that account
+- **THEN** its request carries the account's key in `api-key`
+- **AND** the token is in no request
+
+#### Scenario: A user of Azure exported
+- **GIVEN** an account of Azure OpenAI with a key, and `AZURE_CLIENT_ID`, `AZURE_USERNAME` and `AZURE_PASSWORD` exported
+- **WHEN** a turn runs under that account
+- **THEN** its request carries the account's key in `api-key`
+- **AND** nobody is signed in for it
+
+#### Scenario: No account
+- **GIVEN** `OPENAI_API_KEY`, `OPENAI_ORGANIZATION` and `OPENAI_PROJECT_ID` exported
+- **WHEN** a turn on an OpenAI model runs under no account
+- **THEN** its request carries that key, that organization and that project
+
+### Requirement: REQ-HRNDRV-044 Refusal where a variable would outrank an account's Google sign-in
+
+IF a turn of the litellm driver runs under an account of Vertex AI while `VERTEXAI_CREDENTIALS` is set, THEN the driver SHALL fail the turn with a message that names the variable, before it sends anything.
+
+#### Scenario: Credentials of litellm's own exported
+- **GIVEN** an account of Vertex AI, and `VERTEXAI_CREDENTIALS` naming a file
+- **WHEN** a turn runs under that account
+- **THEN** the turn fails with a message that names `VERTEXAI_CREDENTIALS`
+- **AND** no request is sent
+
+#### Scenario: Google's own variable
+- **GIVEN** an account of Vertex AI, and `GOOGLE_APPLICATION_CREDENTIALS` naming a file
+- **WHEN** a turn runs under that account
+- **THEN** it is sent with the sign-in that file holds
+
+#### Scenario: No account
+- **GIVEN** `VERTEXAI_CREDENTIALS`, a project and a location exported
+- **WHEN** a turn on a model of Vertex AI runs under no account
+- **THEN** it is sent with the sign-in that file holds
+
 ## Invariants
 
 ### Invariant: INV-HRNDRV-001 Manifest-only discovery safety

@@ -318,6 +318,15 @@ env:
     - MIMOCODE_CONFIG  # used by hmz's built-in mimo driver: the configuration it is started with
     - AWS_CONFIG_FILE  # used by hmz's built-in litellm driver, by boto3
     - AWS_SHARED_CREDENTIALS_FILE
+    - OPENAI_ORGANIZATION  # used by hmz's built-in litellm driver: by litellm and OpenAI's client in it; under an account, never sent
+    - OPENAI_ORG_ID  # the same
+    - OPENAI_PROJECT_ID  # the same
+    - OPENAI_CUSTOM_HEADERS  # the same
+    - AZURE_OPENAI_AD_TOKEN  # the same
+    - AZURE_CLIENT_ID  # the same
+    - AZURE_USERNAME  # the same
+    - AZURE_PASSWORD  # the same
+    - VERTEXAI_CREDENTIALS  # used by hmz's built-in litellm driver: by litellm, under no account; under one of Vertex AI, whether it is set, for the turn to be refused
     - AWS_BEARER_TOKEN_BEDROCK  # used by hmz's built-in litellm driver: by litellm, under no account
     - AWS_ROLE_NAME  # used by hmz's built-in litellm driver: the same; under an account of an AWS profile, whether it is set, for the turn to be refused
     - ANTHROPIC_AWS_API_KEY  # the same
