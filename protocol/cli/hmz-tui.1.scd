@@ -44,7 +44,8 @@ contacting any controller.
 
 *1*
 	Refused or runtime error, including an incompatible controller protocol
-	version or the controller closing the connection first.
+	version, the controller closing the connection first, or earlier settings
+	still to be put in place by *hmz migrate*.
 
 *2*
 	Usage error.

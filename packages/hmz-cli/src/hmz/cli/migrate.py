@@ -9,8 +9,8 @@ from .parsing import Parser
 
 INTERRUPTED = 130
 
-#: What `offer` ends with where the settings are still to be put in place, as another program goes
-#: on holding them: no interface may open, whose own settings would take that place for good.
+#: What `offer` ends with where earlier settings are still to be put in place: no interface may
+#: open, whose own settings would take that place for good.
 HELD = -1
 
 #: What is said where another migration holds the lock, which is a migration that cannot go on.
@@ -31,7 +31,7 @@ def migrate(argv: list[str]) -> int:
 
 def offer(*, explicit: bool = False, terminal: bool = True) -> int:
     """Offer migration before an interactive frontend takes over the terminal."""
-    from hmz.cli._internal.migration import RETRY, SettingsHeldError, migrate, notice
+    from hmz.cli._internal.migration import RETRY, SettingsAwaitedError, migrate, notice
 
     def say(text: str) -> None:
         print(text, file=sys.stderr, flush=True)
@@ -60,7 +60,7 @@ def offer(*, explicit: bool = False, terminal: bool = True) -> int:
     except KeyboardInterrupt:
         say(f"\nMigration interrupted. {RETRY}")
         return INTERRUPTED
-    except SettingsHeldError as why:
+    except SettingsAwaitedError as why:
         say(f"hmz migrate: {why}. {RETRY}")
         return HELD
     except (OSError, ValueError) as why:

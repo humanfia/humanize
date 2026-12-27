@@ -310,6 +310,31 @@ fn asks(env: &Env) {
     assert {"HOME", "XDG_CONFIG_HOME", "HMZ_PYTHON"} <= connector
 
 
+def test_a_name_is_found_by_whatever_way_it_is_said() -> None:
+    rust = """
+command.envs(HashMap::from([("ONE", one), ("TWO", two)]));
+command.envs(std::collections::BTreeMap::from([("THREE", one)]));
+let said = held.get("FOUR").or(held.get("small"));
+"""
+    given = {"ONE", "TWO", "THREE"}
+    assert named_in_rust(rust) == (given, {*given, "FOUR"})
+    python = """
+from os import environ as e, getenv as g, putenv as p
+e["ONE"], e.get("TWO"), g("THREE")
+e["FOUR"] = "1"
+p("FIVE", "1")
+os.putenv("SIX", "1"), os.unsetenv("SEVEN")
+os.environb.get(name)
+subprocess.run(["x"], env={"EIGHT": "1"})
+run(other={"NONE": "1"})
+"""
+    given = {"FOUR", "FIVE", "SIX", "SEVEN", "EIGHT"}
+    assert named_in_python(Source(python)) == (
+        given,
+        {*given, "ONE", "TWO", "THREE", "<name>"},
+    )
+
+
 def test_a_name_in_a_script_python_holds_is_found() -> None:
     python = '''
 """Of `$NONE`,
