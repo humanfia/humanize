@@ -342,7 +342,7 @@ Every directory Humanize makes for one process alone in the temporary directory 
 
 | Path | Holds | Removed |
 | --- | --- | --- |
-| `${XDG_RUNTIME_DIR:-<tmp>}/hmz-ssh-<uid>/` | Shared ssh connections. Mode `0700`. Under `/tmp` when the path would be too long for a socket. Excluded from every non-open bubblewrap or Seatbelt fence, which makes each of the three, `$XDG_RUNTIME_DIR`'s, `<tmp>`'s and `/tmp`'s, where it can, to exclude it: bubblewrap hides it, Seatbelt carves it out. | Each socket, 120 seconds after its last use |
+| `${XDG_RUNTIME_DIR:-<tmp>}/hmz-ssh-<uid>/` | Shared ssh connections. Mode `0700`. Under `/tmp` when the path would be too long for a socket. Excluded from every non-open bubblewrap or Seatbelt fence, which makes each of the three, `$XDG_RUNTIME_DIR`'s, `<tmp>`'s and `/tmp`'s, where it can, to exclude it: bubblewrap hides it, Seatbelt carves it out. A Landlock fence hides all three from a flow's worker, and makes them for that, where it can mount over them; see [The fence of a flow's worker](cli.md#the-fence-of-a-flow-s-worker). | Each socket, 120 seconds after its last use |
 | `<scratch>/hmz.<pid>-<16 hex digits>-<8 hex digits>/` | Linux only. Copies of an account's credential files staged for one CLI process by a `coganchor` given a sandbox that names no directory for them, in that sandbox's own temporary directory. Mode `0700`. | When that process ends |
 
 ## A workspace
