@@ -6386,3 +6386,16 @@ Beside these, the daemon, its hosts and a flow's runtime start `coganchor contro
 | `--fenced-fd` | `fence` | `FD` | With `--policy`, a descriptor to say what put the fence up on, as one line, once the fence is up: `landlock`, `bwrap` or `seatbelt` (on a Mac, once `sandbox-exec` has started), or `open` where the fence holds nothing; nothing where no fence could be put up. A second line, `unhidden`, follows where Landlock holds a flow's worker and no mount hides the machine directory from it, so that it can connect to a socket there whose path it knows. Closed then, and never the program's. Not with `--relay`. |
 | `--sandbox` | `fence` | `auto`, `landlock` or `bwrap` | The Linux sandbox backend. |
 | `--name` | `cli` | `NAME` | The invoked command name. Required. |
+
+### The fence of a flow's worker {#the-fence-of-a-flow-s-worker}
+
+`coganchor node --cap flow` starts the worker of a flow in the fence its `flow.start` asks for, and as it is where that fence asks for nothing to be held. Humanize asks for none: see [The sandbox](../user/sandbox.md#good-to-know).
+
+Where one is asked for, the worker connects to no socket of the node's machine directory but its own callback socket, and to none of the [shared ssh connections](files.md) of the user account. Bubblewrap hides those directories and Seatbelt denies them. Landlock does not govern such connections, so there the fence hides the directories with mounts in a user namespace, which has these limits:
+
+- Many containers, and Linux distributions that restrict user namespaces, let no such mount be made. There the worker runs nonetheless: it can neither list the machine directory nor read what is in it, but it can connect to a socket in any of these directories whose path it knows, the node's own included. The node says so once in its `node.log`, beside its socket. To close this, let the user account create user namespaces and mount in them.
+- The worker holds no capability, not even as root, and files of other users show `nobody` as their owner, so `ssh` may refuse its system configuration.
+- The worker of root is refused where the machine directory lies beneath a directory that only another user may enter. Set `XDG_RUNTIME_DIR` to one of root's own.
+- A mount hides the directory that was there as the worker started. If that is removed or renamed and made again, the worker can connect to the sockets in the new one, so stop its flow first.
+
+The machine directory is protected as every other store of Humanize's is, so a fence that writes the directory around it is held by bubblewrap, or loses that write or is refused where there is none.
