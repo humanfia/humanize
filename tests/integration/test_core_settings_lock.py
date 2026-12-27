@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from tests.support.core.constants import read
+from tests.support.core.constants import Source, read
 from tests.support.core.machine import Machine
 from tests.support.core.variables import ROOT, built, sources
 from tests.support.kept_lock import PATIENCE, Writer
@@ -62,10 +62,14 @@ HOLD = {
     "packages/hmz-daemon/src/places.rs": "writes by `update_settings`, under the lock",
     "packages/hmz-daemon/src/store/migration/plan.rs": "looks for what is to be migrated",
 }
-#: What puts a file there in Rust, given the path of the settings.
-_WRITTEN = re.compile(
-    r"\b(?:atomic_write|write|rename|copy|hard_link|create|remove_file)"
-    r"\([^;{]*\bsettings_(?:toml|path)\(\)"
+#: What binds names to the path of the settings in Rust, several at once too; and what puts a file
+#: at one, or takes it away. Not seen where a function is handed the path under a name of its own,
+#: as those of `store/machines.rs`, whose `write` takes the lock, and `flow_names/setups.rs` are.
+_BOUND = re.compile(r"\blet (?:mut )?(\w+|\([^)=]*\))[^=;]*=([^;{]*);")
+_PATH = r"\bsettings_(?:toml|path)\(\)"
+_WRITES = (
+    r"(?<!machines::)\b(?:atomic_write|write|rename|copy|hard_link|create|remove_file)\([^;{{]*?"
+    r"(?:{path}|(?<![\w.\"]){names}(?![\w\"]))"
 )
 KEPT = [{"name": "box", "routes": ["ssh://box"]}]
 
@@ -158,16 +162,50 @@ def _holds(path: Path) -> bool:
     """Whether a source makes the path of the settings, or asks the module that does for it."""
     if path.suffix == ".rs":
         return '"settings.toml"' in built(path.read_text())[0]
-    if path.suffix != ".py":
-        return False
-    text = path.read_text()
-    if "settings.toml" not in text and "settings.where" not in text:
-        return False
+    return path.suffix == ".py" and _asks(read(path))
+
+
+def _asks(source: Source) -> bool:
+    """Whether a Python source names the file, or the function that gives its path."""
+    called = {"settings"}
+    for node in source.nodes:
+        match node:
+            case ast.Constant(value="settings.toml"):
+                return True
+            case ast.ImportFrom(module=str() as of, names=names):
+                if of.split(".")[-1] == "settings" and {"where", "*"} & {
+                    one.name for one in names
+                }:
+                    return True
+                called |= {
+                    one.asname for one in names if one.name == "settings" and one.asname
+                }
+            case ast.Import(names=names):
+                called |= {
+                    one.asname or one.name
+                    for one in names
+                    if one.name.split(".")[-1] == "settings"
+                }
+            case _:
+                pass
     return any(
-        (isinstance(node, ast.Constant) and node.value == "settings.toml")
-        or (isinstance(node, ast.Attribute) and ast.unparse(node) == "settings.where")
-        for node in read(path).nodes
+        isinstance(node, ast.Attribute)
+        and node.attr == "where"
+        and ast.unparse(node.value) in called
+        for node in source.nodes
     )
+
+
+def _writes(source: str) -> bool:
+    """Whether Rust source writes at the path of the settings, by that or a name bound to it."""
+    names = {
+        name
+        for bound, to in _BOUND.findall(source)
+        if re.search(_PATH, to)
+        for name in re.findall(r"\w+", bound)
+    }
+    held = f"(?:{'|'.join(names)})" if names else "(?!)"
+    return bool(re.search(_WRITES.format(path=_PATH, names=held), source))
 
 
 def test_each_program_that_holds_the_path_of_the_settings_is_known() -> None:
@@ -195,9 +233,39 @@ def test_each_program_that_holds_the_path_of_the_settings_is_known() -> None:
 def test_no_rust_source_writes_the_settings_but_by_the_one_that_takes_their_lock() -> (
     None
 ):
-    assert _WRITTEN.search("std::fs::write(\n    places.settings_toml(), said)")
-    assert not _WRITTEN.search("update_settings(&places.settings_toml(), does)")
-    for package in ("hmz-coganchor", "hmz-connector", "hmz-daemon"):
+    for said in (
+        "std::fs::write(\n    places.settings_toml(), said)",
+        "let at = places.settings_toml();\natomic_write(&at, said, 0o600)",
+        "let (at, nous) = (places.settings_toml(), 1);\nstd::fs::rename(new, &at)",
+        "let at: PathBuf = paths::settings_path();\nFile::create(at)",
+    ):
+        assert _writes(said), said
+    for said in (
+        "update_settings(&places.settings_toml(), does)",
+        "let at = places.settings_toml();\nupdate_settings(&at, does)",
+        "let at = places.state();\natomic_write(&at, said, 0o600)",
+        'let at = places.settings_toml();\nwrite(other, "at", one.at)',
+    ):
+        assert not _writes(said), said
+    for package in ("hmz-coganchor", "hmz-connector", "hmz-daemon", "hmz-desktop"):
         for path in sources(package):
             if path.suffix == ".rs":
-                assert not _WRITTEN.search(built(path.read_text())[0]), path
+                assert not _writes(built(path.read_text())[0]), path
+
+
+def test_a_python_source_that_asks_for_the_path_of_the_settings_is_seen() -> None:
+    for said in (
+        'here / "settings.toml"',
+        "from hmz.tui._internal import settings\nsettings.where()",
+        "from hmz.tui._internal import settings as kept\nkept.where()",
+        "import hmz.tui._internal.settings as kept\nkept.where()",
+        "import hmz.tui._internal.settings\nhmz.tui._internal.settings.where()",
+        "from hmz.tui._internal.settings import where\nwhere()",
+        "from hmz.tui._internal.settings import where as at\nat()",
+    ):
+        assert _asks(Source(said)), said
+    for said in (
+        "from hmz.tui._internal import where\nwhere.where()",
+        "from hmz.tui._internal.settings import changes\nchanges()",
+    ):
+        assert not _asks(Source(said)), said

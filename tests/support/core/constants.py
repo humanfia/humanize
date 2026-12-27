@@ -161,6 +161,9 @@ class Source:
                 found.append(at)
         return found
 
+    def parent(self, node: ast.AST) -> ast.AST | None:
+        return self._parent.get(node)
+
     def stores(self, scope: ast.AST, name: str) -> bool:
         """Whether a function or a module sets a name itself."""
         return name in self._stored.get(scope, ())

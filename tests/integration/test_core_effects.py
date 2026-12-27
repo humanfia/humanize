@@ -20,6 +20,7 @@ from tests.support.core.variables import (
     REFUSED,
     built,
     named,
+    named_in_node,
     named_in_python,
     named_in_rust,
     named_in_shell,
@@ -34,17 +35,13 @@ PACKAGES = {
     "hmz-coganchor": ("coganchor",),
     "hmz-connector": ("connector",),
     "hmz-daemon": ("daemon",),
+    "hmz-desktop": ("desktop",),
     "hmz-drivers": ("envdriver", "harnessdriver"),
     "hmz-flowrt": ("flow",),
     "hmz-sdk-python": ("sdk",),
     "hmz-tui": ("tui",),
     "hmz-web": ("web",),
 }
-
-#: The files whose names are those of an agent's own accounts, which a manifest gives as
-#: `{account:variables}`.
-ACCOUNTS = ("packages/hmz-daemon/src/accounts/profile.rs",)
-
 
 #: The modules of a package that run in a program of another's, by the units that judge them.
 #: `hmz.coganchor.litellm_params` answers for the litellm harness driver, in its process; nothing
@@ -79,6 +76,12 @@ TOLD = {
     },
     "packages/hmz-drivers/src/hmz/harnessdrivers/builtin/opencode/opencode_agent.py": {
         "<named>": ("OPENCODE_CONFIG_CONTENT", "MIMOCODE_CONFIG_CONTENT"),
+        "<type(self).configures>": (
+            "OPENCODE_CONFIG_CONTENT",
+            "MIMOCODE_CONFIG_CONTENT",
+        ),
+        "<type(self).permits>": ("OPENCODE_PERMISSION", "MIMOCODE_PERMISSION"),
+        "<type(self).stores>": ("OPENCODE_DB", "MIMOCODE_DB"),
         "<f'{variable}_CONFIG'>": ("OPENCODE_CONFIG", "MIMOCODE_CONFIG"),
         "<f'{variable}_CONFIG_CONTENT'>": (
             "OPENCODE_CONFIG_CONTENT",
@@ -111,6 +114,9 @@ KNOWN = {
     "packages/hmz-coganchor/src/cog/callbacks.rs": {
         "XXXXXX": "the end of a template of mkdtemp's",
     },
+    "packages/hmz-coganchor/src/cog/said.cjs": {
+        "NODE_OPTIONS": "what loads it: `{client:preload}` of protocol/coganchor",
+    },
     "packages/hmz-coganchor/src/fence/bubblewrap.rs": {
         "ALL": "what `--cap-drop` is given",
     },
@@ -124,6 +130,9 @@ KNOWN = {
         "CLI": "a word at the end of a harness's name",
     },
     "packages/hmz-daemon/src/reach/login.rs": dict.fromkeys(
+        ("PWD", "OLDPWD", "SHLVL"), _DROPPED
+    ),
+    "packages/hmz-desktop/src-tauri/src/shell_env.rs": dict.fromkeys(
         ("PWD", "OLDPWD", "SHLVL"), _DROPPED
     ),
 }  # fmt: skip
@@ -267,6 +276,100 @@ def another():
     assert named_in_python(Source(python)) == (changed, changed | asked)
 
 
+def test_a_name_handed_to_what_asks_for_it_is_found() -> None:
+    """In Rust: to a function or a closure, itself or through another, one or several at once."""
+    rust = """
+fn full(name: &str) -> Option<PathBuf> {
+    env::var_os(name).filter(|one| !one.is_empty())
+}
+pub fn based(name: &str, under: &str) -> PathBuf {
+    full(name).unwrap_or_else(|| home().join(under))
+}
+fn told(name: &str) {
+    println!("{name}");
+}
+fn asks(env: &Env) {
+    let held = |name| std::env::var_os(name).is_some();
+    held("ONE"), full("TWO"), based(
+        "THREE", "NONE"), told("NONE"), elsewhere("NONE");
+    ["FOUR", "FIVE"].map(full);
+    ["SIX", "SEVEN"]
+        .iter()
+        .find_map(|name| env.get(OsStr::new(name)));
+    ["MB", "GB"].into_iter().peekable(); full("EIGHT");
+}
+"""
+    asked = {"ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT"}
+    assert named_in_rust(rust) == (set(), asked)
+    assert named_in_rust('based("ONE", "");') == (set(), set())
+    assert named_in_rust('based("ONE", "");', {"based"}) == (set(), {"ONE"})
+    connector = {
+        name for _, held in named([*sources("hmz-connector")]) for name in held.all
+    }
+    assert {"HOME", "XDG_CONFIG_HOME", "HMZ_PYTHON"} <= connector
+
+
+def test_a_name_in_a_script_python_holds_is_found() -> None:
+    python = '''
+"""Of `$NONE`,
+
+and more."""
+_ASKED = """
+shell=${ONE:-/bin/sh}; one=1; echo $one $small
+"""
+start(["sh", "-c", "echo $TWO; THREE_X=1 cmd"], "say $NONE")
+'''
+    asked = {"ONE", "TWO", "THREE_X"}
+    assert named_in_python(Source(python)) == (set(), asked)
+
+
+def test_a_name_put_into_the_environment_of_a_turn_is_found() -> None:
+    python = """
+class One(Agent):
+    def _environment(self):
+        environment = dict(super()._environment())
+        environment["ONE"] = "1"
+        return environment
+
+class Two(Agent):
+    def _environment(self):
+        return {**super()._environment(), "TWO": "1"}
+
+    def environment(self):
+        if bare:
+            return {"THREE": "1"}
+        held: dict[str, str] = {"FOUR": "1"}
+        held["FIVE"] = "1"
+        return held
+
+    def other(self):
+        held = {"NONE": "1"}
+        held["NONE"] = "1"
+        return held
+"""
+    changed = {"ONE", "TWO", "THREE", "FOUR", "FIVE"}
+    assert named_in_python(Source(python)) == (changed, changed)
+
+
+def test_a_name_a_program_of_node_s_uses_is_found() -> None:
+    node = """
+// process.env.NONE
+const AT = "ONE";
+const NONE = "NONE";
+const held = process.env[AT] || process.env.TWO || process.env["THREE"];
+if (process.env.FOUR === "1") {
+  process.env[AT] = "1";
+  delete process.env.FIVE;
+}
+process.env[given];
+"""
+    changed = {"ONE", "FIVE"}
+    assert named_in_node(node) == (
+        changed,
+        {*changed, "TWO", "THREE", "FOUR", "<given>"},
+    )
+
+
 def test_a_script_is_let_off_its_own_names_and_what_a_shell_writes() -> None:
     """And no others.
 
@@ -375,8 +478,6 @@ def _undeclared(package: str, *, handed: bool = False) -> frozenset[tuple[str, s
     passed = {} if handed else {ROOT / at: one for at, one in HANDED.items()}
     for path, held in named([*sources(package)], passed):
         at = path.relative_to(ROOT).as_posix()
-        if at in ACCOUNTS:
-            continue
         units = ELSEWHERE.get(at, PACKAGES[package])
         told = TOLD.get(at, {})
         reads, sets = (
