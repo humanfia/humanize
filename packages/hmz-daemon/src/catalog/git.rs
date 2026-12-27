@@ -135,7 +135,7 @@ impl<'a> By<'a> {
         let mut names = TOLD.to_vec();
         match self {
             Self::User => names.extend(GITHUB.iter().chain(&ANSWERS).chain(&ASKS)),
-            Self::Author(url, _) if is_github(url) => names.extend(GITHUB),
+            Self::Author(url, _) if signs_github(url) => names.extend(GITHUB),
             Self::Author(..) => {}
         }
         // Never a prompt for a password nobody is there to type.
@@ -145,6 +145,15 @@ impl<'a> By<'a> {
             // A program to ask that the user's settings name answers whatever host asks as well.
             Self::Author(..) => command.args(["-c", "core.askPass="]),
         };
+        if let Self::Author(url, _) = self
+            && signs_github(url)
+        {
+            // Or git-lfs signs in, by the same token, to wherever the repository says that it stores
+            // its large files: what is said here comes before that.
+            let repository = url.trim_end_matches('/');
+            let repository = repository.strip_suffix(".git").unwrap_or(repository);
+            command.args(["-c", &format!("lfs.url={repository}.git/info/lfs")]);
+        }
         if let Self::Author(_, Some(works)) = self {
             holds(&mut command, works);
         }
@@ -157,7 +166,7 @@ impl<'a> By<'a> {
         let Self::Author(url, _) = self else {
             return String::new();
         };
-        let github: &[&str] = if is_github(url) { &[] } else { &GITHUB };
+        let github: &[&str] = if signs_github(url) { &[] } else { &GITHUB };
         let names = [&ANSWERS, github, &[SETTINGS, PARAMETERS]].concat();
         let names = names.into_iter();
         let names: Vec<_> = names
@@ -207,10 +216,11 @@ fn settings() -> Vec<(OsString, OsString)> {
     all
 }
 
-/// Whether a repository is on GitHub's own hosts, which a token of GitHub's is for.
-fn is_github(url: &str) -> bool {
+/// Whether a token of GitHub's signs in to a repository: it is on GitHub's own hosts, and asked for
+/// over https. What signs in over ssh is a key.
+fn signs_github(url: &str) -> bool {
     let host = host_of(url);
-    host == "github.com" || host.ends_with(".ghe.com")
+    url.starts_with("https://") && (host == "github.com" || host.ends_with(".ghe.com"))
 }
 
 /// A `git` for a repository the user named, or for one here, told no more of this process's
@@ -809,6 +819,23 @@ pub mod tests {
 
         pub fn url(&self) -> String {
             format!("file://{}", self.0.display())
+        }
+    }
+
+    /// REQ-DAEMON-053: GitHub's tokens go by the host that is asked, which is after the last `@`.
+    #[test]
+    fn githubs_tokens_are_for_its_own_hosts_over_https() {
+        for (url, is_so) in [
+            ("https://github.com/a/b", true),
+            ("https://x:y@GitHub.com:443/a/b", true),
+            ("https://x@github.com:y@elsewhere.test/a", false),
+            ("https://github.com@elsewhere.test/a", false),
+            ("https://elsewhere.test/@github.com/a", false),
+            ("ssh://git@github.com/a/b", false),
+            ("git@github.com:a/b", false),
+            ("http://github.com/a/b", false),
+        ] {
+            assert_eq!(signs_github(url), is_so, "{url}");
         }
     }
 

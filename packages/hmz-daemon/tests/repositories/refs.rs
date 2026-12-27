@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 
 use super::{
-    ANSWERS, EVERY, GITHUB, HOMES, Home, Host, NEVER, NOWHERE, SETTINGS, VERSE, WHOSE, commits,
-    driver, flow, git, put, refers, runnable, waits, wrong,
+    ANSWERS, BY_SSH, EVERY, GITHUB, HOMES, Home, Host, NEVER, NOWHERE, SETTINGS, VERSE, WHOSE,
+    commits, driver, flow, git, put, refers, runnable, waits, wrong,
 };
 
 /// REQ-DAEMON-053 and `effects.yaml`, `env.read`: each git that is started for what a ref of a
@@ -25,7 +25,7 @@ fn req_daemon_053_a_git_for_what_a_ref_names_is_told_by_its_host() {
     // The host is this one, whichever is named: what git would have run there is run here.
     let ssh = "#!/bin/sh\nfor asked; do :; done\nexec sh -c \"$asked\"\n";
     runnable(&home.at("ssh"), ssh);
-    put(&home.at("gitconfig"), NOWHERE);
+    put(&home.at("gitconfig"), &format!("{NOWHERE}{BY_SSH}"));
     for (name, at) in [
         ("GIT_SSH_COMMAND", home.at("ssh")),
         ("GIT_CONFIG_GLOBAL", home.at("gitconfig")),
@@ -36,8 +36,10 @@ fn req_daemon_053_a_git_for_what_a_ref_names_is_told_by_its_host() {
     }
     let hosts = [
         ("elsewhere", "ssh://git@host.example", false),
-        ("github", "ssh://git@github.com", true),
-        ("company", "ssh://git@acme.ghe.com:22", true),
+        ("github", "https://github.com", true),
+        ("company", "https://acme.ghe.com", true),
+        ("parent", "https://ghe.com", false),
+        ("key", "ssh://git@github.com", false),
         ("like", "ssh://git@github.com.example", false),
         ("login", "ssh://github.com@host.example", false),
     ];
@@ -76,6 +78,7 @@ fn req_daemon_053_a_git_for_what_a_ref_names_is_told_by_its_host() {
             assert_eq!(wrong, [""; 0], "git {}", one.asked);
             let asked = &one.asked;
             assert!(asked.starts_with("-c core.askPass= "), "git {asked}");
+            assert_eq!(asked.contains("-c lfs.url="), is_github, "git {asked}");
         }
     };
     client.does("flowverses.add", json!({ "url": url, "name": "named" }));
