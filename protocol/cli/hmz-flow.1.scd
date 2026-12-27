@@ -36,8 +36,9 @@ hmz-flow - list flows, show what one declares, check and set up an epic, and ins
 
 *hmz flow source sync* _NAME_
 
-Every form also takes global options *-t*/*--target* _NAME_, *-w*/*--workspace*
-_DIR_, *--json*, *--no-color*, *-q*/*--quiet* and *-v*/*--verbose*.
+Every form also takes global options *-t*/*--target* _NAME_, *--json*,
+*--no-color*, *-q*/*--quiet* and *-v*/*--verbose*; *list*, *show*,
+*check*, *setup* and *fork* also take *-w*/*--workspace* _DIR_.
 
 # DESCRIPTION
 

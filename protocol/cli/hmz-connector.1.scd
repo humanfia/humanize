@@ -74,13 +74,11 @@ actionable GitHub Release install hint to standard error and exits 4.
 	Connector exited cleanly, *list* completed, or help was written.
 
 *1*
-	Refused, invalid or rejected secret, or listener bind failure.
+	Refused, target controller could not be reached, invalid or rejected
+	secret, or listener bind failure.
 
 *2*
 	Usage error.
-
-*3*
-	Target controller could not be reached.
 
 *4*
 	The *hmz-connector* binary is not installed.

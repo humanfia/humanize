@@ -51,6 +51,8 @@ case-insensitive, give consent. Any other answer or end of input declines.
 
 # OPTIONS
 
+Of the options every command takes (see *hmz*(1)), this one takes *--help* alone.
+
 *-h*, *--help*
 	Write help to standard output and exit 0.
 

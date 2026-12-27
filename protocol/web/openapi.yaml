@@ -133,7 +133,9 @@ paths:
         `<route> needs the secret of the daemon it reaches.`; the server secures that connection
         with TLS 1.3, the secret its external PSK, and keeps the secret no longer than it. A daemon
         refusing the secret closes with 1008 `<route> did not accept this secret.`; any other
-        failure to open closes with 1011 and its reason.
+        failure to open closes with 1011 and its reason. An `ssh` route is open once `ssh` runs
+        `hmz` there, before the daemon has answered: where that daemon cannot be started, the
+        WebSocket closes with 1000 and the last line `ssh` said.
 
         Until the connection is open the server sends text messages
         `{"state": "connecting"|"asking"|"installing"|"up"|"failed", "detail": "<text>"}`.
@@ -227,6 +229,12 @@ paths:
         "403": { $ref: "#/components/responses/NotFromThePage" }
         "404": { $ref: "#/components/responses/Refused" }
         "409": { $ref: "#/components/responses/Refused" }
+        "413":
+          $ref: "#/components/responses/Refused"
+          description: The artifact is larger than the server streams.
+        "502":
+          $ref: "#/components/responses/Refused"
+          description: The daemon refused with a code that has no status of its own here.
         "503": { $ref: "#/components/responses/Refused" }
         default: { $ref: "#/components/responses/Refused" }
   /{path}:

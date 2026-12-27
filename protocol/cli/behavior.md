@@ -174,6 +174,20 @@ WHEN a route of kind `p2p` is dialled, the CLI SHALL leave finding the daemon an
 - **WHEN** a command is run on it
 - **THEN** the daemon answers, and every connection that leads off this machine is one of `hmz-connector`'s
 
+### Requirement: REQ-CLI-014 The commands a page names
+
+The commands that `hmz` takes, and the options of each, SHALL be those that the synopses of the pages under `protocol/cli` name.
+
+#### Scenario: A command and an option of a synopsis
+- **GIVEN** the synopses of the pages under `protocol/cli`
+- **WHEN** each command is given each option its synopsis names
+- **THEN** none is refused as an unknown command or as an unrecognized argument
+
+#### Scenario: A command in no synopsis
+- **GIVEN** the commands that `hmz help --json` lists
+- **WHEN** each is looked for in the synopses of the pages
+- **THEN** each is found
+
 ## Invariants
 
 ### Invariant: INV-CLI-001 Stdout data purity

@@ -12,6 +12,8 @@ hmz-ctl - run or inspect the local Unix-socket controller and runners
 
 *hmz ctl stop* [*--json*] [*--no-color*] [*-q* | *-v*]
 
+*hmz ctl runners* [*--running*] [*-t* _NAME_] [*--json*] [*--no-color*] [*-q* | *-v*]
+
 # DESCRIPTION
 
 *hmz ctl* manages this machine's local control plane (*hmz-daemon*). The
@@ -37,6 +39,9 @@ exits 4.
 *stop*
 	Asks the running local controller to shut down cleanly. Running detached
 	flow runners survive a normal controller restart unless explicitly stopped.
+
+*runners*
+	Lists the detached flow runners of the controller *-t*/*--target*.
 
 # OPTIONS
 
@@ -68,7 +73,9 @@ exits 4.
 	Usage error.
 
 *3*
-	*status*, *stop*: controller socket exists but did not respond in time.
+	*status*: no controller is running, or the one there did not respond in time;
+	*stop*: controller socket exists but did not respond in time. Both: _MDIR_ is
+	not a directory of this user's that nobody else can write.
 
 *4*
 	The *hmz-daemon* package is not installed.

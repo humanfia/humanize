@@ -54,7 +54,7 @@ controller. This machine's own controller is always named *local* with route
 	latency in milliseconds. Exits 3 if the target cannot be reached or times
 	out.
 
-The global *-t*/*--target* _NAME_ option of every other command selects *local*
+The *-t*/*--target* _NAME_ option of the commands that take it selects *local*
 when omitted, empty, or *local*, and otherwise resolves _NAME_ from this
 registry (refused with *404* if unknown).
 

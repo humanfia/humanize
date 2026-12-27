@@ -27,10 +27,10 @@ hmz-config - read and write the settings this controller keeps
 
 *hmz config forget* *-w* _PATH_
 
-Every form also takes global options *-t*/*--target* _NAME_, *-w*/*--workspace*
-_DIR_, *--json*, *--no-color*, *-q*/*--quiet* and *-v*/*--verbose*; every form
-of *set*, and *forget*, accepts *-t*/*--target* more than once for multi-target
-writes.
+Every form also takes global options *-t*/*--target* _NAME_, *--json*,
+*--no-color*, *-q*/*--quiet* and *-v*/*--verbose*; *get*, *set chat* and
+*forget* also take *-w*/*--workspace* _DIR_. Every form of *set*, and *forget*,
+accepts *-t*/*--target* more than once for multi-target writes.
 
 # DESCRIPTION
 

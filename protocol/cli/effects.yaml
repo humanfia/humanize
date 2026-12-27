@@ -17,6 +17,7 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/  # service install and doctor check whether this directory can locate the controller
     - ${XDG_STATE_HOME}/hmz/**
     - ${XDG_DATA_HOME}/hmz/**
+    - ${XDG_CACHE_HOME}/hmz/  # `hmz doctor`: whether the directory can be used
     - ${HOME}/.config/systemd/user/{hmz-daemon.service,default.target.wants/hmz-daemon.service}
     - ${XDG_CONFIG_HOME}/systemd/user/{hmz-daemon.service,default.target.wants/hmz-daemon.service}
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist

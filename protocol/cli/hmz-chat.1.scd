@@ -48,8 +48,10 @@ hmz-chat - start chats with an agent, send messages, and manage them
 
 *hmz chat harness adopt* _HARNESS_ _SESSION_ [*-a* _AGENT_]
 
-Every form also takes global options *-t*/*--target* _NAME_, *-w*/*--workspace*
-_DIR_, *--json*, *--no-color*, *-q*/*--quiet* and *-v*/*--verbose*.
+Every form also takes global options *-t*/*--target* _NAME_, *--json*,
+*--no-color*, *-q*/*--quiet* and *-v*/*--verbose*; *start*, *list*, and
+the forms of *aside* and *harness* but *aside sessions* also take
+*-w*/*--workspace* _DIR_.
 
 # DESCRIPTION
 
