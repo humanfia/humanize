@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -343,7 +342,8 @@ async def test_a_check_answered_as_its_form_goes_changes_nothing(
         read, held, answered = asyncio.to_thread, asyncio.Event(), asyncio.Event()
 
         async def late(asked: Callable[..., Any], *said: Any) -> Any:
-            called = asked.func if isinstance(asked, partial) else asked
+            # A graph and a node are checked by a partial, which has the name one within.
+            called: Any = getattr(asked, "func", asked)
             if called.__name__ not in ("check", "graph"):
                 return await read(asked, *said)
             checked = await read(asked, *said) if taken else (None, "It is refused.")
