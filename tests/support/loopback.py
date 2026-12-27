@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import socketserver
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, cast
@@ -12,7 +13,20 @@ if TYPE_CHECKING:
     from collections.abc import Generator
 
 
-class Loopback(ThreadingHTTPServer):
+class Bound(ThreadingHTTPServer):
+    """A server that does not ask DNS what the loopback is called.
+
+    `HTTPServer.server_bind` looks its own address up with `getfqdn`, a reverse lookup that takes
+    35 seconds on a CI runner's Mac.
+    """
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name, self.server_port = str(host), int(port)
+
+
+class Loopback(Bound):
     """Answers every GET with `answer`, a path or, to a proxy, a whole address alike."""
 
     daemon_threads = True

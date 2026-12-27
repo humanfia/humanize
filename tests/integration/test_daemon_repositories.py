@@ -19,7 +19,7 @@ import shutil
 import ssl
 import subprocess
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING, Any, Self, cast
 
 import pytest
@@ -31,6 +31,7 @@ from hmz.sdk._internal.rpc import PROTOCOL, Lines, encode
 from tests.support.doubles_core import hmz_run, write_flow
 from tests.support.doubles_daemon import hosting, project, until
 from tests.support.homes import THEIRS, setting
+from tests.support.loopback import Bound
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -143,7 +144,7 @@ class _Asked(BaseHTTPRequestHandler):
     do_POST = do_GET  # noqa: N815
 
 
-class Host(ThreadingHTTPServer):
+class Host(Bound):
     """One host, serving every repository of a directory for as long as it is entered.
 
     On 127.0.0.1, over https, letting in the password `token` alone. A git is led to it,
