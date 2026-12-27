@@ -173,6 +173,30 @@ def test_a_driver_only_asked_what_it_is_imports_nothing_it_drives_with(
     assert [one for one in imported if heavy.match(one)] == []
 
 
+def test_a_driver_only_asked_what_it_is_makes_the_shape_of_its_own_manifest_alone() -> (
+    None
+):
+    """Five things have an `hmz.toml`, and reading one tells nothing of the other four."""
+    says = (
+        "import sys; from pathlib import Path; from hmz.drivers import manifest; "
+        "print(manifest.read(Path(sys.argv[1])).id); "
+        "print(*(n for n, one in vars(manifest).items() "
+        "if getattr(one, '__pydantic_complete__', False)))"
+    )
+
+    said = subprocess.run(
+        [sys.executable, "-Pc", says, str(BUILTIN[0])],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+
+    assert said[0] == BUILTIN[0].name
+    made = set(said[1].split())
+    assert "HarnessDriver" in made
+    assert not made & {"Flow", "Flowverse", "EnvDriver", "Driver", "Entry", "Ref"}
+
+
 def test_a_driver_asked_of_an_agent_holds_what_it_drives_it_with() -> None:
     """An update may put another release in this one's place before a session is opened."""
     no: dict[str, Any] = {"elsewhere": False, "fenceless": False, "probe": False}
