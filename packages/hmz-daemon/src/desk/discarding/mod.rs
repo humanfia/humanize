@@ -2,7 +2,9 @@
 //!
 //! Git clears its way to a file it puts back of whatever stands there: a file where a directory of
 //! it was, or a directory where it was itself, with what is ignored in that and whole repositories.
-//! So what it would take is looked at first, and nothing is done where nobody named that.
+//! So what it would take is looked at first, and nothing is done where nobody named that. And as
+//! what is put back may be the rules of what git ignores, only that is new here, and goes, which
+//! git lists as new both before that and after.
 
 use std::collections::BTreeSet;
 
@@ -11,84 +13,23 @@ use serde_json::{Map, Value};
 use super::git::{failed, paths, printed};
 use super::{Answered, Desk, Env};
 use crate::seam::Failure;
+use named::{Named, as_said, ways};
+
+mod named;
 
 const LOOKS: &str = include_str!("looks.sh");
 const WITHIN: &str = include_str!("within.sh");
 /// Says what it removes, by which it is known whether it did anything.
 const CLEANS: &str = "g clean -f -d -- \"$@\"";
 const RESTORES: &str = "g restore --worktree -- \"$@\"";
-/// Of what is new, git lists as a directory only a repository, which it does not clean away.
-const LEFT: &str = "g ls-files -o --exclude-standard -z -- \"$@\"";
+/// What is new, in which git lists as a directory only a repository: that it does not clean away.
+const NEW: &str = "g ls-files -o --exclude-standard -z -- \"$@\" && printf '//\\0'";
+
+/// How many bytes of names git is given at once, where each file is named.
+const LOAD: usize = 60_000;
 
 /// How a script here says that git gave the whole of a list.
 const END: &str = "//";
-
-/// The paths somebody named, each from the root of the repository, which is itself `""`.
-struct Named(BTreeSet<String>);
-
-impl Named {
-    fn new(paths: &[&str], top: &str) -> Result<Self, Failure> {
-        paths
-            .iter()
-            .map(|path| from_top(path, top))
-            .collect::<Result<_, _>>()
-            .map(Self)
-    }
-
-    /// As git takes them, but for those in a directory that is named: told of a repository and of a
-    /// file in it, git says nothing of the repository.
-    fn args(&self) -> Vec<&str> {
-        let is_whole = |one: &&String| !ways(one).skip(1).any(|above| self.0.contains(above));
-        let whole = self.0.iter().filter(is_whole);
-        whole.map(|one| as_said(one)).collect()
-    }
-
-    /// The names a path has that are among these: its own, and those of the directories it is in.
-    fn of<'a>(&'a self, path: &'a str) -> impl Iterator<Item = &'a str> {
-        ways(path).filter(|one| self.0.contains(*one))
-    }
-
-    fn holds(&self, path: &str) -> bool {
-        self.of(path).next().is_some()
-    }
-}
-
-/// A path and each directory it is in, up to the root, which is `""`.
-fn ways(path: &str) -> impl Iterator<Item = &str> {
-    std::iter::successors(Some(path), |one| {
-        (!one.is_empty()).then(|| one.rfind('/').map_or("", |at| &one[..at]))
-    })
-}
-
-fn as_said(path: &str) -> &str {
-    if path.is_empty() { "." } else { path }
-}
-
-/// A path as git reads it: from the root, or whole, with no `.`, `..` or doubled slash.
-fn from_top(path: &str, top: &str) -> Result<String, Failure> {
-    let outside = || {
-        failed(format!(
-            "fatal: {path}: '{path}' is outside repository at '{top}'"
-        ))
-    };
-    let mut names: Vec<&str> = Vec::new();
-    for name in path.split('/') {
-        match name {
-            "" | "." => {}
-            ".." if names.pop().is_none() && !path.starts_with('/') => return Err(outside()),
-            ".." => {}
-            name => names.push(name),
-        }
-    }
-    if path.starts_with('/') {
-        let above: Vec<&str> = top.split('/').filter(|one| !one.is_empty()).collect();
-        if !names.starts_with(&above) {
-            return Err(outside());
-        }
-        names.drain(..above.len());
-    }
-    Ok(names.join("/"))
-}
 
 /// The lists a script printed, or a refusal where any is not whole.
 fn lists<const N: usize>(said: &str) -> Result<[Vec<&str>; N], Failure> {
@@ -112,12 +53,14 @@ fn in_the_way(way: &str, of: &str) -> Failure {
     ))
 }
 
-/// Refuses what would lose something in the directories that stand where files were.
+/// Refuses what would lose something in the directories that stand where files were. Where the
+/// rules of what is ignored change, what is new may be ignored by those put back.
 async fn looks_within(
     env: &Env,
     top: &str,
     named: &Named,
     stand: &BTreeSet<&str>,
+    rules_change: bool,
 ) -> Result<(), Failure> {
     let args: Vec<String> = stand.iter().map(|one| format!("./{one}")).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -142,7 +85,7 @@ async fn looks_within(
             .of(path)
             .any(|one| file.is_none_or(|file| one != file && (!ignored || one.len() > file.len())))
     };
-    let unnamed = new.iter().find(|one| !is_named(one, false));
+    let unnamed = new.iter().find(|one| !is_named(one, rules_change));
     let unnamed = unnamed.or_else(|| ignored.iter().find(|one| !is_named(one, true)));
     match unnamed {
         Some(one) => Err(lost(one, one, ", or discard it too")),
@@ -155,7 +98,7 @@ impl Desk {
         let env = self.env(said)?;
         let top = env.top().await?;
         let paths = paths(said)?;
-        let named = Named::new(&paths, &top)?;
+        let named = Named::new(&env, &top, &paths).await?;
         let mut did = false;
         let done = {
             let _turn = env.changing.lock().await;
@@ -172,49 +115,41 @@ impl Desk {
 
 async fn discards(env: &Env, top: &str, named: &Named, did: &mut bool) -> Result<(), Failure> {
     let paths = named.args();
-    // What nobody named, and is to be a directory.
-    let above: BTreeSet<&str> = named.0.iter().flat_map(|one| ways(one).skip(1)).collect();
-    let above = above
-        .into_iter()
-        .filter(|one| !one.is_empty() && !named.holds(one));
+    let above = named.above().into_iter();
     let args: Vec<&str> = above.chain([END]).chain(paths.iter().copied()).collect();
     let said = env.gits(top, LOOKS, &args).await?;
-    let [ways_barred, stand, changed] = lists(&said)?;
-    if let Some(way) = ways_barred.first() {
-        let of = named.0.iter().find(|one| ways(one).any(|one| one == *way));
-        return Err(in_the_way(way, of.map_or("", String::as_str)));
-    }
-    if !stand.is_empty() {
-        looks_within(env, top, named, &stand.into_iter().collect()).await?;
-    }
-    let of = |is_unmerged: bool| {
-        let (changed, _) = changed.as_chunks::<2>();
-        let some = changed
-            .iter()
-            .filter(move |one| (one[0] == "U") == is_unmerged);
-        some.map(|one| one[1])
-    };
+    let [barred, entries, changed, ignored, new] = lists(&said)?;
     // Git puts nothing back of a directory in which a file is in conflict.
-    let held: BTreeSet<&str> = of(true).flat_map(|one| named.of(one)).collect();
-    let back: BTreeSet<&str> = of(false).flat_map(|one| named.of(one)).collect();
-    let back: Vec<&str> = back.difference(&held).map(|one| as_said(one)).collect();
-    // First what is new, while git ignores what it did as this was asked: what it is to ignore may
-    // be put back as well.
-    let cleaned = env.git(top, CLEANS, &paths).await?;
-    *did = !cleaned.stdout.is_empty();
-    printed(cleaned)?;
-    if !back.is_empty() {
-        env.gits(top, RESTORES, &back).await?;
-        *did = true;
-    }
-    if let Some(one) = of(true).next() {
+    if let Some(one) = of_kind(&changed, |kind| kind == "U").next() {
         return Err(failed(format!("error: path '{one}' is unmerged")));
     }
-    let left = env.gits(top, LEFT, &paths).await?;
-    let left: Vec<&str> = left
-        .split_terminator('\0')
-        .filter(|one| one.ends_with('/'))
-        .collect();
+    if let Some(way) = barred.first() {
+        return Err(in_the_way(way, named.beneath(way).unwrap_or_default()));
+    }
+    let assumed = of_kind(&entries, |kind| kind == "h");
+    let back: Vec<&str> = of_kind(&changed, |_| true).chain(assumed).collect();
+    let rules_change = back
+        .iter()
+        .any(|one| one.rsplit('/').next() == Some(".gitignore"));
+    // These go where they are named themselves; what is new does so with a directory it is in.
+    let kept = new.iter().filter(|_| rules_change).chain(&ignored);
+    let kept: BTreeSet<&str> = kept.copied().filter(|one| !named.has(one)).collect();
+    for one in &back {
+        if let Some(way) = ways(one).skip(1).find(|way| kept.contains(way)) {
+            return Err(in_the_way(way, one));
+        }
+    }
+    let stand: BTreeSet<&str> = of_kind(&entries, |kind| kind == "d").collect();
+    if !stand.is_empty() {
+        looks_within(env, top, named, &stand, rules_change).await?;
+    }
+    let back: BTreeSet<&str> = back.iter().flat_map(|one| named.of(one)).collect();
+    let back: Vec<&str> = back.into_iter().map(as_said).collect();
+    if !back.is_empty() {
+        *did = true;
+        env.gits(top, RESTORES, &back).await?;
+    }
+    let left = cleans(env, top, &paths, &new.into_iter().collect(), did).await?;
     if left.is_empty() {
         return Ok(());
     }
@@ -223,4 +158,58 @@ async fn discards(env: &Env, top: &str, named: &Named, did: &mut bool) -> Result
         "left as it is, being a repository of its own: {}",
         left.join(", ")
     )))
+}
+
+/// Removes what is new now and was before, and says which of it are repositories, which stay.
+async fn cleans(
+    env: &Env,
+    top: &str,
+    paths: &[&str],
+    before: &BTreeSet<&str>,
+    did: &mut bool,
+) -> Result<Vec<String>, Failure> {
+    let said = env.gits(top, NEW, paths).await?;
+    let [now] = lists(&said)?;
+    let (new, others): (Vec<&str>, Vec<&str>) =
+        now.into_iter().partition(|one| before.contains(one));
+    let (left, new): (Vec<&str>, Vec<&str>) = new.into_iter().partition(|one| one.ends_with('/'));
+    // Told of a directory, git removes all that is new in it, so where some of that is to stay it
+    // is told of each file. Told of nothing it would remove everything.
+    let loads = if others.is_empty() {
+        vec![paths.to_vec()]
+    } else {
+        loads(new)
+    };
+    for load in loads {
+        let cleaned = env.git(top, CLEANS, &load).await?;
+        *did |= !cleaned.stdout.is_empty();
+        printed(cleaned)?;
+    }
+    Ok(left.into_iter().map(str::to_owned).collect())
+}
+
+/// These in as many lists as it takes, of which none is empty.
+fn loads(names: Vec<&str>) -> Vec<Vec<&str>> {
+    let mut loads: Vec<Vec<&str>> = Vec::new();
+    let mut size = 0;
+    for name in names {
+        size += name.len() + 1;
+        match loads.last_mut().filter(|_| size <= LOAD) {
+            Some(load) => load.push(name),
+            None => {
+                size = name.len() + 1;
+                loads.push(vec![name]);
+            }
+        }
+    }
+    loads
+}
+
+/// The paths of a list of pairs, each of a kind and a path.
+fn of_kind<'a>(list: &[&'a str], is_it: fn(&str) -> bool) -> impl Iterator<Item = &'a str> {
+    let (pairs, _) = list.as_chunks::<2>();
+    pairs
+        .iter()
+        .filter(move |[kind, _]| is_it(kind))
+        .map(|[_, path]| *path)
 }
