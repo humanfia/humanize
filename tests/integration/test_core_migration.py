@@ -334,6 +334,30 @@ def test_settings_are_not_put_in_place_while_another_program_holds_them(
     assert not [*config().glob(".hmz-migrate-*"), *data().glob(".hmz-migrate-*")]
 
 
+def test_the_interface_does_not_open_over_settings_still_to_be_put_in_place(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It would make settings of its own there, which no migration replaces."""
+    put(home / ".hmz/settings.yaml", "a: 1\n")
+    opened: list[object] = []
+
+    def opens(humanize: object, **said: object) -> int:
+        opened.append(humanize)
+        return _opens(humanize, **said)
+
+    monkeypatch.setattr("hmz.cli.opens", opens)
+    monkeypatch.setattr("hmz.cli._internal.settings._PATIENCE", 0.05)
+    monkeypatch.setattr(sys, "stdin", Terminal("y\n"))
+    stderr = Terminal()
+    monkeypatch.setattr(sys, "stderr", stderr)
+    with Writer(config()):
+        assert main(["tui"]) == 1
+
+    assert "another program" in stderr.getvalue()
+    assert receipt() == "copying"
+    assert not opened
+
+
 def test_settings_are_converted_where_the_file_system_has_no_locks(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
