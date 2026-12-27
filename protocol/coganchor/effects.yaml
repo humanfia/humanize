@@ -49,6 +49,7 @@ filesystem:
     - /proc/self/status  # verify PID numbering before supervision or a callback's ancestor search
     - /proc/sys/kernel/yama/ptrace_scope  # Linux: whether Yama lets the loopback supervisor take a tracee's descriptor, read once per process with Landlock's other probes, where a fence may be put up with Landlock
     - /proc/self/mountinfo  # bubblewrap: find other procfs mounts, and devpts mounts but where a fence keeps this machine's /dev, under recursive binds; Landlock: find the devpts mounts to carve out, and each place a machine directory or a part of it is mounted at, to hide it from a flow's worker
+    - /proc/self/fdinfo/*  # Linux: which mount a machine directory is on, to hide it from a flow's worker
     - "{mount:devpts}"  # Linux, metadata: Landlock, whether this user can reach the mount point by name, as only one it can reach is carved out of a fence's grants; bubblewrap, whether one a grant exposes can be reached and is a directory, to mask it
     - /proc/self/fd/  # bubblewrap: list inherited descriptors when close_range is unavailable
     - /proc/*/environ  # `internal tools|hook|cli`, Linux: HMZ_CALLBACK of the nearest process above that has it
@@ -482,7 +483,7 @@ subprocess:
     - "fd://{arg:inward}"  # `internal fence --relay --inward`: each connection to a fence's listen port, handed by the wrapper outside to the relay inside, with the port
     - "fd://{arg:ready}"  # `internal fence --relay --ready`: one byte to the wrapper outside once the relay is set up, closed before the program starts
     - "fd://{arg:seat}"  # `cog --plain --seat` and `internal fence --seat` (`--relay` or `--policy`): the program's working directory and environment, handed by what starts the helper (the controller's `procs.run`, the wrapper outside a bubblewrap fence, the node that starts a flow's worker), the helper (`cog --plain`, bubblewrap) itself started from / with no environment; the `internal fence --policy` a node starts has the node's environment, and starts in the worker's directory
-    - "fd://{arg:fenced-fd}"  # `internal fence --fenced-fd`: what put the fence up, one line to the anchor or the node that runs it, closed before the program runs
+    - "fd://{arg:fenced-fd}"  # `internal fence --fenced-fd`: what put the fence up, one line to the anchor or the node that runs it, and to the node a second one where Landlock holds a flow's worker and no mount hides the machine directory from it, closed before the program runs
     - unix://{fence:relay}/out-*.sock  # the relay inside a bubblewrap fence that cuts the network, to the wrapper's socket for the proxy
 
 system:
