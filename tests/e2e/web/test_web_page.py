@@ -28,6 +28,7 @@ from tests.e2e.web.doubles_browser import (
     elsewhere,
     go,
     opened,
+    settled,
     stop,
 )
 from tests.support.doubles_core import AGENT, hmz_run, install, write_flow
@@ -3092,3 +3093,88 @@ def test_chats_go_beside_each_other_and_a_flow_and_one_folded_is_carried_on(
         while not _held(page)["remember teal"]["held"]:
             page.wait_for_timeout(200)
         stop(page)
+
+
+#: Waits for what a chat's Details say of its time to have moved on, however many seconds.
+_TICKED = """(was) => document.querySelector('[data-hmz=inspector] .tiles').textContent !== was"""
+
+
+def test_a_press_on_the_details_of_a_chat_going_is_a_click_however_long_it_is_held(
+    project: Path, engine: str
+) -> None:
+    with served() as site, opened(site, engine=engine) as page:
+        _start_chat(page, "hold me")
+        expect(page.locator("[data-hmz=thread]")).to_contain_text("did: hold me")
+        _details(page)
+        tiles = page.locator("[data-hmz=inspector] .tiles")
+        opens = page.locator("[data-hmz=inspector] a[data-hmz=envs-open]")
+        settled(opens)
+        # Its time moves on, and what stands beside that stays, the focus on it.
+        opens.focus()
+        opens.evaluate("(el) => { window.hmzStood = el }")
+        page.wait_for_function(_TICKED, arg=tiles.inner_text())
+        assert opens.evaluate(
+            "(el) => el === window.hmzStood && document.activeElement === el"
+        )
+        # Pressed over more than a second of it, it is pressed.
+        opens.hover()
+        page.mouse.down()
+        page.wait_for_timeout(1500)
+        page.mouse.up()
+        expect(page).to_have_url(re.compile(r"#/envs"))
+
+
+def test_a_row_of_the_sidebar_pressed_as_the_list_is_read_again_is_opened(
+    project: Path, engine: str
+) -> None:
+    wire = Wire()
+    with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
+        _start_chat(page, "the first one")
+        expect(page.locator("[data-hmz=thread]")).to_contain_text("did: the first one")
+        first = page.evaluate("location.hash")
+        _start_chat(page, "the second one")
+        expect(page.locator("[data-hmz=thread]")).to_contain_text("did: the second one")
+        row = page.locator(".side-item", has_text="the first one").locator("a").first
+        settled(row)
+        row.hover()
+        wire.holds("chat.list")
+        page.evaluate(
+            """async () => {
+              const { call } = await import('/api.js')
+              const [, chat] = location.hash.match(/chats.([^/?]+)/)
+              await call('chat.rename', { chat: decodeURIComponent(chat), title: 'another' })
+            }"""
+        )
+        wire.waits(page)
+        page.mouse.down()
+        wire.lets_through()
+        page.wait_for_timeout(1000)
+        page.mouse.up()
+        page.wait_for_function("(to) => location.hash === to", arg=first)
+        # What was read meanwhile is said once the press is over.
+        expect(page.locator(".side-item", has_text="another")).to_have_count(1)
+
+
+def test_a_model_pressed_as_the_models_are_read_again_is_picked(
+    project: Path, engine: str
+) -> None:
+    wire = Wire()
+    with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
+        go(page, "/new/chat")
+        chip = page.locator("[data-role=assistant] [data-hmz=pick-model]")
+        expect(chip).to_have_attribute("data-value", "claude-haiku-4-5")
+        chip.click()
+        menu = page.get_by_role("menu", name="Nous")
+        menu.locator("[data-hmz=step-model]").click()
+        wire.holds("accounts.models")
+        menu.get_by_role("menuitem", name="Refresh models").click()
+        wire.waits(page)
+        other = menu.get_by_role("menuitem", name="Opus 4.1")
+        settled(other)
+        other.hover()
+        page.mouse.down()
+        wire.lets_through()
+        page.wait_for_timeout(1000)
+        page.mouse.up()
+        expect(menu).to_have_count(0)
+        expect(chip).to_have_attribute("data-value", "claude-opus-4-1")

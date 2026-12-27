@@ -7,6 +7,7 @@
 import { fill, h, icon } from '../dom.js'
 import { t } from '../i18n.js'
 import { redrawn } from '../layers.js'
+import { pressing } from '../press.js'
 
 /**
  * @typedef {object} Level
@@ -39,6 +40,13 @@ export function stepped({ levels, head = () => null, foot = () => null, hmz = 's
   const node = h('div', { class: 'model-menu steps' })
   let at = ''
   const to = { go, back }
+  /** Whether it is to be drawn again once the press down in it is over. */
+  let owed = false
+  const pressed = pressing(node, () => {
+    const draws = owed
+    owed = false
+    if (draws) again()
+  })
 
   /** The row of a level: what it picks, what is picked, and the mark that it opens. */
   function row(one) {
@@ -95,8 +103,9 @@ export function stepped({ levels, head = () => null, foot = () => null, hmz = 's
     focus(node.querySelector(`[data-hmz=${hmz}-${was}]`))
   }
 
-  /** Drawn again where it stands, the keys kept in it: but not while something is typed into it. */
+  /** Drawn again where it stands, the keys kept in it: but not while something is typed into it, nor under a press. */
   function again() {
+    if (pressed()) return void (owed = true)
     const held = document.activeElement
     if (!node.isConnected || (node.contains(held) && held.closest('input'))) return
     const mine = node.contains(held)
