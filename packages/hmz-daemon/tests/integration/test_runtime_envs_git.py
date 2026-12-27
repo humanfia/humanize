@@ -750,6 +750,35 @@ def test_a_search_stays_in_the_workdir_whichever_grep_there_is(
         }
 
 
+@pytest.mark.parametrize("any_grep", ["gnu", "old"], indirect=True)
+def test_a_grep_that_can_skip_binary_files_is_given_many_at_once(
+    any_grep: Path, loop: asyncio.AbstractEventLoop
+) -> None:
+    work, tools = any_grep, any_grep.parent / "tools"
+    started = work.parent / "started"
+    started.touch()
+    for name in ("tr", "cmp", "grep"):
+        real = tools / f"{name}.real"
+        (tools / name).rename(real)
+        (tools / name).write_text(
+            f'#!/bin/sh\necho {name} >>"{started}"\nexec "{real}" "$@"\n'
+        )
+        (tools / name).chmod(0o755)
+    for one in range(300):
+        (work / f"{one}.txt").write_text("a Needle here\n")
+    (work / "picture").write_bytes(b"\0a needle\n")
+    made = desk.Desk(post=_nothing, record=_nothing, guard=_nothing)
+    (env,) = made.refresh(
+        1, Holding(loop, [Held("work", "here", None, Browsing(work))]), going=True
+    )
+
+    found = made.asked("c1", "ada", "env.search", {"env": env["id"], "query": "needle"})
+    assert {(one["path"], one["line"]) for one in found["matches"]} == {
+        (f"{one}.txt", 1) for one in range(300)
+    }
+    assert len(started.read_text().splitlines()) < 10
+
+
 def test_a_path_that_reads_as_an_option_is_searched_as_a_path(
     any_grep: Path,
 ) -> None:
