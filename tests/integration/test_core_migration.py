@@ -542,6 +542,39 @@ def test_the_interface_opens_once_a_running_migration_has_put_the_settings_in_pl
     assert interface.opened == 1
 
 
+@pytest.mark.parametrize("released", [False, True])
+@pytest.mark.parametrize("phase", ["none", "found", "declined"])
+@pytest.mark.parametrize("place", PLACES)
+def test_the_interface_stays_shut_where_a_migration_is_agreed_to_as_it_waits(
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    place: str,
+    phase: str,
+    released: bool,
+) -> None:
+    """Whether that one goes on, or was interrupted and has let the lock go by then."""
+    put(home / ".hmz/settings.yaml", "a: 1\n")
+    recorded(phase, config() / "settings.toml")
+    interface = Interface(monkeypatch)
+    state().mkdir(parents=True, exist_ok=True)
+    now = [0.0]
+    with (state() / ".migration.lock").open("w") as at:
+        fcntl.flock(at, fcntl.LOCK_EX)
+
+        def agrees(slept: float) -> None:
+            now[0] += slept
+            recorded("copying", config() / "settings.toml")
+            if released:
+                fcntl.flock(at, fcntl.LOCK_UN)
+
+        clock = SimpleNamespace(monotonic=lambda: now[0], sleep=agrees)
+        monkeypatch.setattr("hmz.cli._internal.migration.time", clock)
+        result, told = starts_in(place, monkeypatch, "")
+
+    assert (result, interface.opened) == (1, 0)
+    assert "still to be put in place" in told
+
+
 #: What stops a migration at a start after the user agreed, by what is patched and how often it
 #: goes well before; then whether that start opens the interface, and whether the next one does.
 STOPS = {
@@ -748,7 +781,7 @@ def test_an_original_that_cannot_be_deleted_stays_whole_and_is_not_offered(
         result, told = migration(monkeypatch, "yes\n")
 
         assert result == 0
-        offered = told[told.index("can be removed:") : told.index("Delete these")]
+        offered = told[told.index("can be removed:") : told.index("Cleanup also")]
         assert str(old / "ai") not in offered
         assert str(history.parent) in offered
         assert f"nobody may write in {str(closed)!r}" in told
@@ -757,7 +790,8 @@ def test_an_original_that_cannot_be_deleted_stays_whole_and_is_not_offered(
         assert (old / "ai/two").read_text() == "2"
         assert closed.stat().st_mode & 0o777 == 0o555
         assert not history.exists()
-        assert receipt() == "cleaned"
+        assert "Migration complete" not in told
+        assert receipt() == "copied"
     finally:
         for one in (
             old / "ai/deep",
@@ -767,6 +801,55 @@ def test_an_original_that_cannot_be_deleted_stays_whole_and_is_not_offered(
             data() / "ai/deep",
         ):
             one.chmod(0o755)
+
+
+def test_an_original_that_can_be_deleted_later_is_offered_then(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Where it is only the directory it is in that nobody may write in, as on a read-only mount."""
+    old = home / ".hmz"
+    account = put(old / "providers/one", "1")
+    old.chmod(0o555)
+    try:
+        for answers in ("yes\n", "", "yes\n"):
+            result, told = migration(monkeypatch, answers)
+            assert result == 0
+            assert "Delete these earlier paths?" not in told
+            assert "Migration complete" not in told
+            assert told.index("Stop the earlier release") < told.index("by hand")
+            assert f"nobody may write in {str(old)!r}" in told
+            assert receipt() == "copied"
+            assert account.read_text() == "1"
+    finally:
+        old.chmod(0o755)
+
+    result, told = migration(monkeypatch, "yes\n")
+
+    assert result == 0
+    assert "Delete these earlier paths?" in told
+    assert "Migration complete" in told
+    assert not old.exists()
+    assert (data() / "providers/one").read_text() == "1"
+    assert receipt() == "cleaned"
+
+
+def test_an_original_deleted_by_hand_ends_the_migration(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = home / ".hmz"
+    put(old / "providers/one", "1")
+    old.chmod(0o555)
+    try:
+        assert migration(monkeypatch, "yes\n")[0] == 0
+    finally:
+        old.chmod(0o755)
+    shutil.rmtree(old)
+
+    result, told = migration(monkeypatch, "")
+
+    assert result == 0
+    assert "Migration complete" in told
+    assert receipt() == "cleaned"
 
 
 @pytest.mark.parametrize("since", ["copy gone", "original changed"])

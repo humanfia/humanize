@@ -884,6 +884,7 @@ def _cleanup(
     at: Path, record: Record, ask: Callable[[str], bool], say: Callable[[str], None]
 ) -> None:
     pending: list[Item] = []
+    shut: list[tuple[Item, Path]] = []
     told: dict[Path, list[str]] = {}
     service = {Reason.SERVICE, Reason.UNIT_LINK}
     for one in record.items:
@@ -894,19 +895,16 @@ def _cleanup(
         ):
             continue
         if os.path.lexists(one.source):
-            shut = closed(one.source) if one.reason not in service else None
-            if shut is None:
+            within = closed(one.source) if one.reason not in service else None
+            if within is None:
                 pending.append(one)
-                continue
-            _skip(one, _undeletable(one))
-            one.cleanup = None
-            why = _REASON_TEXT[one.reason or Reason.CLEANUP_FAILED]
-            if one.reason is Reason.CLEANUP_FAILED:
-                why = (
-                    f"it cannot be deleted, as nobody may write in {str(shut)!r}. "
-                    "Delete it by hand"
-                )
-            say(f"Kept {str(one.source)!r}. {why}.")
+            elif (reason := _undeletable(one)) is Reason.CLEANUP_FAILED:
+                # It stays as it is recorded: a later cleanup may find that it can be deleted.
+                shut.append((one, within))
+            else:
+                _skip(one, reason)
+                one.cleanup = None
+                say(f"Kept {str(one.source)!r}. {_REASON_TEXT[reason]}.")
         else:
             if one.cleanup is Cleanup.REMOVING:
                 _prune(one)
@@ -922,13 +920,24 @@ def _cleanup(
                     f"cleanup deletes for good: {', '.join(lost)}."
                 )
         say("Cleanup also removes earlier directories that these deletions empty.")
+    if pending or shut:
         say(
             "Stop the earlier release on every machine sharing these paths first. "
             "Cleanup removes its data from those machines and prevents rolling back."
         )
-        if not ask("Delete these earlier paths? [y/N] "):
-            say("Earlier paths kept. Run `hmz migrate` later to clean up.")
-            return
+    for one, within in shut:
+        again = (
+            ""
+            if within.is_relative_to(one.source)
+            else ", or make that directory writable and run `hmz migrate` again"
+        )
+        say(
+            f"Kept {str(one.source)!r}. It cannot be deleted, as nobody may write in "
+            f"{str(within)!r}. Delete it by hand{again}."
+        )
+    if pending and not ask("Delete these earlier paths? [y/N] "):
+        say("Earlier paths kept. Run `hmz migrate` later to clean up.")
+        return
     earlier_units: set[Path] = (
         {one.source for one in _unit_items()}
         if any(one.reason in service for one in pending)
@@ -961,9 +970,12 @@ def _cleanup(
         if one.reason is not None and one.action is Action.KEEP:
             one.cleanup = None
             say(f"Kept {str(one.source)!r}. {_REASON_TEXT[one.reason]}.")
-    record.phase = Phase.CLEANED
+    if not shut:
+        record.phase = Phase.CLEANED
     _save(at, record)
-    say("Migration complete. Cleanup finished for the eligible paths.")
+    if pending or not shut:
+        done = "" if shut else "Migration complete. "
+        say(f"{done}Cleanup finished for the eligible paths.")
 
 
 def _counts(size: int, files: int) -> str:
