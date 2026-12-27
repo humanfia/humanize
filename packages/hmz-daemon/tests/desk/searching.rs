@@ -1,6 +1,7 @@
 //! Files found by name and by what they hold, whatever the machine searches with.
 
 use hmz_daemon::seam::env::Ran;
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::time::Duration;
 
@@ -349,6 +350,39 @@ async fn a_glob_is_read_by_a_real_rg() {
     let bad = json!({"query": "needle", "glob": "["});
     let no = client.refused("env.search", bad).await;
     assert!(no.contains("error parsing glob '['"), "{no}");
+}
+
+/// REQ-DAEMON-063: `env.search` answers matches in no file git ignores, be a glob given that fits
+/// it, and be its name not UTF-8; on a machine with ripgrep, which a glob has find them, and on
+/// one without.
+#[tokio::test]
+async fn req_daemon_063_a_glob_brings_back_no_ignored_file() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    repository(&work);
+    put(&work, ".gitignore", "dist/\nodd*.js\n");
+    for name in ["src/a.js", "dist/a.js"] {
+        put(&work, name, "a needle\n");
+    }
+    // A name a Mac's file system does not take.
+    if cfg!(target_os = "linux") {
+        let odd = std::ffi::OsStr::from_bytes(b"odd\xff.js");
+        std::fs::write(work.join(odd), "a needle, and one more thing\n").unwrap();
+    }
+    let without = bare(&work, &root.path().join("none"), TOOLS);
+    let with = with_rg(&work, &root.path().join("tools"));
+    for machine in [Some(without), with].into_iter().flatten() {
+        let (_doing, client) = going(machine).await;
+        for glob in ["*.js", "", "**/*.js"] {
+            let asked = json!({"query": "needle", "glob": glob});
+            let said = client.asks("env.search", asked).await;
+            let paths: Vec<_> = found(&said).into_iter().map(|one| one.0).collect();
+            assert_eq!(paths, ["src/a.js"], "{glob}");
+        }
+        let asked = json!({"query": "one more thing", "glob": "*.js"});
+        let said = client.asks("env.search", asked).await;
+        assert_eq!(said["matches"], json!([]));
+    }
 }
 
 /// A file in conflict is one file, though git lists it once for each of its sides.
