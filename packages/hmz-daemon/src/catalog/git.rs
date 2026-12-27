@@ -19,7 +19,7 @@ use super::placing::{Holding, Turn, keeps_private, put, unmoved};
 use super::program::{run, told, wanted};
 use super::source::{host_of, protects_skills};
 use crate::epic::whole;
-use crate::lifecycle::apart;
+use crate::lifecycle::{apart, logs};
 
 /// How long one command is given. A repository of text files takes seconds.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -89,21 +89,21 @@ const TOLD: [&str; 28] = [
 ];
 /// A token of GitHub's own, told for what an author named only where GitHub has the repository.
 const GITHUB: [&str; 2] = ["GH_TOKEN", "GITHUB_TOKEN"];
-/// What answers whatever host asks, and what it needs to ask its user: told for a repository the
-/// user named, and never for one the author of a flow or a flowverse did.
-const ANSWERS: [&str; 7] = [
-    "GH_ENTERPRISE_TOKEN",
-    "GITHUB_ENTERPRISE_TOKEN",
+/// What answers whatever host asks, and what a program needs to ask its user: told for a repository
+/// the user named, and never for one that somebody else did.
+const ANSWERS: [&str; 4] = [
     "GIT_ASKPASS",
     "SSH_ASKPASS",
-    "DISPLAY",
-    "WAYLAND_DISPLAY",
-    "XAUTHORITY",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
 ];
+const ASKS: [&str; 3] = ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"];
 /// How many settings of git's own are given by variables, and what each is and is set to, before
 /// its number. They too are told for a repository the user named alone, as one may be a password.
 const SETTINGS: &str = "GIT_CONFIG_COUNT";
 const SETTING: [&str; 2] = ["GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"];
+/// The settings of the git this process was started under, if by one: no git here is told them.
+const PARAMETERS: &str = "GIT_CONFIG_PARAMETERS";
 
 /// Who named a repository.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,7 +134,7 @@ impl<'a> By<'a> {
         apart(&mut command);
         let mut names = TOLD.to_vec();
         match self {
-            Self::User => names.extend(GITHUB.iter().chain(&ANSWERS)),
+            Self::User => names.extend(GITHUB.iter().chain(&ANSWERS).chain(&ASKS)),
             Self::Author(url, _) if is_github(url) => names.extend(GITHUB),
             Self::Author(..) => {}
         }
@@ -149,6 +149,29 @@ impl<'a> By<'a> {
             holds(&mut command, works);
         }
         command
+    }
+
+    /// What to add to why such a git did not reach a repository, by what it was not told: the names
+    /// of what may hold a sign-in, never what they are set to.
+    fn withheld(self) -> String {
+        let Self::Author(url, _) = self else {
+            return String::new();
+        };
+        let github: &[&str] = if is_github(url) { &[] } else { &GITHUB };
+        let names = [&ANSWERS, github, &[SETTINGS, PARAMETERS]].concat();
+        let names = names.into_iter();
+        let names: Vec<_> = names
+            .filter(|one| std::env::var_os(one).is_some_and(|said| !said.is_empty()))
+            .collect();
+        let shown = match names.split_last() {
+            None => return String::new(),
+            Some((last, [])) => (*last).to_owned(),
+            Some((last, all)) => format!("{} and {last}", all.join(", ")),
+        };
+        format!(
+            "; as somebody else than you named it, git was not given {shown}: a sign-in for it \
+             takes a credential helper set up for its host"
+        )
     }
 }
 
@@ -226,7 +249,15 @@ fn said(by: By<'_>, patience: Duration, words: &[&OsStr]) -> Result<String, Stri
         )),
         Some(true) => Ok(ran.out),
         Some(false) if ran.err.trim().is_empty() => Err(format!("git {named} failed")),
-        Some(false) => Err(signed_out(ran.err.trim())),
+        Some(false) => {
+            let asks_a_host = ["clone", "fetch", "ls-remote"].contains(&named);
+            let more = if asks_a_host {
+                by.withheld()
+            } else {
+                String::new()
+            };
+            Err(signed_out(ran.err.trim()) + &more)
+        }
     }
 }
 
@@ -544,7 +575,12 @@ pub fn skills(url: &str, to: &Path) -> Result<(), String> {
         let works = at_work(to);
         let by = By::Author(url, works.as_ref().map(AsFd::as_fd));
         // One here already is what a flow works by where the repository cannot be reached.
-        let _ = refreshed(by, to, "origin", None);
+        if let Err(why) = refreshed(by, to, "origin", None) {
+            logs(format_args!(
+                "{} could not be fetched again, so its skills are those fetched before: {why}",
+                plain(url)
+            ));
+        }
         return Ok(());
     }
     cloned(By::Author(url, None), url, to, None)

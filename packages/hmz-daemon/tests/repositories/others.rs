@@ -1,12 +1,12 @@
 //! The repositories somebody else than the user named: a flow that runs, a project, and the author
 //! of a driver.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
 use super::common::flows::leaves;
-use super::refs::hosts;
+use super::refs::{WITHHELD, hosts};
 use super::{
     ANSWERS, EVERY, GITHUB, HOMES, Home, Host, NEVER, NOWHERE, RpcClient, SETTINGS, VERSE, WHOSE,
     commits, driver, flow, put, refers, runnable, wrong,
@@ -37,9 +37,12 @@ fn project(home: &Home, name: &str, url: &str) -> PathBuf {
     at
 }
 
-/// That a call was refused, and that the host it had asked was told no sign-in.
+/// That a call was refused, saying what git was not given, and that the host it had asked was told
+/// no sign-in.
 fn is_refused(said: &Value, other: &Host) {
     assert_eq!(said["error"]["code"], 400, "{said}");
+    let why = said["error"]["message"].as_str().unwrap();
+    assert!(why.ends_with(WITHHELD), "{why}");
     is_told_nothing(other);
 }
 
@@ -67,7 +70,7 @@ fn req_daemon_070_a_flow_that_another_calls_is_not_the_users() {
     assert_ne!(ended["how"], "done", "{ended}");
     let told = json!(told).to_string();
     assert!(
-        told.contains("https://elsewhere.example/named could not be"),
+        told.contains("https://elsewhere.example/named could not be") && told.contains(WITHHELD),
         "{told}"
     );
     is_told_nothing(&other);
@@ -260,5 +263,289 @@ fn req_daemon_070_a_git_for_what_somebody_else_named_is_told_by_its_host() {
         let told = calls(&home, &mut client, &url("flow"));
         assert_eq!(told.last().unwrap()["how"], "done", "{told:?}");
         checks("flow", &[" ls-remote ", " clone "]);
+    }
+}
+
+/// What reads a driver written in Python, and installs what it depends on.
+const PYTHON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.venv/bin/python");
+
+/// A driver written in Python that depends on something.
+fn depends(at: &Path, kind: &str, id: &str, on: &[&str]) {
+    let text = format!(
+        "format = \"0\"\ntype = \"{kind}\"\nid = \"{id}\"\nname = \"The {id}\"\n\
+         dependencies = {on:?}\n[driver]\nobject = \"it:Driver\"\n"
+    );
+    put(&at.join("hmz.toml"), &text);
+    put(&at.join("it.py"), "");
+}
+
+/// REQ-DAEMON-070 (A dependency of a driver), REQ-DAEMON-053: what a driver depends on is its
+/// author's to name, whoever named the driver, and a sign-in kept for its host is asked.
+#[test]
+fn req_daemon_070_a_dependency_of_a_driver_is_not_the_users() {
+    let (mut home, team, other) = signs_in();
+    home.given.insert("HMZ_PYTHON".into(), PYTHON.into());
+    // Nothing is asked of any index.
+    home.given.insert("UV_NO_INDEX".into(), "1".into());
+    home.given.insert("UV_NO_CONFIG".into(), "1".into());
+    let on = ["dep @ git+https://elsewhere.example/dep"];
+    let kinds = [
+        ("env-driver", "envdrivers"),
+        ("harness-driver", "harnessdrivers"),
+    ];
+    for (kind, group) in kinds {
+        let at = home.at("srv").join(group);
+        depends(&at, kind, "toy", &on);
+        commits(&at);
+    }
+    // One that is built by nothing but itself.
+    let dep = home.at("elsewhere/dep");
+    let settings = "[project]\nname = \"dep\"\nversion = \"1\"\n\
+                    [build-system]\nrequires = []\nbuild-backend = \"builds\"\nbackend-path = [\".\"]\n";
+    put(&dep.join("pyproject.toml"), settings);
+    put(&dep.join("builds.py"), BUILDS);
+    commits(&dep);
+    let configured = home.env.config.join("git/config");
+    let stands = std::fs::read_to_string(&configured).unwrap();
+    let asks = home.at("says").display().to_string();
+    for askpass in [false, true] {
+        if askpass {
+            home.given.retain(|name, _| !name.ends_with("_ASKPASS"));
+            let asks = format!("{stands}[core]\n\taskPass = {asks}\n");
+            put(&configured, &asks);
+        }
+        let (mut daemon, mut client) = home.starts();
+        for (_, group) in kinds {
+            let installs = format!("{group}.install");
+            let named = json!(format!("git+https://team.example/{group}"));
+            for source in [named, json!(home.at("srv").join(group))] {
+                let said = client.call(&installs, json!({ "source": source }));
+                assert_eq!(said["error"]["code"], 400, "{said}");
+                let why = said["error"]["message"].as_str().unwrap();
+                assert_eq!(why.ends_with(WITHHELD), !askpass, "{why}");
+                is_told_nothing(&other);
+                assert!(!home.env.data.join("hmz").join(group).join("toy").exists());
+            }
+            assert!(!team.heard().is_empty());
+        }
+        daemon.kill();
+    }
+    let helper = home.at("helper");
+    runnable(&helper, "#!/bin/sh\necho username=x\necho password=token\n");
+    let helps = format!("{stands}[credential]\n\thelper = {}\n", helper.display());
+    put(&configured, &helps);
+    let (_daemon, mut client) = home.starts();
+    for (_, group) in kinds {
+        let source = json!({ "source": home.at("srv").join(group) });
+        client.does(&format!("{group}.install"), source);
+        assert!(home.env.data.join("hmz").join(group).join("toy").exists());
+    }
+    assert!(!other.heard().is_empty());
+}
+
+/// What builds a package with nothing in it.
+const BUILDS: &str = r#"import zipfile
+
+def build_wheel(to, settings=None, metadata=None):
+    name = "dep-1-py3-none-any.whl"
+    with zipfile.ZipFile(f"{to}/{name}", "w") as made:
+        at = "dep-1.dist-info"
+        made.writestr("dep.py", "")
+        made.writestr(f"{at}/METADATA", "Metadata-Version: 2.1\nName: dep\nVersion: 1\n")
+        made.writestr(
+            f"{at}/WHEEL", "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
+        )
+        made.writestr(f"{at}/RECORD", "")
+    return name
+"#;
+
+/// REQ-DAEMON-053, REQ-DAEMON-070 and `effects.yaml`, `env.read`: what installs the dependencies of
+/// a driver is told nothing that answers whichever host asks, nor GitHub's tokens but where all it
+/// is to ask are GitHub's.
+#[test]
+fn req_daemon_070_what_installs_dependencies_is_told_by_their_hosts() {
+    let mut home = Home::new();
+    let kept = [&EVERY[..], &HOMES].concat();
+    for name in [&kept[..], &GITHUB, &ANSWERS, &NEVER].concat() {
+        home.given.insert(name.into(), format!("/of/{name}"));
+    }
+    for (name, value) in [
+        ("GIT_CONFIG_COUNT", "2"),
+        ("GIT_CONFIG_KEY_0", "http.extraheader"),
+        ("GIT_CONFIG_VALUE_0", "X-Token: token"),
+        ("HMZ_PYTHON", PYTHON),
+    ] {
+        home.given.insert(name.into(), value.into());
+    }
+    let runtime = home.env.runtime().display().to_string();
+    let cache = home.at("cache").display().to_string();
+    home.given.insert("XDG_RUNTIME_DIR".into(), runtime);
+    home.given.insert("XDG_CACHE_HOME".into(), cache);
+    let told = home.at("told-uv");
+    let says = format!(
+        "#!/bin/sh\nenv > '{}'\nwhile [ \"$1\" != --target ]; do shift; done\nmkdir -p \"$2\"\n",
+        told.display()
+    );
+    runnable(&home.at("programs/uv"), &says);
+    let path = std::env::var("PATH").unwrap();
+    let path = format!("{}:{path}", home.at("programs").display());
+    home.given.insert("PATH".into(), path);
+    let (_daemon, mut client) = home.starts();
+    let cases: [(&[&str], bool); 8] = [
+        (&["dep @ git+https://elsewhere.example/dep"], false),
+        (&["dep @ git+https://github.com/me/dep"], true),
+        (
+            &["a @ git+ssh://git@GitHub.com/me/a@v1#subdirectory=x ; python_version > '3'"],
+            true,
+        ),
+        (&["dep @ git+https://company.ghe.com/me/dep"], true),
+        (
+            &["dep @ git+https://github.com.elsewhere.example/dep"],
+            false,
+        ),
+        (
+            &["dep @ git+https://github.com@elsewhere.example/dep"],
+            false,
+        ),
+        (
+            &[
+                "a @ git+https://github.com/me/a",
+                "six>1",
+                "b[x] @ git+https://elsewhere.example/b",
+            ],
+            false,
+        ),
+        (&["dep @ https://github.com/me/dep.whl"], false),
+    ];
+    for (at, (on, is_github)) in cases.into_iter().enumerate() {
+        let id = format!("toy{at}");
+        depends(&home.at(&id), "env-driver", &id, on);
+        client.does("envdrivers.install", json!({ "source": home.at(&id) }));
+        let said = std::fs::read_to_string(&told).unwrap();
+        std::fs::remove_file(&told).unwrap();
+        let said: std::collections::BTreeMap<_, _> = said
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .collect();
+        for name in &kept {
+            assert_eq!(said.get(name), Some(&home.given[*name].as_str()), "{on:?}");
+        }
+        for name in GITHUB {
+            assert_eq!(said.contains_key(name), is_github, "{name}: {on:?}");
+        }
+        for name in ANSWERS {
+            assert!(!said.contains_key(name), "{name}: {on:?}");
+        }
+        let mut settings = said.clone();
+        settings.retain(|name, _| name.starts_with("GIT_CONFIG_") && !kept.contains(name));
+        let empty = [
+            ("GIT_CONFIG_COUNT", "1"),
+            ("GIT_CONFIG_KEY_0", "core.askPass"),
+            ("GIT_CONFIG_VALUE_0", ""),
+        ];
+        assert_eq!(settings, empty.into(), "{on:?}");
+    }
+}
+
+/// REQ-DAEMON-053: a skill that is here already is what a flow works by where it cannot be fetched
+/// again, which the log says, with why.
+#[test]
+fn req_daemon_053_a_skill_that_is_not_fetched_again_is_told_in_the_log() {
+    let (mut home, _team, other) = signs_in();
+    let skills = home.at("elsewhere/skills");
+    let skill = skills.join("skills/one/SKILL.md");
+    put(&skill, "old");
+    commits(&skills);
+    let configured = home.env.config.join("git/config");
+    let stands = std::fs::read_to_string(&configured).unwrap();
+    let helper = home.at("helper");
+    runnable(&helper, "#!/bin/sh\necho username=x\necho password=token\n");
+    let helps = format!("{stands}[credential]\n\thelper = {}\n", helper.display());
+    put(&configured, &helps);
+    let url = ["https://elsewhere.example/skills#one".to_owned()];
+    let log = home.at("log");
+    let to = std::fs::File::create(&log).unwrap();
+    home.given.insert("GH_TOKEN".into(), "of-the-users".into());
+    let (_daemon, mut client) = home.starts_saying(home.env.cmd(), to.into());
+    let installed = |id: &str| {
+        let at = home.env.data.join("hmz/flowverses/theirs/installed");
+        std::fs::read_to_string(at.join(id).join("skills/one/SKILL.md")).unwrap()
+    };
+    let says = || {
+        let said = std::fs::read_to_string(&log).unwrap();
+        let mut said = said.lines().map(str::to_owned);
+        said.find(|line| line.contains("elsewhere.example"))
+    };
+    for (id, text) in [("first", "old"), ("second", "new")] {
+        put(&skill, text);
+        super::git(
+            &skills,
+            &["commit", "--quiet", "--allow-empty", "--all", "-m", "x"],
+        );
+        let said = home.installs(&mut client, id, &url);
+        assert_eq!((installed(id).as_str(), says()), (text, None), "{said}");
+    }
+    put(&skill, "newer");
+    super::git(&skills, &["commit", "--quiet", "--all", "-m", "x"]);
+    put(&configured, &stands);
+    other.hears();
+    home.installs(&mut client, "third", &url);
+    is_told_nothing(&other);
+    assert_eq!(installed("third"), "new");
+    let said = says().expect("nothing is said of it");
+    let begins = "hmz-daemon: https://elsewhere.example/skills could not be fetched again, so its \
+                  skills are those fetched before: ";
+    assert!(said.starts_with(begins), "{said}");
+    assert!(
+        said.contains("GIT_CONFIG_COUNT") && said.contains("GH_TOKEN"),
+        "{said}"
+    );
+    for secret in [
+        "of-the-users",
+        "X-Token",
+        &home.at("says").display().to_string(),
+    ] {
+        assert!(!said.contains(secret), "{said}");
+    }
+}
+
+/// REQ-DAEMON-053: a refusal names what the git of that host was not given, and nothing it was, nor
+/// what is set to nothing.
+#[test]
+fn req_daemon_053_a_refusal_names_what_was_not_given_for_its_host() {
+    let mut home = Home::new();
+    let host = Host::of(&home);
+    let stands = ["github.com", "elsewhere.example"].map(|one| host.stands_for(one));
+    let settings = format!("{NOWHERE}{}", stands.concat());
+    put(&home.env.config.join("git/config"), &settings);
+    home.given = [host.trusted()].into();
+    for (name, value) in [
+        ("GH_TOKEN", "of-the-users"),
+        ("GITHUB_TOKEN", ""),
+        (
+            "GIT_CONFIG_PARAMETERS",
+            "'http.extraheader'='X-Token: token'",
+        ),
+        ("DISPLAY", ":0"),
+    ] {
+        home.given.insert(name.into(), value.into());
+    }
+    let (_daemon, mut client) = home.starts();
+    for (id, at, names) in [
+        ("ours", "github.com", "GIT_CONFIG_PARAMETERS"),
+        (
+            "theirs",
+            "elsewhere.example",
+            "GH_TOKEN and GIT_CONFIG_PARAMETERS",
+        ),
+    ] {
+        let said = home.installs(&mut client, id, &[format!("https://{at}/me/x#x")]);
+        let why = said["error"]["message"].as_str().unwrap();
+        let ends = format!(
+            "; as somebody else than you named it, git was not given {names}: a sign-in for it \
+             takes a credential helper set up for its host"
+        );
+        assert!(why.contains(&ends), "{why}");
+        assert!(!why.contains("of-the-users") && !why.contains("X-Token"));
     }
 }

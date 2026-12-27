@@ -54,7 +54,7 @@ order = 1000
 | `name` | yes | What it is shown as: the product's own name, `Claude Code`. Pickers and chips show it. |
 | `description` | no | One line about it. |
 | `url` | no | Where it is published: `git+<scheme>://<repository>[@<ref>][#<dir>]`, or an `https://` URL of an archive. |
-| `dependencies` | no | [PEP 508](https://peps.python.org/pep-0508/) requirements its modules import beyond the standard library and hmz. |
+| `dependencies` | no | [PEP 508](https://peps.python.org/pep-0508/) requirements its modules import beyond the standard library and hmz. One at a private `git+` URL needs a [sign-in kept for its host](../reference/environment.md#repositories-somebody-else-names). |
 | `requires-python` | no | The Python versions it runs on. A driver that excludes the Python hmz runs drivers on is skipped, and refused when installed. |
 | `driver.object` | yes | `<module>:<attr>`, the module a dotted path from the driver's root: a `HarnessDriver`, or a class whose instance made with no arguments is one. |
 | `driver.aliases` | no | The other names `-a` may call it by. Default none. |

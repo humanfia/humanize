@@ -10,7 +10,7 @@ import subprocess
 import tarfile
 from typing import TYPE_CHECKING
 
-from . import UNREAD, case
+from . import UNREAD, Meant, case, puts
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -95,7 +95,23 @@ def life(on: Side) -> None:
     client.call("flowverses.list")
 
 
-@case(differs=UNREAD)
+def unlisted(call: int, name: str) -> dict[str, Meant]:
+    """That a flow behind a ref nobody can read is refused with why, as the listing says it."""
+    at = f"<root>/srv/{name}"
+    why = (
+        f": the tags of file://{at}: fatal: '{at}' does not appear to be a git repository\n"
+        "fatal: Could not read from remote repository.\n\n"
+        "Please make sure you have the correct access rights\nand the repository exists."
+    )
+    return {
+        f"/calls/{call}/error/message": (
+            "why a ref is not listed is said where what it names is asked for",
+            puts((r"$", why)),
+        )
+    }
+
+
+@case(differs=UNREAD | unlisted(14, "other"))
 def versions(on: Side) -> None:
     """Refs ahead of the flows they name: their tags, the default, a switch and an update."""
     held = on.root / "srv/flows"
@@ -131,7 +147,7 @@ def versions(on: Side) -> None:
     client.call("flowverses.install", flow="@theirs/x")
 
 
-@case(differs=UNREAD)
+@case(differs=UNREAD | unlisted(3, "gone"))
 def unreachable(on: Side) -> None:
     """A repository of a ref that is not there: said in each listing until the next fetch."""
     flows = verse(on.root / "theirs")

@@ -11,6 +11,9 @@ installs it there where it is not yet.
 The same for a harness driver (:mod:`hmz.drivers.harnessdriving`), under `harnessdrivers/<id>/`
 instead. The manifest type determines the cache directory, so the two never share a site.
 
+What is to be fetched the author of a driver named, whoever named the driver: `uv` is told
+nothing by which the `git` it starts would sign in to whichever host asks (:func:`_told`).
+
 Apart from what copies packages into place, which is the daemon's, because what loads a
 driver asks only this of it.
 """
@@ -31,6 +34,7 @@ import sys
 import time
 import uuid
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from hmz.drivers._internal.places import cache
 
@@ -57,6 +61,25 @@ _SET_PDEATHSIG = 1
 
 #: How long what was killed is given to be gone.
 _GOING = 5.0
+
+#: What answers whichever host asks a `git` for a sign-in, as the daemon leaves it out for a
+#: repository somebody else than the user named, in the order it is told of.
+_ANSWERS = (
+    "GIT_ASKPASS",
+    "SSH_ASKPASS",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+)
+
+#: The tokens of GitHub's own hosts.
+_GITHUB = ("GH_TOKEN", "GITHUB_TOKEN")
+
+#: By which a `git` is given settings of its own, one of which may be a password.
+_SETTINGS = ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS")
+_SETTING = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")
+
+#: What a program needs to ask the user for a password.
+_ASKS = ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY")
 
 
 def site(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
@@ -108,6 +131,7 @@ def prepared(
             f"{said.id} depends on {', '.join(said.dependencies)}, and installing them "
             "takes uv, which is not on PATH"
         )
+    repositories = _repositories(said.dependencies)
     held = at.parent
     held.parent.mkdir(parents=True, exist_ok=True)
     beside = held.parent / f".{held.name}.{uuid.uuid4().hex}"
@@ -127,6 +151,7 @@ def prepared(
                 ],
                 held.parent,
                 given_up,
+                _told(repositories),
             )
         except subprocess.TimeoutExpired:
             raise OSError(
@@ -137,6 +162,7 @@ def prepared(
             raise OSError(
                 f"uv could not install what {said.id} depends on: "
                 + (" ".join(told[-3:]) if told else f"exit {done.returncode}")
+                + _withheld(repositories)
             )
         try:
             beside.rename(held)
@@ -148,6 +174,62 @@ def prepared(
     finally:
         shutil.rmtree(beside, ignore_errors=True)
     return at
+
+
+def _repositories(dependencies: Sequence[str]) -> list[str]:
+    """The URL of each repository that dependencies name."""
+    from packaging.requirements import Requirement
+
+    urls = [Requirement(one).url or "" for one in dependencies]
+    return [url for url in urls if url.lower().startswith("git+")]
+
+
+def _are_githubs(repositories: Sequence[str]) -> bool:
+    """Whether there are repositories, all on the hosts that a token of GitHub's is for."""
+
+    def is_so(url: str) -> bool:
+        host = urlsplit(url).hostname or ""
+        # What `uv` fills in, or reads as a `/`, may make another host of it.
+        is_plain = "$" not in url and "\\" not in url
+        return is_plain and (host == "github.com" or host.endswith(".ghe.com"))
+
+    return bool(repositories) and all(map(is_so, repositories))
+
+
+def _told(repositories: Sequence[str]) -> dict[str, str]:
+    """The environment of an install: this one's, without what answers whichever host asks.
+
+    Whatever is kept for one host, as a credential helper or an ssh key has it, is there.
+    One process fetches them all, so a token of GitHub's is there only if all are GitHub's.
+    """
+    left = {*_ANSWERS, *_SETTINGS, *_ASKS}
+    if not _are_githubs(repositories):
+        left.update(_GITHUB)
+    kept = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in left and not name.startswith(_SETTING)
+    }
+    # A program to ask that the user's settings name answers any host as well.
+    return kept | {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "core.askPass",
+        "GIT_CONFIG_VALUE_0": "",
+    }
+
+
+def _withheld(repositories: Sequence[str]) -> str:
+    """What to add to why repositories could not be fetched, by what was left out for them."""
+    github = () if _are_githubs(repositories) else _GITHUB
+    given = {name for name, value in os.environ.items() if value}
+    names = [name for name in (*_ANSWERS, *github, *_SETTINGS) if name in given]
+    if not repositories or not names:
+        return ""
+    shown = " and ".join([", ".join(names[:-1]), names[-1]] if names[1:] else names)
+    return (
+        f"; as somebody else than you named it, git was not given {shown}: a sign-in "
+        "for it takes a credential helper set up for its host"
+    )
 
 
 def _ends_with(parent: int) -> Callable[[], None] | None:
@@ -165,7 +247,7 @@ def _ends_with(parent: int) -> Callable[[], None] | None:
 
 
 def _run(
-    argv: Sequence[str], cwd: Path, given_up: Cancelled | None
+    argv: Sequence[str], cwd: Path, given_up: Cancelled | None, env: dict[str, str]
 ) -> subprocess.CompletedProcess[str]:
     """Runs an install to its end, or kills it and every process it started.
 
@@ -179,6 +261,7 @@ def _run(
     with subprocess.Popen(
         argv,
         cwd=cwd,  # Never read project configuration from the working directory.
+        env=env,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

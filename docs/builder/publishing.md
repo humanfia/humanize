@@ -73,6 +73,8 @@ url = "git+https://github.com/alex/review-flow#review"
 
 Its `of` says it stands for a flow, which is all a flowverse needs to list it: nothing is fetched to know. Its `url` is `git+<repository>[@<ref>][#<dir>]`, an `https://` URL of an archive, or a path relative to the ref's directory. What it points at must be a `flow`; a ref pointing at another ref, or at anything not of the type its `of` says, is refused when installed. Ids must be unique within a flowverse; a second entry of the same id is skipped and the reason shown.
 
+A private repository needs a sign-in kept for its host on each user's machine; see [Repositories somebody else names](../reference/environment.md#repositories-somebody-else-names).
+
 In a flowverse added as `team`, these install as `@team/review` and `@team/lint`. In the official flowverse they install bare, as `review` and `lint`.
 
 ## Version with tags
