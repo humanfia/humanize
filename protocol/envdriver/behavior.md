@@ -395,3 +395,9 @@ The env-driver process SHALL answer each request id exactly once, and SHALL NOT 
 - **Verification:** `pbt`
 
 The `env.sweep` method SHALL NOT take down a sandbox whose labels name another user, another host, or a process that exists.
+
+### Invariant: INV-ENVDRV-005 Programs its scripts start
+- **Category:** `security`
+- **Verification:** `contract`
+
+The env drivers of Humanize's own SHALL start through their own shell scripts, on whichever machine a script runs, only programs declared in `protocol/envdriver/effects.yaml`.

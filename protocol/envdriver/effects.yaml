@@ -114,6 +114,15 @@ subprocess:
     - sinfo  # used by hmz's built-in slurm driver: check, which nodes may take a job
     - container  # hmz's built-in apple-container driver: system status, list, run, delete --force
     - ssh  # used by hmz's built-in ssh driver: check, one sh script down the runtime's target, in a session of its own
+    # What the drivers' own scripts start, on the machine or in the container each runs in:
+    - /bin/sh  # used by hmz's built-in ssh driver: check's script, on the host; used by hmz's built-in docker, swarm and apple-container drivers: what a container runs
+    - getconf  # used by hmz's built-in ssh driver: check, how many processors the host has, where it has no nproc
+    - ls  # used by hmz's built-in docker and swarm drivers: in a container started to ask it, whose a remote workspace is
+    - nproc  # used by hmz's built-in ssh driver: check, how many processors the host has
+    - nvidia-smi  # used by hmz's built-in ssh driver: check, the host's GPUs; used by hmz's built-in docker driver: in a container, which GPUs answer
+    - sed  # used by hmz's built-in ssh driver: check, the host's memory, and its GPUs a line each
+    - sleep  # used by hmz's built-in docker, swarm, slurm and apple-container drivers: what a container or a job does until it is removed
+    - sysctl  # used by hmz's built-in ssh driver: check, on a Mac: its processors and memory
   ipc:
     - signal://0  # sharing.stale, to {label:pid}: whether that process still exists, nothing sent
     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock  # used by hmz's built-in docker, swarm, slurm and apple-container drivers: the coganchor controller, asked to reach a new machine
