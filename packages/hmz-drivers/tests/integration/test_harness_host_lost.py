@@ -64,7 +64,7 @@ def lost(owner: Owner) -> None:
 
 
 def test_a_conversation_goes_on_in_a_copy_after_its_process_was_lost_in_a_turn(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> None:
     """REQ-HRNDRV-017, REQ-HRNDRV-027."""
     work, sessions = doubles_core.install(tmp_path, monkeypatch), tmp_path / "run"
@@ -74,8 +74,13 @@ def test_a_conversation_goes_on_in_a_copy_after_its_process_was_lost_in_a_turn(
         "sessions": str(sessions),
     }
     begun = tmp_path / "begun"
-    # For as long as the CLI that runs it is there.
-    holds = f"touch {begun}; while kill -0 $PPID; do sleep 0.05; done"
+    # For as long as the CLI that runs it is there, and no longer than this test: on a Mac that
+    # CLI outlives its driver.
+    done = tmp_path / "done"
+    request.addfinalizer(done.touch)
+    holds = (
+        f"touch {begun}; while kill -0 $PPID && [ ! -e {done} ]; do sleep 0.05; done"
+    )
     owner = Owner(BUILTIN / "claude")
     talk = Talk(owner, work, **over)
     talk.start(prompt=f"run: {json.dumps([['/bin/sh', '-c', holds]])}")
