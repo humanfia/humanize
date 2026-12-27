@@ -13,6 +13,7 @@ the job, whose other tests still run.
 from __future__ import annotations
 
 import collections
+import concurrent.futures
 import contextlib
 import os
 import re
@@ -28,6 +29,7 @@ COLOR = re.compile(rb"\x1b\[[0-9;]*m")
 SAMPLER = Path("/usr/bin/sample")
 # For all of them, however many there are: whoever runs this one has a limit too.
 LOOKS_WITHIN = 45
+AT_ONCE = 4
 # Of one process: what comes after is of threads that all wait alike.
 LOOKED_AT = 60
 # What is said again, in lines and in bytes: less than the end of a log that a report keeps.
@@ -56,22 +58,25 @@ def is_there(pid: int) -> bool:
     return said.stdout.strip()[:1] not in (b"", b"Z")
 
 
-def looked_at(pid: int, within: float) -> str:
+def looked_at(pid: int, until: float) -> str | None:
     """What each thread of a process is at, without the libraries it has loaded.
 
-    Of one that has ended there is nothing to say, and of one that cannot be looked at, why.
+    Of one that has ended there is nothing to say, and of one that cannot be looked at, why. None
+    where the time was over first.
     """
+    if (left := until - time.monotonic()) <= 0:
+        return None
     try:
         ran = subprocess.run(
             [SAMPLER, str(pid), "1"],
             check=False,
             capture_output=True,
-            timeout=within,
+            timeout=left,
             text=True,
             errors="replace",
         )
     except subprocess.TimeoutExpired:
-        return f"{pid} could not be looked at: there was no time left"
+        return None
     if ran.returncode or not ran.stdout.strip():
         why = ran.stderr.strip().splitlines()[-1:] or [f"status {ran.returncode}"]
         return f"{pid} could not be looked at: {why[0]}" if is_there(pid) else ""
@@ -128,12 +133,17 @@ def main() -> int:
         says(f"::error::{late}; tests still running: {names}")
         until = time.monotonic() + LOOKS_WITHIN
         found = under(running.pid) if SAMPLER.exists() else []
-        for at, one in enumerate(found):
-            if (left := until - time.monotonic()) <= 0:
-                says(f"{len(found) - at} of its processes were not looked at")
-                break
-            if said := looked_at(one, left):
-                says(said)
+        missed = 0
+        pool = concurrent.futures.ThreadPoolExecutor(AT_ONCE)
+        try:
+            for said in pool.map(lambda one: looked_at(one, until), found):
+                missed += said is None
+                if said:
+                    says(said)
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+        if missed:
+            says(f"{missed} of its processes were not looked at")
         ends()
         running.wait()
         # The rest of a line that it was in the middle of comes with its end.
@@ -142,7 +152,10 @@ def main() -> int:
             again = b"".join(last)[-LAST_BYTES:].decode(errors="replace")
             # Behind a bar: what is a command to GitHub at the start of a line is one only once.
             words = "\n".join(f"| {line}" for line in again.splitlines())
-            says(f"{late}. What it had said last:\n{words}")
+            had = (
+                f"What it had said last:\n{words}" if words else "It had said nothing."
+            )
+            says(f"{late}. {had}")
         status = 124
     # What it left running may hold its output open for as long as it likes.
     reading.join(5)
