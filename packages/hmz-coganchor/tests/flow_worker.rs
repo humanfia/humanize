@@ -238,9 +238,23 @@ if libc.unshare(NEWUSER | NEWNS) == 0:
         each(f"unmounted in a namespace {at}", at)
 one = socket.socket(socket.AF_UNIX)
 one.connect(own)
-print(json.dumps({"reached": reached, "held": held, "stood": stood}), flush=True)
+print(json.dumps({"reached": reached, "held": held, "stood": stood, "relayed": os.getppid() == 1}), flush=True)
 one.recv(1)
 "#;
+
+/// Whether bubblewrap holds a fence here, asked of the program: in this process nothing could be
+/// its relay.
+fn has_bubblewrap(root: &Path) -> bool {
+    let able = Command::new(env!("CARGO_BIN_EXE_coganchor"))
+        .args(["internal", "able", "--sandbox=bwrap"])
+        .env("XDG_RUNTIME_DIR", root.join("run"))
+        .env("XDG_STATE_HOME", root.join("state"))
+        .env("HOME", root.join("home"))
+        .env("TMPDIR", root.join("tmp"))
+        .output()
+        .unwrap();
+    serde_json::from_slice::<Value>(&able.stdout).unwrap()["fs"] == true
+}
 
 /// The fences a worker is held by here: by what holds it, none that this machine cannot put up.
 fn fences(root: &Path) -> Vec<Value> {
@@ -250,7 +264,7 @@ fn fences(root: &Path) -> Vec<Value> {
         json!({"read": ["/"], "online": false}),
         json!({"rules": [["/", "read"], [root.join("tmp"), "write"]], "online": true}),
     ];
-    if coganchor::fence::bubblewrap::available(false) {
+    if has_bubblewrap(root) {
         fences.push(json!({"rules": [["/", "read"], [root.join("run"), "write"]]}));
     }
     fences
@@ -278,6 +292,7 @@ fn is_kept_apart(node: &mut Node, places: &[PathBuf]) {
     // Kept out of what a fence may write, this has bubblewrap hold it where it can.
     let kept = format!("tmp/hmz-{}", nix::unistd::getuid());
     std::fs::create_dir(node.root.join(kept)).unwrap();
+    let mut relayed = Vec::new();
     let mut fences = fences(&node.root);
     if let [_linked] = places {
         // One that names the machine directory as it is, where the node has it by a link.
@@ -301,8 +316,12 @@ fn is_kept_apart(node: &mut Node, places: &[PathBuf]) {
             assert_eq!(said["held"], json!([]), "a way out it was handed, {fence}");
             assert_eq!(said["stood"], json!(cwd), "{started}");
             node.ok("flow.stop", json!({"flow": flow}));
+            relayed.push(said["relayed"] == true);
         }
     }
+    // Each backend held one: under bubblewrap alone a worker is started by the relay, its PID 1.
+    assert!(relayed.contains(&false), "Landlock held none");
+    assert_eq!(relayed.contains(&true), has_bubblewrap(&node.root));
 }
 
 /// What a worker finds of a machine directory that its fence cannot hide: what it lists, reads and
