@@ -52,6 +52,10 @@ earlier paths in place.
 Prompts, status and notices are written to standard error. *y* and *yes*,
 case-insensitive, give consent. Any other answer or end of input declines.
 
+The terminal interface does not open while earlier settings that the user
+agreed to copy are still to be put in place, nor while another migration that
+would convert them is running.
+
 # OPTIONS
 
 Of the options every command takes (see *hmz*(1)), this one takes *--help* alone.
