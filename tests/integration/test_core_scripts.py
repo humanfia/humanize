@@ -169,7 +169,10 @@ class _Shell:
 
     def _runs(self, words: list[str]) -> None:
         """What one command is, and what it starts where it starts another."""
-        while words and re.match(r"\w+=", words[0]):
+        while words and (kept := re.match(r"\w+=", words[0])):
+            # Functions kept in a variable, to be put before another script.
+            if re.search(r"\w\(\) *\{", words[0]):
+                self._scripts([words[0][kept.end() :]])
             words = words[1:]
         name, *rest = words or [":"]
         if name == "command" and rest[:1] == ["-v"]:
@@ -367,7 +370,8 @@ def _starts_a_shell(path: Path) -> bool:
     literals = [one.text for one in _literals(path)]
     return any(
         (one in SHELLS and any(re.fullmatch("-[a-z]*c", next_) for next_ in after))
-        or one.startswith("#!/bin/sh")
+        or one.startswith(("#!/bin/sh", "exec /bin/sh "))
+        or re.search(r"^(set -eu?$|\w+\(\) \{ |\w+=\$\{)", one, re.MULTILINE)
         or re.fullmatch(r"exec \w+ \d+", one)
         for one, after in zip(
             literals,
@@ -420,6 +424,7 @@ UNITS = {
         "INV-DAEMON-001",
         ("packages/hmz-daemon/src/**/*.sh", "packages/hmz-daemon/src/**/*.rs"),
         {
+            "$SHELL": "${SHELL}",
             "$git": "git",
             "$sees": "git",
             # What a sign-in, a driver or a search is told to run, which its caller names.
@@ -427,6 +432,12 @@ UNITS = {
             # What `each_of` is told to run, which is read where it is told.
             "$1": "",
             "$making/venv/bin/python": "python3",
+            # The question a login shell is asked, whose words are read by themselves.
+            "{frame}": "",
+            "{script}": "",
+            "{program}": "env",
+            # Functions put before a script, which are read where they are kept.
+            "$is_home": "",
             # The name of a directory by itself.
             "$root/{beside}": "",
         },
