@@ -334,28 +334,217 @@ def test_settings_are_not_put_in_place_while_another_program_holds_them(
     assert not [*config().glob(".hmz-migrate-*"), *data().glob(".hmz-migrate-*")]
 
 
+class Interface:
+    """What opens instead of the terminal interface, which counts how often it did."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.opened = 0
+        self._patch = monkeypatch
+        monkeypatch.setattr("hmz.cli.opens", self._opens)
+
+    def _opens(self, humanize: object, **said: object) -> int:
+        self.opened += 1
+        return _opens(humanize, **said)
+
+    def starts(self, answers: str = "") -> tuple[int, str]:
+        return migration(self._patch, answers, "tui")
+
+
+def left_over() -> list[Path]:
+    """What a migration makes for its own use, wherever it keeps something."""
+    return [
+        one
+        for root in (config(), data(), state())
+        for pattern in (".hmz-migrate-*", ".migration.json.*")
+        for one in root.rglob(pattern)
+    ]
+
+
 def test_the_interface_does_not_open_over_settings_still_to_be_put_in_place(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """It would make settings of its own there, which no migration replaces."""
+    """It would make settings of its own there, which no migration replaces.
+
+    Not at the next start either, until a migration has put them there.
+    """
     put(home / ".hmz/settings.yaml", "a: 1\n")
-    opened: list[object] = []
-
-    def opens(humanize: object, **said: object) -> int:
-        opened.append(humanize)
-        return _opens(humanize, **said)
-
-    monkeypatch.setattr("hmz.cli.opens", opens)
-    monkeypatch.setattr("hmz.cli._internal.settings._PATIENCE", 0.05)
-    monkeypatch.setattr(sys, "stdin", Terminal("y\n"))
-    stderr = Terminal()
-    monkeypatch.setattr(sys, "stderr", stderr)
-    with Writer(config()):
-        assert main(["tui"]) == 1
-
-    assert "another program" in stderr.getvalue()
+    interface = Interface(monkeypatch)
+    with monkeypatch.context() as patch, Writer(config()):
+        patch.setattr("hmz.cli._internal.settings._PATIENCE", 0.05)
+        result, told = interface.starts("y\n")
+    assert result == 1
+    assert "another program" in told
     assert receipt() == "copying"
-    assert not opened
+
+    result, told = interface.starts()
+
+    assert (result, interface.opened) == (1, 0)
+    assert "`hmz migrate`" in told
+    assert migration(monkeypatch, "no\n")[0] == 0
+    assert interface.starts() == (0, "")
+    assert interface.opened == 1
+    assert tomllib.loads((config() / "settings.toml").read_text())["a"] == 1
+
+
+def test_the_interface_does_not_open_after_copying_was_interrupted(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    put(home / ".hmz/settings.yaml", "a: 1\n")
+    interface = Interface(monkeypatch)
+
+    def interrupt(*_: object, **__: object) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr("hmz.cli._internal.migration._prepare", interrupt)
+        assert interface.starts("y\n")[0] == 130
+
+    result, told = interface.starts()
+
+    assert (result, interface.opened) == (1, 0)
+    assert "`hmz migrate`" in told
+
+
+@pytest.mark.parametrize("earlier", ["settings.yaml", "providers/one/key"])
+def test_the_interface_does_not_open_while_another_migration_has_settings_to_convert(
+    home: Path, monkeypatch: pytest.MonkeyPatch, earlier: str
+) -> None:
+    put(home / ".hmz" / earlier, "a: 1\n")
+    interface = Interface(monkeypatch)
+    monkeypatch.setattr("hmz.cli._internal.migration._PATIENCE", 0.05)
+    state().mkdir(parents=True)
+    with (state() / ".migration.lock").open("w") as at:
+        fcntl.flock(at, fcntl.LOCK_EX)
+        result, told = interface.starts("y\n")
+
+    assert "nother Humanize migration is running" in told
+    opens = earlier != "settings.yaml"
+    assert (result, interface.opened) == ((0, 1) if opens else (1, 0))
+
+    assert interface.starts("n\n")[0] == 0
+    assert receipt() == "declined"
+    assert interface.opened == 1 + opens
+
+
+def test_two_interfaces_that_start_at_once_both_open(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The one waits for the other to have looked for earlier homes."""
+    put(home / ".hmz/settings.yaml", "a: 1\n")
+    interface = Interface(monkeypatch)
+    state().mkdir(parents=True)
+    with (state() / ".migration.lock").open("w") as at:
+        fcntl.flock(at, fcntl.LOCK_EX)
+
+        def ends(_: float) -> None:
+            fcntl.flock(at, fcntl.LOCK_UN)
+
+        monkeypatch.setattr("hmz.cli._internal.migration.time.sleep", ends)
+        result, told = interface.starts("n\n")
+
+    assert (result, interface.opened) == (0, 1)
+    assert "Migrate now?" in told
+
+
+def test_an_interrupted_copy_of_runs_alone_keeps_no_interface_shut(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    put(home / ".hmz/providers/one/key", "k")
+    interface = Interface(monkeypatch)
+
+    def interrupt(*_: object) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr("hmz.cli._internal.migration._prepare", interrupt)
+        assert interface.starts("y\n")[0] == 130
+
+    assert interface.starts() == (0, "")
+    assert interface.opened == 1
+
+
+def test_what_a_killed_migration_left_is_taken_away_by_the_next(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Halves of files too, whose names no plan holds."""
+    put(home / ".hmz/settings.yaml", "a: 1\n")
+    put(home / ".hmz/providers/one/key", "k")
+    with monkeypatch.context() as patch:
+
+        def interrupt(*_: object) -> None:
+            raise KeyboardInterrupt
+
+        patch.setattr("hmz.cli._internal.migration._publish", interrupt)
+        assert migration(patch, "yes\n")[0] == 130
+    for one in left_over():
+        put(one / ".settings.toml.0123abcd.new", "a = ")
+        put(one / "half/key", "k").parent.chmod(0o500)
+    put(state() / ".migration.json.0123abcd.new", "{")
+    assert len(left_over()) == 3
+
+    assert migration(monkeypatch, "no\n")[0] == 0
+
+    assert not left_over()
+    assert (data() / "providers/one/key").read_text() == "k"
+
+
+def test_a_directory_nobody_may_write_in_is_copied_as_it_is(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kept = put(home / ".hmz/ai/one", "1").parent
+    kept.chmod(0o555)
+    try:
+        assert migration(monkeypatch, "yes\nno\n")[0] == 0
+        assert (data() / "ai/one").read_text() == "1"
+        assert (data() / "ai").stat().st_mode & 0o777 == 0o555
+        assert not left_over()
+    finally:
+        kept.chmod(0o755)
+        (data() / "ai").chmod(0o755)
+
+
+@pytest.mark.parametrize("named", ["..", "sub/..", "link/.."])
+def test_an_earlier_home_named_by_the_directory_above_is_found(
+    home: Path, monkeypatch: pytest.MonkeyPatch, named: str
+) -> None:
+    """A link is followed first, as the system does."""
+    old = home / "earlier"
+    put(old / "providers/one/key", "k")
+    (old / "sub").mkdir()
+    (home / "here").mkdir()
+    (home / "here/link").symlink_to(old / "sub")
+    monkeypatch.chdir({"..": old / "sub", "sub/..": old}.get(named, home / "here"))
+    monkeypatch.setenv("HUMANIZE_HOME", named)
+
+    assert migration(monkeypatch, "yes\nno\n")[0] == 0
+
+    assert (data() / "providers/one/key").read_text() == "k"
+
+
+@pytest.mark.parametrize("at", ["epics/w", "epics", ".hmz"])
+def test_directories_that_an_interrupted_cleanup_emptied_go_with_the_next(
+    home: Path, monkeypatch: pytest.MonkeyPatch, at: str
+) -> None:
+    began = {"event": "began", "kind": "flow", "flow": "f", "workspace": str(home)}
+    name = "20260101T000000.000Z-123abc"
+    put(home / ".hmz/epics/w" / name / epic.JOURNAL, json.dumps(began) + "\n")
+    assert migration(monkeypatch, "yes\nno\n")[0] == 0
+    removes = os.rmdir
+
+    def interrupt(path: str, *, dir_fd: int | None = None) -> None:
+        if path == Path(at).name:
+            raise KeyboardInterrupt
+        removes(path, dir_fd=dir_fd)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "rmdir", interrupt)
+        assert migration(patch, "yes\n")[0] == 130
+    assert (home / ".hmz").exists()
+
+    assert migration(monkeypatch, "yes\n")[0] == 0
+
+    assert not (home / ".hmz").exists()
+    assert receipt() == "cleaned"
 
 
 def test_settings_are_converted_where_the_file_system_has_no_locks(
