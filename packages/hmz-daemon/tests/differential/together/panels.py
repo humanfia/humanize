@@ -631,6 +631,9 @@ class Panel:
             lines = at.read_bytes().replace(b"\r\n", b"\n")
             at.write_bytes(lines.replace(b"\n", end))
 
+        # What was asked of git last may have had it know the times of the files in one alone.
+        for one in (self.ours, self.plain):
+            one.refreshes()
         self.both(f"ends the lines of {name!r} by {end!r}, {rule or setting}", does)
         self.one({"does": "discard", "paths": [chance.choice((name, "."))]})
 
