@@ -15,6 +15,14 @@ impl State {
             .find(|one| one.1.client == client)
             .map(|one| *one.0)
     }
+
+    /// Keeps the run that ended last for somebody to come, as its daemon goes with the last who
+    /// were attached, where that is so soon that it may not have told them.
+    fn keeps_unheard(&mut self) {
+        if self.told_at.is_some_and(|at| at.elapsed() < TELLING) {
+            self.keeps = true;
+        }
+    }
 }
 
 impl Host {
@@ -110,6 +118,20 @@ impl Host {
         self.lets_all_go(true)
     }
 
+    /// Lets one frontend go whose daemon went as it was attached, as [`Self::loses_all`] does those
+    /// attached before it: a kept end it was the first to come for is kept again.
+    pub fn loses(&self, client: &str) {
+        let mut state = lock(&self.state);
+        if let Some(id) = state.id_of(client) {
+            if state.frontends.len() == 1 {
+                state.keeps_unheard();
+            }
+            state.lets_go(id, "let go");
+        }
+        drop(state);
+        self.desk.lets_go(client);
+    }
+
     /// Lets every frontend go whose daemon went, not they: what they had started goes on, and a
     /// run whose end it may not have passed on to them is kept as one that ended with nobody there.
     pub fn loses_all(&self) {
@@ -120,9 +142,8 @@ impl Host {
         let mut state = lock(&self.state);
         let of = |(id, one): (&u64, &Frontend)| (*id, one.client.clone());
         let every: Vec<_> = state.frontends.iter().map(of).collect();
-        let is_unheard = state.told_at.is_some_and(|at| at.elapsed() < TELLING);
-        if !is_asked && !every.is_empty() && is_unheard {
-            state.keeps = true;
+        if !is_asked && !every.is_empty() {
+            state.keeps_unheard();
         }
         for (id, client) in &every {
             if is_asked {
