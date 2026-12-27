@@ -22,10 +22,14 @@ const CHANGES: &str = concat!(
     include_str!("changes.sh"),
     "changes \"$@\" && printf '//\\0'"
 );
+/// What is changed as the panel shows it, with what is only within a repository tracked as one.
+const SHOWN: &str = "g status --porcelain -z --no-renames --untracked-files=no -- \"$@\" && \
+                     printf '//\\0'";
 const WITHIN: &str = include_str!("within.sh");
 /// Says what it removes, by which it is known whether it did anything.
 const CLEANS: &str = "g clean -f -d -- \"$@\"";
-const RESTORES: &str = "g restore --worktree -- \"$@\"";
+/// What is not committed within a repository tracked as one stays, whatever the settings say.
+const RESTORES: &str = "g -c submodule.recurse=false restore --worktree -- \"$@\"";
 /// What is new, in which git lists as a directory only a repository: that it does not clean away.
 const NEW: &str = "g ls-files -o --exclude-standard -z -- \"$@\" && printf '//\\0'";
 
@@ -130,12 +134,14 @@ async fn discards(env: &Env, top: &str, named: &Named, did: &mut bool) -> Result
             path_of(one)
         )));
     }
-    let changed: Vec<&str> = in_the_worktree(&changed).collect();
     if let Some(way) = barred.first() {
         return Err(in_the_way(way, named.beneath(way).unwrap_or_default()));
     }
     let assumed = of_kind(&entries, "h");
-    let back: Vec<&str> = changed.iter().copied().chain(assumed).collect();
+    let back: Vec<&str> = in_the_worktree(&changed)
+        .map(path_of)
+        .chain(assumed)
+        .collect();
     // What was named by a name that is not its own is not found by it.
     let found: BTreeSet<&str> = back.iter().chain(&new).flat_map(|one| ways(one)).collect();
     sayable(named.all().filter(|one| !found.contains(one)))?;
@@ -157,16 +163,21 @@ async fn discards(env: &Env, top: &str, named: &Named, did: &mut bool) -> Result
     if !stand.is_empty() {
         looks_within(env, top, named, &stand, rules_change).await?;
     }
-    let back: BTreeSet<&str> = back.iter().flat_map(|one| named.of(one)).collect();
-    let back: Vec<&str> = back.into_iter().map(as_said).collect();
-    if !back.is_empty() {
-        if let Err(why) = env.gits(top, RESTORES, &back).await {
-            *did = is_less_changed(env, top, &paths, &changed).await;
-            return Err(why);
-        }
-        *did = true;
+    let covers: BTreeSet<&str> = back.iter().flat_map(|one| named.of(one)).collect();
+    let covers: Vec<&str> = covers.into_iter().map(as_said).collect();
+    if !covers.is_empty()
+        && let Err(why) = env.gits(top, RESTORES, &covers).await
+    {
+        *did = stands_otherwise(env, top, &paths, &changed).await;
+        return Err(why);
     }
-    let left = cleans(env, top, &paths, &new.into_iter().collect(), did).await?;
+    let within: BTreeSet<&str> = of_kind(&entries, "s").collect();
+    *did = back.iter().any(|one| !within.contains(one));
+    let mut left = still_changed(env, top, &paths, &within).await?;
+    *did |= back
+        .iter()
+        .any(|one| within.contains(one) && !left.iter().any(|it| it == one));
+    left.extend(cleans(env, top, &paths, &new.into_iter().collect(), did).await?);
     if left.is_empty() {
         return Ok(());
     }
@@ -174,6 +185,24 @@ async fn discards(env: &Env, top: &str, named: &Named, did: &mut bool) -> Result
         "left as it is, being a repository of its own: {}",
         left.join(", ")
     )))
+}
+
+/// The repositories tracked as one that the panel goes on showing as changed: git puts back just the
+/// directory of one that is gone.
+async fn still_changed(
+    env: &Env,
+    top: &str,
+    paths: &[&str],
+    within: &BTreeSet<&str>,
+) -> Result<Vec<String>, Failure> {
+    if within.is_empty() {
+        return Ok(Vec::new());
+    }
+    let said = env.gits(top, SHOWN, paths).await?;
+    let [now] = lists(&said)?;
+    let left = in_the_worktree(&now).map(path_of);
+    let left = left.filter(|one| within.contains(one));
+    Ok(left.map(str::to_owned).collect())
 }
 
 /// Removes what is new now and was before, and says which of it are repositories, which stay.
@@ -237,28 +266,27 @@ fn is_unmerged(line: &str) -> bool {
     )
 }
 
-/// The paths that git's status says are not as the index has them.
+/// The lines of git's status of what is not as the index has it.
 fn in_the_worktree<'a>(lines: &[&'a str]) -> impl Iterator<Item = &'a str> {
-    let some = lines
-        .iter()
-        .filter(|one| one.as_bytes().get(1) != Some(&b' '));
-    some.map(|one| path_of(one))
+    let lines = lines.iter().copied();
+    lines.filter(|one| one.as_bytes().get(1) != Some(&b' '))
 }
 
 fn path_of(line: &str) -> &str {
     line.get(3..).unwrap_or_default()
 }
 
-/// Whether something of what was changed is so no more, as far as it can be known.
-async fn is_less_changed(env: &Env, top: &str, paths: &[&str], before: &[&str]) -> bool {
+/// Whether something of what was changed is so no more, or in another way, as far as it can be known:
+/// git removes a file before it writes it anew, which may fail.
+async fn stands_otherwise(env: &Env, top: &str, paths: &[&str], before: &[&str]) -> bool {
     let Ok(said) = env.gits(top, CHANGES, paths).await else {
         return false;
     };
     let Ok([now]) = lists(&said) else {
         return false;
     };
-    let now: BTreeSet<&str> = in_the_worktree(&now).collect();
-    before.iter().any(|one| !now.contains(one))
+    let now: BTreeSet<&str> = now.into_iter().collect();
+    in_the_worktree(before).any(|one| !now.contains(one))
 }
 
 /// Refuses a name that is not UTF-8 and so cannot be said to its machine, where git would find

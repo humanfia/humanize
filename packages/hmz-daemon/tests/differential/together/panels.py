@@ -229,8 +229,13 @@ class Repository:
             these = topmost(paths)
         if these and self.git("clean", "-fdq", "--", *these, check=False).returncode:
             return False
-        # It says so of a repository that it lets be.
-        return not any(one.endswith("/") for one in now & new)
+        # It says so of a repository that it lets be, a tracked one too that is shown as changed.
+        index = self.index()
+        return not any(one.endswith("/") for one in now & new) and not any(
+            entry.startswith("160000")
+            for one in self.shown(paths)
+            for entry in index.get(one, ())
+        )
 
     def new(self, paths: Names) -> set[str]:
         """What is new there, and of the repositories the directories, with a slash."""
@@ -271,13 +276,17 @@ class Repository:
         That is what git shows as changed, be it only the ends of its lines, and what it is told to
         take for unchanged.
         """
+        entries = self.git("ls-files", "-v", "-z", "--", *paths).stdout.decode()
+        assumed = {one[2:] for one in entries.split("\0") if one[:2] == "h "}
+        return self.shown(paths) | assumed
+
+    def shown(self, paths: Names) -> set[str]:
+        """What git shows as other than the index has it."""
         said = self.git(
             "status", "--porcelain", "-z", "--no-renames", "-uno", "--", *paths
         )
         lines = said.stdout.decode().split("\0")[:-1]
-        back = {one[3:] for one in lines if one[1] != " "}
-        entries = self.git("ls-files", "-v", "-z", "--", *paths).stdout.decode()
-        return back | {one[2:] for one in entries.split("\0") if one[:2] == "h "}
+        return {one[3:] for one in lines if one[1] != " "}
 
     def ignores(self, path: str) -> bool:
         # It knows no literal pathspecs, but takes a name for no pattern: just for magic, but for
