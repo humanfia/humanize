@@ -73,6 +73,45 @@ def test_a_turn_says_what_it_thought_said_and_spent(endpoint: Endpoint) -> None:
     assert _conversation(asked) == [("user", "hello")]
 
 
+def _saved(home: Path, key: str) -> None:
+    """Puts a key in the credential store of a dsh home."""
+    home.mkdir()
+    saved = home / ".credentials.yaml"
+    saved.write_text(f"DEEPSEEK_API_KEY: {key}\n")
+    saved.chmod(0o600)
+
+
+def test_a_saved_key_is_sent_to_the_address_of_the_dsh_home_env_file(
+    endpoint: Endpoint, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DEEPSEEK_BASE_URL")
+    monkeypatch.delenv("DEEPSEEK_API_KEY")
+    _saved(tmp_path / "dsh", "sk-saved")
+    (tmp_path / "dsh" / ".env").write_text(f"DEEPSEEK_BASE_URL={endpoint.url}\n")
+
+    assert DshAgent(CONFIG).new()("hello") == "hello"
+
+    assert endpoint.keys == ["sk-saved"]
+
+
+def test_a_saved_key_is_never_sent_to_an_address_of_a_project_env_file(
+    endpoint: Endpoint, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """OOS-003: nor by the runtime, which reads the `.env` where it is started itself."""
+    monkeypatch.delenv("DEEPSEEK_BASE_URL")
+    monkeypatch.delenv("DEEPSEEK_API_KEY")
+    # A proxy nothing listens at: were the runtime to start, it reaches nothing off this
+    # machine.
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+    _saved(tmp_path / "dsh", "sk-saved")
+    (tmp_path / ".env").write_text(f"DEEPSEEK_BASE_URL={endpoint.url}\n")
+
+    with pytest.raises(Failed):
+        DshAgent(CONFIG).new()("hello")
+
+    assert endpoint.keys == []
+
+
 def test_a_second_turn_carries_the_session_on(endpoint: Endpoint) -> None:
     agent = DshAgent(CONFIG)
     session = agent.new()
